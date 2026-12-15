@@ -226,9 +226,12 @@ export class TelegramInviteLinksAutoSyncService {
       });
       await this.membership.record(workspaceId, channel.id, read.events);
       if (read.truncated) {
+        // The unread tail lies below the pages read: moving the position up
+        // would skip it for good, so keep it and reread (events are idempotent).
         this.logger.warn(
-          `Invite membership read of channel=${channel.id} hit the page cap; older events in the gap are skipped.`,
+          `Invite membership read of channel=${channel.id} hit the page cap; position not advanced.`,
         );
+        return;
       }
       // Saved only after the events are recorded, so a failed run rereads them.
       if (read.newestEventId) {

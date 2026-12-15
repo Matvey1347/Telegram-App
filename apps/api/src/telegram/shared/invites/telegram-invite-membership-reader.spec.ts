@@ -56,3 +56,26 @@ describe('readInviteMembershipEvents', () => {
     expect(read.truncated).toBe(true);
   });
 });
+
+describe('readInviteMembershipEvents across several runs', () => {
+  it('reads more than 500 new events in one run and only new ones in the next', async () => {
+    const log: number[] = [];
+    const invoke = async (request: Api.channels.GetAdminLog) => {
+      const min = Number(String(request.minId));
+      const max = Number(String(request.maxId)) || Infinity;
+      const page = log.filter((id) => id > min && id < max).sort((a, b) => b - a).slice(0, request.limit);
+      return { events: page.map(leaveEvent) };
+    };
+    for (let id = 1; id <= 650; id += 1) log.push(id);
+    const first = await readInviteMembershipEvents(invoke as never, {} as never);
+    expect(first.events).toHaveLength(650);
+    expect(first.truncated).toBe(false);
+    for (let id = 651; id <= 660; id += 1) log.push(id);
+    const second = await readInviteMembershipEvents(invoke as never, {} as never, {
+      minEventId: first.newestEventId,
+    });
+    expect(second.events.map((event) => event.eventId)).toEqual(
+      Array.from({ length: 10 }, (_, i) => String(651 + i)),
+    );
+  });
+});

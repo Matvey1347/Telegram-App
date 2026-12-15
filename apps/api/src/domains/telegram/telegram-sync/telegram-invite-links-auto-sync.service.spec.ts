@@ -489,6 +489,18 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     expect(membership.record).toHaveBeenCalledWith('workspace-1', 'channel-a', events);
   });
 
+  it('does not move the saved position when the read was cut short, and records what it read', async () => {
+    const { prisma, mtproto, membership, service } = setup([channel('channel-a')], []);
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({
+      events: [{ kind: 'leave', eventId: '9', userId: '1', at: new Date() }],
+      newestEventId: '9',
+      truncated: true,
+    });
+    await service.syncWorkspace('workspace-1');
+    expect(membership.record).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramChannel.updateMany).not.toHaveBeenCalled();
+  });
+
   it('resumes after the saved position', async () => {
     const saved = { ...channel('channel-a'), inviteMembershipLastEventId: 41n };
     const { mtproto, service } = setup([saved], []);

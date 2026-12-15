@@ -8,7 +8,7 @@ export type InviteMembershipRead = {
   events: InviteMembershipEvent[];
   /** Highest admin-log id seen, to resume after on the next run. */
   newestEventId: string | null;
-  /** The page cap cut the read short: older events in the gap are not read. */
+  /** The page cap cut the read short: the caller must not move its position past the unread tail. */
   truncated: boolean;
 };
 
@@ -25,8 +25,8 @@ export async function readInviteMembershipEvents(
   options: { limit?: number; maxPages?: number; minEventId?: string | null } = {},
 ): Promise<InviteMembershipRead> {
   const limit = options.limit ?? 100;
-  // Telegram keeps ~48 h of log; 20 pages cover far more than a 6 h gap.
-  const maxPages = options.maxPages ?? 20;
+  // Telegram keeps ~48 h of log: 30 pages (3000 events) cover far more than a 6 h gap.
+  const maxPages = options.maxPages ?? 30;
   const minId = helpers.returnBigInt(options.minEventId ?? 0);
   let truncated = false;
   const collected: Api.ChannelAdminLogEvent[] = [];
