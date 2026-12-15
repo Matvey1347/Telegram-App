@@ -20,7 +20,7 @@ import { AdSalePostMetrics, PostMetrics } from "./ad-sale-post-metrics";
 import { AdSaleDealPlacementActions } from "./ad-sale-deal-placement-actions";
 import type { AdSaleApplyAllChanges } from "./ad-sale-deal-placement-actions";
 import type { RegisterPaymentPayload } from "./register-payment-form";
-import { DealFinanceTransaction } from "./deal-finance-transaction";
+import { DealFinanceTransaction, type DealCurrencyChange } from "./deal-finance-transaction";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
@@ -117,6 +117,7 @@ export function DealOverview(props: {
   onSharedPost?: () => void;
   onTogglePayment: () => void;
   onCreatePayment?: (payload: RegisterPaymentPayload) => Promise<void>;
+  onChangeCurrency?: (payload: DealCurrencyChange) => Promise<void>;
   onPayment: (id: string, patch: Partial<PaymentDraft>) => void;
   onDeletePayment?: (id: string) => void;
   onAction: (a: SaleActionKey, placement?: TelegramAdSale["placements"][number]) => Promise<void>;
@@ -341,6 +342,7 @@ export function DealOverview(props: {
         onToggle={props.onTogglePayment}
         onPayment={props.onPayment}
         onCreatePayment={props.onCreatePayment}
+        onChangeCurrency={props.onChangeCurrency}
         onDeletePayment={props.onDeletePayment}
         paymentTimezone={props.paymentTimezone}
         channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
