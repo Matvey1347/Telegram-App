@@ -78,6 +78,15 @@ describe('AI Posting postcards', () => {
     expect(instruction).not.toContain('folded blanket or a sleeping pet');
   });
 
+  it('lets a style from the channel library set medium, palette and lettering on loved cards', () => {
+    const card = { profile: 'loved', wish: 'Доброго вечора!', ordinal: 0, styled: true } as const;
+    const instruction = postcardGenerationInstruction(card);
+    expect(instruction).toContain('Ukrainian greeting card');
+    expect(instruction).toContain('selected visual direction');
+    expect(instruction).not.toMatch(/calligraphy|glossy|Avoid muted documentary photography/u);
+    expect(instruction).toContain('Доброго вечора!');
+  });
+
   it('only accepts artwork confirmed to have no lettering', () => {
     expect(isUnletteredPostcard({ embeddedGreeting: true, visibleGreeting: wish })).toBe(false);
     expect(isUnletteredPostcard({ embeddedGreeting: false })).toBe(false);
