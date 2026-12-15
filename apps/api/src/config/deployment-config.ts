@@ -100,6 +100,19 @@ export function isLocalTelegramBotRuntime(
   return telegramBotRuntimeEnvironmentName(environment) === 'LOCAL';
 }
 
+/**
+ * Hard stop for every outbound Telegram call (Bot API and MTProto) of this
+ * process. Set only by the isolated local AI-posting launcher so that reviewing
+ * generated posts can never publish to a real channel or touch a real session.
+ */
+export function telegramTransportDisabled(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return (
+    nonBlank(environment.TELEGRAM_TRANSPORT_DISABLED)?.toLowerCase() === 'true'
+  );
+}
+
 export function deploymentFlag(
   key:
     | 'APP_LOG_HTTP_ENABLED'

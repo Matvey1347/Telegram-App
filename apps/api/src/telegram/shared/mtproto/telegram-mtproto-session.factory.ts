@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { TelegramClient } from 'telegram';
 import { Logger as GramJsLogger, LogLevel } from 'telegram/extensions/Logger';
 import { StringSession } from 'telegram/sessions';
+import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
 import { acquireTelegramMtprotoSessionLease } from './telegram-mtproto-session-lease';
 import {
   TelegramMtprotoSessionPool,
@@ -62,6 +63,7 @@ async function openPhysical(
   { apiId, apiHash, session }: TelegramMtprotoSessionCredentials,
   signal: AbortSignal,
 ) {
+  assertTelegramTransportEnabled();
   const releaseLease = await acquireTelegramMtprotoSessionLease(
     session,
     signal,
@@ -114,6 +116,7 @@ export async function createTelegramMtprotoSession(
   credentials: TelegramMtprotoSessionCredentials,
   signal?: AbortSignal,
 ) {
+  assertTelegramTransportEnabled();
   if (!credentials.session)
     return openPhysical(credentials, signal ?? new AbortController().signal);
   const digest = (value: string) =>

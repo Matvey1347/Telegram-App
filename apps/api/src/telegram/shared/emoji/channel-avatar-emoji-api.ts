@@ -5,6 +5,7 @@ import {
   TelegramBotApiClient,
   TelegramBotApiError,
 } from '../bot/telegram-bot-api.client';
+import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
 
 export class AvatarEmojiApiError extends Error {
   constructor(
@@ -139,6 +140,7 @@ export class ChannelAvatarEmojiApi {
   }
 
   async upload(png: Buffer): Promise<{ fileId: string; fileUniqueId: string }> {
+    assertTelegramTransportEnabled();
     const { token, ownerId } = await this.verifiedCredentials();
     const form = new FormData();
     form.append('user_id', String(ownerId));
