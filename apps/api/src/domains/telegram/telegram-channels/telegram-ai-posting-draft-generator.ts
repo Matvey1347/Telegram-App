@@ -216,7 +216,7 @@ export async function generateTelegramAiPostingDraft(
   let lengthRepair: { value: NonNullable<ReturnType<typeof parseTelegramAiPostingDraft>>; prompt: string } | null = null;
   const hasChannelStyle = typeof input.config.style === 'string' && Boolean(input.config.style.trim());
   let reviewAttempt = 0;
-  const reviewedTexts = new Set<string>();
+  const reviewedTexts = new Map<string, string[]>();
   const maxTextRequests = input.config.editorialSelection?.lengths?.length === 1 ? 3 : 2;
   for (; attempt < maxTextRequests; attempt++) {
     const assignedVote = emojiVoteRubric.test(input.config.editorialSelection?.rubric?.name ?? '');
@@ -525,9 +525,13 @@ export async function generateTelegramAiPostingDraft(
       history && `Recent subjects: ${history}`,
       `Required reader-facing language: ${lang}. Title: ${draft.title}\nProposed authored post text (without configured ending or hashtags): ${reviewText}`,
     ].filter(Boolean).join('\n');
-    if (reviewedTexts.has(reviewText))
-      throw new BadGatewayException({ code: lastFailureCode, reasons: reviewReasons });
-    reviewedTexts.add(reviewText);
+    const previousReasons = reviewedTexts.get(reviewText);
+    if (previousReasons) {
+      lastFailureCode = 'AI_POSTING_REVIEW_REJECTED';
+      reviewReasons = previousReasons;
+      draft = null;
+      continue;
+    }
     let verdict: Record<string, unknown> | null = null;
     while (!verdict) {
       try {
@@ -556,6 +560,7 @@ export async function generateTelegramAiPostingDraft(
     reviewReasons = (verdict.reasons as unknown[])
       .filter((reason): reason is string => typeof reason === 'string')
       .slice(0, 2);
+    reviewedTexts.set(reviewText, reviewReasons);
     revision = `Previous title: ${draft.title}\nPrevious caption: ${authoredText.slice(0, textLimit)}`;
     if (reviewOperation) {
       reviewOperation.editorialOutcome = 'REVISE';
