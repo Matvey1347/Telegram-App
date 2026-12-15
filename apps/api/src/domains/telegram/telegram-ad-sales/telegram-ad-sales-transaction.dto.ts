@@ -380,6 +380,16 @@ export class UpdateTelegramAdSalePaymentDto {
   allocations?: CreateTelegramAdSalePaymentAllocationDto[];
 }
 
+/** Re-denominates a whole deal; amounts are kept, never converted. */
+export class ChangeTelegramAdSaleCurrencyDto {
+  @Transform(normalizeCurrency)
+  @IsString()
+  @Matches(/^[A-Z]{3}$/)
+  currency!: string;
+  /** Account in the new currency that will hold the deal's payment. */
+  @IsOptional() @IsString() accountId?: string;
+}
+
 export class VoidTelegramAdSalePaymentDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() reason!: string;

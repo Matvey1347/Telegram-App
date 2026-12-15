@@ -449,3 +449,4 @@ export async function updatePayment(
 }
 
 export { voidPayment } from './telegram-ad-sales-payment-void';
+export { changeSaleCurrency } from './telegram-ad-sales-currency-change';

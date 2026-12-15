@@ -1,0 +1,304 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { changeSaleCurrency } from './telegram-ad-sales-currency-change';
+
+const D = (value: number | string) => new Prisma.Decimal(value);
+const paidAt = new Date('2026-12-01T10:00:00.000Z');
+const RATES: Record<string, number> = { UAH: 0.025, USD: 1 };
+
+/** A stateful stand-in for the six tables one currency change touches. */
+function fixture() {
+  const payment = (id: string, status = 'ACTIVE') => ({
+    id,
+    workspaceId: 'ws',
+    telegramAdSaleId: 'sale',
+    accountId: 'acc-uah',
+    transactionId: `tx-${id}`,
+    reversalTransactionId: null,
+    amount: D(1000),
+    currency: 'UAH',
+    amountInPrimaryCurrency: D(25),
+    exchangeRateToPrimary: D(0.025),
+    paidAt,
+    status,
+    updatedAt: new Date('2026-12-01T10:00:00.000Z'),
+  });
+  const db = {
+    sale: {
+      id: 'sale',
+      workspaceId: 'ws',
+      settlementCurrency: 'UAH',
+      advertiserId: null,
+    },
+    placements: [
+      { id: 'pl-1', currency: 'UAH', agreedPrice: D(600) },
+      { id: 'pl-2', currency: 'UAH', agreedPrice: D(400) },
+    ],
+    payments: [payment('pay-1')],
+    allocations: [
+      {
+        id: 'al-1',
+        workspaceId: 'ws',
+        telegramAdSalePaymentId: 'pay-1',
+        telegramAdSalePlacementId: 'pl-1',
+        amount: D(600),
+        currency: 'UAH',
+        amountInPrimaryCurrency: D(15),
+      },
+      {
+        id: 'al-2',
+        workspaceId: 'ws',
+        telegramAdSalePaymentId: 'pay-1',
+        telegramAdSalePlacementId: 'pl-2',
+        amount: D(400),
+        currency: 'UAH',
+        amountInPrimaryCurrency: D(10),
+      },
+    ],
+    transactions: [
+      {
+        id: 'tx-pay-1',
+        workspaceId: 'ws',
+        accountId: 'acc-uah',
+        type: 'income',
+        deletedAt: null,
+        amount: D(1000),
+        currency: 'UAH',
+        amountInPrimaryCurrency: D(25),
+        exchangeRateToPrimary: D(0.025),
+        date: paidAt,
+      },
+    ],
+    accounts: [
+      { id: 'acc-uah', workspaceId: 'ws', currency: 'UAH', isActive: true },
+      { id: 'acc-usd', workspaceId: 'ws', currency: 'USD', isActive: true },
+    ],
+  };
+  const writes = jest.fn();
+  const patch = <T extends { id: string }>(rows: T[]) => ({
+    update: ({ where, data }: { where: { id: string }; data: object }) => {
+      writes();
+      return Promise.resolve(
+        Object.assign(rows.find((row) => row.id === where.id)!, data),
+      );
+    },
+  });
+  const tables = {
+    telegramAdSale: {
+      findFirst: () =>
+        Promise.resolve({
+          ...db.sale,
+          placements: db.placements.map((placement) => ({ ...placement })),
+          payments: db.payments.map((row) => ({
+            ...row,
+            allocations: db.allocations
+              .filter((item) => item.telegramAdSalePaymentId === row.id)
+              .map((item) => ({ ...item })),
+            account: db.accounts.find(
+              (account) => account.id === row.accountId,
+            )!,
+            transaction:
+              db.transactions.find((item) => item.id === row.transactionId) ??
+              null,
+            reversalTransaction: null,
+          })),
+        }),
+      update: ({ data }: { data: object }) => {
+        writes();
+        return Promise.resolve(Object.assign(db.sale, data));
+      },
+    },
+    telegramAdSalePlacement: {
+      updateMany: ({ data }: { data: object }) => {
+        writes();
+        db.placements.forEach((placement) => Object.assign(placement, data));
+        return Promise.resolve();
+      },
+    },
+    telegramAdSalePayment: patch(db.payments),
+    telegramAdSalePaymentAllocation: patch(db.allocations),
+    transaction: patch(db.transactions),
+    account: {
+      findFirst: ({ where }: { where: { id: string; currency?: string } }) =>
+        Promise.resolve(
+          db.accounts.find(
+            (account) =>
+              account.id === where.id &&
+              (!where.currency || account.currency === where.currency),
+          ) ?? null,
+        ),
+    },
+  };
+  const client = {
+    ...tables,
+    $transaction: jest.fn<
+      Promise<unknown>,
+      [(tx: typeof tables) => unknown, unknown?]
+    >((run) => Promise.resolve(run(tables))),
+  };
+  const operations = {
+    prisma: client,
+    workspace: () => Promise.resolve('ws'),
+    getSale: jest.fn(() =>
+      Promise.resolve({
+        id: 'sale',
+        settlementCurrency: db.sale.settlementCurrency,
+      }),
+    ),
+    recalculateAdvertiserStats: jest.fn(),
+    resolveRateToPrimary: jest.fn((_workspaceId: string, currency: string) =>
+      Promise.resolve({ rate: RATES[currency] }),
+    ),
+  };
+  const change = (
+    dto = { currency: 'USD', accountId: 'acc-usd' } as {
+      currency: string;
+      accountId?: string;
+    },
+  ) => changeSaleCurrency(operations as never, 'user', 'sale', dto);
+  return { db, client, writes, operations, payment, change };
+}
+
+describe('changeSaleCurrency', () => {
+  it('moves the deal, its placements, payment, allocations and ledger entry to the new currency without converting amounts', async () => {
+    const { db, client, change } = fixture();
+
+    await expect(change()).resolves.toEqual({
+      id: 'sale',
+      settlementCurrency: 'USD',
+    });
+
+    expect(client.$transaction).toHaveBeenCalledTimes(1);
+    expect(client.$transaction.mock.calls[0][1]).toEqual({
+      isolationLevel: 'Serializable',
+    });
+    const money = { ...db, accounts: undefined };
+    expect(JSON.stringify(money)).not.toContain('UAH');
+    expect(
+      db.placements.map((placement) => placement.agreedPrice.toString()),
+    ).toEqual(['600', '400']);
+    expect(db.payments[0]).toMatchObject({
+      accountId: 'acc-usd',
+      currency: 'USD',
+    });
+    expect(db.transactions[0]).toMatchObject({
+      accountId: 'acc-usd',
+      currency: 'USD',
+    });
+    // Same number of units; only the primary-currency valuation follows the new currency's rate.
+    for (const row of [db.payments[0], db.transactions[0]]) {
+      expect(row.amount.toString()).toBe('1000');
+      expect(row.amountInPrimaryCurrency.toString()).toBe('1000');
+      expect(row.exchangeRateToPrimary.toString()).toBe('1');
+    }
+    expect(
+      db.allocations.map((item) => [
+        item.amount.toString(),
+        item.amountInPrimaryCurrency.toString(),
+      ]),
+    ).toEqual([
+      ['600', '600'],
+      ['400', '400'],
+    ]);
+    expect(db.payments[0].updatedAt.getTime()).toBeGreaterThan(
+      paidAt.getTime(),
+    );
+  });
+
+  it('writes nothing when the same change is requested again', async () => {
+    const { db, writes, change } = fixture();
+    await change();
+    const after = JSON.stringify(db);
+    const count = writes.mock.calls.length;
+
+    await expect(change()).resolves.toEqual({
+      id: 'sale',
+      settlementCurrency: 'USD',
+    });
+
+    expect(writes).toHaveBeenCalledTimes(count);
+    expect(JSON.stringify(db)).toBe(after);
+  });
+
+  it('changes an unpaid deal and its placements without an account', async () => {
+    const { db, change } = fixture();
+    db.payments.length = 0;
+
+    await change({ currency: 'USD' });
+
+    expect([
+      db.sale.settlementCurrency,
+      ...db.placements.map((placement) => placement.currency),
+    ]).toEqual(['USD', 'USD', 'USD']);
+  });
+
+  it.each([
+    [
+      'several payments',
+      (f: ReturnType<typeof fixture>) =>
+        void f.db.payments.push(f.payment('pay-2')),
+      /2 payments/,
+    ],
+    [
+      'a refunded payment',
+      (f: ReturnType<typeof fixture>) =>
+        void f.db.payments.push(f.payment('pay-2', 'VOIDED')),
+      /refunded/,
+    ],
+    [
+      'a placement in a third currency',
+      (f: ReturnType<typeof fixture>) =>
+        void (f.db.placements[1].currency = 'EUR'),
+      /mixes currencies/,
+    ],
+    [
+      'a payment in a third currency',
+      (f: ReturnType<typeof fixture>) =>
+        void (f.db.payments[0].currency = 'EUR'),
+      /mixes currencies/,
+    ],
+    [
+      'a ledger entry that disagrees with the payment',
+      (f: ReturnType<typeof fixture>) =>
+        void (f.db.transactions[0].amount = D(900)),
+      /inconsistent cash transaction/,
+    ],
+  ])(
+    'refuses a deal with %s and leaves it untouched',
+    async (_name, arrange, reason) => {
+      const f = fixture();
+      arrange(f);
+      const before = JSON.stringify(f.db);
+
+      const error = await f.change().catch((cause: unknown) => cause);
+
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect((error as Error).message).toMatch(reason);
+      expect(f.writes).not.toHaveBeenCalled();
+      expect(JSON.stringify(f.db)).toBe(before);
+    },
+  );
+
+  it.each([[{ currency: 'USD', accountId: 'acc-uah' }], [{ currency: 'USD' }]])(
+    'refuses a paid deal unless the receiving account is in the new currency: %j',
+    async (dto) => {
+      const { writes, change } = fixture();
+
+      await expect(change(dto)).rejects.toThrow(/account in USD/);
+
+      expect(writes).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects the change when the deal was edited after it was checked', async () => {
+    const { db, client, writes, change } = fixture();
+    client.$transaction.mockImplementationOnce((run) => {
+      db.payments[0].updatedAt = new Date('2026-12-02T00:00:00.000Z');
+      return Promise.resolve(run(client));
+    });
+
+    await expect(change()).rejects.toBeInstanceOf(ConflictException);
+
+    expect(writes).not.toHaveBeenCalled();
+  });
+});

@@ -1387,6 +1387,43 @@ describe("SaleDetailsModal", () => {
       payments: [expect.objectContaining({ amount: 0, allocations: [] })],
     })));
   });
+
+  it("changes the whole deal to another currency only after an explicit confirmation", async () => {
+    const user = userEvent.setup();
+    const onChangeCurrency = vi.fn().mockRejectedValueOnce(new Error("This deal has 2 payments.")).mockResolvedValue(undefined);
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    const accounts = [
+      { id: "account-1", name: "Main account", currency: "UAH", isActive: true },
+      { id: "usd-account", name: "Dollar account", currency: "USD", isActive: true },
+    ] as never;
+    render(<SaleDetailsModal open onClose={onClose} sale={sale} accounts={accounts} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} onChangeCurrency={onChangeCurrency} />);
+    const pickDollarAccount = async () => {
+      await user.click(screen.getByRole("button", { name: /Main account/ }));
+      await user.click(screen.getByRole("button", { name: /Dollar account \(USD\)/ }));
+    };
+
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await pickDollarAccount();
+    expect(screen.getByText("Change the deal currency from UAH to USD? Amounts stay the same; there is no conversion.")).toBeTruthy();
+    expect(onChangeCurrency).not.toHaveBeenCalled();
+
+    // Declining keeps the payment on its account, in the deal currency.
+    await user.click(screen.getByRole("button", { name: "Keep UAH" }));
+    expect(screen.queryByText(/Change the deal currency/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Amount (UAH)" })).toBeTruthy();
+
+    // A refusal from the server is shown and the deal stays open.
+    await pickDollarAccount();
+    await user.click(screen.getByRole("button", { name: "Change currency to USD" }));
+    expect(await screen.findByText("This deal has 2 payments.")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Change currency to USD" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onChangeCurrency).toHaveBeenLastCalledWith(sale, { currency: "USD", accountId: "usd-account" });
+    expect(onSave).not.toHaveBeenCalled();
+  });
 });
 
 const saleId = "sale-1";
