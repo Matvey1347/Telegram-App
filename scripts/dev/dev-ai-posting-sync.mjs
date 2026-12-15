@@ -27,8 +27,10 @@ import { findRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 // transaction, default_transaction_read_only=on); this file contains no write
 // to it. See docs/local-ai-posting.md.
 export const OWNERSHIP_MARKER = "nexeloq-ai-posting-local";
-export const SYNC_STATE_FILE = ".env.ai-posting.sync.json";
-export const SYNC_REQUEST_FILE = ".env.ai-posting.sync-request.json";
+// The local preview (task 180) keeps these outside its worktree, in NEXELOQ_LOCAL_STATE_DIR.
+const stateDirectory = process.env.NEXELOQ_LOCAL_STATE_DIR || ".";
+export const SYNC_STATE_FILE = `${stateDirectory}/.env.ai-posting.sync.json`;
+export const SYNC_REQUEST_FILE = `${stateDirectory}/.env.ai-posting.sync-request.json`;
 
 
 export function readSyncState() {
