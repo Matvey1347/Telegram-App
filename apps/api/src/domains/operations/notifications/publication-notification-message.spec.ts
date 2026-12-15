@@ -31,17 +31,22 @@ describe('autopilot run report', () => {
     const lines = autopilotReportLines(channel, metrics);
     expect(lines.map(({ text }) => text)).toEqual([
       channel.title,
+      'Расходы · $0.27',
       'Черновики · +2',
       'В расписании · +3',
       'Запас · 9 · 4 дн.',
-      'Расходы · $0.27',
       'Ошибки · $0.00',
       'Общее планирование · $0.08',
     ]);
     const html = publicationNotificationHtml(lines);
     expect(html).toContain('<blockquote expandable>');
     expect(html.match(/<blockquote/g)).toHaveLength(1);
-    expect(html).toContain('<b>Расходы · $0.27</b>');
+    // above the quote only the heading and the bold total; the details are collapsed
+    const [top, hidden] = html.split('<blockquote expandable>');
+    expect(top).toContain('<b>Расходы · $0.27</b>');
+    expect(top).not.toContain('Черновики');
+    expect(hidden).toContain('Черновики');
+    expect(hidden).toContain('Ошибки');
     expect(html).toMatch(/Запас · 9 <tg-emoji emoji-id="\d+">📝<\/tg-emoji> · 4 дн\./);
     expect(html).not.toContain('черн.');
     const ids = [...html.matchAll(/<tg-emoji emoji-id="(\d+)">/g)].map(([, id]) => id);
