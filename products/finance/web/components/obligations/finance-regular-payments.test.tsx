@@ -326,6 +326,26 @@ describe("FinanceRegularPayments", () => {
     expect(api.applyOccurrenceAmount).not.toHaveBeenCalled();
   });
 
+  it.each([undefined, { type: "unicode" as const, value: "🚀" }])(
+    "keeps a saved emoji or suggests one when the occurrence is renamed (%j)",
+    async (iconPresentation) => {
+      api.confirmRegularPayment.mockResolvedValue(confirmation);
+      api.regularPayments.mockResolvedValue({ items: [{ ...payment, iconPresentation }], nextCursor: null });
+      renderPayments();
+      fireEvent.click(await screen.findByRole("button", { name: "Payment actions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Change amount" }));
+      const name = screen.getByDisplayValue(payment.name);
+      fireEvent.change(name, { target: { value: "owoce" } });
+      name.focus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(api.confirmRegularPayment).toHaveBeenCalledOnce());
+      const [, , payload] = api.confirmRegularPayment.mock.calls[0];
+      expect(payload.description).toBe("owoce");
+      if (iconPresentation) expect(payload).not.toHaveProperty("emoji");
+      else expect(payload.emoji).toBe("🍎");
+    },
+  );
+
   it("keeps the subscription date by default for an early payment and can opt out", async () => {
     api.confirmRegularPayment.mockResolvedValue({
       ...confirmation,
