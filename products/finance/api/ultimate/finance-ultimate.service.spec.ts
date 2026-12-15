@@ -281,7 +281,7 @@ describe('FinanceUltimateService', () => {
     );
     expect(prisma.aiUsageEvent.update).toHaveBeenCalledWith({
       where: { id: 'reservation-1' },
-      data: { status: 'FAILED' },
+      data: { status: 'FAILED', errorCategory: 'UNKNOWN' },
     });
     expect(ai.interpret).not.toHaveBeenCalled();
   });

@@ -10,6 +10,7 @@ import {
   AI_MODEL_POLICY,
   priceAiUsage,
 } from '@api/domains/telegram/telegram-bots/core/ai-usage-cost';
+import { financeAiErrorCategory } from '@consumer-finance/api/ai/finance-ai-error-category';
 import { FinanceAiCredentialService } from '@consumer-finance/api/ai/finance-ai-credential.service';
 import {
   requestFinanceStructuredResponse,
@@ -107,6 +108,7 @@ export class FinanceAiAnalyticsService {
     const startedAt = Date.now();
     const model = AI_MODEL_POLICY.FINANCE_ANALYSIS;
     let status = 'FAILED';
+    let errorCategory: string | null = null;
     let usage: FinanceAiResponseUsage | undefined;
     try {
       const key = await this.credentials.key(
@@ -154,6 +156,7 @@ export class FinanceAiAnalyticsService {
         suggestedQuestions: parsed.suggestedQuestions,
       };
     } catch (error) {
+      errorCategory = financeAiErrorCategory(error);
       if (
         error instanceof BadRequestException ||
         error instanceof BadGatewayException
@@ -174,6 +177,7 @@ export class FinanceAiAnalyticsService {
           }),
           latencyMs: Date.now() - startedAt,
           status,
+          errorCategory,
         },
       });
     }
@@ -200,6 +204,7 @@ export class FinanceAiAnalyticsService {
     const startedAt = Date.now();
     const model = AI_MODEL_POLICY.FINANCE_ANALYSIS;
     let status = 'FAILED';
+    let errorCategory: string | null = null;
     let usage: FinanceAiResponseUsage | undefined;
     let structuredText = '';
     let streamedMessage = '';
@@ -293,6 +298,7 @@ export class FinanceAiAnalyticsService {
         operations,
       };
     } catch (error) {
+      errorCategory = financeAiErrorCategory(error);
       if (
         error instanceof BadRequestException ||
         error instanceof BadGatewayException
@@ -310,7 +316,7 @@ export class FinanceAiAnalyticsService {
       if (input.reservationId)
         await this.prisma.aiUsageEvent.update({
           where: { id: input.reservationId },
-          data: { ...priced, latencyMs: Date.now() - startedAt, status },
+          data: { ...priced, latencyMs: Date.now() - startedAt, status, errorCategory },
         });
       else
         await this.prisma.aiUsageEvent.create({
@@ -326,6 +332,7 @@ export class FinanceAiAnalyticsService {
             ...priced,
             latencyMs: Date.now() - startedAt,
             status,
+            errorCategory,
           },
         });
     }

@@ -118,6 +118,9 @@ describe('FinanceAiAnalyticsService', () => {
     const updateCalls = prisma.aiUsageEvent.update.mock
       .calls as unknown as Array<[{ data: { status: string } }]>;
     expect(updateCalls.at(-1)?.[0].data.status).toBe('FAILED');
+    expect(
+      (updateCalls.at(-1)?.[0].data as { errorCategory?: string }).errorCategory,
+    ).toBe('OUTPUT_INVALID');
   });
 
   it('routes one assistant message to the right Finance function', async () => {

@@ -5844,6 +5844,7 @@ model AiUsageEvent {
   estimatedCostMicros              Int?
   latencyMs                        Int
   status                           String
+  errorCategory                    String?
   createdAt                        DateTime          @default(now())
   profile                          FinanceProfile?   @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
