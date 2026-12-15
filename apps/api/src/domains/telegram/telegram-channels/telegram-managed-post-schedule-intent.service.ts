@@ -49,6 +49,12 @@ type Post = TelegramManagedPost & {
     telegramAccessHash: string | null;
   };
 };
+/** The scheduled queue read of a channel, shared by the moves of one wake. */
+type QueueCache = Map<
+  string,
+  ReturnType<TelegramMtprotoClient['getScheduledHistory']>
+>;
+
 type Remote = {
   credentials: { apiId: string; apiHash: string; session: string };
   channel: ReturnType<TelegramChannelAccessService['mtprotoChannelReference']>;
@@ -106,6 +112,9 @@ export class TelegramManagedPostScheduleIntentService {
     const started = performance.now();
     const within = () => performance.now() - started <= MOVES_BUDGET_MS;
     const tried: string[] = [];
+    // One read of the scheduled queue per channel and wake; a pass that
+    // edits replaces it with a fresh read of its own.
+    const queues: QueueCache = new Map();
     let passes = 0;
     while (within()) {
       const due = await this.prisma.telegramManagedPost.findMany({
@@ -119,7 +128,7 @@ export class TelegramManagedPostScheduleIntentService {
         take: MANAGED_POST_MOVES_PER_WAKE,
       });
       if (!due.length) break;
-      passes += await this.convergeBatch(due, tried, within);
+      passes += await this.convergeBatch(due, tried, within, queues);
     }
     return passes;
   }
@@ -128,6 +137,7 @@ export class TelegramManagedPostScheduleIntentService {
     due: { id: string; workspaceId: string }[],
     tried: string[],
     within: () => boolean,
+    queues: QueueCache,
   ) {
     let passes = 0;
     for (const post of due) {
@@ -135,6 +145,7 @@ export class TelegramManagedPostScheduleIntentService {
       tried.push(post.id);
       const outcome = await this.converge(post.workspaceId, post.id, {
         dueBy: new Date(),
+        queues,
       }).catch((error: unknown) => {
         this.logger.warn(
           `Schedule move of post ${post.id} failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -204,7 +215,7 @@ export class TelegramManagedPostScheduleIntentService {
   async converge(
     workspaceId: string,
     postId: string,
-    options: { dueBy?: Date } = {},
+    options: { dueBy?: Date; queues?: QueueCache } = {},
   ): Promise<ManagedPostMoveOutcome | null> {
     const post = await this.load(workspaceId, postId);
     if (!post?.scheduleTargetAt) return null;
@@ -259,7 +270,7 @@ export class TelegramManagedPostScheduleIntentService {
         MANAGED_POST_MOVE_REFUSED_RECHECK_MS,
         'The Telegram account of the post is not usable.',
       );
-    return this.pass(post, remote);
+    return this.pass(post, remote, options.queues);
   }
 
   /** Nothing read or sent now: again after the delay, until the cutoff. */
@@ -332,11 +343,11 @@ export class TelegramManagedPostScheduleIntentService {
     );
   }
 
-  private async pass(post: Post, remote: Remote) {
+  private async pass(post: Post, remote: Remote, queues?: QueueCache) {
     const target = post.scheduleTargetAt!;
     const shows = (values: (string | null)[] | null) =>
       observed(values)?.every((v) => second(v) === second(+target)) ?? false;
-    let { dates, refused } = await this.read(post, remote);
+    let { dates, refused } = await this.read(post, remote, queues);
     const before = observed(dates);
     const edited =
       Boolean(before) &&
@@ -361,7 +372,7 @@ export class TelegramManagedPostScheduleIntentService {
       const again =
         refused && telegramFloodWaitMs(refused)
           ? { dates: null, refused: null }
-          : await this.read(post, remote);
+          : await this.read(post, remote, queues, true);
       dates = again.dates;
       refused = again.refused ?? refused;
     }
@@ -440,8 +451,20 @@ export class TelegramManagedPostScheduleIntentService {
   private read(
     post: Post,
     { credentials, channel }: Remote,
+    queues?: QueueCache,
+    fresh = false,
   ): Promise<{ dates: (string | null)[] | null; refused: Error | null }> {
-    return this.mtproto.getScheduledHistory({ ...credentials, channel }).then(
+    const key = `${post.sourceId}:${post.telegramChannelId}`;
+    let history = fresh ? undefined : queues?.get(key);
+    if (!history) {
+      history = this.mtproto.getScheduledHistory({ ...credentials, channel });
+      queues?.set(key, history);
+      // A failed read is not kept: the next move of the channel tries again.
+      history.catch(() => {
+        if (queues?.get(key) === history) queues.delete(key);
+      });
+    }
+    return history.then(
       (queue) => ({
         dates: post.telegramScheduledMessageIds.map(
           (id) => queue.find((message) => message.id === id)?.date ?? null,

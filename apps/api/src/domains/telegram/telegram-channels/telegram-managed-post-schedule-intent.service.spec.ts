@@ -650,6 +650,34 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
     );
   });
 
+  it('reads the queue of a channel once per wake and sees its own edit', async () => {
+    const { service, post, mtproto, queue, to } = setup();
+    const queues = new Map();
+
+    // First move: one read, one edit, one fresh read after it.
+    await service.converge('workspace-1', 'post-1', { queues });
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(2);
+    // Next move of the channel in the same wake: no read, and the cache
+    // shows the edit, so nothing is edited again.
+    post.scheduleCheckAt = now;
+    await expect(
+      service.converge('workspace-1', 'post-1', { queues }),
+    ).resolves.toMatchObject({ state: 'MOVED' });
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(2);
+    expect(mtproto.editScheduledMessagesDate).toHaveBeenCalledTimes(1);
+    expect([...queue.values()]).toEqual([iso(to), iso(to)]);
+  });
+
+  it('does not keep a failed read for the next move of the wake', async () => {
+    const { service, mtproto } = setup();
+    const queues = new Map();
+    mtproto.getScheduledHistory.mockRejectedValueOnce(new Error('timeout'));
+
+    await service.converge('workspace-1', 'post-1', { queues });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(queues.size).toBe(0);
+  });
+
   it('clears the intent of a post published after its last look', async () => {
     // A moved post has no read-back planned after its last look.
     const { service, post, mtproto } = setup({
