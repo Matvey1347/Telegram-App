@@ -25,6 +25,40 @@ pnpm dev:ai-posting:stop      # останавливает только лаун
 и `DATABASE_URL_PRODUCTION`. Последний используется **только** процессом синка
 для чтения; API, web и Prisma его не получают.
 
+## Превью: правки агентов видны сразу (задача 180)
+
+Стек идёт из постоянного worktree `local-preview`
+(`~/.config/nexeloq-agents/local-preview/worktree`, ветка только локально, не
+пушится) в режиме разработки: Next dev (HMR) для web, Nest `--watch` для API.
+Правка попадает в превью, и владелец видит её на `http://localhost:3310` сразу,
+**параллельно** с CI, ревью и мерджем (ждать «ок» владельца не нужно).
+
+```sh
+pnpm dev:ai-posting:preview -- --start         # один раз: поднять стек из превью (останавливает только лаунчер AI-постинга, не dev:stop)
+pnpm dev:ai-posting:preview -- <ветка|PR#>     # влить ветку агента: «видно на http://localhost:3310»
+pnpm dev:ai-posting:preview -- --refresh       # подтянуть origin/main и свежие концы влитых веток (лаунчер делает это сам каждые 5 минут)
+pnpm dev:ai-posting:preview:reset              # сбросить превью к свежему origin/main (после мерджей)
+pnpm dev:ai-posting:preview -- --status
+```
+
+- Слияние: `git merge --no-ff` в worktree превью; конфликт откатывается целиком
+  (`merge --abort`), команда называет файлы, превью не меняется. Ветки читаются по ссылкам
+  (origin или локальная, у кого больше коммитов; PR по `refs/pull/N/head`), чужие
+  worktree и их незакоммиченные изменения не трогаются. Грязный worktree превью
+  отклоняется. Параллельные вызовы идут по блокировке.
+- Автообновление: ветки, влитые в main и удалённые, снимаются с превью сами, ветка с
+  новым конфликтом снимается с сообщением. После изменений `package.json`/lock
+  выполняется `pnpm install`, после изменений `apps/api/prisma/` стек перезапускается
+  (миграция идёт на локальную копию, не на прод).
+- Состояние синка (`.env.ai-posting.sync.json`) лежит рядом с превью
+  (`NEXELOQ_LOCAL_STATE_DIR`); `pnpm dev:ai-posting:sync` запускай из worktree превью.
+  Плановый синк без записи о снимке пропускается, локальные настройки не затираются.
+- Env-файл берётся из `NEXELOQ_LOCAL_ENV_FILE` или `.env` основного checkout.
+  Порты и частота: `NEXELOQ_LOCAL_WEB_PORT`, `NEXELOQ_LOCAL_API_PORT`,
+  `NEXELOQ_LOCAL_PREVIEW_REFRESH_MINUTES` (по умолчанию 5; 0 выключает).
+- Публикационную часть и «прод-приёмку» превью не заменяет: Telegram-транспорт
+  отключён, критичные классы идут по `ENGINEERING_RULES.md#acceptance-local-first`.
+
 ## Вход
 
 Любой пользователь копии входит со **своим прод-паролем**: хеши паролей
