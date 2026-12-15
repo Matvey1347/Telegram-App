@@ -1,10 +1,10 @@
 ---
-id: 165
+id: 168
 title: Перенос настроек автоматизации каналов из локальной копии на прод
 project: nexeloq
 stage: 2
 status: queued
-order: 166
+order: 168
 depends: [162]
 links: owner wish 2026-12-15; локальная копия прода: docs/local-ai-posting.md
 origin: owner
