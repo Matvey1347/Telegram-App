@@ -4,10 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { TelegramPostsHeaderWorkflows } from "./telegram-posts-header-workflows";
 
-vi.mock("./post-from-bot/post-from-bot-modal", () => ({
-  PostFromBotModal: ({ open }: { open: boolean }) =>
-    open ? <div>Post batch modal open</div> : null,
-}));
 vi.mock("./telegram-time-posts-control", () => ({
   TimePostsControl: () => null,
 }));
@@ -34,40 +30,74 @@ const channel = {
   },
 };
 
+function renderHeader(selected?: typeof channel) {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TestI18nProvider>
+        <TelegramPostsHeaderWorkflows
+          channel={selected}
+          channels={[channel]}
+          importMode={null}
+          importTranslationsReady={false}
+          onChannelChange={vi.fn()}
+          onImportModeChange={vi.fn()}
+        />
+      </TestI18nProvider>
+    </QueryClientProvider>,
+  );
+}
+
 describe("TelegramPostsHeaderWorkflows", () => {
-  it("keeps Mass Publications available while route channel selection is unresolved", () => {
+  it("shows only Import next to the channel select, without Mass Publications", () => {
+    renderHeader(channel);
+
+    expect(screen.getByRole("button", { name: "Import" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Mass Publications" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens the unified import from the Import button", () => {
+    const onImportModeChange = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
         <TestI18nProvider>
           <TelegramPostsHeaderWorkflows
-            channel={undefined}
+            channel={channel}
             channels={[channel]}
             importMode={null}
             importTranslationsReady={false}
             onChannelChange={vi.fn()}
-            onImportModeChange={vi.fn()}
+            onImportModeChange={onImportModeChange}
           />
         </TestI18nProvider>
       </QueryClientProvider>,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(onImportModeChange).toHaveBeenCalledWith("unified");
+  });
+
+  it("renders no header buttons while the route channel is unresolved", () => {
+    renderHeader(undefined);
+
     expect(
       screen.queryByRole("button", { name: "Import" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Mass Publications" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
         name: "Reschedule scheduled posts for channel-1",
       }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Context" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", {
-        name: "Return selected scheduled posts to drafts",
-      }),
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Mass Publications" }));
-    expect(screen.getByText("Post batch modal open")).toBeVisible();
+  });
+
+  it("keeps header controls inside the right inset reserved for the floating currency and reload controls", () => {
+    const { container } = renderHeader(channel);
+    const actions = container.querySelector("[data-app-page-header] > div:last-child > div");
+
+    expect(actions?.className).not.toMatch(/min-w-\[720px\]/);
   });
 });

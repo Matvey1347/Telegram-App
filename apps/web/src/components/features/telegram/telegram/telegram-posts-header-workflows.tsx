@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { Bot, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
 import { Button, CustomSelect, PageHeader } from "@/components/ui/primitives";
@@ -11,7 +10,6 @@ import { ManagedPostsImportModal } from "./managed-posts-import-modal";
 import { PostGroupsImportModal } from "./post-groups-import-modal";
 import { ChannelReimportDeleteModal } from "./channel-reimport-delete-modal";
 import type { ChannelImportMode } from "./channel-import-navigation";
-import { PostFromBotModal } from "./post-from-bot/post-from-bot-modal";
 import { UnifiedImportModal } from "./unified-import-modal";
 import { RescheduleChannelPostsButton } from "./reschedule-channel-posts-button";
 
@@ -32,7 +30,6 @@ export function TelegramPostsHeaderWorkflows({
 }) {
   const { locale, t } = useI18n();
   const queryClient = useQueryClient();
-  const [postFromBotOpen, setPostFromBotOpen] = useState(false);
   const activeChannel = channel;
 
   return (
@@ -42,7 +39,7 @@ export function TelegramPostsHeaderWorkflows({
         subtitle={t("telegram.posts.subtitle")}
         action={
           channels.length > 0 ? (
-            <div className="flex w-full flex-wrap justify-end gap-2 sm:min-w-[720px]">
+            <div className="flex w-full flex-wrap justify-end gap-2 sm:min-w-[min(100%,28rem)]">
               {activeChannel ? (
                 <>
                   <div className="min-w-[260px] flex-1 [&>div>button]:h-[42px] [&>div>button]:min-h-0">
@@ -68,13 +65,6 @@ export function TelegramPostsHeaderWorkflows({
                   </Button>
                 </>
               ) : null}
-              <Button
-                type="button"
-                className="h-[42px] shrink-0"
-                onClick={() => setPostFromBotOpen(true)}
-              >
-                <Bot size={17} /> {t("telegram.posts.batch.addViaBot")}
-              </Button>
             </div>
           ) : undefined
         }
@@ -155,13 +145,6 @@ export function TelegramPostsHeaderWorkflows({
           onClose={() => onImportModeChange(null)}
         />
       ) : null}
-      <PostFromBotModal
-        key={activeChannel?.id ?? "mass-publications"}
-        open={postFromBotOpen}
-        channels={channels}
-        defaultChannelId={activeChannel?.id}
-        onClose={() => setPostFromBotOpen(false)}
-      />
     </>
   );
 }
