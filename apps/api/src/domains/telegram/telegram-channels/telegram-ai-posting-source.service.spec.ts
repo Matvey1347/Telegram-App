@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { TelegramAiPostingSourceService } from './telegram-ai-posting-source.service';
 
 describe('TelegramAiPostingSourceService', () => {
@@ -18,6 +21,26 @@ describe('TelegramAiPostingSourceService', () => {
       prisma,
     };
   };
+
+  it('reads images of the local AI-posting stack from disk instead of refusing a localhost URL', async () => {
+    // Regression: «Отправить в бота» failed with AI_POSTING_SOURCE_URL_INVALID on the local copy (task 192).
+    const dir = mkdtempSync(join(tmpdir(), 'local-media-'));
+    const saved = { ...process.env };
+    try {
+      mkdirSync(join(dir, 'telegram/post-images/ab/cd'), { recursive: true });
+      const bytes = Buffer.alloc(512, 7);
+      writeFileSync(join(dir, 'telegram/post-images/ab/cd/card.jpg'), bytes);
+      Object.assign(process.env, { DATABASE_ENV: 'local', LOCAL_OBJECT_STORAGE_DIR: dir, B2_KEY_ID: '' });
+      const { service } = make();
+      const fetch = jest.spyOn(service as any, 'fetchPublic');
+      await expect(service.downloadImage('http://localhost:4310/local-object-storage/telegram/post-images/ab/cd/card.jpg'))
+        .resolves.toEqual(bytes);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      process.env = saved;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it('searches the open image index and accepts only public-domain HTTPS results', async () => {
     const { service } = make();

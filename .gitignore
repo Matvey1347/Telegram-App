@@ -24,6 +24,3 @@ apps/api/prisma/migrations/dev.db
 
 # Local source archives
 /telegram-system.zip
-
-# Local AI-posting stack media (docs/local-ai-posting.md)
-/.local/

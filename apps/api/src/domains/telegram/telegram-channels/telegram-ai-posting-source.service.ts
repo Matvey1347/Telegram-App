@@ -1,3 +1,4 @@
+import { readLocalObject } from '../../../common/object-storage/local-object-storage';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { createHash } from 'node:crypto';
@@ -646,7 +647,11 @@ export class TelegramAiPostingSourceService {
   }
 
   async downloadImage(urlValue: string, maxBytes = 5 * 1024 * 1024) {
-    const bytes = await this.fetchPublic(urlValue, maxBytes, 5_000, 2);
+    // The local AI-posting stack keeps generated media on disk under a localhost URL,
+    // which the public-only fetch rightly refuses (task 192).
+    const bytes =
+      readLocalObject({ get: (name: string) => process.env[name] as never }, urlValue) ??
+      (await this.fetchPublic(urlValue, maxBytes, 5_000, 2));
     if (bytes.length < 256) throw new Error('AI_POSTING_IMAGE_EMPTY');
     return bytes;
   }

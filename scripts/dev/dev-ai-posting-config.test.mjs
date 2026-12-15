@@ -69,7 +69,7 @@ test("environment disables Telegram traffic, workers and blanks every other env-
   }
   assert.equal(api.DATABASE_URL, "postgresql://u:p@localhost:5433/telegram_system_ai_posting");
   // Without a TEST bucket, generated images are kept on this machine and served by the local API.
-  assert.match(api.LOCAL_OBJECT_STORAGE_DIR, /\.local[\\/]ai-posting-media$/u);
+  assert.match(api.LOCAL_OBJECT_STORAGE_DIR, /nexeloq-agents[\\/]ai-posting-media$/u);
   assert.equal(api.LOCAL_OBJECT_STORAGE_PUBLIC_URL, "http://localhost:4310/local-object-storage");
 });
 

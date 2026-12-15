@@ -136,10 +136,12 @@ workspace выставляются при санитизации и при за�
 `TELEGRAM_POSTING_*`, не больше 10 постов за прогон); без ключа AI выключен.
 
 Боевые B2-ключи в процессы **не передаются**. Сгенерированные картинки (задача 192)
-сохраняются на этой машине в игнорируемую папку `.local/ai-posting-media` и
-раздаются API по `http://localhost:4310/local-object-storage/...`: лаунчер задаёт
+сохраняются на этой машине в `~/.config/nexeloq-agents/ai-posting-media` (общая для
+превью и worktree агентов, `NEXELOQ_LOCAL_MEDIA_DIR` меняет) и раздаются API по `http://localhost:4310/local-object-storage/...`: лаунчер задаёт
 `LOCAL_OBJECT_STORAGE_DIR` и `LOCAL_OBJECT_STORAGE_PUBLIC_URL`, хранилище
-использует их только при `DATABASE_ENV=local` и без `B2_KEY_ID`. Вместо этого можно
+использует их только при `DATABASE_ENV=local` и без `B2_KEY_ID`. Свои картинки
+(водяной знак, «Отправить в бота») API читает с диска, а не по HTTP: загрузка по
+URL принимает только публичный HTTPS. Вместо этого можно
 задать отдельный ТЕСТОВЫЙ бакет: `NEXELOQ_LOCAL_B2_KEY_ID`, `NEXELOQ_LOCAL_B2_APP_KEY`,
 `NEXELOQ_LOCAL_B2_BUCKET_NAME`, `NEXELOQ_LOCAL_B2_ENDPOINT` (в env-файле; они
 проброшены в API как `B2_*`).

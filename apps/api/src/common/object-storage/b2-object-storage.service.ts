@@ -2,7 +2,10 @@ import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { localObjectStorageDirectory, persistLocalObject } from './local-object-storage';
+import {
+  localObjectStorageDirectory,
+  persistLocalObject,
+} from './local-object-storage';
 
 type B2Context = {
   apiUrl: string;
@@ -60,7 +63,7 @@ export class B2ObjectStorageService {
     folder: 'post-images' | 'post-media',
   ): Promise<ImmutableImageUploadResult> {
     if (!images.length) return { urls: [], uploaded: 0, reused: 0 };
-    const local = !this.config.get<string>('B2_KEY_ID')?.trim() && localObjectStorageDirectory(this.config);
+    const local = localObjectStorageDirectory(this.config);
     const context = local ? null : await this.context();
     const operation = new Map<
       string,
@@ -83,7 +86,10 @@ export class B2ObjectStorageService {
           if (!pending) {
             pending = context
               ? this.persistOne(context, key, image.bytes, mimeType)
-              : Promise.resolve(persistLocalObject(this.config, key, image.bytes) ?? this.missingConfiguration());
+              : Promise.resolve(
+                  persistLocalObject(this.config, key, image.bytes) ??
+                    this.missingConfiguration(),
+                );
             operation.set(hash, pending);
           }
           results[offset + localIndex] = await pending;
@@ -142,13 +148,24 @@ export class B2ObjectStorageService {
         },
         body: new Uint8Array(bytes),
       });
-      if (upload.ok) return { url: this.publicUrl(context, key), uploaded: true };
+      if (upload.ok)
+        return { url: this.publicUrl(context, key), uploaded: true };
       const body: unknown = await upload.json().catch(() => null);
-      const code = body && typeof body === 'object' && 'code' in body && typeof body.code === 'string'
-        && /^[a-z_]{1,40}$/.test(body.code) ? body.code : 'unknown';
-      const congested = code === 'too_busy' || upload.status === 429 || upload.status === 503;
-      const retryable = congested || upload.status >= 500 ||
-        code === 'expired_auth_token' || code === 'bad_auth_token';
+      const code =
+        body &&
+        typeof body === 'object' &&
+        'code' in body &&
+        typeof body.code === 'string' &&
+        /^[a-z_]{1,40}$/.test(body.code)
+          ? body.code
+          : 'unknown';
+      const congested =
+        code === 'too_busy' || upload.status === 429 || upload.status === 503;
+      const retryable =
+        congested ||
+        upload.status >= 500 ||
+        code === 'expired_auth_token' ||
+        code === 'bad_auth_token';
       if (!retryable || attempt >= (congested ? 4 : 2)) {
         throw new InternalServerErrorException({
           message: 'Failed to persist immutable object.',
@@ -158,16 +175,19 @@ export class B2ObjectStorageService {
       }
       if (congested) {
         const retryAfter = upload.headers?.get('retry-after');
-        const delayMs = retryAfter && /^\d+$/u.test(retryAfter)
-          ? Math.min(Number(retryAfter) * 1_000, 2_000)
-          : 250 * 2 ** attempt + randomInt(150);
+        const delayMs =
+          retryAfter && /^\d+$/u.test(retryAfter)
+            ? Math.min(Number(retryAfter) * 1_000, 2_000)
+            : 250 * 2 ** attempt + randomInt(150);
         await delay(delayMs);
       }
       // Resolve uncertain upload outcomes before taking a fresh upload URL.
       if (await this.objectExists(context, key))
         return { url: this.publicUrl(context, key), uploaded: true };
     }
-    throw new InternalServerErrorException('Failed to persist immutable object.');
+    throw new InternalServerErrorException(
+      'Failed to persist immutable object.',
+    );
   }
 
   private async objectExists(context: B2Context, key: string) {
@@ -199,7 +219,9 @@ export class B2ObjectStorageService {
   }
 
   private missingConfiguration(): never {
-    throw new InternalServerErrorException('B2 storage configuration is incomplete.');
+    throw new InternalServerErrorException(
+      'B2 storage configuration is incomplete.',
+    );
   }
 
   private async context(): Promise<B2Context> {

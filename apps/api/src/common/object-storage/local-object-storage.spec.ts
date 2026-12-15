@@ -2,7 +2,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { B2ObjectStorageService } from './b2-object-storage.service';
-import { localObjectStorageDirectory } from './local-object-storage';
+import {
+  localObjectStorageDirectory,
+  persistLocalObject,
+  readLocalObject,
+} from './local-object-storage';
 
 function service(values: Record<string, string | undefined>) {
   return new B2ObjectStorageService({
@@ -58,5 +62,76 @@ describe('local object storage (local AI-posting stack only)', () => {
       ]),
     ).rejects.toThrow('B2 storage configuration is incomplete.');
     expect(localObjectStorageDirectory({ get: () => undefined })).toBeNull();
+  });
+
+  it('reads its own media back from disk by URL, so watermarking never fetches localhost over HTTP', () => {
+    const config = {
+      get: (name: string) =>
+        ({
+          DATABASE_ENV: 'local',
+          LOCAL_OBJECT_STORAGE_DIR: dir,
+          LOCAL_OBJECT_STORAGE_PUBLIC_URL:
+            'http://localhost:4310/local-object-storage',
+        })[name],
+    };
+    const stored = persistLocalObject(
+      config,
+      'telegram/post-images/ab/cd/card.jpg',
+      Buffer.from('card'),
+    );
+    expect(readLocalObject(config, stored!.url)).toEqual(Buffer.from('card'));
+    // Images stored while the API ran on another port stay readable.
+    expect(
+      readLocalObject(
+        config,
+        'http://localhost:4320/local-object-storage/telegram/post-images/ab/cd/card.jpg',
+      ),
+    ).toEqual(Buffer.from('card'));
+    expect(
+      readLocalObject(
+        config,
+        'https://cdn.example.com/telegram/post-images/ab/cd/card.jpg',
+      ),
+    ).toBeNull();
+    expect(
+      readLocalObject(
+        config,
+        'http://localhost:4310/local-object-storage/../secret',
+      ),
+    ).toBeNull();
+    expect(
+      readLocalObject(
+        config,
+        'http://localhost:4310/local-object-storage/telegram/missing.jpg',
+      ),
+    ).toBeNull();
+  });
+
+  it('refuses keys that would leave the storage directory', () => {
+    const config = {
+      get: (name: string) =>
+        ({
+          DATABASE_ENV: 'local',
+          LOCAL_OBJECT_STORAGE_DIR: dir,
+          LOCAL_OBJECT_STORAGE_PUBLIC_URL:
+            'http://localhost:4310/local-object-storage',
+        })[name],
+    };
+    expect(() =>
+      persistLocalObject(config, '../outside.jpg', Buffer.from('x')),
+    ).toThrow('LOCAL_OBJECT_STORAGE_KEY_INVALID');
+  });
+
+  it('is disabled while a B2 bucket is configured', () => {
+    expect(
+      localObjectStorageDirectory({
+        get: (name: string) =>
+          ({
+            DATABASE_ENV: 'local',
+            LOCAL_OBJECT_STORAGE_DIR: dir,
+            B2_KEY_ID: 'k',
+          })[name],
+      }),
+    ).toBeNull();
   });
 });
