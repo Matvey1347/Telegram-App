@@ -3,7 +3,7 @@ id: 167
 title: Nexeloq: убрать кнопку «Массовые публикации» из шапки «Публикации Telegram», освободить место под плавающие UAH и перезагрузку
 project: nexeloq
 stage: 1
-status: in-progress
+status: in_progress
 order: 0
 depends: []
 links: слова владельца 2026-12-15; apps/web/src/components/features/telegram/telegram/telegram-posts-header-workflows.tsx
