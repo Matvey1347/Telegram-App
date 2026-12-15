@@ -99,3 +99,9 @@ test("a second tick waits while the lock is held, a stale lock is replaced", asy
   await withLock(join(dir, "own"), () => write(join(dir, "own"), "other:token"));
   assert.equal((await import("node:fs")).readFileSync(join(dir, "own"), "utf8"), "other:token", "never removes another tick's lock");
 });
+
+test("brief tells executors not to wait for TDD seam confirmation", () => {
+  const text = brief("build", { id: 1, title: "t", body: "b" }, "abc");
+  assert.match(text, /Автономный режим/);
+  assert.match(text, /не останавливайся с вопросом/);
+});
