@@ -2,14 +2,12 @@
 
 import type { Dispatch, SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import type { TelegramAdSale } from "@telegram-system/shared";
 import { Button, FormField, Input, Modal, Select, Textarea } from "@/components/ui/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import {
   invalidateTelegramAdSaleReads,
   invalidateTelegramAdSalesDerivedQueries,
   reconcileTelegramAdSaleCache,
-  telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 
 type PastSlotAssignment = {
@@ -186,7 +184,7 @@ export function AdSalesPostLinkDialogs({
             <Button
               onClick={async () => {
                 if (!postEditorPlacement) return;
-                await telegramAdSalesApi.createManagedPostFromPlacement(
+                const post = await telegramAdSalesApi.createManagedPostFromPlacement(
                   postEditorPlacement.saleId,
                   postEditorPlacement.placementId,
                   {
@@ -199,7 +197,6 @@ export function AdSalesPostLinkDialogs({
                   },
                 );
                 const saleId = postEditorPlacement.saleId;
-                const channelIds = queryClient.getQueryData<TelegramAdSale>(telegramAdSalesKeys.detail(saleId))?.placements.filter((item) => item.id === postEditorPlacement.placementId).map((item) => item.telegramChannelId) ?? [];
                 setPostEditorPlacement(null);
                 await invalidateTelegramAdSaleReads(queryClient, {
                   saleId,
@@ -210,7 +207,7 @@ export function AdSalesPostLinkDialogs({
                   recognition: true,
                   availability: true,
                   channelSummaries: true,
-                  channelIds,
+                  channelIds: [post.telegramChannelId],
                 });
               }}
             >

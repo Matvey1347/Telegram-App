@@ -36,6 +36,22 @@ function fixture(): Transaction & { adSalePayment: NonNullable<Transaction["adSa
 }
 
 describe("linked advertising transactions", () => {
+  it("shows one value per amount in the selected currency in the transaction modal", () => {
+    const transaction = fixture();
+    transaction.displayAmount = { amount: "6600", currency: "UAH" };
+    transaction.adSalePayment.displayUnallocatedAmount = { amount: "1100", currency: "UAH" };
+    transaction.adSalePayment.allocations = transaction.adSalePayment.allocations.map((allocation) => ({
+      ...allocation,
+      displayAmount: { amount: String(allocation.amount * 11), currency: "UAH" },
+    }));
+    render(<LinkedAdSaleTransactionModal transaction={transaction} onClose={vi.fn()} onSubmit={vi.fn()} />);
+
+    expect(screen.getByText("6,600.00 ₴")).toBeInTheDocument();
+    expect(screen.getAllByText("2,200.00 ₴")).toHaveLength(2);
+    expect(screen.getByText(/Unrecognized cash:/)).toHaveTextContent("1,100.00 ₴");
+    expect(screen.queryByText(/zł/)).toBeNull();
+  });
+
   it("shows allocated placement dates and actual cash date on the Finance row, without allowing deletion", async () => {
     const user = userEvent.setup();
     const onDelete = vi.fn();

@@ -1,5 +1,5 @@
 import { readFinanceRateCache } from "@finance-web/groshly/rate-cache";
-import type { ConsumerFinanceTransferPage } from "@telegram-system/shared";
+import type { ConsumerFinanceTransaction, ConsumerFinanceTransferPage } from "@telegram-system/shared";
 import type { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { financeCalendarDate } from "@consumer-finance/web/lib/formatters/consumer-finance-date";
 import type { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
@@ -78,6 +78,9 @@ export function groshlySnapshot({
       debtSettlementDebtId?: string | null;
       originatedDebtId?: string;
       debtGrowths?: { debtId: string; name: string; amount: string }[];
+      sharedParticipants?: ConsumerFinanceTransaction["sharedParticipants"];
+      refunds?: ConsumerFinanceTransaction["refunds"];
+      refundOfId?: string;
       accountId: string;
       categoryId?: string | null;
       splits?: { categoryId: string | null; amount: string }[];
@@ -165,6 +168,9 @@ export function groshlySnapshot({
         debtSettlementDebtId: transaction.debtSettlementDebtId,
         originatedDebtId: transaction.originatedDebtId,
         growthDebtId: transaction.debtGrowths?.[0]?.debtId,
+        sharedParticipants: transaction.sharedParticipants,
+        refunds: transaction.refunds,
+        refundOfId: transaction.refundOfId,
         shares: transaction.debtGrowths?.map(({ debtId, name, amount }) => ({
           debtId,
           person: name,

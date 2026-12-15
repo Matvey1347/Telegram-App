@@ -212,9 +212,9 @@ export class AdCampaignsService {
     return this.listReadService.findAll(userId, query);
   }
 
-  async findOne(userId: string, id: string) {
+  async findOne(userId: string, id: string, displayCurrency?: string) {
     const workspaceId = await this.workspace(userId);
-    return this.detailRead.findOne(workspaceId, id);
+    return this.detailRead.findOne(workspaceId, id, displayCurrency);
   }
 
   async admissionViewAnalytics(userId: string, id: string) {

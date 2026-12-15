@@ -18,6 +18,7 @@ import { WorkspaceJobsService } from './workspace-jobs.service';
   exports: [
     WorkspaceJobRegistry,
     WorkspaceJobRetentionService,
+    WorkspaceJobRunner,
     WorkspaceJobsService,
   ],
 })

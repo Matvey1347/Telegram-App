@@ -26,7 +26,7 @@ export const LOGOS = {
 const accountDisplayFields = [
   "label", "provider", "blocked", "skippedUntil", "weeklyPct", "fiveHourPct", "fableWeeklyPct",
   "weeklyResetsAt", "fiveHourResetsAt", "fableWeeklyResetsAt", "observedAt", "quotaSource", "quotaState",
-  "error", "minFreeWeeklyPct", "minFreeFiveHourPct", "weeklyReserveLabel", "fableMaxWeeklyPct",
+  "error", "minFreeWeeklyPct", "minFreeFiveHourPct", "weeklyReserveLabel", "fableMaxWeeklyPct", "noFiveHour",
 ];
 const displayAccounts = (accounts = []) => accounts.map((account) => ({
   ...Object.fromEntries(accountDisplayFields.filter((key) => Object.hasOwn(account, key)).map((key) => [key, account[key]])),
@@ -41,7 +41,7 @@ export function buildSnapshot({ tasks, state, deploys, plan, merges = [], mainCo
     mainCommit,
     tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
     accounts: displayAccounts(state?.accounts),
-    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null },
+    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, optimizer: state?.optimizer ?? null, t3: state?.t3Spend ?? null },
     budget: summarizeBudget(tasks, state?.perTask ?? {}),
     deploys: deploys ?? null,
     merges,
@@ -85,7 +85,8 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
   mkdirSync(join(out, "brand"), { recursive: true });
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "nexeloq-pwa-192.png"), join(out, "brand", "nexeloq.png"));
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "groshly-icon.png"), join(out, "brand", "groshly.png"));
-  for (const asset of ["claude.svg", "codex.svg"]) {
+  copyFileSync(join(HERE, "progress-site", "manifest.webmanifest"), join(out, "manifest.webmanifest"));
+  for (const asset of ["claude.svg", "codex.svg", "progress-64.png", "progress-180.png", "progress-192.png", "progress-512.png"]) {
     copyFileSync(join(HERE, "progress-site", "brand", asset), join(out, "brand", asset));
   }
   return { out, snapshots: files.length, latest: index.at(-1) };

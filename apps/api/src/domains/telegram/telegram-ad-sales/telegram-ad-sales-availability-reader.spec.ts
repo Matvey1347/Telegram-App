@@ -8,8 +8,16 @@ import {
 import { TelegramAdSalesAvailabilityReader } from './telegram-ad-sales-availability-reader';
 
 describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
-  it('loads sale/payment summaries once and exposes computed statuses on placements', async () => {
+  afterEach(() => jest.useRealTimers());
+
+  it.each([undefined, 'UAH', 'EUR'])('loads sale/payment summaries once for %s and preserves computed statuses', async (displayCurrency) => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-01T00:00:00.000Z'));
+    const soldAt = new Date('2026-07-28T07:00:00.000Z');
+    const paidAt = new Date('2026-07-29T08:00:00.000Z');
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(new Map([
+      [soldAt.toISOString(), { getRate: (_from: string, to: string) => to === 'UAH' ? 40 : null }],
+      [paidAt.toISOString(), { getRate: (_from: string, to: string) => to === 'UAH' ? 42 : null }],
+    ]));
     const placement = {
       id: 'placement-1',
       telegramAdSaleId: 'sale-1',
@@ -35,6 +43,7 @@ describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
       return Promise.resolve([
         {
           id: 'sale-1',
+          createdAt: soldAt,
           title: 'Campaign',
           advertiserName: 'Buyer',
           advertiserNameSnapshot: 'Buyer',
@@ -53,6 +62,8 @@ describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
           payments: [
             {
               amount: new Prisma.Decimal(40),
+              paidAt,
+              currency: 'USD',
               status: TelegramAdSalePaymentStatus.ACTIVE,
             },
           ],
@@ -132,6 +143,7 @@ describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
       prisma as never,
       pricingReader as never,
       jest.fn().mockResolvedValue(undefined),
+      { prepareHistoricalRateSources } as never,
     );
 
     const result = await reader.read(
@@ -140,6 +152,7 @@ describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
         from: '2026-08-02T00:00:00.000Z',
         to: '2026-08-02T23:59:59.000Z',
         channelIds: ['channel-1'],
+        displayCurrency,
       },
       ['channel-1'],
     );
@@ -167,6 +180,19 @@ describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
     });
     expect(saleQuery.select).toHaveProperty('placements');
     expect(saleQuery.select).toHaveProperty('payments');
-    jest.useRealTimers();
+    const display = result.slots[0].existingPlacement;
+    if (displayCurrency) {
+      expect(prepareHistoricalRateSources).toHaveBeenCalledWith('ws-1', [soldAt, paidAt]);
+      expect(display).toMatchObject(displayCurrency === 'UAH' ? {
+        displayAgreedPrice: { amount: '4000', currency: 'UAH' },
+        displaySaleReceived: [{ amount: '1680', currency: 'UAH' }],
+      } : {
+        displayAgreedPrice: { amount: '100', currency: 'USD', rateUnavailable: true },
+        displaySaleReceived: [{ amount: '40', currency: 'USD', rateUnavailable: true }],
+      });
+    } else {
+      expect(display).not.toHaveProperty('displayAgreedPrice');
+      expect(prepareHistoricalRateSources).not.toHaveBeenCalled();
+    }
   });
 });

@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueMutualPromotionMoney } from './mutual-promotion-display-money';
 import { Prisma } from '@prisma/client';
 import type {
   MutualPromotionFolderDetail,
@@ -99,6 +101,7 @@ export class MutualPromotionReadService {
     private readonly workspaceService: WorkspaceService,
     private readonly statistics: MutualPromotionStatisticsService,
     private readonly attributionHistory: MutualPromotionAttributionHistoryService,
+    private readonly conversion: CurrencyConversionService,
   ) {}
 
   private async workspace(userId: string) {
@@ -255,6 +258,13 @@ export class MutualPromotionReadService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
+    if (query.displayCurrency) {
+      await valueMutualPromotionMoney(this.conversion, workspaceId, query.displayCurrency, rows.flatMap(({ row }, index) =>
+        row.participants.map((participant, position) => ({
+          channel: items[index].channels[position], date: participant.expense?.date ?? row.startsAt,
+        })),
+      ));
+    }
     const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
     return {
       items,
@@ -273,14 +283,16 @@ export class MutualPromotionReadService {
   async detail(
     userId: string,
     id: string,
+    displayCurrency?: string,
   ): Promise<MutualPromotionFolderDetail> {
     const workspaceId = await this.workspace(userId);
-    return this.detailForWorkspace(workspaceId, id);
+    return this.detailForWorkspace(workspaceId, id, displayCurrency);
   }
 
   async detailForWorkspace(
     workspaceId: string,
     id: string,
+    displayCurrency?: string,
   ): Promise<MutualPromotionFolderDetail> {
     const row = await this.prisma.mutualPromotionFolder.findFirst({
       where: { id, workspaceId },
@@ -308,7 +320,7 @@ export class MutualPromotionReadService {
     const publisherCount = row.participants.filter(
       (item) => item.role === 'PUBLISHER',
     ).length;
-    return {
+    const detail: MutualPromotionFolderDetail = {
       id: row.id,
       title: row.title,
       titleTemplate: row.titleTemplate,
@@ -426,6 +438,14 @@ export class MutualPromotionReadService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
+    if (displayCurrency) {
+      await valueMutualPromotionMoney(this.conversion, workspaceId, displayCurrency, row.participants.flatMap((participant, index) => {
+        const date = participant.expense?.date ?? row.startsAt;
+        const { role, stats } = detail.participants[index];
+        return [{ channel: detail.channels[index], date }, { channel: { role, stats }, date }];
+      }));
+    }
+    return detail;
   }
 
   async inviteLinkOptions(

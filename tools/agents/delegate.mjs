@@ -46,6 +46,9 @@ const CODEX_FIRST_KINDS = new Set([
   "tests",
   "refactor",
   "migration",
+  // Owner 2026-12-14: Terra with a precise brief is cheap and good enough for
+  // production verification; Sonnet stays the fallback when Codex is out.
+  "verify",
 ]);
 export function routeCandidates({ tier, kind, author, prefer, critical }) {
   // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
@@ -86,6 +89,11 @@ export function routeCandidates({ tier, kind, author, prefer, critical }) {
       ...list.filter((c) => c.family !== prefer),
     ];
   return list;
+}
+
+export function plannedCandidates(opts) {
+  if (!opts.plan) return routeCandidates(opts);
+  return [CLAUDE("claude-haiku-5-5", "low"), CLAUDE("claude-sonnet-5-5", "medium")];
 }
 
 function readJson(path, fallback) {
@@ -200,17 +208,23 @@ export const WORKFLOW = `Порядок работы (обязателен):
    не обходи её: напиши в отчёте координатору, какую перестройку предлагаешь и сколько токенов она сэкономит.
 1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md
    и сценарием приёмки; если задача больше ~300 строк, раздели на PR и делай первый.
-2. Реализуй маленькими шагами. После каждого шага получи команды затронутых тестов через
+2. Реализуй по скиллу tdd (.claude/skills/tdd, Codex: .codex/skills/tdd): на согласованном в плане шве
+   сначала падающий тест, затем код, затем рефактор; маленькими шагами. После каждого шага получи команды затронутых тестов через
    node ${GRAPH_SCRIPT} tests --diff origin/main и выполни их через node tools/agents/quiet.mjs <команда>.
 3. Перед PR: один полный прогон применимых lint/typecheck/тестов через quiet.mjs, регрессионный тест на баг,
    ручная проверка сценария приёмки
    на тестовой базе. Для AI-функций: прогон evals, если они есть. Результаты проверок — в описании PR.
-4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.`;
-const REVIEW_GRAPH = `Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
-const withWorkflow = (message) => `${message}
+4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.
+5. Ревью: один запуск delegate.mjs run --tier review --author <твой провайдер>, не больше 2 раундов на PR.
+   После второго раунда: CI зелёный и нет жёстких нарушений -> мерж; иначе status: blocked в файле задачи с причиной.`;
+const REVIEW_GRAPH = `Ревью по скиллу code-review (.claude/skills/code-review, Codex: .codex/skills/code-review), две оси отдельно:
+Standards = docs/agents/CODING_STANDARDS.md (жёсткие нарушения отдельно от суждений), Spec = файл задачи tasks/<номер>-*.md.
+Это раунд 1 или 2 из максимум 2: в отчёте только жёсткие нарушения как блокеры, суждения не блокируют мерж.
+Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
+const withWorkflow = (message, planned = false) => `${message}
 
 ---
-${WORKFLOW}`;
+${planned ? WORKFLOW.replace("1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md", "1. Используй приложенный план и указанный в нём узкий список файлов. Сверь его с AGENTS.md") : WORKFLOW}`;
 
 // When the router runs inside a T3 thread, the executor is told to report
 // back to that thread, so the coordinator wakes up and hands out the next task.
@@ -271,10 +285,11 @@ export function attempt(candidate, instance, opts, config, run = t3) {
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const base = opts.kind === "review" || opts.tier === "review" ? `${opts.message}
+  const task = opts.plan ? `${opts.message}\n\n---\nЕдиный план (используй его как источник; не составляй новый план и не перечитывай исследованное без причины):\n${opts.plan}` : opts.message;
+  const base = opts.kind === "review" || opts.tier === "review" ? `${task}
 
 ---
-${REVIEW_GRAPH}` : withWorkflow(opts.message);
+${REVIEW_GRAPH}` : withWorkflow(task, Boolean(opts.plan));
   const res = run(args, withReportBack(withVerifyBrief(base, opts.kind), opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
@@ -282,7 +297,7 @@ ${REVIEW_GRAPH}` : withWorkflow(opts.message);
   return { ...out, error, exitCode: res.status };
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = {
     tier: "standard",
     kind: "",
@@ -304,6 +319,12 @@ function parseArgs(argv) {
     else if (a === "--here") opts.worktree = null;
     else if (a === "--project") opts.project = next();
     else if (a === "--task-file") opts.message = readFileSync(next(), "utf8");
+    else if (a === "--plan") {
+      const path = next();
+      if (!path || path.startsWith("--")) throw new Error("--plan requires a file");
+      opts.plan = readFileSync(path, "utf8").trim();
+      if (!opts.plan) throw new Error("--plan file is empty");
+    }
     else if (a === "--wait") opts.wait = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--no-report") opts.noReport = true;
@@ -371,7 +392,7 @@ async function main() {
   }
   if (command === "run" && (argv.includes("--help") || argv.includes("-h"))) {
     console.log(
-      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
+      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--plan <file>] [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
     );
     return;
   }
@@ -382,6 +403,10 @@ async function main() {
     process.exit(64);
   }
   const opts = parseArgs(argv);
+  if (opts.plan && (opts.tier === "review" || opts.kind === "review" || opts.kind === "verify" || opts.critical || opts.tier === "critical" || opts.prefer === "codex")) {
+    console.error("--plan is for non-critical implementation on Haiku or Sonnet only.");
+    process.exit(64);
+  }
   if (opts.kind === "verify" && opts.tier !== "standard") {
     console.error("--kind verify always runs on the standard tier.");
     process.exit(64);
@@ -399,7 +424,7 @@ async function main() {
   const instances = providerInstances(config);
   const usage = await currentUsage(config);
   let attempts = 0;
-  for (const candidate of routeCandidates(opts)) {
+  for (const candidate of plannedCandidates(opts)) {
     for (const instance of instances[candidate.family]) {
       if (isExhausted(state, instance)) continue;
       const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });

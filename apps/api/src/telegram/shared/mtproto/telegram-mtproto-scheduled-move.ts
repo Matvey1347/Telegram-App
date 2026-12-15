@@ -129,11 +129,7 @@ export function editTelegramScheduledMessagesDate(
   const sendOnce = async (request: Api.messages.EditMessage) => {
     mayStillSend();
     await request.resolve(client, utils);
-    const sender = (
-      client as unknown as {
-        _sender?: { send(request: unknown): Promise<unknown> };
-      }
-    )._sender;
+    const sender = client?._sender;
     if (!sender)
       throw new Error('Telegram transport is not connected; nothing sent');
     mayStillSend();

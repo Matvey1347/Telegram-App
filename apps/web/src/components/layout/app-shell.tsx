@@ -250,7 +250,7 @@ export function AppShell({ children }: {
       workspaceId={activeWorkspaceId}
       primaryCurrency={activeWorkspace?.primaryCurrency}
       canChoose={canViewFinance}
-      loadRates={pathname === "/" || pathname === "/finance" || pathname === "/workspace-members" || pathname === "/settings"}
+      loadRates={pathname === "/finance" || pathname === "/workspace-members" || pathname === "/settings"}
     >
     <div className={`${pwaStyles.layout} min-h-dvh overflow-x-hidden bg-neutral-950 text-neutral-100`}>
       <PullToRefresh refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />

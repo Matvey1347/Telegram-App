@@ -171,6 +171,12 @@ export class TelegramChannelRemindersService {
       readyDrafts: 75,
       totalCost: '0.22',
       errorCount: 0,
+      costBreakdown: {
+        successful: '0.21',
+        failed: '0',
+        shared: '0.01',
+        unknownByBucket: { successful: 0, failed: 0, shared: 0 },
+      },
     };
     const confirmation = {
       channels: [row ?? { id: '', title: 'Канал для прикладу' }],

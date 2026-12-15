@@ -1,6 +1,7 @@
 import type {
   BulkActionResult,
   BulkActionResultItem,
+  DisplayMoney,
   PaginatedResponse,
   PaginationMeta,
   StructuredApiError,
@@ -175,6 +176,13 @@ export type MemberFinanceSummary = {
   commissionEarned: number;
   commissionSettled: number;
   commissionPayable: number;
+  displayMoney?: {
+    commissionEarned: DisplayMoney;
+    commissionPayable: DisplayMoney;
+    principal: DisplayMoney;
+    investorEarnings: DisplayMoney;
+    investedTotal: DisplayMoney;
+  };
   investments: {
     external: number;
     salary: number;
@@ -190,6 +198,7 @@ export type MemberFinanceDetails = MemberFinanceSummary & {
     type: string;
     date: string;
     amount: number;
+    displayAmount?: DisplayMoney;
     title?: string | null;
   }>;
 };

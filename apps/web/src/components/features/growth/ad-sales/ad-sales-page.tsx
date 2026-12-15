@@ -24,6 +24,7 @@ import { buildAdCalendarSlots, channelLocalDateKey, expandNetworkChannelIds } fr
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
 import { useAppToast } from "@/providers/toast-provider";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CrmWorkspace } from "./crm/crm-workspace";
 import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
@@ -43,10 +44,11 @@ export function AdSalesPage() {
   const searchParams = useSearchParams();
   const surface = resolveAdSalesSurface(pathname, searchParams);
   if (surface.kind !== "legacy") return <CrmWorkspace surface={surface} />;
-  return <LegacyAdSalesPage />;
+  return <AppShell><LegacyAdSalesPage /></AppShell>;
 }
 
 function LegacyAdSalesPage() {
+  const displayCurrency = useFinanceValuationCurrency();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const requestedChannelId = searchParams.get("channelId")?.trim() || null;
@@ -175,6 +177,7 @@ const { data: settings } = useQuery({
       page: salesPage,
       pageSize: salesPageSize,
       search: deferredSaleSearch,
+      displayCurrency,
     }),
     queryFn: ({ signal }) =>
       telegramAdSalesApi.listSalesPage(
@@ -182,6 +185,7 @@ const { data: settings } = useQuery({
           page: salesPage,
           pageSize: salesPageSize,
           search: deferredSaleSearch || undefined,
+          displayCurrency,
         },
         signal,
       ),
@@ -198,10 +202,8 @@ const { data: settings } = useQuery({
     refetch: salesQuery.refetch,
   });
   const selectedSaleQuery = useQuery({
-    queryKey: selectedSaleId
-      ? telegramAdSalesKeys.detail(selectedSaleId)
-      : ["telegram-ad-sale", "none"],
-    queryFn: () => telegramAdSalesApi.getSale(selectedSaleId!),
+    queryKey: telegramAdSalesKeys.detail(selectedSaleId ?? "none", displayCurrency),
+    queryFn: () => telegramAdSalesApi.getSale(selectedSaleId!, displayCurrency),
     enabled: Boolean(selectedSaleId),
     retry: false,
   });
@@ -307,11 +309,12 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       from: calendarAvailabilityRange.from.toISOString(),
       to: calendarAvailabilityRange.to.toISOString(),
       channelIds: [...calendarChannelIds].sort(),
+      displayCurrency,
       // Availability is cached server-side. Bump the calendar read contract so
       // open clients cannot retain the pre-Received-total placement response.
       cacheBust: "calendar-received-totals-v3",
     }),
-    [calendarAvailabilityRange, calendarChannelIds],
+    [calendarAvailabilityRange, calendarChannelIds, displayCurrency],
   );
   const calendarAvailabilityQuery = useQuery({
     queryKey: telegramAdSalesKeys.availability(calendarAvailabilityParams),
@@ -580,7 +583,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       ? selectedSaleQuery.data
       : null;
   return (
-    <AppShell>
+    <>
       <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
       <PageHeader
         title="Selling"
@@ -732,6 +735,6 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         setPostImages={setPostImages}
         queryClient={queryClient}
       />
-    </AppShell>
+    </>
   );
 }

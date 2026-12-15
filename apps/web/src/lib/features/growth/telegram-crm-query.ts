@@ -23,10 +23,12 @@ export const telegramCrmKeys = {
   salesWorkflows: () => ["telegram-crm", "sales-workflow"] as const,
   salesWorkflow: (conversationId: string) => ["telegram-crm", "sales-workflow", conversationId] as const,
   purchasesRoot: () => ["telegram-crm", "purchases"] as const,
-  purchases: (contactId: string) => ["telegram-crm", "purchases", contactId] as const,
+  purchases: (contactId: string, displayCurrency?: string) =>
+    [...telegramCrmKeys.purchasesRoot(), contactId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   packageSalesContext: () => ["telegram-crm", "package-sales-context"] as const,
   contactTasks: (contactId: string) => ["telegram-ad-sales", "crm-contact", contactId, "tasks"] as const,
-  analytics: () => ["telegram-crm", "analytics"] as const,
+  analytics: (displayCurrency?: string) =>
+    ["telegram-crm", "analytics", ...(displayCurrency ? [displayCurrency] : [])] as const,
   contactLists: () => ["telegram-crm", "contacts", "list"] as const,
   contactList: (params: CrmContactsParams) =>
     ["telegram-crm", "contacts", "list", params] as const,

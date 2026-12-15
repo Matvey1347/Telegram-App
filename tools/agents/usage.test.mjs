@@ -108,6 +108,40 @@ test("T3 reconciliation uses the 30-day window and preserves unpriced counts", (
   });
 });
 
+const writeT3Cache = (summaries) => {
+  const home = mkdtempSync(join(tmpdir(), "t3-spend-"));
+  mkdirSync(join(home, ".t3", "userdata"), { recursive: true });
+  writeFileSync(join(home, ".t3", "userdata", "usage-summary-cache-v1.json"), JSON.stringify({ entries: summaries.map((summary) => ({ summary })) }));
+  return home;
+};
+const bucket = (day, costUsd, provider = "codex", unpricedRecords = 0) => ({ day, provider, costUsd, unpricedRecords });
+
+test("T3 reconciliation cuts a fresh 90-day report to the last 30 dated days", () => {
+  const home = writeT3Cache([{
+    sinceDay: "2026-09-16", untilDay: "2026-12-14", readAt: "2026-12-14T10:00:00Z", timeZone: "Europe/Warsaw",
+    buckets: [bucket("2026-11-14", 1000), bucket("2026-11-15", 3, "codex", 1), bucket("2026-12-14", 4, "claude"), bucket("2026-12-15", 500)],
+  }]);
+  assert.deepEqual(readT3Spend(home), {
+    sinceDay: "2026-11-15", untilDay: "2026-12-14", readAt: "2026-12-14T10:00:00Z", timeZone: "Europe/Warsaw",
+    byProvider: { codex: { usd: 3, unpricedRecords: 1 }, claude: { usd: 4, unpricedRecords: 0 } },
+  });
+});
+
+test("T3 reconciliation rejects short and undated broader windows and prefers the freshest usable report", () => {
+  const dated = (sinceDay, untilDay, readAt, usd) => ({ sinceDay, untilDay, readAt, buckets: [bucket(untilDay, usd)] });
+  assert.equal(readT3Spend(writeT3Cache([dated("2026-12-06", "2026-12-14", "2026-12-14T00:00:00Z", 1)])), null);
+  assert.equal(readT3Spend(writeT3Cache([{ ...dated("2026-09-16", "2026-12-14", "2026-12-14T00:00:00Z", 1), buckets: [{ provider: "codex", costUsd: 50 }] }])), null);
+  const home = writeT3Cache([
+    dated("2026-11-15", "2026-12-14", "2026-12-14T08:00:00Z", 1),
+    dated("2026-09-16", "2026-12-14", "2026-12-14T09:00:00Z", 2),
+    dated("2026-12-06", "2026-12-14", "2026-12-14T10:00:00Z", 99),
+  ]);
+  const spend = readT3Spend(home);
+  assert.equal(spend.readAt, "2026-12-14T09:00:00Z");
+  assert.equal(spend.byProvider.codex.usd, 2);
+  assert.equal("timeZone" in spend, false);
+});
+
 test("collect reads Claude and Codex limits from local logs", () => {
   const home = mkdtempSync(join(tmpdir(), "usage-"));
   const logs = join(home, ".t3", "userdata", "logs", "provider");
@@ -361,4 +395,24 @@ test("Codex session cost applies long-context and priority tiers per request", (
   } finally {
     resetRatesForTests();
   }
+});
+
+test("manual quota from the usage page wins only while newer than automatic readings", async () => {
+  const { withManualQuota } = await import("./usage-collect.mjs");
+  const manual = { weeklyPct: 12, weeklyResetsAt: "2026-12-19T07:00:00.000Z", observedAt: "2026-12-13T13:00:00.000Z" };
+  const stale = { weeklyPct: 73, fiveHourPct: 40, observedAt: "2026-12-07T22:00:00.000Z" };
+  const fixed = withManualQuota(stale, manual);
+  assert.equal(fixed.weeklyPct, 12);
+  assert.equal(fixed.fiveHourPct, undefined);
+  const fresh = { weeklyPct: 14, observedAt: "2026-12-13T14:00:00.000Z" };
+  assert.equal(withManualQuota(fresh, manual), fresh);
+});
+
+test("codexPlusOpen lets Plus accounts run like any other account within their reserve", async () => {
+  const { checkPolicy } = await import("./limits-policy.mjs");
+  const config = { codexPlusOpen: true, codexInstanceAccounts: { codex_4: "plus1" }, accounts: { plus1: { label: "Plus", minFreeWeeklyPct: 5 } } };
+  const now = new Date("2026-12-13T22:00:00Z");
+  const usage = (weeklyPct) => ({ accounts: [{ id: "plus1", weeklyPct, weeklyResetsAt: "2026-12-20T00:00:00Z", observedAt: now.toISOString(), plan: "plus" }], codexInstanceQuotas: { codex_4: { plan: "plus" } } });
+  assert.equal(checkPolicy({ family: "codex", instance: "codex_4", model: "gpt", usage: usage(20), config, now }), null);
+  assert.match(checkPolicy({ family: "codex", instance: "codex_4", model: "gpt", usage: usage(97), config, now }) ?? "", /резерв/);
 });

@@ -6,7 +6,10 @@ import type {
   TelegramPublicationSlotOccurrence,
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueDatedMoney } from '../../../common/value-dated-money';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { readCalendarVpInflow } from './telegram-publication-calendar-vp-inflow';
 import type { TelegramPublicationPlanCalendarQueryDto } from './telegram-publication-schedules.dto';
 import {
   publicationScheduleLocalDateFormatter,
@@ -17,6 +20,7 @@ import {
 
 export async function readTelegramPublicationCalendar(
   prisma: PrismaService,
+  currencyConversion: CurrencyConversionService,
   workspaceId: string,
   query: TelegramPublicationPlanCalendarQueryDto,
 ): Promise<TelegramPublicationPlanCalendar> {
@@ -182,6 +186,7 @@ export async function readTelegramPublicationCalendar(
           select: {
             title: true,
             advertiserName: true,
+            createdAt: true,
             settlementCurrency: true,
             externalAgreedAmount: true,
             financeSkipped: true,
@@ -228,6 +233,9 @@ export async function readTelegramPublicationCalendar(
         publisherChannelIds: true,
         publicationPost: true,
         placementPostIds: true,
+        targets: true,
+        baselineTargetCounters: true,
+        trackingEndsAt: true,
         advertiser: {
           select: {
             avatarIcon: {
@@ -311,6 +319,11 @@ export async function readTelegramPublicationCalendar(
       }),
     );
   });
+  const publicationGroupKey = (
+    planId: string,
+    publicationId: string,
+    channelId: string,
+  ) => `${planId}:${publicationId}:${testChannelIdSet.has(channelId)}`;
   // Read only persisted observations for linked publisher deliveries. Group albums
   // as one placement (maximum message count), then sum observed placements.
   const links = vpPlacements.flatMap(({ plan, publicationId, channelId, scheduledAt, unambiguous }) => {
@@ -321,7 +334,7 @@ export async function readTelegramPublicationCalendar(
       const matchesPublication = link.publicationId === publicationId ||
         (publicationId === 'legacy-publisher-publication' && link.publicationId == null);
       return matchesPublication && link.telegramChannelId === channelId && typeof link.managedPostId === 'string'
-        ? [{ key: `${plan.id}:${publicationId}`, channelId, scheduledAt, unambiguous, managedPostId: link.managedPostId }]
+        ? [{ key: publicationGroupKey(plan.id, publicationId, channelId), channelId, scheduledAt, unambiguous, managedPostId: link.managedPostId }]
         : [];
     });
   });
@@ -368,6 +381,9 @@ export async function readTelegramPublicationCalendar(
     if (values.length) viewsByPublication.set(link.key,
       (viewsByPublication.get(link.key) ?? 0) + Math.max(...values));
   }
+  const pastPlans = crossPromotions.filter((plan) =>
+    vpPlacements.some((item) => item.plan.id === plan.id && item.scheduledAt.getTime() <= Date.now()));
+  const inflowByPlan = await readCalendarVpInflow(prisma, workspaceId, pastPlans);
   const vpIconIds = vpPlacements.flatMap(({ iconId }) =>
     typeof iconId === 'string' ? [iconId] : [],
   );
@@ -380,8 +396,8 @@ export async function readTelegramPublicationCalendar(
       })
     : [];
   const iconsById = new Map(icons.map((icon) => [icon.id, icon]));
-  // A publication is one calendar event even when its channel deliveries use
-  // different times. The earliest delivery is the operationally relevant slot.
+  // Show the earliest delivery in each channel group so test placements and
+  // their observations stay separate from live placements.
   const vpEventsByPublication = new Map<
     string,
     TelegramPublicationPlanCalendarEvent
@@ -393,9 +409,9 @@ export async function readTelegramPublicationCalendar(
     scheduledAt,
     iconId,
   } of vpPlacements) {
-    const key = `${plan.id}:${publicationId}`;
+    const key = publicationGroupKey(plan.id, publicationId, channelId);
     const event: TelegramPublicationPlanCalendarEvent = {
-      id: `${key}:${channelId}:${scheduledAt.toISOString()}`,
+      id: `${plan.id}:${publicationId}:${channelId}:${scheduledAt.toISOString()}`,
       channelId,
       scheduledAt: scheduledAt.toISOString(),
       title: plan.title,
@@ -403,6 +419,8 @@ export async function readTelegramPublicationCalendar(
       slotId: null,
       crossPromotionPlanId: plan.id,
       observedViews: viewsByPublication.get(key),
+      observedRequests: inflowByPlan.get(plan.id)?.requests ?? undefined,
+      observedSubscribers: inflowByPlan.get(plan.id)?.joined ?? undefined,
       channelIsTest: testChannelIdSet.has(channelId),
       avatarPresentation: iconToResolvedEmoji(
         plan.advertiser?.avatarIcon ??
@@ -414,39 +432,29 @@ export async function readTelegramPublicationCalendar(
     if (!earliest || event.scheduledAt < earliest.scheduledAt)
       vpEventsByPublication.set(key, event);
   }
-  const currency = schedule.workspace?.primaryCurrency;
-  const dealAmounts = new Map<
-    string,
-    NonNullable<TelegramPublicationPlanCalendarEvent['dealAmount']> | undefined
-  >();
+  const currency = query.displayCurrency ?? schedule.workspace?.primaryCurrency;
+  const deals = new Map<string, (typeof placements)[number]['sale']>();
   for (const { sale, telegramAdSaleId } of placements) {
-    if (dealAmounts.has(telegramAdSaleId)) continue;
-    let amount = sale.externalAgreedAmount;
-    if (
-      currency &&
-      sale.settlementCurrency === currency &&
-      !sale.financeSkipped
-    ) {
-      if (
-        amount == null &&
-        sale.placements.every((item) => item.currency === currency)
-      ) {
-        amount = sale.placements.reduce<Prisma.Decimal | null>(
-          (total, item) => total?.add(item.agreedPrice) ?? item.agreedPrice,
-          null,
-        );
-      }
-      dealAmounts.set(
-        telegramAdSaleId,
-        amount == null ? undefined : { amount: amount.toString(), currency },
-      );
-    } else {
-      dealAmounts.set(telegramAdSaleId, undefined);
-    }
+    if (!sale.financeSkipped) deals.set(telegramAdSaleId, sale);
   }
+  const dealAmounts = currency
+    ? await valueDatedMoney(currencyConversion, workspaceId, currency, [...deals].flatMap(([id, sale]) => {
+        const amount = sale.externalAgreedAmount ?? (
+          sale.placements.every((item) => item.currency === sale.settlementCurrency)
+            ? sale.placements.reduce<Prisma.Decimal | null>(
+                (total, item) => total?.add(item.agreedPrice) ?? item.agreedPrice,
+                null,
+              )
+            : null
+        );
+        return amount == null ? [] : [{
+          id, amount: amount.toString(), currency: sale.settlementCurrency, date: sale.createdAt,
+        }];
+      }))
+    : undefined;
   const rawEvents: TelegramPublicationPlanCalendarEvent[] = [
     ...placements.map((placement) => {
-      const dealAmount = dealAmounts.get(placement.telegramAdSaleId);
+      const dealAmount = dealAmounts?.get(placement.telegramAdSaleId);
       return {
         id: placement.id,
         channelId: placement.telegramChannelId,

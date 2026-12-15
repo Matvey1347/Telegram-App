@@ -70,4 +70,22 @@ describe('Telegram Ad Sales HTTP financial authorization', () => {
       ForbiddenException,
     );
   });
+
+  it('resolves the workspace only after authorizing sale visibility', async () => {
+    const { service, findFirst } = fixture([
+      'adSales.sales.view',
+      'adSales.sales.editOwn',
+    ]);
+    await expect(service.requireSale('user', 'sale', 'view')).resolves.toBe(
+      'workspace',
+    );
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'sale',
+        workspaceId: 'workspace',
+        assignedMemberId: 'member',
+      },
+      select: { id: true },
+    });
+  });
 });

@@ -28,6 +28,7 @@ import {
   AttachPlacementManagedPostDto,
   TelegramAdAlertsQueryDto,
   TelegramAdAnalyticsQueryDto,
+  TelegramAdChannelAnalyticsQueryDto,
   TelegramAdAnalyticsSeriesQueryDto,
   TelegramAdInventoryDetailsQueryDto,
   TelegramAdInventoryRebuildDto,
@@ -135,12 +136,14 @@ export class TelegramAdSalesService {
     this.saleReadService = new TelegramAdSalesSaleReadService(
       prisma,
       workspaceService,
+      currencyConversionService,
     );
     this.availabilityReader = new TelegramAdSalesAvailabilityReader(
       prisma,
       this.pricingReader,
       (workspaceId, sales) =>
         hydrateManagedTelegramPosts(this.prisma, workspaceId, sales),
+      this.currencyConversionService,
     );
   }
   private availabilityCacheKey(params: {
@@ -151,6 +154,7 @@ export class TelegramAdSalesService {
     from: string;
     to: string;
     cacheBust?: string;
+    displayCurrency?: string;
   }) {
     return [
       'telegram-ad-sales',
@@ -162,6 +166,7 @@ export class TelegramAdSalesService {
       [...params.channelIds].sort().join(','),
       [...(params.productIds ?? [])].sort().join(',') || 'all-products',
       params.cacheBust ?? 'cached',
+      params.displayCurrency ?? 'native',
     ].join(':');
   }
   private invalidateAvailabilityCache(workspaceId: string) {
@@ -482,8 +487,8 @@ export class TelegramAdSalesService {
   analyticsSummary(userId: string, query: TelegramAdAnalyticsQueryDto) {
     return performanceAnalytics.analyticsSummary(this.operations, userId, query);
   }
-  channelAnalytics(userId: string, channelId: string, query: TelegramAdAnalyticsQueryDto) {
-    return performanceAnalytics.channelAnalytics(this.operations, userId, channelId, query);
+  channelAnalytics(userId: string, channelId: string, query: TelegramAdChannelAnalyticsQueryDto) {
+    return performanceAnalytics.channelAnalytics(this.operations, userId, channelId, query, this.currencyConversionService);
   }
   analyticsOverview(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
     return performanceAnalytics.analyticsOverview(this.operations, userId, query);
@@ -562,6 +567,16 @@ export class TelegramAdSalesService {
   }
   getSale(userId: string, id: string) {
     return saleRecords.getSale(this.operations, userId, id);
+  }
+
+  getSaleForDisplay(workspaceId: string, id: string, currency?: string) {
+    return saleRecords.getSaleForDisplay(
+      this.operations,
+      this.currencyConversionService,
+      workspaceId,
+      id,
+      currency,
+    );
   }
   createSale(userId: string, dto: CreateTelegramAdSaleDto) {
     return saleRecords.createSale(this.operations, userId, dto);

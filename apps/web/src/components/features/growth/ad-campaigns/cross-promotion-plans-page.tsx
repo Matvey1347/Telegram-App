@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
+import { CrossPromotionPublicationTimeMoveModal } from "./cross-promotion-publication-time-move-modal";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
 import { PromoFormModal } from "./promo-form-modal";
@@ -41,6 +42,7 @@ import {
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
 import { useAppToast } from "@/providers/toast-provider";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 import {
   CrossPromotionPlanStatusTabs,
@@ -65,7 +67,18 @@ export function CrossPromotionPlansPage({
   kind: CrossPromotionPlanKind;
   sectionTabs: ReactNode;
 }) {
+  return <AppShell><CrossPromotionPlansContent kind={kind} sectionTabs={sectionTabs} /></AppShell>;
+}
+
+function CrossPromotionPlansContent({
+  kind,
+  sectionTabs,
+}: {
+  kind: CrossPromotionPlanKind;
+  sectionTabs: ReactNode;
+}) {
   const searchParams = useSearchParams();
+  const displayCurrency = useFinanceValuationCurrency();
   const i18n = useOptionalI18n();
   const requestedPlanId = searchParams.get("planId");
   const openedPlanIdRef = useRef<string | null>(null);
@@ -107,13 +120,14 @@ export function CrossPromotionPlansPage({
   };
   const [deletePlan, setDeletePlan] = useState<CrossPromotionPlan | null>(null);
   const [previewPromoId, setPreviewPromoId] = useState<string | null>(null);
+  const [moveTimePlan, setMoveTimePlan] = useState<CrossPromotionPlan | null>(null);
   const [planTab, setPlanTab] = useState<CrossPromotionPlanTab>("ACTIVE");
   const plansQuery = useQuery({
     queryKey: crossPromotionPlanKeys.combined,
     queryFn: crossPromotionPlansApi.listAll,
   });
   const folderStatus: MutualPromotionFolderListStatus = planTab === "DRAFT" ? "ACTIVE" : planTab;
-  const folderListParams = { pageSize: 12, status: folderStatus };
+  const folderListParams = { pageSize: 12, status: folderStatus, displayCurrency };
   const foldersQuery = useInfiniteQuery({
     queryKey: [...mutualPromotionFolderKeys.list(folderListParams), "feed"],
     queryFn: ({ pageParam }) => mutualPromotionFoldersApi.list({ ...folderListParams, page: pageParam }),
@@ -479,7 +493,7 @@ export function CrossPromotionPlansPage({
   if (planTab === "COMPLETED") entries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   const loading = plansQuery.isLoading || (planTab !== "DRAFT" && foldersQuery.isLoading);
   return (
-    <AppShell>
+    <>
       <PageHeader
         title={header.title}
         subtitle={header.subtitle}
@@ -556,6 +570,7 @@ export function CrossPromotionPlansPage({
                     sendingToBot={sendToBotMutation.isPending}
                     onOpenPromo={setPreviewPromoId}
                     onRefreshInviteLinks={(source) => refreshInviteLinksMutation.mutate(source.id)}
+                    onMoveTime={setMoveTimePlan}
                     refreshingInviteLinks={
                       refreshInviteLinksMutation.isPending && refreshInviteLinksMutation.variables === plan.id
                     }
@@ -679,6 +694,7 @@ export function CrossPromotionPlansPage({
           setPreviewPromoId(null);
         }}
       />
+      <CrossPromotionPublicationTimeMoveModal plan={moveTimePlan} onClose={() => setMoveTimePlan(null)} />
       <ConfirmDeleteModal
         open={Boolean(deletePlan)}
         onClose={() => setDeletePlan(null)}
@@ -690,6 +706,6 @@ export function CrossPromotionPlansPage({
           setDeletePlan(null);
         }}
       />
-    </AppShell>
+    </>
   );
 }

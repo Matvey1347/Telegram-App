@@ -70,6 +70,13 @@ export default function AdsPage() {
       sectionTabs={sectionTabs}
     />
   ) : (
-    <AdCampaignsPage sectionTabs={sectionTabs} topSection={section} filtersOpen={filtersOpen} filterPresentation={filterPresentation} />
+    <AppShell>
+      <AdCampaignsPage
+        sectionTabs={sectionTabs}
+        topSection={section}
+        filtersOpen={filtersOpen}
+        filterPresentation={filterPresentation}
+      />
+    </AppShell>
   );
 }

@@ -1,4 +1,5 @@
 import type { ResolvedEmoji } from "./resolved-emoji";
+import type { DisplayMoney } from "./display-money";
 
 export type TelegramPublicationSlotKind = "CONTENT" | "AD";
 
@@ -91,9 +92,13 @@ export type TelegramPublicationPlanCalendarEvent = {
   slotId: string | null;
   adSaleId?: string | null;
   /** Agreed deal total when available in the workspace primary currency. */
-  dealAmount?: { amount: string; currency: string };
+  dealAmount?: DisplayMoney;
   /** Sum of available observations for the displayed publication placements. */
   observedViews?: number;
+  /** Join requests that arrived on the plan's tracked links; absent until observed. */
+  observedRequests?: number;
+  /** Subscribers who joined after requests were admitted; absent until observed. */
+  observedSubscribers?: number;
   crossPromotionPlanId?: string | null;
   /** The event's channel is a test channel (`TelegramChannel.isTest`). */
   channelIsTest?: boolean;

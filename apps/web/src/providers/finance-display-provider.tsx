@@ -7,6 +7,7 @@ import { currencyKeys } from "@/lib/query-keys";
 
 type FinanceDisplay = {
   currency?: string;
+  primaryCurrency?: string;
   rates?: ExchangeRate[];
   canChoose: boolean;
   setCurrency: (currency: string) => void;
@@ -47,9 +48,14 @@ export function FinanceDisplayProvider({
     enabled: canChoose && loadRates,
     refetchOnWindowFocus: false,
   });
-  return <DisplayContext.Provider value={{ currency: canChoose ? preference ?? primaryCurrency : undefined, rates, setCurrency, canChoose: canChoose && Boolean(storageKey) }}>
+  return <DisplayContext.Provider value={{ currency: canChoose ? preference ?? primaryCurrency : undefined, primaryCurrency, rates, setCurrency, canChoose: canChoose && Boolean(storageKey) }}>
     {children}
   </DisplayContext.Provider>;
 }
 
 export const useFinanceDisplay = () => useContext(DisplayContext);
+
+export function useFinanceValuationCurrency() {
+  const { currency, primaryCurrency } = useFinanceDisplay();
+  return currency ?? primaryCurrency;
+}

@@ -2,6 +2,80 @@ import { linkedChannelPayment } from './telegram-channel-ad-sale-revenue.test-fi
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 
 describe('TelegramChannelFinancialReadService', () => {
+  it('values multiple network summaries and their price windows with one stored rate lookup', async () => {
+    const getRate = jest.fn().mockImplementation((from: string) => from === 'USD' ? 41 : null);
+    const prepareRateSource = jest.fn().mockResolvedValue({ getRate });
+    const service = new TelegramChannelFinancialReadService({} as never, { prepareRateSource } as never, {} as never);
+    const snapshots = [
+      {
+        currency: 'USD', totalAdSpend: 18, avgCpa: 0.5,
+        assetEconomics: {
+          currency: 'USD', revenue: 20,
+          formatPricing: { currency: 'USD', cpm: 3, h24: { estimatedPrice: 6, expectedViews: 2000 } },
+        },
+      },
+      { currency: 'EUR', totalAdSpend: 10, campaignsCount: 2 },
+    ];
+
+    await expect(service.displaySnapshots('workspace', 'UAH', snapshots)).resolves.toEqual([
+      {
+        currency: 'UAH', totalAdSpend: 738, avgCpa: 20.5,
+        assetEconomics: {
+          currency: 'UAH', revenue: 820,
+          formatPricing: { currency: 'UAH', cpm: 123, h24: { estimatedPrice: 246, expectedViews: 2000 } },
+        },
+      },
+      { currency: 'EUR', totalAdSpend: 10, campaignsCount: 2, rateNote: 'Exchange rate unavailable' },
+    ]);
+    expect(snapshots[0].assetEconomics?.formatPricing.h24.estimatedPrice).toBe(6);
+    expect(prepareRateSource).toHaveBeenCalledTimes(1);
+    expect(getRate.mock.calls).toEqual([['USD', 'UAH'], ['EUR', 'UAH']]);
+  });
+
+  it('values the overview and keeps a marked original purchase when its dated rate is missing', async () => {
+    const date = new Date('2026-07-26T08:00:00Z');
+    const conversion = {
+      prepareRateSource: jest.fn().mockResolvedValue({ getRate: () => 41 }),
+      prepareHistoricalRateSources: jest.fn().mockResolvedValue(new Map()),
+    };
+    const service = new TelegramChannelFinancialReadService({} as never, conversion as never, {} as never);
+
+    await expect(service.displaySummary('workspace', {
+      currency: 'USD', totalAdSpend: 18, avgCpa: 0.5,
+    }, 'UAH', { id: 'purchase', amount: 10, currency: 'EUR', date })).resolves.toEqual({
+      totalAdSpend: { amount: '738', currency: 'UAH' },
+      avgCpa: { amount: '20.5', currency: 'UAH' },
+      acquisitionCost: { amount: '10', currency: 'EUR', rateUnavailable: true },
+    });
+    expect(conversion.prepareRateSource).toHaveBeenCalledWith('workspace', undefined, { refreshMissing: false });
+    expect(conversion.prepareHistoricalRateSources).toHaveBeenCalledWith('workspace', [date]);
+  });
+
+  it('values card economics and base CPM together without changing native settings', async () => {
+    const prepareRateSource = jest.fn().mockResolvedValue({ getRate: (from: string) => from === 'USD' ? 40 : null });
+    const service = new TelegramChannelFinancialReadService({} as never, { prepareRateSource } as never, {} as never);
+    const assetEconomics = {
+      currency: 'USD', invested: 20, revenue: 10,
+      formatPricing: { currency: 'USD', cpm: 3, h24: { estimatedPrice: 3 } },
+    };
+
+    await expect(service.displayCards('workspace', 'UAH', [
+      { assetEconomics, adBaseCpm: '3', adBaseCurrency: 'EUR' },
+      { adBaseCpm: '2', adBaseCurrency: 'USD' },
+    ])).resolves.toEqual([
+      {
+        displayAssetEconomics: {
+          currency: 'UAH', invested: 800, revenue: 400,
+          formatPricing: { currency: 'UAH', cpm: 120, h24: { estimatedPrice: 120 } },
+        },
+        displayAdBaseCpm: { amount: '3', currency: 'EUR', rateUnavailable: true },
+      },
+      { displayAssetEconomics: undefined, displayAdBaseCpm: { amount: '80', currency: 'UAH' } },
+    ]);
+    expect(assetEconomics).toMatchObject({ currency: 'USD', invested: 20, formatPricing: { currency: 'USD', h24: { estimatedPrice: 3 } } });
+    expect(prepareRateSource).toHaveBeenCalledTimes(1);
+  });
+
   it('loads every financial, pricing, and currency source once for repeated 100-channel derivations', async () => {
     const prisma = {
       adCampaign: { findMany: jest.fn().mockResolvedValue([]) },

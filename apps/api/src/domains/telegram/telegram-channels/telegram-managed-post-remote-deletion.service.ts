@@ -72,10 +72,15 @@ export class TelegramManagedPostRemoteDeletionService {
     workspaceId: string;
     managedPostIds: string[];
     exactNativeSchedules?: boolean;
+    expectedVersion?: { postId: string; updatedAt: Date };
   }): Promise<ManagedPostRemoteDeletionResult> {
     const ids = [...new Set(input.managedPostIds.filter(Boolean))];
+    const version = input.expectedVersion;
+    const scope = version
+      ? { AND: { id: version.postId, updatedAt: version.updatedAt } }
+      : {};
     const posts = await this.prisma.telegramManagedPost.findMany({
-      where: { id: { in: ids }, workspaceId: input.workspaceId },
+      where: { id: { in: ids }, workspaceId: input.workspaceId, ...scope },
       select: {
         id: true,
         origin: true,
@@ -198,10 +203,11 @@ export class TelegramManagedPostRemoteDeletionService {
       }
     }
     if (deletedPostIds.length) {
-      await this.prisma.telegramManagedPost.updateMany({
+      const { count } = await this.prisma.telegramManagedPost.updateMany({
         where: {
           id: { in: deletedPostIds },
           workspaceId: input.workspaceId,
+          ...scope,
         },
         data: {
           status: TelegramManagedPostStatus.PUBLISHED,
@@ -212,6 +218,14 @@ export class TelegramManagedPostRemoteDeletionService {
           lastError: null,
         },
       });
+      if (version && count === 0) {
+        const result = results.find((item) => item.postId === version.postId);
+        if (result) {
+          result.success = false;
+          result.error =
+            'Managed post changed before the Telegram deletion could be recorded';
+        }
+      }
     }
     const failed = results.filter((result) => !result.success).length;
     return {

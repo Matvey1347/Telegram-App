@@ -1,6 +1,7 @@
 export * from "./constants/currencies";
 export * from "./constants/transaction-types";
 export * from "./constants/campaign-statuses";
+export * from "./ad-campaign-result-money";
 export * from "./types/post-groups";
 export * from "./types/operations";
 export * from "./types/workspace-jobs";
@@ -8,6 +9,7 @@ export * from "./types/operations-notifications";
 export * from "./types/application-logs";
 export * from "./types/scheduled-tasks";
 export * from "./types/telegram-publication-schedules";
+export * from "./types/display-money";
 export * from "./types/telegram-content-hypotheses";
 export * from "./types/telegram-unified-import";
 export * from "./types/telegram-bot-platform";

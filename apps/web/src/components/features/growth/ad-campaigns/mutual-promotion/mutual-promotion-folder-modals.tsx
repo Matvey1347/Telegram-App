@@ -24,6 +24,7 @@ import { MutualPromotionFolderDetailModal } from "./mutual-promotion-folder-deta
 import { MutualPromotionFolderDetailSkeletonModal } from "./mutual-promotion-folder-detail-skeleton-modal";
 import { MutualPromotionInviteLinksEditor } from "./mutual-promotion-invite-links-editor";
 import { useAppToast } from "@/providers/toast-provider";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import {
   invalidateMutualPromotionFinance,
   reconcileMutualPromotionFolder,
@@ -45,6 +46,7 @@ export function MutualPromotionFolderModals({
 }) {
   const queryClient = useQueryClient();
   const { setProgress } = useAppToast();
+  const displayCurrency = useFinanceValuationCurrency();
   const [formOpen, setFormOpen] = useState(flow.kind === "create");
   const [editingFolder, setEditingFolder] = useState<MutualPromotionFolderDetail | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(
@@ -56,8 +58,8 @@ export function MutualPromotionFolderModals({
     title: string;
   } | null>(null);
   const detailQuery = useQuery({
-    queryKey: mutualPromotionFolderKeys.detail(selectedFolderId ?? ""),
-    queryFn: () => mutualPromotionFoldersApi.get(selectedFolderId!),
+    queryKey: mutualPromotionFolderKeys.detail(selectedFolderId ?? "", displayCurrency),
+    queryFn: () => mutualPromotionFoldersApi.get(selectedFolderId!, displayCurrency),
     enabled: Boolean(selectedFolderId),
   });
   const resourcesEnabled = formOpen || Boolean(selectedFolderId);
@@ -197,9 +199,9 @@ export function MutualPromotionFolderModals({
     mutationFn: (folderId: string) => mutualPromotionFoldersApi.remove(folderId),
     onSuccess: async ({ id }) => {
       const deletedFolder = queryClient.getQueryData<MutualPromotionFolderDetail>(
-        mutualPromotionFolderKeys.detail(id),
+        mutualPromotionFolderKeys.detail(id, displayCurrency),
       );
-      queryClient.removeQueries({ queryKey: mutualPromotionFolderKeys.detail(id), exact: true });
+      queryClient.removeQueries({ queryKey: mutualPromotionFolderKeys.detail(id) });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [...mutualPromotionFolderKeys.all, "list"] }),
         queryClient.invalidateQueries({

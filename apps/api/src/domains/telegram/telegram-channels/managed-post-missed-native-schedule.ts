@@ -2,9 +2,13 @@ import type { TelegramManagedPost } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { normalizeManagedPostMarkup } from './telegram-managed-post-identity-text';
-import { nativePostContentMatch } from './telegram-managed-post-rescheduler-repair';
+import {
+  couldBeCaptionlessAlbumItem,
+  NATIVE_SCHEDULE_MISSING,
+  nativePostContentMatch,
+} from './telegram-managed-post-rescheduler-repair';
 
-export const NATIVE_SCHEDULE_MISSING = 'NATIVE_SCHEDULE_MISSING';
+export { NATIVE_SCHEDULE_MISSING } from './telegram-managed-post-rescheduler-repair';
 
 export type NativeScheduleEvidence = {
   senderId: string;
@@ -43,7 +47,8 @@ export async function markMissedNativeSchedule(
   const scheduledIds = new Set(post.telegramScheduledMessageIds);
   if (remote.scheduled.some(({ id }) => scheduledIds.has(id))) return false;
 
-  const slot = post.scheduledAt.getTime();
+  const scheduledAt = post.scheduledAt;
+  const slot = scheduledAt.getTime();
   const margin = (post.origin === 'TELEGRAM' ? 24 : 6) * 60 * 60_000;
   const matchesContent = nativePostContentMatch(
     normalizeManagedPostMarkup(post.text ?? ''),
@@ -54,13 +59,7 @@ export async function markMissedNativeSchedule(
     remote.recentPublished.some((message) => {
       const offset = message.date ? Date.parse(message.date) - slot : 0;
       // An album item can survive without its caption.
-      if (
-        hasMedia &&
-        message.hasMedia &&
-        !message.text &&
-        offset >= -1000 &&
-        offset <= 90_000
-      )
+      if (hasMedia && couldBeCaptionlessAlbumItem(message, scheduledAt))
         return true;
       return Math.abs(offset) <= margin && matchesContent(message);
     })

@@ -1,6 +1,8 @@
 /** Marks an unconfirmed physical shutdown; its session must remain reserved. */
 export class TelegramSessionCloseError extends Error {}
 
+const CLOSE_WAIT_MS = 5_000;
+
 type InvalidationHandler = (error: Error) => void | Promise<void>;
 
 type PoolEntry<T> = {
@@ -10,7 +12,7 @@ type PoolEntry<T> = {
   ready: Promise<T>;
   references: number;
   closing: boolean;
-  closePromise?: Promise<void>;
+  closePromise?: Promise<boolean>;
   invalidationNotified?: boolean;
   invalidationHandlers: Set<InvalidationHandler>;
 };
@@ -76,11 +78,11 @@ export class TelegramMtprotoSessionPool<T extends object> {
     });
   }
 
-  private closeEntry(entry: PoolEntry<T>, reason?: Error): Promise<void> {
+  private closeEntry(entry: PoolEntry<T>, reason?: Error): Promise<boolean> {
     if (entry.closePromise) return entry.closePromise;
     entry.closing = true;
     entry.controller.abort();
-    entry.closePromise = entry.ready
+    const closed = entry.ready
       .then(
         (client) => this.closePhysical(client),
         (error: unknown) => {
@@ -90,7 +92,17 @@ export class TelegramMtprotoSessionPool<T extends object> {
       .then(() => {
         if (this.entries.get(entry.key) === entry)
           this.entries.delete(entry.key);
+        return true;
       });
+    // Bound the caller's wait. Only the physical shutdown can free the key.
+    let timer: NodeJS.Timeout;
+    const timeout = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), CLOSE_WAIT_MS);
+      timer.unref();
+    });
+    entry.closePromise = Promise.race([closed, timeout]).finally(() =>
+      clearTimeout(timer),
+    );
     if (reason && !entry.invalidationNotified) {
       entry.invalidationNotified = true;
       const handlers = [...entry.invalidationHandlers];
@@ -112,7 +124,11 @@ export class TelegramMtprotoSessionPool<T extends object> {
     const entryKey = key ?? Symbol('unpersisted Telegram session');
     let entry = this.entries.get(entryKey);
     if (entry?.closing) {
-      await this.wait(this.closeEntry(entry), signal);
+      const closed = await this.wait(this.closeEntry(entry), signal);
+      if (!closed && this.entries.get(entryKey) === entry)
+        throw new TelegramSessionCloseError(
+          'Telegram transport shutdown timed out',
+        );
       return this.acquire(key, identity, open, signal);
     }
     if (entry && entry.identity !== identity)

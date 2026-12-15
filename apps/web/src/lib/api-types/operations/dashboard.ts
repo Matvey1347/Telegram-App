@@ -1,9 +1,9 @@
-import type { DashboardChannelBreakEven, DashboardAdvertisingRevenue, DashboardRequestPrice, DashboardRetainedEarnings, DashboardSalesMix, DashboardSpendingMix, DashboardTrafficSource } from "@telegram-system/shared";
+import type { DashboardChannelBreakEven, DashboardAdvertisingRevenue, DashboardHeadlineMoney, DashboardRequestPrice, DashboardRetainedEarnings, DashboardSalesMix, DashboardSpendingMix, DashboardTrafficSource, DisplayMoney } from "@telegram-system/shared";
 import type { Currency, Icon, ResolvedEmoji } from "../core";
-import type { TransactionType } from "../finance/finance";
 import type { AdCampaign } from "../growth/ad-campaigns";
 
 export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingRevenue & {
+  displayMoney?: DashboardHeadlineMoney;
   spendingMix?: DashboardSpendingMix;
   trafficSources?: DashboardTrafficSource[];
   salesMix?: DashboardSalesMix;
@@ -55,7 +55,8 @@ export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingR
   projectedPaybackMonths: number | null;
   revenueTransactionsCount: number;
   channelsWithRevenueCount: number;
-  adSpendForPeriod: number;
+  adSpendForPeriod: number | null;
+  adSpendForPeriodByCurrency?: DisplayMoney[];
   totalJoinedFromAds: number;
   averageCPA: number | null;
   campaignsCount: number;
@@ -74,42 +75,8 @@ export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingR
     profit: number;
     investments: number;
     cumulativeProfitAfterInvestments: number;
-    adSpend: number;
+    adSpend: number | null;
     joined: number;
-  }>;
-  categoryBreakdown: Array<{
-    id?: string | null;
-    name: string;
-    type: TransactionType;
-    flow: "income" | "expense" | "investment" | "adjustment";
-    bucket: "channels" | "other";
-    amount: number;
-    count: number;
-    excludedFromCashFlow: boolean;
-    iconId?: string | null;
-    icon?: Icon | null;
-    iconPresentation?: ResolvedEmoji | null;
-    transactions: Array<{
-      id: string;
-      description?: string | null;
-      date: string;
-      type: TransactionType;
-      amount: number;
-      currency: Currency;
-      amountInPrimaryCurrency: number;
-      iconPresentation?: ResolvedEmoji | null;
-      account?: {
-        id: string;
-        name: string;
-        currency: Currency;
-        iconPresentation?: ResolvedEmoji | null;
-      } | null;
-      telegramChannel?: {
-        id: string;
-        title: string;
-        photoUrl?: string | null;
-      } | null;
-    }>;
   }>;
   accountBalances: Array<{
     id: string;
@@ -129,9 +96,9 @@ export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingR
     photoUrl?: string | null;
     revenue: number;
     allTimeRevenue: number;
-    spend: number;
+    spend: number | null;
     acquisitionCost: number;
-    net: number;
+    net: number | null;
     remainingToBreakEven: number;
     projectedPaybackMonths: number | null;
     joined: number;

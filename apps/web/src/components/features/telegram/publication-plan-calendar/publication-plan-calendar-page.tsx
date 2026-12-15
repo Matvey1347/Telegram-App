@@ -25,6 +25,7 @@ import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { EventMarker, PublicationCalendarSlotModal } from "./publication-calendar-slot-modal";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 import {
@@ -108,6 +109,11 @@ function eventTone(event: TelegramPublicationPlanCalendarEvent) {
 }
 
 export function PublicationPlanCalendarPage() {
+  return <AppShell><PublicationPlanCalendar /></AppShell>;
+}
+
+function PublicationPlanCalendar() {
+  const { currency: displayCurrency } = useFinanceDisplay();
   const timezone = useWorkspaceTimezone();
   const [view, setView] = useState<CalendarView>("month");
   const [cursor, setCursor] = useState(() => new Date());
@@ -153,15 +159,16 @@ export function PublicationPlanCalendarPage() {
       ).toISOString(),
     };
   }, [cursor, range, timezone, view]);
+  const calendarParams = displayCurrency ? { ...requestRange, displayCurrency } : requestRange;
   const calendarQuery = useQuery({
     queryKey: telegramPublicationScheduleKeys.calendar(
       calendarRequestScheduleId,
-      requestRange,
+      calendarParams,
     ),
     queryFn: () =>
       telegramPublicationSchedulesApi.calendar(
         explicitScheduleId,
-        requestRange,
+        calendarParams,
       ),
     // Resolve the default schedule on the server while the selector list loads,
     // avoiding a list → calendar request waterfall on a cold visit.
@@ -233,7 +240,7 @@ export function PublicationPlanCalendarPage() {
   const today = calendarDateKey(new Date().toISOString(), timezone);
 
   return (
-    <AppShell>
+    <>
       <PageTabHead title="Publication calendar" emoji="🗓️" color="#2563eb" />
       <PageHeader
         title="Publication calendar"
@@ -374,11 +381,18 @@ export function PublicationPlanCalendarPage() {
                       </div>
                       <div className="space-y-1">
                         {[
-                          ...rows.map((slot) => ({
-                            type: "slot" as const,
-                            scheduledAt: slot.scheduledAt,
-                            slot,
-                          })),
+                          ...rows.flatMap((slot) => {
+                            const events = dayItems?.eventsBySlot.get(`${slot.slotId}:${slot.scheduledAt}`) ?? [];
+                            const live = events.filter((event) => !event.channelIsTest);
+                            const test = events.filter((event) => event.channelIsTest);
+                            const groups = live.length && test.length ? [live, test] : [events];
+                            return groups.map((group) => ({
+                              type: "slot" as const,
+                              scheduledAt: slot.scheduledAt,
+                              slot,
+                              events: group,
+                            }));
+                          }),
                           ...outside.map((event) => ({
                             type: "outside" as const,
                             scheduledAt: event.scheduledAt,
@@ -396,7 +410,7 @@ export function PublicationPlanCalendarPage() {
                                   key={event.id}
                                   type="button"
                                   onClick={() => openEvent(event)}
-                                  className={`flex w-full items-center gap-1.5 rounded-md border border-dashed px-1.5 py-1 text-left text-[10px] font-medium ${vpConflicts.includes(event) ? "border-rose-700 bg-rose-950/30 text-rose-100" : eventTone(event)}`}
+                                  className={`grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5 rounded-md border border-dashed px-1.5 py-1 text-left text-[10px] font-medium ${vpConflicts.includes(event) ? "border-rose-700 bg-rose-950/30 text-rose-100" : eventTone(event)}`}
                                 >
                                   <span className="shrink-0">
                                     {calendarDisplayTime(event.scheduledAt, timezone)}
@@ -404,26 +418,23 @@ export function PublicationPlanCalendarPage() {
                                   <span className="min-w-0 flex-1 truncate">
                                     {event.title}
                                   </span>
-                                  <EventMarker event={event} />
+                                  <span className="col-span-2"><EventMarker event={event} /></span>
                                 </button>
                               );
                             }
-                            const { slot } = entry;
-                            const events = dayItems?.eventsBySlot.get(
-                              `${slot.slotId}:${slot.scheduledAt}`,
-                            ) ?? [];
+                            const { slot, events } = entry;
                             const conflicting = conflictingSlotEvents(events);
                             const conflict = conflicting.length > 0;
                             return (
                               <button
-                                key={`${slot.slotId}:${slot.scheduledAt}`}
+                                key={`${slot.slotId}:${slot.scheduledAt}:${events[0]?.channelIsTest === true}`}
                                 type="button"
                                 disabled={!events.length}
                                 onClick={() => {
                                   if (events.length > 1) setConflictEvents(events);
                                   else if (events[0]) openEvent(events[0]);
                                 }}
-                                className={`flex w-full items-center gap-1.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-medium ${conflict ? "border-rose-700 bg-rose-950/30 text-rose-100" : events.length ? eventTone(events[0]) : "border-neutral-800 bg-neutral-950/70 text-neutral-400"}`}
+                                className={`grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-medium ${conflict ? "border-rose-700 bg-rose-950/30 text-rose-100" : events.length ? eventTone(events[0]) : "border-neutral-800 bg-neutral-950/70 text-neutral-400"}`}
                               >
                                 <span className="shrink-0">{slot.time}</span>
                                 <span className="min-w-0 flex-1 truncate">
@@ -432,15 +443,11 @@ export function PublicationPlanCalendarPage() {
                                     : "Ad slot"}
                                 </span>
                                 {events.length ? (
-                                  <EventMarker
-                                    event={events[0]}
-                                    showDealAmount={events.length === 1}
-                                    showTestBadge={events.every((event) => event.channelIsTest === true)}
-                                  />
-                                ) : (
-                                  <span className="text-neutral-600">—</span>
-                                )}
-                                {conflict ? <TriangleAlert size={11} /> : null}
+                                  <span className="col-span-2 flex min-w-0 items-center gap-1">
+                                    <EventMarker event={events[0]} showDealAmount={events.length === 1} />
+                                    {conflict ? <TriangleAlert className="shrink-0" size={11} /> : null}
+                                  </span>
+                                ) : null}
                               </button>
                             );
                           })}
@@ -462,7 +469,8 @@ export function PublicationPlanCalendarPage() {
       <PublicationCalendarEventEditor
         event={editorEvent}
         onClose={() => setEditorEvent(null)}
+        displayCurrency={displayCurrency}
       />
-    </AppShell>
+    </>
   );
 }

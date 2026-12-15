@@ -377,6 +377,7 @@ function createService() {
   const currencyConversionService: any = {
     getRate: jest.fn().mockResolvedValue(1),
     convertCurrency: jest.fn(),
+    prepareHistoricalRateSources: jest.fn(),
   };
   const financeCategoriesService: any = {
     ensureSystemCategories: jest.fn().mockResolvedValue(undefined),
@@ -608,6 +609,63 @@ describe('TelegramAdSalesService', () => {
         where: { workspaceId: 'ws-1', advertiserId: 'advertiser-1' },
       }),
     );
+  });
+
+  it.each([
+    ['UAH', 41, { amount: '738', currency: 'UAH' }],
+    ['USD', null, { amount: '18', currency: 'USD' }],
+    ['UAH', null, { amount: '18', currency: 'USD', rateUnavailable: true }],
+  ])('values a USD deal displayed in %s with dated rate %s', async (currency, rate, expected) => {
+    const { service, prisma, currencyConversionService } = createService();
+    const sale = makeSale({ externalAgreedAmount: decimal(18), placements: [] });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(
+      new Map([[sale.createdAt.toISOString(), { getRate: jest.fn().mockResolvedValue(rate) }]]),
+    );
+
+    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, currency);
+
+    expect(result.displayAgreedAmount).toEqual(expected);
+    expect(result.totalAgreedAmount).toBe('18');
+    expect(prisma.telegramAdSale.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: sale.id, workspaceId: sale.workspaceId } }),
+    );
+    if (currency === 'USD') {
+      expect(currencyConversionService.prepareHistoricalRateSources).not.toHaveBeenCalled();
+    } else {
+      expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledWith(sale.workspaceId, [sale.createdAt]);
+    }
+  });
+
+  it('values placement and payment displays on their respective dates and keeps missing-rate amounts', async () => {
+    const { service, prisma, currencyConversionService } = createService();
+    const payment = makePayment();
+    const sale = makeSale({
+      placements: [
+        makePlacement({ agreedPrice: decimal(18) }),
+        makePlacement({ id: 'eur-placement', currency: 'EUR', agreedPrice: decimal(5) }),
+      ],
+      payments: [payment],
+    });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(new Map([
+      [sale.createdAt.toISOString(), { getRate: (from: string) => from === 'USD' ? 40 : null }],
+      [payment.paidAt.toISOString(), { getRate: () => 41 }],
+    ]));
+
+    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, 'UAH');
+
+    expect(result.displayAgreedByCurrency).toEqual([
+      { amount: '5', currency: 'EUR', rateUnavailable: true },
+      { amount: '720', currency: 'UAH' },
+    ]);
+    expect(result.displayPlacementAmounts).toEqual({
+      'placement-1': [{ amount: '4920', currency: 'UAH' }],
+      'eur-placement': [{ amount: '5', currency: 'EUR', rateUnavailable: true }],
+    });
+    expect(result.displayPaymentAmounts).toEqual({ 'payment-1': { amount: '4920', currency: 'UAH' } });
+    expect(result.payments[0].amount).toBe('120');
+    expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledTimes(1);
   });
 
   it('hydrates deal-detail metrics from the same managed post as the sale list', async () => {
@@ -2198,6 +2256,7 @@ describe('TelegramAdSalesService', () => {
       telegramIdVerificationStatus: 'VERIFIED',
       publishedAt: new Date('2026-08-01T18:00:00.000Z'),
       telegramMessageIds: ['42'],
+      text: '**Offer**',
     });
     prisma.telegramPost.findFirst.mockResolvedValue({
       id: 'post-1',
@@ -2229,6 +2288,7 @@ describe('TelegramAdSalesService', () => {
         where: { id: 'placement-1' },
         data: expect.objectContaining({
           managedPostId: 'managed-post-1',
+          creativeSnapshot: { preview: 'Offer', mediaKind: null },
           status: TelegramAdPlacementStatus.PUBLISHED,
           telegramPostId: 'post-1',
           publishedAt: new Date('2026-08-01T18:00:00.000Z'),

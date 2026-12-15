@@ -6,6 +6,7 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES } from './telegram-ad-sales-reservation';
 import { TelegramAdAvailabilityQueryDto } from './dto';
@@ -15,6 +16,7 @@ import {
 } from './telegram-ad-sales-availability-builder';
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
 import { materializeDefaultAdSalesProductsForChannels } from './telegram-ad-sales-default-products';
+import { valueAdSalesAvailability } from './telegram-ad-sales-availability-display-money';
 
 type HydratablePlacement = {
   telegramChannelId: string;
@@ -38,6 +40,7 @@ export class TelegramAdSalesAvailabilityReader {
       workspaceId: string,
       sales: Array<{ placements: HydratablePlacement[] }>,
     ) => Promise<void>,
+    private readonly conversion: CurrencyConversionService,
   ) {}
 
   async read(
@@ -191,6 +194,7 @@ export class TelegramAdSalesAvailabilityReader {
               },
             },
             status: true,
+            createdAt: true,
             financeSkipped: true,
             placements: { select: { agreedPrice: true } },
             payments: {
@@ -306,7 +310,7 @@ export class TelegramAdSalesAvailabilityReader {
         ),
       ]),
     );
-    return buildAdSalesAvailability({
+    const calendar = buildAdSalesAvailability({
       from,
       to,
       fromText: dto.from,
@@ -321,6 +325,10 @@ export class TelegramAdSalesAvailabilityReader {
       telegramPosts,
       managedOrganicPosts,
     });
+    if (dto.displayCurrency) {
+      await valueAdSalesAvailability(this.conversion, workspaceId, dto.displayCurrency, calendar.slots, sales, placements);
+    }
+    return calendar;
   }
 }
 

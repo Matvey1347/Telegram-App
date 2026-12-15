@@ -10,6 +10,8 @@ const targets = [
 ];
 const icons = [
   'groshly-icon.png',
+  'groshly-apple-touch.png',
+  'groshly-dev-apple-touch.png',
   'groshly-icon-transparent.png',
   'groshly-dev-icon-transparent.png',
   'groshly-dev-icon.png',

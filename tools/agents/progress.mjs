@@ -8,9 +8,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
+import { costFlags, optimizerReport, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
+import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -21,6 +21,7 @@ export const STATUSES = {
   accepting: { label: "на проде, идёт проверка агентом", color: "#4a90d9" },
   in_progress: { label: "в работе", color: "#e0a526" },
   queued: { label: "в очереди", color: "#c9ced6" },
+  blocked: { label: "заблокировано: 2 раунда ревью без мержа или блокер", color: "#e05a4f" },
 };
 export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
 export const STAGES = { 1: "Этап 1 · починка существующего", 2: "Этап 2 · новый функционал", 3: "Этап 3 · AI-автоматизация" };
@@ -53,7 +54,7 @@ export function parseTask(text, file = "?") {
 
 export function loadTasks(dir = join(ROOT, "tasks")) {
   const tasks = readdirSync(dir)
-    .filter((f) => f.endsWith(".md") && f !== "README.md")
+    .filter((f) => f.endsWith(".md") && f !== "README.md" && f !== "optimizer.md")
     .map((f) => parseTask(readFileSync(join(dir, f), "utf8"), f));
   const ids = new Set();
   for (const t of tasks) {
@@ -236,6 +237,7 @@ function publish({ dir, deploy = true, signature, mainCommit } = {}) {
   const { out, snapshots, latest } = buildSite(deploy ? {} : { out: LOCAL_SITE_DIR, snapDir: LOCAL_SNAP_DIR });
   console.error(`site: ${snapshots} snapshots in ${out}`);
   if (!deploy) return "built";
+  console.error(`progress host: ${progressHostPublisher()(out)}`);
   const previous = readPublication(dir);
   const pending = { at: latest?.at, reason: "pending", signature, mainCommit };
   recordPublication(dir, { ...previous, pending });
@@ -254,6 +256,15 @@ ${e.message}`)
   return "published";
 }
 
+// A short or unusable T3 report must not erase the last valid 30-day
+// reconciliation: keep the published one with its own dates and read time.
+export function keepPublishedT3(snap, readPublished) {
+  if (snap.spend?.t3?.byProvider) return snap;
+  const kept = readPublished()?.spend?.t3;
+  if (kept?.byProvider) snap.spend = { ...snap.spend, t3: kept };
+  return snap;
+}
+
 export function siteSignature({ tasks, spend, merges = [] }) {
   const cents = (usd) => Math.round((usd ?? 0) * 100);
   const totals = (row) => row && [
@@ -267,7 +278,7 @@ export function siteSignature({ tasks, spend, merges = [] }) {
     Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
     totals(spend.coordination),
     totals(spend.otherProjects),
-    t3 && [t3.sinceDay, t3.untilDay, Object.entries(t3.byProvider).sort()
+    t3 && [t3.sinceDay, t3.untilDay, t3.timeZone ?? null, Object.entries(t3.byProvider).sort()
       .map(([provider, row]) => [provider, cents(row.usd), row.unpricedRecords])],
   ]);
 }
@@ -303,6 +314,7 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
       snapshot = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha });
     }
     const snap = snapshot;
+    keepPublishedT3(snap, () => readPublishedSnapshot(previous));
     const localSigFile = join(dir, "site-last-local-signature");
     const { at: _at, ...localData } = snap;
     const localSig = JSON.stringify(localData);
@@ -477,6 +489,19 @@ async function main([cmd, ...rest]) {
       writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
       console.log(`created tasks/${task.file}`);
     }
+  } else if (cmd === "optimizer-report") {
+    // Weekly/event report (R103): prints, or with --write saves tasks/optimizer.md for the digest.
+    const tasks = loadTasks();
+    const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
+    const { text } = optimizerReport(tasks, state);
+    if (o.write) writeFileSync(join(ROOT, "tasks", "optimizer.md"), text);
+    console.log(text);
+  } else if (cmd === "context") {
+    // Coordinator thread context limit (R103): exit 1 when a thread must be recreated.
+    const { coordinatorContext } = await import("./coordinator-context.mjs");
+    const r = coordinatorContext({ projectsDir: join(process.env.HOME ?? "", ".claude", "projects"), limit: o.limit ? Number(o.limit) : undefined });
+    console.log(r.line);
+    if (r.over.length) process.exitCode = 1;
   } else if (cmd === "budget") {
     const tasks = loadMainTasks();
     const { perTask } = collect({ tasks, config: readConfig() });
@@ -485,7 +510,7 @@ async function main([cmd, ...rest]) {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
   }
 }
 

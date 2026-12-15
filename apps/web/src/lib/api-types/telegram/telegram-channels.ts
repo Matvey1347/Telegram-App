@@ -15,7 +15,9 @@ import type {
   TelegramChannelTrafficAttributionPreview,
   TelegramChannelSystemBotConnection,
   TelegramPublishingCapabilities,
+  TelegramPendingJoinRequestsCount,
   TelegramChannelAvatarEmojiState,
+  DisplayMoney,
 } from "@telegram-system/shared";
 
 export type TelegramChannelAdAnalysisStatus =
@@ -172,11 +174,13 @@ export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState
     audienceTrend?: TelegramChannelAudienceTrend | null;
     hasPublicationSchedule?: boolean;
     financialSummary: TelegramChannelFinancialSummary;
+    displayAssetEconomics?: TelegramChannelFinancialSummary["assetEconomics"];
+    displayAdBaseCpm?: DisplayMoney | null;
     trafficAttribution?: TelegramChannelTrafficAttributionPreview | null;
     bookingSchedule?: {
       futureScheduledTotal: number;
       draftTotal: number;
-      pendingJoinRequests: number;
+      pendingJoinRequests: TelegramPendingJoinRequestsCount;
       lastScheduledAt: string | null;
       nextAvailableDate?: string | null;
       bookedThroughDate?: string | null;

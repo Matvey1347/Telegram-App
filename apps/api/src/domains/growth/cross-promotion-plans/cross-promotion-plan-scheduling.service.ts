@@ -34,7 +34,6 @@ export class CrossPromotionPlanSchedulingService {
       plans,
       telegramChannels,
       systemPostGroups,
-      remoteDeletion,
     );
     this.replacement = new CrossPromotionPlacementReplacement(
       plans,

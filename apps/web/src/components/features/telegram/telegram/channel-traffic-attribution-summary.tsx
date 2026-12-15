@@ -133,13 +133,14 @@ export function ChannelTrafficAttributionSummary({
   const currentRequests =
     trendMetrics?.pendingJoinRequests?.current ??
     channel.preview?.bookingSchedule?.pendingJoinRequests ??
-    0;
+    null;
   // Historical snapshots made before request tracking store no counter. Use
   // the agreed zero baseline so Total and Difference remain visible.
   const baselineRequests = trendMetrics?.pendingJoinRequests?.previous ?? 0;
-  const joinRequestChange = currentRequests - baselineRequests;
+  const joinRequestChange =
+    currentRequests == null ? null : currentRequests - baselineRequests;
   const totalPrevious =
-    trendMetrics?.subscribers && baselineRequests != null
+    trendMetrics?.subscribers
       ? trendMetrics.subscribers.previous + baselineRequests
       : null;
   const totalCurrent =
@@ -203,7 +204,7 @@ export function ChannelTrafficAttributionSummary({
                 {number(trendMetrics!.subscribers!.previous)}
               </span>
               <span className="text-right text-neutral-200">
-                {baselineRequests != null ? number(baselineRequests) : "—"}
+                {number(baselineRequests)}
               </span>
               <span className="text-right text-neutral-200">
                 {totalPrevious != null ? number(totalPrevious) : "—"}

@@ -173,6 +173,27 @@ describe('TelegramManagedPostScheduleIntentService.converge', () => {
     expect(post).toMatchObject({ scheduledAt: from, scheduleTargetAt: to });
   });
 
+  it('reads the whole album after Telegram refuses an edit following a successful edit', async () => {
+    const { post, queue, mtproto, converge, from, to } = setup();
+    mtproto.editScheduledMessagesDate.mockImplementationOnce(
+      ({ scheduleAt }: { scheduleAt: Date }) => {
+        queue.set('11', iso(scheduleAt));
+        return Promise.reject(
+          new TelegramScheduledMoveRefused('CHAT_ADMIN_REQUIRED'),
+        );
+      },
+    );
+
+    await expect(converge()).resolves.toMatchObject({
+      state: 'PENDING',
+      scheduledAt: null,
+      error: 'CHAT_ADMIN_REQUIRED',
+    });
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(2);
+    expect([...queue.values()]).toEqual([iso(to), iso(from)]);
+    expect(post.scheduledAt).toEqual(from);
+  });
+
   it('W4: stops when the stored message IDs left the queue', async () => {
     const { post, queue, mtproto, converge, from } = setup();
     mtproto.editScheduledMessagesDate.mockImplementationOnce(() => {

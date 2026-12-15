@@ -1,4 +1,5 @@
 import type { CrmConversationState } from './telegram-crm';
+import type { DisplayMoney } from './display-money';
 
 export const CRM_MANUAL_SALES_STATUSES = ['INTERESTED', 'CLOSED', 'DO_NOT_CONTACT', 'HUMAN_REVIEW', 'VIP', 'VP'] as const;
 export type CrmManualSalesStatus = (typeof CRM_MANUAL_SALES_STATUSES)[number];
@@ -62,7 +63,7 @@ export type CrmSalesStatusInput = { manualStatus: CrmManualSalesStatus | null };
 export type CrmScheduleFollowUpInput = { at: string; title?: string };
 export type CrmFollowUpActionInput = { action: 'RESCHEDULE' | 'SNOOZE' | 'CANCEL' | 'COMPLETE'; at?: string };
 
-export type CrmCurrencyAmount = { currency: string; amount: string };
+export type CrmCurrencyAmount = DisplayMoney;
 export type CrmPurchaseSummary = {
   dealCount: number;
   purchaseCount: number;

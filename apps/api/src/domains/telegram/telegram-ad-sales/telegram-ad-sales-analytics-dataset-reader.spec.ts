@@ -178,6 +178,7 @@ describe('TelegramAdSalesAnalyticsDatasetReader', () => {
       {
         amount: decimal(50),
         amountInPrimaryCurrency: decimal(50),
+        paidAt,
         payment: { status: 'ACTIVE' },
       },
     ]);

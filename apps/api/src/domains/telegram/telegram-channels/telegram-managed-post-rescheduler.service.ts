@@ -9,7 +9,8 @@ import {
   historyCandidatesForReschedule,
   overlappingNativeSchedules,
   requestedRescheduleOutcomes,
-  ordinaryScheduledPostWhere,
+  channelReschedulePostWhere,
+  NATIVE_SCHEDULE_MISSING_GRACE_MS,
   preservedScheduleStage,
 } from './telegram-managed-post-rescheduler-repair';
 import { Injectable } from '@nestjs/common';
@@ -83,7 +84,7 @@ export class TelegramManagedPostReschedulerService {
       0,
     );
     const posts = await this.prisma.telegramManagedPost.findMany({
-      where: ordinaryScheduledPostWhere(workspaceId, channelId, postIds),
+      where: channelReschedulePostWhere(workspaceId, channelId, postIds),
       orderBy: { scheduledAt: 'asc' },
     });
     const results = await requestedRescheduleOutcomes(
@@ -224,7 +225,8 @@ export class TelegramManagedPostReschedulerService {
       progressFor(index, post, 'RECONCILING_TELEGRAM');
       const scheduledAt = post.scheduledAt;
       const scheduledIds = post.telegramScheduledMessageIds ?? [];
-      const future = Boolean(scheduledAt && scheduledAt > now);
+      const future =
+        post.status === 'SCHEDULED' && Boolean(scheduledAt && scheduledAt > now);
       const accountId = post.sourceId ?? '';
       const accountContext = accountContexts.get(accountId);
       const overlap = overlapping.has(post.id);
@@ -259,16 +261,30 @@ export class TelegramManagedPostReschedulerService {
         const admission = await this.prisma.telegramManagedPost.updateMany({
           where: {
             id: post.id,
-            ...ordinaryScheduledPostWhere(workspaceId, channelId),
+            ...channelReschedulePostWhere(workspaceId, channelId),
+            status: post.status,
             updatedAt: post.updatedAt,
-            sendOperations: { none: { status: { in: ['STARTED', 'UNKNOWN'] } } },
-            AND: [{ OR: [
-              { nativeRecovery: { is: null } },
-              { nativeRecovery: { is: { status: { notIn: ['STARTED', 'UNKNOWN'] } } } },
-            ] }],
-            OR: [
-              { deliveryClaimOwner: null },
-              { deliveryClaimExpiresAt: { lte: new Date() } },
+            scheduleTargetAt: null,
+            sendOperations: {
+              none: { status: { in: ['STARTED', 'UNKNOWN'] } },
+            },
+            AND: [
+              {
+                OR: [
+                  { nativeRecovery: { is: null } },
+                  {
+                    nativeRecovery: {
+                      is: { status: { notIn: ['STARTED', 'UNKNOWN'] } },
+                    },
+                  },
+                ],
+              },
+              {
+                OR: [
+                  { deliveryClaimOwner: null },
+                  { deliveryClaimExpiresAt: { lte: new Date() } },
+                ],
+              },
             ],
           },
           data: {
@@ -395,26 +411,43 @@ export class TelegramManagedPostReschedulerService {
                 'LOCAL send has delivery evidence but no unique Telegram publication match. Reconcile the send journal before retrying.',
               );
             }
-            await returnScheduledPostToDraft(
-              {
-                prisma: this.prisma,
-                owner,
-                access: this.access,
-                revisions: this.revisions,
-                groups: this.groups,
-              },
-              userId,
+          } else {
+            if (
+              !scheduledAt ||
+              now.getTime() - scheduledAt.getTime() <
+                NATIVE_SCHEDULE_MISSING_GRACE_MS
+            )
+              throw new Error(
+                'Wait until 15 minutes after the scheduled time before treating this post as missed.',
+              );
+            await assertMissingNativeScheduleRepairable({
+              prisma: this.prisma,
+              identity: this.identity,
+              post,
+              context: accountContext,
               workspaceId,
               channelId,
-              post,
-            );
-            returnedToDraftCount += 1;
-            progressFor(current, post, 'DRAFTED');
-            continue;
+              history: remotePublished,
+              missed: true,
+            });
           }
-          throw new Error(
-            'The native schedule deadline has passed. Reconcile publication and the original sender queue before making changes.',
+          await returnScheduledPostToDraft(
+            {
+              prisma: this.prisma,
+              owner,
+              access: this.access,
+              revisions: this.revisions,
+              groups: this.groups,
+            },
+            userId,
+            workspaceId,
+            channelId,
+            post,
           );
+          claimed = false;
+          returnedToDraftCount += 1;
+          progressFor(current, post, 'DRAFTED');
+          continue;
         }
 
         if (!scheduledIds.length)
@@ -510,7 +543,7 @@ export class TelegramManagedPostReschedulerService {
     });
     if (!channel) throw telegramChannelNotFound();
     const posts = await this.prisma.telegramManagedPost.findMany({
-      where: ordinaryScheduledPostWhere(workspaceId, channelId),
+      where: channelReschedulePostWhere(workspaceId, channelId),
       orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
       select: { id: true },
     });

@@ -92,11 +92,11 @@ const KEYS_BY_FEATURE = {
     'revenueTransactionsCount',
     'channelsWithRevenueCount',
     'dailyTrend',
-    'categoryBreakdown',
     'accountBalances',
   ],
   advertising: [
     'adSpendForPeriod',
+    'adSpendForPeriodByCurrency',
     'totalJoinedFromAds',
     'averageCPA',
     'campaignsCount',

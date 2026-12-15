@@ -1,6 +1,6 @@
 import { telegramOperationSignal } from './telegram-operation-signal';
 
-/** Cancels the actual transport, and keeps ownership until work and close settle. */
+/** Cancels transport work and leaves session ownership with the transport during cleanup. */
 export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
   timeoutMs: number;
   signal?: AbortSignal;
@@ -71,16 +71,8 @@ export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
     clearTimeout(timer);
     controller.signal.removeEventListener('abort', onAbort);
     callerSignal?.removeEventListener('abort', abortFromCaller);
-    // Never release a publication claim merely because the deadline elapsed.
-    // A stalled MTProto destroy() must not keep the API request alive forever.
-    // The session factory releases its lease in its own finally path.
-    await Promise.race([
-      closeOnce(),
-      new Promise<void>((resolve) => {
-        const closeTimer = setTimeout(resolve, 5_000);
-        closeTimer.unref?.();
-      }),
-    ]);
+    // Publication returns the send outcome while MTProto closes its session.
+    void closeOnce().catch(() => undefined);
   }
 }
 

@@ -17,7 +17,8 @@ describe('TelegramPublicationSchedulesService', () => {
   const workspace: any = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
   };
-  const service = new TelegramPublicationSchedulesService(prisma, workspace);
+  const currencyConversion: any = { prepareHistoricalRateSources: jest.fn() };
+  const service = new TelegramPublicationSchedulesService(prisma, workspace, currencyConversion);
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -240,8 +241,12 @@ describe('TelegramPublicationSchedulesService', () => {
     );
   });
 
-  it('includes booked ads with their advertiser avatar, even when they have a managed post', async () => {
+  it('includes booked ads with their advertiser avatar and deal value in the selected currency', async () => {
     const occurrencesSpy = jest.spyOn(service, 'occurrencesByChannels');
+    const createdAt = new Date('2026-10-23T12:00:00.000Z');
+    currencyConversion.prepareHistoricalRateSources.mockResolvedValue(new Map([
+      [createdAt.toISOString(), { getRate: jest.fn().mockResolvedValue(4) }],
+    ]));
     prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue(
       [{ channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] }],
     );
@@ -259,12 +264,13 @@ describe('TelegramPublicationSchedulesService', () => {
         scheduledAt: new Date('2026-10-24T07:10:00.000Z'),
         sale: {
           title: 'Autumn launch',
-          settlementCurrency: 'PLN',
+          createdAt,
+          settlementCurrency: 'USD',
           externalAgreedAmount: null,
           financeSkipped: false,
           placements: [
-            { agreedPrice: new Prisma.Decimal('120.25'), currency: 'PLN' },
-            { agreedPrice: new Prisma.Decimal('40.50'), currency: 'PLN' },
+            { agreedPrice: new Prisma.Decimal('120.25'), currency: 'USD' },
+            { agreedPrice: new Prisma.Decimal('40.50'), currency: 'USD' },
           ],
           advertiserName: 'Advertiser',
           advertiser: {
@@ -284,7 +290,7 @@ describe('TelegramPublicationSchedulesService', () => {
       expect.objectContaining({
         kind: 'AD',
         adSaleId: 'sale-1',
-        dealAmount: { amount: '160.75', currency: 'PLN' },
+        dealAmount: { amount: '643', currency: 'PLN' },
         avatarUrl: 'https://example.com/avatar.jpg',
       }),
     ]);
@@ -455,6 +461,24 @@ describe('TelegramPublicationSchedulesService', () => {
     expect(prisma.telegramPost.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ workspaceId: 'workspace-1' }),
     }));
+
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([
+      { channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [], channel: { isTest: false } },
+      { channelId: 'channel-2', selectionMode: 'FULL', selectedSlots: [], channel: { isTest: true } },
+    ]);
+    const mixed = await service.calendar('user-1', {
+      scheduleId: 'schedule-1', from: '2020-01-01T00:00:00Z', to: '2020-01-02T00:00:00Z',
+    });
+    expect(mixed.events).toMatchObject([
+      { channelId: 'channel-1', channelIsTest: false, observedViews: 1200 },
+      { channelId: 'channel-2', channelIsTest: true, observedViews: 300 },
+      { channelId: 'channel-1', channelIsTest: false, observedViews: undefined },
+    ]);
+
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([
+      { channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] },
+      { channelId: 'channel-2', selectionMode: 'FULL', selectedSlots: [] },
+    ]);
 
     // One ordinary publication and one oversized album must not leave the
     // former visible as if the response's observation were complete.

@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import type { FinanceAccountBalances } from '@telegram-system/shared';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { sumDisplayMoney, valueCurrentMoney } from '../../../common/value-dated-money';
 import {
   createPaginatedResponse,
   normalizePagination,
@@ -53,21 +54,32 @@ export class AccountsService {
       createdAt: Date;
       updatedAt: Date;
     }[],
+    displayCurrency?: string,
   ) {
-    const workspace = await this.prisma.workspace.findUniqueOrThrow({
-      where: { id: workspaceId },
-      select: { primaryCurrency: true, secondaryCurrency: true },
-    });
+    const workspace = displayCurrency
+      ? { primaryCurrency: displayCurrency, secondaryCurrency: displayCurrency }
+      : await this.prisma.workspace.findUniqueOrThrow({
+          where: { id: workspaceId },
+          select: { primaryCurrency: true, secondaryCurrency: true },
+        });
     const ledger = await this.readLedger(workspaceId, accounts.map(({ id }) => id));
+    const balances = accounts.map((account) => ledger(account));
+    const display = displayCurrency ? await valueCurrentMoney(
+      this.conversionService, workspaceId, displayCurrency,
+      balances.map(({ balance }, index) => ({ amount: String(balance), currency: accounts[index].currency })),
+    ) : undefined;
 
     return Promise.all(
-      accounts.map(async (account) => {
-        const { balance, transactionStats } = ledger(account);
+      accounts.map(async (account, index) => {
+        const { balance, transactionStats } = balances[index];
+        const displayBalance = display?.[index];
         const convertedCurrency =
           account.currency !== workspace.primaryCurrency
             ? workspace.primaryCurrency
             : workspace.secondaryCurrency;
-        const convertedBalance = await this.conversionService.convertCurrency(
+        const convertedBalance = displayBalance
+          ? displayBalance.rateUnavailable ? null : Number(displayBalance.amount)
+          : await this.conversionService.convertCurrency(
           balance,
           account.currency,
           convertedCurrency,
@@ -87,6 +99,7 @@ export class AccountsService {
           initialBalance: dec(account.initialBalance),
           balance,
           calculatedBalance: balance,
+          displayBalance,
           convertedBalance,
           convertedCurrency,
           transactionStats,
@@ -186,7 +199,12 @@ export class AccountsService {
     for (const account of accounts) {
       totals.set(account.currency, (totals.get(account.currency) ?? 0) + ledger(account).balance);
     }
-    return [...totals].map(([currency, balance]) => ({ currency, balance }));
+    if (!query.displayCurrency) return [...totals].map(([currency, balance]) => ({ currency, balance }));
+    const valued = await valueCurrentMoney(
+      this.conversionService, workspaceId, query.displayCurrency,
+      [...totals].map(([currency, balance]) => ({ currency, amount: String(balance) })),
+    );
+    return sumDisplayMoney(valued).map(({ amount, ...money }) => ({ ...money, balance: Number(amount) }));
   }
 
   async findAll(userId: string, query: AccountQueryDto = {}) {
@@ -214,7 +232,7 @@ export class AccountsService {
       }),
       this.prisma.account.count({ where }),
     ]);
-    const items = await this.withBalances(workspaceId, accounts);
+    const items = await this.withBalances(workspaceId, accounts, query.displayCurrency);
     return createPaginatedResponse(items, totalItems, pagination);
   }
 

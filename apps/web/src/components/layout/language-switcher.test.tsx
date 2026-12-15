@@ -61,9 +61,8 @@ function renderSwitcher(workspaceId = "workspace", canChoose = false) {
 describe("LanguageSwitcher", () => {
   beforeEach(() => {
     localStorage.clear();
-    mocks.balances.mockReset().mockResolvedValue([
-      { currency: "UAH", balance: 100 },
-      { currency: "PLN", balance: 25 },
+    mocks.balances.mockReset().mockImplementation(async ({ displayCurrency }) => [
+      { currency: displayCurrency, balance: displayCurrency === "PLN" ? 35 : 350 },
     ]);
     mocks.updateLocale.mockReset();
     mocks.setLocale.mockReset().mockResolvedValue(undefined);
@@ -104,9 +103,11 @@ describe("LanguageSwitcher", () => {
     expect(trigger).toHaveTextContent(/^🇵🇱PLN$/);
     expect(within(currencies).getByRole("button", { name: /PLN/i, pressed: true })).toBeVisible();
     expect(screen.getByLabelText("Current display currency")).toHaveTextContent("PLN");
-    expect(screen.getByLabelText("Total").textContent).toBe(formatFinanceAmount(35, "PLN"));
-    expect(mocks.balances).toHaveBeenCalledTimes(1);
-    expect(mocks.balances).toHaveBeenCalledWith({ scope: "mine" });
+    await waitFor(() => expect(screen.getByLabelText("Total").textContent).toBe(formatFinanceAmount(35, "PLN")));
+    expect(mocks.balances.mock.calls).toEqual([
+      [{ scope: "mine", displayCurrency: "UAH" }],
+      [{ scope: "mine", displayCurrency: "PLN" }],
+    ]);
     expect(localStorage.getItem("finance-display-currency:user-1:first")).toBe("PLN");
     expect(localStorage.getItem("finance-display-currency:user-1:second")).toBeNull();
     expect(mocks.updateLocale).not.toHaveBeenCalled();

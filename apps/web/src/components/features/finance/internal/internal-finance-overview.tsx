@@ -5,13 +5,11 @@ import { isAxiosError } from "axios";
 import { useAuth } from "@/hooks/use-auth";
 import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus } from "lucide-react";
-import { AppShell } from "@/components/layout/app-shell";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import {
   accountKeys,
@@ -19,7 +17,8 @@ import {
   telegramChannelKeys,
 } from "@/lib/query-keys";
 import { invalidateTelegramChannelCardSummaries } from "@/lib/features/telegram/telegram-query-invalidation";
-import { financeOverviewQuery } from "@/lib/features/finance/finance-overview-query";
+import { financeOverviewQuery, useFinanceTransactionPage } from "@/lib/features/finance/finance-overview-query";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import {
   accountsApi,
   currenciesApi,
@@ -47,7 +46,7 @@ import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/financ
 import { FinanceActionMenu } from "./finance-action-menu";
 import { FinanceAccountTotal } from "./finance-account-total";
 import { AccountPreview } from "./finance-format";
-import { CurrencyAmount } from "@/components/ui/currency-amount";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import type {
   AccountFormValues,
   CategoryFormValues,
@@ -85,7 +84,9 @@ import {
 type PageState = FinancePageState;
 export function InternalFinanceOverview() {
   const qc = useQueryClient();
-  const timezone = useAuth().workspace?.timezone;
+  const { workspace } = useAuth();
+  const displayCurrency = useFinanceDisplay().currency ?? workspace?.primaryCurrency;
+  const timezone = workspace?.timezone;
   const { startOperation } = useAppToast();
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
@@ -124,24 +125,24 @@ export function InternalFinanceOverview() {
     [accountPage, accountScope],
   );
   const accounts = useQuery({
-    queryKey: [...accountKeys.accounts(), "overview", accountQuery],
-    queryFn: () => accountsApi.listPage(accountQuery),
-    placeholderData: keepPreviousData,
+    queryKey: accountKeys.accountPage(accountQuery, displayCurrency),
+    queryFn: () => accountsApi.listPage({ ...accountQuery, displayCurrency }),
+    enabled: Boolean(displayCurrency),
+    placeholderData: (previous, query) =>
+      query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
   const settings = useQuery({
     queryKey: currencyKeys.settings(),
     queryFn: currenciesApi.getSettings,
     enabled: editor?.kind === "account",
   });
-  const transactions = useQuery({
-    queryKey: [...accountKeys.transactions(), "overview", "linked-ad-sales-v1", transactionFilters.query],
-    queryFn: () => transactionsApi.listPage(transactionFilters.query),
-    placeholderData: keepPreviousData,
-  });
+  const transactions = useFinanceTransactionPage(transactionFilters.query, displayCurrency);
   const transfers = useQuery({
-    queryKey: ["transfers", "overview", transferQuery],
-    queryFn: () => transfersApi.listPage(transferQuery),
-    placeholderData: keepPreviousData,
+    queryKey: accountKeys.transferPage(transferQuery, displayCurrency),
+    queryFn: () => transfersApi.listPage({ ...transferQuery, displayCurrency }),
+    enabled: Boolean(displayCurrency),
+    placeholderData: (previous, query) =>
+      query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
   const categoryList = useQuery({
     queryKey: ["transaction-categories-admin", "overview"],
@@ -264,7 +265,7 @@ export function InternalFinanceOverview() {
       } else if (variables.target.kind === "transfer") {
         await Promise.all([
           qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: ["transfers"] }),
+          qc.invalidateQueries({ queryKey: accountKeys.transfers() }),
           invalidateFinanceDashboardSummary(qc),
         ]);
       } else {
@@ -314,7 +315,7 @@ export function InternalFinanceOverview() {
       } else if (target.kind === "transfer") {
         await Promise.all([
           qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: ["transfers"] }),
+          qc.invalidateQueries({ queryKey: accountKeys.transfers() }),
           invalidateFinanceDashboardSummary(qc),
         ]);
       } else {
@@ -383,7 +384,7 @@ export function InternalFinanceOverview() {
   };
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Finance"
         subtitle="Manage accounts, transactions, categories and transfers in one place"
@@ -503,10 +504,10 @@ export function InternalFinanceOverview() {
                           />
                         </div>
                         <div className="mt-4 text-xl font-semibold">
-                          <CurrencyAmount
-                            amount={account.balance ?? account.calculatedBalance}
-                            currency={account.currency}
-                          />
+                          <DisplayMoneyAmount compact={false} money={account.displayBalance ?? {
+                            amount: String(account.balance ?? account.calculatedBalance ?? 0),
+                            currency: account.currency,
+                          }} />
                         </div>
                         <div className="mt-1 text-xs text-neutral-500">
                           {account.transactionStats?.count ?? 0} transactions
@@ -687,7 +688,7 @@ export function InternalFinanceOverview() {
         onClose={() => setDeleting(null)}
         onConfirm={() => (deleting ? remove.mutateAsync(deleting) : undefined)}
       />
-    </AppShell>
+    </>
   );
 }
 

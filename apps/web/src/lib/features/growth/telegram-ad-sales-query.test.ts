@@ -139,7 +139,35 @@ describe("telegram-ad-sales cache reconciliation", () => {
       items: [],
       pagination: { totalItems: 0 },
     });
-    expect(queryClient.getQueryData(telegramAdSalesKeys.detail("sale-1"))).toBe(updated);
+  });
+
+  it("invalidates all valuations without replacing the default valuation with a raw edit response", () => {
+    const client = new QueryClient();
+    const defaultKey = telegramAdSalesKeys.detail("sale-1");
+    const selectedKey = telegramAdSalesKeys.detail("sale-1", "USD");
+    const defaultSale = { ...sale("sale-1"), displayAgreedAmount: { amount: "738", currency: "UAH" } };
+    client.setQueryData(defaultKey, defaultSale);
+    client.setQueryData(selectedKey, { ...sale("sale-1"), displayAgreedAmount: { amount: "18", currency: "USD" } });
+
+    reconcileTelegramAdSaleCache(client, { type: "update", sale: sale("sale-1", "CONFIRMED") });
+
+    expect(client.getQueryData(defaultKey)).toEqual(defaultSale);
+    expect(client.getQueryState(defaultKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(selectedKey)?.isInvalidated).toBe(true);
+    client.clear();
+  });
+
+  it("refreshes the paid totals of a currency-specific list after a sale edit", () => {
+    const client = new QueryClient();
+    const key = telegramAdSalesKeys.list({ page: 1, displayCurrency: "UAH" });
+    const row = { ...sale("sale-1"), displayReceived: [{ amount: "738", currency: "UAH" }] };
+    client.setQueryData(key, page([row], 1));
+
+    reconcileTelegramAdSaleCache(client, { type: "update", sale: sale("sale-1", "CONFIRMED") });
+
+    expect(client.getQueryData(key)).toEqual(page([row], 1));
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    client.clear();
   });
 
   it("respects advertiser filters for create and update membership", () => {

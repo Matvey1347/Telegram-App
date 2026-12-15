@@ -15,7 +15,7 @@ describe('AccountsService', () => {
     $transaction: jest.fn(),
   };
   const workspaceService = { resolveWorkspaceIdForUser: jest.fn() };
-  const conversion = { convertCurrency: jest.fn(), getRate: jest.fn() };
+  const conversion = { convertCurrency: jest.fn(), getRate: jest.fn(), prepareRateSource: jest.fn() };
   const categories = { ensureSystemCategories: jest.fn() };
   const authorization = {
     require: jest.fn(),
@@ -97,6 +97,26 @@ describe('AccountsService', () => {
     await expect(service.balances('user-1', { scope: 'mine' })).resolves.toEqual([]);
     expect(prisma.transaction.groupBy).not.toHaveBeenCalled();
     expect(prisma.transfer.groupBy).not.toHaveBeenCalled();
+  });
+
+  it('uses the stored rates for cards and totals and preserves a marked original subtotal', async () => {
+    prisma.account.findMany.mockResolvedValue([
+      { id: 'foreign-card', currency: 'USD', initialBalance: -10 },
+      { id: 'local-card', currency: 'UAH', initialBalance: 700 },
+      { id: 'unknown-cash', currency: 'EUR', initialBalance: 5 },
+    ]);
+    conversion.prepareRateSource.mockResolvedValue({ getRate: (from: string) => from === 'USD' ? 41 : null });
+
+    await expect(service.balances('user-1', { displayCurrency: 'UAH' })).resolves.toEqual([
+      { currency: 'EUR', balance: 5, rateUnavailable: true },
+      { currency: 'UAH', balance: 290 },
+    ]);
+    const cards = await service.findAll('user-1', { displayCurrency: 'UAH' });
+    expect(cards.items[0].displayBalance).toEqual({ currency: 'UAH', amount: '-410' });
+    expect(cards.items[2].displayBalance).toEqual({ currency: 'EUR', amount: '5', rateUnavailable: true });
+    expect(conversion.prepareRateSource).toHaveBeenCalledTimes(2);
+    expect(conversion.prepareRateSource).toHaveBeenCalledWith('workspace-1', undefined, { refreshMissing: false });
+    expect(conversion.convertCurrency).not.toHaveBeenCalled();
   });
 
   it('loads archived accounts without treating them as deleted', async () => {

@@ -69,6 +69,7 @@ describe('ScheduledTasksService', () => {
       telegramChannel: { count: jest.fn().mockResolvedValue(1) },
       telegramUserAccountIntegration: {
         count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       telegramManagedPost: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramAdSalePlacement: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -86,11 +87,16 @@ describe('ScheduledTasksService', () => {
         }),
         findUnique: jest.fn().mockResolvedValue(config),
       },
+      $executeRawUnsafe: jest.fn().mockResolvedValue(0),
+      $transaction: jest.fn(),
       scheduledTaskRun: {
         findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
       },
     };
+    prisma.$transaction.mockImplementation((work: (tx: unknown) => unknown) =>
+      work(prisma),
+    );
     const registry = {
       definitions: jest.fn().mockReturnValue([definition, systemDefinition]),
       get: jest.fn((key: string) =>
@@ -105,13 +111,14 @@ describe('ScheduledTasksService', () => {
       executeScheduledOccurrence: jest.fn().mockResolvedValue(null),
       executeManual: jest.fn().mockResolvedValue({ id: 'run-1' }),
     };
+    const resolver = { nextDueAt: jest.fn().mockResolvedValue(undefined) };
     const service = new ScheduledTasksService(
       prisma as never,
       registry as never,
       runner as never,
-      { nextDueAt: jest.fn().mockResolvedValue(undefined) } as never,
+      resolver as never,
     );
-    return { service, prisma, registry, runner, definition, config };
+    return { service, prisma, registry, runner, definition, config, resolver };
   }
 
   it('delegates only persisted due candidates to the fenced runner', async () => {
@@ -213,6 +220,107 @@ describe('ScheduledTasksService', () => {
     expect(runner.executeScheduledOccurrence).toHaveBeenLastCalledWith(
       publication,
       publicationConfig,
+    );
+    service.onApplicationShutdown();
+  });
+
+  it('dispatches a publication due at restart while VP maintenance and recovery are stalled', async () => {
+    const { service, runner, config, prisma, registry, definition, resolver } =
+      setup();
+    const publication = {
+      ...definition,
+      key: 'telegram.managed_posts.publish_due',
+    };
+    const maintenance = {
+      ...definition,
+      key: 'mutual_promotion.lifecycle',
+      dueDriven: true,
+    };
+    registry.definitions.mockReturnValue([maintenance, publication]);
+    registry.get.mockImplementation((key: string) =>
+      key === publication.key ? publication : definition,
+    );
+    // VP maintenance resolution never returns.
+    resolver.nextDueAt.mockReturnValue(new Promise(() => {}));
+    const publicationConfig = {
+      ...config,
+      id: 'due-publication',
+      taskKey: publication.key,
+      nextScheduledRunAt: new Date(now.getTime() - 1_000),
+    };
+    // Analytics recovery hangs on its first query, then fails late.
+    let failRecovery: (error: Error) => void = () => undefined;
+    prisma.scheduledTaskConfig.findMany.mockImplementation(
+      (args: { distinct?: unknown }) =>
+        args.distinct
+          ? new Promise((_, reject) => (failRecovery = reject))
+          : Promise.resolve([publicationConfig]),
+    );
+    prisma.scheduledTaskConfig.findFirst.mockImplementation(
+      ({ where }: { where: { scheduledClaimOwner?: unknown } }) =>
+        Promise.resolve(
+          !where.scheduledClaimOwner &&
+            !runner.executeScheduledOccurrence.mock.calls.length
+            ? { nextScheduledRunAt: publicationConfig.nextScheduledRunAt }
+            : null,
+        ),
+    );
+    const warn = jest
+      .spyOn(
+        (service as unknown as { logger: { warn: (m: string) => void } })
+          .logger,
+        'warn',
+      )
+      .mockImplementation(() => undefined);
+
+    await service.onModuleInit();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(runner.executeScheduledOccurrence).toHaveBeenCalledWith(
+      publication,
+      publicationConfig,
+    );
+
+    // Both stalled steps pass their limits; recovery then fails late.
+    await jest.advanceTimersByTimeAsync(2 * service.startupStepLimitMs);
+    const wakeQueries = prisma.scheduledTaskConfig.findFirst.mock.calls.length;
+    failRecovery(new Error('connection lost'));
+    await jest.advanceTimersByTimeAsync(0);
+    const failures = warn.mock.calls.filter(([message]) =>
+      String(message).startsWith(
+        'Startup automatic task recovery failed after its time limit',
+      ),
+    );
+    expect(failures).toHaveLength(1);
+    expect(
+      prisma.scheduledTaskConfig.findFirst.mock.calls.length,
+    ).toBeGreaterThan(wakeQueries);
+    service.onApplicationShutdown();
+  });
+
+  it('skips a config with a task key unknown to this build and reports it once', async () => {
+    const { service, runner, config, prisma } = setup();
+    const retired = { ...config, id: 'retired', taskKey: 'retired.task' };
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([retired]);
+    const warn = jest
+      .spyOn(
+        (service as unknown as { logger: { warn: () => void } }).logger,
+        'warn',
+      )
+      .mockImplementation(() => undefined);
+
+    await service.tick();
+    await service.tick();
+
+    expect(runner.executeScheduledOccurrence).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('retired.task'));
+    // Only keys this build can run are wake deadlines.
+    expect(prisma.scheduledTaskConfig.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          taskKey: { in: ['workspace.task', 'system.task'] },
+        }),
+      }),
     );
     service.onApplicationShutdown();
   });
@@ -628,6 +736,43 @@ describe('ScheduledTasksService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('keeps a task behind a switched-off rollout gate disarmed and unrunnable', async () => {
+    const { service, prisma, runner, definition } = setup({ enabled: false });
+    Object.assign(definition, { isAvailable: () => false });
+    const admin = { workspaceId: 'workspace-1', role: WorkspaceRole.admin };
+
+    await service.listForMembership(admin);
+    // New configs are created disabled, so a build without the task never
+    // meets an enabled row for it.
+    expect(prisma.scheduledTaskConfig.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { lockKey: 'workspace.task:workspace:workspace-1' },
+        create: expect.objectContaining({
+          enabled: false,
+          autoDisarmed: true,
+          nextScheduledRunAt: null,
+        }),
+      }),
+    );
+    await expect(
+      service.updateForMembership(admin, definition.key, { enabled: true }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.runNowForMembership(admin, definition.key),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const enabledWrites = (
+      prisma.scheduledTaskConfig.updateMany.mock.calls as [
+        { data: { enabled?: boolean } },
+      ][]
+    ).filter(([args]) => args.data.enabled === true);
+    expect(enabledWrites).toEqual([]);
+    expect(runner.executeManual).not.toHaveBeenCalled();
+    // Switching it off stays possible.
+    await service.updateForMembership(admin, definition.key, {
+      enabled: false,
+    });
+  });
+
   it('does not expose system maintenance tasks through workspace settings', async () => {
     const { service } = setup();
     await expect(
@@ -639,7 +784,7 @@ describe('ScheduledTasksService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('lets a running task finish before onModuleDestroy returns', async () => {
+  it('lets an eleven-second task finish before the shutdown drain returns', async () => {
     const { service, runner, config, prisma } = setup();
     let finish!: () => void;
     runner.executeScheduledOccurrence.mockImplementation(
@@ -651,10 +796,10 @@ describe('ScheduledTasksService', () => {
     prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
     await service.tick();
     let destroyed = false;
-    const pending = service.onModuleDestroy().then(() => {
+    const pending = service.drainForShutdown().then(() => {
       destroyed = true;
     });
-    await jest.advanceTimersByTimeAsync(1_000);
+    await jest.advanceTimersByTimeAsync(11_000);
     expect(destroyed).toBe(false);
     finish();
     await pending;
@@ -666,9 +811,65 @@ describe('ScheduledTasksService', () => {
     runner.executeScheduledOccurrence.mockReturnValue(new Promise(() => {}));
     prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
     await service.tick();
-    const pending = service.onModuleDestroy();
-    await jest.advanceTimersByTimeAsync(8_000);
+    const pending = service.drainForShutdown();
+    await jest.advanceTimersByTimeAsync(20_000);
     await pending;
     expect(prisma.scheduledTaskConfig.updateMany).not.toHaveBeenCalled();
+  });
+  it('never runs more than two maintenance works, even after hand-off deadlines', async () => {
+    const { service } = setup();
+    type Slot = <T>(work: () => Promise<T>) => Promise<T>;
+    const slot = (
+      service as unknown as { withMaintenanceSlot: Slot }
+    ).withMaintenanceSlot.bind(service);
+    const releases: Array<() => void> = [];
+    const started: number[] = [];
+    const job = (n: number) =>
+      slot(
+        () =>
+          new Promise<void>((resolve) => {
+            started.push(n);
+            releases.push(resolve);
+          }),
+      );
+    const all = [job(1), job(2), job(3)];
+    await jest.advanceTimersByTimeAsync(0);
+    expect(started).toEqual([1]);
+    // Job 1 stalls past the limit: job 2 takes over, job 3 keeps waiting.
+    await jest.advanceTimersByTimeAsync(service.startupStepLimitMs);
+    expect(started).toEqual([1, 2]);
+    await jest.advanceTimersByTimeAsync(5 * service.startupStepLimitMs);
+    expect(started).toEqual([1, 2]);
+    // Only once one live work has settled can the next hand-off admit job 3.
+    releases[0]();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(started).toEqual([1, 2]);
+    await jest.advanceTimersByTimeAsync(service.startupStepLimitMs);
+    expect(started).toEqual([1, 2, 3]);
+    releases[1]();
+    releases[2]();
+    await Promise.all(all);
+    service.onApplicationShutdown();
+  });
+  it('still refreshes a maintenance deadline while draining after shutdown', async () => {
+    const { service } = setup();
+    const refresh = jest.fn().mockResolvedValue(true);
+    (
+      service as unknown as { dueSchedule: { refresh: jest.Mock } }
+    ).dueSchedule.refresh = refresh;
+    service.onApplicationShutdown();
+    const internals = service as unknown as {
+      refreshDueDrivenTask(key: string): Promise<unknown>;
+      withMaintenanceSlot(work: () => Promise<unknown>): Promise<unknown>;
+    };
+    await internals.refreshDueDrivenTask('telegram_ad_sales.due_deletions');
+    expect(refresh).toHaveBeenCalledWith(
+      'telegram_ad_sales.due_deletions',
+      false,
+    );
+    // New startup maintenance is still refused after shutdown.
+    await expect(
+      internals.withMaintenanceSlot(async () => undefined),
+    ).rejects.toThrow('shutting down');
   });
 });

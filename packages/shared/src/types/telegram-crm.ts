@@ -2,6 +2,7 @@ import type { TelegramInviteLinkAccountPreference } from "./telegram-capabilitie
 import type { PaginatedResponse } from "../pagination";
 import type { CrmManualSalesStatus } from "./telegram-crm-sales-workflow";
 import type { TelegramAdSaleReturnType } from "./telegram-ad-sales";
+import type { DisplayMoney } from "./display-money";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
 export const CRM_FORWARD_PRESENTATION_VERSION = 3;
@@ -247,7 +248,7 @@ export type CrmContactListItem = CrmContact & {
     paidSalesCount: number;
     completedSalesCount: number;
     totalPlacementsCount: number;
-    revenueByCurrency: Array<{ currency: string; amount: string }>;
+    revenueByCurrency: DisplayMoney[];
     purchasedChannels?: Array<{
       id: string;
       title: string;
@@ -347,6 +348,7 @@ export type CrmAnalyticsSummary = {
   conversionRate: number;
   averagePaidOrderValue: string;
   currency: string;
+  displayAveragePaidOrderValue?: DisplayMoney;
   points: CrmAnalyticsPoint[];
 };
 

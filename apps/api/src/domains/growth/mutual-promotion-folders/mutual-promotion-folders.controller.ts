@@ -24,6 +24,7 @@ import {
   ImportMutualPromotionInviteLinkDto,
   MutualPromotionExpenseDto,
   MutualPromotionFolderQueryDto,
+  MutualPromotionDisplayQueryDto,
   MutualPromotionInviteOptionsQueryDto,
   UpdateMutualPromotionFolderDto,
   UpdateMutualPromotionFolderTitleDto,
@@ -81,8 +82,8 @@ export class MutualPromotionFoldersController {
   }
 
   @Get(':id')
-  detail(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.reads.detail(user.sub, id);
+  detail(@CurrentUser() user: JwtUser, @Param('id') id: string, @Query() query: MutualPromotionDisplayQueryDto) {
+    return this.reads.detail(user.sub, id, query.displayCurrency);
   }
 
   @Patch(':id')

@@ -16,9 +16,11 @@ import {
   toNumber,
 } from "@/lib/features/growth/telegram-ad-sales";
 import { formatMoney } from "@/lib/features/finance/money";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 const adSalesPanelClass =
   "rounded-[22px] border border-neutral-800 bg-[#171717]";
+type CalendarAmount = { amount: number; currency: string; rateUnavailable?: boolean };
 function dateKey(value: Date) {
   return channelLocalDateKey(value);
 }
@@ -174,6 +176,12 @@ export function CalendarTab(props: {
     () => calendarSaleAmounts(filteredSlots),
     [filteredSlots],
   );
+  const i18n = useOptionalI18n();
+  const rateNote = i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable";
+  const amountLabel = ({ amount, currency, rateUnavailable }: CalendarAmount) => {
+    const formatted = formatCalendarTransactionMoney(amount, currency, props.settings);
+    return rateUnavailable ? `${formatted} · ${rateNote}` : formatted;
+  };
 
   const daySummariesByChannelDay = useMemo(() => {
     const grouped = new Map<
@@ -237,14 +245,16 @@ export function CalendarTab(props: {
       currency: placement?.currency || slot.currency,
     };
   };
-  const saleDetails = (slots: ReturnType<typeof buildAdCalendarSlots>) => {
+  const saleDetails = (slots: ReturnType<typeof buildAdCalendarSlots>): CalendarAmount[] => {
     const placement = slots[0]?.existingPlacement;
+    if (placement?.displaySaleReceived) {
+      return placement.displaySaleReceived.map((money) => ({ ...money, amount: toNumber(money.amount) }));
+    }
     const total = placement ? saleAmountsById.get(placement.saleId) : undefined;
-    if (total) return total;
-    return calendarDealAmount(placement, slots[0]?.currency ?? "");
+    return [total ?? calendarDealAmount(placement, slots[0]?.currency ?? "")];
   };
   const summarizeRevenue = (slots: ReturnType<typeof buildAdCalendarSlots>) => {
-    const totals = new Map<string, number>();
+    const totals = new Map<string, CalendarAmount>();
     const countedSales = new Set<string>();
     for (const slot of slots) {
       const details = placementDetailsForSlot(slot);
@@ -253,14 +263,15 @@ export function CalendarTab(props: {
       const saleId = details.placement.saleId;
       if (countedSales.has(saleId)) continue;
       countedSales.add(saleId);
-      const { amount: price, currency } = saleDetails([slot]);
-      totals.set(currency, (totals.get(currency) ?? 0) + price);
+      for (const { amount, currency, rateUnavailable } of saleDetails([slot])) {
+        const total = totals.get(currency);
+        totals.set(currency, {
+          currency, amount: (total?.amount ?? 0) + amount,
+          rateUnavailable: total?.rateUnavailable || rateUnavailable,
+        });
+      }
     }
-    return Array.from(totals.entries()).map(([currency, amount]) => ({
-      currency,
-      amount,
-      label: formatCalendarTransactionMoney(amount, currency, props.settings),
-    }));
+    return Array.from(totals.values(), (money) => ({ currency: money.currency, label: amountLabel(money) }));
   };
   const createManualSlot = (
     channel: TelegramChannel,
@@ -377,26 +388,11 @@ export function CalendarTab(props: {
                           const details = placementDetailsForSlot(
                             firstEntry.slot,
                           );
-                          const dealSaleDetails = saleDetails(
-                            deal.entries.map(({ slot }) => slot),
-                          );
                           const isFree = Boolean(
                             details.placement?.financeSkipped,
                           );
-                          const dealRevenue =
-                            !isFree && dealSaleDetails.currency
-                              ? [
-                                  {
-                                    currency: dealSaleDetails.currency,
-                                    amount: dealSaleDetails.amount,
-                                    label: formatCalendarTransactionMoney(
-                                      dealSaleDetails.amount,
-                                      dealSaleDetails.currency,
-                                      props.settings,
-                                    ),
-                                  },
-                                ]
-                              : [];
+                          const dealRevenue = isFree ? "" : saleDetails(deal.entries.map(({ slot }) => slot))
+                            .filter(({ currency }) => currency).map(amountLabel).join(" · ");
                           const dealLabel =
                             details.placement?.advertiserName ||
                             details.placement?.title ||
@@ -406,7 +402,7 @@ export function CalendarTab(props: {
                               key={deal.saleId}
                               type="button"
                               onClick={() => props.onOpenSale(deal.saleId)}
-                              title={`${dealLabel} · ${deal.entries.length} placement${deal.entries.length === 1 ? "" : "s"}${isFree ? " · Free" : ` · ${dealRevenue.map((item) => item.label).join(" · ")}`}`}
+                              title={`${dealLabel} · ${deal.entries.length} placement${deal.entries.length === 1 ? "" : "s"}${isFree ? " · Free" : ` · ${dealRevenue}`}`}
                               className="flex w-full items-center gap-1.5 rounded-md border border-sky-800/70 bg-sky-950/20 px-1.5 py-1 text-left text-[10px] font-medium text-sky-100 transition hover:border-sky-500"
                             >
                               {details.placement
@@ -437,11 +433,7 @@ export function CalendarTab(props: {
                                   : ""}
                               </span>
                               <span className="ml-auto shrink-0 whitespace-nowrap text-[9px] opacity-80">
-                                {isFree
-                                  ? "Free"
-                                  : dealRevenue
-                                      .map((item) => item.label)
-                                      .join(" · ")}
+                                {isFree ? "Free" : dealRevenue}
                               </span>
                             </button>
                           );

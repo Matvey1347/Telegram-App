@@ -1,4 +1,5 @@
 import {
+  buildAdCampaignCostCandidatesQuery,
   buildAdCampaignListWhere,
   buildAdCampaignPageIdQuery,
 } from './ad-campaign-list-query';
@@ -7,8 +8,6 @@ describe('ad campaign server list query', () => {
   it.each([
     'date_desc',
     'date_asc',
-    'cost_desc',
-    'cost_asc',
     'joined_desc',
     'joined_asc',
   ] as const)('builds a bounded globally ordered page for %s', (sort) => {
@@ -37,20 +36,19 @@ describe('ad campaign server list query', () => {
     );
   });
 
-  it.each([
-    ['cost_desc', 'DESC'],
-    ['cost_asc', 'ASC'],
-  ] as const)(
-    'sorts primary-currency cost %s with a matching id tie-breaker',
-    (sort, direction) => {
-      const query = buildAdCampaignPageIdQuery('workspace-1', { sort }, 0, 50);
-      const sql = query.strings.join('?');
-
-      expect(sql).toContain(
-        `campaign."priceInPrimaryCurrency" ${direction}, campaign."id" ${direction}`,
-      );
-    },
-  );
+  it('keeps the workspace and search scope while selecting only dated cost inputs', () => {
+    const query = buildAdCampaignCostCandidatesQuery('workspace-1', {
+      search: 'source title',
+      dateFrom: '2026-08-01',
+      dateTo: '2026-08-31',
+    });
+    expect(query.sql).toContain(
+      'campaign."placementDate", campaign."startedAt", campaign."createdAt"',
+    );
+    expect(query.sql).toContain('"AdHypothesisCampaign"');
+    expect(query.sql).not.toContain('priceInPrimaryCurrency');
+    expect(query.values).toEqual(expect.arrayContaining(['workspace-1', '%source title%']));
+  });
 
   it.each([
     ['joined_desc', 'DESC'],

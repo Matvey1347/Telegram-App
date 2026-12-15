@@ -252,6 +252,8 @@ export function claudeSessions(projectsDir, sinceMs) {
     const seen = new Set();
     let cwd = null;
     const byModel = new Map();
+    let latestModel = null;
+    let latestAt = null;
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
       const u = j.message?.usage;
@@ -262,6 +264,10 @@ export function claudeSessions(projectsDir, sinceMs) {
       if (j.timestamp && Date.parse(j.timestamp) < sinceMs) continue;
       const model = normalizeModel(j.message.model);
       if (model === "<synthetic>") continue;
+      if (newer(j.timestamp, latestAt)) {
+        latestAt = j.timestamp;
+        latestModel = model;
+      }
       const parts = {
         input: u.input_tokens ?? 0,
         cacheWrite: u.cache_creation_input_tokens ?? 0,
@@ -269,7 +275,10 @@ export function claudeSessions(projectsDir, sinceMs) {
         output: u.output_tokens ?? 0,
       };
       const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
-      row.at = j.timestamp ?? row.at;
+      if (newer(j.timestamp, row.at)) {
+        row.at = j.timestamp;
+        row.context = parts.input + parts.cacheWrite + parts.cacheRead;
+      }
       row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
       row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
       row.outputTokens += parts.output;
@@ -278,7 +287,7 @@ export function claudeSessions(projectsDir, sinceMs) {
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, model, ...r });
+      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, model, ...r, latestContext: model === latestModel });
   }
   return spend;
 }
@@ -291,6 +300,7 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
   const inRepo = cwd.includes(`/${repo}`);
   const folder = cwd.includes("/.t3/worktrees/") ? basename(cwd).replace(/-[0-9a-f]{16}$/, "") : "";
   if (!folder) return { task: null, role: inRepo ? "coordination" : "other" };
+  if (/^optimizer/.test(folder)) return { task: null, role: "optimizer" };
   const role = /review|^rv-|^ci-/.test(folder) ? "review" : "impl";
   const pr = /(?:^|-)o(\d+)/.exec(folder);
   if (pr && prToTask[pr[1]] !== undefined) return { task: prToTask[pr[1]], role };
@@ -326,9 +336,10 @@ export function attribute({ accounts, spend, tasks }) {
   const perTask = {};
   const coordination = blank();
   const otherProjects = blank();
+  const optimizer = blank();
   for (const s of spend) {
     const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds });
-    const row = task === null ? (role === "other" ? otherProjects : coordination) : (perTask[task] ??= blank());
+    const row = task === null ? (role === "other" ? otherProjects : role === "optimizer" ? optimizer : coordination) : (perTask[task] ??= blank());
     const r = rate[s.account];
     const pct = r && Date.parse(s.at) >= r.start ? s.weighted * r.pctPerWeighted : 0;
     const usd = s.usd ?? 0;
@@ -362,10 +373,22 @@ export function attribute({ accounts, spend, tasks }) {
     perTask: Object.fromEntries(Object.entries(perTask).map(([k, v]) => [k, round(v)])),
     coordination: round(coordination),
     otherProjects: round(otherProjects),
+    optimizer: round(optimizer),
   };
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
+// A reading typed in from the provider's own usage page (config
+// accounts.<id>.manualQuota) wins only while newer than every automatic one.
+// Plans with no 5-hour window (Codex Pro) set noFiveHour.
+export function withManualQuota(latest, manual) {
+  if (!manual || !Number.isFinite(manual.weeklyPct) || !manual.observedAt) return latest;
+  if (latest.observedAt && !latest.error && !newer(manual.observedAt, latest.observedAt)) return latest;
+  const { fiveHourPct, fiveHourResetsAt, error, ...rest } = latest;
+  return { ...rest, weeklyPct: manual.weeklyPct, weeklyResetsAt: manual.weeklyResetsAt ?? rest.weeklyResetsAt,
+    observedAt: manual.observedAt, quotaSource: manual.source ?? "owner-usage-page" };
+}
+
 export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = new Date() }) {
   const policy = config.accounts ?? {};
   const out = [];
@@ -392,10 +415,11 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
       .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
     const freshWeekly = candidates.filter((reading) => quotaWindowCurrent(reading, "weekly", now));
     const freshOther = candidates.filter((reading) => quotaWindowCurrent(reading, "fiveHour", now));
-    const latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
+    let latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
     const hold = currentWeeklyReading(candidates, now);
     const weeklyHold = hold && { weeklyPct: hold.weeklyPct, weeklyResetsAt: hold.weeklyResetsAt, observedAt: hold.observedAt };
     const p = policy[id] ?? {};
+    latest = withManualQuota(latest, p.manualQuota);
     out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
   }
   const route = config.temporaryCodexPlus;
@@ -414,22 +438,39 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
   return out;
 }
 
+const DAY_MS = 86_400_000;
+const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+// One usable 30-day report out of a cached summary. Exactly 30 days (the T3
+// default) is taken whole. A broader report is cut to its last 30 calendar days
+// ending at untilDay using its dated daily buckets; undated or too short
+// reports yield nothing rather than an invented or prorated figure.
+function thirtyDaySummary(summary) {
+  const { sinceDay, untilDay, buckets } = summary ?? {};
+  if (!Array.isArray(buckets) || !isDay(sinceDay) || !isDay(untilDay)) return null;
+  const span = Date.parse(untilDay) - Date.parse(sinceDay);
+  if (span < 29 * DAY_MS) return null;
+  if (span === 29 * DAY_MS) return { sinceDay, buckets };
+  const from = new Date(Date.parse(untilDay) - 29 * DAY_MS).toISOString().slice(0, 10);
+  if (!buckets.every((b) => isDay(b?.day))) return null;
+  return { sinceDay: from, buckets: buckets.filter((b) => b.day >= from && b.day <= untilDay) };
+}
+
 export function readT3Spend(home = HOME) {
   try {
     const { entries } = JSON.parse(readFileSync(join(home, ".t3", "userdata", "usage-summary-cache-v1.json"), "utf8"));
-    const summary = entries.map(({ summary }) => summary)
-      .filter(({ sinceDay, untilDay, buckets }) => Array.isArray(buckets) &&
-        Date.parse(untilDay) - Date.parse(sinceDay) === 29 * 86_400_000)
-      .sort((a, b) => b.readAt.localeCompare(a.readAt))[0];
-    if (!summary?.buckets.length) return null;
+    const usable = entries.map(({ summary }) => ({ summary, window: thirtyDaySummary(summary) }))
+      .filter(({ summary, window }) => window?.buckets.length && typeof summary.readAt === "string")
+      .sort((x, y) => y.summary.readAt.localeCompare(x.summary.readAt))[0];
+    if (!usable) return null;
     const byProvider = {};
-    for (const { provider, costUsd, unpricedRecords } of summary.buckets) {
+    for (const { provider, costUsd, unpricedRecords } of usable.window.buckets) {
       const row = (byProvider[provider] ??= { usd: 0, unpricedRecords: 0 });
       row.usd += costUsd ?? 0;
       row.unpricedRecords += unpricedRecords ?? 0;
     }
-    const { sinceDay, untilDay, readAt } = summary;
-    return { sinceDay, untilDay, readAt, byProvider };
+    const { untilDay, readAt, timeZone } = usable.summary;
+    return { sinceDay: usable.window.sinceDay, untilDay, readAt, ...(typeof timeZone === "string" && timeZone && { timeZone }), byProvider };
   } catch {
     return null;
   }

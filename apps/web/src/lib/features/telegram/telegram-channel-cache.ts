@@ -88,6 +88,7 @@ export function removeTelegramChannelFromCaches(
         channels.filter((channel) => channel.id !== channelId),
       ),
   );
+  void queryClient.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() });
   queryClient.removeQueries({
     queryKey: telegramChannelKeys.detail(channelId),
     exact: true,
