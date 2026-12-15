@@ -127,6 +127,35 @@ describe("AI usage safeguards", () => {
     );
   });
 
+  it("shows web search calls, distinguishing zero from unknown history", async () => {
+    const row = (id: string, webSearchCalls: number | null) => ({
+      id, operationId: id, workspaceId: "one", category: "TELEGRAM_POSTING_REVIEW",
+      provider: "openai", model: "gpt-6-luna", providerModel: "gpt-6-luna",
+      createdAt: "2026-12-01T10:00:00.000Z", finishedAt: "2026-12-01T10:00:01.000Z",
+      status: "SUCCEEDED", pricingStatus: "PRICED", actualCost: "0.01", reservedCost: "0.02",
+      currency: "USD", inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0,
+      reasoningTokens: 0, totalTokens: 15, webSearchCalls, durationMs: 100, errorCategory: null,
+      pricingVersion: null, pricingEffectiveAt: null, businessObjectId: null,
+      aiPostingChannelId: null, aiPostingTestRunId: null, aiPostingAutopilotRunId: null,
+      aiPostingPublicationIndex: null, aiPostingAttempt: null, aiPostingMode: null,
+      aiPostingManagedPostId: null,
+    });
+    mocks.operations.mockResolvedValue({
+      items: [row("a", 2), row("b", 0), row("c", null)],
+      nextCursor: null,
+      hasMore: false,
+    });
+    wrap(
+      <AiOperations
+        workspaceId="one"
+        filter={{ workspaceId: "one", from: "2026-12-01", to: "2026-12-31" }}
+        canManage
+      />,
+    );
+    expect(await screen.findByText("Web searches: 2")).toBeTruthy();
+    expect(screen.getByText("Web searches: 0")).toBeTruthy();
+    expect(screen.getAllByText(/Web searches:/)).toHaveLength(2);
+  });
   it("applies filters only after explicit submit, avoiding reads while typing", () => {
     const change = vi.fn();
     wrap(<AiFilters filter={{}} onChange={change} />);
