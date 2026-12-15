@@ -433,5 +433,6 @@ test("v<id>-verify-<tag> worktrees belong to the verified task, not coordination
   const ids = new Set([5, 85]);
   assert.deepEqual(classifyCwd(wt("v85-verify-mxabc123"), { taskIds: ids }), { task: 85, role: "impl" });
   assert.deepEqual(classifyCwd(wt("v5-verify-mxabc123"), { taskIds: ids }), { task: 5, role: "impl" });
+  assert.equal(classifyCwd(wt("v85-verify-o491"), { prToTask: { 491: 119 }, taskIds: new Set([85, 119]) }).task, 85);
   assert.equal(classifyCwd(wt("v999-verify-mxabc123"), { taskIds: ids }).role, "coordination");
 });
