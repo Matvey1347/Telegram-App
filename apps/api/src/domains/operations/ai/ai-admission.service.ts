@@ -516,7 +516,7 @@ export class AiAdmissionService {
                   ? config.dailyBudget
                   : config.monthlyBudget;
           if (
-            (!unlimitedPosting || (request.aiPosting?.autopilotRunId && scope.startsWith('TELEGRAM_CHANNEL:'))) &&
+            (!unlimitedPosting || scope.startsWith('TELEGRAM_CHANNEL:')) &&
             limit !== null &&
             limit !== undefined &&
             bucket.spent

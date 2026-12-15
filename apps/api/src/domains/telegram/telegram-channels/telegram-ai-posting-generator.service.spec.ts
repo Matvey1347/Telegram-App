@@ -240,6 +240,7 @@ describe('TelegramAiPostingGeneratorService', () => {
         rubrics: [{ id: 'vote', name: 'Two reactions', lengthIds: [] }],
       },
       configurationVersion: 1,
+      aiDailyBudget: { toString: () => '0.50' },
     });
     sources.collect.mockResolvedValue({
       editorialProfile: { language: 'English' }, sourceContexts: [],
@@ -283,6 +284,8 @@ describe('TelegramAiPostingGeneratorService', () => {
     }
     const result = await generation;
     expect(result.failures).toEqual([]);
+    expect(gateway.execute.mock.calls.every(([request]) => request.aiPosting.dailyBudget === '0.50')).toBe(true);
+    expect(images.resolve.mock.calls.every(([request]) => request.aiPosting.dailyBudget === '0.50')).toBe(true);
     expect(images.resolve.mock.calls.filter(([request]) => request.imageMode === 'found')).toHaveLength(8);
     expect(images.resolve.mock.calls.filter(([request]) => request.imageMode === 'ai')).toHaveLength(2);
     expect(new Set(result.generated.map(({ imageUrl }) => imageUrl)).size).toBe(10);

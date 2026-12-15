@@ -402,6 +402,7 @@ export class TelegramAiPostingGeneratorService {
     }, assertActive);
     const invocationContext = {
       userId, workspaceId, channelId, testRunId, autopilotRunId, mode,
+      dailyBudget: settings.aiDailyBudget?.toString() ?? null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
       progress, checkpoint, execute,
     };

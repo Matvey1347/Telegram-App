@@ -264,7 +264,7 @@ describe('AI locked admission and settlement', () => {
     expect(unknown.actualCost).toBeNull();
     expect([...h.buckets.values()].every((b) => b.reserved.eq('0.0045'))).toBe(true);
   });
-  it('removes monetary caps only for explicitly unlimited AI Posting while retaining accounting and other AI limits', async () => {
+  it('removes workspace caps for unlimited AI Posting while retaining accounting and other AI limits', async () => {
     const h = harness();
     h.workspace.aiPostingUnlimited = true;
     h.workspace.maxRequestCost = decimal('0.001');
@@ -280,8 +280,6 @@ describe('AI locked admission and settlement', () => {
       aiPosting: {
         channelId: 'channel',
         postingMode: 'TEST' as const,
-        dailyBudget: '0',
-        monthlyBudget: '0',
       },
     };
     const result = await h.admission.admit(req);
@@ -344,6 +342,16 @@ describe('AI locked admission and settlement', () => {
       aiPosting: {
         channelId: 'channel', autopilotRunId: 'autopilot-run', postingMode: 'AUTOMATIC', monthlyBudget: '0',
       },
+    })).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+  });
+
+  it('enforces an explicit channel daily budget on tests in an unlimited posting workspace', async () => {
+    const h = harness();
+    h.workspace.aiPostingUnlimited = true;
+    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_TEXT'), { enabled: true });
+    await expect(h.admission.admit({
+      ...h.request(), category: 'TELEGRAM_POSTING_TEXT', businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'TEST', dailyBudget: '0' },
     })).rejects.toThrow('AI_BUDGET_EXHAUSTED');
   });
 
