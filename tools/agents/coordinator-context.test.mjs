@@ -35,10 +35,30 @@ test("only the latest request in each session determines context after a model s
     const old = request("1", "claude-opus-4-6", 300_000, "2026-12-14T10:00:00Z");
     const latest = request("2", "claude-sonnet-4-6", 10_000, "2026-12-14T11:00:00Z");
     writeFileSync(file, `${old}\n${latest}\n`);
-    assert.equal(coordinatorContext({ projectsDir: dir, now }).over.length, 0);
+    assert.equal(coordinatorContext({ projectsDir: dir, sessionsDir: join(dir, "missing"), now }).over.length, 0);
     writeFileSync(file, `${latest}\n${request("3", "claude-opus-4-6", 300_000, "2026-12-14T11:30:00Z")}\n`);
-    assert.equal(coordinatorContext({ projectsDir: dir, now }).over.length, 1);
+    assert.equal(coordinatorContext({ projectsDir: dir, sessionsDir: join(dir, "missing"), now }).over.length, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Codex coordinator uses the last request and its timestamp, not cumulative usage or later events", () => {
+  const dir = mkdtempSync(join(tmpdir(), "codex-context-"));
+  const event = (type, payload, timestamp) => JSON.stringify({ type, payload, timestamp });
+  const meta = event("session_meta", { cwd: coord }, "2026-12-14T09:00:00Z");
+  const usage = (input, total, at) => event("event_msg", { info: {
+    total_token_usage: { input_tokens: total, output_tokens: 1, total_tokens: total + 1 },
+    last_token_usage: { input_tokens: input, cached_input_tokens: input - 1, output_tokens: 1 },
+  } }, at);
+  const file = join(dir, "session.jsonl");
+  const check = () => coordinatorContext({ projectsDir: join(dir, "missing"), sessionsDir: dir, now }).over;
+  try {
+    writeFileSync(file, [meta, usage(300_000, 300_000, "2026-12-14T10:00:00Z"), usage(10_000, 310_000, "2026-12-14T11:00:00Z")].join("\n"));
+    assert.equal(check().length, 0);
+    writeFileSync(file, [meta, usage(300_000, 300_000, "2026-12-14T10:00:00Z")].join("\n"));
+    assert.equal(check()[0].context, 300_000);
+    writeFileSync(file, [meta, usage(300_000, 300_000, "2026-12-12T10:00:00Z"), event("event_msg", {}, "2026-12-14T11:00:00Z")].join("\n"));
+    assert.equal(check().length, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

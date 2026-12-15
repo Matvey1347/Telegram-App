@@ -166,6 +166,8 @@ export function codexSessions(sessionDir, sinceMs) {
     let total = null;
     let first = null;
     let last = null;
+    let context = null;
+    let contextAt = null;
     let model = null;
     let priority = false;
     let usd = 0;
@@ -190,6 +192,10 @@ export function codexSessions(sessionDir, sinceMs) {
       // than the flat rate on the session's final totals. A repeated token_count
       // event (same running total) is not a new request.
       const turn = p.info?.last_token_usage;
+      if (Number.isFinite(turn?.input_tokens) && newer(j.timestamp, contextAt)) {
+        context = turn.input_tokens;
+        contextAt = j.timestamp;
+      }
       if (turn && Number.isFinite(usage?.total_tokens) && usage.total_tokens > lastPricedTotal) {
         const cacheRead = turn.cached_input_tokens ?? 0;
         const input = Math.max(0, (turn.input_tokens ?? 0) - cacheRead);
@@ -235,6 +241,8 @@ export function codexSessions(sessionDir, sinceMs) {
         model: normalizeModel(model),
         usd: cost,
         at: last ?? first,
+        context,
+        contextAt,
         tokens: input + cached + (total.output_tokens ?? 0),
         inputTokens: input + cached,
         outputTokens: total.output_tokens ?? 0,
