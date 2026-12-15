@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { claudeSessions, classifyCwd, codexSessions } from "./usage-collect.mjs";
 
-export const COORDINATOR_CONTEXT_LIMIT = 200_000; // tokens in the last prompt
+export const COORDINATOR_CONTEXT_LIMIT = 150_000; // tokens in the last prompt
 const DAY_MS = 24 * 3600 * 1000;
 
 // Spend rows (claudeSessions output) -> coordinator sessions over the limit,
@@ -26,7 +26,7 @@ export function overLimitCoordinators(spend, { limit = COORDINATOR_CONTEXT_LIMIT
 export function contextLine(over, limit = COORDINATOR_CONTEXT_LIMIT) {
   if (!over.length) return `Контекст координатора в норме (лимит ${Math.round(limit / 1000)}k токенов).`;
   const top = over[0];
-  return `Контекст координатора ${Math.round(top.context / 1000)}k > ${Math.round(limit / 1000)}k: подготовить docs/agents/COORDINATOR_HANDOFF.md и пересоздать тред (${over.length}).`;
+  return `Контекст координатора ${Math.round(top.context / 1000)}k > ${Math.round(limit / 1000)}k: передача по скиллу handoff в docs/agents/COORDINATOR_HANDOFF.md и новый тред (${over.length}).`;
 }
 
 export function coordinatorContext({ projectsDir, sessionsDir = join(homedir(), ".codex", "sessions"), limit, now = Date.now() }) {

@@ -49,6 +49,9 @@ vi.mock("@/components/layout/page-tab-head", () => ({
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ setProgress: vi.fn() }),
 }));
+vi.mock("@/providers/finance-display-provider", () => ({
+  useFinanceValuationCurrency: () => "USD",
+}));
 vi.mock("./mutual-promotion-folder-form-modal", () => ({
   MutualPromotionFolderFormModal: ({ folder }: { folder: { title: string } | null }) =>
     folder ? <div data-testid="folder-form">{folder.title}</div> : null,
@@ -128,7 +131,7 @@ describe("MutualPromotionFolderModals", () => {
     api.get.mockResolvedValue(folder("draft", "Draft folder", "DRAFT"));
     const { onClose } = openFolder("draft", "Draft folder");
     expect(await screen.findByTestId("folder-detail")).toHaveTextContent("Draft folder");
-    expect(api.get).toHaveBeenCalledWith("draft");
+    expect(api.get).toHaveBeenCalledWith("draft", "USD");
     expect(api.list).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Close detail" }));
     expect(onClose).toHaveBeenCalledOnce();

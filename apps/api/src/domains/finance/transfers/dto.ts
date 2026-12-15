@@ -5,6 +5,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Min,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
@@ -29,6 +30,7 @@ export class UpdateTransferDto {
 }
 
 export class TransferQueryDto extends PaginationQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
   @IsOptional() @IsString() assignedMemberId?: string;
   @IsOptional() @IsDateString() dateFrom?: string;
   @IsOptional() @IsDateString() dateTo?: string;

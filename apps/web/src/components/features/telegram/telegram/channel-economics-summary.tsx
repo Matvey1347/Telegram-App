@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import type { CurrencySettings, TelegramChannel } from "@/lib/api";
 import { Tooltip } from "@/components/ui/primitives";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ChannelAudienceTrendButton } from "./channel-audience-trend";
 import { getChannelContentHorizonIndicator } from "./channel-booking-indicator";
 import { ChannelPaybackStatus } from "./channel-payback-status";
@@ -96,10 +98,12 @@ export function ChannelEconomicsSummary({
   currencySettings?: CurrencySettings | null;
   compact?: boolean;
 }) {
-  const economics = channel.preview?.financialSummary.assetEconomics;
   const hasEconomics = hasMeaningfulChannelEconomics(channel);
   const financialSummary = channel.preview?.financialSummary;
+  const economics = channel.preview?.displayAssetEconomics ?? financialSummary?.assetEconomics;
+  const displayBaseCpm = channel.preview?.displayAdBaseCpm;
   const audience = channel.preview?.audience;
+  const i18n = useOptionalI18n();
   const currency =
     economics?.currency ||
     channel.adBaseCurrency ||
@@ -213,7 +217,7 @@ export function ChannelEconomicsSummary({
             {channel.adBaseCpm != null ? (
               <span className="text-neutral-500">
                 CPM{" "}
-                {money(
+                {displayBaseCpm ? <DisplayMoneyAmount compact={false} money={displayBaseCpm} /> : money(
                   channel.adBaseCpm,
                   channel.adBaseCurrency || currency,
                   2,
@@ -241,6 +245,11 @@ export function ChannelEconomicsSummary({
               currency={formatPricing?.currency || currency}
             />
           </div>
+          {economics?.rateNote || formatPricing?.rateNote ? (
+            <p className="mt-1 text-xs text-amber-300">
+              {i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
+            </p>
+          ) : null}
           {channel.preview?.audienceTrend ? (
             <div className={`${compact ? "mt-1" : "mt-2"} flex text-xs`}>
               <ChannelAudienceTrendButton

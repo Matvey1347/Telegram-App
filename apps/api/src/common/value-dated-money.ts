@@ -4,6 +4,30 @@ import type { CurrencyConversionService } from './currency-conversion.service';
 
 type DatedMoney = { id: string; amount: string; currency: string; date: Date };
 
+export async function valueCurrentMoney(
+  conversion: Pick<CurrencyConversionService, 'prepareRateSource'>,
+  workspaceId: string,
+  target: string,
+  amounts: DisplayMoney[],
+): Promise<DisplayMoney[]> {
+  const foreign = [...new Set(amounts.filter(({ amount, currency }) =>
+    currency !== target && !new Prisma.Decimal(amount).isZero(),
+  ).map(({ currency }) => currency))];
+  const rates = new Map<string, number | null>();
+  if (foreign.length) {
+    const source = await conversion.prepareRateSource(workspaceId, undefined, { refreshMissing: false });
+    await Promise.all(foreign.map(async (currency) => rates.set(currency, await source.getRate(currency, target))));
+  }
+  return amounts.map(({ amount, currency }) => {
+    const value = new Prisma.Decimal(amount);
+    if (currency === target || value.isZero()) return { amount, currency: target };
+    const rate = rates.get(currency);
+    return rate == null
+      ? { amount, currency, rateUnavailable: true }
+      : { amount: value.mul(rate).toString(), currency: target };
+  });
+}
+
 export async function valueDatedMoney(
   conversion: Pick<CurrencyConversionService, 'prepareHistoricalRateSources'>,
   workspaceId: string,

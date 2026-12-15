@@ -74,6 +74,10 @@ const ChannelSettingsModal = dynamic(
 );
 
 export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
+  return <AppShell><TelegramChannelAnalyticsContent id={id} /></AppShell>;
+}
+
+function TelegramChannelAnalyticsContent({ id }: { id: string }) {
   const queries = useChannelAnalyticsQueries(id);
   const report = useChannelAnalyticsReport(id, queries);
   const { syncMutation, manualMetricsMutation } = useChannelAnalyticsMutations(
@@ -120,7 +124,7 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
     hasAudienceChart,
   } = report;
   return (
-    <AppShell>
+    <>
       <PageTabHead
         title={`Analytics · ${
           isInitialPageLoading
@@ -351,6 +355,6 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
           });
         }}
       />
-    </AppShell>
+    </>
   );
 }

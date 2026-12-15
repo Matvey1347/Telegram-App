@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, Landmark, TrendingUp } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import type { DisplayMoney } from "@telegram-system/shared";
 import { FinanceTransactionRow } from "@/components/features/finance/internal/finance-overview-list-rows";
-import { CurrencyAmount } from "@/components/ui/currency-amount";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { accountsApi, memberFinanceApi, workspaceMembersApi } from "@/lib/api";
 import type { MemberFinanceSummary } from "@/lib/api-types";
 import { formatDate } from "@/lib/date-format";
@@ -60,8 +61,8 @@ export function WorkspaceMemberFinance({
     enabled: open,
   });
   const reinvestments = useQuery({
-    queryKey: memberFinanceKeys.detail(member.id),
-    queryFn: () => memberFinanceApi.details(member.id),
+    queryKey: memberFinanceKeys.detail(member.id, investmentCurrency),
+    queryFn: () => memberFinanceApi.details(member.id, investmentCurrency),
     enabled: open && ledgerTab === "reinvestments",
   });
   const accounts = useQuery({
@@ -105,6 +106,11 @@ export function WorkspaceMemberFinance({
 
   if (!hasFinanceData) return null;
 
+  const earned = summary.displayMoney?.commissionEarned ?? { amount: String(summary.commissionEarned), currency };
+  const payable = summary.displayMoney?.commissionPayable ?? { amount: String(maximum), currency };
+  const invested = summary.displayMoney?.principal ?? { amount: String(principal), currency };
+  const profit = summary.displayMoney?.investorEarnings ?? { amount: String(reinvested), currency };
+
   const closeSalaryAction = () => {
     setSalaryAction(null);
     setAmount(null);
@@ -125,7 +131,7 @@ export function WorkspaceMemberFinance({
               payable
             </span>
             <strong className="tabular-nums text-emerald-300">
-              <CurrencyAmount displayOnly amount={maximum} currency={currency} className="" />
+              <DisplayMoneyAmount compact={false} money={payable} />
             </strong>
           </div>
         ) : null}
@@ -133,9 +139,9 @@ export function WorkspaceMemberFinance({
           <div
             className={`${hasPayableCommission ? "mt-3" : ""} grid grid-cols-2 gap-2 text-[11px] text-neutral-500`}
           >
-            <span>Invested <CurrencyAmount displayOnly amount={principal} currency={currency} className="" /></span>
+            <span>Invested <DisplayMoneyAmount compact={false} money={invested} /></span>
             <span className="text-right">
-              Reinvested <CurrencyAmount displayOnly amount={reinvested} currency={currency} className="" />
+              Reinvested <DisplayMoneyAmount compact={false} money={profit} />
             </span>
           </div>
         ) : null}
@@ -148,16 +154,12 @@ export function WorkspaceMemberFinance({
         titleIcon={<Landmark size={18} />}
       >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Metric
-            label="Earned"
-            value={summary.commissionEarned}
-            currency={currency}
-          />
+          <Metric label="Earned" money={earned} />
           {hasPayableCommission ? (
-            <Metric label="To pay" value={maximum} currency={currency} />
+            <Metric label="To pay" money={payable} />
           ) : null}
-          <Metric label="Invested" value={principal} currency={currency} />
-          <Metric label="Reinvested" value={reinvested} currency={currency} />
+          <Metric label="Invested" money={invested} />
+          <Metric label="Reinvested" money={profit} />
         </div>
 
         {canManage && hasPayableCommission ? (
@@ -277,7 +279,7 @@ export function WorkspaceMemberFinance({
         }
       >
         <p className="text-sm text-neutral-400">
-          Available commission: <CurrencyAmount displayOnly amount={maximum} currency={currency} />
+          Available commission: <DisplayMoneyAmount compact={false} money={payable} />
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <FormField label={`Amount, ${inputCurrency}`}>
@@ -371,6 +373,7 @@ type ReinvestmentEntry = {
   type: string;
   date: string;
   amount: number;
+  displayAmount?: DisplayMoney;
   title?: string | null;
 };
 
@@ -410,29 +413,25 @@ function ReinvestmentRow({
           </div>
         </div>
       </div>
-      <CurrencyAmount displayOnly
-        amount={entry.amount}
-        currency={currency}
-        className={`font-semibold ${isWithdrawal ? "text-rose-300" : "text-emerald-300"}`}
-      />
+      <span className={`font-semibold ${isWithdrawal ? "text-rose-300" : "text-emerald-300"}`}>
+        <DisplayMoneyAmount compact={false} money={entry.displayAmount ?? { amount: String(entry.amount), currency }} />
+      </span>
     </div>
   );
 }
 
 function Metric({
   label,
-  value,
-  currency,
+  money,
 }: {
   label: string;
-  value: number;
-  currency: string;
+  money: DisplayMoney;
 }) {
   return (
     <div className="rounded-xl bg-neutral-950 p-2.5">
       <div className="text-[11px] text-neutral-500">{label}</div>
       <div className="mt-1 text-sm font-semibold tabular-nums text-white">
-        <CurrencyAmount displayOnly amount={value} currency={currency} />
+        <DisplayMoneyAmount compact={false} money={money} />
       </div>
     </div>
   );

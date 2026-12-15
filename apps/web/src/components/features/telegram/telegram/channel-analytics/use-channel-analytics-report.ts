@@ -6,7 +6,8 @@ import {
   normalizeStoredTelegramGraph,
   normalizeTelegramGraph,
 } from "@/components/features/telegram/telegram/telegram-channel-graphs";
-import { useMemo } from "react";
+import { createElement, useMemo } from "react";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { type TelegramChannel } from "@/lib/api";
 import {
   toNumber,
@@ -223,15 +224,6 @@ export function useChannelAnalyticsReport(id: string, queries: ReportQueries) {
           0,
         )
       : summaryJoinedHistoricalByLinks + summaryRequestedJoinsTotal;
-    const adSpend = campaigns.length
-      ? campaigns.reduce(
-          (sum: number, campaign) =>
-            sum + toNumber(campaign.costAmount ?? campaign.price),
-          0,
-        )
-      : toNumber(data?.summary?.totalAdSpend);
-    const cpa = joinedFromLinks > 0 ? adSpend / joinedFromLinks : null;
-
     return {
       subscribers,
       postsCount: telegramPostsStoredTotal,
@@ -247,8 +239,6 @@ export function useChannelAnalyticsReport(id: string, queries: ReportQueries) {
       reactionRate,
       forwardRate,
       joinedFromLinks,
-      adSpend,
-      cpa,
       inviteLinksCount: inviteLinks.length || summaryInviteLinksCount,
       campaignsCount: campaigns.length || summaryCampaignsCount,
       ownReactionsPerPost,
@@ -269,7 +259,6 @@ export function useChannelAnalyticsReport(id: string, queries: ReportQueries) {
     data?.summary?.reactionsTotal,
     data?.summary?.requestedJoinsTotal,
     data?.summary?.subscribersCurrent,
-    data?.summary?.totalAdSpend,
     data?.summary?.viewsTotal,
     inviteLinks,
     mtprotoStats?.followers?.current,
@@ -338,9 +327,15 @@ export function useChannelAnalyticsReport(id: string, queries: ReportQueries) {
     },
     {
       key: "cpa",
-      show: hasNumericValue(financialSummary?.avgCpa ?? computed.cpa),
+      show: hasNumericValue(financialSummary?.avgCpa),
       title: "Campaign CPA",
-      value: `${formatNumber(financialSummary?.avgCpa ?? computed.cpa, 2)} ${financialSummary?.currency || activeChannel?.kpiCurrency || "USD"}`,
+      value: createElement(DisplayMoneyAmount, {
+        compact: false,
+        money: financialSummary?.displayMoney?.avgCpa ?? {
+          amount: String(financialSummary?.avgCpa ?? 0),
+          currency: financialSummary?.currency || activeChannel?.kpiCurrency || "USD",
+        },
+      }),
       hint: "Spend / joined from links",
       tip: channelMetricTips.cpa,
     },

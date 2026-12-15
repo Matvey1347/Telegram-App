@@ -299,24 +299,6 @@ export function amountInDisplayCurrency(
   return converted != null && Number.isFinite(converted) ? converted : null;
 }
 
-export function sumDisplayBalances(
-  balances: ReadonlyArray<{ balance: number; currency: string }>,
-  target: string,
-  rates?: ExchangeRate[],
-): number | null {
-  const totalsByCurrency = new Map<string, number>();
-  for (const { balance, currency } of balances) {
-    totalsByCurrency.set(currency, (totalsByCurrency.get(currency) ?? 0) + balance);
-  }
-  let total = 0;
-  for (const [currency, balance] of totalsByCurrency) {
-    const value = amountInDisplayCurrency(balance, currency, target, rates);
-    if (value === null) return null;
-    total += value;
-  }
-  return total;
-}
-
 export function formatFinanceAmount(
   value: number,
   currency: string,

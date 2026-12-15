@@ -364,6 +364,10 @@ export function TelegramNetworkCard({
         </>
       ) : null}
 
+      {economics?.rateNote || pricing?.rateNote ? (
+        <p className="mt-1.5 text-xs text-amber-300">{economics?.rateNote || pricing?.rateNote}</p>
+      ) : null}
+
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
         <span className="inline-flex items-center gap-2">
           <Percent size={14} className="text-teal-300" aria-hidden="true" />

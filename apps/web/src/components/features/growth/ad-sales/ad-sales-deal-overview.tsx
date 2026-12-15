@@ -21,7 +21,7 @@ import { AdSaleDealPlacementActions } from "./ad-sale-deal-placement-actions";
 import type { AdSaleApplyAllChanges } from "./ad-sale-deal-placement-actions";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 import { DealFinanceTransaction } from "./deal-finance-transaction";
-import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -204,7 +204,7 @@ export function DealOverview(props: {
               Deal value
             </span>
             <span className="mt-0.5 block text-sm font-medium text-neutral-300">
-              <DisplayMoneyAmount money={dealValue} />
+              <DisplayMoneyAmounts amounts={props.sale.displayAgreedByCurrency ?? [dealValue]} />
             </span>
             <AdSalePostMetrics className="mt-1 justify-end" sale={props.sale} />
           </div>

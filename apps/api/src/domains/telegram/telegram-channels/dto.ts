@@ -378,7 +378,14 @@ export class PostGroupsQueryDto extends PaginationQueryDto {
   archived?: boolean;
 }
 
+export class TelegramChannelDisplayQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
+}
+
 export class TelegramChannelListQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @Matches(/^[A-Z]{3}$/)
+  displayCurrency?: string;
   @IsOptional()
   @Transform(({ value }) =>
     value === true || value === 'true'

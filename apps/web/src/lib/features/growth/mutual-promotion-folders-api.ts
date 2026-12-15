@@ -24,11 +24,12 @@ export const mutualPromotionFoldersApi = {
     page?: number;
     pageSize?: number;
     status?: MutualPromotionFolderListStatus;
+    displayCurrency?: string;
   }) =>
     (await api.get<MutualPromotionFolderListResponse>(basePath, { params }))
       .data,
-  get: async (id: string) =>
-    (await api.get<MutualPromotionFolderDetail>(`${basePath}/${id}`)).data,
+  get: async (id: string, displayCurrency?: string) =>
+    (await api.get<MutualPromotionFolderDetail>(`${basePath}/${id}`, { params: { displayCurrency } })).data,
   create: async (payload: CreateMutualPromotionFolderPayload) =>
     (await api.post<MutualPromotionFolderDetail>(basePath, payload)).data,
   update: async (id: string, payload: UpdateMutualPromotionFolderPayload) =>

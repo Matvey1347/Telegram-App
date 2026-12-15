@@ -11,6 +11,7 @@ export type AdCampaignResultMoney = {
   rateUnavailable: boolean;
   spend: number;
   cpa: number | null;
+  activeCpa?: number | null;
   peakCpa: number | null;
   kpi: (CampaignKpiThresholds & {
     status: ReturnType<typeof classifyCampaignCpa>;

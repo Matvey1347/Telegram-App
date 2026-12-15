@@ -80,7 +80,8 @@ export function createMarketingApi({
   };
   const campaignCrud = quietCrud<AdCampaign>("/ad-campaigns");
   const adCampaignsApi = {
-    get: campaignCrud.get,
+    get: async (id: string, displayCurrency?: string) =>
+      (await api.get<AdCampaign>(`/ad-campaigns/${id}`, { params: { displayCurrency } })).data,
     create: campaignCrud.create,
     update: campaignCrud.update,
     remove: campaignCrud.remove,
@@ -198,10 +199,11 @@ export function createMarketingApi({
       params?: PaginationParams & {
         search?: string;
         telegramChannelIds?: string;
+        displayCurrency?: string;
       },
     ) => getPaginated<AdHypothesis>("/ad-hypotheses", params),
-    get: async (id: string) =>
-      (await api.get<AdHypothesisDetail>(`/ad-hypotheses/${id}`)).data,
+    get: async (id: string, displayCurrency?: string) =>
+      (await api.get<AdHypothesisDetail>(`/ad-hypotheses/${id}`, { params: { displayCurrency } })).data,
     updateCampaignAnalyticsInput: async (
       id: string,
       excludeFromAnalytics: boolean,

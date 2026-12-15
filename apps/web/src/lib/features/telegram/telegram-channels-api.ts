@@ -172,6 +172,7 @@ export function createTelegramChannelsApi({
       lifecycle: "active" | "test" | "archive" = "active",
       owned?: boolean,
       fresh = false,
+      displayCurrency?: string,
     ) =>
       (
         await api.get<TelegramChannelListResponse>("/telegram-channels", {
@@ -180,6 +181,7 @@ export function createTelegramChannelsApi({
             archived: lifecycle === "archive",
             test: lifecycle === "test",
             owned,
+            displayCurrency,
             page: 1, pageSize: 100,
           },
         })
@@ -328,10 +330,10 @@ export function createTelegramChannelsApi({
           error?: string;
         }
       >("/telegram-channels/import-batch-stream", { inputs }, onProgress),
-    export: async (id: string, sections: string[]) =>
+    export: async (id: string, sections: string[], displayCurrency?: string) =>
       (
         await api.get<Blob>(`/telegram-channels/${id}/export`, {
-          params: { sections: sections.join(",") },
+          params: { sections: sections.join(","), displayCurrency },
           responseType: "blob",
         })
       ).data,
@@ -396,10 +398,10 @@ export function createTelegramChannelsApi({
           { params: { range } },
         )
       ).data,
-    financialSummary: async (id: string) =>
+    financialSummary: async (id: string, displayCurrency?: string) =>
       (
         await api.get<TelegramChannelFinancialSummary>(
-          `/telegram-channels/${id}/financial-summary`,
+          `/telegram-channels/${id}/financial-summary`, { params: { displayCurrency } },
         )
       ).data,
     ...createTelegramManagedPostsApi({

@@ -48,6 +48,7 @@ const { display } = vi.hoisted(() => ({
 }));
 vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceDisplay: () => display,
+  useFinanceValuationCurrency: () => display.currency,
 }));
 
 const summary = {
@@ -128,23 +129,25 @@ beforeEach(() => {
   });
 });
 function page() {
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const app = () => (
+    <QueryClientProvider client={client}>
       <DashboardRoute />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const result = render(app());
+  return { ...result, rerenderPage: () => result.rerender(app()) };
 }
 describe("dashboard", () => {
-  it("keeps only the requested headline metrics and converts money", () => {
-    display.currency = "USD";
-    display.rates = [
-      { baseCurrency: "UAH", targetCurrency: "USD", rate: 0.025 },
-    ];
-    render(<DashboardOverview data={summary} />);
+  it("shows server-valued headline amounts and marks original balances with a missing rate", () => {
+    render(<DashboardOverview data={{
+      ...summary,
+      displayMoney: {
+        advertisingRevenue: { amount: "51.5", currency: "USD" },
+        revenuePerActiveSubscriber: { amount: "3.075", currency: "USD" },
+        accountBalance: [{ amount: "14", currency: "EUR", rateUnavailable: true }],
+      },
+    }} />);
     const sales = screen.getByRole("heading", {
       name: "Advertising sales revenue",
     });
@@ -153,13 +156,37 @@ describe("dashboard", () => {
       screen.getByRole("heading", { name: "Revenue per active subscriber" })
         .parentElement,
     ).toHaveTextContent("3.08 $");
-    expect(
-      screen.getByRole("heading", { name: "Balance across all accounts" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Balance across all accounts" }).parentElement)
+      .toHaveTextContent(/14\.00\s+€.*Exchange rate unavailable/);
     expect(screen.queryByText("Cash flow")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Investment and spending"),
     ).not.toBeInTheDocument();
+  });
+
+  it("loads new headline amounts when the display currency changes", async () => {
+    display.currency = "UAH";
+    vi.mocked(getDashboardSummary).mockImplementation(async (params) => ({
+      ...summary,
+      displayMoney: {
+        advertisingRevenue: params?.displayCurrency === "USD"
+          ? { amount: "51.5", currency: "USD" }
+          : { amount: "2060", currency: "UAH" },
+      },
+    }));
+    const result = page();
+    await screen.findByText("2,060.00 ₴");
+    display.currency = "USD";
+    result.rerenderPage();
+    expect(await screen.findByText("51.50 $")).toBeVisible();
+    expect(getDashboardSummary).toHaveBeenLastCalledWith({
+      ...currentCalendarMonthPeriod(),
+      displayCurrency: "USD",
+    });
+    await waitFor(() => expect(getDashboardComparison).toHaveBeenLastCalledWith({
+      ...currentCalendarMonthPeriod(),
+      displayCurrency: "USD",
+    }));
   });
   it("distinguishes confirmed and scheduled placement revenue from actual cash movement", () => {
     render(<DashboardOverview data={{
@@ -197,6 +224,34 @@ describe("dashboard", () => {
       })).not.toBeInTheDocument();
     });
     expect(await screen.findByRole("row", { name: /Repeat clients/ })).toBeVisible();
+  });
+
+  it("renders the capital and spending rings from the selected headline on the dashboard route", async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValueOnce({
+      ...summary,
+      displayMoney: {
+        financeMix: {
+          investments: { amount: "75", currency: "USD" },
+          reinvestments: { amount: "25", currency: "USD" },
+          channelExpenses: { amount: "60", currency: "USD" },
+          otherExpenses: { amount: "40", currency: "USD" },
+        },
+      },
+    });
+    page();
+    const capital = await screen.findByRole("region", { name: "Capital contributions" });
+    const spending = screen.getByRole("region", { name: "All spending" });
+    for (const ring of [capital, spending]) {
+      expect(ring.querySelectorAll('path[data-segment][stroke-width="26"]')).toHaveLength(2);
+    }
+    expect(within(capital).getByText("75%")).toBeVisible();
+    expect(within(spending).getByText("60%")).toBeVisible();
+    expect(screen.queryByText(/expense categories/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Current week" }));
+    expect(await screen.findByRole("heading", { name: "Advertising sales revenue" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Capital contributions" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "All spending" })).toBeNull();
   });
 
   it("uses full calendar periods and loads all three comparison periods together", async () => {

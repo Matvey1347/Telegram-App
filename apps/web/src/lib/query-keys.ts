@@ -34,16 +34,23 @@ export const accountKeys = {
   shell: () => ["account-shell"] as const,
   accounts: () => ["accounts"] as const,
   balanceTotals: () => ["accounts", "balance-totals"] as const,
+  accountPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.accounts(), "overview", filters, displayCurrency] as const,
+  balanceTotal: (scope: string, displayCurrency?: string) =>
+    [...accountKeys.balanceTotals(), scope, displayCurrency] as const,
   investments: () => ["investments"] as const,
   transactions: () => ["transactions"] as const,
   transactionPage: (filters: object, displayCurrency?: string) =>
     [...accountKeys.transactions(), "overview", "linked-ad-sales-v1", filters, displayCurrency] as const,
+  transfers: () => ["transfers"] as const,
+  transferPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.transfers(), "overview", filters, displayCurrency] as const,
 };
 
 export const memberFinanceKeys = {
   all: () => ["member-finance"] as const,
-  summaries: () => ["member-finance", "summaries"] as const,
-  detail: (memberId: string) => ["member-finance", "detail", memberId] as const,
+  summaries: (displayCurrency?: string) => ["member-finance", "summaries", ...(displayCurrency ? [displayCurrency] : [])] as const,
+  detail: (memberId: string, displayCurrency?: string) => ["member-finance", "detail", memberId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   investmentTransactions: (memberId: string, displayCurrency?: string) =>
     ["member-finance", "investment-transactions", memberId, ...(displayCurrency ? [displayCurrency] : [])] as const,
 };
@@ -56,8 +63,8 @@ export const telegramAdSalesKeys = {
 };
 
 export const dashboardKeys = {
-  comparison: (dateFrom: string, dateTo: string) =>
-    ["dashboard-summary", "comparison", dateFrom, dateTo, "v2"] as const,
+  comparison: (dateFrom: string, dateTo: string, displayCurrency?: string) =>
+    ["dashboard-summary", "comparison", dateFrom, dateTo, "v2", ...(displayCurrency ? [displayCurrency] : [])] as const,
   theoryEvidence: (dateFrom: string, dateTo: string) =>
     ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v1"] as const,
   theories: () => ["dashboard-theories"] as const,
@@ -65,6 +72,7 @@ export const dashboardKeys = {
     rangeMode?: string,
     dateFrom?: string | null,
     dateTo?: string | null,
+    displayCurrency?: string,
   ) =>
     rangeMode
       ? ([
@@ -74,6 +82,7 @@ export const dashboardKeys = {
           dateTo ?? null,
           // The persisted report now uses channel subscriber totals and VP arrivals.
           "v6",
+          ...(displayCurrency ? [displayCurrency] : []),
         ] as const)
       : (["dashboard-summary"] as const),
 };
@@ -86,8 +95,8 @@ export const telegramChannelKeys = {
   cardLists: () => ["telegram-channels", "lifecycle-list"] as const,
   list: (archived?: boolean, owned?: boolean) =>
     ["telegram-channels", "list", archived ?? "all", owned ?? "all"] as const,
-  lifecycleList: (lifecycle: "active" | "test" | "archive", owned?: boolean) =>
-    ["telegram-channels", "lifecycle-list", lifecycle, owned ?? "all"] as const,
+  lifecycleList: (lifecycle: "active" | "test" | "archive", owned?: boolean, displayCurrency?: string) =>
+    ["telegram-channels", "lifecycle-list", lifecycle, owned ?? "all", ...(displayCurrency ? [displayCurrency] : [])] as const,
   details: () => ["telegram-channels", "detail"] as const,
   select: (params?: {
     canPostMessagesOnly?: boolean;
@@ -118,8 +127,8 @@ export const telegramChannelKeys = {
     channelId: string,
     range: import("@telegram-system/shared").TelegramChannelPerformanceHistoryRange,
   ) => ["telegram-channel-performance-history", channelId, range] as const,
-  financialSummary: (channelId: string) =>
-    ["telegram-channel-financial-summary", channelId] as const,
+  financialSummary: (channelId: string, displayCurrency?: string) =>
+    ["telegram-channel-financial-summary", channelId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   trafficAttributions: () => ["telegram-channel-traffic-attribution"] as const,
   trafficAttribution: (channelId: string) =>
     ["telegram-channel-traffic-attribution", channelId] as const,
@@ -302,9 +311,19 @@ export const telegramAccountKeys = {
   botChannels: (botId: string) => ["telegram-bots", botId, "channels"] as const,
 };
 
+export const adHypothesisKeys = {
+  all: ["ad-hypotheses"] as const,
+  list: (filters: object, displayCurrency?: string) =>
+    [...adHypothesisKeys.all, "list", filters, displayCurrency] as const,
+  detail: (hypothesisId: string | undefined, displayCurrency?: string) =>
+    [...adHypothesisKeys.all, "detail", hypothesisId, displayCurrency] as const,
+};
+
 export const adCampaignKeys = {
   root: ["ad-campaigns"] as const,
   list: () => ["ad-campaigns"] as const,
+  detail: (campaignId: string, displayCurrency?: string) =>
+    ["ad-campaigns", "detail", campaignId, displayCurrency] as const,
   page: (params: Readonly<Record<string, unknown>>) =>
     ["ad-campaigns", "list", params] as const,
   admissionViewAnalytics: (campaignId?: string) =>
@@ -318,10 +337,10 @@ export const mutualPromotionFolderKeys = {
   all: ["mutual-promotion-folders"] as const,
   inviteOptionsRoot: () =>
     ["mutual-promotion-folders", "invite-options"] as const,
-  list: (params?: { page?: number; pageSize?: number; status?: string }) =>
+  list: (params?: { page?: number; pageSize?: number; status?: string; displayCurrency?: string }) =>
     ["mutual-promotion-folders", "list", params ?? {}] as const,
-  detail: (folderId: string) =>
-    ["mutual-promotion-folders", "detail", folderId] as const,
+  detail: (folderId: string, displayCurrency?: string) =>
+    ["mutual-promotion-folders", "detail", folderId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   inviteOptions: (input: {
     folderId?: string;
     channelIds: string[];
@@ -340,10 +359,10 @@ export const mutualPromotionFolderKeys = {
 };
 
 export const networkKeys = {
-  list: () => ["telegram-channel-networks"] as const,
+  list: (displayCurrency?: string) => ["telegram-channel-networks", ...(displayCurrency ? ["display", displayCurrency] : [])] as const,
   options: () => ["telegram-channel-networks", "options"] as const,
-  detail: (networkId: string) =>
-    ["telegram-channel-network", networkId] as const,
+  detail: (networkId: string, displayCurrency?: string) =>
+    ["telegram-channel-network", networkId, ...(displayCurrency ? [displayCurrency] : [])] as const,
 };
 
 export const scheduledTaskKeys = {

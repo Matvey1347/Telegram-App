@@ -1,4 +1,5 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
+import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { formatCompactMoney } from "@/lib/features/finance/money";
 import { nativeAdSalePayment } from "./ad-sale-native-payment";
 
@@ -19,6 +20,14 @@ export function AdSalePlacementValue({
   sale: TelegramAdSale;
   placement: TelegramAdSale["placements"][number];
 }) {
+  const amounts = sale.displayPlacementAmounts?.[placement.id];
+  if (amounts?.length) {
+    return (
+      <span className="shrink-0 font-semibold text-white">
+        <DisplayMoneyAmounts amounts={amounts} />
+      </span>
+    );
+  }
   const allocations = (sale.payments ?? []).flatMap((payment) =>
     payment.status === "VOIDED"
       ? []

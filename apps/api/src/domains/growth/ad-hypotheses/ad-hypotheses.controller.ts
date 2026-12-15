@@ -17,7 +17,7 @@ import { CreateAdHypothesisDto } from './dto/create-ad-hypothesis.dto';
 import { UpdateAdHypothesisDto } from './dto/update-ad-hypothesis.dto';
 import { AdHypothesisCampaignAnalyticsInputDto } from './dto/campaign-analytics-input.dto';
 import { AdHypothesisCampaignAnalyticsService } from './ad-hypothesis-campaign-analytics.service';
-import { AdHypothesisQueryDto } from './dto/ad-hypothesis-query.dto';
+import { AdHypothesisDisplayQueryDto, AdHypothesisQueryDto } from './dto/ad-hypothesis-query.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('ad-hypotheses')
@@ -33,8 +33,8 @@ export class AdHypothesesController {
   }
 
   @Get(':id/summary')
-  summary(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.service.getHypothesisSummary(user.sub, id);
+  summary(@CurrentUser() user: JwtUser, @Param('id') id: string, @Query() query: AdHypothesisDisplayQueryDto) {
+    return this.service.getHypothesisSummary(user.sub, id, query.displayCurrency);
   }
 
   @Get(':id/invite-link-history')
@@ -43,8 +43,8 @@ export class AdHypothesesController {
   }
 
   @Get(':id')
-  getById(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.service.getById(user.sub, id);
+  getById(@CurrentUser() user: JwtUser, @Param('id') id: string, @Query() query: AdHypothesisDisplayQueryDto) {
+    return this.service.getById(user.sub, id, query.displayCurrency);
   }
 
   @Post()

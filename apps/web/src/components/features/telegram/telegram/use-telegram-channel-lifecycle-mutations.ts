@@ -20,6 +20,7 @@ export function useTelegramChannelLifecycleMutations() {
 
   const reconcile = (channel: Parameters<typeof moveTelegramChannelBetweenLifecycleCaches>[1]) => {
     moveTelegramChannelBetweenLifecycleCaches(queryClient, channel);
+    queryClient.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() });
     queryClient.invalidateQueries({ queryKey: telegramChannelKeys.selects() });
     queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() });
   };

@@ -127,8 +127,7 @@ export function FinanceTransferRow({
         <TransferAccount
           account={transfer.fromAccount}
           label="Withdrawn"
-          amount={-Number(transfer.fromAmount)}
-          currency={transfer.fromCurrency}
+          money={transfer.displayWithdrawal ?? { amount: String(-Number(transfer.fromAmount)), currency: transfer.fromCurrency }}
           amountClassName="text-rose-300"
         />
       </div>
@@ -137,8 +136,7 @@ export function FinanceTransferRow({
         <TransferAccount
           account={transfer.toAccount}
           label="Received"
-          amount={transfer.toAmount}
-          currency={transfer.toCurrency}
+          money={transfer.displayReceipt ?? { amount: String(transfer.toAmount), currency: transfer.toCurrency }}
           amountClassName="text-emerald-300"
         />
       </div>
@@ -159,14 +157,12 @@ export function FinanceTransferRow({
 function TransferAccount({
   account,
   label,
-  amount,
-  currency,
+  money,
   amountClassName,
 }: {
   account: Transfer["fromAccount"];
   label: string;
-  amount: Transfer["fromAmount"];
-  currency: string;
+  money: NonNullable<Transfer["displayWithdrawal"]>;
   amountClassName: string;
 }) {
   return (
@@ -174,11 +170,9 @@ function TransferAccount({
       <AccountPreview account={account} />
       <div className="mt-2 pl-9 text-xs text-neutral-500">
         {label}{" "}
-        <CurrencyAmount
-          amount={amount}
-          currency={currency}
-          className={`ml-1 font-semibold ${amountClassName}`}
-        />
+        <span className={`ml-1 font-semibold ${amountClassName}`}>
+          <DisplayMoneyAmount money={money} compact={false} />
+        </span>
       </div>
     </div>
   );

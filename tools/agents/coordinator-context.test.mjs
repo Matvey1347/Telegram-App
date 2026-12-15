@@ -21,7 +21,7 @@ test("flags only active coordinator sessions over the limit, largest first", () 
 test("boundary: exactly at the limit is fine; line tells how to react", () => {
   assert.equal(overLimitCoordinators([row(coord, COORDINATOR_CONTEXT_LIMIT)], { now }).length, 0);
   assert.match(contextLine([]), /в норме/);
-  assert.match(contextLine(overLimitCoordinators([row(coord, 300_000)], { now })), /300k > 200k.*COORDINATOR_HANDOFF/);
+  assert.match(contextLine(overLimitCoordinators([row(coord, 300_000)], { now })), /300k > 150k.*COORDINATOR_HANDOFF/);
 });
 
 test("only the latest request in each session determines context after a model switch", () => {

@@ -10,7 +10,10 @@ export async function campaignDetailMetrics(prisma: PrismaService, campaign: any
   const requestedCount = links.length ? counts.pending : Number(campaign.requestedCount ?? 0);
   const attributedCount = joinedCount == null || requestedCount == null ? null : joinedCount + requestedCount;
   const costAmount = Number(campaign.price || 0);
-  return { joinedCount, requestedCount, attributedCount, leftCount: null, netGrowth: null, costAmount, currency: campaign.currency,
-    costPerJoinedSubscriber: attributedCount && attributedCount > 0 ? costAmount / attributedCount : null,
-    costPerNetSubscriber: null, attributionSource: 'mtproto_invite_link_usage', periodCountsUnavailable: counts.joined == null || counts.pending == null };
+  return {
+    hasInviteWindows: windows.length > 0,
+    analytics: { joinedCount, requestedCount, attributedCount, leftCount: null, netGrowth: null, costAmount, currency: campaign.currency,
+      costPerJoinedSubscriber: attributedCount && attributedCount > 0 ? costAmount / attributedCount : null,
+      costPerNetSubscriber: null, attributionSource: 'mtproto_invite_link_usage', periodCountsUnavailable: counts.joined == null || counts.pending == null },
+  };
 }

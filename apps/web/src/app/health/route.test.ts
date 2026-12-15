@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
 describe("nexeloq-web health", () => {
@@ -10,5 +10,12 @@ describe("nexeloq-web health", () => {
       status: "ok",
       service: "nexeloq-web",
     });
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("reports the deployed commit for production acceptance", async () => {
+    vi.stubEnv("RAILWAY_GIT_COMMIT_SHA", "abc1234def");
+    expect((await GET().json()).version).toBe("abc1234def");
   });
 });

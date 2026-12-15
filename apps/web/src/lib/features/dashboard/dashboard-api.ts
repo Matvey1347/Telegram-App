@@ -11,7 +11,7 @@ import type { DashboardSummary } from "../../api-types";
 
 export function createDashboardApi(api: AxiosInstance) {
   return {
-    getComparison: async (params: { dateFrom: string; dateTo: string }) =>
+    getComparison: async (params: { dateFrom: string; dateTo: string; displayCurrency?: string }) =>
       (
         await api.get<DashboardComparisonResponse>("/dashboard/comparison", {
           params,
@@ -40,7 +40,7 @@ export function createDashboardApi(api: AxiosInstance) {
     setRequestPrice: async (price: DashboardRequestPrice) =>
       (await api.put<DashboardRequestPrice>("/dashboard/request-price", price))
         .data,
-    getSummary: async (params?: { dateFrom?: string; dateTo?: string }) =>
+    getSummary: async (params?: { dateFrom?: string; dateTo?: string; displayCurrency?: string }) =>
       (await api.get<DashboardSummary>("/dashboard/headline", { params })).data,
   };
 }

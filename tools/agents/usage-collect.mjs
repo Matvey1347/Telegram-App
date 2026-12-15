@@ -308,6 +308,7 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
   const inRepo = cwd.includes(`/${repo}`);
   const folder = cwd.includes("/.t3/worktrees/") ? basename(cwd).replace(/-[0-9a-f]{16}$/, "") : "";
   if (!folder) return { task: null, role: inRepo ? "coordination" : "other" };
+  if (/^optimizer/.test(folder)) return { task: null, role: "optimizer" };
   const role = /review|^rv-|^ci-/.test(folder) ? "review" : "impl";
   const pr = /(?:^|-)o(\d+)/.exec(folder);
   if (pr && prToTask[pr[1]] !== undefined) return { task: prToTask[pr[1]], role };
@@ -343,9 +344,10 @@ export function attribute({ accounts, spend, tasks }) {
   const perTask = {};
   const coordination = blank();
   const otherProjects = blank();
+  const optimizer = blank();
   for (const s of spend) {
     const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds });
-    const row = task === null ? (role === "other" ? otherProjects : coordination) : (perTask[task] ??= blank());
+    const row = task === null ? (role === "other" ? otherProjects : role === "optimizer" ? optimizer : coordination) : (perTask[task] ??= blank());
     const r = rate[s.account];
     const pct = r && Date.parse(s.at) >= r.start ? s.weighted * r.pctPerWeighted : 0;
     const usd = s.usd ?? 0;
@@ -379,6 +381,7 @@ export function attribute({ accounts, spend, tasks }) {
     perTask: Object.fromEntries(Object.entries(perTask).map(([k, v]) => [k, round(v)])),
     coordination: round(coordination),
     otherProjects: round(otherProjects),
+    optimizer: round(optimizer),
   };
 }
 

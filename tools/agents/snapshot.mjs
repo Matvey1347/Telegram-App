@@ -41,7 +41,7 @@ export function buildSnapshot({ tasks, state, deploys, plan, merges = [], mainCo
     mainCommit,
     tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
     accounts: displayAccounts(state?.accounts),
-    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null },
+    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, optimizer: state?.optimizer ?? null, t3: state?.t3Spend ?? null },
     budget: summarizeBudget(tasks, state?.perTask ?? {}),
     deploys: deploys ?? null,
     merges,

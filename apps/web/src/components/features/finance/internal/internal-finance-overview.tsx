@@ -5,7 +5,6 @@ import { isAxiosError } from "axios";
 import { useAuth } from "@/hooks/use-auth";
 import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -47,7 +46,7 @@ import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/financ
 import { FinanceActionMenu } from "./finance-action-menu";
 import { FinanceAccountTotal } from "./finance-account-total";
 import { AccountPreview } from "./finance-format";
-import { CurrencyAmount } from "@/components/ui/currency-amount";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import type {
   AccountFormValues,
   CategoryFormValues,
@@ -126,9 +125,11 @@ export function InternalFinanceOverview() {
     [accountPage, accountScope],
   );
   const accounts = useQuery({
-    queryKey: [...accountKeys.accounts(), "overview", accountQuery],
-    queryFn: () => accountsApi.listPage(accountQuery),
-    placeholderData: keepPreviousData,
+    queryKey: accountKeys.accountPage(accountQuery, displayCurrency),
+    queryFn: () => accountsApi.listPage({ ...accountQuery, displayCurrency }),
+    enabled: Boolean(displayCurrency),
+    placeholderData: (previous, query) =>
+      query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
   const settings = useQuery({
     queryKey: currencyKeys.settings(),
@@ -137,9 +138,11 @@ export function InternalFinanceOverview() {
   });
   const transactions = useFinanceTransactionPage(transactionFilters.query, displayCurrency);
   const transfers = useQuery({
-    queryKey: ["transfers", "overview", transferQuery],
-    queryFn: () => transfersApi.listPage(transferQuery),
-    placeholderData: keepPreviousData,
+    queryKey: accountKeys.transferPage(transferQuery, displayCurrency),
+    queryFn: () => transfersApi.listPage({ ...transferQuery, displayCurrency }),
+    enabled: Boolean(displayCurrency),
+    placeholderData: (previous, query) =>
+      query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
   const categoryList = useQuery({
     queryKey: ["transaction-categories-admin", "overview"],
@@ -262,7 +265,7 @@ export function InternalFinanceOverview() {
       } else if (variables.target.kind === "transfer") {
         await Promise.all([
           qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: ["transfers"] }),
+          qc.invalidateQueries({ queryKey: accountKeys.transfers() }),
           invalidateFinanceDashboardSummary(qc),
         ]);
       } else {
@@ -312,7 +315,7 @@ export function InternalFinanceOverview() {
       } else if (target.kind === "transfer") {
         await Promise.all([
           qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: ["transfers"] }),
+          qc.invalidateQueries({ queryKey: accountKeys.transfers() }),
           invalidateFinanceDashboardSummary(qc),
         ]);
       } else {
@@ -501,10 +504,10 @@ export function InternalFinanceOverview() {
                           />
                         </div>
                         <div className="mt-4 text-xl font-semibold">
-                          <CurrencyAmount
-                            amount={account.balance ?? account.calculatedBalance}
-                            currency={account.currency}
-                          />
+                          <DisplayMoneyAmount compact={false} money={account.displayBalance ?? {
+                            amount: String(account.balance ?? account.calculatedBalance ?? 0),
+                            currency: account.currency,
+                          }} />
                         </div>
                         <div className="mt-1 text-xs text-neutral-500">
                           {account.transactionStats?.count ?? 0} transactions

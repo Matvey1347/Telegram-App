@@ -1,4 +1,5 @@
 import type { ResolvedEmoji } from "./resolved-emoji";
+import type { DisplayMoney } from "./display-money";
 import type { TelegramAdPlacementStatus } from "./telegram-ad-sales-status";
 
 export type TelegramAdAnalyticsDateField =
@@ -119,6 +120,13 @@ export type TelegramAdChannelAnalyticsResponse = {
   dateTo: string;
   timezone: string;
   dateRules: TelegramAdAnalyticsDateRule[];
+  displayMoney?: {
+    recommendedPrice: DisplayMoney;
+    paidRevenue: DisplayMoney[];
+    actualCpm: DisplayMoney[];
+    underpricing: DisplayMoney[];
+    outstanding: DisplayMoney[];
+  };
   revenue: {
     currency?: string | null;
     totalAgreedRevenue: string;
@@ -178,6 +186,7 @@ export type TelegramAdChannelAnalyticsResponse = {
     advertiserName: string;
     scheduledAt: string;
     agreedPrice: string;
+    displayAgreedPrice?: DisplayMoney;
     paidAllocatedAmount: string;
     status: TelegramAdPlacementStatus;
     currency: string;

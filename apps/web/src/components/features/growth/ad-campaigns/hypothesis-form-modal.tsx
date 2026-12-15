@@ -8,10 +8,11 @@ import {
   useMemo,
   useState,
 } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { AdCampaign, AdHypothesis, TelegramChannel } from "@/lib/api";
 import { adCampaignsApi } from "@/lib/api";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
@@ -179,6 +180,7 @@ export function HypothesisFormModal({
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulHypothesisDraft,
   });
+  const displayCurrency = useFinanceValuationCurrency();
   const campaignsQuery = useQuery({
     queryKey: [
       "ad-campaigns-hypothesis-form",
@@ -186,6 +188,7 @@ export function HypothesisFormModal({
       campaignPagination.page,
       campaignPagination.pageSize,
       deferredCampaignSearch,
+      displayCurrency,
     ],
     queryFn: () =>
       adCampaignsApi.listPage({
@@ -193,9 +196,11 @@ export function HypothesisFormModal({
         page: campaignPagination.page,
         pageSize: campaignPagination.pageSize,
         search: deferredCampaignSearch || undefined,
+        displayCurrency,
       }),
     enabled: open && !loading && Boolean(telegramChannelId),
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
   const visibleCampaigns = campaignsQuery.data?.items ?? [];
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);

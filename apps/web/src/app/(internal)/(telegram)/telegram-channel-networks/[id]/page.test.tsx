@@ -8,6 +8,9 @@ import {
 import { networkKeys } from "@/lib/query-keys";
 import TelegramChannelNetworkDetailPage from "./page";
 
+const { financeDisplay } = vi.hoisted(() => ({ financeDisplay: { currency: undefined as string | undefined } }));
+vi.mock("@/providers/finance-display-provider", () => ({ useFinanceValuationCurrency: () => financeDisplay.currency }));
+
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "network-1" }),
   useRouter: () => ({ push: vi.fn() }),
@@ -42,6 +45,8 @@ vi.mock(
 
 describe("Telegram network detail loading", () => {
   beforeEach(() => {
+    financeDisplay.currency = undefined;
+    vi.restoreAllMocks();
     vi.spyOn(telegramChannelNetworksApi, "get").mockResolvedValue({
       id: "network-1",
       name: "Network",
@@ -50,6 +55,19 @@ describe("Telegram network detail loading", () => {
       channelSummaries: [],
     } as never);
     vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
+  });
+
+  it("refetches network details for the selected header currency", async () => {
+    financeDisplay.currency = "UAH";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = () => <QueryClientProvider client={client}><TelegramChannelNetworkDetailPage /></QueryClientProvider>;
+    const view = render(page());
+    await waitFor(() => expect(telegramChannelNetworksApi.get).toHaveBeenCalledWith("network-1", "UAH"));
+
+    financeDisplay.currency = "USD";
+    view.rerender(page());
+    await waitFor(() => expect(telegramChannelNetworksApi.get).toHaveBeenCalledWith("network-1", "USD"));
+    client.clear();
   });
 
   it("loads the channel catalog on edit and reconciles the returned detail", async () => {

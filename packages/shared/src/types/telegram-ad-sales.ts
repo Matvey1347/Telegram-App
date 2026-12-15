@@ -357,6 +357,8 @@ export type TelegramAdAvailabilitySlot = {
     currency?: string;
     saleAgreedAmount?: string;
     saleReceivedAmount?: string;
+    displayAgreedPrice?: DisplayMoney;
+    displaySaleReceived?: DisplayMoney[];
     saleReceivedCurrency?: string;
     settlementCurrency?: string;
     advertiserPhotoUrl?: string | null;
@@ -564,6 +566,9 @@ export type TelegramAdSale = {
   placementsCount?: number;
   totalAgreedAmount?: string | null;
   displayAgreedAmount?: DisplayMoney;
+  displayAgreedByCurrency?: DisplayMoney[];
+  displayPlacementAmounts?: Record<string, DisplayMoney[]>;
+  displayPaymentAmounts?: Record<string, DisplayMoney>;
   totalRecommendedAmount?: string | null;
   totalMinimumAmount?: string | null;
   totalPaidAmount?: string | null;
