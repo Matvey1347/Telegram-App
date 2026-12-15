@@ -55,6 +55,7 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
     ]),
     aiWorkspaceConfig: { findUnique: jest.fn(async () => workspace) },
     aiCategoryConfig: { findUnique: jest.fn(async () => config) },
+    telegramAiPostingSettings: { findFirst: jest.fn(async () => null as any) },
     aiOperation: {
       findUnique: jest.fn(
         async ({ where }) =>
@@ -264,7 +265,7 @@ describe('AI locked admission and settlement', () => {
     expect(unknown.actualCost).toBeNull();
     expect([...h.buckets.values()].every((b) => b.reserved.eq('0.0045'))).toBe(true);
   });
-  it('removes monetary caps only for explicitly unlimited AI Posting while retaining accounting and other AI limits', async () => {
+  it('removes workspace caps for unlimited AI Posting while retaining accounting and other AI limits', async () => {
     const h = harness();
     h.workspace.aiPostingUnlimited = true;
     h.workspace.maxRequestCost = decimal('0.001');
@@ -280,8 +281,6 @@ describe('AI locked admission and settlement', () => {
       aiPosting: {
         channelId: 'channel',
         postingMode: 'TEST' as const,
-        dailyBudget: '0',
-        monthlyBudget: '0',
       },
     };
     const result = await h.admission.admit(req);
@@ -345,6 +344,41 @@ describe('AI locked admission and settlement', () => {
         channelId: 'channel', autopilotRunId: 'autopilot-run', postingMode: 'AUTOMATIC', monthlyBudget: '0',
       },
     })).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+  });
+
+  it('enforces an explicit channel daily budget on tests in an unlimited posting workspace', async () => {
+    const h = harness();
+    h.workspace.aiPostingUnlimited = true;
+    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_TEXT'), { enabled: true });
+    await expect(h.admission.admit({
+      ...h.request(), category: 'TELEGRAM_POSTING_TEXT', businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'TEST', dailyBudget: '0' },
+    })).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+  });
+
+  it('uses the saved channel budget even when an image retry omits it', async () => {
+    const h = harness();
+    h.workspace.aiPostingUnlimited = true;
+    h.tx.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: decimal('0'), aiMonthlyBudget: null });
+    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_IMAGE'), { enabled: true });
+    await expect(h.admission.admit({
+      ...h.request(), category: 'TELEGRAM_POSTING_IMAGE', businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'TEST', dailyBudget: null },
+    })).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+  });
+
+  it('counts an existing reservation against the saved daily budget', async () => {
+    const h = harness();
+    h.workspace.aiPostingUnlimited = true;
+    const channelBudget = { aiDailyBudget: null as Prisma.Decimal | null, aiMonthlyBudget: null };
+    h.tx.telegramAiPostingSettings.findFirst.mockResolvedValue(channelBudget);
+    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_IMAGE'), { enabled: true });
+    const request = () => ({ ...h.request(), operationId: h.request().operationId,
+      category: 'TELEGRAM_POSTING_IMAGE' as const, businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'TEST' as const } });
+    const first = await h.admission.admit(request());
+    channelBudget.aiDailyBudget = first.operation.reservedCost;
+    await expect(h.admission.admit(request())).rejects.toThrow('AI_BUDGET_EXHAUSTED');
   });
 
   it('allows an explicit image request limit above the workspace cap without changing text limits', async () => {

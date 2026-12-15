@@ -620,7 +620,7 @@ export async function generateTelegramAiPostingDraft(
       publicationIndex: input.publicationIndex,
       attempt: 1,
       postingMode: input.mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'TEST',
-      dailyBudget: null,
+      dailyBudget: input.aiDailyBudget,
       monthlyBudget: input.aiMonthlyBudget,
     },
   });

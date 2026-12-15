@@ -478,6 +478,12 @@ export class AiAdmissionService {
       ]);
       if (active >= 8 || categoryActive >= config.concurrencyLimit)
         throw new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED');
+      const channelBudget = request.aiPosting
+        ? await tx.telegramAiPostingSettings.findFirst({
+            where: { workspaceId: request.workspaceId, telegramChannelId: request.aiPosting.channelId },
+            select: { aiDailyBudget: true, aiMonthlyBudget: true },
+          })
+        : null;
       const budgetScopes: Array<{ scope: string; limit?: string | null }> = [
         { scope: 'WORKSPACE' },
         { scope: request.category },
@@ -485,10 +491,7 @@ export class AiAdmissionService {
       if (request.aiPosting)
         budgetScopes.push({
           scope: `TELEGRAM_CHANNEL:${request.aiPosting.channelId}`,
-          limit:
-            request.aiPosting.dailyBudget === undefined
-              ? null
-              : request.aiPosting.dailyBudget,
+          limit: channelBudget?.aiDailyBudget?.toString() ?? request.aiPosting.dailyBudget ?? null,
         });
       for (const { scope, limit: channelDailyLimit } of budgetScopes)
         for (const period of budgetPeriods(now)) {
@@ -511,12 +514,12 @@ export class AiAdmissionService {
               : scope.startsWith('TELEGRAM_CHANNEL:')
                 ? period.period === 'DAY'
                   ? channelDailyLimit
-                  : (request.aiPosting?.monthlyBudget ?? null)
+                  : (channelBudget?.aiMonthlyBudget?.toString() ?? request.aiPosting?.monthlyBudget ?? null)
                 : period.period === 'DAY'
                   ? config.dailyBudget
                   : config.monthlyBudget;
           if (
-            (!unlimitedPosting || (request.aiPosting?.autopilotRunId && scope.startsWith('TELEGRAM_CHANNEL:'))) &&
+            (!unlimitedPosting || scope.startsWith('TELEGRAM_CHANNEL:')) &&
             limit !== null &&
             limit !== undefined &&
             bucket.spent

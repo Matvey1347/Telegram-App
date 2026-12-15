@@ -16,6 +16,7 @@ export function createTelegramAiPostingInvocation(input: {
   testRunId: string;
   autopilotRunId?: string;
   mode: 'MANUAL' | 'AUTOMATIC';
+  dailyBudget?: string | null;
   monthlyBudget: string | null;
   publicationIndex?: number;
   operations: Run[];
@@ -30,6 +31,7 @@ export function createTelegramAiPostingInvocation(input: {
     testRunId,
     autopilotRunId,
     mode,
+    dailyBudget,
     monthlyBudget,
     publicationIndex,
     operations,
@@ -120,7 +122,7 @@ export function createTelegramAiPostingInvocation(input: {
           ...(publicationIndex !== undefined ? { publicationIndex } : {}),
           attempt,
           postingMode: mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'TEST',
-          dailyBudget: null,
+          dailyBudget: dailyBudget ?? null,
           monthlyBudget,
         },
         instructions:
