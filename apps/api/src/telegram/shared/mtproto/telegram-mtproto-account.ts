@@ -1,3 +1,4 @@
+import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
 import { telegramPublicPhotoUrl } from './telegram-mtproto-account-profile';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
 import { Api, TelegramClient } from 'telegram';
@@ -28,10 +29,6 @@ type Dependencies = {
   toJsonSafe: TelegramMtprotoClient['toJsonSafe'];
   getAccountProfileFromClient: TelegramMtprotoClient['getAccountProfileFromClient'];
 };
-
-// Admin channels are found by scanning the newest dialogs; accounts with many
-// chats keep older channels beyond the first 200, so scan a wider window.
-const ADMIN_CHANNEL_DIALOG_LIMIT = 1000;
 
 export class TelegramMtprotoAccounts {
   constructor(private readonly context: Dependencies) {}
@@ -266,7 +263,9 @@ export class TelegramMtprotoAccounts {
   }) {
     const client = await this.context.createClient(params);
     try {
-      const dialogs = await client.getDialogs({ limit: ADMIN_CHANNEL_DIALOG_LIMIT });
+      const dialogs = await client.getDialogs({
+        limit: TELEGRAM_DIALOG_SCAN_LIMIT,
+      });
       return dialogs
         .filter((d: any) => {
           if (!d?.isChannel) return false;
@@ -299,7 +298,7 @@ export class TelegramMtprotoAccounts {
     const client = await this.context.createClient(params);
     try {
       const [dialogs, profile] = await Promise.all([
-        client.getDialogs({ limit: ADMIN_CHANNEL_DIALOG_LIMIT }),
+        client.getDialogs({ limit: TELEGRAM_DIALOG_SCAN_LIMIT }),
         this.context.getAccountProfileFromClient(client),
       ]);
       const adminDialogs = dialogs.filter((d: any) => {
@@ -321,7 +320,11 @@ export class TelegramMtprotoAccounts {
           unknown
         > | null,
       }));
-      return { channels, profile, complete: dialogs.length < ADMIN_CHANNEL_DIALOG_LIMIT };
+      return {
+        channels,
+        profile,
+        complete: dialogs.length < TELEGRAM_DIALOG_SCAN_LIMIT,
+      };
     } finally {
       await this.context.closeClient(client);
     }

@@ -123,6 +123,21 @@ describe('TelegramMtprotoClient import resolution', () => {
     expect(downloadPhoto).toHaveBeenCalledWith(fakeClient, publicEntity, false);
   });
 
+  it('scans a wide dialog window when a stored channel has no access hash', async () => {
+    fakeClient.getDialogs.mockResolvedValue([]);
+    fakeClient.getInputEntity.mockResolvedValue(null);
+
+    await expect(
+      client.resolveStoredChannel(fakeClient as never, {
+        telegramChatId: '-1004322921655',
+        telegramAccessHash: null,
+        username: null,
+      } as never),
+    ).rejects.toThrow('Could not resolve the Telegram channel');
+
+    expect(fakeClient.getDialogs).toHaveBeenCalledWith({ limit: 1000 });
+  });
+
   it('finds admin channels that sit beyond the 200 most recent dialogs', async () => {
     const dialogs = Array.from({ length: 450 }, (_, index) => ({
       id: returnBigInt(String(5000 + index)),
