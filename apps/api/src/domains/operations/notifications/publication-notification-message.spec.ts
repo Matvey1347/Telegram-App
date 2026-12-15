@@ -1,4 +1,5 @@
 import {
+  autopilotCombinedReportLines,
   autopilotReportLines,
   formatReportMoney,
   publicationNotificationHtml,
@@ -69,5 +70,21 @@ describe('autopilot run report', () => {
     expect(text).toContain('Расходы · уточняется');
     expect(text).toContain('Ошибки · уточняется · 1');
     expect(text.some((line) => line.startsWith('Запас'))).toBe(false);
+  });
+});
+
+describe('combined autopilot report', () => {
+  it('is one compact message for 3 channels with the details in one expandable quote', () => {
+    const channels = ['A', 'B', 'C'].map((title) => ({
+      channel: { id: title, title, iconPresentation: null },
+      metrics: { ...metrics, costBreakdown: undefined },
+    }));
+    const lines = autopilotCombinedReportLines(channels);
+    const html = publicationNotificationHtml(lines);
+    expect(html.match(/<blockquote expandable>/g)).toHaveLength(1);
+    expect(html.split('<blockquote')[0].split('\n').length).toBeLessThanOrEqual(5);
+    expect(lines[0].text).toBe('Автопилот · 3 канала');
+    expect(lines.map(({ text }) => text)).toContain('Расходы · $0.81');
+    expect(html).not.toContain('черн.');
   });
 });

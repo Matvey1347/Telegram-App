@@ -313,5 +313,4 @@ publication already scheduled.
 - Report: heading, drafts, schedule, `Запас · N <draft icon> · D дн.`, then one
   collapsible `<blockquote expandable>` with bold total cost, errors and common
   planning. Money is rounded to cents; non-zero amounts below a cent show `<$0.01`.
-- Not yet done: a single combined report for several channels, new custom
-  emoji glyphs in the set (needs the bot's emoji-set upload).
+- A tick that processes several channels of one workspace sends one combined report (totals + one expandable quote with per-channel details).

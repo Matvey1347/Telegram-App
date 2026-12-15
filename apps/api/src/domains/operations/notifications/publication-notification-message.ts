@@ -139,6 +139,48 @@ export function autopilotReportLines(
   ];
 }
 
+/** One report for several channels: totals on top, per-channel detail in one expandable quote. */
+export function autopilotCombinedReportLines(
+  items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics }[],
+): PublicationNotificationLine[] {
+  const sum = (pick: (m: AutopilotReportMetrics) => number) =>
+    items.reduce((total, { metrics }) => total + pick(metrics), 0);
+  const money = (pick: (m: AutopilotReportMetrics) => string | null | undefined) =>
+    items.some(({ metrics }) => pick(metrics) == null)
+      ? null
+      : String(items.reduce((total, { metrics }) => total + Number(pick(metrics)), 0));
+  const quoted = (text: string, icon?: AutopilotReportIcon, strong?: boolean): PublicationNotificationLine => ({
+    text, strong, quote: true, icon: icon ? autopilotReportIcon(icon) : undefined,
+  });
+  return [
+    { text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`, strong: true },
+    { icon: autopilotReportIcon('draft'), text: `Черновики · +${sum((m) => m.generated)}` },
+    { icon: autopilotReportIcon('schedule'), text: `В расписании · +${sum((m) => m.scheduled)}` },
+    { icon: autopilotReportIcon('costs'), text: `Расходы · ${formatReportMoney(money((m) => m.totalCost))}`, strong: true },
+    ...(sum((m) => m.errorCount)
+      ? [{ icon: autopilotReportIcon('error'), text: `Ошибки · ${sum((m) => m.errorCount)}` }]
+      : []),
+    ...items.flatMap(({ channel, metrics }) => [
+      { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
+      {
+        ...quoted(''),
+        text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays ?? '?'} дн.`,
+        icon: autopilotReportIcon('stock'),
+        parts: [
+          { text: `Запас · ${metrics.readyDrafts} ` },
+          { text: '', icon: autopilotReportIcon('draft') },
+          { text: ` · ${metrics.coverageDays ?? '?'} дн.` },
+        ],
+      },
+      quoted(
+        `+${metrics.generated} черновиков · +${metrics.scheduled} в расписании · ${formatReportMoney(metrics.totalCost)}${
+          metrics.errorCount ? ` · ошибок ${metrics.errorCount}` : ''
+        }`,
+      ),
+    ]),
+  ];
+}
+
 /** Whole cents; any non-zero amount stays visible as at least "<$0.01". */
 export function formatReportMoney(amount: string | null | undefined) {
   const value = amount == null ? NaN : Number(amount);

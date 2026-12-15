@@ -7,6 +7,7 @@ import { AiPostingAutopilotNotificationsService } from '../../operations/notific
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 
 import {
+  autopilotCombinedReportLines,
   autopilotReportLines,
   publicationNotificationChannel,
   publicationNotificationChannelSelect,
@@ -100,6 +101,57 @@ export class TelegramAiPostingAutopilotNotificationService {
         runId,
         classifyAutopilotError(error),
       );
+    }
+  }
+
+  /** One Telegram report per workspace tick instead of one per channel. */
+  async emitCombinedRunSummary(
+    workspaceId: string,
+    items: { channelId: string; runId: string; result: RunNotificationSummary }[],
+  ) {
+    if (items.length < 2) {
+      for (const { channelId, runId, result } of items)
+        await this.emitRunSummary(workspaceId, channelId, runId, result);
+      return;
+    }
+    const service = await this.moduleRef.resolve(
+      AiPostingAutopilotNotificationsService,
+      undefined,
+      { strict: false },
+    );
+    const failed = items.some(({ result }) => result.errors.length > 0);
+    try {
+      const rows = await Promise.all(
+        items.map(async ({ channelId, result }) => {
+          const costs = Object.values(result.costs ?? {});
+          const total = costs.reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0));
+          return {
+            channel: await this.reportChannel(workspaceId, channelId, result.channelTitle),
+            metrics: {
+              generated: result.generated,
+              scheduled: result.scheduled ?? 0,
+              coverageDays: result.coverageDays,
+              readyDrafts: result.readyDrafts,
+              errorCount: result.errors.length,
+              totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
+            },
+          };
+        }),
+      );
+      const lines = autopilotCombinedReportLines(rows);
+      await service.notify({
+        workspaceId,
+        channelId: items[0].channelId,
+        runId: items[0].runId,
+        event: 'WEEKLY_REPORT',
+        destination: await this.destination(workspaceId, failed),
+        ...(failed ? { priority: 'HIGH' as const } : {}),
+        title: lines[0].text,
+        body: lines.slice(1).map(({ text }) => text).join('\n'),
+        metadata: { channels: rows.length, telegramHtml: publicationNotificationHtml(lines) },
+      });
+    } catch (error) {
+      await this.recordNotificationFailure(items[0].runId, classifyAutopilotError(error));
     }
   }
 
