@@ -18,7 +18,7 @@ import { telegramAiPostingKeys, telegramChannelKeys, telegramPostKeys } from "@/
 import { api, telegramChannelsApi } from "@/lib/api";
 import { AiPostingChannelAnalysis } from "./ai-posting-channel-analysis";
 import { AiPostingSphereWeights } from "./ai-posting-sphere-weights";
-import { appendChannelEndingSignature } from "./channel-ending-signature";
+import { appendChannelEndingSignature, storedChannelEnding } from "./channel-ending-signature";
 import type { ChannelEndingSignatureSource } from "./channel-ending-signature";
 import { useEndingEmojiPacks } from "./use-ending-emoji-packs";
 import { aiPostingPreferenceIcons } from "./ai-posting-entity-icons";
@@ -62,7 +62,7 @@ type Config = {
   historyMode: string;
   historyFrom: string;
   variedLength: boolean;
-  emojiPolicy: "start" | "contextual";
+  emojiPolicy: "start" | "end" | "contextual";
   ending: string;
   hashtags: string;
   imageMode: string;
@@ -465,6 +465,10 @@ export function AiPostingPage({
                           label: "Один уместный эмодзи в начале",
                         },
                         {
+                          value: "end",
+                          label: "Один эмодзи в конце текста",
+                        },
+                        {
                           value: "contextual",
                           label: "Уместные эмодзи в начале и по тексту",
                         },
@@ -671,7 +675,7 @@ export function AiPostingPage({
                 type="button"
                 onClick={() => {
                   patch({
-                    ending: endingDraft === baseEnding ? "" : endingDraft,
+                    ending: storedChannelEnding(endingDraft, baseEnding),
                   });
                   setEndingEditorOpen(false);
                 }}

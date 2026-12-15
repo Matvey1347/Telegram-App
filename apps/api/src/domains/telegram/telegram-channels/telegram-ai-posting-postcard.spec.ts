@@ -9,6 +9,7 @@ import {
   telegramAiPostingPostcardProfile,
 } from './telegram-ai-posting-postcard';
 import { upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
+import { lovedPostcardCaption, postcardHeadline } from './telegram-ai-posting-postcard-caption';
 
 describe('AI Posting postcards', () => {
   const wish = 'Мирного й теплого вечора!';
@@ -23,16 +24,16 @@ describe('AI Posting postcards', () => {
     expect(postcardGenerationInstruction(card)).toContain('channel watermark');
     expect(postcardGenerationInstruction(card)).toContain('unrelated fruit');
     expect(postcardGenerationInstruction(card)).toContain('mitre');
-    expect(postcardGenerationInstruction({ ...card, ordinal: 2 })).not.toContain(wish);
-    expect(Array.from({ length: 10 }, (_, ordinal) => usesEmbeddedPostcardGreeting({ ...card, ordinal })).filter(Boolean)).toHaveLength(8);
+    // Real cards always carry decorative lettering; the plain overlay is only the fallback after a rejected render.
+    expect(Array.from({ length: 10 }, (_, ordinal) => usesEmbeddedPostcardGreeting({ ...card, ordinal })).filter(Boolean)).toHaveLength(10);
+    expect(postcardGenerationInstruction({ ...card, letteringMode: 'overlay' })).not.toContain(wish);
   });
 
-  it('alternates portrait, landscape and square cards through a full loved-channel batch', () => {
+  it('follows the channel\'s real formats: mostly portrait, some square, rare landscape', () => {
     const sizes = Array.from({ length: 10 }, (_, ordinal) => postcardImageSize({ profile: 'loved', wish, ordinal }));
-    expect(sizes.filter((size) => size === '1024x1536')).toHaveLength(4);
-    expect(sizes.filter((size) => size === '1536x1024')).toHaveLength(3);
-    expect(sizes.filter((size) => size === '1024x1024')).toHaveLength(3);
-    expect(sizes.every((size, index) => size !== sizes.at(index - 1))).toBe(true);
+    expect(sizes.filter((size) => size === '1024x1536')).toHaveLength(7);
+    expect(sizes.filter((size) => size === '1024x1024')).toHaveLength(2);
+    expect(sizes.filter((size) => size === '1536x1024')).toHaveLength(1);
     expect(postcardImageSize({ profile: 'daily', wish, ordinal: 3 })).toBe('1024x1024');
   });
 
@@ -48,6 +49,33 @@ describe('AI Posting postcards', () => {
     expect(nearOpposite.length).toBeGreaterThan(200);
     expect(info.width).toBe(600);
     expect(info.height).toBe(800);
+  });
+
+  it('letters a loved card with its short greeting headline, not the whole caption', () => {
+    expect(postcardHeadline('Доброго зимового ранку! Нехай день буде теплим')).toBe('Доброго зимового ранку!');
+    expect(postcardHeadline('На добраніч! Солодких снів')).toBe('На добраніч!');
+    expect(postcardHeadline('Нехай вечір буде тихим і теплим')).toBe('Нехай вечір буде тихим і теплим');
+    expect(postcardHeadline('Привіт! Нехай день буде теплим')).toBe('Привіт! Нехай день буде теплим');
+  });
+
+  it('formats a loved caption like the channel: one bold sentence with one emoji at the end', () => {
+    expect(lovedPostcardCaption('☕ Доброго ранку! Нехай день почнеться з тепла ☕', '✦'))
+      .toBe('**Доброго ранку! Нехай день почнеться з тепла ☕**');
+    expect(lovedPostcardCaption('На добраніч! Тихої ночі', '🌙')).toBe('**На добраніч! Тихої ночі 🌙**');
+    expect(lovedPostcardCaption('Гарного дня!', '✦')).toBe('**Гарного дня! 🤍**');
+    expect(lovedPostcardCaption('Мирного дня! Слава Україні 🇺🇦')).toBe('**Мирного дня! Слава Україні 🇺🇦**');
+    expect(lovedPostcardCaption('1️⃣ Гарного дня! 👩🏽‍🎨')).toBe('**Гарного дня! 👩🏽‍🎨**');
+    // A signature copied from the channel history never reaches the caption; the app appends the real ending.
+    expect(lovedPostcardCaption('На добраніч! Тихої ночі 🌙\n\n💝 Ще більше листівок щодня: [Листівки | Привітання щодня](https://t.me/+abc)'))
+      .toBe('**На добраніч! Тихої ночі 🌙**');
+  });
+
+  it('asks for rich greeting-card art with a decorative headline on loved cards', () => {
+    const card = { profile: 'loved', wish: 'Доброго вечора!', ordinal: 0 } as const;
+    const instruction = postcardGenerationInstruction(card);
+    expect(instruction).toContain('Ukrainian greeting card');
+    expect(instruction).toMatch(/calligraphy/u);
+    expect(instruction).not.toContain('folded blanket or a sleeping pet');
   });
 
   it('only accepts artwork confirmed to have no lettering', () => {

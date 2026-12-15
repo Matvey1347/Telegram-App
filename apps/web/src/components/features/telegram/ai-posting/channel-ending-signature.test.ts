@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendChannelEndingSignature } from "./channel-ending-signature";
+import { appendChannelEndingSignature, storedChannelEnding } from "./channel-ending-signature";
 
 const channel = {
   title: "Science",
@@ -49,5 +49,13 @@ describe("channel ending signature", () => {
       username: "public_name",
       mainInviteLink: "not a Telegram URL",
     })).toContain("(https://t.me/public_name)");
+  });
+
+  it("stores the base ending as empty even when the editor changes its spacing, so the base stays automatic", () => {
+    const base = appendChannelEndingSignature("", channel);
+    expect(storedChannelEnding(base, base)).toBe("");
+    expect(storedChannelEnding(" ![📣](tg://emoji?id=123456789) [Science](https://t.me/science_news)\n", base)).toBe("");
+    expect(storedChannelEnding("   ", base)).toBe("");
+    expect(storedChannelEnding("Свой текст", base)).toBe("Свой текст");
   });
 });
