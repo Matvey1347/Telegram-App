@@ -23,6 +23,13 @@ export const LIMITS = { total: 16, verify: 8, finish: 5, groshlyMin: 2, cooldown
 // critical work keep the Codex-first routing.
 // A retry (an earlier thread of this task already ran: failed, limited or stalled
 // on Codex) always goes to Claude so the task is not stuck behind a Codex limit.
+// Cost policy (owner 2026-12-15): "critical" only from the title (the body
+// mentions these words in a third of all tasks) and trivial tasks go to the
+// cheapest tier. Sol is never chosen here; the router keeps it as last resort.
+export const isCritical = (task) => /публикац|расписан|финанс|миграц|деньг/i.test(task.title ?? "");
+export const tierFor = (lane, task, critical = isCritical(task)) =>
+  lane === "verify" ? "standard" : critical ? "critical" : Number(task.estimate) <= 1 ? "quick" : "standard";
+
 export const preferFor = (index, critical, attempts = 0) => (attempts > 0 || (!critical && index % 2 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
@@ -211,8 +218,8 @@ async function tickUnlocked({ dryRun = false } = {}) {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${lane}-${task.id}.md`);
     writeFileSync(file, brief(lane, task, sha));
-    const critical = /публикац|расписан|финанс|миграц|деньг/i.test(`${task.title} ${task.body ?? ""}`);
-    const args = ["tools/agents/delegate.mjs", "run", "--tier", lane === "verify" ? "standard" : critical ? "critical" : "standard",
+    const critical = isCritical(task);
+    const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical),
       ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, state[`n:${entry}`] ?? 0),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
