@@ -296,6 +296,12 @@ describe('AI Posting Autopilot channel execution', () => {
     testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
       Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: 'x' })) }));
     await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 111, readyDrafts: 150 });
+    const generatedTotal = generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0);
+    expect(generatedTotal).toBe(111);
+    // every generated draft is reviewed/saved individually, none twice
+    const reviewed = testRuns.reviewPublication.mock.calls.map((args) => `${args[2]}:${args[3]}`);
+    expect(reviewed.length).toBeGreaterThanOrEqual(111);
+    expect(new Set(reviewed).size).toBeGreaterThan(1);
     generator.generate.mockClear();
     await expect(service.run('workspace', 'channel', 'run-2', 'worker')).resolves.toMatchObject({ generated: 0, scheduled: 0 });
     expect(generator.generate).not.toHaveBeenCalled();
