@@ -202,8 +202,8 @@ describe('changeSaleCurrency', () => {
     });
 
     expect(client.$transaction.mock.calls.map((call) => call[1])).toEqual([
-      { timeout: 20_000 },
-      { isolationLevel: 'Serializable' },
+      { timeout: 27_000 },
+      { isolationLevel: 'Serializable', maxWait: 2_000, timeout: 5_000 },
     ]);
     const money = { ...db, accounts: undefined };
     expect(JSON.stringify(money)).not.toContain('UAH');
@@ -258,6 +258,21 @@ describe('changeSaleCurrency', () => {
     expect(operations.recalculateAdvertiserStats.mock.calls).toEqual([
       ['ws', 'advertiser', tables],
     ]);
+  });
+
+  it('does not start the change when the locks took so long that they could expire before it ends', async () => {
+    const { client, writes, tables, change } = fixture();
+    const now = jest.spyOn(Date, 'now');
+    tables.$executeRaw.mockImplementationOnce(() => {
+      now.mockReturnValue(Date.now() + 15_001);
+      return Promise.resolve(0);
+    });
+
+    await expect(change()).rejects.toBeInstanceOf(ConflictException);
+
+    now.mockRestore();
+    expect(client.$transaction).toHaveBeenCalledTimes(1);
+    expect(writes).not.toHaveBeenCalled();
   });
 
   it('refuses an account in another currency even for an unpaid deal', async () => {

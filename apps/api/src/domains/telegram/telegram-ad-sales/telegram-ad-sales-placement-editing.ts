@@ -88,7 +88,7 @@ export async function addPlacement(
     : null;
   let placement;
   try {
-    placement = await withSaleCurrency(operations.prisma, workspaceId, sale.id, (tx, saleCurrency) => tx.telegramAdSalePlacement.create({
+    placement = await withSaleCurrency(operations.prisma, workspaceId, sale.id, dto.currency ?? snapshot?.currency ?? product?.currency, (tx, currency) => tx.telegramAdSalePlacement.create({
       data: {
         workspaceId,
         telegramAdSaleId: sale.id,
@@ -111,7 +111,7 @@ export async function addPlacement(
           expectedViewsResult?.recommendedPrice ??
           decimalOrNull(product?.defaultFixedPrice) ??
           decimal(0),
-        currency: dto.currency ?? snapshot?.currency ?? product?.currency ?? saleCurrency,
+        currency,
         topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
         feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
         deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
