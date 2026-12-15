@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, preferFor, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -104,4 +104,21 @@ test("brief tells executors not to wait for TDD seam confirmation", () => {
   const text = brief("build", { id: 1, title: "t", body: "b" }, "abc");
   assert.match(text, /Автономный режим/);
   assert.match(text, /не останавливайся с вопросом/);
+});
+
+test("every second non-critical launch prefers Claude, critical never", () => {
+  assert.deepEqual(preferFor(0, false), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(1, false), []);
+  assert.deepEqual(preferFor(2, true), []);
+});
+
+test("a retried task always prefers Claude, even when critical", () => {
+  assert.deepEqual(preferFor(1, true, 1), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(1, true, 0), []);
+});
+
+test("finish brief tells executors to take the next slice instead of stopping", () => {
+  const text = brief("finish", { id: 7, title: "t", body: "b" }, "abc");
+  assert.match(text, /следующий непокрытый срез/);
+  assert.match(text, /слоты UTC :10/);
 });

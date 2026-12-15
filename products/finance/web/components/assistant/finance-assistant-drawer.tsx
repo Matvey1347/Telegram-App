@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useFollowChat } from "./use-follow-chat";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import type {
@@ -85,6 +86,7 @@ export function FinanceAssistantDrawer({
   const messageEnd = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const followReply = useRef(true);
+  useFollowChat(transcript, followReply, open && isGroshly);
   const activeStream = useRef<AbortController | null>(null);
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<ConsumerFinanceAssistantMessage | null>(null);

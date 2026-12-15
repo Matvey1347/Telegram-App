@@ -37,7 +37,6 @@ export async function crossPromotionTrackingPatch(
     kind: plan.kind,
     title: plan.title,
     publisherChannelIds: plan.publisherChannelIds,
-    partnerChannelIds: plan.partnerChannelIds,
     scheduledAt: plan.scheduledAt.toISOString(),
     publicationPost,
     targets,
