@@ -1,3 +1,5 @@
+import { deployedCommit } from "@/config/deployment-version";
+
 export const dynamic = "force-dynamic";
 
 /**
@@ -9,6 +11,7 @@ export function GET() {
     {
       status: "ok",
       service: "nexeloq-web",
+      version: deployedCommit(),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
