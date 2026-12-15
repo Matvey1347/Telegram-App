@@ -65,3 +65,17 @@ test("a missing brief fails loudly instead of running without rules", () => {
   assert.equal(extractVerifyBrief("no markers"), null);
   assert.throws(() => withVerifyBrief("x", "verify", () => "nothing"));
 });
+
+test("critical tier starts on Terra and Sonnet; Sol is the last resort", () => {
+  const list = routeCandidates({ tier: "critical", kind: "backend" });
+  assert.equal(list[0].model, "gpt-6.1-terra");
+  assert.equal(list[1].model, "claude-sonnet-5-5");
+  assert.equal(list.at(-1).model, "gpt-6.2-sol");
+});
+
+test("critical review uses Terra high and Sonnet high, never Sol or Opus", () => {
+  for (const author of ["claude", "codex"]) {
+    const list = routeCandidates({ tier: "review", kind: "backend", author, critical: true });
+    assert.ok(list.every((c) => c.model !== "gpt-6.2-sol" && !c.model.includes("opus")));
+  }
+});
