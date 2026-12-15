@@ -877,3 +877,11 @@ a.setting-row:focus-visible { outline: 2px solid #98c876; outline-offset: -2px; 
   scroll-padding-bottom: 12px !important;
   overflow: hidden;
 }
+.app-shell .detail-meta .breakdown-sub{padding-left:10px;opacity:.85}
+.app-shell .detail-meta .breakdown-debts{grid-column:1/-1;min-width:0}
+.app-shell .detail-meta .breakdown-debts summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--green)}
+.app-shell .detail-meta .breakdown-debts-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;max-height:210px;overflow-y:auto;margin-top:10px;padding-left:10px}
+.app-shell .repayment-method{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:4px}
+.app-shell .repayment-method button{min-height:46px;padding:7px 6px;white-space:normal;line-height:1.15;overflow-wrap:anywhere}
+.app-shell .shared-person .repayment-method{margin-top:0}
+.app-shell .shared-person .debt-mode{margin:12px 0 0}
