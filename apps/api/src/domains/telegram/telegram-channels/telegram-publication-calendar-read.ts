@@ -182,6 +182,8 @@ export async function readTelegramPublicationCalendar(
         telegramAdSaleId: true,
         telegramChannelId: true,
         scheduledAt: true,
+        agreedPrice: true,
+        currency: true,
         sale: {
           select: {
             title: true,
@@ -452,6 +454,14 @@ export async function readTelegramPublicationCalendar(
         }];
       }))
     : undefined;
+  const placementAmounts = currency
+    ? await valueDatedMoney(currencyConversion, workspaceId, currency, placements
+        .filter((placement) => !placement.sale.financeSkipped)
+        .map((placement) => ({
+          id: placement.id, amount: placement.agreedPrice.toString(),
+          currency: placement.currency, date: placement.sale.createdAt,
+        })))
+    : undefined;
   const rawEvents: TelegramPublicationPlanCalendarEvent[] = [
     ...placements.map((placement) => {
       const dealAmount = dealAmounts?.get(placement.telegramAdSaleId);
@@ -467,6 +477,7 @@ export async function readTelegramPublicationCalendar(
         slotId: null,
         adSaleId: placement.telegramAdSaleId,
         dealAmount,
+        placementAmount: placementAmounts?.get(placement.id),
         channelIsTest: testChannelIdSet.has(placement.telegramChannelId),
         avatarPresentation: iconToResolvedEmoji(
           placement.sale.advertiser?.avatarIcon,
