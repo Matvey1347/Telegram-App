@@ -1,3 +1,4 @@
+import { buildCampaignFunnel, retainedAfterAdmission } from '../campaign-funnel';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 
@@ -14,6 +15,8 @@ export async function campaignDetailMetrics(prisma: PrismaService, campaign: any
     hasInviteWindows: windows.length > 0,
     analytics: { joinedCount, requestedCount, attributedCount, leftCount: null, netGrowth: null, costAmount, currency: campaign.currency,
       costPerJoinedSubscriber: attributedCount && attributedCount > 0 ? costAmount / attributedCount : null,
-      costPerNetSubscriber: null, attributionSource: 'mtproto_invite_link_usage', periodCountsUnavailable: counts.joined == null || counts.pending == null },
+      costPerNetSubscriber: null,
+      funnel: buildCampaignFunnel({ cost: costAmount, views: campaign.sourcePostViews ?? null, requests: requestedCount, subscribers: retainedAfterAdmission({ estimatedActive: null, joined: joinedCount }) }),
+      attributionSource: 'mtproto_invite_link_usage', periodCountsUnavailable: counts.joined == null || counts.pending == null },
   };
 }
