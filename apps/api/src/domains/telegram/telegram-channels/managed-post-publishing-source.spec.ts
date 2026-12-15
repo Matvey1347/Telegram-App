@@ -128,6 +128,19 @@ describe('selectManagedPostPublishingSource', () => {
       ).toBe(unorderedFirst);
     });
 
+    it('keeps an unordered bot as the last resort when every ordered bot cannot post', () => {
+      const primary = {
+        ...bot('primary', 1),
+        permissions: { canPostMessages: false },
+      };
+      const unordered = bot('unordered', null);
+      expect(
+        selectManagedPostPublishingSource([primary, unordered], {
+          requiresBotApi: true,
+        }),
+      ).toBe(unordered);
+    });
+
     it('still honours the preferred bot over the order', () => {
       const primary = bot('primary', 1);
       const preferred = bot('preferred', 2);
