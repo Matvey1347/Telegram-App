@@ -668,6 +668,19 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
     expect([...queue.values()]).toEqual([iso(to), iso(to)]);
   });
 
+  it('N moves of one channel without edits make one read in total', async () => {
+    const { service, post, mtproto, queue, to } = setup();
+    // Telegram already shows the target: each move only looks.
+    queue.set('11', iso(to)).set('12', iso(to));
+    const queues = new Map();
+
+    for (let move = 0; move < 3; move += 1) {
+      post.scheduleCheckAt = now;
+      await service.converge('workspace-1', 'post-1', { queues });
+    }
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+  });
+
   it('does not keep a failed read for the next move of the wake', async () => {
     const { service, mtproto } = setup();
     const queues = new Map();
