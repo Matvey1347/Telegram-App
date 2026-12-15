@@ -455,13 +455,47 @@ export class TelegramManagedPostScheduleIntentService {
     fresh = false,
   ): Promise<{ dates: (string | null)[] | null; refused: Error | null }> {
     const key = `${post.sourceId}:${post.telegramChannelId}`;
-    let history = fresh ? undefined : queues?.get(key);
+    const ids = post.telegramScheduledMessageIds;
+    let history = queues?.get(key);
+    if (fresh && queues) {
+      // After an own edit: only this post's messages are looked up, not the
+      // whole queue, and the shared read takes the result over so the next
+      // move of the channel sees the edit.
+      const found = this.mtproto.getScheduledMessagesByIds({
+        ...credentials,
+        channel,
+        messageIds: ids,
+      });
+      const base = history ?? Promise.resolve([]);
+      history = Promise.all([base, found]).then(([queue, looked]) => [
+        ...queue.filter((message) => !ids.includes(message.id)),
+        ...looked,
+      ]);
+      queues.set(key, history);
+      const merged = history;
+      history.catch(() => {
+        if (queues.get(key) === merged) queues.delete(key);
+      });
+      return found.then(
+        (looked) => ({
+          dates: ids.map(
+            (id) => looked.find((message) => message.id === id)?.date ?? null,
+          ),
+          refused: null,
+        }),
+        (error: unknown) => ({
+          dates: null,
+          refused: definite(error) ? (error as Error) : null,
+        }),
+      );
+    }
     if (!history) {
       history = this.mtproto.getScheduledHistory({ ...credentials, channel });
       queues?.set(key, history);
       // A failed read is not kept: the next move of the channel tries again.
+      const own = history;
       history.catch(() => {
-        if (queues?.get(key) === history) queues?.delete(key);
+        if (queues?.get(key) === own) queues.delete(key);
       });
     }
     return history.then(
