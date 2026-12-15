@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   BadRequestException,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 import { FinanceAiProvider } from '@prisma/client';
 import type { ConsumerFinanceAssistantScreen } from '@telegram-system/shared';
@@ -13,6 +14,7 @@ import {
 import { financeAiErrorCategory } from '@consumer-finance/api/ai/finance-ai-error-category';
 import { FinanceAiCredentialService } from '@consumer-finance/api/ai/finance-ai-credential.service';
 import {
+  describeFinanceAiFailure,
   requestFinanceStructuredResponse,
   type FinanceAiResponseUsage,
 } from '@consumer-finance/api/ai/finance-ai-responses.client';
@@ -92,6 +94,8 @@ const ASSISTANT_SCREENS = new Set<ConsumerFinanceAssistantScreen>([
 /** On-demand generated interpretation. Deterministic facts stay in Analytics. */
 @Injectable()
 export class FinanceAiAnalyticsService {
+  private readonly logger = new Logger(FinanceAiAnalyticsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly credentials: FinanceAiCredentialService,
@@ -299,6 +303,9 @@ export class FinanceAiAnalyticsService {
       };
     } catch (error) {
       errorCategory = financeAiErrorCategory(error);
+      this.logger.warn(
+        `Finance assistant request failed ${JSON.stringify(describeFinanceAiFailure(error))}`,
+      );
       if (
         error instanceof BadRequestException ||
         error instanceof BadGatewayException

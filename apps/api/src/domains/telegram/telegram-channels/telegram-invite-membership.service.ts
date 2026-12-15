@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { normalizeTelegramInviteLink } from '@telegram-system/shared/telegram-invite-link';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { InviteMembershipEvent } from '@api/telegram/shared/invites/telegram-invite-membership-events';
 
@@ -7,6 +8,13 @@ export type InviteLinkMembershipStats = {
   left: number;
   /** Share of people who joined through the link and later left; null without joins. */
   unsubscribePercent: number | null;
+};
+
+/** One key for `https://t.me/+hash` and the legacy `joinchat/hash` form. */
+const linkKey = (url: string) => normalizeTelegramInviteLink(url) ?? url;
+const urlVariants = (url: string) => {
+  const canonical = linkKey(url);
+  return [url, canonical, canonical.replace('https://t.me/+', 'https://t.me/joinchat/')];
 };
 
 type OpenMember = {
@@ -51,11 +59,11 @@ export class TelegramInviteMembershipService {
         where: {
           workspaceId,
           telegramChannelId: channelId,
-          url: { in: [...new Set(joins.map(({ link }) => link))] },
+          url: { in: [...new Set(joins.flatMap(({ link }) => urlVariants(link)))] },
         },
         select: { id: true, url: true },
       });
-      for (const { id, url } of links) idByUrl.set(url, id);
+      for (const { id, url } of links) idByUrl.set(linkKey(url), id);
       const stored = await this.prisma.telegramInviteLinkMember.findMany({
         where: {
           workspaceId,
@@ -104,7 +112,7 @@ export class TelegramInviteMembershipService {
     for (const event of ordered) {
       const eventId = BigInt(event.eventId);
       if (event.kind === 'join') {
-        const inviteLinkId = idByUrl.get(event.link);
+        const inviteLinkId = idByUrl.get(linkKey(event.link));
         if (!inviteLinkId || known.has(event.eventId)) continue;
         const member: OpenMember = { id: null, eventId, userId: event.userId };
         created.push({

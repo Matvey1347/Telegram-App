@@ -1767,6 +1767,7 @@ model TelegramChannel {
   acquisitionType              TelegramChannelAcquisitionType @default(CREATED)
   postsSyncFrom                DateTime?
   inviteLinksSyncFrom          DateTime?
+  inviteMembershipLastEventId  BigInt?
   purchaseTransactionId        String?                        @unique
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.

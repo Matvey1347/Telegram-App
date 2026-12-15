@@ -15,6 +15,7 @@ import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtp
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
 import { remoteInviteLinkPayload } from '../telegram-channels/telegram-invite-remote-payload';
+import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
 
 type InviteAttributionMaps = ReturnType<
   TelegramInviteAttributionService['buildInviteAttributionMaps']
@@ -82,6 +83,7 @@ export class TelegramInviteLinksAutoSyncService {
     private readonly access: TelegramChannelAccessService,
     private readonly mtprotoClient: TelegramMtprotoClient,
     private readonly attribution: TelegramInviteAttributionService,
+    private readonly membership: TelegramInviteMembershipService,
   ) {}
 
   /** One per process: pacing and FLOOD_WAIT backoff span workspace runs. */
@@ -106,6 +108,7 @@ export class TelegramInviteLinksAutoSyncService {
         inviteLink: true,
         telegramAccessHash: true,
         inviteLinksSyncFrom: true,
+        inviteMembershipLastEventId: true,
       },
     });
     // Armed state can lag an archive or lost access; an empty selection asks
@@ -155,6 +158,7 @@ export class TelegramInviteLinksAutoSyncService {
           () =>
             (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
         );
+        await this.recordMembership(workspaceId, channel, account, accountId);
         if (remote.scope === 'ALL_ADMINS') {
           counts.complete += 1;
         } else if (this.budget.recordFloodWait(accountId, ...remote.warnings)) {
@@ -197,6 +201,51 @@ export class TelegramInviteLinksAutoSyncService {
         ...counts,
       },
     };
+  }
+
+  /**
+   * Joins and leaves per link come from the channel admin log, which Telegram
+   * keeps for about 48 hours; this run reads it so they are not lost. A read
+   * failure never fails link discovery, it only waits for the next run.
+   */
+  private async recordMembership(
+    workspaceId: string,
+    channel: Parameters<TelegramChannelAccessService['mtprotoChannelReference']>[0] & {
+      id: string;
+      inviteMembershipLastEventId: bigint | null;
+    },
+    account: Parameters<TelegramChannelAccessService['accountCredentials']>[0],
+    accountId: string,
+  ) {
+    try {
+      await this.budget.pace();
+      const read = await this.mtprotoClient.getChannelInviteMembershipEvents({
+        ...this.access.accountCredentials(account),
+        channel: this.access.mtprotoChannelReference(channel),
+        minEventId: channel.inviteMembershipLastEventId?.toString() ?? null,
+      });
+      await this.membership.record(workspaceId, channel.id, read.events);
+      if (read.truncated) {
+        // The unread tail lies below the pages read: moving the position up
+        // would skip it for good, so keep it and reread (events are idempotent).
+        this.logger.warn(
+          `Invite membership read of channel=${channel.id} hit the page cap; position not advanced.`,
+        );
+        return;
+      }
+      // Saved only after the events are recorded, so a failed run rereads them.
+      if (read.newestEventId) {
+        await this.prisma.telegramChannel.updateMany({
+          where: { id: channel.id, workspaceId },
+          data: { inviteMembershipLastEventId: BigInt(read.newestEventId) },
+        });
+      }
+    } catch (error) {
+      this.budget.recordFloodWait(accountId, error);
+      this.logger.warn(
+        `Invite membership read failed for channel=${channel.id}: ${sanitizeOperationalError(error, 'unknown error')}`,
+      );
+    }
   }
 
   /** Create-only insert: a row created concurrently is left untouched. */
