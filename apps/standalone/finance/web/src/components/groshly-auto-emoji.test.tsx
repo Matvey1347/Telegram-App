@@ -52,3 +52,26 @@ it("keeps the saved account emoji when renaming an existing account", () => {
   });
   expect(screen.getByRole("button", { name: "Choose emoji" })).toHaveTextContent("🌻");
 });
+
+it.each([[false, "🍎"], [true, "🚀"]] as const)(
+  "uses the right emoji when renaming a payment occurrence (saved emoji: %s)",
+  (hasSavedEmoji, expected) => {
+    const data = initial();
+    data.onboarded = true;
+    data.lang = "en";
+    const payment = {
+      ...data.recurring[0],
+      title: "Test plan",
+      emoji: hasSavedEmoji ? "🚀" : "🔁",
+      hasSavedEmoji,
+    };
+    data.recurring = [payment];
+    render(<App initialData={data} previewScreen="recurring" />);
+    fireEvent.click(screen.getByRole("button", { name: /Test plan/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Pay now" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "owoce" },
+    });
+    expect(screen.getByRole("button", { name: "Choose emoji" })).toHaveTextContent(expected);
+  },
+);

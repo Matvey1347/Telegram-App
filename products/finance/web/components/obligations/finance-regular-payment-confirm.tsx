@@ -65,7 +65,7 @@ export function FinanceRegularPaymentConfirm({
   const icon = payment.iconPresentation;
   const initialIcon = icon?.type === "image" ? `image:${icon.url}` : (icon?.value ?? null);
   const [iconSource, setIconSource] = useAutoEmoji(description, {
-    auto: description !== payment.name,
+    auto: initialIcon === null && description !== payment.name,
     initial: initialIcon,
   });
   const [occurredAt, setOccurredAt] = useState(financeToday(timezone));

@@ -1,6 +1,7 @@
 // Compact suggestion index from the Unicode CLDR data already shipped for the
 // Groshly picker. Unicode License v3: public/emoji-search/LICENSE.
 import { readFileSync, writeFileSync } from "node:fs";
+import { normalizeEmojiSuggestion } from "../../../products/finance/web/lib/normalize-emoji-suggestion.mjs";
 
 const source = new URL("../../../apps/standalone/finance/web/public/emoji-search/", import.meta.url);
 const target = new URL("../../../products/finance/web/lib/emoji-suggestions.generated.json", import.meta.url);
@@ -12,10 +13,11 @@ for (const script of ["latin", "cyrillic", "cjk", "arabic", "other"]) {
   const index = JSON.parse(readFileSync(new URL(`${script}.json`, source), "utf8"));
   for (const [emoji, aliases] of Object.entries(index)) {
     for (const alias of aliases.split(" | ")) {
-      if (!/\p{L}/u.test(alias)) continue;
-      const candidates = terms.get(alias) ?? new Set();
+      const term = normalizeEmojiSuggestion(alias);
+      if (!/\p{L}/u.test(term)) continue;
+      const candidates = terms.get(term) ?? new Set();
       candidates.add(emoji);
-      terms.set(alias, candidates);
+      terms.set(term, candidates);
     }
   }
 }

@@ -1,5 +1,6 @@
 import { emojiIcons } from "@consumer-finance/web/lib/emoji-icons";
 import cldrSuggestions from "./emoji-suggestions.generated.json";
+import { normalizeEmojiSuggestion } from "./normalize-emoji-suggestion.mjs";
 
 /**
  * Local, offline emoji suggestion for a free-text name. No network call and no
@@ -61,10 +62,9 @@ function tokens(text: string) {
 }
 
 const localized: Readonly<Record<string, string>> = cldrSuggestions;
-const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+let segmenter: Intl.Segmenter | undefined;
 
-function localizedTerm(term: string) {
-  const key = term.normalize("NFD").replace(/[\u0300-\u036f\u093c]/gu, "").normalize("NFC");
+function localizedTerm(key: string) {
   if (Object.hasOwn(localized, key)) return localized[key];
   if (/^[a-z]{4,}s$/u.test(key)) {
     const singular = key.slice(0, -1);
@@ -74,10 +74,18 @@ function localizedTerm(term: string) {
 }
 
 function localizedEmoji(text: string) {
-  const phrase = text.trim().toLowerCase().normalize("NFKC").replace(/\s+/gu, " ");
+  const phrase = normalizeEmojiSuggestion(text);
   const exact = localizedTerm(phrase);
   if (exact) return exact;
-  const words = Array.from(segmenter.segment(phrase)).filter((part) => part.isWordLike);
+  if (!segmenter && typeof Intl.Segmenter === "function") {
+    segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+  }
+  const words = segmenter
+    ? Array.from(segmenter.segment(phrase)).filter((part) => part.isWordLike)
+    : Array.from(phrase.matchAll(/[\p{L}\p{M}\p{N}']+/gu), (match) => ({
+        index: match.index,
+        segment: match[0],
+      }));
   for (let start = 0; start < words.length; start++) {
     for (let end = Math.min(start + 3, words.length - 1); end >= start; end--) {
       const last = words[end];

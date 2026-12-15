@@ -226,6 +226,7 @@ export function groshlySnapshot({
         accountId: payment.accountId,
         categoryId: payment.categoryId || "",
         emoji: emoji(payment.iconPresentation, "🔁"),
+        hasSavedEmoji: Boolean(payment.iconPresentation),
         interval: payment.recurrence.toLowerCase(),
         intervalCount: payment.intervalCount ?? 1,
         next: financeCalendarDate(
