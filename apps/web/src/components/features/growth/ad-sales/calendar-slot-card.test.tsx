@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { CalendarSlotCard } from "./calendar-slot-card";
 
 describe("CalendarSlotCard", () => {
-  it("renders busy sale state and hides technical slot labels", () => {
+  it.each([
+    [undefined, "Agreed 175 USD"],
+    [{ amount: "7000", currency: "UAH" }, "Agreed 7,000 UAH"],
+  ])("renders the agreed price and hides technical slot labels", (displayAgreedPrice, expected) => {
     render(
       <CalendarSlotCard
         slot={{
@@ -27,6 +30,7 @@ describe("CalendarSlotCard", () => {
             id: "placement-1",
             saleId: "sale-1",
             status: "PUBLISHED",
+            displayAgreedPrice,
           },
           organicPostsCountForDay: 3,
           adsCountForDay: 1,
@@ -35,15 +39,15 @@ describe("CalendarSlotCard", () => {
         saleTitle="August package"
         paymentStatus="PAID"
         agreedPrice="175"
-        agreedCurrency="UAH"
+        agreedCurrency="USD"
       />,
     );
 
     expect(screen.getByText("Ad placement")).toBeTruthy();
     expect(screen.getByText("Acme")).toBeTruthy();
     expect(screen.getByText("Paid")).toBeTruthy();
-    expect(screen.getByText("Agreed 175 UAH")).toBeTruthy();
-    expect(screen.queryByText("Agreed 175 USD")).toBeNull();
+    expect(screen.getByText(expected)).toBeTruthy();
+    if (displayAgreedPrice) expect(screen.queryByText("Agreed 175 USD")).toBeNull();
     expect(screen.queryByText("Product")).toBeNull();
     expect(screen.queryByText("Slot")).toBeNull();
     expect(screen.queryByText(/Recommended/)).toBeNull();

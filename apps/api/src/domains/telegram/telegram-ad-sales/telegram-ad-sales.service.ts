@@ -143,6 +143,7 @@ export class TelegramAdSalesService {
       this.pricingReader,
       (workspaceId, sales) =>
         hydrateManagedTelegramPosts(this.prisma, workspaceId, sales),
+      this.currencyConversionService,
     );
   }
   private availabilityCacheKey(params: {
@@ -153,6 +154,7 @@ export class TelegramAdSalesService {
     from: string;
     to: string;
     cacheBust?: string;
+    displayCurrency?: string;
   }) {
     return [
       'telegram-ad-sales',
@@ -164,6 +166,7 @@ export class TelegramAdSalesService {
       [...params.channelIds].sort().join(','),
       [...(params.productIds ?? [])].sort().join(',') || 'all-products',
       params.cacheBust ?? 'cached',
+      params.displayCurrency ?? 'native',
     ].join(':');
   }
   private invalidateAvailabilityCache(workspaceId: string) {
