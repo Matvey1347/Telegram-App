@@ -19,6 +19,31 @@ function renderWithQuery(ui: React.ReactNode) {
 }
 
 describe("InviteLinksTable", () => {
+  it("shows left count and unsubscribe percent from the admin-log ledger", () => {
+    const link: TelegramInviteLink = {
+      id: "link-3",
+      telegramChannelId: "channel-1",
+      name: "Ledger Link",
+      url: "https://t.me/+ledger",
+      joinedCount: 8,
+      requestedCount: 0,
+      isRevoked: false,
+      membership: { joined: 8, left: 2, unsubscribePercent: 25 },
+    };
+    const none: TelegramInviteLink = {
+      ...link,
+      id: "link-4",
+      name: "No ledger",
+      url: "https://t.me/+none",
+      membership: { joined: 0, left: 0, unsubscribePercent: null },
+    };
+
+    renderWithQuery(<InviteLinksTable links={[link, none]} />);
+
+    expect(screen.getAllByText("2 left · 25.0% unsubscribed")).toHaveLength(1);
+    expect(screen.queryAllByText(/\d left/)).toHaveLength(1);
+  });
+
   it("renders linked and unlinked creators with joined/requested counts", () => {
     const links: TelegramInviteLink[] = [
       {
