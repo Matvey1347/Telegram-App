@@ -6,6 +6,12 @@ describe("suggestEmoji", () => {
     expect(suggestEmoji("фруктики")).toBe("🍎");
   });
   it.each([
+    ["owoce", "🍎"],
+    ["frutas", "🍎"],
+    ["果物", "🍎"],
+    ["قهوة", "☕"],
+    ["कॉफ़ी", "☕"],
+    ["ผัก", "🥦"],
     ["Кава з собою", "☕"],
     ["Таксі додому", "🚕"],
     ["Netflix", "🔁"],
@@ -18,7 +24,7 @@ describe("suggestEmoji", () => {
   });
   it.each([
     ["Автобус", "🚌"], ["Картошка", null], ["Виноград", null], ["Морепродукты", null],
-    ["Улюблена кава", "☕"], ["Светлана", null], ["Workout", null], ["Booking", null],
+    ["Улюблена кава", "☕"], ["Светлана", null], ["Workout", "🏋️"], ["Booking", null],
     ["Homework", null], ["Піца", "🍕"], ["Діти", "👶"], ["Игры", "🎬"],
     ["Кав’ярня", "☕"], ["Ice cream", "🍨"],
   ])("handles %s without false positives", (text, emoji) => {

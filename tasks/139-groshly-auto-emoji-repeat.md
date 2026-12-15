@@ -3,7 +3,7 @@ id: 139
 title: Groshly: повтор задачи 47 — автоподбор emoji во всех формах и на любых языках
 project: groshly
 stage: 1
-status: queued
+status: in_progress
 order: 69
 depends: []
 links: issue #452; повтор задачи 47; PR #62; PR #165

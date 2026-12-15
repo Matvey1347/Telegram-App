@@ -29,6 +29,7 @@ import {
 import { localizeFinanceCategory } from "@consumer-finance/web/components/catalog/finance-category-i18n";
 import { IconPicker } from "@consumer-finance/web/components/ui/finance-icon-picker";
 import { financeAccountSelectEmoji } from "@consumer-finance/web/components/accounts/finance-account-select-icon";
+import { useAutoEmoji } from "@consumer-finance/web/lib/use-auto-emoji";
 
 export function FinanceRegularPaymentConfirm({
   botId,
@@ -61,10 +62,11 @@ export function FinanceRegularPaymentConfirm({
   const [accountId, setAccountId] = useState(payment.accountId);
   const [categoryId, setCategoryId] = useState(payment.categoryId ?? "");
   const [description, setDescription] = useState(payment.name);
-  const [iconSource, setIconSource] = useState<string | null>(() => {
-    const icon = payment.iconPresentation;
-    if (!icon) return null;
-    return icon.type === "image" ? `image:${icon.url}` : icon.value;
+  const icon = payment.iconPresentation;
+  const initialIcon = icon?.type === "image" ? `image:${icon.url}` : (icon?.value ?? null);
+  const [iconSource, setIconSource] = useAutoEmoji(description, {
+    auto: description !== payment.name,
+    initial: initialIcon,
   });
   const [occurredAt, setOccurredAt] = useState(financeToday(timezone));
   const [preserveSchedule, setPreserveSchedule] = useState(isEarlyPayment);
@@ -98,12 +100,7 @@ export function FinanceRegularPaymentConfirm({
         ...(description.trim() !== payment.name
           ? { description: description.trim() || undefined }
           : {}),
-        ...(iconSource !==
-        (payment.iconPresentation?.type === "image"
-          ? `image:${payment.iconPresentation.url}`
-          : (payment.iconPresentation?.value ?? null))
-          ? { emoji: iconSource }
-          : {}),
+        ...(iconSource !== initialIcon ? { emoji: iconSource } : {}),
         ...(occurredAt !== financeToday(timezone)
           ? { occurredAt: financeOccurredAtForDate(occurredAt, timezone) }
           : {}),
