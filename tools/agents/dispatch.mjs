@@ -79,7 +79,7 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
 }
 
 export function brief(lane, task, sha) {
-  return `${COMMON}\n\nРежим: ${lane}. ${PREFACE[lane]}${lane === "verify" ? ` Версия на проде: main ${sha}.` : ""}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
+  return `${COMMON}\n\nРежим: ${lane}. ${PREFACE[lane]}${lane === "verify" ? ` HEAD main: ${sha} (это не версия деплоя). Версию на проде бери из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health): приёмка допустима, если SHA деплоя содержит коммит с кодом этой задачи (git merge-base --is-ancestor <коммит PR> <SHA деплоя>); коммиты после него только с docs/tasks деплоя не требуют.` : ""}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
 }
 
 function sh(cmd, args, opts = {}) {
