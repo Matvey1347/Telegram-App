@@ -182,7 +182,24 @@ describe('TelegramChannelCatalogService.findAll', () => {
   it('lists channels with a leftover test flag in Active and has no For Test counter', async () => {
     const prisma = {
       telegramChannel: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'old-flagged',
+            title: 'Old flagged',
+            isTest: true,
+            currentSubscribersCount: 10,
+            activeSubscribersWindow: 1,
+            pendingJoinRequestsCount: 0,
+            pendingJoinRequestsVerified: false,
+            adminLinks: [],
+            sourceAccesses: [],
+            audienceSnapshots: [],
+            adAnalyses: [],
+            _count: { adAnalyses: 0 },
+            presentationIcon: null,
+            publicationScheduleAssignment: null,
+          },
+        ]),
         count: jest.fn().mockResolvedValue(2),
       },
     };
@@ -191,20 +208,26 @@ describe('TelegramChannelCatalogService.findAll', () => {
       {} as never,
       { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
       {
+        timePostsByChannelIds: jest.fn().mockResolvedValue(new Map()),
         isMissingTelegramChannelSyncScopeColumn: jest
           .fn()
           .mockReturnValue(false),
       } as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
+      {
+        buildChannelFinancialSummaryPreview: jest
+          .fn()
+          .mockResolvedValue(new Map()),
+      } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { productionUsername: null } as never,
     );
 
     // The retired `test` query flag must not switch the list to a test view.
     const result = await service.findAll('user-1', { test: true } as never);
 
+    expect(result.items.map((item) => item.id)).toEqual(['old-flagged']);
     expect(result.counts).toEqual({ active: 2, archived: 2 });
     const wheres = [
       ...prisma.telegramChannel.findMany.mock.calls,

@@ -92,6 +92,18 @@ describe('publication coverage due work', () => {
     );
   });
 
+  it('reports a channel that still carries the retired test flag like any other', async () => {
+    const { service, prisma, delivery } = setup();
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      { id: 'old-flagged', title: 'Old flagged', isTest: true },
+    ]);
+    await service.processDueActions(now);
+    const bodies = (delivery.deliver.mock.calls as [{ body: string }][]).map(
+      ([message]) => message.body,
+    );
+    expect(bodies).toEqual(['Old flagged']);
+  });
+
   it('persists Telegram receipts only for successfully sent batches', async () => {
     const { service, prisma, delivery } = setup();
     delivery.deliver.mockResolvedValueOnce(true).mockResolvedValueOnce(false);

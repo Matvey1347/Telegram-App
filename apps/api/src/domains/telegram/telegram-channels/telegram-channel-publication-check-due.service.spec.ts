@@ -243,6 +243,23 @@ describe('daily publication check', () => {
     expect(retry.messages()[0]).toBe(first.messages()[1]);
   });
 
+  it('reconciles a channel that still carries the retired test flag like any other', async () => {
+    const { service, prisma, messages } = setup([count('c0', 'PUBLISHED', 2)]);
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      {
+        id: 'c0',
+        title: 'Old flagged',
+        presentationIcon: null,
+        isTest: true,
+      },
+    ]);
+    await service.processDueActions(now);
+    expect(messages().join('\n')).toContain('Old flagged');
+    expect(prisma.telegramManagedPost.groupBy.mock.calls[0][0].where).toMatchObject({
+      telegramChannelId: { in: ['c0'] },
+    });
+  });
+
   it('does not query posts when no linked workspace is due', async () => {
     const { service, prisma } = setup([]);
     prisma.workspace.findMany.mockResolvedValue([]);
