@@ -1,6 +1,6 @@
 export const AI_MODEL_POLICY = {
-  FINANCE_EXTRACTION: 'gpt-5-mini',
-  FINANCE_ANALYSIS: 'gpt-5-mini',
+  FINANCE_EXTRACTION: 'gpt-5.4-mini-2026-03-17',
+  FINANCE_ANALYSIS: 'gpt-5.4-mini-2026-03-17',
   VOICE_TRANSCRIPTION: 'gpt-4o-mini-transcribe',
 } as const;
 
@@ -10,6 +10,11 @@ const prices: Record<
   { input: number; cached: number; output: number }
 > = {
   'gpt-5-mini': { input: 250_000, cached: 25_000, output: 2_000_000 },
+  'gpt-5.4-mini-2026-03-17': {
+    input: 750_000,
+    cached: 75_000,
+    output: 4_500_000,
+  },
   'gpt-4o-mini-transcribe': { input: 1_250_000, cached: 0, output: 5_000_000 },
 };
 

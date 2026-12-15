@@ -14,7 +14,7 @@ import { TokenEncryptionService } from "@api/common/security/token-encryption.se
 import { WorkspaceService } from "@api/common/workspace.service";
 import { PrismaService } from "@api/prisma/prisma.service";
 
-const VALIDATION_MODEL = "gpt-5-mini";
+const VALIDATION_MODEL = "gpt-5.4-mini-2026-03-17";
 
 @Injectable()
 export class FinanceAiConfigService {

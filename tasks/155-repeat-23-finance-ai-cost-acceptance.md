@@ -3,7 +3,7 @@ id: 155
 title: Повтор задачи 23 — учёт успешного AI-запроса Groshly
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 39.5
 depends: []
 links: Issue #474, PR #49

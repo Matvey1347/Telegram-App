@@ -1,4 +1,4 @@
-import { priceAiUsage } from './ai-usage-cost';
+import { AI_MODEL_POLICY, priceAiUsage } from './ai-usage-cost';
 
 describe('priceAiUsage', () => {
   it('prices regular, cached, and output tokens with the persisted catalog snapshot', () => {
@@ -58,5 +58,21 @@ describe('priceAiUsage', () => {
     expect(
       priceAiUsage('gpt-5-mini', { inputTokens: 1.5, outputTokens: 2 }),
     ).toMatchObject({ inputTokens: null, estimatedCostMicros: null });
+  });
+});
+
+describe('AI_MODEL_POLICY', () => {
+  it('does not use the retired gpt-5-mini (provider returns model_not_found) and every policy model is priced', () => {
+    for (const model of Object.values(AI_MODEL_POLICY)) {
+      expect(model).not.toBe('gpt-5-mini');
+      expect(
+        priceAiUsage(model, {
+          inputTokens: 1000,
+          outputTokens: 100,
+          inputAudioTokens: 1000,
+          outputAudioTokens: 100,
+        }).estimatedCostMicros,
+      ).not.toBeNull();
+    }
   });
 });
