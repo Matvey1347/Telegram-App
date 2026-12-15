@@ -526,7 +526,7 @@ export async function generateTelegramAiPostingDraft(
       `Required reader-facing language: ${lang}. Title: ${draft.title}\nProposed authored post text (without configured ending or hashtags): ${reviewText}`,
     ].filter(Boolean).join('\n');
     if (reviewedTexts.has(reviewText))
-      throw new BadGatewayException(lastFailureCode);
+      throw new BadGatewayException({ code: lastFailureCode, reasons: reviewReasons });
     reviewedTexts.add(reviewText);
     let verdict: Record<string, unknown> | null = null;
     while (!verdict) {

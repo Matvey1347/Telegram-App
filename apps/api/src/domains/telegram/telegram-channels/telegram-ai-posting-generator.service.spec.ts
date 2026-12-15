@@ -94,7 +94,7 @@ describe('TelegramAiPostingGeneratorService', () => {
           : '{"approved":false,"reasons":["revise"]}' },
     }));
     await expect(service.generate('user-1', 'channel-1', 1)).rejects.toMatchObject({
-      response: expect.objectContaining({ failures: expect.arrayContaining([expect.objectContaining({ code: 'AI_POSTING_REVIEW_REJECTED' })]) }),
+      response: expect.objectContaining({ failures: expect.arrayContaining([expect.objectContaining({ code: 'AI_POSTING_REVIEW_REJECTED', reasons: ['revise'] })]) }),
     });
     expect(gateway.execute.mock.calls.filter(([request]) => request.category === 'TELEGRAM_POSTING_REVIEW')).toHaveLength(1);
   });
