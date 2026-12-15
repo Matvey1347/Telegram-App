@@ -17,7 +17,11 @@ import { join } from "node:path";
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
-export const LIMITS = { total: 12, verify: 5, finish: 3, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
+export const LIMITS = { total: 16, verify: 8, finish: 5, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
+// Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
+// non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
+// critical work keep the Codex-first routing.
+export const preferFor = (index, critical) => (!critical && index % 2 === 0 ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
@@ -197,7 +201,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const log = [];
   const started = [];
   let reason = verdict.reason;
-  for (const { lane, task } of verdict.launch) {
+  for (const [index, { lane, task }] of verdict.launch.entries()) {
     const entry = `${lane}:${task.id}`;
     log.push(entry);
     if (dryRun) continue;
@@ -207,7 +211,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     writeFileSync(file, brief(lane, task, sha));
     const critical = /публикац|расписан|финанс|миграц|деньг/i.test(`${task.title} ${task.body ?? ""}`);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", lane === "verify" ? "standard" : critical ? "critical" : "standard",
-      ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]),
+      ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
     const outcome = launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
