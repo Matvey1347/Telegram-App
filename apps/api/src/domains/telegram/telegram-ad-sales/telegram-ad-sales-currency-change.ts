@@ -19,6 +19,9 @@ import {
 const moneyState = {
   settlementCurrency: true,
   advertiserId: true,
+  sellerMemberId: true,
+  sellerCommissionEnabled: true,
+  sellerCommissionRate: true,
   placements: { select: { id: true, currency: true } },
   payments: { include: paymentInclude },
 } satisfies Prisma.TelegramAdSaleSelect;
@@ -45,6 +48,45 @@ const moneyVersion = (state: MoneyState) =>
     state.placements.map(({ id, currency }) => [id, currency]),
     state.payments.map(({ id, status, updatedAt }) => [id, status, updatedAt]),
   ]);
+
+/** Results already paid out from this receipt's old valuation are stored, not
+ * derived; re-valuing the receipt would silently contradict them. Read inside
+ * the serializable transaction so a concurrent distribution cannot slip past. */
+async function assertNoSettledResult(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  sale: MoneyState,
+  paidAt: Date,
+  to: string,
+) {
+  const distributed = await tx.reinvestmentDistribution.findFirst({
+    where: {
+      workspaceId,
+      periodStart: { lte: paidAt },
+      periodEnd: { gte: paidAt },
+    },
+    select: { periodStart: true, periodEnd: true },
+  });
+  if (distributed) {
+    const day = (date: Date) => date.toISOString().slice(0, 10);
+    throw new BadRequestException(
+      `This deal's payment falls in ${day(distributed.periodStart)} – ${day(distributed.periodEnd)}, a period whose profit was already distributed. Changing its currency would change that result. Keep the deal as recorded and register the correction as a new deal in ${to}.`,
+    );
+  }
+  const settled =
+    sale.sellerMemberId &&
+    sale.sellerCommissionEnabled &&
+    sale.sellerCommissionRate.gt(0) &&
+    (await tx.memberCompensationSettlement.findFirst({
+      where: { workspaceId, workspaceMemberId: sale.sellerMemberId },
+      select: { id: true },
+    }));
+  if (settled) {
+    throw new BadRequestException(
+      `The seller of this deal already received a commission settlement, and this payment counts toward that commission. Keep the deal as recorded and register the correction as a new deal in ${to}.`,
+    );
+  }
+}
 
 /**
  * Re-denominates a whole deal: the same number of units in another currency.
@@ -139,6 +181,15 @@ export async function changeSaleCurrency(
         if (!current || moneyVersion(current) !== moneyVersion(state)) {
           throw new ConflictException(
             'Ad sale data changed since it was opened. Reload the deal and retry.',
+          );
+        }
+        if (payment) {
+          await assertNoSettledResult(
+            tx,
+            workspaceId,
+            current,
+            payment.paidAt,
+            to,
           );
         }
         await tx.telegramAdSale.update({

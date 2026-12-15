@@ -29,7 +29,12 @@ function fixture() {
       workspaceId: 'ws',
       settlementCurrency: 'UAH',
       advertiserId: null,
+      sellerMemberId: null as string | null,
+      sellerCommissionEnabled: false,
+      sellerCommissionRate: D(0),
     },
+    distributions: [] as { periodStart: Date; periodEnd: Date }[],
+    settlements: [] as { workspaceMemberId: string }[],
     placements: [
       { id: 'pl-1', currency: 'UAH', agreedPrice: D(600) },
       { id: 'pl-2', currency: 'UAH', agreedPrice: D(400) },
@@ -118,6 +123,28 @@ function fixture() {
     telegramAdSalePayment: patch(db.payments),
     telegramAdSalePaymentAllocation: patch(db.allocations),
     transaction: patch(db.transactions),
+    reinvestmentDistribution: {
+      findFirst: ({
+        where,
+      }: {
+        where: { periodStart: { lte: Date }; periodEnd: { gte: Date } };
+      }) =>
+        Promise.resolve(
+          db.distributions.find(
+            (row) =>
+              row.periodStart <= where.periodStart.lte &&
+              row.periodEnd >= where.periodEnd.gte,
+          ) ?? null,
+        ),
+    },
+    memberCompensationSettlement: {
+      findFirst: ({ where }: { where: { workspaceMemberId: string } }) =>
+        Promise.resolve(
+          db.settlements.find(
+            (row) => row.workspaceMemberId === where.workspaceMemberId,
+          ) ?? null,
+        ),
+    },
     account: {
       findFirst: ({ where }: { where: { id: string; currency?: string } }) =>
         Promise.resolve(
@@ -262,6 +289,27 @@ describe('changeSaleCurrency', () => {
       (f: ReturnType<typeof fixture>) =>
         void (f.db.transactions[0].amount = D(900)),
       /inconsistent cash transaction/,
+    ],
+    [
+      'a payment inside a period whose profit was already distributed',
+      (f: ReturnType<typeof fixture>) =>
+        void f.db.distributions.push({
+          periodStart: new Date('2026-11-01T00:00:00.000Z'),
+          periodEnd: new Date('2026-12-31T23:59:59.999Z'),
+        }),
+      /already distributed/,
+    ],
+    [
+      'a seller whose commission was already settled',
+      (f: ReturnType<typeof fixture>) => {
+        Object.assign(f.db.sale, {
+          sellerMemberId: 'member',
+          sellerCommissionEnabled: true,
+          sellerCommissionRate: D(10),
+        });
+        f.db.settlements.push({ workspaceMemberId: 'member' });
+      },
+      /commission/,
     ],
   ])(
     'refuses a deal with %s and leaves it untouched',
