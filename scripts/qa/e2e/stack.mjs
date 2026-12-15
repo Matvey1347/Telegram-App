@@ -8,7 +8,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,7 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname) || !/^\/e2e_[a-z0-9_
 const webPort = process.env.E2E_WEB_PORT ?? '3000';
 const groshlyPort = process.env.E2E_GROSHLY_PORT ?? '3001';
 const scenarios = process.argv.slice(2);
-const needsGroshly = !scenarios.length || scenarios.some((name) => 'groshly'.includes(name) || name.includes('groshly'));
+const needsGroshly = !scenarios.length || scenarios.some((name) => readdirSync(join(root, 'scripts/qa/e2e/scenarios')).some((file) => file.startsWith('groshly-') && file.includes(name)));
 const children = [];
 const stop = () => children.forEach((child) => child.kill('SIGTERM'));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stop(); process.exit(130); });
