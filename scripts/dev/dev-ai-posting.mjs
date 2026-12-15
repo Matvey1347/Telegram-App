@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_AI_POSTING_DATABASE,
   ENV_FILE_CANDIDATES,
-  aiLimitRequests,
   aiPostingEnvironment,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
@@ -15,12 +14,9 @@ import {
 } from "./dev-ai-posting-config.mjs";
 import { assertDockerDatabase, psql, psqlValue } from "./dev-ai-posting-docker.mjs";
 import {
-  LOGIN_FILE,
   OWNERSHIP_MARKER,
   SYNC_REQUEST_FILE,
   hasLocalChanges,
-  localLoginEmail,
-  localPassword,
   readSyncState,
   runSync,
 } from "./dev-ai-posting-sync.mjs";
@@ -45,31 +41,6 @@ function runStep(label, args, env) {
   }
 }
 
-/**
- * Fallback when production cannot be copied (no DATABASE_URL_PRODUCTION): a
- * fresh database from the SCHEMA ONLY of the local development database plus its
- * migration history (migrations cannot be replayed on an empty database), then
- * a seeded test workspace. No rows of any other table are copied.
- */
-function createSchemaOnlyDatabase(databaseUrl, sourceUrl) {
-  const url = new URL(databaseUrl);
-  const name = url.pathname.slice(1);
-  const source = new URL(sourceUrl).pathname.slice(1);
-  const user = decodeURIComponent(url.username) || "postgres";
-  if (psql(user, "postgres", { sql: `CREATE DATABASE "${name}"` }).status !== 0) throw new Error(`Could not create the isolated database ${name}`);
-  psql(user, "postgres", { sql: `COMMENT ON DATABASE "${name}" IS '${OWNERSHIP_MARKER}'` });
-  try {
-    for (const dumpArgs of [["-s"], ["-a", "-t", "_prisma_migrations"]]) {
-      const dump = spawnSync("docker", ["exec", process.env.NEXELOQ_LOCAL_DB_CONTAINER || "telegram_system_postgres", "pg_dump", "-U", user, ...dumpArgs, source], { encoding: "utf8", maxBuffer: 1 << 28 });
-      if (dump.status !== 0) throw new Error(`pg_dump of ${source} failed; run pnpm db:up and migrate the development database first`);
-      if (psql(user, name, { input: dump.stdout }).status !== 0) throw new Error("Could not load the schema into the isolated database");
-    }
-  } catch (error) {
-    psql(user, "postgres", { sql: `DROP DATABASE IF EXISTS "${name}"` });
-    throw error;
-  }
-}
-
 /** Every key any env file in the workspace could load by itself, to be blanked in the children. */
 function allEnvFileContents(extraFile) {
   return Object.assign({}, ...[...ENV_FILE_CANDIDATES, extraFile].filter(Boolean).map((file) => readEnvFile(file)));
@@ -77,24 +48,6 @@ function allEnvFileContents(extraFile) {
 
 function stepEnvironment(env, databaseUrl) {
   return { ...cleanBaseEnvironment(), ...env.api, DATABASE_URL: databaseUrl };
-}
-
-async function applyAiLimits(apiUrl) {
-  const login = await fetch(`${apiUrl}/auth/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email: localLoginEmail(), password: localPassword() }),
-  });
-  if (!login.ok) throw new Error(`login as ${localLoginEmail() ? "the local owner" : "?"} failed (HTTP ${login.status})`);
-  const headers = { "content-type": "application/json", authorization: `Bearer ${(await login.json()).accessToken}` };
-  const current = await (await fetch(`${apiUrl}/operations/ai/config`, { headers })).json();
-  const enabled = new Set((current.categories ?? []).filter((category) => category.enabled).map((category) => category.category));
-  for (const request of aiLimitRequests()) {
-    const category = request.path.startsWith("/operations/ai/categories/") ? request.path.split("/").pop() : null;
-    if (category ? enabled.has(category) : current.settings?.enabled) continue;
-    const response = await fetch(`${apiUrl}${request.path}`, { method: request.method, headers, body: JSON.stringify(request.body) });
-    if (!response.ok) throw new Error(`AI limit setup failed (${request.path}: HTTP ${response.status})`);
-  }
 }
 
 async function stop(code = 0) {
@@ -155,15 +108,12 @@ async function main() {
   const hasProduction = Boolean(envFileContents.DATABASE_URL_PRODUCTION);
   const databaseExists = psqlValue(dbUser, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${databaseName}'`) === "1";
   if (!databaseExists) {
-    if (hasProduction) await runSync({ envFileContents, force: true, log: (line) => console.log(`[ai-posting] ${line}`) });
-    else createSchemaOnlyDatabase(databaseUrl, sourceDatabaseUrl);
+    if (!hasProduction) throw new Error(`The local database ${databaseName} does not exist yet: set DATABASE_URL_PRODUCTION (read-only copy source) in ${envFile}`);
+    await runSync({ envFileContents, force: true, log: (line) => console.log(`[ai-posting] ${line}`) });
   }
   const base = stepEnvironment(env, databaseUrl);
   runStep("prisma migrate deploy", ["--filter", "api", "exec", "prisma", "migrate", "deploy"], base);
   runStep("prisma generate", ["--filter", "api", "exec", "prisma", "generate"], base);
-  if (!readSyncState()) {
-    runStep("local seed", ["--filter", "api", "exec", "ts-node", "prisma/seed-ai-posting-local.ts"], { ...base, AI_POSTING_ADMIN_PASSWORD: localPassword() });
-  }
 
   for (const signal of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? [] : ["SIGHUP"])]) {
     process.on(signal, () => void stop());
@@ -175,7 +125,6 @@ async function main() {
     await waitForHttpReady(`${apiUrl}/health`);
   };
   await startApi();
-  if (openAiKey) await applyAiLimits(apiUrl).catch((error) => console.error(`[ai-posting] ${error.message}`));
   start("Web", ["--filter", "web", "exec", "next", "dev", "--port", String(ports.web)], env.web);
   await waitForHttpReady(`http://127.0.0.1:${ports.web}`);
 
@@ -201,8 +150,7 @@ async function main() {
         console.error(`[ai-posting] sync failed, keeping the current copy: ${error.message}`);
       }
       await startApi();
-      if (openAiKey) await applyAiLimits(apiUrl).catch((error) => console.error(`[ai-posting] ${error.message}`));
-    } finally {
+        } finally {
       syncing = false;
     }
   };
@@ -222,8 +170,8 @@ async function main() {
   console.log(`[ai-posting] Web  http://localhost:${ports.web}`);
   console.log(`[ai-posting] API  http://localhost:${ports.api}/api`);
   console.log(`[ai-posting] launcher PID ${process.pid}; stop with: pnpm dev:ai-posting:stop (or kill ${process.pid})`);
-  console.log(`[ai-posting] login: any user of the copy; the shared local password is in ${LOGIN_FILE} (ignored by git)`);
-  console.log(`[ai-posting] Telegram transport, scheduler, MTProto and CRM runtime are OFF; database ${databaseName} on localhost; ${readSyncState() ? `production snapshot from ${readSyncState().finishedAt}` : "seeded test data (no production copy)"}`);
+  console.log("[ai-posting] login: any user of the copy with their production email and password (password hashes are copied as is)");
+  console.log(`[ai-posting] Telegram transport, scheduler, MTProto and CRM runtime are OFF; database ${databaseName} on localhost; ${readSyncState() ? `production snapshot from ${readSyncState().finishedAt}` : "no production copy"}`);
   console.log(`[ai-posting] sync: ${hasProduction ? `every ${hours}h and on request (pnpm dev:ai-posting:sync)` : "off (no DATABASE_URL_PRODUCTION)"}`);
   console.log(`[ai-posting] AI: ${openAiKey ? "key loaded from env file" : "NO key (generation off)"}; workspace caps $2/day, $10/month, $0.5/request; at most 10 posts per generation; images need NEXELOQ_LOCAL_B2_* (a TEST bucket)`);
 }

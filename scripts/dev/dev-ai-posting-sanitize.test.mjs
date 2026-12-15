@@ -9,10 +9,8 @@ import {
   buildSanitizeSql,
   isSecretColumn,
   parseColumns,
-  passwordStatement,
 } from "./dev-ai-posting-sanitize.mjs";
 
-const HASH = `$2b$10$${"a".repeat(53)}`;
 const columns = parseColumns(`TelegramBotRuntimeInstance|botTokenEncrypted|text|NO
 TelegramBotRuntimeInstance|webhookUrl|text|YES
 TelegramUserAccountIntegration|sessionEncrypted|text|YES
@@ -33,14 +31,13 @@ test("secret columns are detected by name and type, numbers and benign columns a
     "TelegramUserAccountIntegration.sessionEncrypted",
     "TelegramUserAccountIntegration.apiHashEncrypted",
     "FinanceAiProviderConfig.apiKeyEncrypted",
-    "User.passwordHash",
     "GreeterJoinRequest.callbackToken",
     "Foo.rawToken",
   ]);
 });
 
 test("sanitizing neutralizes nullable and NOT NULL secrets in one transaction", () => {
-  const sql = buildSanitizeSql(columns, { passwordHash: HASH });
+  const sql = buildSanitizeSql(columns);
   assert.match(sql, /^BEGIN;/u);
   assert.match(sql, /COMMIT;\n$/u);
   assert.match(sql, /UPDATE "TelegramBotRuntimeInstance" SET "botTokenEncrypted" = 'sanitized-' \|\| md5\(random\(\)::text \|\| ctid::text\), "webhookUrl" = NULL;/u);
@@ -51,12 +48,11 @@ test("sanitizing neutralizes nullable and NOT NULL secrets in one transaction", 
   for (const table of EPHEMERAL_CREDENTIAL_TABLES) assert.match(sql, new RegExp(`DELETE FROM public\\."${table}"`, "u"));
   assert.match(sql, /"mtprotoPublishingEnabled" = false/u);
   assert.match(sql, /"webhookStatus" = 'NOT_CONFIGURED'/u);
-  assert.ok(sql.includes(`UPDATE "User" SET "passwordHash" = '${HASH}'`));
 });
 
-test("the password statement only accepts a bcrypt hash", () => {
-  assert.throws(() => passwordStatement("not-a-hash'; --"), /bcrypt/u);
-  assert.equal(passwordStatement(HASH), `UPDATE "User" SET "passwordHash" = '${HASH}'`);
+test("login hashes are copied as they are, in sanitizing and in the residue check", () => {
+  assert.doesNotMatch(buildSanitizeSql(columns), /passwordHash/u);
+  assert.doesNotMatch(buildResidueCheckSql(columns), /passwordHash/u);
 });
 
 test("AI usage is capped and limited to posting categories, autopilot is off", () => {
@@ -83,5 +79,4 @@ test("verification reports column names only and covers leftover secrets", () =>
   const residue = buildResidueCheckSql(columns);
   assert.match(residue, /"botTokenEncrypted" NOT LIKE 'sanitized-%'/u);
   assert.match(residue, /"sessionEncrypted" IS NOT NULL/u);
-  assert.ok(!residue.includes("User.passwordHash"));
 });

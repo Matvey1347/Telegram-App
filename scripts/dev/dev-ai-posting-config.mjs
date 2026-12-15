@@ -53,22 +53,6 @@ export const ENV_FILE_CANDIDATES = [
   "products/finance/.env.local",
 ];
 
-/** Spending caps applied once through the AI configuration API (USD). */
-export const AI_POSTING_LIMITS = { dailyBudget: "2", monthlyBudget: "10", maxRequestCost: "0.5" };
-export const AI_POSTING_CATEGORIES = ["TELEGRAM_POSTING_PLAN", "TELEGRAM_POSTING_TEXT", "TELEGRAM_POSTING_REVIEW", "TELEGRAM_POSTING_IMAGE"];
-
-/** Requests that enable AI for the local workspace, always inside AI_POSTING_LIMITS. */
-export function aiLimitRequests() {
-  return [
-    { method: "PATCH", path: "/operations/ai/config", body: { enabled: true, ...AI_POSTING_LIMITS } },
-    ...AI_POSTING_CATEGORIES.map((category) => ({
-      method: "PATCH",
-      path: `/operations/ai/categories/${category}`,
-      body: { enabled: true, ...AI_POSTING_LIMITS },
-    })),
-  ];
-}
-
 function parsePort(value, fallback, name) {
   if (value === undefined || value === "") return fallback;
   const port = Number(value);

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  aiLimitRequests,
   aiPostingEnvironment,
   blankedEnvironment,
   cleanBaseEnvironment,
@@ -98,13 +97,3 @@ test("every env file the API, Prisma or Next may load is covered by blanking", (
   for (const file of [".env", "apps/api/.env", "apps/web/.env.local", "apps/web/.env.development.local"]) assert.ok(ENV_FILE_CANDIDATES.includes(file), file);
 });
 
-test("AI is enabled only inside the spending caps", () => {
-  const requests = aiLimitRequests();
-  assert.equal(requests[0].path, "/operations/ai/config");
-  assert.equal(requests.length, 5);
-  for (const { method, body } of requests) {
-    assert.equal(method, "PATCH");
-    assert.deepEqual(body, { enabled: true, dailyBudget: "2", monthlyBudget: "10", maxRequestCost: "0.5" });
-  }
-  assert.ok(requests.every(({ path }) => !path.includes("SALES") && !path.includes("LEAD") && !path.includes("SUPPORT")));
-});

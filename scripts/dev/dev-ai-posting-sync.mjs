@@ -1,7 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
@@ -29,28 +27,9 @@ import { findRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 // transaction, default_transaction_read_only=on); this file contains no write
 // to it. See docs/local-ai-posting.md.
 export const OWNERSHIP_MARKER = "nexeloq-ai-posting-local";
-export const LOGIN_FILE = ".env.ai-posting.login";
 export const SYNC_STATE_FILE = ".env.ai-posting.sync.json";
 export const SYNC_REQUEST_FILE = ".env.ai-posting.sync-request.json";
 
-const require = createRequire(new URL("../../apps/api/package.json", import.meta.url));
-
-export function localPassword() {
-  if (process.env.NEXELOQ_LOCAL_ADMIN_PASSWORD) return process.env.NEXELOQ_LOCAL_ADMIN_PASSWORD;
-  if (existsSync(LOGIN_FILE)) {
-    const existing = readFileSync(LOGIN_FILE, "utf8").match(/^password=(.+)$/mu)?.[1];
-    if (existing) return existing;
-  }
-  const password = randomBytes(18).toString("base64url");
-  writeFileSync(LOGIN_FILE, `email=${localLoginEmail()}\npassword=${password}\n`, { mode: 0o600 });
-  return password;
-}
-
-/** The account the launcher signs in as to apply AI limits; stored only in the ignored login file. */
-export function localLoginEmail() {
-  const fromFile = existsSync(LOGIN_FILE) ? readFileSync(LOGIN_FILE, "utf8").match(/^email=(.+)$/mu)?.[1] : undefined;
-  return process.env.NEXELOQ_LOCAL_LOGIN_EMAIL || fromFile || "owner@nexeloq.local";
-}
 
 export function readSyncState() {
   try {
@@ -181,8 +160,6 @@ export async function runSync({ envFileContents, force = false, log = console.lo
   }
 
   const started = Date.now();
-  const bcrypt = require("bcrypt");
-  const passwordHash = bcrypt.hashSync(localPassword(), 10);
   if (exists(next)) psql(user, "postgres", { sql: `DROP DATABASE "${next}"` });
   if (psql(user, "postgres", { sql: `CREATE DATABASE "${next}"` }).status !== 0) throw new Error("could not create the staging database");
   psql(user, "postgres", { sql: `COMMENT ON DATABASE "${next}" IS '${OWNERSHIP_MARKER}'` });
@@ -192,7 +169,7 @@ export async function runSync({ envFileContents, force = false, log = console.lo
     log("sanitizing the copy...");
     const columns = parseColumns(psqlValue(user, next, SECRET_COLUMNS_QUERY.replaceAll("\n", " ")).replaceAll("\r", ""));
     for (const [label, sql] of [
-      ["sanitize", buildSanitizeSql(columns, { passwordHash })],
+      ["sanitize", buildSanitizeSql(columns)],
       ["redact", REDACT_SQL],
       ["residue check", buildResidueCheckSql(columns)],
       ["verify", VERIFY_SQL],

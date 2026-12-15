@@ -17,6 +17,8 @@ const SECRET_COLUMN_TYPES = new Set(["text", "character varying", "bytea", "json
 
 /** Matches the pattern but is not a credential (verified against the schema). */
 export const BENIGN_COLUMNS = new Set([
+  // Login hashes are copied as they are, so every user signs in locally with the production password.
+  "User.passwordHash",
   "GreeterJoinRequest.testSessionId",
   "ApplicationLog.endpoint",
   "TelegramAdSalePayment.reversalTransactionId",
@@ -111,14 +113,8 @@ export function aiLimitStatements(caps = LOCAL_AI_CAPS) {
   ];
 }
 
-/** `passwordHash` must be a bcrypt hash: only [A-Za-z0-9./$] can reach the SQL. */
-export function passwordStatement(passwordHash) {
-  if (!/^\$2[aby]\$\d{2}\$[A-Za-z0-9./]{53}$/u.test(passwordHash)) throw new Error("passwordHash must be a bcrypt hash");
-  return `UPDATE "User" SET "passwordHash" = '${passwordHash}'`;
-}
-
 /** One transaction: everything below commits together or not at all. */
-export function buildSanitizeSql(columns, { passwordHash, caps = LOCAL_AI_CAPS } = {}) {
+export function buildSanitizeSql(columns, { caps = LOCAL_AI_CAPS } = {}) {
   const secrets = columns.filter(isSecretColumn);
   const byTable = new Map();
   for (const column of secrets) byTable.set(column.table, [...(byTable.get(column.table) ?? []), column]);
@@ -130,7 +126,6 @@ export function buildSanitizeSql(columns, { passwordHash, caps = LOCAL_AI_CAPS }
     ...explicitStatements(),
     ...generic.map((statement) => `${statement};`),
     ...aiLimitStatements(caps).map((statement) => `${statement};`),
-    ...(passwordHash ? [`${passwordStatement(passwordHash)};`] : []),
   ];
   return `BEGIN;\n${statements.join("\n")}\nCOMMIT;\n`;
 }
@@ -216,12 +211,9 @@ BEGIN
 END $$;
 `;
 
-/** Replaced afterwards by a dedicated statement, so the neutral-value check does not apply. */
-const RESIDUE_EXEMPT = new Set(["User.passwordHash"]);
-
 /** Remaining non-neutral values in secret columns (after sanitizing), as one DO block. */
 export function buildResidueCheckSql(columns) {
-  const checks = columns.filter((c) => isSecretColumn(c) && !RESIDUE_EXEMPT.has(`${c.table}.${c.column}`)).map((c) => {
+  const checks = columns.filter((c) => isSecretColumn(c)).map((c) => {
     const test = c.nullable
       ? `${quote(c.column)} IS NOT NULL`
       : c.dataType === "bytea"
