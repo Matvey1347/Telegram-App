@@ -16,6 +16,7 @@ import {
 import { assertDockerDatabase, psql, psqlValue } from "./dev-ai-posting-docker.mjs";
 import {
   LOGIN_FILE,
+  OWNERSHIP_MARKER,
   SYNC_REQUEST_FILE,
   hasLocalChanges,
   localLoginEmail,
@@ -56,6 +57,7 @@ function createSchemaOnlyDatabase(databaseUrl, sourceUrl) {
   const source = new URL(sourceUrl).pathname.slice(1);
   const user = decodeURIComponent(url.username) || "postgres";
   if (psql(user, "postgres", { sql: `CREATE DATABASE "${name}"` }).status !== 0) throw new Error(`Could not create the isolated database ${name}`);
+  psql(user, "postgres", { sql: `COMMENT ON DATABASE "${name}" IS '${OWNERSHIP_MARKER}'` });
   try {
     for (const dumpArgs of [["-s"], ["-a", "-t", "_prisma_migrations"]]) {
       const dump = spawnSync("docker", ["exec", process.env.NEXELOQ_LOCAL_DB_CONTAINER || "telegram_system_postgres", "pg_dump", "-U", user, ...dumpArgs, source], { encoding: "utf8", maxBuffer: 1 << 28 });
@@ -184,7 +186,7 @@ async function main() {
     try {
       if (!hasProduction) return console.log("[ai-posting] sync skipped: DATABASE_URL_PRODUCTION is not set in the env file");
       const state = readSyncState();
-      if (!force && state && hasLocalChanges(dbUser, databaseName, state.finishedAt)) {
+      if (!force && state && hasLocalChanges(dbUser, databaseName, state)) {
         return console.log("[ai-posting] scheduled sync skipped: local automation settings changed since the last snapshot (pnpm dev:ai-posting:sync -- --force replaces them; a backup copy is kept)");
       }
       console.log("[ai-posting] sync: stopping the API for the database swap");
@@ -192,7 +194,8 @@ async function main() {
       await terminateDevChildren(new Set([apiChild]));
       children.delete(apiChild);
       try {
-        const result = await runSync({ envFileContents, force: true, log: (line) => console.log(`[ai-posting] ${line}`) });
+        // Checked again with the API stopped, so no edit can slip in between.
+        const result = await runSync({ envFileContents, force, log: (line) => console.log(`[ai-posting] ${line}`) });
         if (!result.skipped) runStep("prisma migrate deploy", ["--filter", "api", "exec", "prisma", "migrate", "deploy"], base);
       } catch (error) {
         console.error(`[ai-posting] sync failed, keeping the current copy: ${error.message}`);

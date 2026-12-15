@@ -110,8 +110,9 @@ export function localDatabaseTarget(databaseUrl) {
 export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(name)) throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must be a plain lowercase identifier");
   const url = localDatabaseTarget(databaseUrl);
-  if (name === "telegram_system" || name === "postgres") {
-    throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must not be the shared development database");
+  // Dedicated naming boundary: only databases that are clearly this tool's own.
+  if (!/^[a-z0-9_]*ai_posting[a-z0-9_]*$/u.test(name) || /_(next|prev)$/u.test(name)) {
+    throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must contain 'ai_posting' and must not end in _next or _prev");
   }
   url.pathname = `/${name}`;
   url.search = "";

@@ -150,7 +150,17 @@ const TEXT_LIKE_COLUMNS = `
     WHERE c.table_schema = 'public' AND tb.table_type = 'BASE TABLE'
       AND c.data_type IN ('text', 'character varying', 'json', 'jsonb')`;
 
-/** Replaces credential-shaped substrings anywhere in text/JSON columns by a marker. */
+/** JSON/text `"…token|secret|password|apiKey…": "value"` pairs: the value is replaced, the JSON stays valid. */
+const KEY_VALUE_KEYS = "token|secret|password|passwd|api_?key|authorization|credential|private_?key|session";
+const KEY_VALUE_REGEX = `("[A-Za-z_]*(${KEY_VALUE_KEYS})[A-Za-z_]*"[[:space:]]*:[[:space:]]*)"[^"]+"`;
+const KEY_VALUE_UNREDACTED = `("[A-Za-z_]*(${KEY_VALUE_KEYS})[A-Za-z_]*"[[:space:]]*:[[:space:]]*)"(?!\\[redacted-credential\\])[^"]+"`;
+/** `scheme://user:password@host`. */
+const URL_CREDENTIALS_REGEX = `(://)[^/[:space:]:@"]+:[^/[:space:]@"]+@`;
+
+/**
+ * Replaces credential-shaped substrings anywhere in text/JSON columns by a
+ * marker: bot tokens and AI keys, secret-named JSON values, URL credentials.
+ */
 export const REDACT_SQL = `
 DO $$
 DECLARE hit record;
@@ -163,13 +173,26 @@ BEGIN
       CASE hit.type WHEN 'jsonb' THEN '::jsonb' WHEN 'json' THEN '::json' ELSE '' END,
       hit.col, '${CREDENTIAL_REGEX}'
     );
+    EXECUTE format(
+      'UPDATE %I SET %I = regexp_replace(%I::text, %L, %L, %L)%s WHERE %I::text ~* %L',
+      hit.t, hit.col, hit.col, '${KEY_VALUE_REGEX}', '\\1"[redacted-credential]"', 'gi',
+      CASE hit.type WHEN 'jsonb' THEN '::jsonb' WHEN 'json' THEN '::json' ELSE '' END,
+      hit.col, '${KEY_VALUE_REGEX}'
+    );
+    EXECUTE format(
+      'UPDATE %I SET %I = regexp_replace(%I::text, %L, %L, %L)%s WHERE %I::text ~ %L',
+      hit.t, hit.col, hit.col, '${URL_CREDENTIALS_REGEX}', '\\1[redacted]@', 'g',
+      CASE hit.type WHEN 'jsonb' THEN '::jsonb' WHEN 'json' THEN '::json' ELSE '' END,
+      hit.col, '${URL_CREDENTIALS_REGEX}'
+    );
   END LOOP;
 END $$;
 `;
 
 /**
  * Fails (with table.column names only, never values) when the sanitized copy
- * still contains a Telegram bot token or an OpenAI-style key anywhere.
+ * still contains a bot token, an OpenAI-style key, a secret-named JSON value or
+ * URL credentials anywhere in a text/JSON column.
  */
 export const VERIFY_SQL = `
 DO $$
@@ -181,7 +204,10 @@ BEGIN
   FOR hit IN ${TEXT_LIKE_COLUMNS}
   LOOP
     one := NULL;
-    EXECUTE format('SELECT 1 FROM %I WHERE %I::text ~ %L LIMIT 1', hit.t, hit.col, '${CREDENTIAL_REGEX}') INTO one;
+    EXECUTE format(
+      'SELECT 1 FROM %I WHERE %I::text ~ %L OR %I::text ~* %L OR %I::text ~ %L LIMIT 1',
+      hit.t, hit.col, '${CREDENTIAL_REGEX}', hit.col, '${KEY_VALUE_UNREDACTED}', hit.col, '${URL_CREDENTIALS_REGEX}'
+    ) INTO one;
     IF one IS NOT NULL THEN found := found || hit.t || '.' || hit.col || ' '; END IF;
   END LOOP;
   IF found <> '' THEN RAISE EXCEPTION 'credential-like values remain in: %', found; END IF;

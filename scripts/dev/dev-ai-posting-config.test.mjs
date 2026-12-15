@@ -32,11 +32,13 @@ test("database must be local and is switched to the isolated database", () => {
     isolatedDatabaseUrl("postgresql://u:p@localhost:5433/telegram_system?schema=public"),
     "postgresql://u:p@localhost:5433/telegram_system_ai_posting",
   );
-  assert.equal(isolatedDatabaseUrl("postgresql://u:p@127.0.0.1:5433/x", "ai_scratch"), "postgresql://u:p@127.0.0.1:5433/ai_scratch");
+  assert.equal(isolatedDatabaseUrl("postgresql://u:p@127.0.0.1:5433/x", "ai_posting_scratch"), "postgresql://u:p@127.0.0.1:5433/ai_posting_scratch");
   assert.throws(() => localDatabaseTarget("postgresql://u:p@ep-1.neon.tech/neondb"), /local Docker database/u);
   assert.throws(() => localDatabaseTarget("postgresql://u:p@db.railway.internal:5432/railway"), /local Docker database/u);
   assert.throws(() => localDatabaseTarget(undefined), /DATABASE_URL/u);
-  assert.throws(() => isolatedDatabaseUrl("postgresql://u:p@localhost:5433/x", "telegram_system"), /shared development database/u);
+  for (const shared of ["telegram_system", "postgres", "analytics", "telegram_system_ai_posting_next", "x_prev"]) {
+    assert.throws(() => isolatedDatabaseUrl("postgresql://u:p@localhost:5433/x", shared), /ai_posting/u, shared);
+  }
   assert.throws(() => isolatedDatabaseUrl("postgresql://u:p@localhost:5433/x", "Bad-Name"), /identifier/u);
 });
 

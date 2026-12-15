@@ -28,6 +28,7 @@ import { findRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 // before it goes live. Production is only ever read (pg_dump in a READ ONLY
 // transaction, default_transaction_read_only=on); this file contains no write
 // to it. See docs/local-ai-posting.md.
+export const OWNERSHIP_MARKER = "nexeloq-ai-posting-local";
 export const LOGIN_FILE = ".env.ai-posting.login";
 export const SYNC_STATE_FILE = ".env.ai-posting.sync.json";
 export const SYNC_REQUEST_FILE = ".env.ai-posting.sync-request.json";
@@ -89,6 +90,7 @@ export function productionEnvironment(productionUrl) {
  */
 export function dumpAndRestoreScript(nextDatabase, user, excludedTables = EXCLUDED_DATA_TABLES) {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(nextDatabase)) throw new Error("invalid staging database name");
+  if (!/^[a-z_][a-z0-9_]{0,62}$/u.test(user)) throw new Error("invalid database user name");
   const excludes = excludedTables.map((table) => `--exclude-table-data='public."${table}"'`).join(" ");
   const unset = "-u PGHOST -u PGPORT -u PGDATABASE -u PGUSER -u PGPASSWORD -u PGSSLMODE -u PGCHANNELBINDING -u PGOPTIONS";
   return [
@@ -120,22 +122,34 @@ function runDump(script, environment, log) {
   });
 }
 
-/** True when automation settings were changed locally after the last snapshot. */
-export function hasLocalChanges(user, database, since) {
-  if (!since) return false;
-  // Production clocks can run a little ahead of this machine's.
-  const when = new Date(new Date(since).getTime() + 60_000).toISOString();
-  const tables = [
-    ["TelegramAiPostingSettings", "updatedAt"],
-    ["TelegramAiPostingSettingsVersion", "createdAt"],
-    ["TelegramAiPostingSphere", "updatedAt"],
-    ["TelegramAiPostingLength", "updatedAt"],
-    ["TelegramAiPostingRubric", "updatedAt"],
-    ["TelegramAiPostingNotificationPreference", "updatedAt"],
-    ["TelegramChannel", "updatedAt"],
-  ];
-  const sql = tables.map(([table, column]) => `(SELECT count(*) FROM "${table}" WHERE "${column}" > '${when}')`).join(" + ");
-  return Number(psqlValue(user, database, `SELECT ${sql}`)) > 0;
+const TRACKED_TABLES = [
+  ["TelegramAiPostingSettings", "updatedAt"],
+  ["TelegramAiPostingSettingsVersion", "createdAt"],
+  ["TelegramAiPostingSphere", "updatedAt"],
+  ["TelegramAiPostingLength", "updatedAt"],
+  ["TelegramAiPostingRubric", "updatedAt"],
+  ["TelegramAiPostingRubricLength", null],
+  ["TelegramAiPostingNotificationPreference", "updatedAt"],
+  ["TelegramChannel", "updatedAt"],
+];
+
+/** Row counts of the tracked automation tables: catches inserts and deletes that timestamps cannot. */
+export function trackedCounts(user, database) {
+  const sql = TRACKED_TABLES.map(([table]) => `(SELECT count(*) FROM "${table}")`).join(", ");
+  return psqlValue(user, database, `SELECT ${sql}`);
+}
+
+/**
+ * True when automation settings were changed locally after the last snapshot:
+ * a newer timestamp (the snapshot finished after every row it contains, so no
+ * grace period is needed) or a different row count (insert or delete).
+ */
+export function hasLocalChanges(user, database, state) {
+  if (!state?.finishedAt) return false;
+  const when = new Date(state.finishedAt).toISOString();
+  const newer = TRACKED_TABLES.filter(([, column]) => column)
+    .map(([table, column]) => `(SELECT count(*) FROM "${table}" WHERE "${column}" > '${when}')`).join(" + ");
+  return Number(psqlValue(user, database, `SELECT ${newer}`)) > 0 || (state.trackedCounts && trackedCounts(user, database) !== state.trackedCounts);
 }
 
 /**
@@ -154,9 +168,14 @@ export async function runSync({ envFileContents, force = false, log = console.lo
   const prev = `${live}_prev`;
   await assertDockerDatabase(source, user);
   const exists = (name) => psqlValue(user, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${name}'`) === "1";
+  // Only databases this tool created (marked by a database comment) may be renamed or dropped.
+  const owned = (name) => psqlValue(user, "postgres", `SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '${name}'`) === OWNERSHIP_MARKER;
+  for (const name of [live, next, prev]) {
+    if (exists(name) && !owned(name)) throw new Error(`database ${name} exists but was not created by this tool (no ownership marker); refusing to replace it`);
+  }
 
   const state = readSyncState();
-  if (!force && exists(live) && state && hasLocalChanges(user, live, state.finishedAt)) {
+  if (!force && exists(live) && state && hasLocalChanges(user, live, state)) {
     log("local automation settings changed since the last snapshot; sync skipped (run with --force to replace them; the previous copy is kept)");
     return { skipped: true };
   }
@@ -166,6 +185,7 @@ export async function runSync({ envFileContents, force = false, log = console.lo
   const passwordHash = bcrypt.hashSync(localPassword(), 10);
   if (exists(next)) psql(user, "postgres", { sql: `DROP DATABASE "${next}"` });
   if (psql(user, "postgres", { sql: `CREATE DATABASE "${next}"` }).status !== 0) throw new Error("could not create the staging database");
+  psql(user, "postgres", { sql: `COMMENT ON DATABASE "${next}" IS '${OWNERSHIP_MARKER}'` });
   try {
     log("copying production (read-only, nice 19)...");
     await runDump(dumpAndRestoreScript(next, user), productionEnvironment(productionUrl), log);
@@ -194,7 +214,7 @@ export async function runSync({ envFileContents, force = false, log = console.lo
     if (exists(next)) psql(user, "postgres", { sql: `DROP DATABASE "${next}"` });
     throw error;
   }
-  const result = { finishedAt: new Date().toISOString(), durationMs: Date.now() - started, snapshot: true };
+  const result = { finishedAt: new Date().toISOString(), durationMs: Date.now() - started, snapshot: true, trackedCounts: trackedCounts(user, live) };
   writeFileSync(SYNC_STATE_FILE, JSON.stringify(result), { mode: 0o600 });
   log(`snapshot ready in ${Math.round(result.durationMs / 1000)}s`);
   return result;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EPHEMERAL_CREDENTIAL_TABLES,
+  REDACT_SQL,
   VERIFY_SQL,
   aiLimitStatements,
   buildResidueCheckSql,
@@ -65,6 +66,14 @@ test("AI usage is capped and limited to posting categories, autopilot is off", (
   assert.match(sql, /LEAST\(COALESCE\("monthlyBudget", 10\), 10\)/u);
   assert.match(sql, /"autopilotEnabled" = false/u);
   assert.match(sql, /UPDATE "AiBudgetPeriod" SET "spent" = 0/u);
+});
+
+test("redaction also covers secret-named JSON values and URL credentials, and verification checks them", () => {
+  for (const sql of [REDACT_SQL, VERIFY_SQL]) {
+    assert.match(sql, /password\|passwd\|api_\?key/u);
+    assert.match(sql, /\(:\/\/\)\[\^\/\[:space:\]:@"\]\+:/u);
+  }
+  assert.match(REDACT_SQL, /\\1"\[redacted-credential\]"/u);
 });
 
 test("verification reports column names only and covers leftover secrets", () => {

@@ -25,3 +25,7 @@ test("the snapshot is a niced pg_dump streamed into the staging database only", 
   assert.ok(!/INSERT|UPDATE|DELETE|DROP/u.test(script.split("| nice -n 19 env")[0]), "the production side runs pg_dump only");
   assert.throws(() => dumpAndRestoreScript("x; drop", "postgres"), /staging database name/u);
 });
+
+test("shell arguments are validated before they reach bash", () => {
+  assert.throws(() => dumpAndRestoreScript("telegram_system_ai_posting_next", "post gres; id"), /user name/u);
+});
