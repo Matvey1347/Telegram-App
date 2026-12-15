@@ -98,7 +98,7 @@ function renderPublicationText(
   topicEmoji?: string,
 ) {
   const prepared = withLeadingEmoji(text, config.emojiPolicy, topicEmoji);
-  if (config.hashtags !== 'start') return renderTelegramAiPostingText(prepared, config);
+  if (config.hashtags !== 'start' || config.emojiPolicy === 'end') return renderTelegramAiPostingText(prepared, config);
   const separator = prepared.indexOf(' ');
   return `${prepared.slice(0, separator)} ${renderTelegramAiPostingText(prepared.slice(separator + 1), config)}`;
 }
@@ -456,6 +456,12 @@ export async function generateTelegramAiPostingDraft(
           textLimit,
         );
       }
+    }
+    if (draft.cardWish !== undefined && !validPostcardWish(draft.cardWish)) {
+      lastFailureCode = 'AI_POSTING_DRAFT_INVALID';
+      reviewReasons = ['Return a short Ukrainian greeting in Cyrillic, between 5 and 120 characters.'];
+      draft = null;
+      continue;
     }
     if (!captionValidation.valid) {
       lastFailureCode = captionValidation.errors.includes('length')

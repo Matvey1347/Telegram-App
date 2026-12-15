@@ -3,7 +3,7 @@
 // caption is one bold greeting sentence that ends with a single emoji.
 
 const pictograph =
-  /(?:[\p{Extended_Pictographic}\p{Regional_Indicator}](?:️|‍|[\p{Extended_Pictographic}\p{Emoji_Modifier}])*)/gu;
+  /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/gu;
 
 /** The opening exclamation ("Доброго зимового ранку!") when it is a real greeting of 2–6 words. */
 export function postcardHeadline(wish: string) {

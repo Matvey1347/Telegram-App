@@ -63,6 +63,8 @@ describe('AI Posting postcards', () => {
       .toBe('**Доброго ранку! Нехай день почнеться з тепла ☕**');
     expect(lovedPostcardCaption('На добраніч! Тихої ночі', '🌙')).toBe('**На добраніч! Тихої ночі 🌙**');
     expect(lovedPostcardCaption('Гарного дня!', '✦')).toBe('**Гарного дня! 🤍**');
+    expect(lovedPostcardCaption('Мирного дня! Слава Україні 🇺🇦')).toBe('**Мирного дня! Слава Україні 🇺🇦**');
+    expect(lovedPostcardCaption('1️⃣ Гарного дня! 👩🏽‍🎨')).toBe('**Гарного дня! 👩🏽‍🎨**');
     // A signature copied from the channel history never reaches the caption; the app appends the real ending.
     expect(lovedPostcardCaption('На добраніч! Тихої ночі 🌙\n\n💝 Ще більше листівок щодня: [Листівки | Привітання щодня](https://t.me/+abc)'))
       .toBe('**На добраніч! Тихої ночі 🌙**');
