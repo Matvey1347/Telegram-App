@@ -116,3 +116,9 @@ test("a retried task always prefers Claude, even when critical", () => {
   assert.deepEqual(preferFor(1, true, 1), ["--prefer", "claude"]);
   assert.deepEqual(preferFor(1, true, 0), []);
 });
+
+test("finish brief tells executors to take the next slice instead of stopping", () => {
+  const text = brief("finish", { id: 7, title: "t", body: "b" }, "abc");
+  assert.match(text, /следующий непокрытый срез/);
+  assert.match(text, /слоты UTC :10/);
+});
