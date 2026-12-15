@@ -100,9 +100,10 @@ export type CreateCrmConversationPayload = {
 };
 
 export const telegramCrmApi = {
-  getAnalytics: async (signal?: AbortSignal) =>
-    (await api.get<CrmAnalyticsSummary>("/telegram-crm/analytics", { signal }))
-      .data,
+  getAnalytics: async (displayCurrency?: string, signal?: AbortSignal) =>
+    (await api.get<CrmAnalyticsSummary>("/telegram-crm/analytics", {
+      params: { displayCurrency }, signal,
+    })).data,
   listContacts: async (params: CrmContactsParams, signal?: AbortSignal) =>
     (
       await api.get<CrmContactsListResult>("/telegram-crm/contacts", {
