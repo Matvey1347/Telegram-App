@@ -38,6 +38,8 @@ describe('MutualPromotionStatisticsService', () => {
       retainedCount: 6,
       subscriberPrice: 4,
       retainedSubscriberPrice: 40 / 6,
+      requestPrice: null,
+      funnel: expect.objectContaining({ requests: 0, subscribers: 6, costPerRequest: null, costPerSubscriber: 40 / 6, requestsToSubscribers: null }),
       currency: 'USD',
       dataQuality: 'CACHED_BOUNDARIES',
     });

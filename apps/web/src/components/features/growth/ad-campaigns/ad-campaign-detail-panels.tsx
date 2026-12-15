@@ -58,6 +58,8 @@ function analyticsMetrics(campaign: AdCampaign) {
   const money = (amount: number | string | null | undefined) => amount == null ? "-" : (
     <DisplayMoneyAmount compact={false} money={{ amount: String(amount), currency: result?.currency ?? campaign.currency, rateUnavailable: result?.rateUnavailable }} />
   );
+  const funnel = campaign.analytics?.funnel;
+  const pct = (value: number | null | undefined) => (value == null ? null : value * 100);
   const rows = [
     {
       label: "New subscribers",
@@ -84,6 +86,10 @@ function analyticsMetrics(campaign: AdCampaign) {
       value: cpa,
       display: money(cpa),
     },
+    { label: "Cost per request", value: funnel?.costPerRequest, display: money(funnel?.costPerRequest) },
+    { label: "Cost per subscriber", value: funnel?.costPerSubscriber, display: money(funnel?.costPerSubscriber) },
+    { label: "Views → requests", value: funnel?.viewsToRequests, display: formatPercent(pct(funnel?.viewsToRequests)) },
+    { label: "Requests → subscribers", value: funnel?.requestsToSubscribers, display: formatPercent(pct(funnel?.requestsToSubscribers)) },
     {
       label: "Peak CPA",
       value: result?.peakCpa,
