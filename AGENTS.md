@@ -15,7 +15,8 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
   [Rule](docs/agents/ENGINEERING_RULES.md#critical-publication-business-rule)
 - **Prod tests:** owner's main business workspace, authorized test channel,
   unique marker; record every created ID and delete it through the app right
-  after the check. [Cleanup](docs/agents/ENGINEERING_RULES.md#production-publication-test-cleanup)
+  after the check. **Groshly:** only the test admin account from `.env.users`;
+  never create anything test in the owner's personal Groshly account. [Cleanup](docs/agents/ENGINEERING_RULES.md#production-publication-test-cleanup)
 - **One task = one issue = one branch from latest `main` = one PR**, about 300
   handwritten lines, regression test for every bug, acceptance scenario in the
   PR. Never a second PR or thread for a task that already has one.
