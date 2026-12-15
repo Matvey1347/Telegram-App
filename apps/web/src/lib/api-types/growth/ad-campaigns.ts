@@ -170,6 +170,16 @@ export type AdCampaignAdmissionLatestBatch = {
   originalTrackedPostsCount: number;
   lastCollectedAt: string | null;
 };
+export type AdCampaignFunnel = {
+  views: number | null;
+  requests: number | null;
+  subscribers: number | null;
+  costPerRequest: number | null;
+  costPerSubscriber: number | null;
+  viewsToRequests: number | null;
+  requestsToSubscribers: number | null;
+  viewsToSubscribers: number | null;
+};
 export type AdCampaignAdmissionViewAnalytics = {
   batchesCount: number;
   latestBatch: AdCampaignAdmissionLatestBatch | null;
@@ -251,6 +261,7 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
     netGrowth: number;
     costPerJoinedSubscriber?: number | null;
     costPerNetSubscriber?: number | null;
+    funnel?: AdCampaignFunnel | null;
   };
 };
 export type AdCampaignAnalyticsSummary = AdCampaignAnalyticsFields & {

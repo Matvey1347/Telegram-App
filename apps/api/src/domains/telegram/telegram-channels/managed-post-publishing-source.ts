@@ -2,7 +2,33 @@ import { TelegramSourceType } from '@prisma/client';
 
 import { orderedMtprotoPublishingSources } from '@api/telegram/shared/imports/telegram-publishing-source-order';
 
-type PublishSource = Parameters<typeof orderedMtprotoPublishingSources>[0][number];
+type PublishSource = Parameters<
+  typeof orderedMtprotoPublishingSources
+>[0][number] & {
+  sourceId: string;
+  publishingOrder?: number | null;
+};
+
+// Bots with a registry position come first (1 = primary, then reserves).
+// Bots without a position keep their list order after them, so channels that
+// never set an order behave as before. Array#sort is stable.
+export function orderedBotPublishingSources<T extends PublishSource>(
+  sources: T[],
+) {
+  const rank = (source: T) =>
+    source.publishingOrder ?? Number.POSITIVE_INFINITY;
+  return sources
+    .filter(
+      (source) =>
+        source.sourceType === TelegramSourceType.BOT &&
+        source.permissions.canPostMessages,
+    )
+    .sort((left, right) => {
+      const a = rank(left);
+      const b = rank(right);
+      return a === b ? 0 : a < b ? -1 : 1;
+    });
+}
 
 export function managedPostRequiresBotApi(input: {
   hasInlineButtons: boolean;
@@ -28,14 +54,17 @@ export function selectManagedPostPublishingSource<T extends PublishSource>(
     preferredBotSourceId?: string;
   },
 ) {
-  const bot = sources.find(
+  const bot = orderedBotPublishingSources(sources).find(
     (source) =>
-      source.sourceType === TelegramSourceType.BOT &&
-      source.permissions.canPostMessages &&
-      (!options.preferredBotSourceId ||
-        source.sourceId === options.preferredBotSourceId),
+      !options.preferredBotSourceId ||
+      source.sourceId === options.preferredBotSourceId,
   );
   if (options.requiresBotApi) return bot;
 
-  return orderedMtprotoPublishingSources(sources, options.existingScheduledSourceId)[0] ?? bot;
+  return (
+    orderedMtprotoPublishingSources(
+      sources,
+      options.existingScheduledSourceId,
+    )[0] ?? bot
+  );
 }

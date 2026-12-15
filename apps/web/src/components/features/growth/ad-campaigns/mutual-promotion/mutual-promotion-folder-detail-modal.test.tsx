@@ -249,6 +249,8 @@ describe("MutualPromotionFolderDetailModal", () => {
     const metricLabels = Array.from(document.querySelectorAll("dt"));
     expect(metricLabels.map((label) => label.textContent?.trim())).toEqual([
       "Folder (joined + requests)",
+      "Requests",
+      "Subscribers retained",
     ]);
     expect(metricLabels[0].querySelector("svg")).toHaveClass(
       "text-emerald-300",

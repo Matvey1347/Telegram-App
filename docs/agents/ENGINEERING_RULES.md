@@ -172,13 +172,35 @@ Telegram outages or claim a fix is live until its deployed version is verified.
 
 ## Production publication test cleanup
 
-Test on the owner's main business workspace on production (do not ask for test workspaces). Use an authorized test channel and a unique fixture marker; mark every created record as test and delete it right after the task's check. Record the IDs of
+Test only in the separate Nexeloq **test workspace** (workspace named `Test`) and
+only on test channels connected there (the former «ForTest» tab). The owner's
+working workspace receives no test records (ads, VP, deals, posts, links): they
+distort analytics and the calendar. Test on the working workspace only when the
+owner explicitly said, for that task, to do it right there.
+
+How to sign in (names only, never print values): `.env.users` holds the logins;
+the test workspace uses the same login as `Main Account Matvii` (the owner of
+workspace `Test`, no separate password). API base
+`https://telegram-system-api.up.railway.app/api`; select the workspace with the
+`x-workspace-id` header (the id is noted in `.env.users`, comment «test workspace
+Nexeloq»). Read credentials inside the executing process, never in argv. The
+test MTProto account (@tgManage770) must be connected in `Test`; if it is not,
+request the phone and login code from the owner via `request_secret`.
+
+Use a unique fixture marker (`ZZ-<task>-<date>`); mark every created record as test and delete it right after the task's check. Record the IDs of
 every test ad, VP, placement, Telegram message and invite link as they are
 created. Remove the test records and remote artifacts through the normal
 application flows, then verify that they are gone before handing off. This is mandatory after every
 test on production: an agent never leaves a test VP, ad or placement it
 created behind. If remote
 cleanup fails, retain the exact IDs for retry and report the outstanding items.
+
+**Groshly (owner decision 2026-12-15):** tests, acceptance runs and fixtures go
+only through the test admin account from `.env.users` (names only, never print
+credentials). Never create test transactions, debts, subscriptions or categories
+in the owner's personal Groshly account: they distort the owner's real balances
+and debts. If a test record ever lands there, delete it by marker (`ZZ-*`)
+through the app, record the IDs and check that balances and debts reconcile.
 
 ## Runtime cost efficiency
 

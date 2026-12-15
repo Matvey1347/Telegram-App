@@ -27,6 +27,14 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
     getScheduledHistory: jest.fn(() =>
       Promise.resolve([...queue].map(([id, date]) => ({ id, date }))),
     ),
+    getScheduledMessagesByIds: jest.fn(
+      ({ messageIds }: { messageIds: string[] }) =>
+        Promise.resolve(
+          messageIds.flatMap((id) =>
+            queue.has(id) ? [{ id, date: queue.get(id)! }] : [],
+          ),
+        ),
+    ),
     editScheduledMessagesDate: jest.fn(
       ({
         messageIds,

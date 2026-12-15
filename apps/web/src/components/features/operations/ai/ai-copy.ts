@@ -4,6 +4,7 @@ const keys: Record<string, TranslationKey> = {
   "Candidate first-offer operations only": "aiUsage.candidate_offers_only",
   "History filter only. Financial totals above retain the selected category scope.": "aiUsage.candidate_history_scope",
   "Candidate preparation": "aiUsage.candidate_preparation",
+  "Web searches": "aiUsage.web_searches",
   "Unresolved / held operations · all ages": "aiUsage.held_0",
   "Date and status filters are ignored for this list. Reservations stay held until verified reconciliation; active requests cannot be settled.":
     "aiUsage.held_1",

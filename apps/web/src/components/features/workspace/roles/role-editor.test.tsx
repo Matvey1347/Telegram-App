@@ -39,6 +39,24 @@ const crm: FeatureDefinition = {
 };
 
 describe("RoleEditor", () => {
+  it.each(["ALLOWLIST", "DENYLIST"] as const)("revokes sensitive actions for View and No access in %s", (mode) => {
+    for (const level of ["View", "No access"]) {
+      const onSave = vi.fn();
+      const { unmount } = render(<RoleEditor open role={null} features={[posts]} saving={false} onClose={vi.fn()} onSave={onSave} />);
+      fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Viewer" } });
+      if (mode === "DENYLIST") fireEvent.click(screen.getByText("Broad role with exceptions"));
+      fireEvent.click(screen.getByRole("button", { name: /advanced sensitive actions/i }));
+      const publish = screen.getByRole("checkbox", { name: /publish/i });
+      if (!(publish as HTMLInputElement).checked) fireEvent.click(publish);
+      fireEvent.click(screen.getByRole("button", { name: level }));
+      expect(publish).not.toBeChecked();
+      fireEvent.click(screen.getByRole("button", { name: "Save role" }));
+      const saved = onSave.mock.calls[0][0];
+      expect(saved.permissionKeys.includes("posts.publish")).toBe(mode === "DENYLIST");
+      unmount();
+    }
+  });
+
   it("saves a picked icon and can grant every posts permission", () => {
     const onSave = vi.fn();
     render(<RoleEditor open role={null} features={[posts]} saving={false} onClose={vi.fn()} onSave={onSave} />);

@@ -27,8 +27,9 @@ export const STATUS_VIEW = {
   accepting: { label: "На проде, идёт проверка агентом", color: C.blue },
   in_progress: { label: "В работе", color: C.amber },
   queued: { label: "Ожидают реализации", color: C.gray },
+  blocked: { label: "Заблокированы, нужен ответ владельца", color: C.red },
 };
-const ORDER = ["done", "accepting", "in_progress", "queued"];
+const ORDER = ["done", "accepting", "in_progress", "queued", "blocked"];
 const STAGE_VIEW = {
   1: { name: "Этап 1", goal: "Починить то, что уже сломано" },
   2: { name: "Этап 2", goal: "Новый функционал" },
