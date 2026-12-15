@@ -3,10 +3,10 @@ id: 154
 title: Деньги: блокировка member-finance через $queryRaw падает на void (выплата комиссии, распределение прибыли)
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 2
 depends: []
-links: находка из задачи 144 (PR #464); apps/api/src/prisma/postgres-advisory-lock.ts
+links: issue #481, PR #482; находка из задачи 144 (PR #464); apps/api/src/prisma/postgres-advisory-lock.ts
 origin: agent
 estimate: 2
 ---
