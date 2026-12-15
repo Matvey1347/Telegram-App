@@ -1,7 +1,6 @@
-const { assert, addDays, dayKey } = require('../lib/harness.cjs');
+const { GROSHLY, assert, addDays, dayKey } = require('../lib/harness.cjs');
 const { seedGroshlyProfile, signIn, proxyFinanceApi } = require('../lib/groshly.cjs');
 
-const GROSHLY = 'http://localhost:3001';
 const openingBalance = 200;
 const purchaseAmount = 100;
 const debtAmount = 60;
