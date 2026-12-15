@@ -169,3 +169,22 @@ async function readStreamingResponse(
   if (!completed) return { text: undefined, usage, incompleteReason: incompleteReason ?? 'stream_ended' };
   return { text, usage };
 }
+
+/** Redacted, secret-free summary of why a Finance AI request failed (for logs). */
+export function describeFinanceAiFailure(error: unknown) {
+  const response =
+    error instanceof BadGatewayException
+      ? (error.getResponse() as Record<string, unknown> | string)
+      : null;
+  const body = typeof response === 'object' && response ? response : {};
+  const details = (body.details ?? {}) as Record<string, unknown>;
+  return {
+    errorName: error instanceof Error ? error.name : typeof error,
+    message: typeof body.message === 'string' ? body.message : error instanceof Error ? error.message.slice(0, 200) : undefined,
+    code: body.code,
+    reason: body.reason,
+    providerStatus: details.providerStatus,
+    providerCode: details.providerCode,
+    providerRequestId: details.providerRequestId,
+  };
+}
