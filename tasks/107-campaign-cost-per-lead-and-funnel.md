@@ -3,7 +3,7 @@ id: 107
 title: Кампании и ВП: цена за заявку, цена за подписчика, воронка «просмотры → заявки → подписчики»
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 33
 depends: [91]
 links: слова владельца 2026-12-12; задача 91 (план PR #112)
