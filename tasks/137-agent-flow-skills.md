@@ -3,7 +3,7 @@ id: 137
 title: Флоу агентов: скиллы (grill, to-tickets, implement, review, retro, handoff), стандарты ревью, глоссарий
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 0
 depends: []
 links: одобрение владельца 2026-12-14 (документ «Флоу разработки Nexeloq: что взять из скиллов Matt Pocock»); связано с 119; #414 #418 и PR флоу (AGENTS.md, ревью, handoff)
@@ -20,3 +20,5 @@ origin: owner
 Приёмка: в свежем worktree Claude Code видит `/to-tickets`, `/implement`,
 `/handoff`, `/retro`; Codex видит те же скиллы; `pnpm test:tooling` и
 `ARCHITECTURE_STRICT=1 pnpm architecture:check` зелёные; `progress.mjs roadmap --check` зелёный.
+
+проверено: 2026-12-15 UTC, версия f91aa97186fae643d2c3e42c84f6d9aaa68e144b, в свежем worktree Claude Code показывает /to-tickets, /implement, /handoff и /retro, Codex обнаруживает все четыре; test:tooling (177 тестов и Python), строгая проверка архитектуры и roadmap --check прошли; health API и обоих веб-приложений подтверждает версию с PR задачи. Тестовые данные не создавались.
