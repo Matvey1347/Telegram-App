@@ -4,7 +4,7 @@ title: payments.ts: разрезать файл и отвечать 400 на п�
 project: nexeloq
 stage: 1
 origin: agent
-status: in_progress
+status: accepting
 order: 41
 depends: [3]
 links: issue #373, остатки ревью PR #37 (R3b)
