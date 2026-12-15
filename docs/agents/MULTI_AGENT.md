@@ -109,7 +109,7 @@ node tools/agents/delegate.mjs reset    # забыть отметки о лим�
 
 1. Возьми задачу N из `docs/ROADMAP.md` (статус `accepting`) и её сценарий
    приёмки из файла `tasks/N-*.md` и PR. Убедись, что на проде работает версия
-   с этим PR: `curl -s https://api.nexeloq.com/api/health` (и `https://www.nexeloq.com/health`) возвращает `version` = SHA деплоя, доступ к Railway не нужен. Версия `null` значит деплой старее этого поля: подожди и повтори; иначе остановись и сообщи координатору.
+   с этим PR: `curl -s https://api.nexeloq.com/api/health` (и `https://www.nexeloq.com/health`) возвращает `version` = SHA деплоя, доступ к Railway не нужен. Достаточно, чтобы SHA деплоя содержал коммит с кодом задачи (`git merge-base --is-ancestor <коммит PR> <SHA деплоя>`); HEAD `main` может быть новее из-за docs/tasks-коммитов, это не повод отказывать. Версия `null` значит деплой старее этого поля: подожди и повтори; иначе остановись и сообщи координатору.
 2. Сверь тестовую область со сценарием: передай в `production:acceptance-preflight`
    требуемое число каналов (`--required-channels`). Для разрешённого черновика
    без каналов проверь версию деплоя и рабочую область. Открой точный URL
