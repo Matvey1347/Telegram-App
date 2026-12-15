@@ -6,6 +6,7 @@ import {
 } from '@prisma/client';
 import {
   MONEY_FRACTION_DIGITS,
+  MONEY_INTEGER_LIMIT,
   decimal,
   exactSum,
   fitsMoneyColumn,
@@ -272,10 +273,15 @@ type PaymentPlacement = PlacementSummary & {
 /** Rejects amounts the money columns would round (see fitsMoneyColumn). */
 export function assertFitsMoneyColumns(values: Iterable<Prisma.Decimal.Value>) {
   for (const value of values) {
-    if (!fitsMoneyColumn(value))
+    if (!fitsMoneyColumn(value)) {
+      if (decimal(value).abs().gte(MONEY_INTEGER_LIMIT))
+        throw new BadRequestException(
+          'Amounts must be less than 1e35 in absolute value',
+        );
       throw new BadRequestException(
         `Amounts can have at most ${MONEY_FRACTION_DIGITS} digits after the decimal point`,
       );
+    }
   }
 }
 

@@ -19,6 +19,7 @@ export function exactSum(values: Iterable<Prisma.Decimal.Value>) {
 
 /** Ad sale money columns are DECIMAL(65,30). */
 export const MONEY_FRACTION_DIGITS = 30;
+export const MONEY_INTEGER_LIMIT = new Prisma.Decimal('1e35');
 
 /**
  * True when the column stores the value as given. PostgreSQL rounds finer
@@ -26,7 +27,11 @@ export const MONEY_FRACTION_DIGITS = 30;
  * not hold for the stored one: such values are rejected, never rounded.
  */
 export function fitsMoneyColumn(value: Prisma.Decimal.Value) {
-  return decimal(value).decimalPlaces() <= MONEY_FRACTION_DIGITS;
+  const amount = decimal(value);
+  return (
+    amount.decimalPlaces() <= MONEY_FRACTION_DIGITS &&
+    amount.abs().lt(MONEY_INTEGER_LIMIT)
+  );
 }
 
 export function decimalOrNull(

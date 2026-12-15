@@ -458,6 +458,19 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
       await thinLast.cleanup();
     }
   }, 30_000);
+  it('rejects an overflowing payment with 400 before PostgreSQL writes', async () => {
+    const deal = await fixture([100]);
+    try {
+      await expect(deal.pay(1e35, [])).rejects.toMatchObject({ status: 400 });
+      expect(
+        await db.telegramAdSalePayment.count({
+          where: { workspaceId: deal.workspaceId },
+        }),
+      ).toBe(0);
+    } finally {
+      await deal.cleanup();
+    }
+  }, 30_000);
   it('rejects values DECIMAL(65,30) would round (5e-31): create and update in both orders, amounts and prices', async () => {
     // Exactly 100, but PostgreSQL stores each 5e-31 as 1e-30: 100 + 1e-30 over the amount.
     const finer = [
