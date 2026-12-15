@@ -31,10 +31,12 @@ export class CreateCrossPromotionPlanDto {
   @ArrayMaxSize(100)
   @IsString({ each: true })
   publisherChannelIds!: string[];
+  // Temporary rollout compatibility for older web clients; never persisted from input.
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(100)
   @IsString({ each: true })
-  partnerChannelIds!: string[];
+  partnerChannelIds?: string[];
   @IsArray()
   @ArrayMaxSize(100)
   @ValidateNested({ each: true })
