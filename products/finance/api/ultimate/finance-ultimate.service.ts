@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { financeAiErrorCategory } from '@consumer-finance/api/ai/finance-ai-error-category';
 import type {
   ConsumerFinanceAnalytics,
   ConsumerFinanceAssistantChatMode,
@@ -232,7 +233,7 @@ export class FinanceUltimateService {
       if (!providerCalled && reservation)
         await this.prisma.aiUsageEvent.update({
           where: { id: reservation.id },
-          data: { status: 'FAILED' },
+          data: { status: 'FAILED', errorCategory: financeAiErrorCategory(error) },
         });
       throw error;
     }
@@ -314,7 +315,7 @@ export class FinanceUltimateService {
       if (reservation && !providerCalled) {
         await this.prisma.aiUsageEvent.update({
           where: { id: reservation.id },
-          data: { status: 'FAILED' },
+          data: { status: 'FAILED', errorCategory: financeAiErrorCategory(error) },
         });
       }
       throw error;

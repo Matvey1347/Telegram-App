@@ -109,9 +109,10 @@ export function RoleEditor({
   const setLevel = (
     feature: FeatureDefinition,
     capabilities: readonly string[],
+    revokeSensitive: boolean,
   ) => {
     const levelPermissions = feature.permissions.filter(
-      (item) => item.sensitivity === "standard" || item.capability === "viewAny",
+      (item) => revokeSensitive || item.sensitivity === "standard" || item.capability === "viewAny",
     );
     setKeys((current) => {
       const next = new Set(current);
@@ -279,6 +280,7 @@ export function RoleEditor({
                                       : []),
                                   ]
                                 : level.capabilities,
+                              level.id === "none" || level.id === "view",
                             )
                           }
                           className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs ${current === level.id ? "bg-blue-600 text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`}

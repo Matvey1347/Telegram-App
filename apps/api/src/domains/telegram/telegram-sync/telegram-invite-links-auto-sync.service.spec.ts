@@ -38,6 +38,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     inviteLink: null,
     telegramAccessHash: 'hash',
     inviteLinksSyncFrom,
+    inviteMembershipLastEventId: null as bigint | null,
   });
   const remoteLink = (code: string, requestNeeded = false) => ({
     url: `https://t.me/+${code}`,
@@ -82,7 +83,10 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       telegramUserAccountIntegration: {
         findMany: jest.fn().mockResolvedValue([{ id: 'account-1' }]),
       },
-      telegramChannel: { findMany: jest.fn().mockResolvedValue(channels) },
+      telegramChannel: {
+        findMany: jest.fn().mockResolvedValue(channels),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       telegramInviteLink: {
         findMany: jest.fn(
           ({
@@ -141,7 +145,11 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         .fn()
         .mockResolvedValue(remote([['known'], ['legacy'], ['fresh', true]])),
       getPublicChannelInfo: jest.fn(),
+      getChannelInviteMembershipEvents: jest
+        .fn()
+        .mockResolvedValue({ events: [], newestEventId: null, truncated: false }),
     };
+    const membership = { record: jest.fn().mockResolvedValue(undefined) };
     const attribution = {
       buildInviteAttributionMaps: jest.fn().mockResolvedValue(emptyMaps),
     };
@@ -150,9 +158,10 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       access as never,
       mtproto as never,
       attribution as never,
+      membership as never,
     );
     Object.assign(service, { budget });
-    return { prisma, access, mtproto, attribution, service, catalog };
+    return { prisma, access, mtproto, attribution, service, catalog, membership };
   }
   const row = (url: string, telegramChannelId = 'channel-a'): CatalogRow => ({
     url,
@@ -461,5 +470,54 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         },
       },
     });
+  });
+
+  it('records admin-log joins and leaves of each channel after discovering links', async () => {
+    const { prisma, mtproto, membership, service } = setup([channel('channel-a')], []);
+    const events = [
+      { kind: 'join', eventId: '1', userId: '10', at: new Date(), link: 'https://t.me/+fresh' },
+    ];
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({ events, newestEventId: '7', truncated: false });
+
+    await service.syncWorkspace('workspace-1');
+
+    expect(mtproto.getChannelInviteMembershipEvents).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramChannel.updateMany).toHaveBeenCalledWith({
+      where: { id: 'channel-a', workspaceId: 'workspace-1' },
+      data: { inviteMembershipLastEventId: 7n },
+    });
+    expect(membership.record).toHaveBeenCalledWith('workspace-1', 'channel-a', events);
+  });
+
+  it('does not move the saved position when the read was cut short, and records what it read', async () => {
+    const { prisma, mtproto, membership, service } = setup([channel('channel-a')], []);
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({
+      events: [{ kind: 'leave', eventId: '9', userId: '1', at: new Date() }],
+      newestEventId: '9',
+      truncated: true,
+    });
+    await service.syncWorkspace('workspace-1');
+    expect(membership.record).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramChannel.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('resumes after the saved position', async () => {
+    const saved = { ...channel('channel-a'), inviteMembershipLastEventId: 41n };
+    const { mtproto, service } = setup([saved], []);
+    await service.syncWorkspace('workspace-1');
+    expect(mtproto.getChannelInviteMembershipEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ minEventId: '41' }),
+    );
+  });
+
+  it('keeps the run successful when the admin log cannot be read', async () => {
+    const { prisma, mtproto, membership, service } = setup([channel('channel-a')], []);
+    mtproto.getChannelInviteMembershipEvents.mockRejectedValue(new Error('CHAT_ADMIN_REQUIRED'));
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(membership.record).not.toHaveBeenCalled();
+    expect(prisma.telegramChannel.updateMany).not.toHaveBeenCalled();
+    expect(result.details).toMatchObject({ complete: 1, failed: 0 });
   });
 });

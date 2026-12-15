@@ -1767,6 +1767,7 @@ model TelegramChannel {
   acquisitionType              TelegramChannelAcquisitionType @default(CREATED)
   postsSyncFrom                DateTime?
   inviteLinksSyncFrom          DateTime?
+  inviteMembershipLastEventId  BigInt?
   purchaseTransactionId        String?                        @unique
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
@@ -4086,6 +4087,7 @@ model TelegramInviteLink {
   adCampaign                  AdCampaign?                        @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
   creatorMember               WorkspaceMember?                   @relation("TelegramInviteLinkCreatorMember", fields: [creatorMemberId, workspaceId], references: [id, workspaceId], onDelete: SetNull)
   snapshots                   TelegramInviteLinkSnapshot[]
+  members                     TelegramInviteLinkMember[]
   mutualPromotionParticipants MutualPromotionFolderParticipant[]
   defaultForPromos            Promo[]                            @relation("PromoDefaultInviteLink")
   defaultForChannels          TelegramChannel[]                  @relation("TelegramChannelDefaultInviteLink")
@@ -4104,6 +4106,30 @@ model TelegramInviteLink {
   @@index([workspaceId, creatorTelegramUserId])
   @@index([workspaceId, creatorMemberId])
   @@index([telegramChannelId, isRevoked])
+}
+
+/// Who joined a channel through an invite link (including approved join
+/// requests) and when they left, read from the channel admin log. Events are
+/// ordered by their admin-log id, which is unique and monotonic, never by the
+/// second-precision timestamp. Feeds the per-link unsubscribe rate.
+model TelegramInviteLinkMember {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  telegramChannelId String
+  inviteLinkId      String
+  telegramUserId    String
+  joinEventId       BigInt
+  joinedAt          DateTime
+  leftEventId       BigInt?
+  leftAt            DateTime?
+
+  inviteLink TelegramInviteLink @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([telegramChannelId, joinEventId], map: "TelegramInviteLinkMember_channel_join_event_key")
+  @@index([telegramChannelId, telegramUserId, leftAt], map: "TelegramInviteLinkMember_channel_user_open_idx")
+  @@index([workspaceId, inviteLinkId, leftAt], map: "TelegramInviteLinkMember_link_left_idx")
 }
 
 model TelegramInviteLinkSnapshot {
@@ -5819,6 +5845,7 @@ model AiUsageEvent {
   estimatedCostMicros              Int?
   latencyMs                        Int
   status                           String
+  errorCategory                    String?
   createdAt                        DateTime          @default(now())
   profile                          FinanceProfile?   @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
@@ -6851,6 +6878,7 @@ model AiOperation {
   cacheWriteTokens Int?
   reasoningTokens Int?
   totalTokens Int?
+  webSearchCalls Int?
   durationMs Int?
   audioDurationSeconds Decimal? @db.Decimal(12, 3)
   errorCategory String? @db.VarChar(64)

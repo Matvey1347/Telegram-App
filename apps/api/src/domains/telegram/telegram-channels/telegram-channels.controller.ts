@@ -48,6 +48,7 @@ import {
 import { TelegramChannelsService } from './telegram-channels.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-context-exporter.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-channels')
@@ -56,6 +57,7 @@ export class TelegramChannelsController {
     private service: TelegramChannelsService,
     private readonly streamResponse: StreamResponseService,
     private readonly gptContextExporter: TelegramChannelGptContextExporter,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   private async streamBulkAction(
@@ -280,23 +282,25 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/:postId/publish')
-  publishManagedPost(
+  async publishManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto: PublishTelegramManagedPostDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.publish');
     return this.service.publishManagedPostNow(user.sub, id, postId, dto);
   }
 
   @Post(':id/managed-posts/:postId/publish-stream')
-  publishManagedPostStream(
+  async publishManagedPostStream(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto: PublishTelegramManagedPostDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.publish');
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_channel.managed_post_publish_stream',
       heartbeatIntervalMs: 10_000,

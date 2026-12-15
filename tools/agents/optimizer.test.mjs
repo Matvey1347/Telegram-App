@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QUIET_MS, buildReport, shouldSend } from "./optimizer.mjs";
+import { LIMIT_TICKS_MIN, QUIET_MS, buildReport, launchThread, pickThread, sh, shouldSend } from "./optimizer.mjs";
 import { attribute, classifyCwd } from "./usage-collect.mjs";
 
 const usage = (coord, dev) => ({ coordination: { usd: coord }, perTask: { 1: { usd: dev } } });
@@ -44,4 +44,52 @@ test("the optimizer's own spend is a separate line, not coordination", () => {
   assert.equal(out.optimizer.usd, 2);
   assert.equal(out.coordination.usd, 5);
   assert.match(buildReport({ usage: { ...usage(5, 100), optimizer: out.optimizer } }).text, /Сам оптимизатор: \$2/);
+});
+
+test("regression 156: a child process printing over 1 MB does not die with ENOBUFS", () => {
+  const out = sh("node", ["-e", "process.stdout.write('x'.repeat(3e6))"]);
+  assert.equal(out.length, 3e6);
+});
+
+test("regression 156: a standing ratio breach alone is not actionable; it is re-sent only when it moves 5 points", () => {
+  const r = buildReport({ usage: usage(62, 100) });
+  assert.equal(r.exceeded, true);
+  assert.equal(r.actionable, false);
+  const now = 100 * QUIET_MS;
+  const fresh = now - 60 * 60_000;
+  assert.equal(shouldSend({ report: r, lastSentAt: fresh, lastRatioPct: 62, now }), false);
+  assert.equal(shouldSend({ report: r, lastSentAt: fresh, lastRatioPct: 58, now }), false);
+  assert.equal(shouldSend({ report: r, lastSentAt: fresh, lastRatioPct: 50, now }), true);
+  assert.equal(shouldSend({ report: r, lastSentAt: fresh, lastRatioPct: null, now }), true);
+});
+
+test("the report says how many dollars to cut and from which model to reach 25%", () => {
+  const u = { coordination: { usd: 62, models: { "opus": 50, "haiku": 12 } }, perTask: { 1: { usd: 100 } } };
+  assert.match(buildReport({ usage: u }).text, /убрать ~\$37 координации.*opus \(\$50\)/);
+  assert.doesNotMatch(buildReport({ usage: usage(10, 100) }).text, /Чтобы выйти/);
+});
+
+test("a few limit ticks are routine; many ticks or a down service are actionable", () => {
+  const lim = (n) => Array(n).fill('{"reason":"limits"}');
+  assert.equal(buildReport({ usage: usage(10, 100), dispatchLines: lim(LIMIT_TICKS_MIN - 1) }).actionable, false);
+  assert.equal(buildReport({ usage: usage(10, 100), dispatchLines: lim(LIMIT_TICKS_MIN) }).actionable, true);
+  const down = buildReport({ usage: usage(10, 100), dispatchLines: ['{"reason":"ok","optimizer":"down"}'] });
+  assert.equal(down.actionable, true);
+  assert.match(down.text, /Служба оптимизатора не загружена/);
+});
+
+test("a settled or failed optimizer thread is replaced; a live one titled «Оптимизатор» is adopted", () => {
+  const t = (threadId, o = {}) => ({ threadId, title: "Оптимизатор", status: "completed", settledAt: null, ...o });
+  assert.equal(pickThread([t("a", { settledAt: "2026-12-15T08:17:00Z" })], "a"), null);
+  assert.equal(pickThread([t("a", { status: "failed" })], "a"), null);
+  assert.equal(pickThread([t("a")], "a").threadId, "a");
+  assert.equal(pickThread([t("old", { settledAt: "x" }), t("new")], "old").threadId, "new");
+  assert.equal(pickThread([{ ...t("z"), title: "Другое" }], "q"), null);
+});
+
+test("regression 156: when the codex launch fails the optimizer thread starts on claude", () => {
+  const calls = [];
+  const out = launchThread("x", (p) => { calls.push(p); if (p === "codex") throw new Error("codex_2 down"); return "ok"; });
+  assert.equal(out, "ok");
+  assert.deepEqual(calls, ["codex", "claude"]);
 });

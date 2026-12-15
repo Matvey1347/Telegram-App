@@ -202,3 +202,10 @@ test("task card shows review share next to each model sum and no false zero", as
   delete none.spend.perTask[1].usdReview;
   assert.doesNotMatch(await render("#task-1", "#view", "innerHTML", none), /<div class="muted">Ревью<\/div><div class="big">0%/);
 });
+
+test("owner digest renders a blocked task instead of crashing", async () => {
+  const { renderOwnerDigest } = await import("./digest-html.mjs");
+  const task = { id: 1, title: "T1", project: "nexeloq", stage: 1, status: "blocked", origin: "owner", links: "", estimate: 0, depends: [], body: "" };
+  const { html } = renderOwnerDigest({ tasks: [task], state: { perTask: {}, accounts: [] } });
+  assert.ok(html.includes("Заблокированы"));
+});

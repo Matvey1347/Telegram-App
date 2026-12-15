@@ -12,6 +12,7 @@ import {
   telegramAdSalesApi,
   telegramChannelsApi,
 } from "@/lib/api";
+import { apiErrorMessage } from "@/lib/http/api-client";
 import { telegramPostKeys } from "@/lib/query-keys";
 import {
   invalidateTelegramAdSalesDerivedQueries,
@@ -87,6 +88,20 @@ export function AdSalesSaleDetailsDialog({
       onCreatePayment={async (sale, payload) => {
         try {
           await telegramAdSalesApi.createPayment(sale.id, payload);
+        } finally {
+          await refreshSaleAfterMutation(
+            sale.id,
+            sale.placements.map((item) => item.telegramChannelId),
+            true,
+          ).catch(() => undefined);
+        }
+      }}
+      onChangeCurrency={async (sale, payload) => {
+        try {
+          await telegramAdSalesApi.changeSaleCurrency(sale.id, payload);
+        } catch (error) {
+          // The confirmation shows the server's reason and what to do by hand.
+          throw new Error(apiErrorMessage(error));
         } finally {
           await refreshSaleAfterMutation(
             sale.id,

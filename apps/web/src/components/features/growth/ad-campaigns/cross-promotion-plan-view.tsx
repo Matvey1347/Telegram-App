@@ -674,6 +674,7 @@ export function CrossPromotionPlanView({
                 mode={outboundMode}
                 onModeChange={setOutboundMode}
                 placementDateFor={(channelId) => publisherSettings.dates?.[channelId] || date}
+                exits={1 + additionalPublisherPosts.length}
                 publisherIds={publisherIds}
                 targetIds={targetIds}
                 date={date}

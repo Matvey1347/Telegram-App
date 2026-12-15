@@ -4,6 +4,7 @@ const common = {
   "aiUsage.candidate_offers_only": "Candidate first-offer operations only",
   "aiUsage.candidate_history_scope": "History filter only. Financial totals above retain the selected category scope.",
   "aiUsage.candidate_preparation": "Candidate preparation",
+  "aiUsage.web_searches": "Web searches",
   "copilot.extra_0": "Stop waiting",
   "copilot.extra_1": "Generation may continue and incur cost; reopen Copilot to recover. No automatic retry.",
   "copilot.extra_2": "Load more products",
