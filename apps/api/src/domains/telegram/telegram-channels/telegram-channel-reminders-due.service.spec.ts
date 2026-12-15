@@ -68,7 +68,6 @@ describe('publication coverage due work', () => {
           workspaceId: 'ws',
           archivedAt: null,
           isActive: true,
-          isTest: false,
           id: { notIn: ['removed'] },
         },
       }),
@@ -93,26 +92,16 @@ describe('publication coverage due work', () => {
     );
   });
 
-  it('excludes test channels without posts from the coverage report but keeps regular ones', async () => {
+  it('reports a channel that still carries the retired test flag like any other', async () => {
     const { service, prisma, delivery } = setup();
-    const rows = [
-      { id: 'test-empty', title: 'Test empty', isTest: true },
-      { id: 'regular-empty', title: 'Regular empty', isTest: false },
-    ];
-    prisma.telegramChannel.findMany.mockImplementation(
-      ({ where }: { where: { isTest?: boolean } }) =>
-        Promise.resolve(
-          rows.filter(
-            (row) => where.isTest === undefined || row.isTest === where.isTest,
-          ),
-        ),
-    );
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      { id: 'old-flagged', title: 'Old flagged', isTest: true },
+    ]);
     await service.processDueActions(now);
     const bodies = (delivery.deliver.mock.calls as [{ body: string }][]).map(
       ([message]) => message.body,
     );
-    expect(bodies).toEqual(['Regular empty']);
-    expect(bodies.join()).not.toContain('Test empty');
+    expect(bodies).toEqual(['Old flagged']);
   });
 
   it('persists Telegram receipts only for successfully sent batches', async () => {

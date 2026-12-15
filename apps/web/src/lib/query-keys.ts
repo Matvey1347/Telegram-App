@@ -95,20 +95,18 @@ export const telegramChannelKeys = {
   cardLists: () => ["telegram-channels", "lifecycle-list"] as const,
   list: (archived?: boolean, owned?: boolean) =>
     ["telegram-channels", "list", archived ?? "all", owned ?? "all"] as const,
-  lifecycleList: (lifecycle: "active" | "test" | "archive", owned?: boolean, displayCurrency?: string) =>
+  lifecycleList: (lifecycle: "active" | "archive", owned?: boolean, displayCurrency?: string) =>
     ["telegram-channels", "lifecycle-list", lifecycle, owned ?? "all", ...(displayCurrency ? [displayCurrency] : [])] as const,
   details: () => ["telegram-channels", "detail"] as const,
   select: (params?: {
     canPostMessagesOnly?: boolean;
     owned?: boolean;
-    includeTest?: boolean;
   }) =>
     [
       "telegram-channels",
       "select",
       params?.canPostMessagesOnly ?? null,
       params?.owned ?? null,
-      params?.includeTest ?? null,
     ] as const,
   selects: () => ["telegram-channels", "select"] as const,
   detail: (channelId: string) =>

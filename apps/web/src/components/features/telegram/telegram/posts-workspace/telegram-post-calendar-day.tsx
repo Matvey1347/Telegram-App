@@ -19,7 +19,6 @@ import { formatDate } from "@/lib/date-format";
 import { shouldIgnoreModifiedPostOpen } from "./telegram-post-workspace-model";
 import { PostIcon } from "../managed-post-identity";
 import { CalendarPostTimePicker } from "./telegram-post-calendar-time-picker";
-import { CalendarTestBadge } from "../calendar-test-badge";
 import type { TelegramPostWorkspaceModel } from "./use-telegram-post-workspace";
 
 type Model = Pick<
@@ -27,7 +26,6 @@ type Model = Pick<
   | "selectedCalendarDateLabel"
   | "workspaceTimezone"
   | "selectedCalendarItems"
-  | "calendarData"
   | "channelId"
   | "changePostView"
   | "posts"
@@ -68,7 +66,6 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
     selectedCalendarDateLabel,
     workspaceTimezone,
     selectedCalendarItems,
-    calendarData,
     channelId,
     changePostView,
     posts,
@@ -171,9 +168,6 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
                           {item.title}
                         </div>
                         <ManagedPostTelegramIdentityIndicator post={item} />
-                        {calendarData.data?.channelIsTest ? (
-                          <CalendarTestBadge />
-                        ) : null}
                       </div>
                       <div className="mt-1 text-xs text-neutral-400">
                         {item.status === "SCHEDULED"

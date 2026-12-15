@@ -60,7 +60,6 @@ function unconfirmedWhere(now: Date, bounded: boolean) {
     // Remote publication evidence is enough even without local message IDs.
     telegramRemoteStatus: { not: TelegramManagedPostRemoteStatus.PUBLISHED },
     sendOperations: { none: { messageIds: { isEmpty: false } } },
-    telegramChannel: { isTest: false },
     workspace: { telegramNotificationChatId: { not: null } },
   };
 }

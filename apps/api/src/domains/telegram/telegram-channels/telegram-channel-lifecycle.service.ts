@@ -394,26 +394,4 @@ export class TelegramChannelLifecycleService {
     notifyScheduledTaskDueWorkChanged('telegram.channel_reminders.due');
     return this.telegramChannelCatalogService.findOne(userId, id);
   }
-
-  async moveToTest(userId: string, id: string) {
-    const workspaceId =
-      await this.telegramChannelsSupportService.workspace(userId);
-    await this.telegramChannelCatalogService.findOne(userId, id);
-    await this.prisma.telegramChannel.updateMany({
-      where: { id, workspaceId, archivedAt: null, isTest: false },
-      data: { isTest: true },
-    });
-    return this.telegramChannelCatalogService.findOne(userId, id);
-  }
-
-  async moveToActive(userId: string, id: string) {
-    const workspaceId =
-      await this.telegramChannelsSupportService.workspace(userId);
-    await this.telegramChannelCatalogService.findOne(userId, id);
-    await this.prisma.telegramChannel.updateMany({
-      where: { id, workspaceId, archivedAt: null, isTest: true },
-      data: { isTest: false },
-    });
-    return this.telegramChannelCatalogService.findOne(userId, id);
-  }
 }

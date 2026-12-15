@@ -212,7 +212,6 @@ describe('daily publication check', () => {
       workspaceId: 'ws',
       isActive: true,
       archivedAt: null,
-      isTest: false,
       id: { notIn: ['excluded'] },
     });
   });
@@ -244,6 +243,23 @@ describe('daily publication check', () => {
     expect(retry.messages()[0]).toBe(first.messages()[1]);
   });
 
+  it('reconciles a channel that still carries the retired test flag like any other', async () => {
+    const { service, prisma, messages } = setup([count('c0', 'PUBLISHED', 2)]);
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      {
+        id: 'c0',
+        title: 'Old flagged',
+        presentationIcon: null,
+        isTest: true,
+      },
+    ]);
+    await service.processDueActions(now);
+    expect(messages().join('\n')).toContain('Old flagged');
+    expect(prisma.telegramManagedPost.groupBy.mock.calls[0][0].where).toMatchObject({
+      telegramChannelId: { in: ['c0'] },
+    });
+  });
+
   it('does not query posts when no linked workspace is due', async () => {
     const { service, prisma } = setup([]);
     prisma.workspace.findMany.mockResolvedValue([]);
@@ -257,38 +273,5 @@ describe('daily publication check', () => {
       publicationCheckDueAt: { lte: now },
     });
     expect(prisma.telegramManagedPost.groupBy).not.toHaveBeenCalled();
-  });
-
-  it('reconciles regular channels and skips test channels', async () => {
-    const { service, prisma, messages } = setup([
-      count('c0', 'PUBLISHED', 2),
-      count('c1', 'PUBLISHED', 1),
-    ]);
-    const rows = [
-      {
-        id: 'c0',
-        title: 'Test channel',
-        presentationIcon: null,
-        isTest: true,
-      },
-      {
-        id: 'c1',
-        title: 'Regular channel',
-        presentationIcon: null,
-        isTest: false,
-      },
-    ];
-    prisma.telegramChannel.findMany.mockImplementation(
-      ({ where }: { where: { isTest?: boolean } }) =>
-        Promise.resolve(
-          rows.filter(
-            (row) => where.isTest === undefined || row.isTest === where.isTest,
-          ),
-        ),
-    );
-    await service.processDueActions(now);
-    const text = messages().join('\n');
-    expect(text).toContain('Regular channel');
-    expect(text).not.toContain('Test channel');
   });
 });

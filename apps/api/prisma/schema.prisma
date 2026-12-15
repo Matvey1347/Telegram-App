@@ -1773,6 +1773,7 @@ model TelegramChannel {
   /// Lifecycle state for channels retained for historical reporting.
   archivedAt                   DateTime?
   /// Keeps sandbox/test channels out of the production channel catalog without archiving them.
+  /// Retired: no code reads or writes this flag (task 165); kept until a later drop-column migration.
   isTest                       Boolean                        @default(false)
   /// Controls automatic analytics/background synchronization only. Manual operations remain available.
   autoSyncEnabled              Boolean                        @default(true)

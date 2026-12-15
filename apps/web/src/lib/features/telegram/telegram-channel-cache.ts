@@ -108,35 +108,26 @@ export function moveTelegramChannelBetweenLifecycleCaches(
   channel: TelegramChannel,
 ) {
   const activeKey = telegramChannelKeys.lifecycleList("active", true);
-  const testKey = telegramChannelKeys.lifecycleList("test", true);
   const archivedKey = telegramChannelKeys.lifecycleList("archive", true);
   const active =
     queryClient.getQueryData<TelegramChannelListResponse>(activeKey);
-  const test = queryClient.getQueryData<TelegramChannelListResponse>(testKey);
   const archived =
     queryClient.getQueryData<TelegramChannelListResponse>(archivedKey);
   const source = [
     ...(active?.items ?? []),
-    ...(test?.items ?? []),
     ...(archived?.items ?? []),
   ].find((item) => item.id === channel.id);
   const moved = source ? mergeChannel(source, channel) : channel;
   const origin = active?.items.some((item) => item.id === channel.id)
     ? "active"
-    : test?.items.some((item) => item.id === channel.id)
-      ? "test"
-      : archived?.items.some((item) => item.id === channel.id)
-        ? "archive"
-        : null;
-  const destination = channel.archivedAt
-    ? "archive"
-    : channel.isTest
-      ? "test"
-      : "active";
+    : archived?.items.some((item) => item.id === channel.id)
+      ? "archive"
+      : null;
+  const destination = channel.archivedAt ? "archive" : "active";
 
   const updateList = (
     current: TelegramChannelListResponse | undefined,
-    lifecycle: "active" | "test" | "archive",
+    lifecycle: "active" | "archive",
   ) => {
     if (!current) return current;
     const isDestination = lifecycle === destination;
@@ -145,7 +136,7 @@ export function moveTelegramChannelBetweenLifecycleCaches(
       : current.items.filter((item) => item.id !== channel.id);
     const hadChannel = current.items.some((item) => item.id === channel.id);
     const delta = isDestination ? (hadChannel ? 0 : 1) : hadChannel ? -1 : 0;
-    const countDelta = (target: "active" | "test" | "archive") =>
+    const countDelta = (target: "active" | "archive") =>
       (origin === target ? -1 : 0) + (destination === target ? 1 : 0);
     return {
       ...current,
@@ -156,7 +147,6 @@ export function moveTelegramChannelBetweenLifecycleCaches(
       },
       counts: {
         active: Math.max(0, current.counts.active + countDelta("active")),
-        test: Math.max(0, current.counts.test + countDelta("test")),
         archived: Math.max(0, current.counts.archived + countDelta("archive")),
       },
     };
@@ -164,9 +154,6 @@ export function moveTelegramChannelBetweenLifecycleCaches(
 
   queryClient.setQueryData<TelegramChannelListResponse>(activeKey, (current) =>
     updateList(current, "active"),
-  );
-  queryClient.setQueryData<TelegramChannelListResponse>(testKey, (current) =>
-    updateList(current, "test"),
   );
   queryClient.setQueryData<TelegramChannelListResponse>(
     archivedKey,

@@ -189,35 +189,22 @@ describe("PublicationPlanCalendarPage slot events", () => {
     expect(calendarMock).toHaveBeenCalledTimes(1);
   });
 
-  it("marks test-channel tiles in the calendar grid", async () => {
+  it("shows no Test marker on tiles even when a stale payload carries channelIsTest", async () => {
     await renderWith([
-      { ...ad("test-ad", "channel-a", "Test channel ad"), channelIsTest: true },
+      { ...ad("test-ad", "channel-a", "Old flagged ad"), channelIsTest: true } as ReturnType<typeof ad>,
       {
         ...ad("live-vp", "channel-b", "Live channel VP"),
         scheduledAt: `${date}T19:10:00.000Z`,
         kind: "VP",
         slotId: null,
-        channelIsTest: false,
       },
     ]);
 
-    const testTile = await screen.findByRole("button", { name: /Test channel ad/ });
+    const flaggedTile = await screen.findByRole("button", { name: /Old flagged ad/ });
     const liveTile = await screen.findByRole("button", { name: /Live channel VP/ });
 
-    expect(within(testTile).getByText("Test")).toBeTruthy();
+    expect(within(flaggedTile).queryByText("Test")).toBeNull();
     expect(within(liveTile).queryByText("Test")).toBeNull();
-  });
-
-  it("gives test and live placements separate tiles at the same slot time", async () => {
-    await renderWith([
-      { ...ad("test", "channel-a", "Test channel ad"), channelIsTest: true },
-      { ...ad("live", "channel-b", "Live channel ad"), channelIsTest: false },
-    ]);
-
-    const testAd = await screen.findByRole("button", { name: /18:10 Test channel ad/ });
-    const liveAd = await screen.findByRole("button", { name: /18:10 Live channel ad/ });
-    expect(within(testAd).getByText("Test")).toBeTruthy();
-    expect(within(liveAd).queryByText("Test")).toBeNull();
   });
 
   it("lists both ads of different channels in the slot modal without a conflict", async () => {

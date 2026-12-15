@@ -312,10 +312,9 @@ export function BotAdCampaignDialog({
                   disabled={pending || loading}
                   placeholder="Select channels"
                   options={channels.map(
-                    ({ id, title, isTest, avatarPresentation }) => ({
+                    ({ id, title, avatarPresentation }) => ({
                       value: id,
                       label: title,
-                      badge: isTest ? "Test" : undefined,
                       iconPresentation: avatarPresentation ?? undefined,
                     }),
                   )}

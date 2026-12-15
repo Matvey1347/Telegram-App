@@ -96,7 +96,6 @@ export class DashboardComparisonService {
         ? this.prisma.telegramChannel.findMany({
             where: {
               workspaceId,
-              isTest: false,
               archivedAt: null,
               adminLinks: { some: { workspaceId } },
             },
@@ -226,7 +225,6 @@ export class DashboardComparisonService {
     const channels = await this.prisma.telegramChannel.findMany({
       where: {
         workspaceId: context.workspaceId,
-        isTest: false,
         archivedAt: null,
         adminLinks: { some: { workspaceId: context.workspaceId } },
       },
