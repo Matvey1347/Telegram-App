@@ -4,20 +4,31 @@ import {
   type InviteMembershipEvent,
 } from './telegram-invite-membership-events';
 
+export type InviteMembershipRead = {
+  events: InviteMembershipEvent[];
+  /** Highest admin-log id seen, to resume after on the next run. */
+  newestEventId: string | null;
+  /** The page cap cut the read short: older events in the gap are not read. */
+  truncated: boolean;
+};
+
 type Invoke = (request: Api.channels.GetAdminLog) => Promise<unknown>;
 
 /**
  * Reads joins and leaves from the channel admin log, newest first, a few pages
- * per run. Telegram keeps the log for about 48 hours, and every event has a
+ * per run, only the events after `minEventId`. Telegram keeps the log for about 48 hours, and every event has a
  * unique id, so a run that overlaps the previous one is harmless.
  */
 export async function readInviteMembershipEvents(
   invoke: Invoke,
   channel: Api.TypeEntityLike,
-  options: { limit?: number; maxPages?: number } = {},
-): Promise<InviteMembershipEvent[]> {
+  options: { limit?: number; maxPages?: number; minEventId?: string | null } = {},
+): Promise<InviteMembershipRead> {
   const limit = options.limit ?? 100;
-  const maxPages = options.maxPages ?? 5;
+  // Telegram keeps ~48 h of log; 20 pages cover far more than a 6 h gap.
+  const maxPages = options.maxPages ?? 20;
+  const minId = helpers.returnBigInt(options.minEventId ?? 0);
+  let truncated = false;
   const collected: Api.ChannelAdminLogEvent[] = [];
   let maxId = helpers.returnBigInt(0);
   for (let page = 0; page < maxPages; page += 1) {
@@ -30,7 +41,7 @@ export async function readInviteMembershipEvents(
           leave: true,
         }),
         maxId,
-        minId: helpers.returnBigInt(0),
+        minId,
         limit,
       }),
     )) as { events?: Api.TypeChannelAdminLogEvent[] };
@@ -42,6 +53,15 @@ export async function readInviteMembershipEvents(
     collected.push(...events);
     maxId = helpers.returnBigInt(events[events.length - 1].id);
     if (events.length < limit) break;
+    if (page === maxPages - 1) truncated = true;
   }
-  return parseInviteMembershipEvents(collected);
+  const newest = collected.reduce<bigint | null>((max, event) => {
+    const id = BigInt(String(event.id));
+    return max === null || id > max ? id : max;
+  }, null);
+  return {
+    events: parseInviteMembershipEvents(collected),
+    newestEventId: newest === null ? null : String(newest),
+    truncated,
+  };
 }

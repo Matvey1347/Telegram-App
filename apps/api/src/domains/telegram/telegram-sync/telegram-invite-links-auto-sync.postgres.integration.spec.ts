@@ -55,7 +55,8 @@ integration('Invite-link discovery with real PostgreSQL', () => {
             links: [remoteLink('known', 3, 12), remoteLink('fresh', 5, 7)],
             warnings: [],
           }),
-        getChannelInviteMembershipEvents: () => Promise.resolve([]),
+        getChannelInviteMembershipEvents: () =>
+          Promise.resolve({ events: [], newestEventId: null, truncated: false }),
       } as never,
       {
         buildInviteAttributionMaps: () =>

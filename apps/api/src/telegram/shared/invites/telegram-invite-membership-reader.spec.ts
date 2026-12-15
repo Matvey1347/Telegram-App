@@ -10,7 +10,7 @@ const leaveEvent = (id: number) =>
   }) as unknown as Api.ChannelAdminLogEvent;
 
 describe('readInviteMembershipEvents', () => {
-  it('pages the admin log newest first until a short page and parses the events', async () => {
+  it('pages newest first until a short page and reports the newest event id', async () => {
     const pages = [[leaveEvent(5), leaveEvent(4)], [leaveEvent(3)]];
     const requests: Array<{ maxId: unknown; limit: number }> = [];
     const invoke = jest.fn(async (request: Api.channels.GetAdminLog) => {
@@ -18,18 +18,41 @@ describe('readInviteMembershipEvents', () => {
       return { events: pages.shift() ?? [] };
     });
 
-    const events = await readInviteMembershipEvents(invoke as never, {} as never, { limit: 2 });
+    const read = await readInviteMembershipEvents(invoke as never, {} as never, { limit: 2 });
 
-    expect(events.map((event) => event.eventId)).toEqual(['3', '4', '5']);
-    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(read.events.map((event) => event.eventId)).toEqual(['3', '4', '5']);
+    expect(read.newestEventId).toBe('5');
+    expect(read.truncated).toBe(false);
     expect(String(requests[1].maxId)).toBe('4');
-    expect(requests[0].limit).toBe(2);
   });
 
-  it('stops at the page cap', async () => {
+  it('asks only for events after the saved position', async () => {
+    const invoke = jest.fn(async () => ({ events: [] }));
+    await readInviteMembershipEvents(invoke as never, {} as never, { minEventId: '42' });
+    const request = invoke.mock.calls[0] as unknown as [Api.channels.GetAdminLog];
+    expect(String(request[0].minId)).toBe('42');
+  });
+
+  it('reads the whole backlog after a long gap before reporting the newest id', async () => {
+    // 450 events between runs: more than the old five pages of 100 would reach.
+    let next = 450;
+    const invoke = jest.fn(async (request: Api.channels.GetAdminLog) => {
+      const floor = Number(String(request.minId));
+      const page: Api.ChannelAdminLogEvent[] = [];
+      while (page.length < request.limit && next > floor) page.push(leaveEvent(next--));
+      return { events: page };
+    });
+    const read = await readInviteMembershipEvents(invoke as never, {} as never, { minEventId: '0' });
+    expect(read.events).toHaveLength(450);
+    expect(read.truncated).toBe(false);
+    expect(read.newestEventId).toBe('450');
+  });
+
+  it('flags a read cut short by the page cap', async () => {
     let id = 100;
     const invoke = jest.fn(async () => ({ events: [leaveEvent(id--)] }));
-    await readInviteMembershipEvents(invoke as never, {} as never, { limit: 1, maxPages: 3 });
+    const read = await readInviteMembershipEvents(invoke as never, {} as never, { limit: 1, maxPages: 3 });
     expect(invoke).toHaveBeenCalledTimes(3);
+    expect(read.truncated).toBe(true);
   });
 });

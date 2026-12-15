@@ -108,6 +108,7 @@ export class TelegramInviteLinksAutoSyncService {
         inviteLink: true,
         telegramAccessHash: true,
         inviteLinksSyncFrom: true,
+        inviteMembershipLastEventId: true,
       },
     });
     // Armed state can lag an archive or lost access; an empty selection asks
@@ -211,17 +212,31 @@ export class TelegramInviteLinksAutoSyncService {
     workspaceId: string,
     channel: Parameters<TelegramChannelAccessService['mtprotoChannelReference']>[0] & {
       id: string;
+      inviteMembershipLastEventId: bigint | null;
     },
     account: Parameters<TelegramChannelAccessService['accountCredentials']>[0],
     accountId: string,
   ) {
     try {
       await this.budget.pace();
-      const events = await this.mtprotoClient.getChannelInviteMembershipEvents({
+      const read = await this.mtprotoClient.getChannelInviteMembershipEvents({
         ...this.access.accountCredentials(account),
         channel: this.access.mtprotoChannelReference(channel),
+        minEventId: channel.inviteMembershipLastEventId?.toString() ?? null,
       });
-      await this.membership.record(workspaceId, channel.id, events);
+      await this.membership.record(workspaceId, channel.id, read.events);
+      if (read.truncated) {
+        this.logger.warn(
+          `Invite membership read of channel=${channel.id} hit the page cap; older events in the gap are skipped.`,
+        );
+      }
+      // Saved only after the events are recorded, so a failed run rereads them.
+      if (read.newestEventId) {
+        await this.prisma.telegramChannel.updateMany({
+          where: { id: channel.id, workspaceId },
+          data: { inviteMembershipLastEventId: BigInt(read.newestEventId) },
+        });
+      }
     } catch (error) {
       this.budget.recordFloodWait(accountId, error);
       this.logger.warn(

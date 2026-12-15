@@ -3,6 +3,7 @@ import type { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite
 import type { TelegramMtprotoAccounts } from './telegram-mtproto-account';
 import type { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { BadRequestException } from '@nestjs/common';
+import { readInviteMembershipEvents } from '../invites/telegram-invite-membership-reader';
 import { Api, TelegramClient } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import {
@@ -511,6 +512,32 @@ export class TelegramMtprotoInviteLinks {
         params.onProgress,
         undefined,
         params.createdFrom ?? null,
+      );
+    } finally {
+      await this.context.closeClient(client);
+    }
+  }
+
+  /** Joins (also by approved request) and leaves newer than `minEventId`. */
+  async getChannelInviteMembershipEvents(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    minEventId?: string | null;
+  }) {
+    const client = await this.context.createClient(params);
+    try {
+      const resolved = await this.context.resolveStoredChannel(client, params.channel);
+      return await readInviteMembershipEvents(
+        (request) =>
+          this.context.withTimeout(
+            client.invoke(request),
+            this.context.telegramResolveTimeoutMs,
+            'Telegram admin log read',
+          ),
+        resolved.entity,
+        { minEventId: params.minEventId },
       );
     } finally {
       await this.context.closeClient(client);
