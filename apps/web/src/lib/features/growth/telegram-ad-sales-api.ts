@@ -441,17 +441,6 @@ export function createTelegramAdSalesApi({
     cancelSale: async (saleId: string) =>
       (await api.post<TelegramAdSale>(`/telegram-ad-sales/${saleId}/cancel`))
         .data,
-    /** One atomic change of the deal, its placements and its payment; amounts are kept. */
-    changeSaleCurrency: async (
-      saleId: string,
-      payload: { currency: string; accountId: string },
-    ) =>
-      (
-        await api.post<TelegramAdSale>(
-          `/telegram-ad-sales/${saleId}/change-currency`,
-          payload,
-        )
-      ).data,
     createPayment: async (
       saleId: string,
       payload: Record<string, unknown>,
