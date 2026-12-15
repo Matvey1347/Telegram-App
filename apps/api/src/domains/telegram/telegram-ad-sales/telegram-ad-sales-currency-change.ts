@@ -82,17 +82,20 @@ export const withSaleCurrency = <T>(
   });
 
 /** Results already paid out from this receipt's old valuation are stored, not
- * derived; re-valuing the receipt would silently contradict them. Read inside
- * the serializable transaction, which starts under the member-finance lock, so a
- * concurrent distribution or payout cannot slip past. */
+ * derived; re-valuing the receipt would silently contradict them. Read as
+ * committed data while the member-finance lock is held, so a distribution or
+ * payout that finished just before the lock was granted cannot slip past. */
 async function assertNoSettledResult(
-  tx: Prisma.TransactionClient,
+  committed: Pick<
+    Prisma.TransactionClient,
+    'reinvestmentDistribution' | 'memberCompensationSettlement'
+  >,
   workspaceId: string,
   sale: MoneyState,
   paidAt: Date,
   to: string,
 ) {
-  const distributed = await tx.reinvestmentDistribution.findFirst({
+  const distributed = await committed.reinvestmentDistribution.findFirst({
     where: {
       workspaceId,
       periodStart: { lte: paidAt },
@@ -110,7 +113,7 @@ async function assertNoSettledResult(
     sale.sellerMemberId &&
     sale.sellerCommissionEnabled &&
     sale.sellerCommissionRate.gt(0) &&
-    (await tx.memberCompensationSettlement.findFirst({
+    (await committed.memberCompensationSettlement.findFirst({
       where: { workspaceId, workspaceMemberId: sale.sellerMemberId },
       select: { id: true },
     }));
@@ -202,90 +205,104 @@ export async function changeSaleCurrency(
     receipt = { accountId: account.id, rate: decimal(rate) };
   }
 
-  const change = async (tx: Prisma.TransactionClient) => {
-    const current = await loadMoneyState(tx, workspaceId, saleId);
-    if (!current || moneyVersion(current) !== moneyVersion(state)) {
-      throw new ConflictException(
-        'Ad sale data changed since it was opened. Reload the deal and retry.',
-      );
-    }
-    if (payment) {
-      await assertNoSettledResult(tx, workspaceId, current, payment.paidAt, to);
-    }
-    await tx.telegramAdSale.update({
-      where: { id: saleId, workspaceId },
-      data: { settlementCurrency: to },
-    });
-    await tx.telegramAdSalePlacement.updateMany({
-      where: { telegramAdSaleId: saleId, workspaceId },
-      data: { currency: to },
-    });
-    if (payment && receipt) {
-      await verifyPaymentAccount(tx, workspaceId, receipt.accountId, to);
-      const valuation = {
-        currency: to,
-        amountInPrimaryCurrency: payment.amount.times(receipt.rate),
-        exchangeRateToPrimary: receipt.rate,
-      };
-      await tx.transaction.update({
-        where: { id: payment.transactionId!, workspaceId, deletedAt: null },
-        data: { accountId: receipt.accountId, ...valuation },
-      });
-      for (const allocation of payment.allocations) {
-        await tx.telegramAdSalePaymentAllocation.update({
-          where: { id: allocation.id, workspaceId },
-          data: {
-            currency: to,
-            amountInPrimaryCurrency: allocation.amount.times(receipt.rate),
-          },
-        });
-      }
-      await tx.telegramAdSalePayment.update({
-        where: paymentVersionWhere(payment),
-        data: {
-          updatedAt: nextPaymentVersion(payment),
-          accountId: receipt.accountId,
-          ...valuation,
-        },
-      });
-    }
-    // Stored advertiser totals are valued in the primary currency: they commit
-    // with the change or not at all.
-    if (current.advertiserId) {
-      await operations.recalculateAdvertiserStats(
-        workspaceId,
-        current.advertiserId,
-        tx,
-      );
-    }
-  };
+  const version = moneyVersion(state);
   const startedAt = Date.now();
   await operations.prisma
     .$transaction(
-      async (locks) => {
-        // Held until the change has committed: profit distribution, commission
-        // payouts and new placements wait instead of reading the old valuation.
-        // The serializable snapshot starts only once both locks are ours.
+      async (tx) => {
+        // The locks live in the transaction that writes: commit, error, timeout
+        // or a lost connection ends both together. Profit distribution,
+        // commission payouts and new placements wait for the commit.
         await acquirePostgresTransactionLock(
-          locks,
+          tx,
           `member-finance:${workspaceId}`, // MemberFinanceService.lockMemberFinance
         );
-        await acquirePostgresTransactionLock(locks, saleCurrencyLock(saleId));
-        // The locks die with this outer transaction. The change starts only
-        // while its own deadline (CHANGE_MS after at most CHANGE_WAIT_MS) is
-        // sure to pass before the outer one can expire and release them.
+        await acquirePostgresTransactionLock(tx, saleCurrencyLock(saleId));
         if (Date.now() - startedAt > LOCK_WAIT_MS) {
           throw new ConflictException(
             'The deal is busy with another financial operation. Retry in a moment.',
           );
         }
-        await operations.prisma.$transaction(change, {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-          maxWait: CHANGE_WAIT_MS,
-          timeout: CHANGE_MS,
+        // The serializable snapshot predates the lock wait, so it can miss what
+        // the previous lock holder committed. The committed read under the
+        // locks must show the very deal that was checked.
+        const current = await loadMoneyState(tx, workspaceId, saleId);
+        const fresh = await loadMoneyState(
+          operations.prisma,
+          workspaceId,
+          saleId,
+        );
+        if (
+          !current ||
+          !fresh ||
+          moneyVersion(current) !== version ||
+          moneyVersion(fresh) !== version
+        ) {
+          throw new ConflictException(
+            'Ad sale data changed since it was opened. Reload the deal and retry.',
+          );
+        }
+        if (payment) {
+          await assertNoSettledResult(
+            operations.prisma,
+            workspaceId,
+            fresh,
+            payment.paidAt,
+            to,
+          );
+        }
+        await tx.telegramAdSale.update({
+          where: { id: saleId, workspaceId },
+          data: { settlementCurrency: to },
         });
+        await tx.telegramAdSalePlacement.updateMany({
+          where: { telegramAdSaleId: saleId, workspaceId },
+          data: { currency: to },
+        });
+        if (payment && receipt) {
+          await verifyPaymentAccount(tx, workspaceId, receipt.accountId, to);
+          const valuation = {
+            currency: to,
+            amountInPrimaryCurrency: payment.amount.times(receipt.rate),
+            exchangeRateToPrimary: receipt.rate,
+          };
+          await tx.transaction.update({
+            where: { id: payment.transactionId!, workspaceId, deletedAt: null },
+            data: { accountId: receipt.accountId, ...valuation },
+          });
+          for (const allocation of payment.allocations) {
+            await tx.telegramAdSalePaymentAllocation.update({
+              where: { id: allocation.id, workspaceId },
+              data: {
+                currency: to,
+                amountInPrimaryCurrency: allocation.amount.times(receipt.rate),
+              },
+            });
+          }
+          await tx.telegramAdSalePayment.update({
+            where: paymentVersionWhere(payment),
+            data: {
+              updatedAt: nextPaymentVersion(payment),
+              accountId: receipt.accountId,
+              ...valuation,
+            },
+          });
+        }
+        // Stored advertiser totals are valued in the primary currency: they commit
+        // with the change or not at all.
+        if (current.advertiserId) {
+          await operations.recalculateAdvertiserStats(
+            workspaceId,
+            current.advertiserId,
+            tx,
+          );
+        }
       },
-      { timeout: LOCK_WAIT_MS + CHANGE_WAIT_MS + CHANGE_MS + 5_000 },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: CHANGE_WAIT_MS,
+        timeout: LOCK_WAIT_MS + CHANGE_MS,
+      },
     )
     .catch(rethrowPaymentWriteConflict);
   return operations.getSale(userId, saleId) as Promise<unknown>;

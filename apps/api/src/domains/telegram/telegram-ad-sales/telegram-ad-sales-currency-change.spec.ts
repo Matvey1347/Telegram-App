@@ -201,9 +201,10 @@ describe('changeSaleCurrency', () => {
       settlementCurrency: 'USD',
     });
 
+    // One transaction owns the locks and the writes: no path releases the
+    // locks while the change is still running.
     expect(client.$transaction.mock.calls.map((call) => call[1])).toEqual([
-      { timeout: 27_000 },
-      { isolationLevel: 'Serializable', maxWait: 2_000, timeout: 5_000 },
+      { isolationLevel: 'Serializable', maxWait: 2_000, timeout: 20_000 },
     ]);
     const money = { ...db, accounts: undefined };
     expect(JSON.stringify(money)).not.toContain('UAH');
@@ -260,7 +261,7 @@ describe('changeSaleCurrency', () => {
     ]);
   });
 
-  it('does not start the change when the locks took so long that they could expire before it ends', async () => {
+  it('gives up without writing when the locks took too long to leave time for the change', async () => {
     const { client, writes, tables, change } = fixture();
     const now = jest.spyOn(Date, 'now');
     tables.$executeRaw.mockImplementationOnce(() => {
@@ -391,6 +392,43 @@ describe('changeSaleCurrency', () => {
       expect(writes).not.toHaveBeenCalled();
     },
   );
+
+  // The serializable snapshot is taken before the locks are granted, so the
+  // transaction cannot see what the previous lock holder committed meanwhile.
+  it('rejects the change when a placement was committed under the deal lock while it waited', async () => {
+    const { db, client, tables, writes, change } = fixture();
+    const snapshot = await tables.telegramAdSale.findFirst();
+    client.$transaction.mockImplementationOnce((run) => {
+      db.placements.push({ id: 'pl-3', currency: 'UAH', agreedPrice: D(1) });
+      const telegramAdSale = {
+        ...tables.telegramAdSale,
+        findFirst: () => Promise.resolve(snapshot),
+      };
+      return Promise.resolve(run({ ...tables, telegramAdSale }));
+    });
+
+    await expect(change()).rejects.toBeInstanceOf(ConflictException);
+
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('refuses the change when profit was distributed under the member-finance lock while it waited', async () => {
+    const { db, client, tables, writes, change } = fixture();
+    client.$transaction.mockImplementationOnce((run) => {
+      db.distributions.push({
+        periodStart: new Date('2026-12-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-12-31T23:59:59.999Z'),
+      });
+      const reinvestmentDistribution = {
+        findFirst: () => Promise.resolve(null),
+      };
+      return Promise.resolve(run({ ...tables, reinvestmentDistribution }));
+    });
+
+    await expect(change()).rejects.toThrow(/already distributed/);
+
+    expect(writes).not.toHaveBeenCalled();
+  });
 
   it('rejects the change when the deal was edited after it was checked', async () => {
     const { db, client, writes, change } = fixture();
