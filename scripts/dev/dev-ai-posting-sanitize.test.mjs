@@ -70,7 +70,9 @@ test("AI usage is capped and limited to posting categories, autopilot is off", (
 
 test("redaction also covers secret-named JSON values and URL credentials, and verification checks them", () => {
   for (const sql of [REDACT_SQL, VERIFY_SQL]) {
-    assert.match(sql, /password\|passwd\|api_\?key/u);
+    assert.match(sql, /password\|passwd\|api\[_\.-\]\?key/u);
+    assert.match(sql, /\[A-Za-z0-9_\.\$-\]\*\(token/u);
+    assert.match(sql, /\(\[\^"\\\\\]\|\\\\\.\)\+/u);
     assert.match(sql, /\(:\/\/\)\[\^\/\[:space:\]:@"\]\+:/u);
   }
   assert.match(REDACT_SQL, /\\1"\[redacted-credential\]"/u);

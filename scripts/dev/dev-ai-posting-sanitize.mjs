@@ -151,9 +151,11 @@ const TEXT_LIKE_COLUMNS = `
       AND c.data_type IN ('text', 'character varying', 'json', 'jsonb')`;
 
 /** JSON/text `"…token|secret|password|apiKey…": "value"` pairs: the value is replaced, the JSON stays valid. */
-const KEY_VALUE_KEYS = "token|secret|password|passwd|api_?key|authorization|credential|private_?key|session";
-const KEY_VALUE_REGEX = `("[A-Za-z_]*(${KEY_VALUE_KEYS})[A-Za-z_]*"[[:space:]]*:[[:space:]]*)"[^"]+"`;
-const KEY_VALUE_UNREDACTED = `("[A-Za-z_]*(${KEY_VALUE_KEYS})[A-Za-z_]*"[[:space:]]*:[[:space:]]*)"(?!\\[redacted-credential\\])[^"]+"`;
+const KEY_VALUE_KEYS = "token|secret|password|passwd|api[_.-]?key|authorization|credential|private[_.-]?key|session";
+const KEY_NAME = `"[A-Za-z0-9_.$-]*(${KEY_VALUE_KEYS})[A-Za-z0-9_.$-]*"[[:space:]]*:[[:space:]]*`;
+const JSON_STRING = `"(([^"\\\\]|\\\\.)+)"`;
+const KEY_VALUE_REGEX = `(${KEY_NAME})${JSON_STRING}`;
+const KEY_VALUE_UNREDACTED = `(${KEY_NAME})"(?!\\[redacted-credential\\]")(([^"\\\\]|\\\\.)+)"`;
 /** `scheme://user:password@host`. */
 const URL_CREDENTIALS_REGEX = `(://)[^/[:space:]:@"]+:[^/[:space:]@"]+@`;
 
