@@ -6,6 +6,7 @@ import {
   usesEmbeddedPostcardGreeting,
   postcardGenerationInstruction,
   postcardImageSize,
+  readStoredPostcardLettering,
   telegramAiPostingPostcardProfile,
 } from './telegram-ai-posting-postcard';
 import { upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
@@ -85,6 +86,12 @@ describe('AI Posting postcards', () => {
     expect(instruction).toContain('selected visual direction');
     expect(instruction).not.toMatch(/calligraphy|glossy|Avoid muted documentary photography/u);
     expect(instruction).toContain('Доброго вечора!');
+  });
+
+  it('keeps the library style when an image of a stored loved card is regenerated', () => {
+    const item = { text: '**Доброго вечора! Хай вечір буде тихим 🕯️**', cardWish: 'Доброго вечора!', postcardOrdinal: 3 };
+    expect(readStoredPostcardLettering('💌 Улюблені листівки 💌', item, 0, true)?.styled).toBe(true);
+    expect(readStoredPostcardLettering('💌 Улюблені листівки 💌', item, 0)?.styled).toBeUndefined();
   });
 
   it('only accepts artwork confirmed to have no lettering', () => {

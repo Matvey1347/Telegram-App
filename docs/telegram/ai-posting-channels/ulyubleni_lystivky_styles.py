@@ -114,10 +114,12 @@ def ordered(styles=STYLES, window=WINDOW):
     def weight(style):
         return sum(sum(other[k] == style[k] for other in styles) for k in (3, 4, 5))
 
+    candidates = sorted(enumerate(styles), key=lambda item: -weight(item[1]))
+
     def place():
         if len(out) == n:
             return True
-        for index, style in sorted(enumerate(styles), key=lambda item: -weight(item[1])):
+        for index, style in candidates:
             if index in used or any(clash(style, other) for other in out[-(window - 1):]):
                 continue
             wrap = window - 1 - (n - 1 - len(out))

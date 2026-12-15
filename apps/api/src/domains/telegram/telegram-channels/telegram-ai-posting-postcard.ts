@@ -88,6 +88,15 @@ export function postcardArtDirection(card: PostcardLettering) {
     : 'Make a classic Ukrainian greeting card (листівка) of the kind people forward to family in Telegram: a luminous, saturated, richly detailed digital painting or glossy photo-illustration with warm glowing light, soft bokeh, sparkles or snowflakes and a cosy, magical mood. Use one charming focal subject that fits the greeting and season, following the selected visual direction. Avoid muted documentary photography, flat minimal graphics and dark, empty frames.';
 }
 
+function postcardLetteringStyle(card: PostcardLettering) {
+  if (card.profile === 'loved' && card.styled)
+    return 'Letter it in the typeface, colour and placement named by the selected visual direction, as large display lettering spanning most of the card width.';
+  const generic = 'Design expressive lettering that fits the visual medium, such as bold hand lettering, calligraphy or display serif.';
+  return card.profile === 'loved'
+    ? `${generic} Make it decorative greeting-card lettering: flowing white or cream calligraphy script with a soft dark shadow or glow, or ornate bold display letters with a thin contrasting outline, spanning most of the card width.`
+    : generic;
+}
+
 export function postcardGenerationInstruction(card: PostcardLettering) {
   const embedded = usesEmbeddedPostcardGreeting(card);
   return [
@@ -95,7 +104,7 @@ export function postcardGenerationInstruction(card: PostcardLettering) {
     card.profile === 'loved' && lovedSceneRule,
     postcardOccasionScene(card),
     embedded
-      ? `Render exactly this Ukrainian greeting once as part of the finished illustration: ${JSON.stringify(card.wish)}. Preserve spelling, apostrophes and punctuation. ${card.profile === 'loved' && card.styled ? 'Letter it in the typeface, colour and placement named by the selected visual direction, as large display lettering spanning most of the card width.' : `Design expressive lettering that fits the visual medium, such as bold hand lettering, calligraphy or display serif.${card.profile === 'loved' ? ' Make it decorative greeting-card lettering: flowing white or cream calligraphy script with a soft dark shadow or glow, or ornate bold display letters with a thin contrasting outline, spanning most of the card width.' : ''}`} Use large strokes and natural line breaks that read clearly in a phone-sized Telegram preview. This greeting is the only visible text.`
+      ? `Render exactly this Ukrainian greeting once as part of the finished illustration: ${JSON.stringify(card.wish)}. Preserve spelling, apostrophes and punctuation. ${postcardLetteringStyle(card)} Use large strokes and natural line breaks that read clearly in a phone-sized Telegram preview. This greeting is the only visible text.`
       : 'Produce artwork without letters. The app will add large lettering separately.',
     `Use ${letteringZone(card)}. Keep the main subject and important details outside the lettering band. Use strong, uniform contrast behind the full greeting; integrate the space using paper, sky, a solid field or soft light as appropriate.`,
     !embedded && `Prepare the lettering band for ${darkInk(card) ? 'dark ink over a naturally pale area' : 'warm ivory lettering over a naturally dark area'}.`,
@@ -208,8 +217,9 @@ export function readStoredPostcardLettering(
   title: string | null | undefined,
   item: { text: string; cardWish?: string; postcardOrdinal?: number; publicationIndex?: number },
   index: number,
+  styled = false,
 ) {
   if (!telegramAiPostingPostcardProfile(title)) return undefined;
   const firstLine = telegramAiPostingVisibleText(item.text).split(/\r?\n/u).find((line) => line.trim()) ?? '';
-  return postcardLettering(title, item.cardWish ?? postcardWish(firstLine), item.postcardOrdinal ?? item.publicationIndex ?? index);
+  return postcardLettering(title, item.cardWish ?? postcardWish(firstLine), item.postcardOrdinal ?? item.publicationIndex ?? index, styled);
 }
