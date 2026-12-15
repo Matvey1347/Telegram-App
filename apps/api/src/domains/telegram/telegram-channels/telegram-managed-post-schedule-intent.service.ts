@@ -461,7 +461,7 @@ export class TelegramManagedPostScheduleIntentService {
       queues?.set(key, history);
       // A failed read is not kept: the next move of the channel tries again.
       history.catch(() => {
-        if (queues?.get(key) === history) queues.delete(key);
+        if (queues?.get(key) === history) queues?.delete(key);
       });
     }
     return history.then(
