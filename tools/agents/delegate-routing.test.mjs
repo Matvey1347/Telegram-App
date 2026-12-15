@@ -4,15 +4,19 @@ import { attempt, candidateOptions, routeCandidates } from "./delegate.mjs";
 
 const models = (o) => routeCandidates(o).map((c) => c.model);
 
-test("review defaults to a cheap Claude reviewer, Opus only when critical", () => {
-  assert.ok(!models({ tier: "review", author: "claude" }).includes("claude-opus-5-5"));
-  assert.ok(models({ tier: "review", author: "claude", critical: true }).includes("claude-opus-5-5"));
+test("reviews never use Opus or Sol, critical ones raise Sonnet and Terra to high", () => {
+  for (const critical of [false, true]) {
+    const list = models({ tier: "review", author: "claude", critical });
+    assert.ok(!list.includes("claude-opus-5-5") && !list.includes("gpt-6.2-sol"));
+  }
 });
 
-test("complex no longer starts on Fable or Opus; critical does", () => {
+test("complex never starts on Fable or Opus; critical starts on Terra and keeps Sol last", () => {
   const complex = models({ tier: "complex" });
   assert.ok(!complex.includes("claude-fable-5-2") && !complex.includes("claude-opus-5-5"));
-  assert.equal(models({ tier: "critical" })[0], "gpt-6.2-sol");
+  const critical = models({ tier: "critical" });
+  assert.deepEqual([critical[0], critical[1]], ["gpt-6.1-terra", "claude-sonnet-5-5"]);
+  assert.equal(critical.at(-1), "gpt-6.2-sol");
 });
 
 test("standard and quick stay on cheap models", () => {
@@ -46,6 +50,6 @@ test("launch passes options as separate CLI arguments only for an allowed pair",
 
 test("review preserves provider separation and critical escalation", () => {
   assert.equal(models({ tier: "review", author: "claude" })[0], "gpt-6.1-terra");
-  assert.equal(models({ tier: "review", author: "claude", critical: true })[0], "gpt-6.2-sol");
+  assert.equal(models({ tier: "review", author: "claude", critical: true })[0], "gpt-6.1-terra");
   assert.equal(models({ tier: "review", author: "codex" })[0], "claude-sonnet-5-5");
 });
