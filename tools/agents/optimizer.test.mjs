@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMIT_TICKS_MIN, QUIET_MS, buildReport, pickThread, sh, shouldSend } from "./optimizer.mjs";
+import { LIMIT_TICKS_MIN, QUIET_MS, buildReport, launchThread, pickThread, sh, shouldSend } from "./optimizer.mjs";
 import { attribute, classifyCwd } from "./usage-collect.mjs";
 
 const usage = (coord, dev) => ({ coordination: { usd: coord }, perTask: { 1: { usd: dev } } });
@@ -85,4 +85,11 @@ test("a settled or failed optimizer thread is replaced; a live one titled «Оп
   assert.equal(pickThread([t("a")], "a").threadId, "a");
   assert.equal(pickThread([t("old", { settledAt: "x" }), t("new")], "old").threadId, "new");
   assert.equal(pickThread([{ ...t("z"), title: "Другое" }], "q"), null);
+});
+
+test("regression 156: when the codex launch fails the optimizer thread starts on claude", () => {
+  const calls = [];
+  const out = launchThread("x", (p) => { calls.push(p); if (p === "codex") throw new Error("codex_2 down"); return "ok"; });
+  assert.equal(out, "ok");
+  assert.deepEqual(calls, ["codex", "claude"]);
 });
