@@ -16,9 +16,10 @@ export type PostcardLettering = {
   watermark?: { sizePercent?: number; xPercent?: number; yPercent?: number };
 };
 
+// Real channel posts: 72% portrait, 21% square, 7% landscape (task 191).
 const lovedImageSizes = [
-  '1024x1536', '1536x1024', '1024x1024', '1024x1536', '1024x1024',
-  '1536x1024', '1024x1536', '1536x1024', '1024x1536', '1024x1024',
+  '1024x1536', '1024x1536', '1024x1024', '1024x1536', '1024x1536',
+  '1536x1024', '1024x1536', '1024x1536', '1024x1024', '1024x1536',
 ] as const;
 
 export function postcardImageSize(card: PostcardLettering) {
@@ -32,7 +33,7 @@ function darkInk(card: PostcardLettering) {
 }
 
 export function usesEmbeddedPostcardGreeting(card?: PostcardLettering) {
-  return card?.profile === 'loved' && card.letteringMode !== 'overlay' && card.ordinal % 5 !== 2;
+  return card?.profile === 'loved' && card.letteringMode !== 'overlay';
 }
 
 function letteringLayout(card: PostcardLettering, width: number, height: number) {
@@ -70,17 +71,17 @@ export function postcardOccasionScene(card?: PostcardLettering) {
     return 'Show Saint Nicholas bringing a gift in a clear, uncluttered scene. Confine the figure, face, mitre, staff, child and lantern to the illustration outside the lettering band. Give the entire lettering band its own quiet, even background with open margins.';
   }
   if (/добраніч|(?:^|\s)ніч(?:\s|[!.])|снів|сном/iu.test(card.wish)) {
-    return 'Show a peaceful bedtime scene with moonlight at a window, a folded blanket or a sleeping pet. If the style calls for a still life, use the blanket or a lamp as the focal subject. Keep the bed clear of unrelated props. Exclude pears, other fruit and food from the entire scene.';
+    return 'Show a night scene: a big glowing moon and stars, a sleepy animal, a lantern, snowy or moonlit rooftops or a dreamy sky. Keep any bed clear of unrelated props. Exclude pears, other fruit and food from the entire scene.';
   }
   return undefined;
 }
 
-const lovedSceneRule = 'Every prominent object must support the greeting or belong naturally in the scene. For bedtime use a quiet window, folded blanket, moonlight or a sleeping pet. Reject unrelated fruit or oversized props on a bed or pillow. For Saint Nicholas keep the greeting clear of the face, mitre, staff and lantern.';
+const lovedSceneRule = 'Every prominent object must support the greeting or belong naturally in the scene. Reject unrelated fruit or oversized props on a bed or pillow. For Saint Nicholas keep the greeting clear of the face, mitre, staff and lantern.';
 
 export function postcardArtDirection(card: PostcardLettering) {
   return card.profile === 'daily'
     ? 'Expressive, richly detailed folk or storybook imagery, with a strong focal subject. For night use a luminous moon, stars or an endearing animal against deep indigo. For mornings or daytime use vivid seasonal foliage, berries, a flower garden or a playful animal. Use ornamental gold or blue accents only when they belong to the occasion.'
-    : 'Make a warm, personal card that someone would forward to a loved one. Follow the selected medium and its palette and composition. Use one clear focal idea appropriate to this occasion. Graphic, minimal and flat compositions are welcome where the medium calls for them.';
+    : 'Make a classic Ukrainian greeting card (листівка) of the kind people forward to family in Telegram: a luminous, saturated, richly detailed digital painting or glossy photo-illustration with warm glowing light, soft bokeh, sparkles or snowflakes and a cosy, magical mood. Use one charming focal subject that fits the greeting and season, following the selected visual direction. Avoid muted documentary photography, flat minimal graphics and dark, empty frames.';
 }
 
 export function postcardGenerationInstruction(card: PostcardLettering) {
@@ -90,7 +91,7 @@ export function postcardGenerationInstruction(card: PostcardLettering) {
     card.profile === 'loved' && lovedSceneRule,
     postcardOccasionScene(card),
     embedded
-      ? `Render exactly this Ukrainian greeting once as part of the finished illustration: ${JSON.stringify(card.wish)}. Preserve spelling, apostrophes and punctuation. Design expressive lettering that fits the visual medium, such as bold hand lettering, calligraphy or display serif. Use large strokes and natural line breaks that read clearly in a phone-sized Telegram preview. This greeting is the only visible text.`
+      ? `Render exactly this Ukrainian greeting once as part of the finished illustration: ${JSON.stringify(card.wish)}. Preserve spelling, apostrophes and punctuation. Design expressive lettering that fits the visual medium, such as bold hand lettering, calligraphy or display serif.${card.profile === 'loved' ? ' Make it decorative greeting-card lettering: flowing white or cream calligraphy script with a soft dark shadow or glow, or ornate bold display letters with a thin contrasting outline, spanning most of the card width.' : ''} Use large strokes and natural line breaks that read clearly in a phone-sized Telegram preview. This greeting is the only visible text.`
       : 'Produce artwork without letters. The app will add large lettering separately.',
     `Use ${letteringZone(card)}. Keep the main subject and important details outside the lettering band. Use strong, uniform contrast behind the full greeting; integrate the space using paper, sky, a solid field or soft light as appropriate.`,
     !embedded && `Prepare the lettering band for ${darkInk(card) ? 'dark ink over a naturally pale area' : 'warm ivory lettering over a naturally dark area'}.`,

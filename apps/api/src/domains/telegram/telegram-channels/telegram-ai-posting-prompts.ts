@@ -39,6 +39,9 @@ export function editorialDescription(configuration: Record<string, unknown>) {
 export function publicationEmojiInstruction(
   configuration: Record<string, unknown>,
 ) {
+  if (configuration.emojiPolicy === 'end') {
+    return 'Use exactly one relevant emoji at the very end of the post and no other emojis.';
+  }
   if (configuration.emojiPolicy === 'start') {
     return 'Use exactly one relevant emoji at the very beginning of the post and no other emojis.';
   }
