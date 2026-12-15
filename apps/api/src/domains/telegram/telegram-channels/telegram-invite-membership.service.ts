@@ -21,7 +21,7 @@ type OpenMember = {
  * admin-log events. Telegram keeps the log for ~48 hours, so every read has to
  * be recorded here before it is lost. Events are matched by admin-log id (not
  * by second-precision time), so a quick leave and rejoin stays in order, and a
- * replayed batch changes nothing. Cost per batch: at most four queries however
+ * replayed batch changes nothing. Cost per batch: at most five queries however
  * many events there are.
  */
 @Injectable()
@@ -58,6 +58,7 @@ export class TelegramInviteMembershipService {
       for (const { id, url } of links) idByUrl.set(url, id);
       const stored = await this.prisma.telegramInviteLinkMember.findMany({
         where: {
+          workspaceId,
           telegramChannelId: channelId,
           joinEventId: { in: joins.map(({ eventId }) => BigInt(eventId)) },
         },
@@ -71,6 +72,7 @@ export class TelegramInviteMembershipService {
     if (leaves.length) {
       const stored = await this.prisma.telegramInviteLinkMember.findMany({
         where: {
+          workspaceId,
           telegramChannelId: channelId,
           telegramUserId: { in: [...new Set(leaves.map(({ userId }) => userId))] },
           leftAt: null,
@@ -152,7 +154,8 @@ export class TelegramInviteMembershipService {
                     ${closedStored.map(({ closed }) => closed!.eventId)}::bigint[],
                     ${closedStored.map(({ closed }) => closed!.at)}::timestamp[])
           AS v(id, left_event_id, left_at)
-        WHERE m."id" = v.id AND m."leftAt" IS NULL`;
+        WHERE m."id" = v.id AND m."workspaceId" = ${workspaceId}
+          AND m."telegramChannelId" = ${channelId} AND m."leftAt" IS NULL`;
     }
   }
 

@@ -34,6 +34,7 @@ function fakePrisma() {
         return rows
           .filter(
             (row) =>
+              (!where.workspaceId || where.workspaceId === row.workspaceId) &&
               (!where.joinEventId || where.joinEventId.in.includes(row.joinEventId)) &&
               (!where.telegramUserId || where.telegramUserId.in.includes(row.telegramUserId)) &&
               (where.leftAt !== null || row.leftAt === null),
@@ -57,10 +58,10 @@ function fakePrisma() {
           }, {}),
         ),
     },
-    $executeRaw: async (_sql: TemplateStringsArray, ids: string[], eventIds: bigint[], ats: Date[]) => {
+    $executeRaw: async (_sql: TemplateStringsArray, ids: string[], eventIds: bigint[], ats: Date[], workspaceId: string) => {
       calls.queries += 1;
       ids.forEach((id, i) => {
-        const row = rows.find((r) => r.id === id && !r.leftAt);
+        const row = rows.find((r) => r.id === id && r.workspaceId === workspaceId && !r.leftAt);
         if (row) Object.assign(row, { leftEventId: eventIds[i], leftAt: ats[i] });
       });
     },
@@ -130,6 +131,15 @@ describe('TelegramInviteMembershipService', () => {
     expect(rows).toEqual([]);
   });
 
+  it('does not touch memberships of another workspace', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+AAA')]);
+    rows[0].workspaceId = 'other';
+    await service.record('ws', 'ch', [leave(2, '10')]);
+    expect(rows[0].leftAt).toBeNull();
+  });
+
   it('uses a bounded number of queries however many leaves a batch has', async () => {
     const { prisma, calls } = fakePrisma();
     const service = new TelegramInviteMembershipService(prisma as never);
@@ -137,5 +147,12 @@ describe('TelegramInviteMembershipService', () => {
     calls.queries = 0;
     await service.record('ws', 'ch', Array.from({ length: 20 }, (_, i) => leave(100 + i, String(i))));
     expect(calls.queries).toBeLessThanOrEqual(2);
+    // Mixed batch (joins and leaves, stored and new): the worst case is five queries.
+    calls.queries = 0;
+    await service.record('ws', 'ch', [
+      ...Array.from({ length: 10 }, (_, i) => join(200 + i, String(i), 'https://t.me/+BBB')),
+      ...Array.from({ length: 10 }, (_, i) => leave(300 + i, String(i))),
+    ]);
+    expect(calls.queries).toBeLessThanOrEqual(5);
   });
 });
