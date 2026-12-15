@@ -99,6 +99,16 @@ export function explicitStatements() {
 
 export function aiLimitStatements(caps = LOCAL_AI_CAPS) {
   return [
+    // Workspaces without AI rows in production still get working (capped) posting configuration.
+    `INSERT INTO "AiWorkspaceConfig" ("workspaceId", "enabled", "updatedAt")
+       SELECT w."id", true, now() FROM "Workspace" w
+       WHERE NOT EXISTS (SELECT 1 FROM "AiWorkspaceConfig" c WHERE c."workspaceId" = w."id")`,
+    `INSERT INTO "AiCategoryConfig" ("id", "workspaceId", "category", "modelId", "enabled", "maxInputTokens", "maxOutputTokens", "timeoutMs", "concurrencyLimit", "updatedAt")
+       SELECT 'local-' || md5(random()::text || w."id" || t."category"), w."id", t."category", t."modelId", true, t."maxInputTokens", t."maxOutputTokens", t."timeoutMs", t."concurrencyLimit", now()
+       FROM "Workspace" w
+       CROSS JOIN (SELECT DISTINCT ON ("category") "category", "modelId", "maxInputTokens", "maxOutputTokens", "timeoutMs", "concurrencyLimit"
+                   FROM "AiCategoryConfig" WHERE "category" LIKE '${LOCAL_AI_CATEGORY_PREFIX}%' ORDER BY "category", "updatedAt" DESC) t
+       WHERE NOT EXISTS (SELECT 1 FROM "AiCategoryConfig" c WHERE c."workspaceId" = w."id" AND c."category" = t."category")`,
     `UPDATE "AiBudgetPeriod" SET "spent" = 0, "reserved" = 0`,
     `UPDATE "AiWorkspaceConfig" SET "enabled" = true, "automaticEnabled" = false, "aiPostingUnlimited" = false,
        "dailyBudget" = LEAST(COALESCE("dailyBudget", ${caps.dailyBudget}), ${caps.dailyBudget}),

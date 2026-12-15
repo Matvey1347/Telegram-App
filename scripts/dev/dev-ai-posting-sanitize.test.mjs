@@ -57,6 +57,8 @@ test("login hashes are copied as they are, in sanitizing and in the residue chec
 
 test("AI usage is capped and limited to posting categories, autopilot is off", () => {
   const sql = aiLimitStatements().join("\n");
+  assert.match(sql, /INSERT INTO "AiWorkspaceConfig"/u);
+  assert.match(sql, /INSERT INTO "AiCategoryConfig"[\s\S]*LIKE 'TELEGRAM_POSTING_%'/u);
   assert.match(sql, /"aiPostingUnlimited" = false/u);
   assert.match(sql, /"enabled" = \("category" LIKE 'TELEGRAM_POSTING_%'\)/u);
   assert.match(sql, /LEAST\(COALESCE\("monthlyBudget", 10\), 10\)/u);
