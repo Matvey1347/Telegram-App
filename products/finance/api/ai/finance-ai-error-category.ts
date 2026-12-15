@@ -3,6 +3,7 @@ import { BadGatewayException, BadRequestException } from '@nestjs/common';
 /** Short, secret-free error code stored in the Finance AI usage journal. */
 export function financeAiErrorCategory(error: unknown): string {
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) return 'TIMEOUT';
+  if (error instanceof SyntaxError) return 'OUTPUT_INVALID';
   if (error instanceof BadRequestException) return 'REQUEST_REJECTED';
   if (error instanceof BadGatewayException) {
     const body = error.getResponse();

@@ -11,6 +11,10 @@ describe('financeAiErrorCategory', () => {
     expect(financeAiErrorCategory(new BadGatewayException('Finance AI returned an invalid analysis'))).toBe('OUTPUT_INVALID');
   });
 
+  it('maps unparseable model JSON', () => {
+    expect(financeAiErrorCategory(new SyntaxError('bad json'))).toBe('OUTPUT_INVALID');
+  });
+
   it('maps timeouts and aborts', () => {
     expect(financeAiErrorCategory(Object.assign(new Error('t'), { name: 'TimeoutError' }))).toBe('TIMEOUT');
   });

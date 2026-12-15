@@ -451,11 +451,13 @@ export class FinanceAiProviderService {
       };
       usage = body.usage;
       if (!response.ok) {
-        throw new BadGatewayException(
-          response.status === 401
-            ? 'Finance AI credential is invalid'
-            : 'Finance AI transcription request failed',
-        );
+        throw new BadGatewayException({
+          message:
+            response.status === 401
+              ? 'Finance AI credential is invalid'
+              : 'Finance AI transcription request failed',
+          details: { providerStatus: response.status },
+        });
       }
       if (
         typeof body.text !== 'string' ||
