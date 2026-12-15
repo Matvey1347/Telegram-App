@@ -297,3 +297,22 @@ guessed dates. In a manual batch of three or more, the planner can add one
 upcoming occasion with its local date. Confirm the date when scheduling the
 draft. A holiday suggestion does not create a calendar slot or change a
 publication already scheduled.
+
+## Stock top-up rule and run report (task 152)
+
+- Target stock per channel with content slots: `AUTOPILOT_STOCK_CAP` = 150 ready drafts.
+- A run generates and schedules the whole missing amount at once (39 → 150 in
+  one run), so no per-day small increments.
+- Restart threshold (hysteresis): generation starts again only when ready stock
+  drops below `floor(target × 2/3)` (100 for a 150 target;
+  `autopilotRestartThreshold`). Between 100 and 150 runs only place existing
+  drafts into vacant slots; they do not spend on AI and do not create posts, so
+  a repeated run is idempotent.
+- A report is sent only when a run generated drafts or had errors; schedule-only
+  runs stay silent.
+- Report: heading, drafts, schedule, `Запас · N <draft icon> · D дн.`, then one
+  collapsible `<blockquote expandable>` with bold total cost, errors and common
+  planning. Money is rounded to cents; non-zero amounts below a cent show `<$0.01`.
+- A tick that processes several channels of one workspace sends one combined report (totals + one expandable quote with per-channel details).
+
+Прерванное пополнение (ошибка или остановка до цели 150) помечается `topUpPending` в последней сводке и продолжается следующим запуском даже выше порога перезапуска; завершённое пополнение снова запускается только ниже порога.

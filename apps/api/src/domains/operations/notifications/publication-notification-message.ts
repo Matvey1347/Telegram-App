@@ -85,20 +85,25 @@ export function autopilotReportLines(
   };
   if (!metrics) return [heading, failure];
   const costs = metrics.costBreakdown;
-  const money = (amount: string | null | undefined, unknown = 0) =>
-    amount == null
-      ? 'уточняется'
-      : `$${amount}${unknown ? ' · есть неподтверждённые расходы' : ''}`;
-  const costLine = (
+  const quoted = (
     icon: AutopilotReportIcon,
-    label: string,
-    amount: string | null | undefined,
-    unknown?: number,
+    text: string,
+    strong?: boolean,
   ): PublicationNotificationLine => ({
     icon: autopilotReportIcon(icon),
-    text: `${label} · ${money(amount, unknown)}`,
-    indent: true,
+    text,
+    strong,
+    quote: true,
   });
+  const costText = (
+    label: string,
+    amount: string | null | undefined,
+    unknown = 0,
+    count = 0,
+  ) =>
+    `${label} · ${formatReportMoney(amount)}${count ? ` · ${count}` : ''}${
+      amount != null && unknown ? ' · есть неподтверждённые расходы' : ''
+    }`;
   return [
     heading,
     ...(metrics.coverageDays === null
@@ -114,44 +119,86 @@ export function autopilotReportLines(
           },
           {
             icon: autopilotReportIcon('stock'),
-            text: `Запас · ${metrics.readyDrafts} черн. · ${metrics.coverageDays} дн.`,
+            text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`,
+            parts: [
+              { text: `Запас · ${metrics.readyDrafts} ` },
+              { text: '', icon: autopilotReportIcon('draft') },
+              { text: ` · ${metrics.coverageDays} дн.` },
+            ],
           },
         ]),
-    { text: '' },
-    { icon: autopilotReportIcon('costs'), text: 'Расходы', strong: true },
-    costLine(
-      'successful',
-      'Готовые публикации',
-      costs?.successful,
-      costs?.unknownByBucket.successful,
+    quoted('costs', costText('Расходы', metrics.totalCost, metrics.unknownCosts), true),
+    quoted(
+      'error',
+      costText('Ошибки', costs?.failed, costs?.unknownByBucket.failed, metrics.errorCount),
     ),
-    costLine(
-      'failed',
-      'Публикации с ошибками',
-      costs?.failed,
-      costs?.unknownByBucket.failed,
-    ),
-    costLine(
+    quoted(
       'planning',
-      'Общее планирование',
-      costs?.shared,
-      costs?.unknownByBucket.shared,
+      costText('Общее планирование', costs?.shared, costs?.unknownByBucket.shared),
     ),
+  ];
+}
+
+/** One report for several channels: totals on top, per-channel detail in one expandable quote. */
+export function autopilotCombinedReportLines(
+  items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics }[],
+): PublicationNotificationLine[] {
+  const sum = (pick: (m: AutopilotReportMetrics) => number) =>
+    items.reduce((total, { metrics }) => total + pick(metrics), 0);
+  const money = (pick: (m: AutopilotReportMetrics) => string | null | undefined) =>
+    items.some(({ metrics }) => pick(metrics) == null)
+      ? null
+      : String(items.reduce((total, { metrics }) => total + Number(pick(metrics)), 0));
+  const quoted = (text: string, icon?: AutopilotReportIcon, strong?: boolean): PublicationNotificationLine => ({
+    text, strong, quote: true, icon: icon ? autopilotReportIcon(icon) : undefined,
+  });
+  return [
+    { text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`, strong: true },
+    { icon: autopilotReportIcon('draft'), text: `Черновики · +${sum((m) => m.generated)}` },
+    { icon: autopilotReportIcon('schedule'), text: `В расписании · +${sum((m) => m.scheduled)}` },
     {
-      ...costLine('total', 'Всего', metrics.totalCost, metrics.unknownCosts),
+      icon: autopilotReportIcon('costs'),
+      text: `Расходы · ${formatReportMoney(money((m) => m.totalCost))}${
+        sum((m) => m.unknownCosts ?? 0) ? ' · есть неподтверждённые расходы' : ''
+      }`,
       strong: true,
     },
-    ...(metrics.errorCount
+    ...(sum((m) => m.errorCount)
+      ? [{ icon: autopilotReportIcon('error'), text: `Ошибки · ${sum((m) => m.errorCount)}` }]
+      : []),
+    ...items.flatMap(({ channel, metrics }) => [
+      { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
+      {
+        ...quoted(''),
+        text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays ?? '?'} дн.`,
+        icon: autopilotReportIcon('stock'),
+        parts: [
+          { text: `Запас · ${metrics.readyDrafts} ` },
+          { text: '', icon: autopilotReportIcon('draft') },
+          { text: ` · ${metrics.coverageDays ?? '?'} дн.` },
+        ],
+      },
+      quoted(
+        `+${metrics.generated} черновиков · +${metrics.scheduled} в расписании · ${formatReportMoney(metrics.totalCost)}${
+          metrics.errorCount ? ` · ошибок ${metrics.errorCount}` : ''
+        }`,
+      ),
+    ]),
+    ...(items.every(({ metrics }) => metrics.costBreakdown)
       ? [
-          { text: '' },
-          {
-            icon: autopilotReportIcon('error'),
-            text: `Ошибки · ${metrics.errorCount}`,
-            strong: true,
-          },
+          quoted(`Ошибки · ${formatReportMoney(money((m) => m.costBreakdown?.failed))}`),
+          quoted(`Общее планирование · ${formatReportMoney(money((m) => m.costBreakdown?.shared))}`),
         ]
       : []),
   ];
+}
+
+/** Whole cents; any non-zero amount stays visible as at least "<$0.01". */
+export function formatReportMoney(amount: string | null | undefined) {
+  const value = amount == null ? NaN : Number(amount);
+  if (!Number.isFinite(value)) return 'уточняется';
+  if (value <= 0) return '$0.00';
+  return value < 0.005 ? '<$0.01' : `$${value.toFixed(2)}`;
 }
 
 export function coverageNotificationLines(days: number, channels: PublicationNotificationChannel[]): PublicationNotificationLine[] {
@@ -165,14 +212,31 @@ function escape(value: string) {
   return value.replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]!);
 }
 
+function iconPrefix(icon?: ResolvedEmoji | null, iconFallback?: string) {
+  const alt = escape(icon?.type === 'unicode' ? icon.value : iconFallback ?? '');
+  const custom = icon?.type === 'unicode' && icon.telegramCustomEmojiId;
+  return custom && /^\d+$/u.test(custom) ? `<tg-emoji emoji-id="${custom}">${alt}</tg-emoji>` : alt;
+}
+
 export function publicationNotificationHtml(lines: PublicationNotificationLine[]) {
-  return lines.map(({ text, icon, iconFallback, href, strong, parts, indent }) => {
-    const alt = escape(icon?.type === 'unicode' ? icon.value : iconFallback ?? '');
-    const custom = icon?.type === 'unicode' && icon.telegramCustomEmojiId;
-    const prefix = custom && /^\d+$/u.test(custom) ? `<tg-emoji emoji-id="${custom}">${alt}</tg-emoji>` : alt;
+  const rendered: string[] = [];
+  let quoted: string[] = [];
+  const flush = () => {
+    if (quoted.length) rendered.push(`<blockquote expandable>${quoted.join('\n')}</blockquote>`);
+    quoted = [];
+  };
+  for (const { text, icon, iconFallback, href, strong, parts, indent, quote } of lines) {
+    const prefix = iconPrefix(icon, iconFallback);
     const content = parts ? parts.map(partHtml).join('') : lineContent(text, href, strong);
-    return `${indent ? '   ' : ''}${prefix ? prefix + ' ' : ''}${content}`;
-  }).join('\n');
+    const html = `${indent ? '   ' : ''}${prefix ? prefix + ' ' : ''}${content}`;
+    if (quote) quoted.push(html);
+    else {
+      flush();
+      rendered.push(html);
+    }
+  }
+  flush();
+  return rendered.join('\n');
 }
 
 function lineContent(text: string, href?: string, strong?: boolean) {
@@ -180,8 +244,9 @@ function lineContent(text: string, href?: string, strong?: boolean) {
   return strong ? `<b>${content}</b>` : content;
 }
 
-function partHtml({ text, href, strong }: PublicationNotificationPart) {
+function partHtml({ text, href, strong, icon }: PublicationNotificationPart) {
   const escaped = escape(text);
   const content = strong ? `<b>${escaped}</b>` : escaped;
-  return href ? `<a href="${escape(href)}">${content}</a>` : content;
+  const linked = href ? `<a href="${escape(href)}">${content}</a>` : content;
+  return icon ? `${iconPrefix(icon)}${text ? ' ' + linked : ''}` : linked;
 }

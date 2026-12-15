@@ -26,7 +26,7 @@ describe('TelegramAiPostingAutopilotService', () => {
       resolve: jest.fn(async (token) => token === TelegramAiPostingAutopilotChannelService
         ? channel : { retryDueDeliveries: async () => ({ delivered: 0, failed: 0 }), nextDueDeliveryAt: async () => null }),
     };
-    const notifications = { emitRunSummary: jest.fn(), emitRunFailure: jest.fn() };
+    const notifications = { emitCombinedRunSummary: jest.fn(), emitRunFailure: jest.fn() };
     const service = new TelegramAiPostingAutopilotService(prisma as never, moduleRef as never, {} as never, notifications as never, { postingAutopilotEnabled } as never);
     return { service, prisma, channel, notifications, moduleRef };
   }
@@ -49,7 +49,7 @@ describe('TelegramAiPostingAutopilotService', () => {
       where: expect.objectContaining({ id: 'settings', autopilotLeaseOwner: expect.any(String) }),
       data: expect.objectContaining({ autopilotLeaseOwner: null, autopilotNextRunAt: expect.any(Date) }),
     }));
-    expect(notifications.emitRunSummary).toHaveBeenCalledTimes(1);
+    expect(notifications.emitCombinedRunSummary).toHaveBeenCalledTimes(1);
   });
 
   it('never starts work when a second worker lost the lease claim', async () => {
@@ -65,7 +65,7 @@ describe('TelegramAiPostingAutopilotService', () => {
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ autopilotEnabled: true });
     prisma.telegramAiPostingSettings.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 0 });
     await expect(service.processDueBatch()).resolves.toMatchObject({ failed: 1 });
-    expect(notifications.emitRunSummary).not.toHaveBeenCalled();
+    expect(notifications.emitCombinedRunSummary).not.toHaveBeenCalled();
     expect(prisma.telegramAiPostingAutopilotRun.update).toHaveBeenLastCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'FAILED' }),
     }));

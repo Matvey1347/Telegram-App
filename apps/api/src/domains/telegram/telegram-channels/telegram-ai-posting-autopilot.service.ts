@@ -119,6 +119,7 @@ export class TelegramAiPostingAutopilotService {
         // Retention cleanup must not block active channel runs.
       }
     }
+    const reports = new Map<string, { channelId: string; runId: string; result: Parameters<TelegramAiPostingAutopilotNotificationService['emitRunSummary']>[3] }[]>();
     for (const row of due) {
       const owner = randomUUID();
       let claim: { count: number };
@@ -262,13 +263,11 @@ export class TelegramAiPostingAutopilotService {
             summary: result,
           },
         });
-        if (result.generated || result.scheduled || result.errors.length)
-          await this.notifications.emitRunSummary(
-            row.workspaceId,
-            row.telegramChannelId,
-            run.id,
-            result,
-          );
+        if (result.generated || result.errors.length)
+          reports.set(row.workspaceId, [
+            ...(reports.get(row.workspaceId) ?? []),
+            { channelId: row.telegramChannelId, runId: run.id, result },
+          ]);
       } catch (error) {
         totals.failed++;
         const errorType = classifyAutopilotError(error);
@@ -323,6 +322,8 @@ export class TelegramAiPostingAutopilotService {
         }
       }
     }
+    for (const [workspaceId, items] of reports)
+      await this.notifications.emitCombinedRunSummary(workspaceId, items);
     return totals;
   }
 
