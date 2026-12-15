@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
