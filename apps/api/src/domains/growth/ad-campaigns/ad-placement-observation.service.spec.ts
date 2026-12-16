@@ -1,0 +1,64 @@
+import { NotFoundException } from '@nestjs/common';
+import { AdPlacementObservationService } from './ad-placement-observation.service';
+
+describe('AdPlacementObservationService', () => {
+  const now = new Date('2026-12-16T10:00:00.000Z');
+  let prisma: any;
+  let service: AdPlacementObservationService;
+
+  beforeEach(() => {
+    prisma = {
+      adCampaign: { findFirst: jest.fn().mockResolvedValue({ id: 'c' }) },
+      adPlacementObservation: {
+        upsert: jest.fn().mockResolvedValue({ id: 'o' }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    jest.useFakeTimers().setSystemTime(now);
+    service = new AdPlacementObservationService(prisma);
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  const input = { adCampaignId: 'c', source: 'PUBLIC_FORWARD' as const, observedChannelTgId: '-1001', observedMessageId: 7, messageDate: new Date('2026-12-15T09:00:00.000Z') };
+
+  it('is idempotent: one upsert keyed by workspace and Telegram message, never a duplicate create', async () => {
+    await service.record('w', input);
+    await service.record('w', { ...input, source: 'MANUAL_LINK' });
+    const [first, second] = prisma.adPlacementObservation.upsert.mock.calls.map((c: any) => c[0]);
+    expect(first.where).toEqual({ workspaceId_observedChannelTgId_observedMessageId: { workspaceId: 'w', observedChannelTgId: '-1001', observedMessageId: 7 } });
+    expect(second.where).toEqual(first.where);
+    expect(first.update).toEqual({ lastObservedAt: now, messageDate: input.messageDate, availability: 'AVAILABLE' });
+    expect(first.update).not.toHaveProperty('source');
+    expect(first.create).toMatchObject({ workspaceId: 'w', adCampaignId: 'c', source: 'PUBLIC_FORWARD', firstObservedAt: now, lastObservedAt: now });
+  });
+
+  it('keeps a known message date when a later observation has none', async () => {
+    await service.record('w', { ...input, messageDate: undefined });
+    expect(prisma.adPlacementObservation.upsert.mock.calls[0][0].update).toEqual({ lastObservedAt: now, availability: 'AVAILABLE' });
+  });
+
+  it('refuses a campaign from another workspace and writes nothing', async () => {
+    prisma.adCampaign.findFirst.mockResolvedValue(null);
+    await expect(service.record('w', input)).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.adCampaign.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'c', workspaceId: 'w' } }));
+    expect(prisma.adPlacementObservation.upsert).not.toHaveBeenCalled();
+  });
+
+  it('marks a message unavailable without deleting it or inventing a zero', async () => {
+    await service.markUnavailable('w', '-1001', 7);
+    expect(prisma.adPlacementObservation.updateMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'w', observedChannelTgId: '-1001', observedMessageId: 7 },
+      data: { availability: 'UNAVAILABLE', lastObservedAt: now },
+    });
+  });
+
+  it('lists a campaign only within its workspace, newest message first', async () => {
+    await service.listForCampaign('w', 'c');
+    expect(prisma.adPlacementObservation.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { workspaceId: 'w', adCampaignId: 'c' },
+      orderBy: [{ messageDate: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+    }));
+  });
+});
