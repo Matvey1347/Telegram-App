@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Download, LoaderCircle, ScanSearch } from "lucide-react";
+import { Download, ScanSearch } from "lucide-react";
 import type { TelegramAiPostingChannelAnalysis } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
@@ -49,6 +49,7 @@ export function AiPostingChannelAnalysis({
       onClose={() => setOpen(false)}
       title="Детальный анализ канала"
       size="xl"
+      loading={analysis.isPending}
       footer={<div className="flex flex-wrap justify-end gap-2">
         {proposal && <>
           <Button type="button" variant="secondary" onClick={download}>
@@ -62,9 +63,8 @@ export function AiPostingChannelAnalysis({
             Подставить в настройки
           </Button>
         </>}
-        <Button type="button" variant={proposal && !stale ? "secondary" : "primary"} disabled={dirty || analysis.isPending} onClick={() => analysis.mutate()}>
-          {analysis.isPending && <LoaderCircle size={16} className="animate-spin" />}
-          {analysis.isPending ? "Анализируем…" : proposal ? "Обновить анализ" : "Запустить анализ"}
+        <Button type="button" variant={proposal && !stale ? "secondary" : "primary"} disabled={dirty} loading={analysis.isPending} onClick={() => analysis.mutate()}>
+          {proposal ? "Обновить анализ" : "Запустить анализ"}
         </Button>
       </div>}
     >

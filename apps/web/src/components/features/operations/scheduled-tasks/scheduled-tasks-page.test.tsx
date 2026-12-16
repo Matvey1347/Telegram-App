@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { scheduledTasksApi, type ScheduledTaskView } from "@/lib/api";
 import { scheduledTaskKeys } from "@/lib/query-keys";
@@ -67,5 +67,27 @@ describe("ScheduledTasksPage dialogs", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(await screen.findByRole("dialog", { name: "Telegram sync" })).toBeInTheDocument();
+  });
+
+  it("shows the modal loader while saving and keeps the form open on error", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(scheduledTaskKeys.list(), { items: [task] });
+    let reject: (error: unknown) => void = () => undefined;
+    vi.mocked(scheduledTasksApi.update).mockReturnValueOnce(new Promise((_r, fail) => { reject = fail; }));
+    render(
+      <QueryClientProvider client={client}>
+        <ScheduledTasksPage />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Telegram sync" });
+    fireEvent.click(screen.getByLabelText("Deliver success notifications"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(dialog).toHaveAttribute("aria-busy", "true"));
+    expect(screen.queryByText(/Processing/)).toBeNull();
+    reject(new Error("fail"));
+    await waitFor(() => expect(dialog).not.toHaveAttribute("aria-busy"));
+    expect(screen.getByRole("dialog", { name: "Telegram sync" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Deliver success notifications")).toBeChecked();
   });
 });

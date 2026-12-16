@@ -41,4 +41,21 @@ describe("AI Posting channel analysis", () => {
     fireEvent.click(screen.getByRole("button", { name: "Детальный анализ канала" }));
     expect(screen.getByRole("button", { name: "Запустить анализ" })).toBeDisabled();
   });
+
+  it("shows the body loader while analysing and keeps the dialog open on failure", async () => {
+    const client = new QueryClient();
+    let reject: (error: unknown) => void = () => undefined;
+    post.mockReturnValueOnce(new Promise((_resolve, fail) => { reject = fail; }));
+    render(<QueryClientProvider client={client}>
+      <AiPostingChannelAnalysis channelId="channel" version={1} dirty={false} onUse={vi.fn()} />
+    </QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Детальный анализ канала" }));
+    fireEvent.click(screen.getByRole("button", { name: "Запустить анализ" }));
+    expect(await screen.findByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText("Анализируем…")).toBeNull();
+    reject({ response: { data: { message: "BOOM" } } });
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
+    expect(screen.getByRole("button", { name: "Запустить анализ" })).toBeEnabled();
+  });
 });
