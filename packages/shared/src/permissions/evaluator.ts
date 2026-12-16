@@ -48,9 +48,9 @@ export function summarizeWorkspaceRole(
     const level =
       permissionKeys.length === 0
         ? "none"
-        : capabilities.has("manage") || capabilities.has("editAny")
+        : capabilities.has("manage") || capabilities.has("manageAny") || capabilities.has("editAny")
           ? "manage"
-          : capabilities.has("create") || capabilities.has("editOwn")
+          : capabilities.has("create") || capabilities.has("manageOwn") || capabilities.has("editOwn")
             ? "own"
             : "view";
     return { featureId: feature.id, level, permissionKeys };

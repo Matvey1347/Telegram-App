@@ -481,6 +481,13 @@ const messages = {
   "crm.settings.save_error": "CRM sources could not be saved.",
   "crm.settings.sync_error":
     "Conversation sync failed. You can safely retry it.",
+  "ads.promo_link_label": "New link",
+  "ads.promo_link_placeholder": "https://t.me/+invite",
+  "ads.promo_link_replace": "Replace link",
+  "ads.promo_link_undo": "Undo",
+  "ads.promo_link_invalid": "Enter a valid http(s) link.",
+  "ads.promo_link_none": "The post has no links to replace.",
+  "ads.promo_link_replaced": "Replaced links: {count}. Every link of the post now points to the new one.",
 } as const satisfies TranslationCatalog;
 
 export default messages;

@@ -95,8 +95,6 @@ export class AiGateway {
         request.signal,
         request.instructions,
         request.image,
-        request.audio,
-        request.chatPlan,
         request.revisionDraft,
         ...imageOptions,
       );

@@ -50,7 +50,7 @@ const LEVELS = [
     id: "own",
     label: "Own data",
     Icon: UserRound,
-    capabilities: ["view", "viewOwn", "create", "editOwn", "deleteOwn"],
+    capabilities: ["view", "viewOwn", "create", "editOwn", "deleteOwn", "manageOwn"],
   },
   {
     id: "manage",
@@ -66,6 +66,8 @@ const LEVELS = [
       "deleteOwn",
       "deleteAny",
       "manage",
+      "manageOwn",
+      "manageAny",
     ],
   },
 ] as const;
@@ -112,7 +114,7 @@ export function RoleEditor({
     revokeSensitive: boolean,
   ) => {
     const levelPermissions = feature.permissions.filter(
-      (item) => revokeSensitive || item.sensitivity === "standard" || item.capability === "viewAny",
+      (item) => revokeSensitive || item.sensitivity === "standard" || item.capability === "viewAny" || item.capability === "manageOwn" || item.capability === "manageAny",
     );
     setKeys((current) => {
       const next = new Set(current);
@@ -233,14 +235,19 @@ export function RoleEditor({
               (item) => item.sensitivity !== "standard",
             );
             const current =
-              LEVELS.findLast((level) =>
-                level.capabilities.every((capability) => {
-                  const permission = feature.permissions.find(
-                    (item) => item.capability === capability,
-                  );
-                  return !permission || enabled(permission.id);
-                }),
-              )?.id ?? "none";
+              LEVELS.findLast((level) => {
+                const present = level.capabilities.filter((capability) =>
+                  feature.permissions.some((item) => item.capability === capability),
+                );
+                return (
+                  (level.capabilities.length === 0 || present.length > 0) &&
+                  present.every((capability) =>
+                    enabled(
+                      feature.permissions.find((item) => item.capability === capability)!.id,
+                    ),
+                  )
+                );
+              })?.id ?? "none";
             return (
               <section
                 key={feature.id}
@@ -278,6 +285,8 @@ export function RoleEditor({
                                     )
                                       ? ["viewAny"]
                                       : []),
+                                    "manageOwn",
+                                    "manageAny",
                                   ]
                                 : level.capabilities,
                               level.id === "none" || level.id === "view",

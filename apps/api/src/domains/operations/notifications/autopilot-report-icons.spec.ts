@@ -1,5 +1,10 @@
 import type { ResolvedEmoji } from '@telegram-system/shared';
 import {
+  NEXELOQ_ICON_KEYS,
+  NEXELOQ_ICONS,
+  nexeloqIconPresentation,
+} from '@telegram-system/shared';
+import {
   autopilotReportIcon,
   type AutopilotReportIcon,
 } from './autopilot-report-icons';
@@ -49,5 +54,21 @@ describe('autopilotReportIcon', () => {
     ];
     const ids = keys.map((key) => customEmojiId(autopilotReportIcon(key)));
     expect(ids.filter((id) => retired.includes(id ?? ''))).toEqual([]);
+  });
+
+  it('stays in sync with the shared Nexeloq icon vocabulary (same keys, same fallback)', () => {
+    expect([...keys].sort()).toEqual([...NEXELOQ_ICON_KEYS].sort());
+    for (const key of keys) {
+      const icon = autopilotReportIcon(key);
+      expect(icon.type === 'unicode' ? icon.value : null).toBe(
+        NEXELOQ_ICONS[key].fallback,
+      );
+    }
+  });
+
+  it('exposes the same custom emoji presentation to web and bot through shared', () => {
+    for (const key of keys) {
+      expect(nexeloqIconPresentation(key)).toEqual(autopilotReportIcon(key));
+    }
   });
 });

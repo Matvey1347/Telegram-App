@@ -29,15 +29,15 @@
 | 157 | Nexeloq | 1 | Богдан (со-владелец): проверить полный доступ владельца к публикации, сделке и ВП | на проде, идёт проверка агентом | слова владельца 2026-12-15; docs/agents/OWNER_WISHES.md | — |
 | 158 | Nexeloq | 1 | Nexeloq: тестовый workspace с тестовыми аккаунтами и каналами; убрать тестовое из рабочего workspace | проверено на проде | слова владельца 2026-12-15; docs/agents/OWNER_WISHES.md; вкладка «ForTest» | — |
 | 159 | Nexeloq | 1 | Календарь: одна и та же сделка рекламы показана 7 раз в одном слоте (Ad 126 UAH, @Dimaa0022, 18:30) | проверено на проде | слова владельца 2026-12-15 (скриншот календаря, 9 декабря) | — |
-| 163 | Nexeloq | 1 | Процесс: приёмка задач локально до мержа, прод только дымовая проверка и критичные классы | в очереди | слова владельца 2026-12-15; docs/agents/ENGINEERING_RULES.md#acceptance-local-first; docs/agents/MULTI_AGENT.md; задача 162 (локальный запуск на уникальных портах) | 162 |
+| 163 | Nexeloq | 1 | Процесс: приёмка задач локально до мержа, прод только дымовая проверка и критичные классы | на проде, идёт проверка агентом | слова владельца 2026-12-15; docs/agents/ENGINEERING_RULES.md#acceptance-local-first; docs/agents/MULTI_AGENT.md; задача 162 (локальный запуск на уникальных портах) | 162 |
 | 164 | Nexeloq | 1 | MTProto sync-dialogs: искать админ-каналы глубже последних 200 диалогов | проверено на проде | R158; apps/api/src/telegram/shared/mtproto/telegram-mtproto-account.ts | — |
 | 165 | Nexeloq | 1 | Убрать подвкладку «For Test» и флаг isTest каналов из продукта | проверено на проде | слова владельца 2026-12-15; задача 158 (тестовый workspace Test, удаление Test/Test 2 из Business); задачи 88, 101, 104 (прежние правила isTest) | 158 |
 | 167 | Nexeloq | 1 | Nexeloq: убрать кнопку «Массовые публикации» из шапки «Публикации Telegram», освободить место под плавающие UAH и перезагрузку | проверено на проде | слова владельца 2026-12-15; apps/web/src/components/features/telegram/telegram/telegram-posts-header-workflows.tsx | — |
 | 168 | Nexeloq | 1 | MTProto: поиск канала по id при публикации смотрит ту же широкую выборку диалогов (1000), не 200-300 | проверено на проде | R158, R164; apps/api/src/telegram/shared/mtproto/telegram-dialog-scan-limit.ts | 164 |
 | 180 | Nexeloq | 1 | Локальное превью: правки агентов видны на localhost:3310 сразу, параллельно с CI и мерджем | проверено на проде | слова владельца 2026-12-15 (очень недоволен: на localhost:3310 правки не видны до мерджа и ручного перезапуска); docs/local-ai-posting.md; docs/agents/ENGINEERING_RULES.md#acceptance-local-first; scripts/dev/dev-ai-posting-preview.mjs | 162, 163 |
-| 9157 | Nexeloq | 1 | Проверять права роли для управления MTProto-аккаунтами | в очереди | R157; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-accounts.controller.ts; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-removal.service.ts | — |
-| 9158 | Nexeloq | 1 | Черновики сделок: проверять права ролей и описать личное автосохранение | в очереди | R157; apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-drafts.service.ts | — |
-| 9159 | Nexeloq | 1 | Проверять разрешения роли при планировании постов | в очереди | R157; apps/api/src/domains/telegram/telegram-channels/telegram-channels.controller.ts; apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publication.service.ts | — |
+| 9157 | Nexeloq | 1 | Проверять права роли для управления MTProto-аккаунтами | на проде, идёт проверка агентом | R157; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-accounts.controller.ts; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-removal.service.ts | — |
+| 9158 | Nexeloq | 1 | Черновики сделок: проверять права ролей и описать личное автосохранение | проверено на проде | R157; apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-drafts.service.ts | — |
+| 9159 | Nexeloq | 1 | Проверять разрешения роли при планировании постов | проверено на проде | R157; apps/api/src/domains/telegram/telegram-channels/telegram-channels.controller.ts; apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publication.service.ts | — |
 | 9160 | Nexeloq | 1 | Проверять права роли при постановке ВП на публикацию | в очереди | R157; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.controller.ts; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-schedule-admission.service.ts | — |
 | 114 | Nexeloq | 1 | Сайт прогресса показывает устаревшие статусы при исчерпании лимита деплоев | заблокировано: 2 раунда ревью без мержа или блокер | Issue #152, PR #153, PR #207; обновление сайта ждёт решения по приватному хранилищу | — |
 | 144 | Nexeloq | 1 | Хотфикс: сменить валюту сделки (UAH → USD) из блока Finance transaction | на проде, идёт проверка агентом | PR #464 (API, влит d9f80b62); PR #469 (web) | — |
@@ -145,7 +145,7 @@
 | 192 | Nexeloq | 1 | Локальный AI-постинг показывает сгенерированные картинки без B2 | проверено на проде | задача 191; docs/local-ai-posting.md | 162 |
 | 193 | Nexeloq | 1 | Библиотека визуальных стилей для «Улюблені листівки» с анти-повтором | проверено на проде | задача 191; docs/telegram/ai-posting-channels/ulyubleni-lystivky.md | 191 |
 | 197 | Nexeloq | 1 | Промо: канал необязателен, иконки категорий, выровнять иконку и название в карточках | проверено на проде | задачи 199 (убрать invite link из промо), 200 (замена ссылки), 198 (создание промо из бота) | — |
-| 199 | Nexeloq | 1 | Промо: убрать подстановку invite link из формы и отправки в бота | в работе | PR задачи 197, задача 200 (замена ссылки) | 197 |
+| 199 | Nexeloq | 1 | Промо: убрать подстановку invite link из формы и отправки в бота | проверено на проде | PR задачи 197, задача 200 (замена ссылки) | 197 |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | на проде, идёт проверка агентом | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
 | 90 | Nexeloq | 2 | Публикация обычных постов через бота (вместо MTProto): план, запасные боты, безопасность | проверено на проде | PR #96, PR #267, docs/telegram/BOT_PUBLISHING_PLAN.md | — |
@@ -163,10 +163,12 @@
 | 151 | Nexeloq | 2 | Группа Nexeloq: сообщение «Пости опубліковано» для нескольких каналов и с нашими иконками | в очереди | owner wish 2026-12-15 (скриншот «Пости опубліковано»); иконки 118, 131 | — |
 | 152 | Nexeloq | 2 | Группа Nexeloq: отчёт генерации AI-постов под несколько каналов, запас до 150 за один раз | на проде, идёт проверка агентом | owner wish 2026-12-15 (скриншоты отчёта по каналу «Жіноча сила»); задача 39; иконки 118, 131 | 39 |
 | 153 | Nexeloq | 2 | Nexeloq Bot: наши иконки во всех сообщениях группы, недостающие дорисовать | в очереди | owner wish 2026-12-15; наборы иконок 118, 131, 39 | 118, 131 |
-| 118 | Nexeloq | 2 | Nexeloq: единый набор кастомных иконок | в очереди | R39 (иконки и emoji для отчётов) | — |
-| 190 | Nexeloq | 2 | Перенос настроек автоматизации каналов из локальной копии на прод | в очереди | owner wish 2026-12-15; локальная копия прода: docs/local-ai-posting.md | 162 |
+| 118 | Nexeloq | 2 | Nexeloq: единый набор кастомных иконок | в работе | R39 (иконки и emoji для отчётов) | — |
+| 190 | Nexeloq | 2 | Перенос настроек автоматизации каналов из локальной копии на прод | в работе | owner wish 2026-12-15; локальная копия прода: docs/local-ai-posting.md | 162 |
 | 195 | Nexeloq | 2 | Удалить вкладку «Чат» в AI Posting и весь код под неё | проверено на проде | owner wish 2026-12-15; Публикации Telegram → AI Posting | — |
-| 196 | Nexeloq | 2 | Убрать из AI-gateway хвосты удалённого чата AI Posting (chatPlan, аудио-транскрипция) | в очереди | PR задачи 195 | 195 |
+| 196 | Nexeloq | 2 | Убрать из AI-gateway хвосты удалённого чата AI Posting (chatPlan, аудио-транскрипция) | проверено на проде | PR задачи 195 | 195 |
+| 198 | Nexeloq | 2 | Создание промо прямо из Telegram-бота | проверено на проде | PR #576, PR #583, PR #606 | 197, 200 |
+| 200 | Nexeloq | 2 | Замена ссылки в посте: одна новая ссылка вместо всех ссылок (форма промо, общий модуль для бота) | проверено на проде | PR #583, PR задачи 199, задача 198 (создание промо из бота использует тот же модуль) | 199 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | в очереди | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | в очереди | — | 9 |
 | 57 | Nexeloq | 3 | Защита агентов от prompt injection и подтверждения | в очереди | — | 9 |

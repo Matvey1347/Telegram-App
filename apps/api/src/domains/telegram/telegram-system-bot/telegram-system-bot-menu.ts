@@ -6,6 +6,7 @@ const SYSTEM_BOT_ACTIONS: Readonly<Record<string, string>> = {
   Finance: '/finance',
   Posts: '/posts',
   'Ad Sale': '/adsale',
+  '➕ Create promo': '/promo',
   Settings: '/settings',
   Workspace: '/settings',
   '💰 Finance': '/finance',
@@ -20,6 +21,7 @@ export const SYSTEM_BOT_COMMANDS = [
   { command: 'posts', description: 'Browse and create channel posts' },
   { command: 'post', description: 'Create a new channel post' },
   { command: 'adsale', description: 'Record an advertising sale' },
+  { command: 'promo', description: 'Create a promo' },
   { command: 'finance', description: 'Record income or expense' },
   { command: 'settings', description: 'Bot account and workspace settings' },
 ] as const;
@@ -40,6 +42,7 @@ export function systemBotMenuPayload(workspace: {
     reply_markup: createCollapsibleReplyKeyboard(
       [
         [{ text: '📝 Posts' }, { text: '💼 Ad Sale' }],
+        [{ text: '➕ Create promo' }],
         [{ text: '💰 Finance' }, { text: '⚙️ Settings' }],
       ],
       { inputFieldPlaceholder: 'Choose an action or send a message' },
