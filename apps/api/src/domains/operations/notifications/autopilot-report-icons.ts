@@ -1,47 +1,39 @@
-import type { ResolvedEmoji } from '@telegram-system/shared';
+import {
+  nexeloqIconFallback,
+  type NexeloqIconKey,
+  type ResolvedEmoji,
+} from '@telegram-system/shared';
 
 // https://t.me/addemoji/nexeloq_ai_report_v1_by_nexeloq_bot
 // Each glyph shares a 100 × 100 Telegram canvas.
 const artwork = {
-  draft: [
-    '📝',
-    '#5043B8',
-    'M33 25h23l12 12v37H33z M56 25v13h12 M42 49h17 M42 59h17',
-  ],
+  draft: ['#5043B8', 'M33 25h23l12 12v37H33z M56 25v13h12 M42 49h17 M42 59h17'],
   schedule: [
-    '📅',
     '#255AAA',
     'M30 33h40v38H30z M40 26v14 M60 26v14 M30 46h40 M43 57h3 M55 57h3',
   ],
   stock: [
-    '📦',
     '#4356A5',
     'M29 40l21-12 21 12v23L50 75 29 63z M29 40l21 12 21-12 M50 52v23',
   ],
-  costs: ['💳', '#6B4099', 'M28 34h44v32H28z M28 45h44 M37 56h11'],
-  successful: ['✅', '#187653', 'M35 51l10 10 21-22'],
-  failed: ['❌', '#AB3654', 'M38 38l24 24 M62 38L38 62'],
+  costs: ['#6B4099', 'M28 34h44v32H28z M28 45h44 M37 56h11'],
+  successful: ['#187653', 'M35 51l10 10 21-22'],
+  failed: ['#AB3654', 'M38 38l24 24 M62 38L38 62'],
   planning: [
-    '🧩',
     '#6550A9',
     'M32 36h36 M32 50h36 M32 64h36 M43 31v10 M57 45v10 M47 59v10',
   ],
-  total: [
-    '🧾',
-    '#394369',
-    'M36 28h28v44l-7-5-7 5-7-5-7 5z M44 41h12 M44 52h12',
-  ],
-  error: ['⚠️', '#A45224', 'M50 28l24 41H26z M50 44v9 M50 61h.1'],
+  total: ['#394369', 'M36 28h28v44l-7-5-7 5-7-5-7 5z M44 41h12 M44 52h12'],
+  error: ['#A45224', 'M50 28l24 41H26z M50 44v9 M50 61h.1'],
   days: [
-    '🗓',
     '#255AAA',
     'M30 33h40v38H30z M40 26v14 M60 26v14 M30 46h40 M38 57h5 M48 57h5 M58 57h5 M38 64h5 M48 64h5',
   ],
-  ok: ['🟢', '#187653', 'M35 51l10 10 21-22'],
-  alert: ['🔴', '#AB3654', 'M50 30v24 M50 66h.1'],
-} as const;
+  ok: ['#187653', 'M35 51l10 10 21-22'],
+  alert: ['#AB3654', 'M50 30v24 M50 66h.1'],
+} as const satisfies Record<NexeloqIconKey, readonly [string, string]>;
 
-export type AutopilotReportIcon = keyof typeof artwork;
+export type AutopilotReportIcon = NexeloqIconKey;
 
 const documentIds: Record<AutopilotReportIcon, string> = {
   draft: '5834537802590593586',
@@ -59,7 +51,8 @@ const documentIds: Record<AutopilotReportIcon, string> = {
 };
 
 export function autopilotReportIcon(key: AutopilotReportIcon): ResolvedEmoji {
-  const [value, fill, path] = artwork[key];
+  const [fill, path] = artwork[key];
+  const value = nexeloqIconFallback(key);
   const svg = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">',
     `<circle cx="50" cy="50" r="46" fill="${fill}"/>`,
