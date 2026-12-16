@@ -3,7 +3,7 @@ id: 229
 title: Единый UX сохранения в модалках: Nexeloq Telegram: аккаунты, боты, эмодзи, шаблоны, редакторы, импорт (часть 3)
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 229
 depends: [210, 221]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»

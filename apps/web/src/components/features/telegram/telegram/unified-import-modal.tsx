@@ -48,7 +48,6 @@ export function UnifiedImportModal({
   onApplied: () => Promise<void>;
 }) {
   const { pushToast } = useAppToast();
-  const applyController = useRef<AbortController | null>(null);
   const { t } = useI18n();
   const [raw, setRaw] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
@@ -167,7 +166,6 @@ export function UnifiedImportModal({
   const apply = async () => {
     if (!parsed.manifest || !preview?.valid) return;
     const controller = new AbortController();
-    applyController.current = controller;
     setApplyBusy(true);
     setProgressEntries([]);
     setProgressStatus("running");
@@ -251,7 +249,6 @@ export function UnifiedImportModal({
         pushToast(errorMessage, "error");
       }
     } finally {
-      applyController.current = null;
       setApplyBusy(false);
     }
   };
@@ -262,6 +259,7 @@ export function UnifiedImportModal({
       onClose={onClose}
       title={t("telegram.posts.import.unifiedTitle")}
       size="xl"
+      loading={applyBusy}
     >
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -370,15 +368,6 @@ export function UnifiedImportModal({
             <span />
           )}
           <div className="flex items-center gap-2">
-            {applyBusy ? (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => applyController.current?.abort()}
-              >
-                {t("common.cancel")}
-              </Button>
-            ) : null}
             <Button
               type="button"
               loading={applyBusy}

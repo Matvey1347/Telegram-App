@@ -32,7 +32,7 @@ export function TelegramCustomEmojiPacksModal({
   const run = async (operation: () => Promise<void> | void) => {
     await action.run(async () => {
       await operation();
-    });
+    }, { successMessage: t("common.done") });
   };
   return (
     <Modal

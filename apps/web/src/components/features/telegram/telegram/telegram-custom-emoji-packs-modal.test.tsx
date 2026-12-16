@@ -43,11 +43,13 @@ describe("TelegramCustomEmojiPacksModal save UX", () => {
       expect(document.querySelector('[aria-busy="true"]')).not.toBeNull(),
     );
     expect(startOperation).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^(Add|Добавить)/ })).toBeDisabled();
     resolve();
     await waitFor(() =>
       expect(document.querySelector('[aria-busy="true"]')).toBeNull(),
     );
     expect(screen.getByRole("textbox")).toHaveValue("");
+    expect(pushToast).toHaveBeenCalledWith(expect.any(String), "success");
   });
 
   it("keeps the window open with the typed link and one error alert on failure", async () => {
