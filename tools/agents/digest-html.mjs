@@ -253,12 +253,12 @@ function planCard(items, notes) {
   return card(`${title("План оптимизации")}${rows(list)}${notes ? `${divider}<div style="${txt(14, C.soft)};white-space:pre-line">${esc(notes)}</div>` : ""}`);
 }
 
-// deploys: { nexeloq: { railway, vercel, neon }, groshly: {...}, notes: [] }
+// deploys: { nexeloq: { railway, neon }, groshly: {...}, notes: [] }
 function deploysCard(deploys) {
   if (!deploys) return "";
   const ok = (v) => (/fail|crash|error/i.test(v ?? "") ? C.red : /build|deploy|queued|progress/i.test(v ?? "") ? C.amber : C.green);
   const row = (name, d = {}) =>
-    `<tr><td style="padding:8px 0;${txt(15, C.text, 600)}">${name}</td>${["railway", "vercel", "neon"].map((k) => `<td style="padding:8px 0 8px 8px;${txt(13, ok(d[k]))}"><span style="${txt(11, C.muted)}">${k[0].toUpperCase() + k.slice(1)}</span><br>${esc(d[k] ?? "—")}</td>`).join("")}</tr>`;
+    `<tr><td style="padding:8px 0;${txt(15, C.text, 600)}">${name}</td>${["railway", "neon"].map((k) => `<td style="padding:8px 0 8px 8px;${txt(13, ok(d[k]))}"><span style="${txt(11, C.muted)}">${k[0].toUpperCase() + k.slice(1)}</span><br>${esc(d[k] ?? "—")}</td>`).join("")}</tr>`;
   const notes = (deploys.notes ?? []).map((n) => `<div style="${txt(13, C.muted)};margin-top:6px">${esc(n)}</div>`).join("");
   return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
 }
@@ -274,9 +274,7 @@ export function publicationNote(publication, now) {
     : `Цифры письма совпадают с сайтом: снимок от ${fmtDate(publishedAt)} · возраст ${hours} ч.`;
   const reasons = {
     pending: "Ожидает публикации",
-    "daily-cap": "Достигнут дневной лимит публикаций сайта",
-    "vercel-limit": "Исчерпан дневной лимит деплоев команды Vercel",
-    "deploy-failed": "Ошибка деплоя Vercel",
+    "deploy-failed": "Ошибка публикации на progress.nexeloq.com",
   };
   return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}`;
 }
