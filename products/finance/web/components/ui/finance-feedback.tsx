@@ -160,3 +160,8 @@ export function useFinanceFeedback() {
     );
   return context;
 }
+
+/** For shared dialogs rendered in places without the provider: toasts are skipped there. */
+export function useOptionalFinanceFeedback() {
+  return useContext(FinanceFeedbackContext);
+}

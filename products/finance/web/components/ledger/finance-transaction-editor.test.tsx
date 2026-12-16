@@ -1,4 +1,5 @@
 import { AxiosError } from "axios";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,11 +50,11 @@ describe("FinanceTransactionEditor", () => {
     };
     vi.mocked(consumerFinanceObligationsApi.updateSharedExpense).mockResolvedValue({ transaction, debts: [] });
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
         <FinanceTransactionEditor botId="bot" editing={transaction} locale="en" timezone="UTC"
           accounts={[account, { ...account, id: "cash", name: "EUR cash", currency: "EUR" }]}
           categories={[]} onSaved={vi.fn()} onClose={vi.fn()} />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     expect(screen.getByRole("button", { name: "Expense" })).toBeDisabled();
     expect(screen.getByRole("button", { name: /EUR cash/ })).toBeVisible();
@@ -71,7 +72,7 @@ describe("FinanceTransactionEditor", () => {
   it("opens the transaction type requested by the global launcher", () => {
     const client = new QueryClient();
     const view = render(
-      <QueryClientProvider client={client}>
+      <FinanceFeedbackProvider><QueryClientProvider client={client}>
         <FinanceTransactionEditor
           botId="bot"
           accounts={[
@@ -94,7 +95,7 @@ describe("FinanceTransactionEditor", () => {
           onClose={vi.fn()}
           onSaved={vi.fn()}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     expect(screen.getByDisplayValue("INCOME")).toBeInTheDocument();
     expect(view.container.querySelector(".lucide-arrow-up")).toHaveClass(
@@ -115,7 +116,7 @@ describe("FinanceTransactionEditor", () => {
       const onClose = vi.fn();
       const onSpecialAction = vi.fn();
       render(
-        <QueryClientProvider client={client}>
+        <FinanceFeedbackProvider><QueryClientProvider client={client}>
           <FinanceTransactionEditor
             botId="bot"
             accounts={[
@@ -139,7 +140,7 @@ describe("FinanceTransactionEditor", () => {
             onSaved={vi.fn()}
             onSpecialAction={onSpecialAction}
           />
-        </QueryClientProvider>,
+        </QueryClientProvider></FinanceFeedbackProvider>,
       );
 
       fireEvent.click(screen.getByRole("button", { name: /Expense/ }));
@@ -185,22 +186,22 @@ describe("FinanceTransactionEditor", () => {
       onSaved: vi.fn(),
     };
     const view = render(
-      <QueryClientProvider client={client}>
+      <FinanceFeedbackProvider><QueryClientProvider client={client}>
         <FinanceTransactionEditor
           key="create-transaction"
           {...props}
           editing={null}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     view.rerender(
-      <QueryClientProvider client={client}>
+      <FinanceFeedbackProvider><QueryClientProvider client={client}>
         <FinanceTransactionEditor
           key={editing.id}
           {...props}
           editing={editing}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     expect(screen.getByDisplayValue("9")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Coffee")).toBeInTheDocument();
@@ -223,7 +224,7 @@ describe("FinanceTransactionEditor", () => {
     };
     vi.mocked(consumerFinanceApi.createTransaction).mockResolvedValue(created);
     const view = render(
-      <QueryClientProvider client={client}>
+      <FinanceFeedbackProvider><QueryClientProvider client={client}>
         <FinanceTransactionEditor
           botId="bot"
           accounts={[
@@ -246,7 +247,7 @@ describe("FinanceTransactionEditor", () => {
           onClose={vi.fn()}
           onSaved={onSaved}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     const amount = view.container.querySelector('input[inputmode="decimal"]')!;
     const save = screen.getByRole("button", { name: "Save transaction" });
@@ -288,7 +289,7 @@ describe("FinanceTransactionEditor", () => {
     };
     vi.mocked(consumerFinanceApi.createTransaction).mockResolvedValue(created);
     const view = render(
-      <QueryClientProvider client={new QueryClient()}>
+      <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
         <FinanceTransactionEditor
           botId="bot"
           accounts={[
@@ -311,7 +312,7 @@ describe("FinanceTransactionEditor", () => {
           onClose={vi.fn()}
           onSaved={vi.fn()}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
 
     const moneyInputs = view.container.querySelectorAll(
@@ -361,7 +362,7 @@ describe("FinanceTransactionEditor", () => {
       debts: [],
     });
     const view = render(
-      <QueryClientProvider client={client}>
+      <FinanceFeedbackProvider><QueryClientProvider client={client}>
         <FinanceTransactionEditor
           botId="bot"
           accounts={[
@@ -384,7 +385,7 @@ describe("FinanceTransactionEditor", () => {
           onClose={vi.fn()}
           onSaved={vi.fn()}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
     fireEvent.click(
@@ -454,7 +455,7 @@ describe("FinanceTransactionEditor", () => {
       debts: [],
     });
     const view = render(
-      <QueryClientProvider client={new QueryClient()}>
+      <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
         <FinanceTransactionEditor
           botId="bot"
           accounts={[
@@ -477,7 +478,7 @@ describe("FinanceTransactionEditor", () => {
           onClose={vi.fn()}
           onSaved={vi.fn()}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
     fireEvent.click(
@@ -517,12 +518,77 @@ describe("FinanceTransactionEditor", () => {
     );
   });
 
+  describe("save feedback", () => {
+    const renderOpen = () =>
+      render(
+        <FinanceFeedbackProvider>
+          <QueryClientProvider client={new QueryClient()}>
+            <FinanceTransactionEditor
+              botId="bot"
+              accounts={[
+                {
+                  id: "a",
+                  name: "Cash",
+                  iconPresentation: { type: "unicode", value: "💵" },
+                  type: "CASH",
+                  currency: "USD",
+                  openingBalance: "0",
+                  balance: "0",
+                  defaultCurrency: "USD",
+                },
+              ]}
+              categories={[]}
+              editing={null}
+              locale="en"
+              timezone="UTC"
+              initiallyOpenType="EXPENSE"
+              onClose={vi.fn()}
+              onSaved={vi.fn()}
+            />
+          </QueryClientProvider>
+        </FinanceFeedbackProvider>,
+      );
+
+    it("shows a body loader with a disabled footer, then closes with one saved alert", async () => {
+      let resolve!: (v: ConsumerFinanceTransaction) => void;
+      vi.mocked(consumerFinanceApi.createTransaction).mockReturnValue(
+        new Promise((r) => (resolve = r)),
+      );
+      const view = renderOpen();
+      fireEvent.change(view.container.querySelector('input[inputmode="decimal"]')!, {
+        target: { value: "5" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      expect(await screen.findByRole("status")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled();
+      expect(screen.queryByText(/processing/i)).not.toBeInTheDocument();
+      resolve({
+        id: "c", accountId: "a", type: "EXPENSE", purpose: "ORDINARY", amount: "5",
+        currency: "USD", occurredAt: "2026-08-21T12:00:00.000Z",
+      });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.getByText("Saved.")).toBeInTheDocument();
+    });
+
+    it("keeps the entered amount on error and shows exactly one alert without a loader", async () => {
+      vi.mocked(consumerFinanceApi.createTransaction).mockRejectedValue(new Error("offline"));
+      const view = renderOpen();
+      const amount = view.container.querySelector('input[inputmode="decimal"]')!;
+      fireEvent.change(amount, { target: { value: "5" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      expect(await screen.findAllByText("Could not save. Check the fields and try again.")).toHaveLength(1);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(amount).toHaveValue("5");
+      expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+    });
+  });
+
   it("keeps the editor open and shows an API mutation failure", async () => {
     vi.mocked(consumerFinanceApi.createTransaction).mockRejectedValue(
       new Error("offline"),
     );
     const view = render(
-      <QueryClientProvider client={new QueryClient()}>
+      <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
         <FinanceTransactionEditor
           botId="bot"
           accounts={[
@@ -545,7 +611,7 @@ describe("FinanceTransactionEditor", () => {
           onClose={vi.fn()}
           onSaved={vi.fn()}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     fireEvent.change(
       view.container.querySelector('input[inputmode="decimal"]')!,
@@ -597,7 +663,7 @@ describe("FinanceTransactionEditor", () => {
         nextCursor: null,
       });
       render(
-        <QueryClientProvider client={new QueryClient()}>
+        <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
           <FinanceTransactionEditor
             botId="bot"
             accounts={[account]}
@@ -609,7 +675,7 @@ describe("FinanceTransactionEditor", () => {
             onClose={vi.fn()}
             onSaved={onSaved}
           />
-        </QueryClientProvider>,
+        </QueryClientProvider></FinanceFeedbackProvider>,
       );
       fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
       fireEvent.click(screen.getByRole("option", { name: /Pay a regular payment/ }));
@@ -715,7 +781,7 @@ describe("FinanceTransactionEditor", () => {
         nextCursor: null,
       });
       render(
-        <QueryClientProvider client={client}>
+        <FinanceFeedbackProvider><QueryClientProvider client={client}>
           <FinanceTransactionEditor
             botId="bot"
             accounts={[account]}
@@ -727,7 +793,7 @@ describe("FinanceTransactionEditor", () => {
             onClose={vi.fn()}
             onSaved={vi.fn()}
           />
-        </QueryClientProvider>,
+        </QueryClientProvider></FinanceFeedbackProvider>,
       );
       fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
       fireEvent.click(screen.getByRole("option", { name: /Pay a regular payment/ }));
@@ -744,7 +810,7 @@ describe("FinanceTransactionEditor", () => {
 
     it("is offered only for a new expense", () => {
       render(
-        <QueryClientProvider client={new QueryClient()}>
+        <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
           <FinanceTransactionEditor
             botId="bot"
             accounts={[account]}
@@ -756,7 +822,7 @@ describe("FinanceTransactionEditor", () => {
             onClose={vi.fn()}
             onSaved={vi.fn()}
           />
-        </QueryClientProvider>,
+        </QueryClientProvider></FinanceFeedbackProvider>,
       );
       fireEvent.click(screen.getByRole("button", { name: /Actual income/ }));
       expect(
@@ -821,7 +887,7 @@ describe("FinanceTransactionEditor", () => {
         nextCursor: null,
       });
       render(
-        <QueryClientProvider client={new QueryClient()}>
+        <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
           <FinanceTransactionEditor
             botId="bot"
             accounts={[eurAccount, account]}
@@ -833,7 +899,7 @@ describe("FinanceTransactionEditor", () => {
             onClose={vi.fn()}
             onSaved={onSaved}
           />
-        </QueryClientProvider>,
+        </QueryClientProvider></FinanceFeedbackProvider>,
       );
       fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
       fireEvent.click(screen.getByRole("option", { name: /Investment contribution/ }));

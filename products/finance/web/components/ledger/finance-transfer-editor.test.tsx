@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -40,7 +41,7 @@ const renderEditor = (
   props: Partial<React.ComponentProps<typeof FinanceTransferEditor>> = {},
 ) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
       <FinanceTransferEditor
         botId="bot"
         accounts={accounts}
@@ -52,7 +53,7 @@ const renderEditor = (
         onSaved={vi.fn()}
         {...props}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider></FinanceFeedbackProvider>,
   );
 
 describe("FinanceTransferEditor", () => {
@@ -96,18 +97,18 @@ describe("FinanceTransferEditor", () => {
       onSaved: vi.fn(),
     };
     const view = render(
-      <QueryClientProvider client={client}>
+      <FinanceFeedbackProvider><QueryClientProvider client={client}>
         <FinanceTransferEditor
           key="create-transfer"
           {...props}
           editing={null}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     view.rerender(
-      <QueryClientProvider client={client}>
+      <FinanceFeedbackProvider><QueryClientProvider client={client}>
         <FinanceTransferEditor key={editing.id} {...props} editing={editing} />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
     expect(screen.getAllByDisplayValue("7")).toHaveLength(2);
     expect(screen.getByDisplayValue("Move")).toBeInTheDocument();
@@ -399,5 +400,36 @@ describe("FinanceTransferEditor", () => {
     expect(apiMocks.updateTransfer.mock.calls[0][2]).not.toHaveProperty(
       "toAmount",
     );
+  });
+
+  async function fillTransfer() {
+    fireEvent.click(screen.getByRole("button", { name: "Select account" }));
+    fireEvent.click(screen.getByRole("option", { name: /Card.*USD/ }));
+    fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "4" } });
+  }
+
+  it("shows the body loader with a disabled footer and then closes with one saved alert", async () => {
+    let resolve!: (v: unknown) => void;
+    apiMocks.createTransfer.mockReturnValue(new Promise((r) => (resolve = r)));
+    renderEditor({ initiallyOpen: true });
+    await fillTransfer();
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled();
+    expect(screen.queryByText(/processing/i)).not.toBeInTheDocument();
+    resolve({ id: "t" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("keeps the window and entered amount on error with one alert", async () => {
+    apiMocks.createTransfer.mockRejectedValue(new Error("boom"));
+    renderEditor({ initiallyOpen: true });
+    await fillTransfer();
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    expect(await screen.findAllByText("Could not save this transfer.")).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("4");
+    expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
   });
 });
