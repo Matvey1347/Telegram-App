@@ -184,6 +184,7 @@ describe("FinanceDebts", () => {
     fireEvent.change(within(dialog).getByLabelText("Amount"), { target: { value: "12" } });
     fireEvent.click(create);
     await within(dialog).findByRole("button", { name: "Check / retry repayment" });
+    expect(await screen.findByText(/could not be/i)).toBeInTheDocument();
     const first = api.settleDebt.mock.calls[0];
     unmount();
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ConsumerFinanceDebt } from "@telegram-system/shared";
 import {
@@ -43,7 +43,7 @@ export function FinanceDebtSettlementModal({
   pending: boolean;
 }) {
   const t = financeDebtsCopy(locale);
-  const [failed, setFailed] = useState(false);
+  const formId = useId();
   const accounts = useQuery({
     queryKey: consumerFinanceKeys.accounts(botId),
     queryFn: () => consumerFinanceLedgerApi.accounts(botId),
@@ -85,23 +85,42 @@ export function FinanceDebtSettlementModal({
     !!settlementDate;
   const submit = async (intent: DebtSettlementIntent | null) => {
     if (pending) return;
-    setFailed(false);
     try {
       await onCreate(intent);
       onClose();
     } catch {
-      setFailed(true);
+      // The parent reports the failure through a toast; the modal stays open.
     }
   };
 
   return (
     <Modal
       open
-      onClose={() => {
-        if (!pending) onClose();
-      }}
+      onClose={onClose}
       closeLabel={t.close}
+      loading={pending}
       title={t.createSettlement}
+      footer={
+        command ? undefined : (
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="cancel"
+              disabled={pending}
+              onClick={onClose}
+            >
+              {t.cancel}
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              disabled={pending || !valid || !normalizedAmount}
+            >
+              {pending ? t.saving : t.createTransaction}
+            </Button>
+          </div>
+        )
+      }
     >
       {command ? (
         <div className="space-y-3">
@@ -119,6 +138,7 @@ export function FinanceDebtSettlementModal({
         </div>
       ) : (
         <form
+          id={formId}
           className="grid gap-3 sm:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
@@ -203,27 +223,6 @@ export function FinanceDebtSettlementModal({
           <p className="text-xs text-neutral-400 sm:col-span-2">
             {t.settleDescription} {t.settlementCurrencyRequired}
           </p>
-          <div className="flex justify-end gap-2 sm:col-span-2">
-            <Button
-              type="button"
-              variant="cancel"
-              disabled={pending}
-              onClick={onClose}
-            >
-              {t.cancel}
-            </Button>
-            <Button
-              type="submit"
-              disabled={pending || !valid || !normalizedAmount}
-            >
-              {pending ? t.saving : t.createTransaction}
-            </Button>
-          </div>
-          {failed ? (
-            <div className="sm:col-span-2">
-              <ErrorState text={t.debtSettleError} />
-            </div>
-          ) : null}
         </form>
       )}
     </Modal>

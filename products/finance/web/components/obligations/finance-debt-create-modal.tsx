@@ -22,7 +22,6 @@ export function FinanceDebtCreateModal({
   loadingMore,
   pendingSettlement,
   retryingSettlement,
-  settlementFailed,
   onRetrySettlement,
 }: {
   debts: ConsumerFinanceDebt[];
@@ -38,7 +37,6 @@ export function FinanceDebtCreateModal({
   loadingMore: boolean;
   pendingSettlement: { amount: string; settlementDate: string } | null;
   retryingSettlement: boolean;
-  settlementFailed: boolean;
   onRetrySettlement: () => void;
 }) {
   const t = financeDebtsCopy(locale);
@@ -47,9 +45,30 @@ export function FinanceDebtCreateModal({
   const selectedDebt = debts.find((debt) => debt.id === debtId);
 
   return (
-    <Modal open onClose={() => { if (!retryingSettlement) onClose(); }} closeLabel={t.close} title={t.addDebt}>
+    <Modal
+      open
+      onClose={onClose}
+      closeLabel={t.close}
+      loading={retryingSettlement}
+      title={t.addDebt}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="cancel" disabled={retryingSettlement} onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button
+            disabled={retryingSettlement || (mode === "SETTLE" && (!selectedDebt || loadError))}
+            onClick={() => {
+              if (mode === "NEW") onCreateNew();
+              else if (selectedDebt) onSettle(selectedDebt);
+            }}
+          >
+            {mode === "NEW" ? t.continueToDebt : t.createTransaction}
+          </Button>
+        </div>
+      }
+    >
       <div className="space-y-3">
-        {settlementFailed ? <ErrorState text={t.debtSettleError} /> : null}
         <FormField label={t.debtModalAction}>
           <Select
             uiLocale={locale}
@@ -112,20 +131,6 @@ export function FinanceDebtCreateModal({
         ) : (
           <p className="text-sm text-neutral-400">{t.newDebtHelp}</p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button variant="cancel" disabled={retryingSettlement} onClick={onClose}>
-            {t.cancel}
-          </Button>
-          <Button
-            disabled={retryingSettlement || (mode === "SETTLE" && (!selectedDebt || loadError))}
-            onClick={() => {
-              if (mode === "NEW") onCreateNew();
-              else if (selectedDebt) onSettle(selectedDebt);
-            }}
-          >
-            {mode === "NEW" ? t.continueToDebt : t.createTransaction}
-          </Button>
-        </div>
       </div>
     </Modal>
   );

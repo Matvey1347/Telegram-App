@@ -2,7 +2,7 @@
 
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import { FinanceRegularPaymentFutureAmount } from "./finance-regular-payment-future-amount";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   ConsumerFinanceRegularPayment,
@@ -17,6 +17,7 @@ import {
   Modal,
   Select,
 } from "@consumer-finance/web/components/ui";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -55,6 +56,8 @@ export function FinanceRegularPaymentConfirm({
   onApplied: (payment: ConsumerFinanceRegularPayment) => void;
 }) {
   const t = financeRegularPaymentsCopy(locale);
+  const { pushToast } = useFinanceFeedback();
+  const formId = useId();
   const [amount, setAmount] = useState(payment.amount);
   const normalizedAmount = normalizePositiveFinanceAmount(amount);
   const amountError =
@@ -108,9 +111,11 @@ export function FinanceRegularPaymentConfirm({
       }),
     onSuccess: (result) => {
       onConfirmed(result);
+      pushToast(t.saved, "success");
       if (result.futureAmountUpdateRequired) setConfirmation(result);
       else onClose();
     },
+    onError: () => pushToast(t.actionError, "error"),
   });
   if (confirmation)
     return (
@@ -127,11 +132,32 @@ export function FinanceRegularPaymentConfirm({
   return (
     <Modal
       open
-      onClose={confirm.isPending ? () => undefined : onClose}
+      onClose={onClose}
       closeLabel={t.close}
+      loading={confirm.isPending}
       title={t.confirmPayment}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="cancel"
+            disabled={confirm.isPending}
+            onClick={onClose}
+          >
+            {t.cancel}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={!canConfirm || !normalizedAmount}
+          >
+            {confirm.isPending ? t.saving : t.confirmPayment}
+          </Button>
+        </div>
+      }
     >
       <form
+        id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           if (!canConfirm || !normalizedAmount) return;
@@ -244,27 +270,6 @@ export function FinanceRegularPaymentConfirm({
             ) : null}
           </div>
         )}
-        <div className="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="cancel"
-            disabled={confirm.isPending}
-            onClick={onClose}
-          >
-            {t.cancel}
-          </Button>
-          <Button
-            type="submit"
-            disabled={!canConfirm || !normalizedAmount}
-          >
-            {t.confirmPayment}
-          </Button>
-        </div>
-        {confirm.isError ? (
-          <div className="mt-3">
-            <ErrorState text={t.actionError} />
-          </div>
-        ) : null}
       </form>
     </Modal>
   );
