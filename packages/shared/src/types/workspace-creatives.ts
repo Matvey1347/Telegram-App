@@ -36,6 +36,8 @@ export interface WorkspaceCreative {
   post?: WorkspaceCreativePost;
   attachment: { name: string; mimeType: string } | null;
   comments: CreativeComment[];
+  /** Verdict from the funnel of the campaigns that used this creative (list only). */
+  performanceVerdict?: 'good' | 'bad' | 'insufficient_data';
 }
 
 export interface WorkspaceCreativePage {

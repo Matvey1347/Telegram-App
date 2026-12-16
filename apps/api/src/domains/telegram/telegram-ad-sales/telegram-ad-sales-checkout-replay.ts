@@ -9,6 +9,29 @@ type CheckoutIntent = Omit<CreateTelegramAdSaleCheckoutDto, 'payment'> & {
   payment?: CreateTelegramAdSaleCheckoutDto['payment'];
 };
 
+// Browsers add two-decimal shares as floats (0.57 + 1.34 = 1.9100000000000001).
+// Such noise is a few float ulps of the total; 1e-12 of it leaves room for
+// thousands of shares; the half-cent cap keeps every whole-cent difference
+// a mismatch, however large the total.
+const FLOAT_NOISE_RATIO = decimal('1e-12');
+const HALF_CENT = decimal('0.005');
+
+/** A split total's payment that differs from the total only by float noise is
+ * the total: store the exact amount the user agreed to. Real mismatches stay. */
+export function normalizeCheckoutPayment(
+  dto: CheckoutIntent,
+): CheckoutIntent['payment'] {
+  const { payment, priceAllocation } = dto;
+  if (!payment || priceAllocation?.mode !== 'PROPORTIONAL_BY_AUDIENCE') {
+    return payment;
+  }
+  const total = decimal(priceAllocation.totalAmount);
+  const noise = decimal(payment.amount).minus(total).abs();
+  return noise.lt(HALF_CENT) && noise.lte(total.abs().times(FLOAT_NOISE_RATIO))
+    ? { ...payment, amount: priceAllocation.totalAmount }
+    : payment;
+}
+
 export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
   if (dto.priceAllocation?.mode !== 'PROPORTIONAL_BY_AUDIENCE') {
     return dto.placements.map((placement) => placement.agreedPrice);

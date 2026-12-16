@@ -3654,8 +3654,10 @@ model AdCampaign {
   notes                         String?
   createdByUserId               String?
   assignedMemberId              String?
+  workspaceCreativeId           String?
 
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspaceCreative WorkspaceCreative? @relation(fields: [workspaceCreativeId], references: [id], onDelete: SetNull)
   telegramChannel   TelegramChannel    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
   advertisingSource AdvertisingSource? @relation(fields: [advertisingSourceId], references: [id], onDelete: SetNull)
   promo             Promo?             @relation("AdCampaignPrimaryPromo", fields: [promoId], references: [id], onDelete: SetNull)
@@ -3681,6 +3683,7 @@ model AdCampaign {
   updatedAt DateTime @updatedAt
 
   @@index([workspaceId, assignedMemberId])
+  @@index([workspaceCreativeId])
   @@index([workspaceId, telegramChannelId, excludeFromAnalytics], map: "AdCampaign_workspace_channel_analytics_idx")
 }
 
@@ -7452,6 +7455,7 @@ model WorkspaceCreative {
   workspace   Workspace                    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   attachment  WorkspaceCreativeAttachment?
   comments    WorkspaceCreativeComment[]
+  campaigns   AdCampaign[]
 
   @@index([workspaceId, section, id])
 }
