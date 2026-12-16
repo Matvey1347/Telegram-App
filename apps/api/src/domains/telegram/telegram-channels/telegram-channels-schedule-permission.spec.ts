@@ -4,6 +4,7 @@ import {
   NotFoundException,
   Scope,
 } from '@nestjs/common';
+import type { InjectionToken } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
@@ -93,7 +94,7 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
   let app: INestApplication;
   // Request-scoped like the real authorization service they share.
   const scoped = (
-    token: unknown,
+    token: InjectionToken,
     build: (a: WorkspaceAuthorizationService) => object,
   ) => ({
     provide: token,
