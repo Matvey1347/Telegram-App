@@ -139,6 +139,8 @@ test("prod acceptance is required only for critical classes, others get a smoke-
   assert.equal(needsProdAcceptance({ title: "Платежи и долги", body: "" }), true);
   assert.equal(needsProdAcceptance({ title: "Railway deploy и cron" }), true);
   assert.equal(needsProdAcceptance({ title: "Иконки категорий в UI", body: "перенос кнопки" }), false);
+  assert.equal(needsProdAcceptance({ title: "Смена валюты сделки", body: "пересчёт платежей и долгов" }), true);
+  assert.match(brief("build", { id: 1, title: "t" }, "a"), /Статус после мержа/);
   const smoke = brief("verify", { id: 5, title: "Иконки категорий в UI", body: "x" }, "abc");
   assert.match(smoke, /дымов/);
   assert.doesNotMatch(smoke, /preflight-channels/);
