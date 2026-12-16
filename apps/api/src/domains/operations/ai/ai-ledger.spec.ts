@@ -237,33 +237,6 @@ describe('AI locked admission and settlement', () => {
     expect(settled.webSearchCalls).toBe(1);
   });
 
-  it('prices audio by provider duration and retains the reservation when usage is missing', async () => {
-    const h = harness();
-    h.workspace.aiPostingUnlimited = true;
-    const data = Buffer.alloc(44 + 32000);
-    data.write('RIFF', 0); data.writeUInt32LE(data.length - 8, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16);
-    data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(16000, 24); data.writeUInt32LE(32000, 28);
-    data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(32000, 40);
-    const req = { ...h.request(), category: 'TELEGRAM_POSTING_PLAN' as const, businessObjectId: 'channel',
-      aiPosting: { channelId: 'channel', postingMode: 'TEST' as const }, audio: { mime: 'audio/wav' as const, data } };
-    await expect(h.admission.admit({ ...req, mode: 'AUTOMATIC' })).rejects.toThrow('AI_REQUEST_INVALID');
-    await expect(h.admission.admit({ ...req, audio: { mime: 'audio/wav', data: Buffer.from('invalid') } })).rejects.toThrow('AI_REQUEST_INVALID');
-    const first = await h.admission.admit(req);
-    expect(first.operation.reservedCost.toString()).toBe('0.0045');
-    expect(first.operation.model).toBe('gpt-transcribe');
-    const settled = await h.settlement.settle(first.operation, { generationStarted: true, usage: null, audioDurationSeconds: 1, errorCategory: null, providerModel: 'gpt-transcribe', providerRequestId: null });
-    expect(settled.status).toBe('SUCCEEDED');
-    expect(settled.actualCost?.toString()).toBe('0.000075');
-    expect(settled.inputTokens).toBeNull();
-    expect(h.tx.aiUsageDaily.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: expect.objectContaining({ source: 'LOCAL_UNSYNCED' }),
-    }));
-    const second = await h.admission.admit({ ...req, operationId: h.request().operationId });
-    const unknown = await h.settlement.settle(second.operation, { generationStarted: true, usage: null, errorCategory: null, providerModel: 'gpt-transcribe', providerRequestId: null });
-    expect(unknown.status).toBe('UNKNOWN');
-    expect(unknown.actualCost).toBeNull();
-    expect([...h.buckets.values()].every((b) => b.reserved.eq('0.0045'))).toBe(true);
-  });
   it('removes monetary caps only for explicitly unlimited AI Posting while retaining accounting and other AI limits', async () => {
     const h = harness();
     h.workspace.aiPostingUnlimited = true;

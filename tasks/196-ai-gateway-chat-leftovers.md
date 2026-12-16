@@ -3,7 +3,7 @@ id: 196
 title: Убрать из AI-gateway хвосты удалённого чата AI Posting (chatPlan, аудио-транскрипция)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 196
 depends: [195]
 links: PR задачи 195
