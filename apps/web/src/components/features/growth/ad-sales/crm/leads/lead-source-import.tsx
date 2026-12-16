@@ -70,7 +70,9 @@ export function LeadSourceImport({
       },
       {
         successMessage: (data) =>
-          `${t("Sources imported.")} Created ${data.created} · Existing ${data.existing} · Errors ${data.errors.length}`,
+          data.errors.length
+            ? ""
+            : `${t("Sources imported.")} Created ${data.created} · Existing ${data.existing} · Errors ${data.errors.length}`,
         errorMessage: t(
           "Import failed. Existing sources remain unchanged; retry explicitly.",
         ),

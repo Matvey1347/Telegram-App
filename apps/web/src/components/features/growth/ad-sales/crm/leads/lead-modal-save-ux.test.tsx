@@ -191,6 +191,7 @@ describe("source import modal save UX", () => {
       screen.getByRole("button", { name: "Import valid new sources" }),
     );
     await screen.findByText(/@new: NOT_FOUND/);
+    expect(pushToast).not.toHaveBeenCalledWith(expect.any(String), "success");
     expect(onClose).not.toHaveBeenCalled();
     expect(loader()).toBeNull();
   });
