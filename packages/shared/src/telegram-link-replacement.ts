@@ -22,15 +22,22 @@ export type LinkReplaceablePost = {
   buttonRows: TelegramPostButtonRows;
 };
 
-const LINK_PATTERN =
-  /\{\{invite_link\}\}|(?:https?:\/\/|tg:\/\/(?:resolve|join)\b|(?<![\w@./-])(?:t\.me|telegram\.me)\/)[^\s<>()"'[\]{}]*[^\s<>()"'[\]{}.,!?;:*_~|`]/gi;
+const URL_CHAR = String.raw`[^\s<>()"'[\]{}]`;
+const URL_END = String.raw`[^\s<>()"'[\]{}.,!?;:*_~|\x60]`;
+// A URL may contain balanced one-level parentheses (wikipedia style).
+const URL_GROUP = String.raw`\(${URL_CHAR}*\)`;
+const LINK_PATTERN = new RegExp(
+  String.raw`\{\{invite_link\}\}|(?:https?:\/\/|tg:\/\/(?:resolve|join)\b|(?<![\w@./-])(?:t\.me|telegram\.me)\/)(?:${URL_CHAR}|${URL_GROUP})*(?:${URL_END}|${URL_GROUP})`,
+  "gi",
+);
 
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 /**
@@ -107,11 +114,8 @@ export function replaceAllLinksInPost<T extends LinkReplaceablePost>(
       return replaced.count ? { ...button, url: replaced.value } : button;
     }),
   );
-  const textCount = Math.max(
-    text.count,
-    plain?.count ?? 0,
-    html?.count ?? 0,
-  );
+  // text, plain text and HTML repeat the same links: count them once.
+  const textCount = text.count || plain?.count || html?.count || 0;
   return {
     post: {
       ...post,

@@ -130,6 +130,30 @@ describe("replaceAllLinksInPost", () => {
     expect(result.post.text).toBe(`${NEW} and ${NEW}`);
   });
 
+  it("replaces a URL that contains balanced parentheses as a whole", () => {
+    const result = replaceAllLinksInPost(
+      post({
+        text: "[wiki](https://en.wikipedia.org/wiki/Foo_(bar)) and https://a.com/x_(1).",
+        buttonRows: [
+          [{ text: "W", url: "https://en.wikipedia.org/wiki/Foo_(bar)", style: "default" }],
+        ],
+      }),
+      NEW,
+    );
+    expect(result.post.text).toBe(`[wiki](${NEW}) and ${NEW}.`);
+    expect(result.post.buttonRows[0][0].url).toBe(NEW);
+  });
+
+  it("escapes single quotes so a single-quoted href stays intact", () => {
+    const result = replaceAllLinksInPost(
+      post({ text: "x", formattedHtml: "<a href='https://old.example'>go</a>" }),
+      "https://example.com/a'b",
+    );
+    expect(result.post.formattedHtml).toBe(
+      "<a href='https://example.com/a&#39;b'>go</a>",
+    );
+  });
+
   it("returns an unchanged post for a post without links", () => {
     const original = post({
       text: "Plain **bold** text",

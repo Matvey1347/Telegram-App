@@ -10,9 +10,11 @@ import { Button, FormField, Input } from "@/components/ui/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { ReusablePromoPost } from "./promo-invite-template";
 
-type Notice =
-  | { kind: "invalid" | "none" }
-  | { kind: "replaced"; count: number; previous: ReusablePromoPost };
+type Replaced = {
+  count: number;
+  previous: ReusablePromoPost;
+  result: ReusablePromoPost;
+};
 
 /** One new link replaces every link of the promo post (text, entities, buttons). */
 export function PromoLinkReplace({
@@ -34,36 +36,40 @@ export function PromoLinkReplace({
     fallback: string,
   ) => i18n?.t(`ads.promo_link_${key}`) ?? fallback;
   const [value, setValue] = useState("");
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [error, setError] = useState<"invalid" | "none" | null>(null);
+  const [replaced, setReplaced] = useState<Replaced | null>(null);
+  // Undo is offered only while the post is exactly what the replacement produced.
+  const canUndo = replaced !== null && replaced.result === post;
 
   const replace = () => {
     const link = normalizeReplacementLink(value);
-    if (!link) return setNotice({ kind: "invalid" });
+    if (!link) return setError("invalid");
     const result = replaceAllLinksInPost(post, link);
-    if (!result.replacedCount) return setNotice({ kind: "none" });
+    if (!result.replacedCount) return setError("none");
+    setError(null);
     onChange(result.post);
-    setNotice({
-      kind: "replaced",
+    setReplaced({
       count: result.replacedCount,
       previous: post,
+      result: result.post,
     });
   };
 
-  const message =
-    notice?.kind === "invalid"
+  const message = error
+    ? error === "invalid"
       ? copy("invalid", "Enter a valid http(s) link.")
-      : notice?.kind === "none"
-        ? copy("none", "The post has no links to replace.")
-        : notice?.kind === "replaced"
-          ? (i18n?.t("ads.promo_link_replaced", { count: notice.count }) ??
-            `Replaced links: ${notice.count}. Every link of the post now points to the new one.`)
-          : null;
+      : copy("none", "The post has no links to replace.")
+    : canUndo && replaced
+      ? (i18n?.t("ads.promo_link_replaced", { count: replaced.count }) ??
+        `Replaced links: ${replaced.count}. Every link of the post now points to the new one.`)
+      : null;
 
   return (
     <div className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-950/50 p-3">
       <FormField label={copy("label", "New link")}>
         <Input
           value={value}
+          aria-label={copy("label", "New link")}
           inputMode="url"
           autoCapitalize="none"
           autoCorrect="off"
@@ -71,7 +77,7 @@ export function PromoLinkReplace({
           placeholder={copy("placeholder", "https://t.me/+invite")}
           onChange={(event) => {
             setValue(event.target.value);
-            if (notice?.kind !== "replaced") setNotice(null);
+            setError(null);
           }}
         />
       </FormField>
@@ -85,14 +91,14 @@ export function PromoLinkReplace({
         >
           <Link2 size={15} /> {copy("replace", "Replace link")}
         </Button>
-        {notice?.kind === "replaced" ? (
+        {canUndo && replaced ? (
           <Button
             type="button"
             variant="secondary"
             className="w-full sm:w-auto"
             onClick={() => {
-              onChange(notice.previous);
-              setNotice(null);
+              onChange(replaced.previous);
+              setReplaced(null);
             }}
           >
             <Undo2 size={15} /> {copy("undo", "Undo")}
@@ -102,7 +108,7 @@ export function PromoLinkReplace({
       {message ? (
         <p
           role="status"
-          className={`text-xs ${notice?.kind === "replaced" ? "text-emerald-300" : "text-amber-300"}`}
+          className={`text-xs ${error ? "text-amber-300" : "text-emerald-300"}`}
         >
           {message}
         </p>
