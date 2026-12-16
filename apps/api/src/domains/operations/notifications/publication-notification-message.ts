@@ -27,7 +27,6 @@ type ChannelSource = {
   defaultInviteLink?: { url: string; isRevoked?: boolean } | null;
 };
 
-const unicode = (value: string): ResolvedEmoji => ({ type: 'unicode', value });
 
 export function publicationNotificationChannel(channel: ChannelSource, includeOtherIcons = false) {
   const icons = [channel.presentationIcon, channel.avatarEmojiIcon]
@@ -197,7 +196,7 @@ export function formatReportMoney(amount: string | null | undefined) {
 
 export function coverageNotificationLines(days: number, channels: PublicationNotificationChannel[]): PublicationNotificationLine[] {
   return [
-    { icon: unicode(days === 0 ? '⚠️' : '📅'), text: days === 0 ? 'Сегодня нет публикаций' : `Запас публикаций · ${days} дн.`, strong: true },
+    { icon: autopilotReportIcon(days === 0 ? 'error' : 'days'), text: days === 0 ? 'Сегодня нет публикаций' : `Запас публикаций · ${days} дн.`, strong: true },
     ...channels.map(({ title, iconPresentation }) => ({ text: title, icon: iconPresentation })),
   ];
 }

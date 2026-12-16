@@ -1,10 +1,8 @@
 import type {
   PublicationNotificationChannel,
   PublicationNotificationLine,
-  ResolvedEmoji,
 } from '@telegram-system/shared';
-
-const unicode = (value: string): ResolvedEmoji => ({ type: 'unicode', value });
+import { autopilotReportIcon } from './autopilot-report-icons';
 
 export type PublicationCheckRow = PublicationNotificationChannel & {
   href?: string;
@@ -47,7 +45,7 @@ export function publicationCheckMessages(
         channelIds: [],
         lines: [
           {
-            icon: unicode('🗓'),
+            icon: autopilotReportIcon('days'),
             text: `Сверка публикаций · ${day}.${month}.${year}`,
             strong: true,
           },
@@ -60,7 +58,7 @@ export function publicationCheckMessages(
       message.lines.push(
         { text: '' },
         {
-          icon: unicode(red ? '🔴' : '🟢'),
+          icon: autopilotReportIcon(red ? 'alert' : 'ok'),
           text: `${red ? 'Вышло не всё' : 'Всё вышло'} · ${total(red)}`,
           strong: true,
         },

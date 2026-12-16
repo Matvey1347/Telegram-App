@@ -32,6 +32,13 @@ const artwork = {
     'M36 28h28v44l-7-5-7 5-7-5-7 5z M44 41h12 M44 52h12',
   ],
   error: ['⚠️', '#A45224', 'M50 28l24 41H26z M50 44v9 M50 61h.1'],
+  days: [
+    '🗓',
+    '#255AAA',
+    'M30 33h40v38H30z M40 26v14 M60 26v14 M30 46h40 M38 57h5 M48 57h5 M58 57h5 M38 64h5 M48 64h5',
+  ],
+  ok: ['🟢', '#187653', 'M35 51l10 10 21-22'],
+  alert: ['🔴', '#AB3654', 'M50 30v24 M50 66h.1'],
 } as const;
 
 export type AutopilotReportIcon = keyof typeof artwork;
@@ -46,6 +53,9 @@ const documentIds: Record<AutopilotReportIcon, string> = {
   planning: '5834548363915176492',
   total: '5836810772298080408',
   error: '5834795539283059232',
+  days: '5841308393330974958',
+  ok: '5841727947211287271',
+  alert: '5841332462327702285',
 };
 
 export function autopilotReportIcon(key: AutopilotReportIcon): ResolvedEmoji {
