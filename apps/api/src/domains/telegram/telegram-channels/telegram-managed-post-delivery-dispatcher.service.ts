@@ -57,7 +57,8 @@ export class TelegramManagedPostDeliveryDispatcherService {
       post.telegramChannelId,
     );
     admission.throwIfAborted();
-    if (disposition.state === 'BLOCKED')
+    // A sender refusal is not final: the next sender may still take the post.
+    if (disposition.state === 'BLOCKED' && !disposition.senderRefused)
       throw new ManagedPostDeliveryBlockedError(
         'Telegram permanently rejected this publication; correct channel access or content',
       );
@@ -144,7 +145,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
           'Telegram outcome is uncertain; checking remote history before any resend',
         );
       }
-      if (outcome.state === 'BLOCKED')
+      if (outcome.state === 'BLOCKED' && !outcome.senderRefused)
         throw new Error(
           'Telegram rejected publication; channel access or content needs correction',
         );
@@ -217,7 +218,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
             Math.min(5, Math.max(0, (current?.deliveryAttemptCount ?? 1) - 1)),
       );
       const retryAt =
-        outcome.state === 'BLOCKED'
+        outcome.state === 'BLOCKED' && !outcome.senderRefused
           ? null
           : (outcome.retryAt ??
             new Date(

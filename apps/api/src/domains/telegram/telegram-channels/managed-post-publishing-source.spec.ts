@@ -245,6 +245,26 @@ describe('selectManagedPostPublishingSource after a sender refusal', () => {
     ).toMatchObject({ sourceId: 'free' });
   });
 
+  it('tries the reserve bot before MTProto once a bot refused an ordinary post', () => {
+    const all = [
+      source('account', TelegramSourceType.MTPROTO),
+      ordered('primary', 1),
+      ordered('reserve', 2),
+    ];
+    expect(
+      selectManagedPostPublishingSource(all, {
+        requiresBotApi: false,
+        refusedSenders: new Set(['BOT:primary']),
+      }),
+    ).toMatchObject({ sourceId: 'reserve' });
+    expect(
+      selectManagedPostPublishingSource(all, {
+        requiresBotApi: false,
+        refusedSenders: new Set(['BOT:primary', 'BOT:reserve']),
+      }),
+    ).toMatchObject({ sourceId: 'account' });
+  });
+
   it('has no source when every bot refused and the post needs Bot API', () => {
     expect(
       selectManagedPostPublishingSource([ordered('primary', 1)], {

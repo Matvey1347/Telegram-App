@@ -89,7 +89,14 @@ export class TelegramManagedPostSendJournalService {
       );
   }
 
-  async switchRefusedSource(input: ManagedPostSendInput) {
+  /**
+   * Hands an operation that cannot have reached Telegram (SENDER_REFUSED, or
+   * READY left by an interrupted failover) to another sender, under the claim.
+   */
+  async switchRefusedSource(
+    input: ManagedPostSendInput,
+    from: 'SENDER_REFUSED' | 'READY' = 'SENDER_REFUSED',
+  ) {
     const context = managedPostDeliveryContext.getStore();
     if (!context || context.postId !== input.postId)
       throw new Error('Publication claim required to switch sender');
@@ -108,7 +115,7 @@ export class TelegramManagedPostSendJournalService {
           AND operation."channelId" = ${input.channelId}
           AND operation.ordinal = ${input.ordinal}
           AND operation."payloadHash" = ${input.payloadHash}
-          AND operation.status = 'SENDER_REFUSED'
+          AND operation.status = ${from}
           AND (operation."sourceType" <> CAST(${input.sourceType} AS "TelegramSourceType")
                OR operation."sourceId" <> ${input.sourceId})
           AND EXISTS (
@@ -163,8 +170,10 @@ export class TelegramManagedPostSendJournalService {
       if (row.status === 'ACKED')
         return { key: row.id, acknowledged: true, messageIds: row.messageIds };
       // A definite sender refusal hands the operation over, under the claim.
-      if (row.status === 'SENDER_REFUSED') {
-        await this.switchRefusedSource(input);
+      // READY was never started, so a claim interrupted right after a switch
+      // may continue with whichever sender the next attempt selects.
+      if (row.status === 'SENDER_REFUSED' || row.status === 'READY') {
+        await this.switchRefusedSource(input, row.status);
         row =
           await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
             where,

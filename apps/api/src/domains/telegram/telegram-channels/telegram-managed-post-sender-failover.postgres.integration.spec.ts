@@ -176,6 +176,23 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
     ]);
   });
 
+  it('lets an interrupted failover continue with the sender the next claim picks', async () => {
+    await refuseWith(0, 'primary-bot');
+    await claimed(() => journal.begin(input(0, 'reserve-bot')));
+    await db.telegramManagedPostSendOperation.updateMany({
+      where: { postId },
+      data: { status: 'READY' },
+    });
+
+    await expect(journal.begin(input(0, 'primary-bot'))).rejects.toThrow();
+    const attempt = await claimed(() => journal.begin(input(0, 'third-bot')));
+
+    expect(attempt.acknowledged).toBe(false);
+    expect(await operations()).toMatchObject([
+      { sourceId: 'third-bot', status: 'STARTED' },
+    ]);
+  });
+
   it('lists the senders that refused this post and nothing else', async () => {
     await refuseWith(0, 'primary-bot');
     await journal.begin(input(1, 'other-bot'));

@@ -72,6 +72,16 @@ export function selectManagedPostPublishingSource<T extends PublishSource>(
       source.sourceId === options.preferredBotSourceId,
   );
   if (options.requiresBotApi) return bot;
+  // After a bot refused, the remaining bots come before MTProto (plan 5.2).
+  if (
+    bot &&
+    allSources.some(
+      (source) =>
+        source.sourceType === TelegramSourceType.BOT &&
+        options.refusedSenders?.has(senderKey(source)),
+    )
+  )
+    return bot;
 
   return (
     orderedMtprotoPublishingSources(

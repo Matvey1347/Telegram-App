@@ -205,7 +205,7 @@ describe('durable publication dispatch', () => {
     );
   });
 
-  it('stops after the last sender refuses and leaves the post blocked', async () => {
+  it('stops after the last sender refuses and retries later instead of blocking forever', async () => {
     const test = setup();
     test.journal.summarise
       .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // admission
@@ -225,10 +225,24 @@ describe('durable publication dispatch', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           status: 'FAILED',
-          deliveryNextAttemptAt: null,
+          deliveryNextAttemptAt: expect.any(Date),
         }),
       }),
     );
+  });
+
+  it('continues with the next sender when an earlier claim ended on a sender refusal', async () => {
+    const test = setup();
+    test.journal.summarise.mockResolvedValue({
+      state: 'BLOCKED',
+      retryAt: null,
+      senderRefused: true,
+    });
+
+    await expect(test.service.dispatch(post)).resolves.toBe(true);
+    await flush();
+
+    expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(1);
   });
 
   it('does not try another sender after a content rejection', async () => {
