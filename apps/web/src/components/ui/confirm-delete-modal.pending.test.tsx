@@ -3,7 +3,8 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ConfirmDeleteModal } from "./confirm-delete-modal";
 
-const control = { fail: false };
+const control = { fail: false, release: () => undefined as void };
+let gate: Promise<void> = Promise.resolve();
 
 function Harness() {
   const [open, setOpen] = useState(true);
@@ -18,7 +19,7 @@ function Harness() {
       onConfirm={async () => {
         setPending(true);
         try {
-          await new Promise((resolve) => setTimeout(resolve, 5));
+          await gate;
           if (control.fail) throw new Error("nope");
           setOpen(false);
         } finally {
@@ -32,16 +33,19 @@ function Harness() {
 describe("ConfirmDeleteModal pending state", () => {
   it("shows the loader with a disabled footer, then closes on success", async () => {
     control.fail = false;
+    gate = new Promise<void>((resolve) => { control.release = resolve; });
     render(<Harness />);
     expect(document.querySelector("[data-modal-loader]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
     await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    control.release();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("stays open without loader when the action fails", async () => {
     control.fail = true;
+    gate = Promise.resolve();
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
     await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
