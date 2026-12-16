@@ -335,6 +335,7 @@ function UserSupportModal({
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button
+                  loading={repair.isPending && repair.variables?.resetOnboarding === false}
                   disabled={repair.isPending}
                   onClick={() => repair.mutate({ resetOnboarding: false })}
                 >
@@ -342,6 +343,7 @@ function UserSupportModal({
                 </Button>
                 <Button
                   variant="secondary"
+                  loading={repair.isPending && repair.variables?.resetOnboarding === true}
                   disabled={repair.isPending}
                   onClick={() => repair.mutate({ resetOnboarding: true })}
                 >

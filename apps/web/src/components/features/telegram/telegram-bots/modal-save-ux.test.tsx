@@ -63,4 +63,27 @@ describe("Telegram bot modals save UX", () => {
       channelsError={false} onClose={vi.fn()} onSave={vi.fn()} />);
     expectBusy();
   });
+
+  it("while saving the primary button is busy and the body (with its buttons) is inert", () => {
+    const props = { config: { environment: "LOCAL", bot } as never, onClose: vi.fn(), onSubmit: vi.fn() };
+    render(<RuntimeProfileModal {...props} saving />);
+    const button = screen.getByRole("button", { name: /Update bot name/ });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button.closest("[inert]")).not.toBeNull();
+  });
+
+  it("submitting calls onSubmit once and error (saving false again) leaves the typed data", () => {
+    const onSubmit = vi.fn();
+    const props = { config: { environment: "LOCAL", bot } as never, onClose: vi.fn(), onSubmit };
+    const { rerender } = render(<RuntimeProfileModal {...props} saving={false} />);
+    fireEvent.change(screen.getByPlaceholderText("Finance Bot"), { target: { value: "Kept" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Update bot name/ }));
+    expect(onSubmit).toHaveBeenCalledWith({ name: "Kept" });
+    rerender(<RuntimeProfileModal {...props} saving />);
+    rerender(<RuntimeProfileModal {...props} saving={false} />);
+    expect(screen.getByDisplayValue("Kept")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });
