@@ -29,4 +29,4 @@ estimate: 3
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
 
 
-Срез 1 (PR этой ветки): investment-action-modal, investment-editor (+родители), debt-editor. Остаток вынесен в задачу 234. Read-only окна истории (`finance-regular-payment-history`, `finance-savings-history`) правок не требуют.
+Срез 1 (PR этой ветки): investment-action-modal, investment-editor (+родители), debt-editor. Остаток вынесен в задачу 235. Read-only окна истории (`finance-regular-payment-history`, `finance-savings-history`) правок не требуют.

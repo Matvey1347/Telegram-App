@@ -1,10 +1,10 @@
 ---
-id: 234
+id: 235
 title: Единый UX сохранения в модалках: Groshly: остаток 227 (долги: создание/погашение; регулярные платежи)
 project: groshly
 stage: 2
 status: queued
-order: 234
+order: 235
 depends: [227]
 links: задача 227, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
 origin: owner
