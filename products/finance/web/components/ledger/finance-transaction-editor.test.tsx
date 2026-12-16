@@ -276,6 +276,8 @@ describe("FinanceTransactionEditor", () => {
       ),
     );
     expect(onSaved).toHaveBeenCalledWith(created);
+    expect(await screen.findAllByText("Saved.")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("records an ordinary expense without an opaque analytics-share field", async () => {
