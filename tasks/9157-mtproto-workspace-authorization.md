@@ -3,7 +3,7 @@ id: 9157
 title: Проверять права роли для управления MTProto-аккаунтами
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 0
 depends: []
 links: R157; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-accounts.controller.ts; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-removal.service.ts
