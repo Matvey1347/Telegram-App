@@ -16,6 +16,7 @@ import {
 } from './telegram-managed-post-send-journal.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
+import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import {
   deliverTelegramManagedPostViaBot,
   type TelegramBotDeliveryOperation,
@@ -199,6 +200,141 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: 'STARTED', attemptCount: 1 });
+  });
+
+  it('switches a refused sender only while holding the post delivery claim', async () => {
+    await journal.begin(input());
+    await journal.rejected(
+      (
+        await db.telegramManagedPostSendOperation.findFirstOrThrow({
+          where: { postId },
+        })
+      ).id,
+      { errorCode: 401, message: 'Unauthorized' },
+    );
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        status: 'PUBLISHING',
+        deliveryClaimOwner: 'owner',
+        deliveryClaimExpiresAt: new Date(Date.now() + 30_000),
+      },
+    });
+    const next = { ...input(), sourceId: 'backup-bot' };
+    await expect(journal.switchRefusedSource(next)).rejects.toThrow();
+    await managedPostDeliveryContext.run(
+      { postId, owner: 'owner', signal: new AbortController().signal },
+      () => journal.switchRefusedSource(next),
+    );
+    const row = await db.telegramManagedPostSendOperation.findFirstOrThrow({
+      where: { postId },
+    });
+    expect(row).toMatchObject({ status: 'READY', sourceId: 'backup-bot' });
+  });
+
+  it('does not switch an uncertain, accepted or content-blocked operation', async () => {
+    for (const status of ['STARTED', 'UNKNOWN', 'ACKED', 'BLOCKED']) {
+      await db.telegramManagedPostSendOperation.deleteMany({
+        where: { postId },
+      });
+      await journal.begin(input());
+      await db.telegramManagedPostSendOperation.updateMany({
+        where: { postId },
+        data: { status },
+      });
+      await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: {
+          status: 'PUBLISHING',
+          deliveryClaimOwner: 'owner',
+          deliveryClaimExpiresAt: new Date(Date.now() + 30_000),
+        },
+      });
+      await expect(
+        managedPostDeliveryContext.run(
+          { postId, owner: 'owner', signal: new AbortController().signal },
+          () =>
+            journal.switchRefusedSource({ ...input(), sourceId: 'backup-bot' }),
+        ),
+      ).rejects.toThrow();
+      expect(
+        await db.telegramManagedPostSendOperation.findFirstOrThrow({
+          where: { postId },
+        }),
+      ).toMatchObject({ status, sourceId: input().sourceId });
+    }
+  });
+
+  it('does not switch after the delivery claim expires', async () => {
+    await journal.begin(input());
+    await journal.rejected(
+      (
+        await db.telegramManagedPostSendOperation.findFirstOrThrow({
+          where: { postId },
+        })
+      ).id,
+      { errorCode: 401 },
+    );
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        status: 'PUBLISHING',
+        deliveryClaimOwner: 'owner',
+        deliveryClaimExpiresAt: new Date(Date.now() - 1),
+      },
+    });
+    await expect(
+      managedPostDeliveryContext.run(
+        { postId, owner: 'owner', signal: new AbortController().signal },
+        () =>
+          journal.switchRefusedSource({ ...input(), sourceId: 'backup-bot' }),
+      ),
+    ).rejects.toThrow();
+    expect(
+      await db.telegramManagedPostSendOperation.findFirstOrThrow({
+        where: { postId },
+      }),
+    ).toMatchObject({ status: 'SENDER_REFUSED', sourceId: input().sourceId });
+  });
+
+  it('lets only one concurrent sender switch win', async () => {
+    await journal.begin(input());
+    await journal.rejected(
+      (
+        await db.telegramManagedPostSendOperation.findFirstOrThrow({
+          where: { postId },
+        })
+      ).id,
+      { errorCode: 401 },
+    );
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        status: 'PUBLISHING',
+        deliveryClaimOwner: 'owner',
+        deliveryClaimExpiresAt: new Date(Date.now() + 30_000),
+      },
+    });
+    const results = await managedPostDeliveryContext.run(
+      { postId, owner: 'owner', signal: new AbortController().signal },
+      () =>
+        Promise.allSettled([
+          journal.switchRefusedSource({ ...input(), sourceId: 'backup-a' }),
+          secondJournal.switchRefusedSource({
+            ...input(),
+            sourceId: 'backup-b',
+          }),
+        ]),
+    );
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(
+      await db.telegramManagedPostSendOperation.findFirstOrThrow({
+        where: { postId },
+      }),
+    ).toMatchObject({ status: 'READY' });
   });
 
   it('does not resend after Telegram accepted a request but the response was lost', async () => {
