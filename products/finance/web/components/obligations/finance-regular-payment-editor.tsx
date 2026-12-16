@@ -165,6 +165,7 @@ export function FinanceRegularPaymentEditor({
           className="w-full"
           type="submit"
           form={formId}
+          loading={save.isPending}
           disabled={!valid || !normalizedAmount || save.isPending}
         >
           {save.isPending ? t.saving : t.save}

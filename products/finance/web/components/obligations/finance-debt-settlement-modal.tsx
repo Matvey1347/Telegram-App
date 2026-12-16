@@ -114,6 +114,7 @@ export function FinanceDebtSettlementModal({
             <Button
               type="submit"
               form={formId}
+              loading={pending}
               disabled={pending || !valid || !normalizedAmount}
             >
               {pending ? t.saving : t.createTransaction}

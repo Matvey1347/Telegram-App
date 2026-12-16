@@ -57,6 +57,7 @@ export function FinanceDebtCreateModal({
             {t.cancel}
           </Button>
           <Button
+            loading={retryingSettlement}
             disabled={retryingSettlement || (mode === "SETTLE" && (!selectedDebt || loadError))}
             onClick={() => {
               if (mode === "NEW") onCreateNew();

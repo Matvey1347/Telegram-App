@@ -57,7 +57,7 @@ export function FinanceRegularPaymentFutureAmount({
           >
             {t.noKeep}
           </Button>
-          <Button disabled={apply.isPending} onClick={() => apply.mutate()}>
+          <Button loading={apply.isPending} disabled={apply.isPending} onClick={() => apply.mutate()}>
             {apply.isPending ? t.saving : t.yesApply}
           </Button>
         </div>

@@ -149,6 +149,7 @@ export function FinanceRegularPaymentConfirm({
           <Button
             type="submit"
             form={formId}
+            loading={confirm.isPending}
             disabled={!canConfirm || !normalizedAmount}
           >
             {confirm.isPending ? t.saving : t.confirmPayment}
