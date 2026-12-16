@@ -17,7 +17,7 @@ import {
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
 import type { AdSaleModal } from "../ad-sale-modal";
@@ -32,7 +32,7 @@ export function CrmAdSaleLauncher({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { startOperation } = useAppToast();
+  const saleAction = useModalAction();
   const idempotencyKey = useRef<string | null>(null);
   const { channels } = useAdSalesChannels(open);
   const accountsQuery = useQuery({
@@ -63,13 +63,6 @@ export function CrmAdSaleLauncher({
     mutationFn: async (payload: SubmitPayload) => {
       const key = idempotencyKey.current ?? crypto.randomUUID();
       idempotencyKey.current = key;
-      const operation = startOperation({
-        id: `crm-ad-sale-create:${Date.now()}`,
-        title: "Creating ad sale",
-        message: "Saving the sale and reserving its placements…",
-        current: 0,
-        total: 1 + payload.placements.filter((item) => item.managedPostDraft).length * 2,
-      });
       try {
         const result = await telegramAdSalesApi.checkoutSaleWorkflow(
           {
@@ -111,14 +104,13 @@ export function CrmAdSaleLauncher({
                   idempotencyKey: key,
                 },
           },
-          (item, current, total) => operation.update({ message: item.message, current, total }),
+          () => undefined,
         );
         if (result.failures.length) {
           await invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
           throw new Error(result.failures[0]?.message);
         }
         idempotencyKey.current = null;
-        operation.succeed({ message: "Ad sale created." });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
@@ -136,9 +128,6 @@ export function CrmAdSaleLauncher({
         return result;
       } catch (error) {
         await invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
-        operation.fail({
-          message: error instanceof Error ? error.message : "Could not create the ad sale.",
-        });
         throw error;
       }
     },
@@ -161,7 +150,15 @@ export function CrmAdSaleLauncher({
       systemBotConnected={systemBotQuery.data?.connected}
       systemBotUsername={systemBotQuery.data?.username}
       systemBotWorkspaceId={systemBotQuery.data?.currentWorkspaceId}
-      submitAdSale={(payload) => checkout.mutateAsync(payload)}
+      submitAdSale={async (payload) => {
+        const result = await saleAction.run(() => checkout.mutateAsync(payload), {
+          successMessage: "Ad sale created.",
+          rethrow: true,
+        });
+        if (result.status !== "success") throw new Error("Could not create the ad sale.");
+        return result.value;
+      }}
+      submitting={saleAction.pending}
     />
   );
 }
