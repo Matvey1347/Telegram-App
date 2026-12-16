@@ -270,6 +270,30 @@ export function WorkspaceMemberFinance({
         open={salaryAction !== null}
         onClose={closeSalaryAction}
         loading={mutation.isPending}
+        footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={closeSalaryAction}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            loading={mutation.isPending}
+            disabled={
+              enteredAmount <= 0 ||
+              enteredAmount > maximum ||
+              (salaryAction === "pay" && !accountId)
+            }
+            onClick={() => mutation.mutate()}
+          >
+            {salaryAction === "pay" ? (
+              <Banknote size={15} />
+            ) : (
+              <TrendingUp size={15} />
+            )}
+            Confirm
+          </Button>
+        </div>
+        }
         title={salaryAction === "pay" ? "Pay salary" : "Invest salary"}
         titleIcon={
           salaryAction === "pay" ? (
@@ -310,28 +334,6 @@ export function WorkspaceMemberFinance({
               />
             </FormField>
           ) : null}
-        </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={closeSalaryAction}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            loading={mutation.isPending}
-            disabled={
-              enteredAmount <= 0 ||
-              enteredAmount > maximum ||
-              (salaryAction === "pay" && !accountId)
-            }
-            onClick={() => mutation.mutate()}
-          >
-            {salaryAction === "pay" ? (
-              <Banknote size={15} />
-            ) : (
-              <TrendingUp size={15} />
-            )}
-            Confirm
-          </Button>
         </div>
       </Modal>
     </>

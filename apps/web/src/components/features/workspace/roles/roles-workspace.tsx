@@ -323,6 +323,21 @@ export function RolesWorkspace() {
         open={!!assigning}
         onClose={() => setAssigning(null)}
         loading={assign.isPending}
+        footer={
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-neutral-400">{assignedCount} selected</span>
+            <Button
+              loading={assign.isPending}
+              disabled={!assigning || assignedCount === 0}
+              onClick={() =>
+                assigning &&
+                assign.mutate({ roleId: assigning.id, ids: [...memberIds] })
+              }
+            >
+              Assign selected
+            </Button>
+          </div>
+        }
         title={`Assign ${assigning?.name ?? "role"}`}
         size="sm"
       >
@@ -374,21 +389,6 @@ export function RolesWorkspace() {
           Selected members will be moved from their current role. Existing
           assignments not selected stay unchanged.
         </p>
-        <div className="mt-5 flex items-center justify-between">
-          <span className="text-xs text-neutral-400">
-            {assignedCount} selected
-          </span>
-          <Button
-            loading={assign.isPending}
-            disabled={!assigning || assignedCount === 0}
-            onClick={() =>
-              assigning &&
-              assign.mutate({ roleId: assigning.id, ids: [...memberIds] })
-            }
-          >
-            Assign selected
-          </Button>
-        </div>
       </Modal>
       <ConfirmDeleteModal
         open={!!deleting}

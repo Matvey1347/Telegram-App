@@ -56,12 +56,13 @@ it("creates a workspace, adds it to the cached list and switches to it", async (
 
 it("keeps the form open after a failed create so the same name can be retried", async () => {
   const { switchWorkspace } = setup();
-  vi.spyOn(workspacesApi, "create").mockRejectedValueOnce(new Error("offline"));
+  const create = vi.spyOn(workspacesApi, "create").mockRejectedValueOnce(new Error("offline"));
   fireEvent.click(screen.getByRole("button", { name: "navigation.createWorkspace" }));
   const form = within(screen.getByRole("dialog"));
   const input = form.getByLabelText("navigation.workspaceName");
   fireEvent.change(input, { target: { value: "My workspace" } });
   fireEvent.click(form.getByRole("button", { name: "navigation.createWorkspace" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy"));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   expect(form.queryByRole("alert")).toBeNull();

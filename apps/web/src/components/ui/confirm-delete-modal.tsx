@@ -67,6 +67,23 @@ function ConfirmDeleteModalContent({
     <Modal
       open
       loading={pending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            {t?.("common.cancel") ?? "Cancel"}
+          </Button>
+          <Button
+            variant="danger"
+            loading={pending}
+            onClick={() => {
+              if (autoCloseOnConfirm) onClose();
+              void Promise.resolve(onConfirm()).catch(() => undefined);
+            }}
+          >
+            <span className="inline-flex items-center gap-2">{resolvedLabel}</span>
+          </Button>
+        </div>
+      }
       onClose={() => { if (!pending) onClose(); }}
       title={t?.("common.confirmDeletion") ?? "Confirm deletion"}
       titleIcon={<Trash2 size={18} aria-hidden="true" />}
@@ -79,23 +96,6 @@ function ConfirmDeleteModalContent({
         <p className="mb-3 text-sm text-amber-300">{description}</p>
       ) : null}
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" disabled={pending} onClick={onClose}>
-          {t?.("common.cancel") ?? "Cancel"}
-        </Button>
-        <Button
-          variant="danger"
-          loading={pending}
-          onClick={() => {
-            if (autoCloseOnConfirm) onClose();
-            void Promise.resolve(onConfirm()).catch(() => undefined);
-          }}
-        >
-          <span className="inline-flex items-center gap-2">
-            {resolvedLabel}
-          </span>
-        </Button>
-      </div>
     </Modal>
   );
 }
