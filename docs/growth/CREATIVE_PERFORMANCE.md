@@ -1,0 +1,12 @@
+# Creative performance verdict
+
+Code: `apps/api/src/domains/growth/creative-performance.ts` (one service; reuse it, do not copy thresholds).
+Inputs come from `buildCampaignFunnel` (views, requests, subscribers remaining after admission, cost).
+
+- Sample gate: views >= 1000 and requests >= 20, else `insufficient_data` ("мало данных").
+- bad: views->requests < 0.5%, or requests->subscribers < 30%, or cost per subscriber > 1.25x benchmark.
+- good: views->requests >= 2%, requests->subscribers >= 60%, cost per subscriber <= 0.8x benchmark (if a benchmark exists).
+- Anything between stays `insufficient_data`.
+
+Status: step 1 service + tests; step 2 verdict `analytics.creativeVerdict` on campaign list/detail API and badge on the campaign tile (per-campaign funnel, no benchmark yet).
+Not covered: workspace creatives encyclopedia has no link to campaigns/placements (only `creativeKey` hash on placements); aggregation per creative needs that link.

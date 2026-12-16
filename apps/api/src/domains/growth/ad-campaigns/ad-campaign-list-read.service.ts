@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { buildCampaignFunnel, retainedAfterAdmission } from '../campaign-funnel';
+import { evaluateCreativePerformance } from '../creative-performance';
 import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
@@ -358,6 +359,12 @@ export class AdCampaignListReadService {
     const attributedCount = effectiveJoined == null || requestedCount == null
       ? null : effectiveJoined + requestedCount;
     const costAmount = Number(row.price);
+    const funnelInput = {
+      cost: costAmount,
+      views: row.sourcePostViews ?? null,
+      requests: requestedCount,
+      subscribers: retainedAfterAdmission({ estimatedActive: null, joined: effectiveJoined }),
+    };
     const { presentationIcon, ...channel } = row.telegramChannel;
     return {
       ...row,
@@ -404,12 +411,8 @@ export class AdCampaignListReadService {
             ? costAmount / attributedCount
             : null,
         costPerNetSubscriber: null,
-        funnel: buildCampaignFunnel({
-          cost: costAmount,
-          views: row.sourcePostViews ?? null,
-          requests: requestedCount,
-          subscribers: retainedAfterAdmission({ estimatedActive: null, joined: effectiveJoined }),
-        }),
+        funnel: buildCampaignFunnel(funnelInput),
+        creativeVerdict: evaluateCreativePerformance(funnelInput),
         attributionSource: 'mtproto_invite_link_usage',
       },
     };
