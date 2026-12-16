@@ -1,10 +1,9 @@
 "use client";
 
-import { Check, CheckCircle2, Clipboard, FileJson, Upload } from "lucide-react";
+import { Check, Clipboard, FileJson, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ConsumerFinanceImportProgress,
-  ConsumerFinanceImportResult,
 } from "@telegram-system/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,6 +12,7 @@ import {
 } from "@consumer-finance/web/lib/api/consumer-finance-portability-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { Button, Modal } from "@consumer-finance/web/components/ui";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeSettingsCopy } from "@consumer-finance/web/components/i18n/settings";
 import { financeImportInstructions } from "@consumer-finance/web/components/shared/finance-import-instructions";
@@ -52,6 +52,7 @@ export function FinanceImportModal({
 }) {
   const copy = financeSettingsCopy(locale);
   const queryClient = useQueryClient();
+  const { pushToast } = useFinanceFeedback();
   const abortRef = useRef<AbortController | null>(null);
   const replacementRef = useRef<{ digest: string; command: string } | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
@@ -64,10 +65,6 @@ export function FinanceImportModal({
   const [progress, setProgress] =
     useState<ConsumerFinanceImportProgress | null>(null);
   const [step, setStep] = useState({ current: 0, total: 15 });
-  const [result, setResult] = useState<ConsumerFinanceImportResult | null>(
-    null,
-  );
-  const [error, setError] = useState<ImportError | null>(null);
   const [importing, setImporting] = useState(false);
   const instructions = useMemo(
     () => financeImportInstructions(locale),
@@ -85,8 +82,6 @@ export function FinanceImportModal({
 
   const selectFile = async (next: File | null) => {
     if (importing) return;
-    setResult(null);
-    setError(null);
     setProgress(null);
     setFileError("");
     setFile(null);
@@ -122,8 +117,6 @@ export function FinanceImportModal({
     const controller = new AbortController();
     abortRef.current = controller;
     setImporting(true);
-    setError(null);
-    setResult(null);
     setStep({ current: 0, total: 15 });
     try {
       const storageKey = `finance-replacement:${botId}`;
@@ -152,17 +145,26 @@ export function FinanceImportModal({
       setFile(null);
       setConfirmed(false);
       setProgress(null);
-      setResult(imported);
       await queryClient.invalidateQueries({
         queryKey: consumerFinanceKeys.root(botId),
       });
+      pushToast(
+        `${copy.importComplete}. ${
+          imported.duplicate
+            ? copy.importDuplicate
+            : `${copy.importedRecords}: ${imported.imported}`
+        }`,
+        "success",
+      );
+      close();
     } catch (reason) {
       if (reason instanceof Error && reason.name === "AbortError") {
         setProgress(null);
         setStep({ current: 0, total: 15 });
         return;
       }
-      setError(reason as ImportError);
+      const err = reason as ImportError;
+      pushToast(`${copy.importError}: ${err.path ? `${err.path}: ` : ""}${err.message}`, "error");
     } finally {
       abortRef.current = null;
       setImporting(false);
@@ -176,8 +178,6 @@ export function FinanceImportModal({
     setConfirmed(false);
     setMode("ADD");
     setProgress(null);
-    setResult(null);
-    setError(null);
     setCopyDone(false);
     if (copiedTimerRef.current !== null) {
       window.clearTimeout(copiedTimerRef.current);
@@ -194,6 +194,30 @@ export function FinanceImportModal({
       title={copy.importTitle}
       size="xl"
       closeLabel={copy.closeImport}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          {importing ? (
+            <Button
+              variant="secondary"
+              onClick={() => abortRef.current?.abort()}
+            >
+              {copy.cancelImport}
+            </Button>
+          ) : (
+            <Button variant="cancel" onClick={close}>
+              {copy.cancel}
+            </Button>
+          )}
+          <Button
+            loading={importing}
+            disabled={!file || !confirmed || importing}
+            onClick={() => void runImport()}
+          >
+            <Upload size={16} />
+            {importing ? copy.importingData : copy.startImport}
+          </Button>
+        </div>
+      }
     >
       <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
         <section className="min-w-0">
@@ -228,7 +252,6 @@ export function FinanceImportModal({
         </section>
 
         <section className="flex min-w-0 flex-col gap-3">
-          {!result ? (
             <label
               className={`flex min-h-44 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center transition ${dragging ? "border-sky-400 bg-sky-500/10" : "border-neutral-600 bg-neutral-950/50 hover:border-neutral-500 hover:bg-neutral-800/50"}`}
               onDragEnter={(event) => {
@@ -274,14 +297,12 @@ export function FinanceImportModal({
                 </>
               )}
             </label>
-          ) : null}
           {fileError ? (
             <p role="alert" className="text-sm text-rose-300">
               {fileError}
             </p>
           ) : null}
 
-          {!result ? (
             <fieldset className="rounded-xl border border-neutral-800 bg-neutral-950/45 p-3">
               <legend className="px-1 text-sm font-medium text-neutral-200">
                 {copy.importMode}
@@ -303,8 +324,6 @@ export function FinanceImportModal({
                       onClick={() => {
                         setMode(value);
                         setConfirmed(false);
-                        setResult(null);
-                        setError(null);
                       }}
                       className={`min-h-10 rounded-lg px-3 text-sm font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300 ${active ? (destructive ? "bg-rose-950 text-rose-200 shadow-[inset_0_0_0_1px_rgb(244_63_94/0.5)]" : "bg-sky-600 text-white") : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"}`}
                     >
@@ -323,9 +342,7 @@ export function FinanceImportModal({
                   : copy.importModeAddHelp}
               </p>
             </fieldset>
-          ) : null}
 
-          {!result ? (
             <label
               className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm leading-5 ${mode === "REPLACE" ? "border-rose-900/80 bg-rose-950/20 text-rose-100" : "border-neutral-800 bg-neutral-950/45 text-neutral-300"}`}
             >
@@ -342,9 +359,8 @@ export function FinanceImportModal({
                   : copy.importAddsData}
               </span>
             </label>
-          ) : null}
 
-          {!result && (progress || importing) ? (
+          {progress || importing ? (
             <div
               role="status"
               aria-live="polite"
@@ -366,58 +382,6 @@ export function FinanceImportModal({
               </p>
             </div>
           ) : null}
-
-          {result ? (
-            <div className="rounded-xl border border-emerald-900/70 bg-emerald-950/20 p-3 text-sm">
-              <div className="flex items-center gap-2 font-medium text-emerald-200">
-                <CheckCircle2 size={17} /> {copy.importComplete}
-              </div>
-              <p className="mt-2 text-neutral-300">
-                {result.duplicate
-                  ? copy.importDuplicate
-                  : `${copy.importedRecords}: ${result.imported}`}
-              </p>
-            </div>
-          ) : null}
-
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-xl border border-rose-900/70 bg-rose-950/20 p-3 text-sm text-rose-200"
-            >
-              <p className="font-medium">{copy.importError}</p>
-              <p className="mt-1 break-words text-xs text-rose-300">
-                {error.path ? `${error.path}: ` : ""}
-                {error.message}
-              </p>
-            </div>
-          ) : null}
-
-          <div className="mt-auto flex flex-wrap justify-end gap-2 pt-2">
-            {result ? (
-              <Button onClick={close}>{copy.closeImport}</Button>
-            ) : importing ? (
-              <Button
-                variant="secondary"
-                onClick={() => abortRef.current?.abort()}
-              >
-                {copy.cancelImport}
-              </Button>
-            ) : (
-              <Button variant="cancel" onClick={close}>
-                {copy.cancel}
-              </Button>
-            )}
-            {!result ? (
-              <Button
-                disabled={!file || !confirmed || importing}
-                onClick={() => void runImport()}
-              >
-                <Upload size={16} />
-                {importing ? copy.importingData : copy.startImport}
-              </Button>
-            ) : null}
-          </div>
         </section>
       </div>
     </Modal>

@@ -1,12 +1,16 @@
 import { webcrypto } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as baseRender, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceImportModal } from "@consumer-finance/web/components/shared/finance-import-modal";
 import {
   financeImportInstructions,
   financeImportTemplate,
 } from "@consumer-finance/web/components/shared/finance-import-instructions";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 const portability = vi.hoisted(() => ({ importData: vi.fn() }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-portability-api", () => ({
@@ -14,6 +18,7 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-portability-api", () => 
   importConsumerFinanceData: portability.importData,
 }));
 
+const onClose = vi.fn();
 function renderModal(locale: "en" | "uk" | "ru" = "ru") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -24,7 +29,7 @@ function renderModal(locale: "en" | "uk" | "ru" = "ru") {
         open
         botId="bot-1"
         locale={locale}
-        onClose={vi.fn()}
+        onClose={onClose}
       />
     </QueryClientProvider>,
   );
@@ -57,6 +62,7 @@ describe("FinanceImportModal", () => {
     vi.stubGlobal("crypto", webcrypto);
     sessionStorage.clear();
     portability.importData.mockReset();
+    onClose.mockReset();
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -172,13 +178,8 @@ describe("FinanceImportModal", () => {
         mode: "ADD",
       }),
     );
-    expect(await screen.findByText("Импортировано записей: 2")).toBeVisible();
-    expect(screen.queryByText("Прогресс импорта")).not.toBeInTheDocument();
-    expect(screen.queryByText("finance.json")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Начать импорт" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("Закрыть импорт")).toBeVisible();
+    expect(await screen.findByText(/Импортировано записей: 2/)).toBeVisible();
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: ["consumer-finance", "bot-1"],
     });
@@ -240,7 +241,7 @@ describe("FinanceImportModal", () => {
       fireEvent.click(screen.getByRole("checkbox"));
       fireEvent.click(start);
 
-      expect(await screen.findByText("Imported records: 1")).toBeVisible();
+      expect(await screen.findByText(/Imported records: 1/)).toBeVisible();
       expect(portability.importData).toHaveBeenCalledWith(
         expect.objectContaining({ file, mode }),
       );
@@ -264,7 +265,10 @@ describe("FinanceImportModal", () => {
     };
 
     const first = await submit();
-    expect(await screen.findByText("Response lost")).toBeVisible();
+    expect(await screen.findByText(/Response lost/)).toBeVisible();
+    expect(screen.getAllByText(/Response lost/)).toHaveLength(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("finance.json")).toBeVisible();
     const command = portability.importData.mock.calls[0][0].replacementCommand;
     expect(command).toMatch(/^[a-f0-9-]{36}:[a-f0-9]{64}$/);
     first.unmount();
