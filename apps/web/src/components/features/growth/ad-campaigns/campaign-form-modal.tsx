@@ -78,6 +78,7 @@ type CampaignSource = {
 };
 type CampaignInitial = Partial<AdCampaign> & {
   assignedMember?: { id?: string } | null;
+  workspaceCreativeId?: string | null;
   promoIds?: string[];
   inviteLinkIds?: string[];
   advertisingChannels?: CampaignSource[];
