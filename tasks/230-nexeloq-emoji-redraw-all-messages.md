@@ -3,7 +3,7 @@ id: 230
 title: "Nexeloq: перерисовать набор эмодзи и привязать ко всем отчётам (объединяет 153)"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 5
 depends: []
 links: owner wish 2026-12-16; задачи 39, 118, 131, 153 (влита сюда); стиль docs/design-system/EMOJI_STYLE.md
@@ -24,3 +24,5 @@ estimate: 8
 Статус 2026-12-16: PR1 (#621) влит. Набор `nexeloq_emoji_v2_by_nexeloq_bot` (51 глиф) опубликован; проверка: в личном чате тестового аккаунта @tgManage770 сообщение с 51 custom emoji принято (51 сущность), фолбэк без сущностей читается, сообщения 1114/1115 удалены и проверены. В тестовом канале «Test 2» Telegram срезает custom emoji у бота (у старого набора так же; сообщения 87-89 удалены и проверены).
 
 Статус 2026-12-16 (PR2b): источник иконок и публикация набора влиты в #624; здесь помощник `nexeloqIconHtml` и привязка статистики бота (`renderSystemBotStats`); тест «нет голых эмодзи» со списком `MIGRATED` (`nexeloq-icon-html.spec.ts`). Остаются шаблоны system-bot: post-flow, handler, ad-sale-flow, posts.service, channel-access, menu, i18n, promo/workspace-flow, finance*.
+
+Статус 2026-12-16 (срез 3): шаблоны Nexeloq Bot влиты в #623/#625, #627 закрыт как дубль. Старый набор `nexeloq_ai_report_v1_by_nexeloq_bot` удалён через deleteStickerSet (после этого getStickerSet даёт STICKERSET_INVALID); `nexeloqaireportsv1_by_nexeloq_bot` не существовал; v2 цел (51). Других ссылок на старые id в коде нет (кроме теста-запрета). Задача 153 закрывается вместе с 230. status: accepting.

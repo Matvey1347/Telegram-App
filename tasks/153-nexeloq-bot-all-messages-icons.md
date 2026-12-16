@@ -3,7 +3,7 @@ id: 153
 title: Nexeloq Bot: наши иконки во всех сообщениях группы, недостающие дорисовать
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 43
 depends: [118, 131]
 links: owner wish 2026-12-15; наборы иконок 118, 131, 39; объединена с задачей 230
