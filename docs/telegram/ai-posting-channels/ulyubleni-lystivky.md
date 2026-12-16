@@ -134,7 +134,7 @@ AI-провайдер убирает одиночные суррогаты пр�
 0. Экспорт любого канала из локальной копии (шаг до diff, прод не трогает):
    `LOCAL_API_TOKEN=<локальный токен> node scripts/production/ai-posting-settings-transfer.mjs export --workspace-id <локальный ws> --channel <локальный канал> --file <файл>`
    (`LOCAL_API_URL` только localhost). В файл попадают только `TRANSFER_FIELDS`:
-   без постов, токенов, сессий и интеграций; режим (`automationMode`) и срок черновиков (`draftExpirationDays`) переносятся как верхнеуровневые поля PUT. Токен не в argv.
+   без постов, токенов, сессий и интеграций; срок черновиков (`draftExpirationDays`) переносится верхнеуровневым полем PUT; режим канала скрипт не отправляет (GET показывает AUTOPILOT как TEST, режим — срез 3). Токен не в argv.
 1. `diff … --file docs/telegram/ai-posting-channels/ulyubleni-lystivky.settings.json`:
    только чтение. Снимок «до» (mode 600): идентичность, версия, sha256 содержимого
    прода, sha256 плана, полная конфигурация. Печатает дифф по полям и id; поля

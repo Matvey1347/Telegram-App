@@ -53,7 +53,7 @@ function fakeProd({
         channel: { id: "ch-1", title: identity.channelTitle },
         configurationVersion: state.version,
         configuration: state.configuration,
-        mode: state.mode,
+        mode: state.mode === "REVIEW" ? "REVIEW" : "TEST",
         draftExpirationDays: state.draftExpirationDays,
       };
     assert.equal(method, "PUT");
@@ -61,16 +61,14 @@ function fakeProd({
       "configuration",
       "draftExpirationDays",
       "expectedConfigurationVersion",
-      "mode",
     ];
     assert.ok(
       Object.keys(body).every((key) => allowed.includes(key)),
-      "the write sends only the configuration, mode, draft expiry and the version",
+      "the write sends only the configuration, draft expiry and the version, never the mode",
     );
     assert.ok(
-      !("automationMode" in body.configuration) &&
-        !("draftExpirationDays" in body.configuration),
-      "mode and expiry travel as top-level fields, not inside the configuration",
+      !("mode" in body) && !("draftExpirationDays" in body.configuration),
+      "the draft expiry travels as a top-level field, not inside the configuration",
     );
     if (body.expectedConfigurationVersion !== state.version)
       throw new Error("PUT: HTTP 409 AI_POSTING_SETTINGS_CHANGED");
@@ -147,7 +145,6 @@ test("diff is read-only and stores identity, version and hashes", async () => {
     snapshot.configurationHash,
     contentHash({
       ...state.configuration,
-      automationMode: "TEST",
       draftExpirationDays: 30,
     }),
   );
@@ -507,25 +504,26 @@ test("preflight refuses before any network call", () => {
   );
 });
 
-test("mode and draft expiry are transferred, diffed and rolled back with the configuration", async () => {
+test("draft expiry is transferred, diffed and rolled back; the mode is never sent, even if the file has it", async () => {
   const { state, io } = fakeProd();
+  state.mode = "AUTOPILOT";
   state.files.set("settings.json", {
     configuration: {
       style: "old",
       automationMode: "REVIEW",
+      mode: "REVIEW",
       draftExpirationDays: 7,
     },
   });
   const { snapshotPath } = await run({ command: "diff", ...base }, io);
   const joined = state.logs.join("\n");
-  assert.match(joined, /automationMode: .*TEST.*REVIEW/u);
   assert.match(joined, /draftExpirationDays: 30 → 7/u);
   const applied = await run(
     { command: "apply", ...base, snapshot: snapshotPath, ownerApproved: true },
     io,
   );
   assert.equal(applied.code, 0);
-  assert.equal(state.mode, "REVIEW");
+  assert.equal(state.mode, "AUTOPILOT", "a stored AUTOPILOT survives apply");
   assert.equal(state.draftExpirationDays, 7);
   const rolled = await run(
     {
@@ -537,6 +535,6 @@ test("mode and draft expiry are transferred, diffed and rolled back with the con
     io,
   );
   assert.equal(rolled.code, 0);
-  assert.equal(state.mode, "TEST");
+  assert.equal(state.mode, "AUTOPILOT", "and rollback");
   assert.equal(state.draftExpirationDays, 30);
 });

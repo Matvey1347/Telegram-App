@@ -51,28 +51,26 @@ export const TRANSFER_FIELDS = [
   "visualStyle",
   "visualVariety",
   "sphereWeights",
-  // Top-level settings of the channel next to `configuration`; see flatSettings/writeBody.
-  "automationMode",
+  // Top-level setting next to `configuration`; see flatSettings/writeBody. The mode is NOT here: GET shows
+  // a stored AUTOPILOT as TEST, so it is owned by the autopilot slice and never written by this script.
   "draftExpirationDays",
 ];
 export const WRITE_SCOPE =
   "TelegramAiPostingSettings.configuration, TelegramAiPostingIdea, сферы/рубрики/длины этого канала";
 
-/** Settings as one flat object: `configuration` plus the top-level mode (as automationMode) and draft expiry. */
+/** Settings as one flat object: `configuration` plus the top-level draft expiry. */
 export function flatSettings(settings) {
   const flat = { ...(settings?.configuration ?? {}) };
-  if (settings?.mode !== undefined) flat.automationMode = settings.mode;
   if (settings?.draftExpirationDays !== undefined)
     flat.draftExpirationDays = settings.draftExpirationDays;
   return flat;
 }
 /** PUT body for a flat object: the inverse of flatSettings. */
 export function writeBody(flat, expectedConfigurationVersion) {
-  const { automationMode, draftExpirationDays, ...configuration } = flat;
+  const { draftExpirationDays, ...configuration } = flat;
   return {
     configuration,
     expectedConfigurationVersion,
-    ...(automationMode === undefined ? {} : { mode: automationMode }),
     ...(draftExpirationDays === undefined ? {} : { draftExpirationDays }),
   };
 }
