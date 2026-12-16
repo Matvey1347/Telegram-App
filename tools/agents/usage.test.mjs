@@ -456,3 +456,13 @@ test("the owner's weekly reserve applies when no instance is preferred (undefine
   const [, pro] = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
   assert.equal(pro.minFreeWeeklyPct, 15);
 });
+
+test("sessions started in a worktree subfolder and review-pr<N> folders keep their task", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([27, 33, 37]);
+  assert.deepEqual(classifyCwd(`${wt("rv-o33-1796938819")}/apps/api`, { prToTask: { 33: 27 }, taskIds: ids }), { task: 27, role: "review" });
+  assert.deepEqual(classifyCwd(`${wt("r37-build")}/apps/api/src`, { taskIds: ids }), { task: 37, role: "impl" });
+  assert.deepEqual(classifyCwd("/Users/x/.t3/worktrees/Telegram-App/review-pr37", { prToTask: { 37: 33 }, taskIds: ids }), { task: 33, role: "review" });
+  assert.equal(classifyCwd("/Users/x/.t3/worktrees/Telegram-App/review-pr99", { prToTask: {}, taskIds: ids }).role, "coordination");
+  assert.equal(classifyCwd(`${wt("t3-175dd312")}/apps/api`).role, "coordination");
+});
