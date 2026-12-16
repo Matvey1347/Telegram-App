@@ -25,6 +25,14 @@ const safeIdentifier = (value: unknown, max: number) =>
     ? value
     : null;
 
+const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu;
+
+/** Prompts are cut with String#slice, which can split an emoji; OpenAI rejects the lone half as invalid JSON. */
+export function openAiJsonBody(body: unknown) {
+  return JSON.stringify(body, (_key, value: unknown) =>
+    typeof value === 'string' ? value.replace(loneSurrogate, '') : value);
+}
+
 /** Bounded Responses transport. No retries, startup discovery or product imports. */
 @Injectable()
 export class AiProvider {
@@ -358,7 +366,7 @@ export class AiProvider {
             ? {}
             : { 'Content-Type': 'application/json' }),
         },
-        body: body instanceof FormData ? body : JSON.stringify(body),
+        body: body instanceof FormData ? body : openAiJsonBody(body),
         signal,
       },
     );

@@ -603,7 +603,7 @@ export async function generateTelegramAiPostingDraft(
     channelTitle: input.channelTitle,
     topic: input.topic,
     language: lang,
-    postcard: postcardLettering(input.channelTitle, draft.cardWish, input.postcardOrdinal ?? input.publicationIndex),
+    postcard: postcardLettering(input.channelTitle, draft.cardWish, input.postcardOrdinal ?? input.publicationIndex, Boolean(selectedPreference?.generationDescription)),
     publicationText: telegramAiPostingVisibleText(draft.text).slice(0, 950),
     imageMode,
     imageSearchSources: input.config.imageSearchSources ?? [],
