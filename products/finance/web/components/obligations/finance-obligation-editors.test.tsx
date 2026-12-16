@@ -15,6 +15,7 @@ import type {
 } from "@telegram-system/shared";
 import { FinanceDebtEditor } from "@consumer-finance/web/components/obligations/finance-debt-editor";
 import { FinanceDebtCreateModal } from "@consumer-finance/web/components/obligations/finance-debt-create-modal";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { FinanceRegularPaymentEditor } from "@consumer-finance/web/components/obligations/finance-regular-payment-editor";
 
 const api = vi.hoisted(() => ({
@@ -91,9 +92,11 @@ const payment: ConsumerFinanceRegularPayment = {
 
 function wrapper(children: React.ReactNode) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
-      {children}
-    </QueryClientProvider>,
+    <FinanceFeedbackProvider>
+      <QueryClientProvider client={new QueryClient()}>
+        {children}
+      </QueryClientProvider>
+    </FinanceFeedbackProvider>,
   );
 }
 
@@ -214,29 +217,6 @@ describe("consumer finance obligation editors", () => {
 
     await waitFor(() => expect(api.createDebt).toHaveBeenCalledWith("bot",
       expect.objectContaining({ recordTransaction: false })));
-  });
-
-  it("shows a loading alert until debt creation finishes", async () => {
-    let finish!: (value: ConsumerFinanceDebt) => void;
-    api.createDebt.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    wrapper(
-      <FinanceDebtEditor
-        botId="bot" editing={null} locale="en" timezone="UTC"
-        onClose={vi.fn()} onSaved={vi.fn()}
-      />,
-    );
-    const dialog = await screen.findByRole("dialog");
-    const inputs = dialog.querySelectorAll("input:not([type='hidden'])");
-    fireEvent.change(inputs[0]!, { target: { value: "Item" } });
-    fireEvent.change(inputs[1]!, { target: { value: "42" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Select date" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Today" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(api.createDebt).toHaveBeenCalledOnce());
-    expect(within(dialog).getByRole("status")).toHaveTextContent("Saving");
-    expect(within(dialog).getByRole("button", { name: "Saving…" })).toBeDisabled();
-    finish(debt);
-    await waitFor(() => expect(within(dialog).queryByRole("status")).not.toBeInTheDocument());
   });
 
   it("updates a debt without changing its existing relation defaults", async () => {
@@ -385,3 +365,50 @@ describe("consumer finance obligation editors", () => {
     );
   });
 });
+
+describe("debt editor save UX", () => {
+  const open = async (onClose = vi.fn(), onSaved = vi.fn()) => {
+    wrapper(
+      <FinanceDebtEditor
+        botId="bot" editing={null} locale="en" timezone="UTC"
+        onClose={onClose} onSaved={onSaved}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const inputs = dialog.querySelectorAll("input:not([type='hidden'])");
+    fireEvent.change(inputs[0]!, { target: { value: "Alex" } });
+    fireEvent.change(inputs[1]!, { target: { value: "42" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Select date" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Today" }));
+    return { dialog, inputs };
+  };
+
+  it("keeps the modal open with the data after an error, with one alert and no loader", async () => {
+    api.createDebt.mockRejectedValue(new Error("boom"));
+    const onSaved = vi.fn();
+    const { dialog, inputs } = await open(vi.fn(), onSaved);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The debt could not be saved.")).toBeInTheDocument();
+    expect(screen.getAllByText("The debt could not be saved.")).toHaveLength(1);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(inputs[0]).toHaveValue("Alex");
+    expect(dialog.querySelector("[data-modal-loader]")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("shows the body loader with a disabled footer while saving and no Processing text, then reports success", async () => {
+    let resolve!: (value: ConsumerFinanceDebt) => void;
+    api.createDebt.mockReturnValue(new Promise<ConsumerFinanceDebt>((r) => { resolve = r; }));
+    const onSaved = vi.fn();
+    const { dialog } = await open(vi.fn(), onSaved);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(dialog.querySelector("[data-modal-loader]")).not.toBeNull());
+    expect(dialog.querySelector("footer fieldset")).toBeDisabled();
+    expect(screen.queryByText(/Processing/)).toBeNull();
+    resolve(debt);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(debt));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  });
+});
+

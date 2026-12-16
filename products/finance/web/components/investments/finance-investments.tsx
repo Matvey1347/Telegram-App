@@ -1,5 +1,6 @@
 "use client";
 
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { useRef, useState } from "react";
 import {
   useInfiniteQuery,
@@ -59,6 +60,7 @@ export function FinanceInvestments({
 }) {
   const t = financeInvestmentsCopy(locale);
   const client = useQueryClient();
+  const { pushToast } = useFinanceFeedback();
   const [status, setStatus] = useState<StatusFilter>("ACTIVE");
   const [sortBy, setSortBy] =
     useState<ConsumerFinanceInvestmentSortBy>("UPDATED");
@@ -126,7 +128,9 @@ export function FinanceInvestments({
       });
       invalidateConsumerAssetDerivations(client, botId);
       setEditing(null);
+      pushToast(t.saved, "success");
     },
+    onError: () => pushToast(t.saveError, "error"),
   });
   const contribute = useMutation({
     mutationFn: (values: InvestmentActionValues) => {
@@ -156,7 +160,9 @@ export function FinanceInvestments({
       patchInvestmentMutation(client, botId, result);
       invalidateConsumerAssetDerivations(client, botId);
       setContributing(null);
+      pushToast(t.saved, "success");
     },
+    onError: () => pushToast(t.actionError, "error"),
   });
   const archive = useMutation({
     mutationFn: (investment: ConsumerFinanceInvestment) =>
@@ -303,7 +309,6 @@ export function FinanceInvestments({
           locale={locale}
           defaultCurrency={defaultCurrency}
           pending={save.isPending}
-          error={save.isError}
           onClose={() => setEditing(null)}
           onSubmit={(payload) => save.mutate(payload)}
         />
@@ -326,7 +331,6 @@ export function FinanceInvestments({
           valuations={[]}
           locale={locale}
           pending={contribute.isPending || accounts.isLoading}
-          error={contribute.isError || accounts.isError}
           onClose={() => {
             contributionAttempt.current = null;
             setContributing(null);
