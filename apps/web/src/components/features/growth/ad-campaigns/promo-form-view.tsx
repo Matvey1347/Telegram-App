@@ -1,6 +1,6 @@
 "use client";
 
-import { BriefcaseBusiness, Link2, Megaphone, Send } from "lucide-react";
+import { BriefcaseBusiness, Megaphone, Send } from "lucide-react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -18,10 +18,7 @@ import {
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import type { WorkspaceFormDraft } from "@/hooks/use-workspace-modal-drafts";
-import {
-  PROMO_INVITE_LINK_TOKEN,
-  type ReusablePromoPost,
-} from "./promo-invite-template";
+import type { ReusablePromoPost } from "./promo-invite-template";
 import { hasPromoPostContent, type PromoModalDraft } from "./promo-form-model";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
 
@@ -67,7 +64,6 @@ export function PromoFormView(props: {
   onImport: () => void;
   onPreviewTextChange: (text: string) => void;
   onPostChange: (post: ReusablePromoPost) => void;
-  onReplaceTelegramLinks: () => void;
   onSend: () => void;
   onSubmit: () => void;
   titleValue: string;
@@ -187,12 +183,6 @@ export function PromoFormView(props: {
             onToggleEditor={p.onToggleEditor}
           >
             <div className="space-y-3">
-              {!p.botAds && (
-                <div className="rounded-lg border border-blue-900/60 bg-blue-950/20 p-3 text-xs text-blue-100">
-                  Use <code>{PROMO_INVITE_LINK_TOKEN}</code> in text or button
-                  URLs. The invite link is selected only when sending the promo.
-                </div>
-              )}
               <TelegramPostDraftEditor
                 draft={{
                   title: p.titleValue,
@@ -214,16 +204,6 @@ export function PromoFormView(props: {
                 onChange={(draft) => p.onPostChange(draft)}
               />
               <div className="flex flex-wrap justify-end gap-2">
-                {!p.botAds && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={p.onReplaceTelegramLinks}
-                    disabled={!hasPromoPostContent(p.post)}
-                  >
-                    <Link2 size={15} /> Replace links with {"{{invite_link}}"}
-                  </Button>
-                )}
                 <Button
                   type="button"
                   variant="secondary"

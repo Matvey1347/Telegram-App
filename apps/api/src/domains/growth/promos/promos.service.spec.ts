@@ -323,7 +323,7 @@ describe('PromosService.create', () => {
 });
 
 describe('PromosService.update', () => {
-  it('detaches the former channel invite while preserving its replacement token on actual reassignment', async () => {
+  it('reassigns the channel without rewriting the creative or its saved link', async () => {
     const oldUrl = 'https://t.me/+old-channel';
     const existing = {
       id: 'promo-1',
@@ -364,20 +364,16 @@ describe('PromosService.update', () => {
       {} as never,
     );
     await service.update('user', 'promo-1', { telegramChannelId: 'channel-2' });
-    expect(prisma.promo.update.mock.calls[0][0].data).toMatchObject({
-      telegramChannelId: 'channel-2',
-      defaultInviteLinkId: null,
-      text: 'Join {{invite_link}} or https://example.test',
-      plainText: 'Join {{invite_link}}',
-      formattedHtml: '<a href="{{invite_link}}">Join</a>',
-      buttonRows: [
-        [
-          { text: 'Join', url: '{{invite_link}}' },
-          { text: 'Website', url: 'https://example.test' },
-        ],
-      ],
-      previewText: 'Join {{invite_link}}',
-    });
+    const data = prisma.promo.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({ telegramChannelId: 'channel-2' });
+    for (const key of [
+      'text',
+      'plainText',
+      'formattedHtml',
+      'buttonRows',
+      'defaultInviteLinkId',
+    ])
+      expect((data as Record<string, unknown>)[key]).toBeUndefined();
   });
 
   it('moves an existing promo to the client category without looking up or changing its historical link', async () => {
@@ -505,13 +501,11 @@ describe('PromosService.findOne', () => {
   it('finds a promo without a channel or with an active channel of the workspace', async () => {
     const prisma = {
       promo: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue({
-            id: 'promo-1',
-            icon: null,
-            assignedMember: null,
-          }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'promo-1',
+          icon: null,
+          assignedMember: null,
+        }),
       },
     };
     const service = new PromosService(
