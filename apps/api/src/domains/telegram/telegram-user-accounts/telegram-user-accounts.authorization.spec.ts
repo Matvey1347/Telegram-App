@@ -126,6 +126,21 @@ describe('MTProto account HTTP authorization', () => {
     expect(update).toHaveBeenCalled();
     expect(startLogin).toHaveBeenCalled();
   });
+  it('reserves workspace publication priority for managers of all accounts', async () => {
+    permissions = ['mtproto.manageOwn'];
+    const http = request(app.getHttpServer());
+    await http
+      .patch('/telegram-user-accounts/account')
+      .set('x-workspace-id', 'workspace')
+      .send({ isPriorityPublisher: true })
+      .expect(403);
+    permissions = ['mtproto.manageAny'];
+    await http
+      .patch('/telegram-user-accounts/account')
+      .set('x-workspace-id', 'workspace')
+      .send({ isPriorityPublisher: true })
+      .expect(200);
+  });
   it('does not allow own permission to reassign an account', async () => {
     permissions = ['mtproto.manageOwn'];
     await request(app.getHttpServer())

@@ -97,7 +97,9 @@ export function TelegramCrmAccountCapabilitiesModal({
     },
   });
   const values = capabilities.data;
-  const editable = permissions.canEditAll;
+  const access = me.data?.workspace.access;
+  const canManageAllAccounts = Boolean(access?.isOwner || access?.permissionKeys.includes("mtproto.manageAny"));
+  const editable = permissions.canEditAll && canManageAllAccounts;
   const pending = update.isPending;
 
   return (

@@ -19,15 +19,16 @@ export class TelegramUserAccountsGuard implements CanActivate {
   ) {}
 
   async canActivate(execution: ExecutionContext) {
-    const request = execution
-      .switchToHttp()
-      .getRequest<
-        Request<
-          { id?: string },
-          unknown,
-          { assignedMemberId?: string | null }
-        > & { user: JwtUser }
-      >();
+    const request = execution.switchToHttp().getRequest<
+      Request<
+        { id?: string },
+        unknown,
+        {
+          assignedMemberId?: string | null;
+          isPriorityPublisher?: boolean | null;
+        }
+      > & { user: JwtUser }
+    >();
     const access = await this.authorization.context(request.user.sub);
     if (request.method === 'GET') return true;
     const any = hasWorkspacePermission(access, 'mtproto.manageAny');
@@ -36,6 +37,11 @@ export class TelegramUserAccountsGuard implements CanActivate {
       throw new ForbiddenException(
         'Missing MTProto account management permission',
       );
+    if (!any && request.body?.isPriorityPublisher !== undefined) {
+      throw new ForbiddenException(
+        'Managing publication priority requires access to all MTProto accounts',
+      );
+    }
     if (request.params.id) {
       const account =
         await this.prisma.telegramUserAccountIntegration.findFirst({
