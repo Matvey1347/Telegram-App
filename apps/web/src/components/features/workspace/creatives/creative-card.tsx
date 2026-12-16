@@ -7,6 +7,7 @@ import type { WorkspaceCreative } from "@telegram-system/shared";
 import type { CreativeLabels } from "./creative-labels";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 import { CreativeMedia } from "./creative-media";
+import { CreativeVerdictBadge } from "@/components/features/growth/ad-campaigns/creative-verdict-badge";
 
 export function CreativeCard({
   entry,
@@ -66,6 +67,7 @@ export function CreativeCard({
             {entry.title}
           </h4>
           {entry.target ? <p className="text-xs text-neutral-400">{labels.targets[entry.target]}</p> : null}
+          {entry.performanceVerdict ? <CreativeVerdictBadge verdict={entry.performanceVerdict} /> : null}
         </div>
         <button
           type="button"

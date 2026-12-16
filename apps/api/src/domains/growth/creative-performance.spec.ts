@@ -1,6 +1,7 @@
 import {
   applyCreativeBenchmarks,
   benchmarkCostPerSubscriber,
+  evaluateCreativeFromCampaigns,
   evaluateCreativePerformance as ev,
 } from './creative-performance';
 
@@ -63,5 +64,28 @@ describe('applyCreativeBenchmarks', () => {
   it('ignores peers in another currency', () => {
     const items = [item(1000, 240), item(100, 240, 'EUR'), item(100, 240, 'EUR'), item(100, 240, 'EUR')];
     expect(applyCreativeBenchmarks(items)[0].analytics.creativeVerdict).toBe('good');
+  });
+});
+
+describe('evaluateCreativeFromCampaigns', () => {
+  const c = (over = {}) => ({ cost: 100, currency: 'USD', views: 5000, requests: 150, subscribers: 120, ...over });
+  it('is insufficient_data without linked campaigns', () => {
+    expect(evaluateCreativeFromCampaigns([])).toBe('insufficient_data');
+  });
+  it('pools the funnel of all campaigns: two small samples together become good', () => {
+    expect(ev({ cost: 100, views: 600, requests: 12, subscribers: 10 })).toBe('insufficient_data');
+    expect(evaluateCreativeFromCampaigns([c({ views: 600, requests: 12, subscribers: 10 }), c({ views: 600, requests: 12, subscribers: 10 })])).toBe('good');
+  });
+  it('is bad when the pooled funnel is poor', () => {
+    expect(evaluateCreativeFromCampaigns([c({ requests: 20, subscribers: 5 }), c({ requests: 20, subscribers: 5 })])).toBe('bad');
+  });
+  it('does not guess when a campaign has unknown requests', () => {
+    expect(evaluateCreativeFromCampaigns([c(), c({ requests: null })])).toBe('insufficient_data');
+  });
+  it('drops cost but keeps the funnel verdict across mixed currencies', () => {
+    expect(evaluateCreativeFromCampaigns([c(), c({ currency: 'EUR' })], 0.01)).toBe('good');
+  });
+  it('uses the cost benchmark within a single currency', () => {
+    expect(evaluateCreativeFromCampaigns([c(), c()], 0.1)).toBe('bad');
   });
 });
