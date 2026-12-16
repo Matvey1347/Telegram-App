@@ -1,4 +1,6 @@
 import { TelegramSystemBotWorkflowStatus } from '@prisma/client';
+import { nexeloqIconFallback } from '@telegram-system/shared';
+import { nexeloqIconHtml } from '@api/telegram/shared/bot/nexeloq-icon-html';
 import {
   compactSystemBotInlineKeyboard,
   systemBotReviewActionRow,
@@ -97,7 +99,7 @@ export function renderTelegramSystemBotPostCard(input: {
             ? 'updated'
             : 'saved as a draft';
     return {
-      text: `✅ <b>Post ${action}</b>\n${escapeSystemBotHtml(destination)}\n${escapeSystemBotHtml(payload.content?.plainText || payload.content?.text || 'Media post').slice(0, 120)}`,
+      text: `${nexeloqIconHtml('successful')} <b>Post ${action}</b>\n${escapeSystemBotHtml(destination)}\n${escapeSystemBotHtml(payload.content?.plainText || payload.content?.text || 'Media post').slice(0, 120)}`,
       parse_mode: 'HTML' as const,
     };
   }
@@ -106,7 +108,7 @@ export function renderTelegramSystemBotPostCard(input: {
   }
   if (workflow.status === TelegramSystemBotWorkflowStatus.FAILED) {
     return present({
-      text: `⚠️ Could not finish the post.${workflow.lastError ? `\n${escapeSystemBotHtml(workflow.lastError)}` : ''}`,
+      text: `${nexeloqIconHtml('error')} Could not finish the post.${workflow.lastError ? `\n${escapeSystemBotHtml(workflow.lastError)}` : ''}`,
       reply_markup: {
         inline_keyboard: [
           [{ text: '↻ Retry', callback_data: `${prefix}retry` }],
@@ -148,23 +150,23 @@ export function renderTelegramSystemBotPostCard(input: {
           ...preview.buttonRows,
           [
             {
-              text: `${targetPicker === 'CHANNELS' ? '◉' : '○'} 📣 Channels`,
+              text: `${targetPicker === 'CHANNELS' ? '◉' : '○'} ${nexeloqIconFallback('campaign')} Channels`,
               callback_data: `${prefix}target.channels`,
             },
             {
-              text: `${targetPicker === 'NETWORKS' ? '◉' : '○'} 🌐 Networks`,
+              text: `${targetPicker === 'NETWORKS' ? '◉' : '○'} ${nexeloqIconFallback('network')} Networks`,
               callback_data: `${prefix}target.networks`,
             },
           ],
           ...compactSystemBotInlineKeyboard(
             (input.channels ?? []).map((channel, index) => ({
-              text: `${selectedIds.has(channel.id) ? '☑️' : '☐'} ${storedTelegramIconText(channel.presentationIcon?.emoji, '📢')} ${channel.title}`,
+              text: `${selectedIds.has(channel.id) ? nexeloqIconFallback('checked') : nexeloqIconFallback('unchecked')} ${storedTelegramIconText(channel.presentationIcon?.emoji, nexeloqIconFallback('channel'))} ${channel.title}`,
               callback_data: `${prefix}target.toggle.channel.${index}`,
             })),
           ),
           ...compactSystemBotInlineKeyboard(
             (input.networks ?? []).map((network, index) => ({
-              text: `${selectedIds.has(network.id) ? '☑️' : '☐'} ${network.name} (${network.channelCount})`,
+              text: `${selectedIds.has(network.id) ? nexeloqIconFallback('checked') : nexeloqIconFallback('unchecked')} ${network.name} (${network.channelCount})`,
               callback_data: `${prefix}target.toggle.network.${index}`,
             })),
           ),
@@ -189,10 +191,10 @@ export function renderTelegramSystemBotPostCard(input: {
         '<b>Post editor</b>',
         `<i>${escapeSystemBotHtml((payload.content?.plainText || payload.content?.text || 'Media post').slice(0, 90))}</i>`,
         payload.targetLabel
-          ? `📣 ${escapeSystemBotHtml(payload.targetLabel)}`
-          : `📣 ${escapeSystemBotHtml(payload.channelTitle)}`,
+          ? `${nexeloqIconHtml('campaign')} ${escapeSystemBotHtml(payload.targetLabel)}`
+          : `${nexeloqIconHtml('campaign')} ${escapeSystemBotHtml(payload.channelTitle)}`,
         payload.groupTitle
-          ? `📁 ${escapeSystemBotHtml(payload.groupTitle)}`
+          ? `${nexeloqIconHtml('folder')} ${escapeSystemBotHtml(payload.groupTitle)}`
           : null,
         '',
         '<b>Choose an action:</b>',
@@ -201,9 +203,12 @@ export function renderTelegramSystemBotPostCard(input: {
         inline_keyboard: [
           ...preview.buttonRows,
           [
-            { text: '✏️ Edit text', callback_data: `${prefix}edit.text` },
             {
-              text: '🔗 Edit buttons',
+              text: `${nexeloqIconFallback('edit')} Edit text`,
+              callback_data: `${prefix}edit.text`,
+            },
+            {
+              text: `${nexeloqIconFallback('link')} Edit buttons`,
               callback_data: `${prefix}edit.buttons`,
             },
           ],
@@ -211,7 +216,7 @@ export function renderTelegramSystemBotPostCard(input: {
             ? [
                 [
                   {
-                    text: '🖼 Replace media',
+                    text: `${nexeloqIconFallback('media')} Replace media`,
                     callback_data: `${prefix}edit.media`,
                   },
                 ],
@@ -222,23 +227,43 @@ export function renderTelegramSystemBotPostCard(input: {
             : [
                 [
                   {
-                    text: '📁 Change group',
+                    text: `${nexeloqIconFallback('folder')} Change group`,
                     callback_data: `${prefix}group.change`,
                   },
                 ],
               ]),
           ...(payload.existingPostId
-            ? [[{ text: '💾 Save changes', callback_data: `${prefix}save` }]]
+            ? [
+                [
+                  {
+                    text: `${nexeloqIconFallback('save')} Save changes`,
+                    callback_data: `${prefix}save`,
+                  },
+                ],
+              ]
             : []),
           ...(payload.existingPostId ||
           (payload.channelIds?.length && payload.channelIds.length > 1)
             ? []
-            : [[{ text: '📝 Save draft', callback_data: `${prefix}draft` }]]),
+            : [
+                [
+                  {
+                    text: `${nexeloqIconFallback('draft')} Save draft`,
+                    callback_data: `${prefix}draft`,
+                  },
+                ],
+              ]),
           ...(!payload.existingPostId
             ? [
                 [
-                  { text: '🕒 Schedule', callback_data: `${prefix}schedule` },
-                  { text: '🚀 Publish now', callback_data: `${prefix}publish` },
+                  {
+                    text: `${nexeloqIconFallback('clock')} Schedule`,
+                    callback_data: `${prefix}schedule`,
+                  },
+                  {
+                    text: `${nexeloqIconFallback('publish')} Publish now`,
+                    callback_data: `${prefix}publish`,
+                  },
                 ],
               ]
             : []),
@@ -261,7 +286,7 @@ export function renderTelegramSystemBotPostCard(input: {
           ...preview.buttonRows,
           ...compactSystemBotInlineKeyboard(
             (input.groups ?? []).map((group, index) => ({
-              text: `${group.isDefault ? '★ ' : ''}${group.title}`,
+              text: `${group.isDefault ? `${nexeloqIconFallback('star')} ` : ''}${group.title}`,
               callback_data: `${prefix}group.${index}`,
             })),
             { limit: 100 },
@@ -349,12 +374,12 @@ function contentWarnings(payload: TelegramSystemBotPostPayload) {
 
 function warningText(value: string) {
   if (value === 'UNSUPPORTED_BUTTONS_REMOVED')
-    return '⚠️ Unsupported source buttons were removed.';
+    return `${nexeloqIconHtml('error')} Unsupported source buttons were removed.`;
   if (value === 'INVALID_URL_BUTTONS_REMOVED')
-    return '⚠️ Invalid URL buttons were removed.';
+    return `${nexeloqIconHtml('error')} Invalid URL buttons were removed.`;
   if (value === 'NOT_FORWARDED')
-    return 'ℹ️ Saved from a new message, not a forward.';
-  return `⚠️ ${escapeSystemBotHtml(value)}`;
+    return `${nexeloqIconHtml('info')} Saved from a new message, not a forward.`;
+  return `${nexeloqIconHtml('error')} ${escapeSystemBotHtml(value)}`;
 }
 
 function withNotice<T extends { text: string }>(
@@ -378,7 +403,7 @@ function withNotice<T extends { text: string }>(
   return notice
     ? {
         ...formatted,
-        text: `⚠️ ${escapeSystemBotHtml(notice)}\n\n${card.text}`,
+        text: `${nexeloqIconHtml('error')} ${escapeSystemBotHtml(notice)}\n\n${card.text}`,
       }
     : formatted;
 }

@@ -36,7 +36,10 @@ const SYSTEM_BOT = join(
 );
 // Templates already moved to the shared source. Add a file here when it is migrated;
 // a bare emoji in any of them fails this test.
-const MIGRATED = ['telegram-system-bot-presentation.ts'];
+const MIGRATED = [
+  'telegram-system-bot-presentation.ts',
+  'telegram-system-bot-post-flow.presentation.ts',
+];
 
 describe('Nexeloq Bot templates', () => {
   it.each(MIGRATED)('%s has no bare emoji outside the icon source', (file) => {

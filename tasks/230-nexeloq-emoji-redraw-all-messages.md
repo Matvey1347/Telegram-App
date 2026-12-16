@@ -24,3 +24,5 @@ estimate: 8
 Статус 2026-12-16: PR1 (#621) влит. Набор `nexeloq_emoji_v2_by_nexeloq_bot` (51 глиф) опубликован; проверка: в личном чате тестового аккаунта @tgManage770 сообщение с 51 custom emoji принято (51 сущность), фолбэк без сущностей читается, сообщения 1114/1115 удалены и проверены. В тестовом канале «Test 2» Telegram срезает custom emoji у бота (у старого набора так же; сообщения 87-89 удалены и проверены).
 
 Статус 2026-12-16 (PR2b): источник иконок и публикация набора влиты в #624; здесь помощник `nexeloqIconHtml` и привязка статистики бота (`renderSystemBotStats`); тест «нет голых эмодзи» со списком `MIGRATED` (`nexeloq-icon-html.spec.ts`). Остаются шаблоны system-bot: post-flow, handler, ad-sale-flow, posts.service, channel-access, menu, i18n, promo/workspace-flow, finance*.
+
+Статус 2026-12-16 (PR3): влиты #623 (помощник, статистика) и поток постов (`post-flow.presentation`: тексты через `nexeloqIconHtml`, подписи inline-кнопок через `nexeloqIconFallback`, т.к. кнопки не несут custom emoji). Остаются: handler, ad-sale-flow, posts.service, channel-access, menu, i18n, post-import, promo/workspace-flow, finance*.
