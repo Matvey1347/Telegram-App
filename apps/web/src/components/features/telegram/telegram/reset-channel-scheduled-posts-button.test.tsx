@@ -125,8 +125,12 @@ describe("ResetChannelScheduledPostsButton", () => {
         7000,
       ),
     );
+    // The confirmation stays open (no loader) so the reset can be retried.
+    await waitFor(() =>
+      expect(document.querySelector("[data-modal-loader]")).toBeNull(),
+    );
     expect(
-      screen.getByRole("button", {
+      within(screen.getByRole("dialog")).getByRole("button", {
         name: "Return selected scheduled posts to drafts",
       }),
     ).toBeEnabled();

@@ -1,3 +1,4 @@
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -56,12 +57,14 @@ function renderDebts(onQuickCreateClose?: () => void) {
   return {
     client,
     ...render(
+      <FinanceFeedbackProvider>
       <QueryClientProvider client={client}>
         <FinanceDebts
           botId="bot" profileId="profile" locale="en" timezone="UTC"
           onQuickCreateClose={onQuickCreateClose}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider>
+      </FinanceFeedbackProvider>,
     ),
   };
 }
