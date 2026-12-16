@@ -541,4 +541,30 @@ describe("PromoFormModal", () => {
       screen.queryByDisplayValue("🔷 Imported promo"),
     ).not.toBeInTheDocument();
   });
+
+  it("shows the body loader with a disabled create button while saving, and keeps the typed title after a failed save", async () => {
+    const onSubmit = vi.fn().mockRejectedValue(new Error("nope"));
+    const renderModal = (saving: boolean) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <PromoFormModal
+          open
+          title="Create Promo"
+          defaultIsClient
+          saving={saving}
+          channels={[]}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(renderModal(false));
+    await userEvent.type(screen.getByPlaceholderText("Promo title"), "Keep me");
+    await userEvent.click(screen.getByRole("button", { name: "Create promo" }));
+    expect(await screen.findByText(/Could not save the promo/)).toBeVisible();
+    expect(screen.getByPlaceholderText("Promo title")).toHaveValue("Keep me");
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
+    rerender(renderModal(true));
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Create promo" })).toBeDisabled();
+  });
 });

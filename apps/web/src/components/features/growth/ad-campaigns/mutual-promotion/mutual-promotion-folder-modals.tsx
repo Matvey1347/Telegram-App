@@ -364,7 +364,13 @@ export function MutualPromotionFolderModals({
           expenseMutation.mutateAsync({ folderId: folder!.id, participantId, payload }).then(() => undefined)
         }
       />
-      <Modal open={Boolean(renameFolder)} onClose={closeRename} title="Rename folder" size="sm">
+      <Modal
+        open={Boolean(renameFolder)}
+        onClose={closeRename}
+        title="Rename folder"
+        size="sm"
+        loading={renameMutation.isPending}
+      >
         <FormField label="Folder title" required>
           <Input
             autoFocus
@@ -386,13 +392,14 @@ export function MutualPromotionFolderModals({
           </Button>
           <Button
             type="button"
-            disabled={renameMutation.isPending || !renameFolder?.title.trim()}
+            loading={renameMutation.isPending}
+            disabled={!renameFolder?.title.trim()}
             onClick={() => {
               if (!renameFolder) return;
               renameMutation.mutate(renameFolder);
             }}
           >
-            {renameMutation.isPending ? "Saving…" : "Save name"}
+            Save name
           </Button>
         </div>
       </Modal>
@@ -412,6 +419,7 @@ export function MutualPromotionFolderModals({
             if (!deleteMutation.isPending) onClose();
           }}
           size="sm"
+          loading={deleteMutation.isPending}
         >
           <p className="text-sm text-neutral-300">Delete {flow.title}?</p>
           <p className="mt-2 text-sm text-amber-300">
@@ -424,10 +432,10 @@ export function MutualPromotionFolderModals({
             </Button>
             <Button
               variant="danger"
-              disabled={deleteMutation.isPending}
+              loading={deleteMutation.isPending}
               onClick={() => deleteMutation.mutate(flow.folderId, { onSuccess: onClose })}
             >
-              {deleteMutation.isPending ? "Deleting…" : "Delete folder"}
+              Delete folder
             </Button>
           </div>
         </Modal>
