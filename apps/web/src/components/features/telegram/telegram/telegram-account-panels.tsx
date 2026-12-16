@@ -2,7 +2,7 @@
 
 import { formatDateTime } from "@/lib/date-format";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TelegramChannelSyncProgressItem } from "@telegram-system/shared";
@@ -342,6 +342,7 @@ export function MtprotoAccountsPanel({
       <CreateMtprotoModal
         open={createOpen && (canManageAny || canManageOwn)}
         onClose={onCreateClose}
+        pending={createMutation.isPending}
         onSubmit={(values) => createMutation.mutate(values)}
       />
       <TelegramAccountCodeModal
@@ -386,6 +387,8 @@ export function MtprotoAccountsPanel({
         entityName={deleting?.label || ""}
         description="This will remove Telegram user session for this workspace."
         onClose={() => setDeleting(null)}
+        autoCloseOnConfirm={false}
+        pending={deleteMutation.isPending}
         onConfirm={() =>
           deleting ? deleteMutation.mutateAsync(deleting.id) : undefined
         }
@@ -531,6 +534,7 @@ export function BotAccountsPanel({
       <CreateBotModal
         open={createOpen}
         onClose={onCreateClose}
+        pending={createMutation.isPending}
         onSubmit={(values) => createMutation.mutate(values)}
       />
       <ConfirmDeleteModal
@@ -538,6 +542,8 @@ export function BotAccountsPanel({
         entityName={deleting?.label || ""}
         description="This removes the bot token from this workspace."
         onClose={() => setDeleting(null)}
+        autoCloseOnConfirm={false}
+        pending={deleteMutation.isPending}
         onConfirm={() =>
           deleting ? deleteMutation.mutateAsync(deleting.id) : undefined
         }
@@ -560,19 +566,35 @@ function CreateMtprotoModal({
   open,
   onClose,
   onSubmit,
+  pending = false,
 }: {
   open: boolean;
   onClose: () => void;
   onSubmit: (values: { phone: string }) => void;
+  pending?: boolean;
 }) {
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<{ phone: string }>();
+  const formId = useId();
   return (
-    <Modal open={open} onClose={onClose} title="Connect Telegram account">
-      <form className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Connect Telegram account"
+      loading={pending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={pending}>Save</Button>
+        </div>
+      }
+    >
+      <form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <FormField
           label="Phone"
           required
@@ -583,12 +605,6 @@ function CreateMtprotoModal({
             {...register("phone", { required: true })}
           />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit">Save</Button>
-        </div>
       </form>
     </Modal>
   );
@@ -598,19 +614,35 @@ function CreateBotModal({
   open,
   onClose,
   onSubmit,
+  pending = false,
 }: {
   open: boolean;
   onClose: () => void;
   onSubmit: (values: { botToken: string }) => void;
+  pending?: boolean;
 }) {
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<{ botToken: string }>();
+  const formId = useId();
   return (
-    <Modal open={open} onClose={onClose} title="Connect Telegram bot">
-      <form className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Connect Telegram bot"
+      loading={pending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={pending}>Connect</Button>
+        </div>
+      }
+    >
+      <form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <FormField
           label="Bot token"
           required
@@ -621,12 +653,6 @@ function CreateBotModal({
             {...register("botToken", { required: true })}
           />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit">Connect</Button>
-        </div>
       </form>
     </Modal>
   );
