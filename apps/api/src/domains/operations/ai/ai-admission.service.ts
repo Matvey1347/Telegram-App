@@ -61,6 +61,8 @@ export const operationFingerprint = (request: AiExecutionRequest) =>
         request.category,
         request.mode,
         request.input,
+        // Former chatPlan slot: kept as a constant so fingerprints of pre-removal operations stay replayable.
+        false,
         request.revisionDraft === true,
         ...(request.postingDraft ? [TELEGRAM_POSTING_DRAFT_SCHEMA_ID] : []),
         ...(request.postcardReview ? [TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID] : []),
