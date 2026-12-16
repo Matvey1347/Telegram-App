@@ -106,6 +106,7 @@ export function MtprotoAccountsPanel({
     phone?: string;
     delivery?: "APP" | "SMS";
   }) => {
+    if (loginAction.pending) return;
     setLoginAccountId(account.id);
     const result = await loginAction.run(
       () => telegramUserAccountsApi.startLogin(account.id, phone, delivery),

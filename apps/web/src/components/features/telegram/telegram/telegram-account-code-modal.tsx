@@ -100,7 +100,7 @@ export function TelegramAccountCodeModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={mutation.isPending}>
+          <Button type="submit" loading={mutation.isPending}>
             {mutation.isPending ? "Confirming…" : "Confirm"}
           </Button>
         </div>

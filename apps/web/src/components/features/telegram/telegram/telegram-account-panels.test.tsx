@@ -450,4 +450,84 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     );
     expect(screen.queryByText(/Enter code/)).toBeNull();
   });
+
+  it("shows the loader while importing and closes the sync review on success", async () => {
+    listAccounts.mockResolvedValue([
+      { ...account, status: "connected", username: "owner", lastErrorMessage: undefined },
+    ]);
+    syncDialogsWithProgress.mockResolvedValue({
+      success: true,
+      syncedChannels: [],
+      availableChannels: [
+        {
+          channelId: "channel-2",
+          telegramChannelId: "-1002",
+          title: "New channel",
+          username: null,
+          photoUrl: null,
+          role: "ADMIN",
+          permissions: {},
+          canBeUsedForAnalytics: true,
+        },
+      ],
+    });
+    let finish: (value: unknown) => void = () => undefined;
+    importChannelsWithProgress.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    pushToast.mockClear();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for @owner" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sync channels" }));
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
+
+    expect(await screen.findByText("Adding...")).toBeTruthy();
+    finish({ success: true, channels: [], message: "Added." });
+    await waitFor(() => expect(screen.queryByText(/Sync channels:/)).toBeNull());
+    expect(pushToast).toHaveBeenCalledWith("Added.", "success");
+  });
+
+  it("opens the code modal after startLogin succeeds and ignores a second login while one runs", async () => {
+    listAccounts.mockResolvedValue([
+      { ...account, id: "account-a", label: "A", status: "pending", username: "a", lastErrorMessage: undefined },
+      { ...account, id: "account-b", label: "B", status: "pending", username: "b", lastErrorMessage: undefined },
+    ]);
+    let finish: (value: unknown) => void = () => undefined;
+    startLogin.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    const buttons = await screen.findAllByRole("button", { name: "Start login" });
+    fireEvent.click(buttons[0]);
+    expect(await screen.findByText("Sending…")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Start login" })[0]);
+    expect(startLogin).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText("Sending…")).toHaveLength(1);
+
+    finish({ isCodeViaApp: true });
+    expect(await screen.findByText(/Enter code/)).toBeTruthy();
+  });
 });
