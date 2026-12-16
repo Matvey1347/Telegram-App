@@ -272,6 +272,8 @@ describe("FinanceInvestmentDetailScreen histories", () => {
     expect(api.addValuation.mock.calls[0][2].idempotencyKey).toBe(
       api.addValuation.mock.calls[1][2].idempotencyKey,
     );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
   });
 
   it("omits a superseded valuation from the effective trend", async () => {

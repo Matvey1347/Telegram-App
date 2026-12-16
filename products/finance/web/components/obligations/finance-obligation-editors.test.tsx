@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerFinanceAccount,
@@ -410,5 +411,27 @@ describe("debt editor save UX", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(debt));
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
   });
-});
 
+  it("closes the real window after a successful save", async () => {
+    api.createDebt.mockResolvedValue(debt);
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return open ? (
+        <FinanceDebtEditor
+          botId="bot" editing={null} locale="en" timezone="UTC"
+          onClose={() => setOpen(false)} onSaved={() => setOpen(false)}
+        />
+      ) : null;
+    }
+    wrapper(<Host />);
+    const dialog = await screen.findByRole("dialog");
+    const inputs = dialog.querySelectorAll("input:not([type='hidden'])");
+    fireEvent.change(inputs[0]!, { target: { value: "Alex" } });
+    fireEvent.change(inputs[1]!, { target: { value: "42" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Select date" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Today" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  });
+});
