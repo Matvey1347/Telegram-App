@@ -1,0 +1,199 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createRequire } from "node:module";
+
+const { parse: parseEnv } = createRequire(new URL("../../apps/api/package.json", import.meta.url))("dotenv");
+
+/** Where the local preview (task 180) keeps its worktree and state. */
+export const previewHome = (environment = process.env) =>
+  environment.NEXELOQ_LOCAL_PREVIEW_HOME || join(homedir(), ".config", "nexeloq-agents", "local-preview");
+
+/**
+ * Sync state and requests live next to the preview when the repository root is
+ * the preview worktree (so a manual `pnpm dev:ai-posting:sync` there talks to
+ * the running launcher), otherwise in the working directory as before.
+ */
+export function syncStateDirectory(repoRoot, environment = process.env) {
+  if (environment.NEXELOQ_LOCAL_STATE_DIR) return environment.NEXELOQ_LOCAL_STATE_DIR;
+  try {
+    return realpathSync(repoRoot) === realpathSync(join(previewHome(environment), "worktree")) ? previewHome(environment) : ".";
+  } catch {
+    return ".";
+  }
+}
+
+export const DEFAULT_AI_POSTING_API_PORT = 4310;
+export const DEFAULT_AI_POSTING_WEB_PORT = 3310;
+export const DEFAULT_AI_POSTING_DATABASE = "telegram_system_ai_posting";
+/** Ports used by other local dev servers and the Docker database. Never reused here. */
+export const RESERVED_LOCAL_PORTS = [3000, 3001, 4000, 4001, 5433];
+
+/**
+ * The only variables copied from the developer's .env into the isolated
+ * AI-posting processes. Everything else in a root .env (bot tokens, MTProto
+ * credentials, SMTP, B2, VAPID, production database) is blanked, because the
+ * API loads `../../.env` itself and dotenv never overrides a set variable.
+ */
+export const AI_POSTING_ENV_ALLOWLIST = [
+  "DATABASE_URL",
+  "INTERNAL_AI_OPENAI_API_KEY",
+];
+
+/**
+ * Generated images need object storage. The production B2 credentials are never
+ * passed on; a dedicated TEST bucket can be supplied under separate names
+ * (NEXELOQ_LOCAL_B2_KEY_ID, _APP_KEY, _BUCKET_NAME, _ENDPOINT) and is mapped
+ * to B2_* for the API only. Without them images fail with
+ * AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING and text is still generated.
+ */
+/** One media folder for every checkout (the preview worktree and agents' worktrees), outside the repository. */
+export const localMediaDirectory = (environment = process.env) =>
+  environment.NEXELOQ_LOCAL_MEDIA_DIR || join(homedir(), ".config", "nexeloq-agents", "ai-posting-media");
+export const LOCAL_TEST_BUCKET_KEYS = ["KEY_ID", "APP_KEY", "BUCKET_NAME", "ENDPOINT"];
+
+export function localTestBucketEnvironment(environment = process.env) {
+  const values = LOCAL_TEST_BUCKET_KEYS.map((key) => environment[`NEXELOQ_LOCAL_B2_${key}`]?.trim());
+  if (values.some((value) => !value)) return {};
+  return Object.fromEntries(LOCAL_TEST_BUCKET_KEYS.map((key, index) => [`B2_${key}`, values[index]]));
+}
+
+/**
+ * Every env file the API, Prisma or Next could load by themselves. Their keys
+ * are blanked in the children, because dotenv never overrides a variable that
+ * is already set (even to an empty string).
+ */
+export const ENV_FILE_CANDIDATES = [
+  ".env",
+  ".env.local",
+  "apps/api/.env",
+  "apps/api/.env.local",
+  "apps/web/.env",
+  "apps/web/.env.local",
+  "apps/web/.env.development",
+  "apps/web/.env.development.local",
+  "products/finance/.env.local",
+];
+
+function parsePort(value, fallback, name) {
+  if (value === undefined || value === "") return fallback;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error(`${name} must be a TCP port between 1024 and 65535`);
+  }
+  return port;
+}
+
+export function resolveAiPostingPorts(environment = process.env) {
+  const api = parsePort(environment.NEXELOQ_LOCAL_API_PORT, DEFAULT_AI_POSTING_API_PORT, "NEXELOQ_LOCAL_API_PORT");
+  const web = parsePort(environment.NEXELOQ_LOCAL_WEB_PORT, DEFAULT_AI_POSTING_WEB_PORT, "NEXELOQ_LOCAL_WEB_PORT");
+  if (api === web) throw new Error("NEXELOQ_LOCAL_API_PORT and NEXELOQ_LOCAL_WEB_PORT must differ");
+  for (const [name, port] of [["API", api], ["web", web]]) {
+    if (RESERVED_LOCAL_PORTS.includes(port)) {
+      throw new Error(`The ${name} port ${port} belongs to another local dev server; choose a different one`);
+    }
+  }
+  return { api, web };
+}
+
+const LOCAL_DATABASE_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Parses only the connection target; never returns or logs credentials. */
+export function localDatabaseTarget(databaseUrl) {
+  let url;
+  try {
+    url = new URL(databaseUrl ?? "");
+  } catch {
+    throw new Error("DATABASE_URL is missing or not a valid URL");
+  }
+  if (!["postgres:", "postgresql:"].includes(url.protocol) || !LOCAL_DATABASE_HOSTS.has(url.hostname.toLowerCase())) {
+    throw new Error("AI posting runs only against the local Docker database (localhost); refusing the configured DATABASE_URL");
+  }
+  return url;
+}
+
+/** Same Docker server, a dedicated database that never holds a production snapshot. */
+export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
+  if (!/^[a-z][a-z0-9_]{0,62}$/u.test(name)) throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must be a plain lowercase identifier");
+  const url = localDatabaseTarget(databaseUrl);
+  // Dedicated naming boundary: only databases that are clearly this tool's own.
+  if (!/^[a-z0-9_]*ai_posting[a-z0-9_]*$/u.test(name) || /_(next|prev)$/u.test(name)) {
+    throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must contain 'ai_posting' and must not end in _next or _prev");
+  }
+  url.pathname = `/${name}`;
+  url.search = "";
+  return url.toString();
+}
+
+export function readEnvFile(path) {
+  return path && existsSync(path) ? parseEnv(readFileSync(path)) : {};
+}
+
+/** Keys the API would pick up from env files, set to "" so dotenv cannot fill them in. */
+export function blankedEnvironment(envFileContents, allowlist = AI_POSTING_ENV_ALLOWLIST) {
+  const allowed = new Set(allowlist);
+  return Object.fromEntries(
+    Object.keys(envFileContents).filter((key) => !allowed.has(key)).map((key) => [key, ""]),
+  );
+}
+
+export function aiPostingEnvironment({
+  ports,
+  databaseUrl,
+  openAiKey,
+  envFileContents = {},
+  allowlist = AI_POSTING_ENV_ALLOWLIST,
+  testBucket = {},
+  secrets = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") },
+}) {
+  const apiOrigin = `http://localhost:${ports.api}`;
+  const webOrigin = `http://localhost:${ports.web}`;
+  const common = {
+    ...blankedEnvironment(envFileContents, allowlist),
+    DATABASE_URL: databaseUrl,
+    DATABASE_ENV: "local",
+    NODE_ENV: "development",
+  };
+  return {
+    api: {
+      ...common,
+      API_DEV_WEBPACK_PATH: "webpack.ai-posting-dev.cjs",
+      PORT: String(ports.api),
+      API_PORT: String(ports.api),
+      API_PUBLIC_URL: apiOrigin,
+      FRONTEND_URL: webOrigin,
+      NEXT_PUBLIC_API_URL: `${apiOrigin}/api`,
+      JWT_SECRET: secrets.jwt,
+      // Fresh key: bot tokens copied from any other database cannot be decrypted.
+      BOT_TOKEN_ENCRYPTION_KEY: secrets.botEncryption,
+      INTERNAL_AI_ENABLED: openAiKey ? "true" : "false",
+      INTERNAL_AI_OPENAI_API_KEY: openAiKey ?? "",
+      INTERNAL_AI_LOCAL_AUTOPILOT: "false",
+      // No B2 here unless a TEST bucket is given: images go to an ignored folder, served by this API.
+      LOCAL_OBJECT_STORAGE_DIR: testBucket.B2_KEY_ID ? "" : localMediaDirectory(),
+      LOCAL_OBJECT_STORAGE_PUBLIC_URL: testBucket.B2_KEY_ID ? "" : `${apiOrigin}/local-object-storage`,
+      // Safety: no publication, scheduler, MTProto or Telegram traffic.
+      TELEGRAM_TRANSPORT_DISABLED: "true",
+      TELEGRAM_BOT_RUNTIME_ENVIRONMENT: "LOCAL",
+      TELEGRAM_SYSTEM_BOT_ENVIRONMENT: "",
+      TELEGRAM_SUPPORT_WEBHOOK_OWNER: "off",
+      CRM_RUNTIME_ENABLED: "false",
+      CRM_RUNTIME_PROXY_URL: "",
+      INVITE_LINKS_DISCOVERY_ENABLED: "false",
+      PRODUCTION_RECOVERY_ENABLED: "false",
+      ...testBucket,
+    },
+    web: {
+      ...blankedEnvironment(envFileContents, allowlist),
+      NEXT_PUBLIC_API_URL: `${apiOrigin}/api`,
+      NEXT_PUBLIC_DATABASE_ENV: "local",
+    },
+  };
+}
+
+/** Process environment with no inherited secrets: only what a dev server needs to run. */
+export function cleanBaseEnvironment(environment = process.env) {
+  const keep = ["PATH", "HOME", "SHELL", "USER", "LANG", "LC_ALL", "TMPDIR", "TERM", "NODE_OPTIONS", "COREPACK_HOME", "PNPM_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"];
+  return Object.fromEntries(keep.filter((key) => environment[key] !== undefined).map((key) => [key, environment[key]]));
+}

@@ -355,6 +355,12 @@ describe('CRM follow-up operation receipt', () => {
     await f.service.create('user-a', 'client-a', input, operationId);
     await f.service.create('user-a', 'client-a', input, operationId);
     expect(create).toHaveBeenCalledTimes(1);
+    const lockSql = (calls: unknown) =>
+      (calls as Array<[Prisma.Sql]>).filter(([sql]) =>
+        sql.sql.includes('pg_advisory_xact_lock'),
+      );
+    expect(lockSql(f.tx.$executeRaw.mock.calls)).toHaveLength(2);
+    expect(lockSql(f.tx.$queryRaw.mock.calls)).toHaveLength(0);
     expect(f.tx.telegramCrmConversation.findFirst).not.toHaveBeenCalled();
     expect(f.tx.telegramAdvertiserActivity.create).toHaveBeenCalledTimes(1);
     await expect(

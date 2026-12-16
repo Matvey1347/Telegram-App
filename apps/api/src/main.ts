@@ -1,6 +1,7 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { ApplicationLoggerService } from './domains/operations/application-logs/application-logger.service';
 import {
@@ -19,6 +20,10 @@ import {
 } from './config/deployment-config';
 import { installDevelopmentConnectionDrain } from './common/http/development-connection-drain';
 import { createCrmRuntimeProxy } from './common/http/crm-runtime-proxy';
+import {
+  LOCAL_OBJECT_STORAGE_ROUTE,
+  localObjectStorageDirectory,
+} from './common/object-storage/local-object-storage';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -68,6 +73,14 @@ async function bootstrap() {
   });
 
   app.setGlobalPrefix('api');
+  const localMedia = localObjectStorageDirectory(app.get(ConfigService));
+  if (localMedia) {
+    (app as NestExpressApplication).useStaticAssets(localMedia, {
+      prefix: LOCAL_OBJECT_STORAGE_ROUTE,
+      immutable: true,
+      maxAge: '365d',
+    });
+  }
 
   app.useGlobalPipes(
     new ValidationPipe({

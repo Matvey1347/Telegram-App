@@ -27,7 +27,6 @@ export type BotAdChannelOption = {
   id: string;
   title: string;
   avatarPresentation: ResolvedEmoji | null;
-  isTest?: boolean;
 };
 export type CreateBotAdPlacements = {
   campaignId: string;

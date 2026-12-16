@@ -193,4 +193,40 @@ describe("MutualPromotionFolderModals", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(client.getQueryState(listKey)?.isInvalidated).toBe(true);
   });
+
+  it("shows the body loader with disabled actions while a deletion runs, with no Deleting label", async () => {
+    let finish: (value: { id: string }) => void = () => undefined;
+    api.remove.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const onClose = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MutualPromotionFolderModals
+          flow={{ kind: "delete", folderId: "folder", title: "Campaign" }}
+          onClose={onClose}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+    expect(await screen.findByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Delete folder" })).toBeDisabled();
+    expect(screen.queryByText(/Deleting/)).not.toBeInTheDocument();
+    finish({ id: "folder" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("keeps the rename window open with the typed title and no loader after a failure", async () => {
+    api.get.mockResolvedValue(folder("completed", "Finished campaign", "COMPLETED"));
+    api.updateTitle.mockRejectedValue(new Error("nope"));
+    openFolder("completed", "Finished campaign");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit folder" }));
+    const input = screen.getByLabelText("Folder title");
+    await user.clear(input);
+    await user.type(input, "Typed name");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByText("Could not rename the folder.")).toBeVisible();
+    expect(screen.getByLabelText("Folder title")).toHaveValue("Typed name");
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
+    expect(screen.queryByText(/Saving…/)).not.toBeInTheDocument();
+  });
 });

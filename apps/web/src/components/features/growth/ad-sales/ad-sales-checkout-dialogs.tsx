@@ -47,6 +47,7 @@ export function AdSalesCheckoutDialogs({
   systemBotUsername,
   systemBotWorkspaceId,
   submitAdSale,
+  submitting = false,
   initialAdvertiser,
 }: {
   adSaleModalOpen: boolean;
@@ -64,6 +65,8 @@ export function AdSalesCheckoutDialogs({
   systemBotUsername?: string | null;
   systemBotWorkspaceId?: string | null;
   submitAdSale: ComponentProps<typeof AdSaleModal>["onSubmit"];
+  /** True while the sale is being created: shows the modal loader. */
+  submitting?: boolean;
   initialAdvertiser?: ComponentProps<typeof AdSaleModal>["initialAdvertiser"];
 }) {
   const draftsQuery = useQuery({
@@ -178,6 +181,7 @@ export function AdSalesCheckoutDialogs({
           }));
         }}
         onSubmit={submitAdSale}
+        busy={submitting}
       />
     </>
   );

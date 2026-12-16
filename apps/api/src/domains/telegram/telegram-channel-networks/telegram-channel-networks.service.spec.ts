@@ -362,7 +362,6 @@ describe('TelegramChannelNetworksService system All network', () => {
           id: { notIn: [] },
           isActive: true,
           archivedAt: null,
-          isTest: false,
           adminLinks: { some: {} },
         },
       }),

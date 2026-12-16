@@ -383,15 +383,12 @@ function PublicationPlanCalendar() {
                         {[
                           ...rows.flatMap((slot) => {
                             const events = dayItems?.eventsBySlot.get(`${slot.slotId}:${slot.scheduledAt}`) ?? [];
-                            const live = events.filter((event) => !event.channelIsTest);
-                            const test = events.filter((event) => event.channelIsTest);
-                            const groups = live.length && test.length ? [live, test] : [events];
-                            return groups.map((group) => ({
+                            return [{
                               type: "slot" as const,
                               scheduledAt: slot.scheduledAt,
                               slot,
-                              events: group,
-                            }));
+                              events,
+                            }];
                           }),
                           ...outside.map((event) => ({
                             type: "outside" as const,
@@ -427,7 +424,7 @@ function PublicationPlanCalendar() {
                             const conflict = conflicting.length > 0;
                             return (
                               <button
-                                key={`${slot.slotId}:${slot.scheduledAt}:${events[0]?.channelIsTest === true}`}
+                                key={`${slot.slotId}:${slot.scheduledAt}`}
                                 type="button"
                                 disabled={!events.length}
                                 onClick={() => {

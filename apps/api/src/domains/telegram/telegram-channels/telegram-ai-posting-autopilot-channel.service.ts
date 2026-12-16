@@ -13,6 +13,7 @@ import {
   AUTOPILOT_COVERAGE_DAYS,
   AUTOPILOT_LEASE_MS,
   AUTOPILOT_REFILL_DAYS,
+  autopilotRestartThreshold,
   autopilotReadyDraftWhere,
   autopilotContentSlots,
   automaticPostingAiAvailable,
@@ -72,6 +73,8 @@ export class TelegramAiPostingAutopilotChannelService {
       scheduledInWindow: 0,
       scheduledThrough: null as string | null,
       refillThrough: null as string | null,
+      /** An interrupted top-up resumes on the next run even above the restart threshold. */
+      topUpPending: false,
       timezone: 'Europe/Warsaw',
       coverageDays: 0,
       targetCoverageDays: AUTOPILOT_REFILL_DAYS,
@@ -206,7 +209,15 @@ export class TelegramAiPostingAutopilotChannelService {
       }
     };
 
-    const needsRefill = readyBefore < cadence.targetReadyDrafts + slots.length;
+    const resumeTopUp =
+      !!previous &&
+      typeof previous === 'object' &&
+      !Array.isArray(previous) &&
+      previous.topUpPending === true &&
+      readyBefore < cadence.targetReadyDrafts + slots.length;
+    const needsRefill =
+      resumeTopUp ||
+      readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
     const canGenerate = needsRefill &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
@@ -219,7 +230,9 @@ export class TelegramAiPostingAutopilotChannelService {
     await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
     const remaining = slots.filter((slot) => !attemptedSlots.has(slot.scheduledAt));
     const stockAfterScheduling = readyBefore - summary.scheduled;
-    const requested = Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length);
+    const requested = needsRefill
+      ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
+      : 0;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
     if (amount && !summary.errors.length && !stopped && (await lease())) {
       if (!canGenerate) {
@@ -335,6 +348,10 @@ export class TelegramAiPostingAutopilotChannelService {
     if (vacancies.some((slot) => !occupied.has(slot.scheduledAt)))
       summary.refillThrough = new Date(through).toISOString();
     summary.errors = [...new Set(summary.errors)];
+    summary.topUpPending =
+      needsRefill &&
+      (stopped || summary.errors.length > 0) &&
+      summary.readyDrafts < cadence.targetReadyDrafts;
     summary.status = stopped
       ? 'STOPPED'
       : summary.errors.length
@@ -345,7 +362,8 @@ export class TelegramAiPostingAutopilotChannelService {
     summary.nextCheckHours = summary.errors.length
       ? 6
       : !reviewOnly &&
-          (summary.readyDrafts < cadence.targetReadyDrafts ||
+          (summary.readyDrafts < autopilotRestartThreshold(cadence.targetReadyDrafts) ||
+            summary.topUpPending ||
             summary.refillThrough !== null)
         ? 2
         : 24;

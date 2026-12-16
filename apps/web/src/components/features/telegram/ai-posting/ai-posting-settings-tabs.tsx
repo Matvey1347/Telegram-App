@@ -1,8 +1,7 @@
-import { ArrowLeftRight, CalendarClock, Film, MessageCircle, PenLine, Sparkles } from "lucide-react";
+import { ArrowLeftRight, CalendarClock, Film, PenLine, Sparkles } from "lucide-react";
 import { useI18n } from "@/providers/i18n-provider";
 
 export type AiPostingSettingsTab =
-  | "chat"
   | "idea"
   | "writing"
   | "images"
@@ -14,7 +13,6 @@ const options = [
   { value: "idea", label: "Идея канала", icon: Sparkles },
   { value: "writing", label: "Как писать", icon: PenLine },
   { value: "images", label: "Медиа", icon: Film },
-  { value: "chat", label: "Чат", icon: MessageCircle },
   { value: "transfer", icon: ArrowLeftRight },
 ] as const;
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import type {
   ConsumerFinanceAccount,
@@ -41,7 +41,6 @@ export function FinanceSavingsActionModal({
   accounts,
   locale,
   pending,
-  error,
   onClose,
   onSubmit,
 }: {
@@ -52,7 +51,6 @@ export function FinanceSavingsActionModal({
   accounts: ConsumerFinanceAccount[];
   locale: FinanceLocale;
   pending: boolean;
-  error: boolean;
   onClose: () => void;
   onSubmit: (values: SavingsActionValues) => void;
 }) {
@@ -75,6 +73,7 @@ export function FinanceSavingsActionModal({
   const [note, setNote] = useState("");
   const [transferId, setTransferId] = useState("");
   const [toGoalId, setToGoalId] = useState(destinations[0]?.id ?? "");
+  const formId = useId();
   const canSubmit =
     !pending &&
     !!accountId &&
@@ -87,8 +86,24 @@ export function FinanceSavingsActionModal({
         ? t.release
         : t.move;
   return (
-    <Modal open={open} onClose={onClose} title={`${title}: ${goal.name}`}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      loading={pending}
+      title={`${title}: ${goal.name}`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="cancel" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button type="submit" form={formId} loading={pending} disabled={!canSubmit}>
+            {pending ? t.saving : title}
+          </Button>
+        </div>
+      }
+    >
       <form
+        id={formId}
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
@@ -171,19 +186,6 @@ export function FinanceSavingsActionModal({
         {action !== "REALLOCATE" ? (
           <p className="text-xs text-neutral-500">{t.transferHelp}</p>
         ) : null}
-        {error ? (
-          <p role="alert" className="text-sm text-rose-300">
-            {t.actionError}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="cancel" onClick={onClose}>
-            {t.cancel}
-          </Button>
-          <Button type="submit" disabled={!canSubmit}>
-            {pending ? t.saving : title}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
@@ -32,6 +33,7 @@ import {
 import { useAppToast } from "@/providers/toast-provider";
 import {
   parseTelegramChannelLifecycle as parseChannelLifecycleTab,
+  TELEGRAM_CHANNEL_LIFECYCLE_TABS,
   TELEGRAM_CHANNEL_TAB_LABELS,
   TELEGRAM_CHANNEL_TAB_OPTIONS,
   type TelegramChannelLifecycleFilter as ChannelLifecycleTab,
@@ -76,6 +78,9 @@ export function TelegramChannelsWorkspace() {
 }
 
 function TelegramChannelsContent() {
+  const { workspace } = useAuth();
+  const access = workspace?.access;
+  const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
   const displayCurrency = useFinanceValuationCurrency();
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
@@ -146,8 +151,6 @@ function TelegramChannelsContent() {
     deleteMutation,
     archiveMutation,
     restoreMutation,
-    moveToTestMutation,
-    moveToActiveMutation,
     createNetworkMutation,
     updateNetworkMutation,
     deleteNetworkMutation,
@@ -214,6 +217,7 @@ function TelegramChannelsContent() {
     <TelegramChannelsHeaderActions
       tab={tab}
       hasChannels={Boolean(channels?.length)}
+      canConnectAccount={canConnectAccount}
       onCreateNetwork={() => {
         setEditingNetwork(null);
         setNetworkFormOpen(true);
@@ -246,11 +250,9 @@ function TelegramChannelsContent() {
       {tab === "channels" ? (
         <>
           <div className="mb-3 flex gap-1 border-b border-neutral-800" aria-label="Channel status">
-            {([
-              ["active", "Active", channelCounts?.active],
-              ["test", "For Test", channelCounts?.test],
-              ["archive", "Archive", channelCounts?.archived],
-            ] as const).map(([status, label, count]) => (
+            {TELEGRAM_CHANNEL_LIFECYCLE_TABS.map(({ status, label, countKey }) => {
+              const count = channelCounts?.[countKey];
+              return (
               <button
                 key={status}
                 type="button"
@@ -260,7 +262,8 @@ function TelegramChannelsContent() {
               >
                 {label} ({count ?? 0})
               </button>
-            ))}
+              );
+            })}
           </div>
           {channelsInitialLoading ? <LoadingState /> : null}
           {channelsInitialError ? (
@@ -274,12 +277,6 @@ function TelegramChannelsContent() {
                 currencySettings={currencySettings}
                 onRestore={(channelId) => restoreMutation.mutate(channelId)}
                 onArchive={(channelId) => archiveMutation.mutate(channelId)}
-                onMoveToTest={(channelId) =>
-                  moveToTestMutation.mutate(channelId)
-                }
-                onMoveToActive={(channelId) =>
-                  moveToActiveMutation.mutate(channelId)
-                }
                 onDelete={setDeleting}
                 onSync={(target) => {
                   setSyncTargetChannel(target);

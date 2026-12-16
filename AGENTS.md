@@ -13,9 +13,11 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
   scheduling, transport, claims or publication run the regressions in
   `docs/telegram/PUBLICATION_RELIABILITY.md`.
   [Rule](docs/agents/ENGINEERING_RULES.md#critical-publication-business-rule)
-- **Prod tests:** owner's main business workspace, authorized test channel,
-  unique marker; record every created ID and delete it through the app right
-  after the check. [Cleanup](docs/agents/ENGINEERING_RULES.md#production-publication-test-cleanup)
+- **Prod tests:** only the Nexeloq test workspace `Test` and its test channels
+  (login and header: Production publication test cleanup); the working
+  workspace only if the owner said so for that task; unique marker; record every created ID and delete it through the app right
+  after the check. **Groshly:** only the test admin account from `.env.users`;
+  never create anything test in the owner's personal Groshly account. [Cleanup](docs/agents/ENGINEERING_RULES.md#production-publication-test-cleanup)
 - **One task = one issue = one branch from latest `main` = one PR**, about 300
   handwritten lines, regression test for every bug, acceptance scenario in the
   PR. Never a second PR or thread for a task that already has one.
@@ -44,7 +46,9 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
   (`tools/agents/dispatch.mjs`) fills free slots. Owner wishes:
   `docs/agents/OWNER_WISHES.md`.
 - Autonomy: agents merge their own PRs after green CI and the other provider's
-  review, verify on prod and close the task; the owner never merges by hand.
+  review, accept the task **locally first** (prod only for the classes in
+  `ENGINEERING_RULES.md#acceptance-local-first`) and close it; the owner never
+  merges or accepts by hand.
 - Skills: `.claude/skills` (Codex `.codex/skills`), index `.claude/skills/README.md`.
   Executor uses `tdd`; reviewer uses `code-review` with
   `docs/agents/CODING_STANDARDS.md` and the task file as spec, at most 2 rounds;

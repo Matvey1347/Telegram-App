@@ -1,3 +1,4 @@
+import { resolveCampaignCreativeId } from './campaign-creative-link';
 import {
   BadRequestException,
   Injectable,
@@ -235,6 +236,11 @@ export class AdCampaignsService {
         userId,
         dto.assignedMemberId,
       );
+    const workspaceCreativeId = await resolveCampaignCreativeId(
+      this.prisma,
+      workspaceId,
+      dto.workspaceCreativeId,
+    );
     await ensurePromosBelongToChannel(
       this.prisma,
       workspaceId,
@@ -315,6 +321,7 @@ export class AdCampaignsService {
             endedAt: dto.endedAt ? new Date(dto.endedAt) : null,
             notes: dto.notes,
             assignedMemberId,
+            workspaceCreativeId: workspaceCreativeId ?? null,
             createdByUserId: userId,
             ...this.analyticsInputData(dto),
           },
@@ -368,6 +375,11 @@ export class AdCampaignsService {
       where: { id, workspaceId },
     });
     if (!existing) throw new NotFoundException('Campaign not found');
+    const workspaceCreativeId = await resolveCampaignCreativeId(
+      this.prisma,
+      workspaceId,
+      dto.workspaceCreativeId,
+    );
     const assignedMemberId =
       dto.assignedMemberId === undefined
         ? undefined
@@ -527,6 +539,7 @@ export class AdCampaignsService {
                   : null,
             notes: dto.notes,
             assignedMemberId,
+            workspaceCreativeId,
             ...this.analyticsInputData(dto),
           },
         });

@@ -36,6 +36,14 @@ export interface WorkspaceCreative {
   post?: WorkspaceCreativePost;
   attachment: { name: string; mimeType: string } | null;
   comments: CreativeComment[];
+  /** Verdict from the funnel of the campaigns that used this creative (list only). */
+  performanceVerdict?: 'good' | 'bad' | 'insufficient_data';
+  /** The same verdict per channel the creative ran in (list only). */
+  performanceChannels?: Array<{
+    telegramChannelId: string;
+    title: string;
+    verdict: 'good' | 'bad' | 'insufficient_data';
+  }>;
 }
 
 export interface WorkspaceCreativePage {

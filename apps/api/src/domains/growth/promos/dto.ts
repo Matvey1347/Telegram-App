@@ -17,7 +17,7 @@ import { PaginationQueryDto } from '../../../common/pagination/pagination-query.
 
 export class CreatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
-  @IsString() telegramChannelId!: string;
+  @IsOptional() @IsString() telegramChannelId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsString() @MaxLength(160) title!: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
@@ -42,7 +42,7 @@ export class CreatePromoDto {
 }
 export class UpdatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
-  @IsOptional() @IsString() telegramChannelId?: string;
+  @IsOptional() @IsString() telegramChannelId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsOptional() @IsString() @MaxLength(160) title?: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;

@@ -56,6 +56,36 @@ export function MutualPromotionParticipantAttribution({
             : undefined
         }
       />
+      <AttributionMetric
+        icon={<UserRound size={14} className="text-sky-300" />}
+        label="Requests"
+        value={<Count value={stats.requestedCount} />}
+        detail={
+          stats.requestPrice != null && stats.currency ? (
+            <>
+              <DisplayMoneyAmount
+                compact={false}
+                money={{
+                  amount: String(stats.requestPrice),
+                  currency: stats.currency,
+                  rateUnavailable: stats.rateUnavailable,
+                }}
+              />
+              {" / request"}
+            </>
+          ) : undefined
+        }
+      />
+      <AttributionMetric
+        icon={<TrendingUp size={14} className="text-emerald-300" />}
+        label="Subscribers retained"
+        value={<Count value={stats.retainedCount} />}
+        detail={
+          stats.funnel?.requestsToSubscribers != null
+            ? `${Math.round(stats.funnel.requestsToSubscribers * 100)}% of requests`
+            : undefined
+        }
+      />
       {role === "PUBLISHER" ? (
         <>
           <AttributionMetric

@@ -1,3 +1,4 @@
+import { nexeloqIconHtml } from '@telegram-system/shared';
 import { TelegramBotApiError } from '../../../telegram/shared/bot/telegram-bot-api.client';
 import {
   PUBLICATION_CHECK_RETRY_MS,
@@ -106,11 +107,12 @@ describe('daily publication check', () => {
     });
     expect(messages()).toEqual([
       [
-        '🗓 <b>Сверка публикаций · 23.11.2026</b>',
+        `${nexeloqIconHtml('days')} <b>Сверка публикаций · 23.11.2026</b>`,
         '',
-        '🟢 <b>Всё вышло · 2</b>',
-        '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 2 из 2 запланированных',
-        'Channel 1 · вышло 1 из 1 запланированных',
+        `${nexeloqIconHtml('ok')} <b>Всё вышло · 2</b>`,
+        '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · Channel 1',
+        '<blockquote expandable>Channel 0 · вышло 2 из 2',
+        'Channel 1 · вышло 1 из 1</blockquote>',
       ].join('\n'),
     ]);
     expect(delivery.deliver.mock.calls[0][0].destination).toBe(
@@ -133,12 +135,13 @@ describe('daily publication check', () => {
     await service.processDueActions(now);
     expect(messages()[0].split('\n').slice(1)).toEqual([
       '',
-      '🔴 <b>Вышло не всё · 2</b>',
-      '<b>Channel 1</b> · 🔴 вышло 3 из 5 запланированных',
-      '<b>Channel 2</b> · 🔴 вышло 0 из 2 запланированных',
+      `${nexeloqIconHtml('alert')} <b>Вышло не всё · 2</b>`,
+      '<b>Channel 1</b> · вышло 3 из 5',
+      '<b>Channel 2</b> · вышло 0 из 2',
       '',
-      '🟢 <b>Всё вышло · 1</b>',
-      '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 4 из 4 запланированных',
+      `${nexeloqIconHtml('ok')} <b>Всё вышло · 1</b>`,
+      '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0',
+      '<blockquote expandable>Channel 0 · вышло 4 из 4</blockquote>',
     ]);
   });
 
@@ -212,7 +215,6 @@ describe('daily publication check', () => {
       workspaceId: 'ws',
       isActive: true,
       archivedAt: null,
-      isTest: false,
       id: { notIn: ['excluded'] },
     });
   });
@@ -244,6 +246,25 @@ describe('daily publication check', () => {
     expect(retry.messages()[0]).toBe(first.messages()[1]);
   });
 
+  it('reconciles a channel that still carries the retired test flag like any other', async () => {
+    const { service, prisma, messages } = setup([count('c0', 'PUBLISHED', 2)]);
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      {
+        id: 'c0',
+        title: 'Old flagged',
+        presentationIcon: null,
+        isTest: true,
+      },
+    ]);
+    await service.processDueActions(now);
+    expect(messages().join('\n')).toContain('Old flagged');
+    expect(
+      prisma.telegramManagedPost.groupBy.mock.calls[0][0].where,
+    ).toMatchObject({
+      telegramChannelId: { in: ['c0'] },
+    });
+  });
+
   it('does not query posts when no linked workspace is due', async () => {
     const { service, prisma } = setup([]);
     prisma.workspace.findMany.mockResolvedValue([]);
@@ -257,38 +278,5 @@ describe('daily publication check', () => {
       publicationCheckDueAt: { lte: now },
     });
     expect(prisma.telegramManagedPost.groupBy).not.toHaveBeenCalled();
-  });
-
-  it('reconciles regular channels and skips test channels', async () => {
-    const { service, prisma, messages } = setup([
-      count('c0', 'PUBLISHED', 2),
-      count('c1', 'PUBLISHED', 1),
-    ]);
-    const rows = [
-      {
-        id: 'c0',
-        title: 'Test channel',
-        presentationIcon: null,
-        isTest: true,
-      },
-      {
-        id: 'c1',
-        title: 'Regular channel',
-        presentationIcon: null,
-        isTest: false,
-      },
-    ];
-    prisma.telegramChannel.findMany.mockImplementation(
-      ({ where }: { where: { isTest?: boolean } }) =>
-        Promise.resolve(
-          rows.filter(
-            (row) => where.isTest === undefined || row.isTest === where.isTest,
-          ),
-        ),
-    );
-    await service.processDueActions(now);
-    const text = messages().join('\n');
-    expect(text).toContain('Regular channel');
-    expect(text).not.toContain('Test channel');
   });
 });

@@ -75,7 +75,58 @@ apply to every agent (Claude, Codex, others) and to humans.
 
 The owner does not merge, review or accept by hand. Agents merge their own PRs
 when CI is green and the cross-provider review passed (outside the ±30 minute
-publication window), verify on prod, clean up test records and close the task.
+publication window), accept the task as described in "Acceptance: local first",
+clean up test records and close the task.
+
+## Acceptance: local first
+
+Owner decision 2026-12-15: testing must not wait for a production deploy. The
+acceptance scenario of a task runs **before the merge**, locally, and the result
+is written in the PR ("how it was verified"). After the merge only a cheap smoke
+check on prod remains.
+
+**Default (local acceptance):** run the scenario on the local stack (Docker
+PostgreSQL on `localhost:5433`, `LOCAL DATABASE` badge, never
+`DATABASE_URL_PRODUCTION`) on unique ports so other dev servers are not touched,
+or through the e2e owner flows (`pnpm test:e2e`, CI job `e2e-owner-flows`). Create
+test records with a unique marker, record the IDs, delete them, check they are gone.
+Telegram sending, MTProto sessions and publication workers stay disabled locally;
+what they would do is covered by the unit/integration tests plus the regressions in
+`docs/telegram/PUBLICATION_RELIABILITY.md`. Result `done` needs: green CI, review (when
+required), the local acceptance recorded in the PR and the task file, and after the
+merge the prod smoke: deploy `version` from `/api/health` contains the PR commit
+(`git merge-base --is-ancestor`) and the app opens. A task accepted this way gets
+`done` directly, there is no waiting `accepting` step and no separate prod verifier.
+
+**Local preview for the owner (task 180, owner decision 2026-12-15).** The owner
+looks at the local Nexeloq (`pnpm dev:ai-posting`, `http://localhost:3310`) while
+the agents work, so a change the owner can see (UI, reports, AI-posting behavior)
+reaches that stack **in parallel with the normal path, not before it and not after
+the owner's "ok"**. As soon as the executor has pushed the branch it runs
+`pnpm dev:ai-posting:preview -- <branch|PR#>` (merges into the permanent
+`local-preview` worktree the hot-reload stack runs from; a conflict is rolled back
+with a clear error) and reports "visible at http://localhost:3310". Then CI, the
+other provider's review and the merge to main go on automatically, **without
+waiting for the owner**; the preview follows `origin/main` by itself (every 5
+minutes, or `--refresh`; `pnpm dev:ai-posting:preview:reset` resets it). If the
+owner objects later, it is a new task or a revert. Nothing in this changes the
+prod-acceptance classes below, the publication rules or the secret/DB rules: the
+preview never touches the copy's database or production.
+
+**Prod acceptance stays mandatory (then `accepting` until an agent checks it on the
+`Test` workspace with test channels, as in "Production publication test cleanup")
+for tasks that touch:**
+
+- scheduling, claims, transport or publication of ads and VP (critical rule above);
+- Telegram bot or MTProto integrations and webhooks;
+- migrations with backfills or changes that depend on production data volume;
+- money, payments, balances and debts (check on the test account, never the
+  owner's personal data);
+- deployment, Railway, environment variables, cron and other infrastructure.
+
+If the local stack cannot reproduce the scenario (missing integration), say so in the
+PR and treat the task as one of the prod classes above. The owner's working
+workspace and personal Groshly are never test targets.
 Never stop a pipeline to wait for the owner on a process question; pick the
 recommended option and report it.
 
@@ -172,13 +223,35 @@ Telegram outages or claim a fix is live until its deployed version is verified.
 
 ## Production publication test cleanup
 
-Test on the owner's main business workspace on production (do not ask for test workspaces). Use an authorized test channel and a unique fixture marker; mark every created record as test and delete it right after the task's check. Record the IDs of
+Test only in the separate Nexeloq **test workspace** (workspace named `Test`) and
+only on test channels connected there (the former «ForTest» tab). The owner's
+working workspace receives no test records (ads, VP, deals, posts, links): they
+distort analytics and the calendar. Test on the working workspace only when the
+owner explicitly said, for that task, to do it right there.
+
+How to sign in (names only, never print values): `.env.users` holds the logins;
+the test workspace uses the same login as `Main Account Matvii` (the owner of
+workspace `Test`, no separate password). API base
+`https://telegram-system-api.up.railway.app/api`; select the workspace with the
+`x-workspace-id` header (the id is noted in `.env.users`, comment «test workspace
+Nexeloq»). Read credentials inside the executing process, never in argv. The
+test MTProto account (@tgManage770) must be connected in `Test`; if it is not,
+request the phone and login code from the owner via `request_secret`.
+
+Use a unique fixture marker (`ZZ-<task>-<date>`); mark every created record as test and delete it right after the task's check. Record the IDs of
 every test ad, VP, placement, Telegram message and invite link as they are
 created. Remove the test records and remote artifacts through the normal
 application flows, then verify that they are gone before handing off. This is mandatory after every
 test on production: an agent never leaves a test VP, ad or placement it
 created behind. If remote
 cleanup fails, retain the exact IDs for retry and report the outstanding items.
+
+**Groshly (owner decision 2026-12-15):** tests, acceptance runs and fixtures go
+only through the test admin account from `.env.users` (names only, never print
+credentials). Never create test transactions, debts, subscriptions or categories
+in the owner's personal Groshly account: they distort the owner's real balances
+and debts. If a test record ever lands there, delete it by marker (`ZZ-*`)
+through the app, record the IDs and check that balances and debts reconcile.
 
 ## Runtime cost efficiency
 

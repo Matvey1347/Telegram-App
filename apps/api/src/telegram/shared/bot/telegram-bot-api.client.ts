@@ -3,82 +3,29 @@ import {
   BadRequestException,
   Injectable,
 } from '@nestjs/common';
+import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
 
-export type TelegramBotApiErrorKind = 'TRANSIENT' | 'PERMANENT' | 'BLOCKED';
+import {
+  TelegramBotApiError,
+  getTelegramProfileImageUrl,
+  type TelegramApiResponse,
+  type TelegramBotApiErrorKind,
+  type TelegramBotApiRejection,
+  type TelegramBotCommand,
+  type TelegramBotCommandScope,
+  type TelegramChatMenuButton,
+  type TelegramChatMenuButtonInfo,
+} from './telegram-bot-api.types';
 
-export type TelegramBotApiRejection = {
-  explicitRejected: boolean;
-  errorCode?: number;
-  retryAfterSeconds?: number;
-};
-
-export class TelegramBotApiError extends Error {
-  readonly explicitRejected: boolean;
-  get confirmedRejection() {
-    return this.explicitRejected;
-  }
-  readonly errorCode?: number;
-  readonly retryAfterSeconds?: number;
-  constructor(
-    message: string,
-    readonly kind: TelegramBotApiErrorKind,
-    rejection: TelegramBotApiRejection = { explicitRejected: false },
-  ) {
-    super(message);
-    this.explicitRejected = rejection.explicitRejected;
-    this.errorCode = rejection.errorCode;
-    this.retryAfterSeconds = rejection.retryAfterSeconds;
-  }
-}
-
-type TelegramApiResponse<TResult> = {
-  ok?: boolean;
-  description?: string;
-  error_code?: number;
-  parameters?: { retry_after?: number };
-  result?: TResult;
-};
-
-export type TelegramBotCommand = {
-  command: string;
-  description: string;
-};
-
-export type TelegramBotCommandScope =
-  | { type: 'default' }
-  | { type: 'all_private_chats' };
-
-export type TelegramChatMenuButton =
-  | { type: 'default' }
-  | { type: 'commands' }
-  | { type: 'web_app'; text: string; webAppUrl: string };
-
-export type TelegramChatMenuButtonInfo =
-  | { type: 'commands' }
-  | { type: 'web_app'; text?: string; webAppUrl?: string }
-  | { type: string; [key: string]: unknown };
-
-function getTelegramProfileImageUrl(profileHtml: string) {
-  const match =
-    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(
-      profileHtml,
-    ) ??
-    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i.exec(
-      profileHtml,
-    );
-  if (!match?.[1]) return null;
-
-  try {
-    const imageUrl = new URL(match[1].replace(/&amp;/g, '&'));
-    const isTelegramImageHost =
-      imageUrl.protocol === 'https:' &&
-      (imageUrl.hostname === 'telegram.org' ||
-        imageUrl.hostname.endsWith('.telegram.org'));
-    return isTelegramImageHost ? imageUrl.toString() : null;
-  } catch {
-    return null;
-  }
-}
+export { TelegramBotApiError } from './telegram-bot-api.types';
+export type {
+  TelegramBotApiErrorKind,
+  TelegramBotApiRejection,
+  TelegramBotCommand,
+  TelegramBotCommandScope,
+  TelegramChatMenuButton,
+  TelegramChatMenuButtonInfo,
+} from './telegram-bot-api.types';
 
 @Injectable()
 export class TelegramBotApiClient {
@@ -141,6 +88,7 @@ export class TelegramBotApiClient {
    * fallback; updates remain owned by BotFather/Telegram.
    */
   async downloadUsernameProfilePhoto(username: string) {
+    assertTelegramTransportEnabled();
     const normalizedUsername = username.replace(/^@/, '').trim();
     if (!/^[a-zA-Z0-9_]{5,32}$/.test(normalizedUsername)) return null;
     const profileResponse = await fetch(
@@ -417,6 +365,7 @@ export class TelegramBotApiClient {
   }
 
   async downloadFile(token: string, filePath: string, maxBytes: number) {
+    assertTelegramTransportEnabled();
     const response = await fetch(
       `https://api.telegram.org/file/bot${token}/${filePath}`,
       { signal: AbortSignal.timeout(15_000) },
@@ -482,6 +431,7 @@ export class TelegramBotApiClient {
     httpMethod: 'GET' | 'POST' = 'POST',
     cancellation?: AbortSignal,
   ): Promise<TResult> {
+    assertTelegramTransportEnabled();
     const url = new URL(`https://api.telegram.org/bot${token}/${method}`);
     const timeout = AbortSignal.timeout(15_000);
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
@@ -512,6 +462,7 @@ export class TelegramBotApiClient {
     method: string,
     body: FormData,
   ) {
+    assertTelegramTransportEnabled();
     const response = await fetch(
       `https://api.telegram.org/bot${token}/${method}`,
       {

@@ -4,10 +4,20 @@ title: Перестройка структуры кода ради дешёво�
 project: nexeloq
 stage: 3
 origin: coordinator
-status: queued
+status: in_progress
 order: 160
 depends: [72, 73]
 links: 
 estimate: 8
 ---
 Владелец разрешает любую архитектуру, лишь бы дальше было дешевле и без багов от неудачной структуры. 142 файла выше 500 строк (baseline `scripts/quality/check-architecture.mjs`), хабы графа: PrismaService, CurrentUser, JwtUser. Шаг 1 (разведка, без правок кода): ранжировать файлы по «частота правок за 90 дней × размер × число зависимых в графе» и по токенам, которые агенты тратили на их чтение; выдать список из ~15 кандидатов с предлагаемым разрезом. Шаг 2: серия маленьких PR (по одному файлу, ≤300 строк, чистое перемещение без смены поведения), каждый уменьшает baseline. Запускать только когда очередь фич свободна от затрагиваемых файлов (иначе конфликты).
+
+## Прогресс
+- Шаг 1 готов: рейтинг и ~15 кандидатов с разрезом в `docs/agents/ARCHITECTURE_SPLIT_CANDIDATES.md`, скрипт `tools/agents/rank-split-candidates.mjs`.
+- Шаг 2: серия PR по одному файлу, начиная с кандидатов 2 и 7 (re-export), порядок в документе.
+
+## Ход выполнения
+- Шаг 1 влит (PR #484): `docs/agents/ARCHITECTURE_SPLIT_CANDIDATES.md`.
+- Шаг 2, срез 1: перечисления рекламодателя из `telegram-ad-sales.ts` вынесены в `telegram-ad-sales-advertiser-enums.ts` (реэкспорт, 699 → 611 строк).
+- Шаг 2, срез 2 (PR #523 влит): DTO планировщика постов из `telegram-channels/dto.ts` вынесены в `telegram-post-planner.dto.ts` (реэкспорт, 668 → 570 строк).
+- Шаг 2, срез 3: типы, класс ошибки и разбор профиля Bot API из `telegram-bot-api.client.ts` вынесены в `telegram-bot-api.types.ts` (реэкспорт, 574 → 520 строк).

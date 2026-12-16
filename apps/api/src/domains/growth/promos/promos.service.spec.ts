@@ -36,7 +36,19 @@ describe('PromosService.findAll', () => {
     expect(findOperation.where).toEqual(
       expect.objectContaining({
         workspaceId: 'workspace-1',
-        telegramChannel: { workspaceId: 'workspace-1', archivedAt: null },
+        AND: [
+          {
+            OR: [
+              { telegramChannelId: null },
+              {
+                telegramChannel: {
+                  workspaceId: 'workspace-1',
+                  archivedAt: null,
+                },
+              },
+            ],
+          },
+        ],
       }),
     );
     expect(findOperation.select).toHaveProperty('text', true);
@@ -192,8 +204,11 @@ describe('PromosService.findAll', () => {
       telegramChannelIds: 'channel-1,channel-2',
     });
 
-    expect(findWhere?.telegramChannelId).toEqual({
-      in: ['channel-1', 'channel-2'],
+    expect(findWhere?.AND).toContainEqual({
+      OR: [
+        { telegramChannelId: { in: ['channel-1', 'channel-2'] } },
+        { telegramChannelId: null },
+      ],
     });
   });
 });
@@ -256,6 +271,31 @@ describe('PromosService.create', () => {
     );
   });
 
+  it('creates a client promo without a channel and without a channel lookup', async () => {
+    const prisma = {
+      telegramChannel: { findFirst: jest.fn() },
+      icon: { findFirst: jest.fn() },
+      promo: {
+        create: jest.fn().mockResolvedValue({ id: 'promo-1', icon: null }),
+      },
+    };
+    const service = new PromosService(
+      prisma as never,
+      {
+        resolveAssignedMemberId: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace-1',
+          assignedMemberId: null,
+        }),
+      } as never,
+      {} as never,
+    );
+    await service.create('user-1', { title: 'Client promo', isClient: true });
+    expect(prisma.telegramChannel.findFirst).not.toHaveBeenCalled();
+    const data = prisma.promo.create.mock.calls[0][0].data;
+    expect(data.telegramChannelId ?? null).toBeNull();
+    expect(data).toMatchObject({ title: 'Client promo', isClient: true });
+  });
+
   it('rejects a channel outside the workspace without creating a client promo', async () => {
     const prisma = {
       telegramChannel: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -283,7 +323,7 @@ describe('PromosService.create', () => {
 });
 
 describe('PromosService.update', () => {
-  it('detaches the former channel invite while preserving its replacement token on actual reassignment', async () => {
+  it('reassigns the channel without rewriting the creative or its saved link', async () => {
     const oldUrl = 'https://t.me/+old-channel';
     const existing = {
       id: 'promo-1',
@@ -309,13 +349,11 @@ describe('PromosService.update', () => {
       },
       promo: {
         findFirst: jest.fn().mockResolvedValue(existing),
-        update: jest
-          .fn()
-          .mockResolvedValue({
-            ...existing,
-            telegramChannelId: 'channel-2',
-            defaultInviteLinkId: null,
-          }),
+        update: jest.fn().mockResolvedValue({
+          ...existing,
+          telegramChannelId: 'channel-2',
+          defaultInviteLinkId: null,
+        }),
       },
     };
     const service = new PromosService(
@@ -326,20 +364,16 @@ describe('PromosService.update', () => {
       {} as never,
     );
     await service.update('user', 'promo-1', { telegramChannelId: 'channel-2' });
-    expect(prisma.promo.update.mock.calls[0][0].data).toMatchObject({
-      telegramChannelId: 'channel-2',
-      defaultInviteLinkId: null,
-      text: 'Join {{invite_link}} or https://example.test',
-      plainText: 'Join {{invite_link}}',
-      formattedHtml: '<a href="{{invite_link}}">Join</a>',
-      buttonRows: [
-        [
-          { text: 'Join', url: '{{invite_link}}' },
-          { text: 'Website', url: 'https://example.test' },
-        ],
-      ],
-      previewText: 'Join {{invite_link}}',
-    });
+    const data = prisma.promo.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({ telegramChannelId: 'channel-2' });
+    for (const key of [
+      'text',
+      'plainText',
+      'formattedHtml',
+      'buttonRows',
+      'defaultInviteLinkId',
+    ])
+      expect((data as Record<string, unknown>)[key]).toBeUndefined();
   });
 
   it('moves an existing promo to the client category without looking up or changing its historical link', async () => {
@@ -389,7 +423,109 @@ describe('PromosService.update', () => {
   });
 });
 
+describe('PromosService.update without a channel', () => {
+  it('clears the channel of an existing promo without a channel lookup', async () => {
+    const existing = {
+      id: 'promo-1',
+      workspaceId: 'workspace-1',
+      telegramChannelId: 'channel-1',
+      defaultInviteLinkId: null,
+      defaultInviteLink: null,
+      text: 'Hello',
+      plainText: null,
+      formattedHtml: null,
+      buttonRows: [],
+      icon: null,
+      assignedMember: null,
+    };
+    const prisma = {
+      telegramChannel: { findFirst: jest.fn() },
+      promo: {
+        findFirst: jest.fn().mockResolvedValue(existing),
+        update: jest
+          .fn()
+          .mockResolvedValue({ ...existing, telegramChannelId: null }),
+      },
+    };
+    const service = new PromosService(
+      prisma as never,
+      {
+        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+      } as never,
+      {} as never,
+    );
+    await service.update('user', 'promo-1', { telegramChannelId: null });
+    expect(prisma.telegramChannel.findFirst).not.toHaveBeenCalled();
+    expect(prisma.promo.update.mock.calls[0][0].data).toMatchObject({
+      telegramChannelId: null,
+    });
+  });
+
+  it('keeps a channel-less promo channel-less when other fields change', async () => {
+    const existing = {
+      id: 'promo-1',
+      workspaceId: 'workspace-1',
+      telegramChannelId: null,
+      defaultInviteLinkId: null,
+      defaultInviteLink: null,
+      text: 'Hello',
+      plainText: null,
+      formattedHtml: null,
+      buttonRows: [],
+      icon: null,
+      assignedMember: null,
+    };
+    const prisma = {
+      telegramChannel: { findFirst: jest.fn() },
+      promo: {
+        findFirst: jest.fn().mockResolvedValue(existing),
+        update: jest.fn().mockResolvedValue({ ...existing, title: 'New' }),
+      },
+    };
+    const service = new PromosService(
+      prisma as never,
+      {
+        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+      } as never,
+      {} as never,
+    );
+    await service.update('user', 'promo-1', { title: 'New' });
+    expect(prisma.telegramChannel.findFirst).not.toHaveBeenCalled();
+    expect(prisma.promo.update.mock.calls[0][0].data).not.toHaveProperty(
+      'telegramChannelId',
+    );
+  });
+});
+
 describe('PromosService.findOne', () => {
+  it('finds a promo without a channel or with an active channel of the workspace', async () => {
+    const prisma = {
+      promo: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'promo-1',
+          icon: null,
+          assignedMember: null,
+        }),
+      },
+    };
+    const service = new PromosService(
+      prisma as never,
+      {
+        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+      } as never,
+      {} as never,
+    );
+    await service.findOne('user-1', 'promo-1');
+    expect(prisma.promo.findFirst.mock.calls[0][0].where).toEqual({
+      id: 'promo-1',
+      workspaceId: 'workspace-1',
+      OR: [
+        { telegramChannelId: null },
+        { telegramChannel: { workspaceId: 'workspace-1', archivedAt: null } },
+      ],
+    });
+  });
+
   it('uses a compact channel relation so unrelated channel schema fields cannot break promo editing', async () => {
     let capturedQuery:
       | {

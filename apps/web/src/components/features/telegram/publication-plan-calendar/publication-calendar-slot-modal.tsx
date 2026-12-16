@@ -3,7 +3,6 @@
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
-import { CalendarTestBadge } from "@/components/features/telegram/telegram/calendar-test-badge";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/primitives";
 import { formatObservedCount, formatViewsInThousands } from "./publication-calendar-metrics";
@@ -16,7 +15,7 @@ export function EventMarker({
   event: TelegramPublicationPlanCalendarEvent;
   showDealAmount?: boolean;
 }) {
-  const dealAmount = showDealAmount && event.kind === "AD" ? event.dealAmount : undefined;
+  const dealAmount = showDealAmount && event.kind === "AD" ? event.placementAmount ?? event.dealAmount : undefined;
   const label = event.kind === "AD" ? "Advertising" : "VP";
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-semibold text-neutral-200">
@@ -51,7 +50,6 @@ export function EventMarker({
           {formatObservedCount(event.observedSubscribers)} подп.
         </span>
       ) : null}
-      {event.channelIsTest ? <CalendarTestBadge /> : null}
     </span>
   );
 }

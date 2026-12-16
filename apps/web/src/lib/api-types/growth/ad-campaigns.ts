@@ -11,11 +11,14 @@ import type { TelegramPostMediaItem } from "@telegram-system/shared";
 
 export type Promo = {
   id: string;
-  telegramChannelId: string;
+  /** Absent for client promos: they are not tied to one of our channels. */
+  telegramChannelId?: string | null;
   iconId?: string | null;
   icon?: Icon | null;
   iconPresentation?: ResolvedEmoji | null;
   assignedMemberId?: string | null;
+  /** Creative from the creatives encyclopedia this campaign ran; drives the creative verdict. */
+  workspaceCreativeId?: string | null;
   assignedMember?: WorkspaceMember | null;
   title: string;
   previewText?: string | null;
@@ -32,7 +35,7 @@ export type Promo = {
   status: "draft" | "active" | "archived";
   archivedAt?: string | null;
   isClient?: boolean;
-  telegramChannel?: TelegramChannel;
+  telegramChannel?: TelegramChannel | null;
   createdByUser?: { id: string; name?: string | null } | null;
 };
 export type AdvertisingChannel = {
@@ -170,6 +173,7 @@ export type AdCampaignAdmissionLatestBatch = {
   originalTrackedPostsCount: number;
   lastCollectedAt: string | null;
 };
+export type CreativeVerdict = "good" | "bad" | "insufficient_data";
 export type AdCampaignFunnel = {
   views: number | null;
   requests: number | null;
@@ -262,6 +266,7 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
     costPerJoinedSubscriber?: number | null;
     costPerNetSubscriber?: number | null;
     funnel?: AdCampaignFunnel | null;
+    creativeVerdict?: CreativeVerdict | null;
   };
 };
 export type AdCampaignAnalyticsSummary = AdCampaignAnalyticsFields & {

@@ -8,6 +8,7 @@ import {
   toNumber,
   zonedDateTimeToUtc,
   isValidZonedDateTimeInput,
+  sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
@@ -48,11 +49,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   );
   const [placements, setPlacements] = useState<SalePlacementDraft[]>([]);
   const placementAmount = useMemo(
-    () =>
-      placements.reduce(
-        (sum, placement) => sum + toNumber(placement.agreedPrice),
-        0,
-      ),
+    () => sumMoneyAmounts(placements.map((placement) => placement.agreedPrice)),
     [placements],
   );
   const networkPricing = useAdSaleNetworkPricing({

@@ -95,20 +95,18 @@ export const telegramChannelKeys = {
   cardLists: () => ["telegram-channels", "lifecycle-list"] as const,
   list: (archived?: boolean, owned?: boolean) =>
     ["telegram-channels", "list", archived ?? "all", owned ?? "all"] as const,
-  lifecycleList: (lifecycle: "active" | "test" | "archive", owned?: boolean, displayCurrency?: string) =>
+  lifecycleList: (lifecycle: "active" | "archive", owned?: boolean, displayCurrency?: string) =>
     ["telegram-channels", "lifecycle-list", lifecycle, owned ?? "all", ...(displayCurrency ? [displayCurrency] : [])] as const,
   details: () => ["telegram-channels", "detail"] as const,
   select: (params?: {
     canPostMessagesOnly?: boolean;
     owned?: boolean;
-    includeTest?: boolean;
   }) =>
     [
       "telegram-channels",
       "select",
       params?.canPostMessagesOnly ?? null,
       params?.owned ?? null,
-      params?.includeTest ?? null,
     ] as const,
   selects: () => ["telegram-channels", "select"] as const,
   detail: (channelId: string) =>
@@ -395,19 +393,6 @@ export const telegramSystemBotKeys = {
     ["telegram-system-bot", "subscriptions", workspaceId] as const,
   linkPreview: (token: string) =>
     ["telegram-system-bot", "link-preview", token] as const,
-};
-
-export const telegramPostBatchKeys = {
-  all: ["telegram-post-batches"] as const,
-  lists: () => ["telegram-post-batches", "list"] as const,
-  list: (params: { page: number; pageSize: number }) =>
-    ["telegram-post-batches", "list", params] as const,
-  detail: (batchId: string) =>
-    ["telegram-post-batches", "detail", batchId] as const,
-  deliveriesRoot: (batchId: string) =>
-    ["telegram-post-batches", "detail", batchId, "deliveries"] as const,
-  deliveries: (batchId: string, params: { page: number; pageSize: number }) =>
-    ["telegram-post-batches", "detail", batchId, "deliveries", params] as const,
 };
 
 export const memberKeys = workspaceKeys;

@@ -33,6 +33,7 @@ import {
   financeOccurredAtForDate,
   financeToday,
 } from "@consumer-finance/web/lib/formatters/consumer-finance-date";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { localizeFinanceCategory } from "@consumer-finance/web/components/catalog/finance-category-i18n";
@@ -86,6 +87,7 @@ export function FinanceTransactionEditor({
 }) {
   const client = useQueryClient();
   const t = financeTransactionsCopy(locale);
+  const { pushToast } = useFinanceFeedback();
   const [open, setOpen] = useState(!!initiallyOpenType);
   const [type, setType] = useState<ConsumerFinanceTransactionInput["type"]>(
     editing?.type ?? initiallyOpenType ?? "EXPENSE",
@@ -170,6 +172,14 @@ export function FinanceTransactionEditor({
     !!occurredAt &&
     sharedValid &&
     (!payingRegular || !!regularPayment) && (!payingInvestment || !!investment);
+  const transactionSaveErrorKey = (error: unknown) => {
+    const message = isAxiosError<{ message?: unknown }>(error) ? error.response?.data?.message : undefined;
+    const refundError = meaning === "SHARED_EXPENSE" && typeof message === "string"
+      ? /exchange rate/i.test(message) ? "refundRateUnavailable"
+        : /Refund exceeds/.test(message) ? "refundAmountInvalid" : undefined
+      : undefined;
+    return refundError ?? quickRegularPaymentError(error, payingRegular, archivedPaymentAccount) ?? "transactionSaveError";
+  };
   const mutation = useMutation<ConsumerFinanceTransaction | ConsumerFinanceRegularPaymentConfirmation>({
     mutationFn: () => {
       if (normalizedAmount === null) throw new Error("Invalid transaction amount");
@@ -238,10 +248,12 @@ export function FinanceTransactionEditor({
         : consumerFinanceApi.createTransaction(botId, payload);
     },
     onError: (error) => {
+      pushToast(t[transactionSaveErrorKey(error)], "error");
       if (payingRegular && quickPayment.refreshAfterConflict(error))
         setRegularPayment(null);
     },
     onSuccess: (item) => {
+      pushToast(t.savedToast, "success");
       if ("transaction" in item) {
         quickPayment.complete(item);
         setRegularPayment(null);
@@ -269,12 +281,7 @@ export function FinanceTransactionEditor({
     },
   });
   if (quickPayment.prompt) return quickPayment.prompt;
-  const message = isAxiosError<{ message?: unknown }>(mutation.error) ? mutation.error.response?.data?.message : undefined;
-  const refundError = meaning === "SHARED_EXPENSE" && typeof message === "string"
-    ? /exchange rate/i.test(message) ? "refundRateUnavailable"
-      : /Refund exceeds/.test(message) ? "refundAmountInvalid" : undefined
-    : undefined;
-  const saveError = refundError ?? quickRegularPaymentError(mutation.error, payingRegular, archivedPaymentAccount);
+  const validationError = archivedPaymentAccount ? "regularPaymentAccountUnavailable" : null;
   return (
     <Modal
       open={open || !!editing}
@@ -285,6 +292,17 @@ export function FinanceTransactionEditor({
         onClose();
       }}
       title={editing ? t.editTransaction : t.addTransaction}
+      loading={mutation.isPending}
+      footer={
+        <Button
+          className="w-full"
+          loading={mutation.isPending}
+          disabled={!valid || mutation.isPending}
+          onClick={() => mutation.mutate()}
+        >
+          {mutation.isPending ? t.saving : t.saveTransaction}
+        </Button>
+      }
     >
       <div className="grid grid-cols-2 gap-3">
         <FormField label={t.transactionType}>
@@ -453,15 +471,8 @@ export function FinanceTransactionEditor({
             onChange={(event) => setDescription(event.target.value)}
           />
         </FormField>
-        <Button
-          className="w-full col-span-2"
-          disabled={!valid || mutation.isPending}
-          onClick={() => mutation.mutate()}
-        >
-          {mutation.isPending ? t.saving : t.saveTransaction}
-        </Button>
-        {saveError ? (
-          <p role="alert" className="text-sm text-rose-300 col-span-2">{t[saveError]}</p>
+        {validationError ? (
+          <p role="alert" className="text-sm text-rose-300 col-span-2">{t[validationError]}</p>
         ) : null}
       </div>
     </Modal>

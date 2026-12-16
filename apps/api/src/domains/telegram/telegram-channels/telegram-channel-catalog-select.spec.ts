@@ -55,7 +55,6 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
         where: expect.objectContaining({
           workspaceId: 'workspace-1',
           archivedAt: null,
-          isTest: false,
           adminLinks: { some: {} },
         }),
         select: expect.objectContaining({
@@ -80,7 +79,7 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
     expect(result[0]).not.toHaveProperty('presentationIcon');
   });
 
-  it('includes active test channels only when a post composer explicitly requests them', async () => {
+  it('never filters on the retired test flag, even for a stale includeTest request', async () => {
     const prisma = {
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
     };
@@ -103,16 +102,12 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
     );
 
     await service.selectOptions('user-1', { includeTest: true });
+    await service.selectOptions('user-1', {});
 
-    expect(prisma.telegramChannel.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          workspaceId: 'workspace-1',
-          isTest: undefined,
-          archivedAt: null,
-        }),
-      }),
-    );
+    for (const [{ where }] of prisma.telegramChannel.findMany.mock.calls) {
+      expect(where).toMatchObject({ workspaceId: 'workspace-1', archivedAt: null });
+      expect(where).not.toHaveProperty('isTest');
+    }
   });
 });
 
@@ -182,5 +177,63 @@ describe('TelegramChannelCatalogService.findAll', () => {
       requests,
     );
     expect(result.items[0]).not.toHaveProperty('publicationScheduleAssignment');
+  });
+
+  it('lists channels with a leftover test flag in Active and has no For Test counter', async () => {
+    const prisma = {
+      telegramChannel: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'old-flagged',
+            title: 'Old flagged',
+            isTest: true,
+            currentSubscribersCount: 10,
+            activeSubscribersWindow: 1,
+            pendingJoinRequestsCount: 0,
+            pendingJoinRequestsVerified: false,
+            adminLinks: [],
+            sourceAccesses: [],
+            audienceSnapshots: [],
+            adAnalyses: [],
+            _count: { adAnalyses: 0 },
+            presentationIcon: null,
+            publicationScheduleAssignment: null,
+          },
+        ]),
+        count: jest.fn().mockResolvedValue(2),
+      },
+    };
+    const service = new TelegramChannelCatalogService(
+      prisma as never,
+      {} as never,
+      { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
+      {
+        timePostsByChannelIds: jest.fn().mockResolvedValue(new Map()),
+        isMissingTelegramChannelSyncScopeColumn: jest
+          .fn()
+          .mockReturnValue(false),
+      } as never,
+      {
+        buildChannelFinancialSummaryPreview: jest
+          .fn()
+          .mockResolvedValue(new Map()),
+      } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { summariesForChannels: jest.fn().mockResolvedValue(new Map()) } as never,
+      { productionUsername: null } as never,
+    );
+
+    // The retired `test` query flag must not switch the list to a test view.
+    const result = await service.findAll('user-1', { test: true } as never);
+
+    expect(result.items.map((item) => item.id)).toEqual(['old-flagged']);
+    expect(result.counts).toEqual({ active: 2, archived: 2 });
+    const wheres = [
+      ...prisma.telegramChannel.findMany.mock.calls,
+      ...prisma.telegramChannel.count.mock.calls,
+    ].map(([{ where }]) => where);
+    expect(wheres).toHaveLength(4);
+    for (const where of wheres) expect(where).not.toHaveProperty('isTest');
   });
 });

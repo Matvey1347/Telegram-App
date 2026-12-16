@@ -97,7 +97,10 @@ export function TelegramCrmAccountCapabilitiesModal({
     },
   });
   const values = capabilities.data;
-  const editable = permissions.canEditAll;
+  const access = me.data?.workspace.access;
+  const canManageAllAccounts = Boolean(access?.isOwner || access?.permissionKeys.includes("mtproto.manageAny"));
+  const editable = permissions.canEditAll && canManageAllAccounts;
+  const canEditPriority = canManageAllAccounts;
   const pending = update.isPending;
 
   return (
@@ -106,12 +109,13 @@ export function TelegramCrmAccountCapabilitiesModal({
       onClose={onClose}
       title={`Settings · ${accountDisplayName(account)}`}
       size="md"
+      loading={update.isPending || priorityUpdate.isPending}
     >
       {account.status !== "connected" ? (
         <p className="rounded-lg border border-amber-800 bg-amber-950/25 p-3 text-sm text-amber-200">
           Reconnect this Telegram account before changing its capabilities.
         </p>
-      ) : !hasCrmView && me.isSuccess ? (
+      ) : !hasCrmView && !canManageAllAccounts && me.isSuccess ? (
         <p className="rounded-lg border border-amber-800 bg-amber-950/25 p-3 text-sm text-amber-200">
           CRM access is not enabled for your workspace role.
         </p>
@@ -122,7 +126,7 @@ export function TelegramCrmAccountCapabilitiesModal({
             label="Priority publishing account"
             description="Use this account first for channel publishing. Other eligible accounts remain available as fallback."
             disabled={
-              !editable ||
+              !canEditPriority ||
               pending ||
               priorityUpdate.isPending ||
               !account.isActive

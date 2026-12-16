@@ -28,6 +28,7 @@ import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { telegramChannelNetworksApi } from "@/lib/api";
 import { networkKeys } from "@/lib/query-keys";
 import type { BotAdPlacementSeed } from "./bot-ad-placement-dialogs";
+import { botAdCampaignAutoName, nextBotAdCampaignTitle } from "./bot-ad-campaign-auto-name";
 
 type CampaignDraft = {
   title: string;
@@ -116,8 +117,18 @@ export function BotAdCampaignDialog({
     iconId,
     icon,
   } = form;
+  const autoTitle = useRef<string | null>(seed.promo?.title ?? null);
   const patch = (value: Partial<CampaignDraft>) =>
-    setForm((current) => ({ ...current, ...value }));
+    setForm((current) => {
+      const next = { ...current, ...value };
+      if (value.date === undefined && value.promoId === undefined) return next;
+      const promoTitle = promos.find(({ id }) => id === next.promoId)?.title ?? "";
+      const generated = botAdCampaignAutoName(next.date, promoTitle);
+      const title = nextBotAdCampaignTitle(next.title, autoTitle.current, generated);
+      if (title === null) return next;
+      autoTitle.current = title;
+      return { ...next, title };
+    });
   const initial = useCallback(() => initialDraft(seed), [seed]);
   const normalize = useCallback(
     (value: unknown) => normalizeCampaignDraft(value, initial()),
@@ -301,10 +312,9 @@ export function BotAdCampaignDialog({
                   disabled={pending || loading}
                   placeholder="Select channels"
                   options={channels.map(
-                    ({ id, title, isTest, avatarPresentation }) => ({
+                    ({ id, title, avatarPresentation }) => ({
                       value: id,
                       label: title,
-                      badge: isTest ? "Test" : undefined,
                       iconPresentation: avatarPresentation ?? undefined,
                     }),
                   )}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountsApi, memberFinanceApi, workspaceMembersApi } from "@/lib/api";
@@ -223,5 +223,36 @@ describe("WorkspaceMemberFinance", () => {
 
     expect(screen.queryByText("Commission payable")).toBeNull();
     expect(screen.getByRole("button", { name: /Invested 400/ })).toBeInTheDocument();
+  });
+
+  async function openInvest(user: ReturnType<typeof userEvent.setup>) {
+    renderFinance(true);
+    await user.click(screen.getByRole("button", { name: /Commission payable/ }));
+    await user.click(screen.getByRole("button", { name: "Invest salary" }));
+    await user.type(screen.getByRole("spinbutton", { name: /Amount,/ }), "1");
+  }
+
+  it("shows the loader with a disabled footer while salary is invested, then closes on success", async () => {
+    let resolve!: (value: never) => void;
+    vi.spyOn(memberFinanceApi, "investSalary").mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    const user = userEvent.setup();
+    await openInvest(user);
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.getAllByRole("dialog").some((d) => d.getAttribute("aria-busy") === "true")).toBe(true));
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    expect(screen.queryByText(/Processing…|Operation failed/)).toBeNull();
+    resolve({} as never);
+    await waitFor(() => expect(screen.queryByText(/Available commission:/)).toBeNull());
+  });
+
+  it("keeps the salary modal open with the amount after a failure, without loader", async () => {
+    const invest = vi.spyOn(memberFinanceApi, "investSalary").mockRejectedValueOnce(new Error("nope"));
+    const user = userEvent.setup();
+    await openInvest(user);
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(invest).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
+    expect(screen.getByRole("spinbutton", { name: /Amount,/ })).toHaveValue(1);
+    expect(screen.getAllByRole("dialog").every((d) => d.getAttribute("aria-busy") !== "true")).toBe(true);
   });
 });

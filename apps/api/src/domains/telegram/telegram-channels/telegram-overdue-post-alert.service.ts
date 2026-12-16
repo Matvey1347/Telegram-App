@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import {
@@ -60,7 +61,6 @@ function unconfirmedWhere(now: Date, bounded: boolean) {
     // Remote publication evidence is enough even without local message IDs.
     telegramRemoteStatus: { not: TelegramManagedPostRemoteStatus.PUBLISHED },
     sendOperations: { none: { messageIds: { isEmpty: false } } },
-    telegramChannel: { isTest: false },
     workspace: { telegramNotificationChatId: { not: null } },
   };
 }
@@ -318,7 +318,7 @@ export class TelegramOverduePostAlertService {
         bot.sendToWorkspace(
           post.workspaceId,
           [
-            '⚠️ Публикация не подтверждена',
+            `${nxIcon('error')} Публикация не подтверждена`,
             `Канал: ${channel}`,
             `Пост: ${post.title} (${post.id})`,
             `Запланирован: ${at}`,

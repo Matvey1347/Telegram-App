@@ -38,7 +38,29 @@ const crm: FeatureDefinition = {
   ],
 };
 
+const mtproto: FeatureDefinition = {
+  id: "mtproto",
+  labelKey: "features.mtproto.label",
+  descriptionKey: "features.mtproto.description",
+  surfaces: { navigation: [], search: [], dashboard: [] },
+  i18nNamespaces: ["common"],
+  permissions: [
+    { id: "mtproto.manageOwn", featureId: "mtproto", capability: "manageOwn", labelKey: "", descriptionKey: "", sensitivity: "critical" },
+    { id: "mtproto.manageAny", featureId: "mtproto", capability: "manageAny", labelKey: "", descriptionKey: "", sensitivity: "critical" },
+  ],
+};
+
 describe("RoleEditor", () => {
+  it("shows No access, not Full access, for a feature with only critical permissions in a new allowlist role", () => {
+    render(<RoleEditor open role={null} features={[mtproto]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "No access" }).className).toContain("bg-blue-600");
+    expect(screen.getByRole("button", { name: "Full access" }).className).not.toContain("bg-blue-600");
+    fireEvent.click(screen.getByRole("button", { name: "Full access" }));
+    expect(screen.getByRole("button", { name: "Full access" }).className).toContain("bg-blue-600");
+    fireEvent.click(screen.getByRole("button", { name: "Own data" }));
+    expect(screen.getByRole("button", { name: "Own data" }).className).toContain("bg-blue-600");
+  });
+
   it.each(["ALLOWLIST", "DENYLIST"] as const)("revokes sensitive actions for View and No access in %s", (mode) => {
     for (const level of ["View", "No access"]) {
       const onSave = vi.fn();
@@ -107,5 +129,19 @@ describe("RoleEditor", () => {
         "adSales.crm.editAny",
       ]),
     }));
+  });
+});
+
+describe("RoleEditor saving", () => {
+  it("shows the modal loader and a disabled footer while saving, keeping typed data", () => {
+    render(<RoleEditor open role={null} features={[posts]} saving onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: /Save role/ })).toBeDisabled();
+    expect(screen.queryByText(/Processing|Saving…/)).toBeNull();
+  });
+
+  it("has no loader when idle", () => {
+    render(<RoleEditor open role={null} features={[posts]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
   });
 });

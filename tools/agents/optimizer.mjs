@@ -36,6 +36,11 @@ export function pickThread(threads, threadId) {
   return threads.find((t) => t.threadId === threadId && threadAlive(t)) ?? threads.find((t) => t.title === "Оптимизатор" && threadAlive(t)) ?? null;
 }
 
+// Codex first (cheap); when that provider is down, start the thread on Claude rather than leave none (task 156).
+export function launchThread(_text, run) {
+  try { return run("codex"); } catch { return run("claude"); }
+}
+
 // Compact, model-free report: only numbers and short lines.
 export function buildReport({ usage = {}, prs = [], ciQueued = 0, ciSuperseded = 0, dispatchLines = [], exhausted = {}, now = Date.now() }) {
   const ratio = costRatio(usage);
@@ -106,8 +111,8 @@ async function main(dryRun) {
   console.log(JSON.stringify({ at: new Date().toISOString(), thread: alive ? mine.threadId : null, actionable: report.actionable, exceeded: report.exceeded }));
   if (dryRun) { console.log(report.text); return; }
   if (!alive) {
-    const out = sh("node", ["tools/agents/delegate.mjs", "run", "--tier", "standard", "--kind", "refactor", "--prefer", "codex", "--no-report",
-      "--branch", `optimizer-${Date.now().toString(36)}`, "--title", "Оптимизатор", `${BRIEF}\n\nПервый отчёт:\n${report.text}`], { cwd: new URL("../..", import.meta.url).pathname, stdio: ["ignore", "pipe", "ignore"] });
+    const out = launchThread(report.text, (prefer) => sh("node", ["tools/agents/delegate.mjs", "run", "--tier", "standard", "--kind", "refactor", "--prefer", prefer, "--no-report",
+      "--branch", `optimizer-${Date.now().toString(36)}`, "--title", "Оптимизатор", `${BRIEF}\n\nПервый отчёт:\n${report.text}`], { cwd: new URL("../..", import.meta.url).pathname, stdio: ["ignore", "pipe", "ignore"] }));
     const threadId = JSON.parse(/\{[\s\S]*\}/.exec(out)?.[0] ?? "{}").threadId;
     if (threadId) writeFileSync(STATE, JSON.stringify({ threadId, startedAt: Date.now(), lastSentAt: Date.now(), lastRatioPct: report.ratioPct }));
     return;

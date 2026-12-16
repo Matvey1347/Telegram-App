@@ -316,23 +316,25 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/:postId/schedule')
-  scheduleManagedPost(
+  async scheduleManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto: ScheduleTelegramManagedPostDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.service.scheduleManagedPost(user.sub, id, postId, dto);
   }
 
   @Post(':id/managed-posts/:postId/schedule-stream')
-  scheduleManagedPostStream(
+  async scheduleManagedPostStream(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto: ScheduleTelegramManagedPostDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_channel.managed_post_schedule_stream',
       heartbeatIntervalMs: 10_000,
@@ -357,21 +359,23 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/schedule-batch')
-  scheduleManagedPostsBatch(
+  async scheduleManagedPostsBatch(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: ScheduleManagedPostsBatchDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.service.scheduleManagedPostsBatch(user.sub, id, dto);
   }
 
   @Post(':id/managed-posts/schedule-batch-stream')
-  scheduleManagedPostsBatchStream(
+  async scheduleManagedPostsBatchStream(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: ScheduleManagedPostsBatchDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.streamBulkAction(
       res,
       (onProgress) =>
@@ -470,20 +474,6 @@ export class TelegramChannelsController {
     @Param('id') id: string,
   ) {
     return this.service.restore(user.sub, id);
-  }
-
-  @Post(':id/for-test') moveToTest(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-  ) {
-    return this.service.moveToTest(user.sub, id);
-  }
-
-  @Post(':id/activate') moveToActive(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-  ) {
-    return this.service.moveToActive(user.sub, id);
   }
 
   @Get(':id/audience') audience(

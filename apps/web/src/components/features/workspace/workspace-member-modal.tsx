@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import type { WorkspaceRoleContract } from "@telegram-system/shared";
 import type {
@@ -40,6 +40,7 @@ export function WorkspaceMemberModal({
   roles,
   rolesLoading,
   rolesError,
+  loading = false,
 }: {
   open: boolean;
   mode: "create" | "edit";
@@ -52,7 +53,9 @@ export function WorkspaceMemberModal({
   roles: WorkspaceRoleContract[];
   rolesLoading: boolean;
   rolesError: boolean;
+  loading?: boolean;
 }) {
+  const formId = useId();
   const [identityMode, setIdentityMode] = useState<"username" | "account">(
     "username",
   );
@@ -128,6 +131,17 @@ export function WorkspaceMemberModal({
     <Modal
       open={open}
       onClose={onClose}
+      loading={loading}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={loading} disabled={!watch("roleDefinitionId")}>
+            {mode === "create" ? "Add" : "Save"}
+          </Button>
+        </div>
+      }
       title={
         mode === "create"
           ? "Add Member"
@@ -135,6 +149,7 @@ export function WorkspaceMemberModal({
       }
     >
       <form
+        id={formId}
         className="space-y-5"
         onSubmit={handleSubmit((values) => onSubmit(values))}
       >
@@ -282,14 +297,6 @@ export function WorkspaceMemberModal({
           )}
         </section>
 
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!watch("roleDefinitionId")}>
-            {mode === "create" ? "Add" : "Save"}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

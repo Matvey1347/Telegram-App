@@ -104,7 +104,7 @@ export type AppProgress = {
 };
 
 const SUCCESS_DISMISS_MS = 3200;
-const ERROR_DISMISS_MS = 8000;
+const ERROR_DISMISS_MS = 6000;
 const INFO_DISMISS_MS = 4000;
 const TOAST_DEDUPE_WINDOW_MS = 5000;
 const API_RESULT_OVERRIDE_WINDOW_MS = 1000;
@@ -440,18 +440,14 @@ export function ToastProvider({ children }: PropsWithChildren) {
         return;
       }
       if (detail.phase === "start") {
+        // No "Processing…" alert: the surface that started the request shows
+        // its own loader, and only the result is announced.
         recentApiResultRef.current = null;
-        startOperation({
-          id: `mutation:${detail.id}`,
-          title: detail.title || "Processing",
-          message: detail.message || "Waiting for the server…",
-          icon: detail.icon,
-        });
         return;
       }
       const handle = startOperation({
         id: `mutation:${detail.id}`,
-        title: detail.title || "Processing",
+        title: detail.title,
         message: detail.message || "Waiting for the server…",
         icon: detail.icon,
       });

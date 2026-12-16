@@ -40,9 +40,7 @@ describe("Groshly special transactions", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add expense/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "AMOUNT" }), { target: { value: "120" } });
     fireEvent.click(screen.getByRole("switch"));
-    fireEvent.change(screen.getByRole("textbox", { name: "SHARE" }), { target: { value: "30" } });
-    fireEvent.click(screen.getByRole("button", { name: "Choose existing debt or create one" }));
-    fireEvent.click(screen.getByRole("button", { name: /Received now/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "REFUND AMOUNT" }), { target: { value: "30" } });
     fireEvent.click(screen.getByRole("button", { name: "Choose a refund account" }));
     fireEvent.click(screen.getByRole("button", { name: /EUR cash/ }));
     const received = screen.getByRole("textbox", { name: "RECEIVED AMOUNT" });
@@ -69,14 +67,64 @@ describe("Groshly special transactions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     fireEvent.click(screen.getByRole("button", { name: /Add expense/ }));
     fireEvent.click(screen.getByRole("switch"));
-    const picker = screen.getByRole("button", { name: "Choose existing debt or create one" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose existing" }));
+    const picker = screen.getByRole("button", { name: "Choose a debt" });
     fireEvent.click(picker);
     fireEvent.click(screen.getByRole("button", { name: /Dinner debt/ }));
     expect(picker).toHaveTextContent("Dinner debt");
 
     view.rerender(<App initialData={{ ...data, debts: (state === "closed" ? [{ ...debt, remaining: 0 }] : []) as never }} />);
-    expect(picker).toHaveTextContent("Create new debt");
+    expect(screen.getByRole("button", { name: "Create new debt" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByPlaceholderText("e.g. Alex")).toHaveValue("");
+  });
+
+  function openSharedForm(data: ReturnType<typeof snapshot>, save?: ReturnType<typeof vi.fn>) {
+    data.splitExpenses = true;
+    render(<App initialData={data} onSaveLedgerEntry={save as never} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add expense/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "AMOUNT" }), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("switch"));
+  }
+
+  it("starts on Received now with a single amount, person and account and nothing about debts", () => {
+    openSharedForm(snapshot(), vi.fn());
+    expect(screen.getByText("Add refund", { selector: "b" })).toBeInTheDocument();
+    expect(screen.queryByText(/Participant/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Received now" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Debt" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getAllByRole("textbox", { name: /AMOUNT/ })).toHaveLength(2); // the expense and one refund amount
+    expect(screen.queryByRole("textbox", { name: "RECEIVED AMOUNT" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a refund account" })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("e.g. Alex")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create new debt" })).not.toBeInTheDocument();
+  });
+
+  it("saves one amount as both the share and the received amount for the same currency", async () => {
+    const save = vi.fn().mockResolvedValue(snapshot());
+    openSharedForm(snapshot(), save);
+    fireEvent.change(screen.getByRole("textbox", { name: "REFUND AMOUNT" }), { target: { value: "35" } });
+    fireEvent.change(screen.getByPlaceholderText("e.g. Alex"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].draft.sharedRows[0]).toMatchObject({ amount: "35", refundAmount: "35", person: "Ana" });
+  });
+
+  it("shows the debt actions instead of refund fields and keeps them apart", () => {
+    const data = snapshot();
+    data.debts = [{ id: "d1", name: "Dinner debt", direction: "owed", accountId: data.accounts[0].id, remaining: 10 }] as never;
+    openSharedForm(data, vi.fn());
+    fireEvent.click(screen.getByRole("button", { name: "Debt" }));
+    expect(screen.getByRole("button", { name: "Create new debt" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Choose existing" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose a refund account" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "DEBT AMOUNT" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose existing" }));
+    expect(screen.queryByPlaceholderText("e.g. Alex")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a debt" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Received now" }));
+    expect(screen.getByRole("button", { name: "Choose a refund account" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose a debt" })).not.toBeInTheDocument();
   });
 
   it("shows a receipt for Add expense and opens the expense form", () => {
@@ -181,6 +229,9 @@ describe("Groshly special transactions", () => {
     fireEvent.click(screen.getByRole("button", { name: /Test plan/ }));
     fireEvent.click(screen.getByRole("button", { name: "Pay now" }));
     const amount = screen.getByRole("textbox", { name: "AMOUNT" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose category" }));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Food/ }));
     const button = screen.getByRole("button", { name: "Record payment" });
     for (const invalid of ["12.", "1e3"]) {
       fireEvent.change(amount, { target: { value: invalid } });

@@ -19,7 +19,6 @@ function matches(row: Row, where: Row, alerts: Map<string, Row>): boolean {
       return cond === null ? alert === null : alert !== null && matches(alert, cond, alerts);
     }
     if (key === 'sendOperations') return !(row.sendOperations ?? []).some((op: Row) => op.messageIds.length);
-    if (key === 'telegramChannel') return row.channel.isTest === cond.isTest;
     if (key === 'workspace') return row.linked === true;
     const value = row[key];
     if (cond === null) return value === null || value === undefined;
@@ -46,7 +45,7 @@ const post = (over: Row = {}): Row => ({
   telegramIdVerificationStatus: 'UNVERIFIED',
   telegramRemoteStatus: 'NONE',
   telegramMessageIds: [],
-  channel: { isTest: false, title: 'Channel' },
+  channel: { title: 'Channel' },
   linked: true,
   ...over,
 });
@@ -136,12 +135,11 @@ describe('TelegramOverduePostAlertService', () => {
     expect(sends[0]).not.toMatch(/не вышел|Исправь публикацию/);
   });
 
-  it('does not report published, sent, reconciled, test, unlinked, future or live-claimed posts', async () => {
+  it('does not report published, sent, reconciled, unlinked, future or live-claimed posts', async () => {
     const { service, bot } = setup([
       post({ id: 'a', status: 'PUBLISHED' }),
       post({ id: 'b', telegramMessageIds: ['1'] }),
       post({ id: 'c', telegramRemoteStatus: 'PUBLISHED' }),
-      post({ id: 'd', channel: { isTest: true, title: 'T' } }),
       post({ id: 'e', linked: false }),
       post({ id: 'f', scheduledAt: new Date(now.getTime() - 60_000) }),
       post({ id: 'g', sendOperations: [{ messageIds: ['9'] }] }),

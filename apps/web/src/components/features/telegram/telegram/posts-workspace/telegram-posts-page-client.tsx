@@ -69,13 +69,11 @@ export function TelegramPostsPageClient({
     queryKey: telegramChannelKeys.select({
       canPostMessagesOnly: true,
       owned: true,
-      includeTest: true,
     }),
     queryFn: () =>
       telegramChannelsApi.select({
         canPostMessagesOnly: true,
         owned: true,
-        includeTest: true,
       }),
   });
   const availableChannels = useMemo(() => channels.data ?? [], [channels.data]);

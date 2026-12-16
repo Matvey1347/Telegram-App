@@ -1,3 +1,4 @@
+import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
 import { telegramPublicPhotoUrl } from './telegram-mtproto-account-profile';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
 import { Api, TelegramClient } from 'telegram';
@@ -262,7 +263,9 @@ export class TelegramMtprotoAccounts {
   }) {
     const client = await this.context.createClient(params);
     try {
-      const dialogs = await client.getDialogs({ limit: 200 });
+      const dialogs = await client.getDialogs({
+        limit: TELEGRAM_DIALOG_SCAN_LIMIT,
+      });
       return dialogs
         .filter((d: any) => {
           if (!d?.isChannel) return false;
@@ -295,7 +298,7 @@ export class TelegramMtprotoAccounts {
     const client = await this.context.createClient(params);
     try {
       const [dialogs, profile] = await Promise.all([
-        client.getDialogs({ limit: 200 }),
+        client.getDialogs({ limit: TELEGRAM_DIALOG_SCAN_LIMIT }),
         this.context.getAccountProfileFromClient(client),
       ]);
       const adminDialogs = dialogs.filter((d: any) => {
@@ -317,7 +320,11 @@ export class TelegramMtprotoAccounts {
           unknown
         > | null,
       }));
-      return { channels, profile, complete: dialogs.length < 200 };
+      return {
+        channels,
+        profile,
+        complete: dialogs.length < TELEGRAM_DIALOG_SCAN_LIMIT,
+      };
     } finally {
       await this.context.closeClient(client);
     }

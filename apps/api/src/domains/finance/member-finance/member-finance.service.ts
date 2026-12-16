@@ -16,6 +16,7 @@ import {
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { FinanceCategoriesService } from '../finance-categories/finance-categories.service';
 import {
   DistributeReinvestmentDto,
@@ -64,11 +65,7 @@ export class MemberFinanceService {
     tx: Prisma.TransactionClient,
     workspaceId: string,
   ) {
-    await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(
-        hashtextextended(${`member-finance:${workspaceId}`}, 0)
-      )
-    `;
+    await acquirePostgresTransactionLock(tx, `member-finance:${workspaceId}`);
   }
 
   async payCommission(

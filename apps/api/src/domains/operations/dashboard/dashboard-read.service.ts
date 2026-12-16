@@ -271,7 +271,6 @@ export class DashboardReadService {
               presentationIcon: {
                 select: { id: true, type: true, name: true, emoji: true },
               },
-              isTest: true,
               currentSubscribersCount: true,
               isActive: true,
               purchaseTransaction: access.finance

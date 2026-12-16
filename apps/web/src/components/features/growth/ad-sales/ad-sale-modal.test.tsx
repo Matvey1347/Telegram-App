@@ -131,6 +131,16 @@ describe("AdSaleModal", () => {
     vi.useRealTimers();
   });
 
+  it("shows the body loader and disables the footer while the sale is being created", () => {
+    renderModal({ busy: true });
+    const dialog = screen.getByRole("dialog", { name: "New ad sale" });
+    expect(within(dialog).getByRole("status", { name: /processing/i })).toBeInTheDocument();
+    const create = within(dialog).getByRole("button", { name: "Create sale" });
+    expect(create).toBeDisabled();
+    expect(create).toHaveAttribute("aria-busy", "true");
+    expect(within(dialog).getByRole("button", { name: "Close dialog" })).toBeDisabled();
+  });
+
   it("records the client, owner and received amount for external channels without scheduling", async () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit, workspaceTimezone: "UTC" });

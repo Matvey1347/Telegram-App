@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type {
   FeatureDefinition,
   WorkspaceRoleContract,
@@ -50,7 +50,7 @@ const LEVELS = [
     id: "own",
     label: "Own data",
     Icon: UserRound,
-    capabilities: ["view", "viewOwn", "create", "editOwn", "deleteOwn"],
+    capabilities: ["view", "viewOwn", "create", "editOwn", "deleteOwn", "manageOwn"],
   },
   {
     id: "manage",
@@ -66,6 +66,8 @@ const LEVELS = [
       "deleteOwn",
       "deleteAny",
       "manage",
+      "manageOwn",
+      "manageAny",
     ],
   },
 ] as const;
@@ -78,6 +80,7 @@ export function RoleEditor({
   onClose,
   onSave,
 }: Props) {
+  const formId = useId();
   const [name, setName] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
@@ -112,7 +115,7 @@ export function RoleEditor({
     revokeSensitive: boolean,
   ) => {
     const levelPermissions = feature.permissions.filter(
-      (item) => revokeSensitive || item.sensitivity === "standard" || item.capability === "viewAny",
+      (item) => revokeSensitive || item.sensitivity === "standard" || item.capability === "viewAny" || item.capability === "manageOwn" || item.capability === "manageAny",
     );
     setKeys((current) => {
       const next = new Set(current);
@@ -145,10 +148,22 @@ export function RoleEditor({
     <Modal
       open={open}
       onClose={onClose}
+      loading={saving}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={saving} disabled={!name.trim()}>
+            Save role
+          </Button>
+        </div>
+      }
       title={role ? `Edit ${role.name}` : "Create role"}
       size="xl"
     >
       <form
+        id={formId}
         className="space-y-5"
         onSubmit={(event) => {
           event.preventDefault();
@@ -233,14 +248,19 @@ export function RoleEditor({
               (item) => item.sensitivity !== "standard",
             );
             const current =
-              LEVELS.findLast((level) =>
-                level.capabilities.every((capability) => {
-                  const permission = feature.permissions.find(
-                    (item) => item.capability === capability,
-                  );
-                  return !permission || enabled(permission.id);
-                }),
-              )?.id ?? "none";
+              LEVELS.findLast((level) => {
+                const present = level.capabilities.filter((capability) =>
+                  feature.permissions.some((item) => item.capability === capability),
+                );
+                return (
+                  (level.capabilities.length === 0 || present.length > 0) &&
+                  present.every((capability) =>
+                    enabled(
+                      feature.permissions.find((item) => item.capability === capability)!.id,
+                    ),
+                  )
+                );
+              })?.id ?? "none";
             return (
               <section
                 key={feature.id}
@@ -278,6 +298,8 @@ export function RoleEditor({
                                     )
                                       ? ["viewAny"]
                                       : []),
+                                    "manageOwn",
+                                    "manageAny",
                                   ]
                                 : level.capabilities,
                               level.id === "none" || level.id === "view",
@@ -342,14 +364,6 @@ export function RoleEditor({
             Access overview
           </p>
           <p className="mt-2 text-sm text-neutral-200">{summary}</p>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!name.trim() || saving}>
-            {saving ? "Saving…" : "Save role"}
-          </Button>
         </div>
       </form>
     </Modal>

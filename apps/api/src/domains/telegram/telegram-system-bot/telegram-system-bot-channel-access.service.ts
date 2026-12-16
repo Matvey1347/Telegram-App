@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { TelegramChannelSourceRole, TelegramSourceType } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -68,12 +69,12 @@ export class TelegramSystemBotChannelAccessService {
     return this.api.sendMessage(this.config.token!, {
       chat_id: chatId,
       text: channels.length
-        ? `📢 Own channels: ${channels.length}\nChoose a channel for details.`
-        : '📢 No own channels in this workspace.',
+        ? `${nxIcon('channel')} Own channels: ${channels.length}\nChoose a channel for details.`
+        : `${nxIcon('channel')} No own channels in this workspace.`,
       reply_markup: {
         inline_keyboard: compactSystemBotInlineKeyboard(
           channels.map((channel) => ({
-            text: `${channel.isActive ? '🟢' : '⚪'} ${storedTelegramIconText(channel.presentationIcon?.emoji, '📢')} ${channel.title}`,
+            text: `${channel.isActive ? nxIcon('active') : nxIcon('inactive')} ${storedTelegramIconText(channel.presentationIcon?.emoji, nxIcon('channel'))} ${channel.title}`,
             callback_data: `channel:view:${channel.id}`,
           })),
           { columns: 2, limit: 100 },
@@ -90,15 +91,15 @@ export class TelegramSystemBotChannelAccessService {
   ) {
     const channel = await this.requireChannel(workspaceId, channelId);
     const text = [
-      `${storedTelegramIconText(channel.presentationIcon?.emoji, '📢')} ${channel.title}`,
+      `${storedTelegramIconText(channel.presentationIcon?.emoji, nxIcon('channel'))} ${channel.title}`,
       channel.username ? `@${channel.username.replace(/^@/, '')}` : null,
       channel.telegramChatId ? `ID: ${channel.telegramChatId}` : null,
       `Status: ${channel.isActive ? 'active' : 'inactive'}`,
       `Access: ${channel.accessMode}`,
       channel.currentSubscribersCount != null
-        ? `👥 ${channel.currentSubscribersCount.toLocaleString()} subscribers`
+        ? `${nxIcon('users')} ${channel.currentSubscribersCount.toLocaleString()} subscribers`
         : null,
-      `🕒 Last sync: ${formatSystemBotDate(channel.lastPublicSyncedAt, timezone)}`,
+      `${nxIcon('clock')} Last sync: ${formatSystemBotDate(channel.lastPublicSyncedAt, timezone)}`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -108,11 +109,11 @@ export class TelegramSystemBotChannelAccessService {
         inline_keyboard: [
           [
             {
-              text: '🤖 Check bot access',
+              text: `${nxIcon('bot')} Check bot access`,
               callback_data: `channel:access:${channel.id}`,
             },
             {
-              text: '🔄 Sync',
+              text: `${nxIcon('sync')} Sync`,
               callback_data: `channel:sync:${channel.id}`,
             },
           ],
@@ -165,10 +166,10 @@ export class TelegramSystemBotChannelAccessService {
     return this.api.sendMessage(this.config.token!, {
       chat_id: chatId,
       text: [
-        `🤖 Bot access: ${channel.title}`,
+        `${nxIcon('bot')} Bot access: ${channel.title}`,
         ...results.map((result) => {
           if ('error' in result)
-            return `${result.environment}: ⚠️ ${result.error}`;
+            return `${result.environment}: ${nxIcon('error')} ${result.error}`;
           return `${result.environment}${result.username ? ` (@${result.username})` : ''}: ${result.role}\n${this.permissionText(result.permissions)}`;
         }),
       ].join('\n\n'),
@@ -279,7 +280,7 @@ export class TelegramSystemBotChannelAccessService {
       ['invite links', permissions.canManageInviteLinks],
     ];
     return values
-      .map(([name, allowed]) => `${allowed ? '✅' : '❌'} ${name}`)
+      .map(([name, allowed]) => `${allowed ? nxIcon('successful') : nxIcon('failed')} ${name}`)
       .join(' · ');
   }
 
@@ -300,7 +301,7 @@ export class TelegramSystemBotChannelAccessService {
         this.api
           .sendMessage(this.config.token!, {
             chat_id: connection.telegramChatId,
-            text: `✅ System Bot is now an administrator in ${channel.title}.\n${this.permissionText(permissions)}`,
+            text: `${nxIcon('successful')} System Bot is now an administrator in ${channel.title}.\n${this.permissionText(permissions)}`,
           })
           .catch((error) =>
             this.logger.warn(

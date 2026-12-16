@@ -20,6 +20,13 @@ describe("EventMarker test-channel flag", () => {
     expect(screen.getByText("Exchange rate unavailable").parentElement).toHaveTextContent("18 USD");
   });
 
+  it("shows the placement's own price on a tile, not the whole deal total", () => {
+    render(<EventMarker event={{ ...baseEvent, dealAmount: { amount: "126", currency: "UAH" },
+      placementAmount: { amount: "16.89", currency: "UAH" } }} />);
+    expect(screen.getByText(/16[.,]89/)).toBeInTheDocument();
+    expect(screen.queryByText(/126/)).not.toBeInTheDocument();
+  });
+
   it.each([[1200, "1,2 тыс."], [7000, "7 тыс."], [24000, "24 тыс."], [0, "0 тыс."], [1, "<0,1 тыс."]])(
     "shows observed VP views %i", (views, label) => {
       render(<EventMarker event={{ ...baseEvent, kind: "VP", observedViews: views }} />);
@@ -39,23 +46,11 @@ describe("EventMarker test-channel flag", () => {
     expect(screen.queryByLabelText("Latest synced views")).toBeNull();
   });
 
-  it("marks events on a test channel with a Test badge", () => {
-    render(<EventMarker event={{ ...baseEvent, channelIsTest: true }} />);
-
-    expect(screen.getByTestId("calendar-test-badge")).toHaveTextContent("Test");
-  });
-
-  it("does not mark events on a live channel", () => {
-    render(<EventMarker event={{ ...baseEvent, channelIsTest: false }} />);
+  it("never shows a Test badge, even for a stale channelIsTest payload", () => {
+    render(<EventMarker event={{ ...baseEvent, channelIsTest: true } as typeof baseEvent} />);
 
     expect(screen.queryByTestId("calendar-test-badge")).toBeNull();
+    expect(screen.queryByText("Test")).toBeNull();
     expect(screen.getByText("Ad")).toBeInTheDocument();
-  });
-
-  it("keeps events without the flag unmarked for older payloads", () => {
-    render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />);
-
-    expect(screen.queryByTestId("calendar-test-badge")).toBeNull();
-    expect(screen.getByText("VP")).toBeInTheDocument();
   });
 });

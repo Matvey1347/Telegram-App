@@ -405,7 +405,6 @@ const common = {
   "common.loading": "Загрузка…",
   "common.noData": "Нет данных",
   "common.refresh": "Обновить",
-  "common.test": "Тест",
   "common.open": "Открыть",
   "common.remove": "Убрать",
   "common.import": "Импорт",

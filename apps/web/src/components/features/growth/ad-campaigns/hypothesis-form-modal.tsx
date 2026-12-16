@@ -237,6 +237,7 @@ export function HypothesisFormModal({
       onClose={onClose}
       title={hypothesis ? "Edit hypothesis" : "Create hypothesis"}
       titleIcon={featureModalIcon("hypothesis")}
+      loading={isSubmitting}
     >
       {loading ? <AdFormSkeleton /> : null}
       {!loading && !hypothesis && drafts.pendingDrafts.length ? (
@@ -360,8 +361,8 @@ export function HypothesisFormModal({
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="button" disabled={isSubmitting} onClick={submit}>
-              {isSubmitting ? "Saving..." : "Save"}
+            <Button type="button" loading={isSubmitting} onClick={submit}>
+              Save
             </Button>
           </div>
         </div>

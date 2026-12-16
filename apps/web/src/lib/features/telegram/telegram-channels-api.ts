@@ -158,7 +158,6 @@ export function createTelegramChannelsApi({
     select: async (params?: {
       canPostMessagesOnly?: boolean;
       owned?: boolean;
-      includeTest?: boolean;
     }) =>
       (
         await api.get<TelegramChannelSelectOption[]>(
@@ -169,7 +168,7 @@ export function createTelegramChannelsApi({
     listPage: async (params?: PaginationParams) =>
       getPaginated<TelegramChannel>("/telegram-channels", params),
     listWithCounts: async (
-      lifecycle: "active" | "test" | "archive" = "active",
+      lifecycle: "active" | "archive" = "active",
       owned?: boolean,
       fresh = false,
       displayCurrency?: string,
@@ -179,7 +178,6 @@ export function createTelegramChannelsApi({
           ...(fresh ? { headers: { "X-Bypass-Response-Cache": "1" } } : {}),
           params: {
             archived: lifecycle === "archive",
-            test: lifecycle === "test",
             owned,
             displayCurrency,
             page: 1, pageSize: 100,
@@ -236,12 +234,6 @@ export function createTelegramChannelsApi({
           "/telegram-custom-emoji-packs",
         )
       ).data,
-    moveToTest: async (id: string) =>
-      (await api.post<TelegramChannel>(`/telegram-channels/${id}/for-test`))
-        .data,
-    moveToActive: async (id: string) =>
-      (await api.post<TelegramChannel>(`/telegram-channels/${id}/activate`))
-        .data,
     resolveCustomEmojiDocuments: (
       documentIds: string[],
       onProgress: StreamProgressHandler<{

@@ -3,9 +3,11 @@ import { streamBulkAction, streamProgressAction } from "./http/api-progress";
 export {
   API_MUTATION_EVENT,
   api,
+  apiErrorMessage,
   getLastCorrelationId,
   isApiNetworkError,
   withFreshApiReads,
+  withQuietApiFeedback,
 } from "./http/api-client";
 export type {
   ApiFeedbackConfig,
