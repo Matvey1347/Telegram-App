@@ -28,3 +28,5 @@ When adding a new icon-enabled entity:
 3. Add `iconPresentation` or `avatarPresentation` to the API/shared type.
 4. Render ordinary display with `IconAvatar` and pass presentation into `IconPicker` only as the selected preview.
 5. Do not add React Query hooks or component-local requests for display-only icon hydration.
+
+Telegram custom emoji sets (bot reports and messages) follow `docs/design-system/EMOJI_STYLE.md`.
