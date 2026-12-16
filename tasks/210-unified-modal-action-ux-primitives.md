@@ -6,7 +6,7 @@ stage: 2
 status: in_progress
 order: 210
 depends: []
-links: PR этой задачи; задачи 211-219 (раскатка по всем модалкам); docs/design-system/FORM_PATTERNS.md
+links: PR этой задачи; задачи 211-228 (раскатка по всем модалкам); docs/design-system/FORM_PATTERNS.md
 origin: owner
 estimate: 3
 ---
