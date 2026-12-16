@@ -1,7 +1,9 @@
+import { nexeloqIconFallback } from '@telegram-system/shared';
+
 export const TELEGRAM_BOT_ACTION_TEXT = {
   back: '←',
-  cancel: '❌',
-  confirm: '✅',
+  cancel: nexeloqIconFallback('failed'),
+  confirm: nexeloqIconFallback('successful'),
   edit: '✏️',
   delete: '🗑️',
 } as const;

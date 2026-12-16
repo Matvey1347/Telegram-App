@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { nexeloqIconFallback } from "@telegram-system/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Save } from "lucide-react";
 import type { TelegramUserAccount } from "@/lib/api";
@@ -146,7 +147,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
           title: mode === "schedules" ? "Очередь Telegram обновлена" : "Telegram CRM sync complete",
           message: summary,
           progressSummary: { successful: selected.length, failed: 0 },
-          icon: { emoji: "✅" },
+          icon: { emoji: nexeloqIconFallback("successful") },
         });
         return summary;
       } catch (error) {
@@ -154,7 +155,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
           title: "Telegram CRM sync failed",
           message: "Conversation sync failed. You can safely retry it.",
           details: error instanceof Error ? error.message : undefined,
-          icon: { emoji: "⚠️" },
+          icon: { emoji: nexeloqIconFallback("error") },
         });
         throw error;
       }
