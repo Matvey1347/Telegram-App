@@ -99,3 +99,4 @@ export type {
 export type * from "./types/dashboard-theory";
 
 export type { TransactionAdSalePayment } from "./types/finance-ad-sale-payment";
+export * from "./nexeloq-icons";
