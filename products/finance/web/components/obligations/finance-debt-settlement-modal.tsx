@@ -101,7 +101,25 @@ export function FinanceDebtSettlementModal({
       loading={pending}
       title={t.createSettlement}
       footer={
-        command ? undefined : (
+        command ? (
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="cancel"
+              disabled={pending}
+              onClick={onClose}
+            >
+              {t.cancel}
+            </Button>
+            <Button
+              loading={pending}
+              disabled={pending}
+              onClick={() => void submit(null)}
+            >
+              {pending ? t.saving : t.retrySettlement}
+            </Button>
+          </div>
+        ) : (
           <div className="flex justify-end gap-2">
             <Button
               type="button"
@@ -129,13 +147,6 @@ export function FinanceDebtSettlementModal({
           <p className="text-sm text-neutral-300">
             {command.amount} · {command.settlementDate}
           </p>
-          <Button
-            className="w-full"
-            disabled={pending}
-            onClick={() => void submit(null)}
-          >
-            {pending ? t.saving : t.retrySettlement}
-          </Button>
         </div>
       ) : (
         <form

@@ -58,13 +58,16 @@ export function FinanceDebtCreateModal({
           </Button>
           <Button
             loading={retryingSettlement}
-            disabled={retryingSettlement || (mode === "SETTLE" && (!selectedDebt || loadError))}
+            disabled={retryingSettlement || (mode === "SETTLE" && !pendingSettlement && (!selectedDebt || loadError))}
             onClick={() => {
-              if (mode === "NEW") onCreateNew();
+              if (pendingSettlement) onRetrySettlement();
+              else if (mode === "NEW") onCreateNew();
               else if (selectedDebt) onSettle(selectedDebt);
             }}
           >
-            {mode === "NEW" ? t.continueToDebt : t.createTransaction}
+            {pendingSettlement
+              ? retryingSettlement ? t.saving : t.retrySettlement
+              : mode === "NEW" ? t.continueToDebt : t.createTransaction}
           </Button>
         </div>
       }
@@ -109,9 +112,6 @@ export function FinanceDebtCreateModal({
                 <p className="text-sm text-neutral-300">
                   {pendingSettlement.amount} · {pendingSettlement.settlementDate}
                 </p>
-                <Button disabled={retryingSettlement} onClick={onRetrySettlement}>
-                  {retryingSettlement ? t.saving : t.retrySettlement}
-                </Button>
               </>
             ) : loading ? (
               <LoadingState text={t.loadingDebts} />
