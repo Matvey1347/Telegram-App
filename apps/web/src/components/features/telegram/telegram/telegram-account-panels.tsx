@@ -358,9 +358,7 @@ export function MtprotoAccountsPanel({
           void invalidateTelegramAccessQueries(qc);
           setCodeTarget(null);
         }}
-        onResend={() =>
-          codeTarget && void startLogin({ account: codeTarget })
-        }
+        onResend={() => codeTarget && void startLogin({ account: codeTarget })}
         onSendSms={() =>
           codeTarget &&
           void startLogin({
@@ -591,7 +589,9 @@ function CreateMtprotoModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} loading={pending}>Save</Button>
+          <Button type="submit" form={formId} loading={pending}>
+            Save
+          </Button>
         </div>
       }
     >
@@ -639,7 +639,9 @@ function CreateBotModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} loading={pending}>Connect</Button>
+          <Button type="submit" form={formId} loading={pending}>
+            Connect
+          </Button>
         </div>
       }
     >

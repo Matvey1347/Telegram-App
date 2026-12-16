@@ -74,7 +74,10 @@ vi.mock("@/lib/api", () => ({
 }));
 
 vi.mock("@/hooks/use-auth", () => ({
-  useAuth: () => ({ user: { id: "user-1" }, workspace: { access: { isOwner: true, permissionKeys: [] } } }),
+  useAuth: () => ({
+    user: { id: "user-1" },
+    workspace: { access: { isOwner: true, permissionKeys: [] } },
+  }),
 }));
 
 vi.mock("@/providers/toast-provider", () => ({
@@ -386,7 +389,12 @@ describe("MtprotoAccountsPanel QR recovery", () => {
 
   it("keeps the sync review open and reports the error when the import fails", async () => {
     listAccounts.mockResolvedValue([
-      { ...account, status: "connected", username: "owner", lastErrorMessage: undefined },
+      {
+        ...account,
+        status: "connected",
+        username: "owner",
+        lastErrorMessage: undefined,
+      },
     ]);
     syncDialogsWithProgress.mockResolvedValue({
       success: true,
@@ -423,14 +431,22 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
 
     await waitFor(() =>
-      expect(pushToast).toHaveBeenCalledWith("Failed to add channels.", "error"),
+      expect(pushToast).toHaveBeenCalledWith(
+        "Failed to add channels.",
+        "error",
+      ),
     );
     expect(screen.getByRole("button", { name: "Add 1" })).toBeTruthy();
   });
 
   it("does not open the code modal when startLogin fails", async () => {
     listAccounts.mockResolvedValue([
-      { ...account, status: "pending", username: "owner", lastErrorMessage: undefined },
+      {
+        ...account,
+        status: "pending",
+        username: "owner",
+        lastErrorMessage: undefined,
+      },
     ]);
     startLogin.mockRejectedValue(new Error("Login exploded"));
     pushToast.mockClear();
@@ -453,7 +469,12 @@ describe("MtprotoAccountsPanel QR recovery", () => {
 
   it("shows the loader while importing and closes the sync review on success", async () => {
     listAccounts.mockResolvedValue([
-      { ...account, status: "connected", username: "owner", lastErrorMessage: undefined },
+      {
+        ...account,
+        status: "connected",
+        username: "owner",
+        lastErrorMessage: undefined,
+      },
     ]);
     syncDialogsWithProgress.mockResolvedValue({
       success: true,
@@ -496,14 +517,30 @@ describe("MtprotoAccountsPanel QR recovery", () => {
 
     expect(await screen.findByText("Adding...")).toBeTruthy();
     finish({ success: true, channels: [], message: "Added." });
-    await waitFor(() => expect(screen.queryByText(/Sync channels:/)).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText(/Sync channels:/)).toBeNull(),
+    );
     expect(pushToast).toHaveBeenCalledWith("Added.", "success");
   });
 
   it("opens the code modal after startLogin succeeds and ignores a second login while one runs", async () => {
     listAccounts.mockResolvedValue([
-      { ...account, id: "account-a", label: "A", status: "pending", username: "a", lastErrorMessage: undefined },
-      { ...account, id: "account-b", label: "B", status: "pending", username: "b", lastErrorMessage: undefined },
+      {
+        ...account,
+        id: "account-a",
+        label: "A",
+        status: "pending",
+        username: "a",
+        lastErrorMessage: undefined,
+      },
+      {
+        ...account,
+        id: "account-b",
+        label: "B",
+        status: "pending",
+        username: "b",
+        lastErrorMessage: undefined,
+      },
     ]);
     let finish: (value: unknown) => void = () => undefined;
     startLogin.mockReturnValue(
@@ -520,7 +557,9 @@ describe("MtprotoAccountsPanel QR recovery", () => {
       </QueryClientProvider>,
     );
 
-    const buttons = await screen.findAllByRole("button", { name: "Start login" });
+    const buttons = await screen.findAllByRole("button", {
+      name: "Start login",
+    });
     fireEvent.click(buttons[0]);
     expect(await screen.findByText("Sending…")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Start login" })[0]);
