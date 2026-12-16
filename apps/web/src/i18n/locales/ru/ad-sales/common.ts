@@ -488,6 +488,13 @@ const messages = {
   "crm.settings.save_error": "Не удалось сохранить источники CRM.",
   "crm.settings.sync_error":
     "Не удалось синхронизировать переписки. Можно безопасно повторить попытку.",
+  "ads.promo_link_label": "Новая ссылка",
+  "ads.promo_link_placeholder": "https://t.me/+invite",
+  "ads.promo_link_replace": "Заменить ссылку",
+  "ads.promo_link_undo": "Отменить",
+  "ads.promo_link_invalid": "Введите корректную ссылку http или https.",
+  "ads.promo_link_none": "В посте нет ссылок для замены.",
+  "ads.promo_link_replaced": "Заменено ссылок: {count}. Все ссылки поста теперь ведут на новую.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default messages;
