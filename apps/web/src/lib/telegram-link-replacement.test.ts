@@ -144,6 +144,27 @@ describe("replaceAllLinksInPost", () => {
     expect(result.post.buttonRows[0][0].url).toBe(NEW);
   });
 
+  it("replaces a URL with nested parentheses as a whole", () => {
+    const result = replaceAllLinksInPost(
+      post({ text: "https://example.com/Foo_(bar_(baz)) end" }),
+      NEW,
+    );
+    expect(result.post.text).toBe(`${NEW} end`);
+  });
+
+  it("counts a link that exists only in an HTML href", () => {
+    const result = replaceAllLinksInPost(
+      post({
+        text: "[a](https://one.com)",
+        formattedHtml:
+          '<a href="https://one.com">a</a><a href="https://hidden.com">b</a>',
+      }),
+      NEW,
+    );
+    expect(result.replacedCount).toBe(2);
+    expect(result.post.formattedHtml).not.toContain("hidden.com");
+  });
+
   it("escapes single quotes so a single-quoted href stays intact", () => {
     const result = replaceAllLinksInPost(
       post({ text: "x", formattedHtml: "<a href='https://old.example'>go</a>" }),

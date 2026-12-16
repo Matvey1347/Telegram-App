@@ -24,8 +24,9 @@ export type LinkReplaceablePost = {
 
 const URL_CHAR = String.raw`[^\s<>()"'[\]{}]`;
 const URL_END = String.raw`[^\s<>()"'[\]{}.,!?;:*_~|\x60]`;
-// A URL may contain balanced one-level parentheses (wikipedia style).
-const URL_GROUP = String.raw`\(${URL_CHAR}*\)`;
+// A URL may contain balanced parentheses, nested up to two levels deep.
+const URL_INNER_GROUP = String.raw`\(${URL_CHAR}*\)`;
+const URL_GROUP = String.raw`\((?:${URL_CHAR}|${URL_INNER_GROUP})*\)`;
 const LINK_PATTERN = new RegExp(
   String.raw`\{\{invite_link\}\}|(?:https?:\/\/|tg:\/\/(?:resolve|join)\b|(?<![\w@./-])(?:t\.me|telegram\.me)\/)(?:${URL_CHAR}|${URL_GROUP})*(?:${URL_END}|${URL_GROUP})`,
   "gi",
@@ -114,8 +115,18 @@ export function replaceAllLinksInPost<T extends LinkReplaceablePost>(
       return replaced.count ? { ...button, url: replaced.value } : button;
     }),
   );
-  // text, plain text and HTML repeat the same links: count them once.
-  const textCount = text.count || plain?.count || html?.count || 0;
+  // text, plain text and HTML repeat the same links: count them once, but
+  // still notice a link that only lives in an HTML `href`.
+  const hrefCount = (post.formattedHtml ?? "")
+    .split(/href\s*=\s*(["'])/i)
+    .reduce(
+      (total, part, index, parts) =>
+        index > 0 && index % 2 === 0
+          ? total + countLinksInText(part.split(parts[index - 1])[0])
+          : total,
+      0,
+    );
+  const textCount = Math.max(text.count, plain?.count ?? 0, hrefCount);
   return {
     post: {
       ...post,
