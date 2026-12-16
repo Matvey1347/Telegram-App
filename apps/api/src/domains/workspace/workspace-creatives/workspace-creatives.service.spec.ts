@@ -37,6 +37,7 @@ function setup() {
       deleteMany: jest.fn(),
     },
     workspaceCreativeAttachment: { findFirst: jest.fn() },
+    adCampaign: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
   };
   const workspace = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue(workspaceId),
@@ -48,6 +49,22 @@ function setup() {
 }
 
 describe('Workspace creatives', () => {
+  it('lists a performance verdict from the linked campaigns, not enough data without any', async () => {
+    const { prisma, service } = setup();
+    const entry = (id: string) => ({ id, section: 'good', target: null, title: id, text: 't', post: null, sourceUrl: null, attachment: null, comments: [] });
+    prisma.workspaceCreative.findMany.mockResolvedValue([entry('a'), entry('b')]);
+    prisma.adCampaign.findMany.mockResolvedValue([
+      { workspaceCreativeId: 'a', price: 100, currency: 'USD', sourcePostViews: 10000, joinedCount: 0, startedAt: null, placementDate: null, inviteLinkWindows: [],
+        inviteLinks: [{ id: 'l', joinedCount: 240, requestedCount: 300, joinedObserved: true, requestedObserved: true, joinedObservedAt: new Date(), requestedObservedAt: new Date(), lastSyncedAt: new Date() }] },
+    ]);
+    const page = await service.list(userId, workspaceId, {} as never);
+    expect(page.items.map((i) => i.performanceVerdict)).toEqual(['good', 'insufficient_data']);
+    prisma.adCampaign.groupBy.mockResolvedValue([{ currency: 'USD', _sum: { price: 10, joinedCount: 100 }, _count: { _all: 5 } }]);
+    const costly = await service.list(userId, workspaceId, {} as never);
+    expect(costly.items[0].performanceVerdict).toBe('bad');
+    expect(prisma.adCampaign.findMany.mock.calls[0][0].where).toMatchObject({ workspaceId, workspaceCreativeId: { in: ['a', 'b'] } });
+  });
+
   it('stores creative content and its first mentor comment atomically', async () => {
     const { prisma, service } = setup();
     const saved = {
@@ -186,7 +203,7 @@ describe('Workspace creatives', () => {
     await expect(
       service.list(userId, workspaceId, { section: 'good', cursor: '121' }),
     ).resolves.toEqual({
-      items: rows.slice(0, 20),
+      items: rows.slice(0, 20).map((row) => ({ ...row, performanceVerdict: 'insufficient_data' })),
       nextCursor: rows[19].id,
     });
     expect(prisma.workspaceCreative.findMany.mock.calls[0][0]).toMatchObject({

@@ -102,3 +102,33 @@ export function applyCreativeBenchmarks<T extends BenchmarkItem>(items: T[]): T[
     return { ...item, analytics: { ...a, creativeVerdict: verdict } };
   });
 }
+
+export type CreativeCampaignFunnel = {
+  cost: number | null;
+  currency: string;
+  views: number | null;
+  requests: number | null;
+  subscribers: number | null;
+};
+
+/** Verdict for one creative from every campaign it ran in: the funnel is pooled
+ * (sums); any unknown value makes that total unknown, never a silent zero. Cost
+ * is only pooled when all campaigns share one currency. */
+export function evaluateCreativeFromCampaigns(
+  campaigns: CreativeCampaignFunnel[],
+  benchmarkCostPerSubscriber?: number | null,
+): CreativeVerdict {
+  if (campaigns.length === 0) return 'insufficient_data';
+  const sum = (pick: (c: CreativeCampaignFunnel) => number | null) =>
+    campaigns.some((c) => pick(c) == null)
+      ? null
+      : campaigns.reduce((s, c) => s + (pick(c) as number), 0);
+  const singleCurrency = new Set(campaigns.map((c) => c.currency)).size === 1;
+  return evaluateCreativePerformance({
+    cost: singleCurrency ? sum((c) => c.cost) : null,
+    views: sum((c) => c.views),
+    requests: sum((c) => c.requests),
+    subscribers: sum((c) => c.subscribers),
+    benchmarkCostPerSubscriber: singleCurrency ? benchmarkCostPerSubscriber : null,
+  });
+}

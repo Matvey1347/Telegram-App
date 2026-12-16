@@ -12,3 +12,5 @@ Benchmark: in the campaign list, cost per subscriber of the other campaigns in t
 
 Status: step 1 service + tests; step 2 verdict `analytics.creativeVerdict` on campaign list/detail API and badge on the campaign tile (per-campaign funnel, no benchmark yet).
 Not covered: workspace creatives encyclopedia has no link to campaigns/placements (only `creativeKey` hash on placements); aggregation per creative needs that link.
+
+Creatives list: `AdCampaign.workspaceCreativeId` links a campaign to a creative from the creatives encyclopedia; `evaluateCreativeFromCampaigns` pools the funnel of all its campaigns (an unknown value makes that total unknown; cost is pooled only within one currency) and `WorkspaceCreative.performanceVerdict` is returned by the list endpoint. A creative with no linked campaigns is `insufficient_data`. `workspaceCreativeId` is accepted by campaign create/update (`campaign-creative-link.ts`, same-workspace check, null unlinks) and returned in campaign rows. The creatives-list verdict uses the workspace cost benchmark by currency (price/joined of campaigns, at least 3). Picker in the campaign form: next slice.

@@ -17,6 +17,8 @@ export type Promo = {
   icon?: Icon | null;
   iconPresentation?: ResolvedEmoji | null;
   assignedMemberId?: string | null;
+  /** Creative from the creatives encyclopedia this campaign ran; drives the creative verdict. */
+  workspaceCreativeId?: string | null;
   assignedMember?: WorkspaceMember | null;
   title: string;
   previewText?: string | null;
