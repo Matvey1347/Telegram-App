@@ -249,6 +249,7 @@ const messages = {
   "telegram.posts.support.noPostsAvailable":
     "Нет публикаций, которые можно добавить.",
   "telegram.posts.support.addSelected": "Добавить выбранные",
+  "telegram.posts.support.postsAdded": "Посты добавлены в группу",
   "telegram.posts.support.planNotScheduled":
     "Ничего не будет запланировано, пока вы не подтвердите весь план.",
   "telegram.posts.support.scheduleChanges":
