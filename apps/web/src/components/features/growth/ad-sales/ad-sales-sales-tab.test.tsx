@@ -307,4 +307,63 @@ describe("SalesTab", () => {
     expect(screen.queryByLabelText("Publication pending")).toBeNull();
     expect(screen.queryByText(/Publishes in/)).toBeNull();
   });
+  describe("deleting a deal", () => {
+    const sale = {
+      id: "sale-del",
+      advertiserName: "Delete buyer",
+      advertiserTelegramSnapshot: null,
+      advertiserTelegram: null,
+      advertiserNameSnapshot: null,
+      advertiserContact: null,
+      settlementCurrency: "UAH",
+      origin: "DIRECT",
+      assignedMember: null,
+      totalPaidAmount: "0",
+      outstandingAmount: "0",
+      payments: [],
+      createdAt: "2026-08-01T10:00:00.000Z",
+      placements: [],
+    } as unknown as TelegramAdSale;
+
+    function openDelete(onDeleteSale: () => Promise<void>) {
+      renderSales(
+        <SalesTab
+          sales={[sale]}
+          channels={[]}
+          loading={false}
+          error={null}
+          page={1}
+          pageSize={25}
+          onPageChange={vi.fn()}
+          onPageSizeChange={vi.fn()}
+          search=""
+          onSearchChange={vi.fn()}
+          settings={undefined}
+          rates={undefined}
+          onOpenSale={vi.fn()}
+          onDeleteSale={onDeleteSale}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Actions for Delete buyer" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete deal" }));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    }
+
+    it("keeps the confirmation open with a loader until the deal is deleted", async () => {
+      let release: () => void = () => undefined;
+      openDelete(() => new Promise<void>((resolve) => { release = resolve; }));
+      await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      release();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("leaves the confirmation open without a loader when deletion fails", async () => {
+      const onDeleteSale = vi.fn().mockRejectedValue(new Error("nope"));
+      openDelete(onDeleteSale);
+      await waitFor(() => expect(onDeleteSale).toHaveBeenCalled());
+      await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+  });
 });

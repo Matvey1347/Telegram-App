@@ -19,8 +19,45 @@ export function DealFinanceTransactionDeleteModal({
   const [value, setValue] = useState("");
   const [clearDealAmount, setClearDealAmount] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   return (
-    <Modal open onClose={onClose} title="Delete finance transaction">
+    <Modal
+      open
+      loading={saving}
+      onClose={onClose}
+      title="Delete finance transaction"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            loading={saving}
+            disabled={value !== confirmation}
+            onClick={async () => {
+              setSaving(true);
+              setError("");
+              try {
+                await onConfirm(clearDealAmount);
+                onClose();
+              } catch (cause) {
+                setError(
+                  cause instanceof Error
+                    ? cause.message
+                    : "Could not delete the finance transaction.",
+                );
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            Delete transaction
+          </Button>
+        </div>
+      }
+    >
       <p className="text-sm text-neutral-300">
         The linked Finance transaction and payment record will be deleted.
       </p>
@@ -50,32 +87,11 @@ export function DealFinanceTransactionDeleteModal({
         onChange={(event) => setValue(event.target.value)}
         placeholder={confirmation}
       />
-      <div className="mt-4 flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={onClose}
-          disabled={saving}
-        >
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          variant="danger"
-          disabled={saving || value !== confirmation}
-          onClick={async () => {
-            setSaving(true);
-            try {
-              await onConfirm(clearDealAmount);
-              onClose();
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          {saving ? "Deleting…" : "Delete transaction"}
-        </Button>
-      </div>
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-rose-300">
+          {error}
+        </p>
+      ) : null}
     </Modal>
   );
 }

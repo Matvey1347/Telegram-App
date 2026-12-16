@@ -1,6 +1,7 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "./modal";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { Button } from "./buttons";
@@ -61,28 +62,50 @@ function ConfirmDeleteModalContent({
   error?: string;
 }) {
   const t = useOptionalI18n()?.t;
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const working = pending || busy;
+  const confirm = () => {
+    if (working) return;
+    if (!autoCloseOnConfirm) {
+      void Promise.resolve(onConfirm()).catch(() => undefined);
+      return;
+    }
+    // Wait for the action: loader in the body, close on success, stay open on failure.
+    const result = onConfirm();
+    if (!result || typeof (result as Promise<unknown>).then !== "function") {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    void (result as Promise<unknown>).then(
+      () => { if (mounted.current) onClose(); },
+      () => undefined,
+    ).finally(() => { if (mounted.current) setBusy(false); });
+  };
   const resolvedLabel =
     label ?? t?.("common.confirmDeletion") ?? "Confirm deletion";
   return (
     <Modal
       open
-      loading={pending}
-      onClose={() => { if (!pending) onClose(); }}
+      loading={working}
+      onClose={() => { if (!working) onClose(); }}
       title={t?.("common.confirmDeletion") ?? "Confirm deletion"}
       titleIcon={<Trash2 size={18} aria-hidden="true" />}
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" disabled={pending} onClick={onClose}>
+          <Button variant="secondary" disabled={working} onClick={onClose}>
             {t?.("common.cancel") ?? "Cancel"}
           </Button>
           <Button
             variant="danger"
-            loading={pending}
-            aria-busy={pending}
-            onClick={() => {
-              if (autoCloseOnConfirm) onClose();
-              void Promise.resolve(onConfirm()).catch(() => undefined);
-            }}
+            loading={working}
+            aria-busy={working}
+            onClick={confirm}
           >
             <span className="inline-flex items-center gap-2">
               {resolvedLabel}

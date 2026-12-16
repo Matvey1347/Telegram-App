@@ -257,6 +257,49 @@ describe("SaleDetailsModal", () => {
     );
   });
 
+  describe("save feedback", () => {
+    const baseProps = {
+      open: true,
+      sale,
+      accounts: [],
+      channels: [{ id: "channel-1", title: "Psychology" }] as never[],
+      productsByChannelId: {},
+      settings: undefined,
+      rates: undefined,
+      onAction: vi.fn(),
+    };
+    const loader = () => document.querySelector("[data-modal-loader]");
+
+    it("shows the body loader while saving, then closes on success without a Processing toast", async () => {
+      const user = userEvent.setup();
+      let release: () => void = () => undefined;
+      const onSave = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+      const onClose = vi.fn();
+      render(<SaleDetailsModal {...baseProps} onSave={onSave} onClose={onClose} />);
+      await user.click(screen.getByRole("button", { name: "Edit placement Psychology" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(loader()).not.toBeNull());
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Saving deal changes/i)).toBeNull();
+      release();
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(loader()).toBeNull();
+    });
+
+    it("keeps the deal open with its draft and no loader when saving fails", async () => {
+      const user = userEvent.setup();
+      const onSave = vi.fn().mockRejectedValue(new Error("Server rejected the save"));
+      const onClose = vi.fn();
+      render(<SaleDetailsModal {...baseProps} onSave={onSave} onClose={onClose} />);
+      await user.click(screen.getByRole("button", { name: "Edit placement Psychology" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(screen.getByText("Server rejected the save")).toBeInTheDocument());
+      expect(loader()).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    });
+  });
+
   it("saves the selected publication date after finance accounts refresh", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
@@ -545,6 +588,35 @@ describe("SaleDetailsModal", () => {
       }),
     );
     expect(screen.getByText("No finance transaction linked")).toBeTruthy();
+  });
+
+  it("keeps the finance transaction dialog open with a loader-free error when deleting fails", async () => {
+    const user = userEvent.setup();
+    const onDeletePayment = vi.fn().mockRejectedValue(new Error("Ledger is locked"));
+    const onClose = vi.fn();
+    render(
+      <SaleDetailsModal
+        open
+        onClose={onClose}
+        sale={sale}
+        accounts={[]}
+        channels={[]}
+        productsByChannelId={{}}
+        settings={undefined}
+        rates={undefined}
+        onSave={vi.fn()}
+        onAction={vi.fn()}
+        onDeletePayment={onDeletePayment}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Delete transaction" }));
+    await user.type(screen.getByPlaceholderText("finance transaction"), "finance transaction");
+    await user.click(screen.getAllByRole("button", { name: "Delete transaction" })[1]);
+    await waitFor(() => expect(screen.getByText("Ledger is locked")).toBeInTheDocument());
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText("finance transaction")).toHaveValue("finance transaction");
   });
 
   it("creates a transaction inside the deal with automatic allocation and an idempotent retry", async () => {

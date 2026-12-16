@@ -66,7 +66,7 @@ export function AdSalesSaleDetailsDialog({
     finance?: boolean,
   ) => Promise<void>;
 }) {
-  const { startOperation } = useAppToast();
+  const { pushToast, startOperation } = useAppToast();
   return (
     <SaleDetailsModal
       sale={selectedSale}
@@ -156,13 +156,7 @@ export function AdSalesSaleDetailsDialog({
             ? { advertiserId: draft.advertiserId }
             : {}),
         };
-        const operation = startOperation({
-          id: `ad-sale-edit:${sale.id}`,
-          title: "Saving deal changes",
-          message: "Sending changes to the server…",
-          current: 0,
-          total: 1,
-        });
+        // No loading toast: the modal shows its own body loader while this runs.
         try {
           const updatedSale = await telegramAdSalesApi.saveSaleWorkflow(
             sale.id,
@@ -171,21 +165,7 @@ export function AdSalesSaleDetailsDialog({
               placements: draft.placements,
               payments: draft.payments,
             },
-            (item, current, total) =>
-              operation.update({
-                message: item.message,
-                current,
-                total,
-                details: `${item.completed.length} completed: ${
-                  item.completed.length > 3
-                    ? `… ${item.completed.slice(-3).join(" · ")}`
-                    : item.completed.join(" · ")
-                }. ${
-                  item.remaining.length
-                    ? `Remaining: ${item.remaining.slice(0, 3).join(" · ")}${item.remaining.length > 3 ? ` · +${item.remaining.length - 3} more` : ""}`
-                    : "All steps complete."
-                }${item.placementId ? ` · Placement ${item.placementId}` : ""}`,
-              }),
+            () => undefined,
           );
           reconcileTelegramAdSaleCache(queryClient, {
             type: "update",
@@ -217,10 +197,7 @@ export function AdSalesSaleDetailsDialog({
               (placement) => placement.telegramChannelId,
             ),
           });
-          operation.succeed({
-            title: "Deal changes saved",
-            message: "All placement, post, and payment changes are saved.",
-          });
+          pushToast("Deal changes saved.", "success");
         } catch (error) {
           // A streaming workflow may have committed earlier operations before
           // failing or losing its connection. Reconcile authoritative reads,
@@ -231,11 +208,7 @@ export function AdSalesSaleDetailsDialog({
             sale.placements.map((item) => item.telegramChannelId),
             draft.payments.length > 0,
           ).catch(() => undefined);
-          operation.fail({
-            title: "Could not save deal changes",
-            message:
-              error instanceof Error ? error.message : "The save failed.",
-          });
+          // The open deal modal shows the failure inline with the draft intact.
           throw error;
         }
       }}

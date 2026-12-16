@@ -3,7 +3,7 @@ id: 211
 title: Единый UX сохранения в модалках: Nexeloq: общий ConfirmDeleteModal, продажи рекламы (кроме CRM), внутренние финансы, импорт из System Bot (часть 1)
 project: nexeloq
 stage: 2
-status: queued
+status: review
 order: 211
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»

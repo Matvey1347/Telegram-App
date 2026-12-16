@@ -1,12 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { renderWithProviders } from "@/test/render-with-providers";
 import { AdSalesClientsTable } from "./ad-sales-clients-table";
 
 describe("AdSalesClientsTable", () => {
   it("shows native UAH revenue without workspace currency conversions", () => {
     const onOpenOrders = vi.fn();
-    render(
+    renderWithProviders(
       <AdSalesClientsTable
         clients={[
           {
@@ -85,7 +86,7 @@ describe("AdSalesClientsTable", () => {
       revenueByCurrency: [],
     } as never;
 
-    render(
+    renderWithProviders(
       <AdSalesClientsTable
         clients={[client]}
         overdueTaskCount={0}
@@ -116,7 +117,7 @@ describe("AdSalesClientsTable", () => {
 
   it("shows purchased channel avatars and opens the complete channel list", async () => {
     const user = userEvent.setup();
-    render(
+    renderWithProviders(
       <AdSalesClientsTable
         clients={[
           {
@@ -158,7 +159,7 @@ describe("AdSalesClientsTable", () => {
   it("shows one Telegram username, profile link, description, and saves client details", async () => {
     const user = userEvent.setup();
     const onUpdateClient = vi.fn().mockResolvedValue({});
-    render(
+    renderWithProviders(
       <AdSalesClientsTable
         clients={[
           {
