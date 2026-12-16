@@ -312,6 +312,7 @@ export function MutualPromotionFolderFormModal({
         ) : null
       }
       size="xl"
+      loading={saving}
       footer={
         modalDrafts.pendingDrafts.length ? undefined : (
           <div className="space-y-2">
@@ -338,16 +339,15 @@ export function MutualPromotionFolderFormModal({
               <Button
                 type="button"
                 onClick={() => void submit()}
-                disabled={saving || resourcesLoading || resourcesError}
+                loading={saving}
+                disabled={resourcesLoading || resourcesError}
                 className="w-full sm:w-auto"
               >
-                {saving
-                  ? "Saving…"
-                  : folder
-                    ? "Save changes"
-                    : allPaid
-                      ? "Create folder"
-                      : "Create folder & add posts"}
+                {folder
+                  ? "Save changes"
+                  : allPaid
+                    ? "Create folder"
+                    : "Create folder & add posts"}
               </Button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { useId } from "react";
 import { useForm } from "react-hook-form";
 import type { TelegramUserAccount } from "@/lib/api";
 import { telegramUserAccountsApi } from "@/lib/api";
@@ -31,6 +32,7 @@ export function TelegramAccountPasswordModal({
     handleSubmit,
     formState: { errors },
   } = useForm<{ password: string }>();
+  const formId = useId();
   const mutation = useMutation({
     mutationFn: (password: string) =>
       telegramUserAccountsApi.confirmPassword(String(account?.id), password),
@@ -47,8 +49,20 @@ export function TelegramAccountPasswordModal({
       open={open}
       onClose={onClose}
       title={`2FA password: ${account.label}`}
+      loading={mutation.isPending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={mutation.isPending}>
+            Confirm
+          </Button>
+        </div>
+      }
     >
       <form
+        id={formId}
         className="space-y-3"
         onSubmit={handleSubmit((values) => mutation.mutate(values.password))}
       >
@@ -62,14 +76,6 @@ export function TelegramAccountPasswordModal({
             {...register("password", { required: true })}
           />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending ? "Confirming…" : "Confirm"}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

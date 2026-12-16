@@ -247,7 +247,7 @@ export const CrmCopilot = forwardRef<
     </section>
   );
   return compactTrigger
-    ? <Modal open={copilot.open} onClose={dismiss} title="AI-редактор" size="md" titleIcon={<Sparkles size={18} />}>
+    ? <Modal open={copilot.open} onClose={dismiss} title="AI-редактор" size="md" loading={copilot.update.isPending} titleIcon={<Sparkles size={18} />}>
         {editor}
       </Modal>
     : editor;

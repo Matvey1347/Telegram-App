@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ConsumerFinanceDashboard } from "@telegram-system/shared";
@@ -107,13 +108,13 @@ describe("FinanceBudget request graph", () => {
     );
 
     render(
-      <QueryClientProvider
+      <FinanceFeedbackProvider><QueryClientProvider
         client={
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
         }
       >
         <FinanceBudget botId="bot" locale="en" onUpgrade={vi.fn()} />
-      </QueryClientProvider>,
+      </QueryClientProvider></FinanceFeedbackProvider>,
     );
 
     await waitFor(() => {
@@ -142,9 +143,9 @@ it("validates the monthly amount before saving a budget", async () => {
   api.smartLimits.mockResolvedValue([]);
   api.saveLimit.mockRejectedValue(new Error("test response"));
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <FinanceFeedbackProvider><QueryClientProvider client={new QueryClient()}>
       <FinanceBudget botId="bot" locale="en" onUpgrade={vi.fn()} />
-    </QueryClientProvider>,
+    </QueryClientProvider></FinanceFeedbackProvider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Add budget" }));
   fireEvent.click(screen.getByRole("button", { name: "Select a category" }));
@@ -167,4 +168,50 @@ it("validates the monthly amount before saving a budget", async () => {
       expect.objectContaining({ amount: "12.5", categoryId: "food" }),
     ),
   );
+});
+
+describe("budget modal save feedback", () => {
+  async function openFilled() {
+    api.dashboard.mockResolvedValue(dashboard);
+    api.categories.mockResolvedValue([
+      { id: "food", name: "Food", type: "EXPENSE", iconPresentation: { type: "unicode", value: "🍲" } },
+    ]);
+    api.smartLimits.mockResolvedValue([]);
+    render(
+      <FinanceFeedbackProvider>
+        <QueryClientProvider client={new QueryClient()}>
+          <FinanceBudget botId="bot" locale="en" onUpgrade={vi.fn()} />
+        </QueryClientProvider>
+      </FinanceFeedbackProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add budget" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select a category" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Food/ }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "50" } });
+    return dialog;
+  }
+
+  it("shows the loader with a disabled footer, then closes with a saved alert", async () => {
+    let resolve!: (v: unknown) => void;
+    api.saveLimit.mockReturnValue(new Promise((r) => (resolve = r)));
+    const dialog = await openFilled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save budget" }));
+    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Save budget" })).toBeDisabled();
+    expect(screen.queryByText(/processing/i)).not.toBeInTheDocument();
+    resolve({ id: "l", categoryId: "food", amount: "50", currency: "USD" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("keeps the window and the entered amount on error with one alert", async () => {
+    api.saveLimit.mockRejectedValue(new Error("boom"));
+    const dialog = await openFilled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save budget" }));
+    expect(await screen.findAllByText("Could not save the budget.")).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox")).toHaveValue("50");
+    expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+  });
 });
