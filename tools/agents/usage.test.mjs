@@ -437,6 +437,14 @@ test("v<id>-verify-<tag> worktrees belong to the verified task, not coordination
   assert.equal(classifyCwd(wt("v999-verify-mxabc123"), { taskIds: ids }).role, "coordination");
 });
 
+test("rv-c<N>-<epoch> review worktrees belong to the PR's task, else to task N, not coordination", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([1, 27]);
+  assert.deepEqual(classifyCwd(wt("rv-c34-1796938819"), { prToTask: { 34: 1 }, taskIds: ids }), { task: 1, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-c27-1796938819"), { taskIds: ids }), { task: 27, role: "review" });
+  assert.equal(classifyCwd(wt("rv-c99-1796938819"), { taskIds: ids }).role, "coordination");
+});
+
 test("one Bogdan row: a configured account is not duplicated by the blocked placeholder", () => {
   const config = { accounts: { acc_b: { label: "Codex Plus · Богдан" } }, codexInstanceAccounts: { codex_2: "acc_b" } };
   const accounts = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
@@ -447,4 +455,14 @@ test("the owner's weekly reserve applies when no instance is preferred (undefine
   const config = { accounts: { acc_p: { label: "Codex Pro", minFreeWeeklyPct: 15 } }, codexInstanceAccounts: { codex_p: "acc_p" } };
   const [, pro] = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
   assert.equal(pro.minFreeWeeklyPct, 15);
+});
+
+test("sessions started in a worktree subfolder and review-pr<N> folders keep their task", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([27, 33, 37]);
+  assert.deepEqual(classifyCwd(`${wt("rv-o33-1796938819")}/apps/api`, { prToTask: { 33: 27 }, taskIds: ids }), { task: 27, role: "review" });
+  assert.deepEqual(classifyCwd(`${wt("r37-build")}/apps/api/src`, { taskIds: ids }), { task: 37, role: "impl" });
+  assert.deepEqual(classifyCwd("/Users/x/.t3/worktrees/Telegram-App/review-pr37", { prToTask: { 37: 33 }, taskIds: ids }), { task: 33, role: "review" });
+  assert.equal(classifyCwd("/Users/x/.t3/worktrees/Telegram-App/review-pr99", { prToTask: {}, taskIds: ids }).role, "coordination");
+  assert.equal(classifyCwd(`${wt("t3-175dd312")}/apps/api`).role, "coordination");
 });
