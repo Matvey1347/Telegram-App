@@ -34,7 +34,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   const cutoff = new Date('2026-11-01T00:00:00.000Z');
   const channel = (id: string, inviteLinksSyncFrom: Date | null = null) => ({
     id,
-    username: null,
+    username: null as string | null,
     telegramChatId: `-100${id.length}`,
     inviteLink: null,
     telegramAccessHash: 'hash',
@@ -136,9 +136,9 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       bestMtprotoAccountId: jest.fn().mockResolvedValue('account-1'),
       connectedAccount: jest.fn().mockResolvedValue({ id: 'account-1' }),
       accountCredentials: jest.fn().mockReturnValue({ session: 's' }),
-      mtprotoChannelReference: jest.fn((value: { telegramChatId: string }) => ({
-        telegramChatId: value.telegramChatId,
-      })),
+      mtprotoChannelReference: jest.fn<unknown, [{ telegramChatId: string | null }]>(
+        (value) => ({ telegramChatId: value.telegramChatId }),
+      ),
       verifiedSyncAccount: jest.fn(),
     };
     const mtproto = {
