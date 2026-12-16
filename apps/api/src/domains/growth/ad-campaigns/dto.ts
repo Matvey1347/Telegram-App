@@ -72,6 +72,7 @@ class RetiredCampaignTrackingFields {
 
 export class CreateAdCampaignDto extends RetiredCampaignTrackingFields {
   @IsOptional() @IsString() assignedMemberId?: string | null;
+  @IsOptional() @IsString() workspaceCreativeId?: string | null;
   @IsOptional() @IsString() customTitle?: string | null;
   @IsString() telegramChannelId!: string;
   @IsOptional() @IsString() promoId?: string;
@@ -142,6 +143,7 @@ export class CreateAdCampaignDto extends RetiredCampaignTrackingFields {
 
 export class UpdateAdCampaignDto extends RetiredCampaignTrackingFields {
   @IsOptional() @IsString() assignedMemberId?: string | null;
+  @IsOptional() @IsString() workspaceCreativeId?: string | null;
   @IsOptional() @IsString() customTitle?: string | null;
   @IsOptional() @IsString() telegramChannelId?: string;
   @IsOptional() @IsString() promoId?: string;
