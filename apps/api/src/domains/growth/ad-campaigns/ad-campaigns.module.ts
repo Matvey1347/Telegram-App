@@ -10,6 +10,8 @@ import { AdCampaignListReadService } from './ad-campaign-list-read.service';
 import { GrowthInviteLinkReservationService } from '../invite-link-reservation.service';
 import { AdCampaignInviteWindowsService } from './ad-campaign-invite-windows.service';
 
+import { AdPlacementObservationService } from './ad-placement-observation.service';
+
 @Module({
   imports: [FinanceCategoriesModule, forwardRef(() => TelegramChannelsModule)],
   controllers: [AdCampaignsController],
@@ -21,8 +23,10 @@ import { AdCampaignInviteWindowsService } from './ad-campaign-invite-windows.ser
     AdCampaignAdmissionAnalyticsService,
     AdCampaignAdmissionBackfillService,
     GrowthInviteLinkReservationService,
+    AdPlacementObservationService,
   ],
   exports: [
+    AdPlacementObservationService,
     AdCampaignsService,
     AdCampaignAnalyticsService,
     AdCampaignAdmissionAnalyticsService,
