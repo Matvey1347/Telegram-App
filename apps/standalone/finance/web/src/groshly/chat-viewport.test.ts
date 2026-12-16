@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextChatViewport, type ChatViewportInput, type ChatViewportState } from "./chat-viewport";
+import { nextChatViewport, type ChatViewportInput, type ChatViewportState } from "@telegram-system/shared/chat-viewport";
 
 const base: ChatViewportInput = { shellBottom: 844, height: 844, top: 0, scale: 1, innerHeight: 844, innerWidth: 390, focused: false };
 const idle: ChatViewportState = { baseline: 844, width: 390 };

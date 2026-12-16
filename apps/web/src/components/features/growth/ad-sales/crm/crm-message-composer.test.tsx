@@ -34,6 +34,12 @@ const composer = (onSend: (text: string, key: string) => Promise<boolean>, works
 beforeEach(() => localStorage.clear());
 
 describe("CRM message composer drafts", () => {
+  it("takes its bottom inset from the shared chat layer so no gap stays above the keyboard", () => {
+    render(composer(vi.fn()));
+    const chrome = screen.getByRole("textbox", { name: "Message text" }).closest("[class*='chat-safe-bottom']");
+    expect(chrome).not.toBeNull();
+  });
+
   it("uses the selected language for the message placeholder", () => {
     render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ common: commonRu }}>
       {composer(vi.fn())}
