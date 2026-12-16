@@ -108,7 +108,7 @@ export function renderTelegramSystemBotPostCard(input: {
   }
   if (workflow.status === TelegramSystemBotWorkflowStatus.FAILED) {
     return present({
-      text: `${nexeloqIconHtml('error')} Could not finish the post.${workflow.lastError ? `\n${escapeSystemBotHtml(workflow.lastError)}` : ''}`,
+      text: `${nexeloqIconHtml('failed')} Could not finish the post.${workflow.lastError ? `\n${escapeSystemBotHtml(workflow.lastError)}` : ''}`,
       reply_markup: {
         inline_keyboard: [
           [{ text: '↻ Retry', callback_data: `${prefix}retry` }],
