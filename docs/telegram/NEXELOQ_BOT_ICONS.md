@@ -12,8 +12,11 @@ How the custom emoji reach Telegram:
   AI/autopilot reports): explicit `custom_emoji` icons through
   `autopilotReportIcon(key)`.
 - **Every other System Bot message**: `TelegramSystemBotApiClient` turns the icon
-  that opens a line into a custom emoji (`<tg-emoji>` for HTML, `custom_emoji`
-  entities for plain text). The plain emoji stays inside as the fallback.
+  that opens a line into a custom emoji: every line of a plain-text template
+  (`custom_emoji` entities), only the first line of an HTML message
+  (`<tg-emoji>`; later lines may hold a user's post text). Icons inside a line
+  (e.g. the content-plan legend) stay plain. The plain emoji stays inside as the
+  fallback, and a Bot API 400 rejection resends the text as written.
 - **Buttons** keep the plain emoji from the source. A button icon a client cannot
   show would leave the button with no icon at all.
 - Users' own post previews are sent unchanged.

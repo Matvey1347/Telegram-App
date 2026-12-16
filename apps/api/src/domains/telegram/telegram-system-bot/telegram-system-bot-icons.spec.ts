@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NEXELOQ_ICONS, nexeloqIconFallback } from '@telegram-system/shared';
-import { withNexeloqIcons } from './telegram-system-bot-icons';
+import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
+import {
+  TelegramSystemBotApiClient,
+  withNexeloqIcons,
+} from './telegram-system-bot-icons';
 
 const id = (key: keyof typeof NEXELOQ_ICONS) =>
   NEXELOQ_ICONS[key].customEmojiId;
@@ -9,7 +13,10 @@ const id = (key: keyof typeof NEXELOQ_ICONS) =>
 describe('withNexeloqIcons', () => {
   it('turns line-opening icons of a plain message into custom_emoji entities', () => {
     const text = `${nexeloqIconFallback('successful')} Sync completed\n${nexeloqIconFallback('days')} Days: 3\nTitle ✅ stays`;
-    const { entities } = withNexeloqIcons({ chat_id: "1", text }) as unknown as {
+    const { entities } = withNexeloqIcons({
+      chat_id: '1',
+      text,
+    }) as unknown as {
       entities: { offset: number; length: number; custom_emoji_id: string }[];
     };
     expect(entities).toEqual([
@@ -32,17 +39,17 @@ describe('withNexeloqIcons', () => {
       );
   });
 
-  it('wraps line-opening icons of an HTML message and keeps the plain emoji inside', () => {
+  it('wraps only the first-line icon of an HTML message, keeping later lines as written', () => {
     const payload = withNexeloqIcons({
-      text: `<b>Report</b>\n${nexeloqIconFallback('error')} Failed: <b>2</b>`,
+      text: `${nexeloqIconFallback('error')} Could not finish the post.\n✅ user post line`,
       parse_mode: 'HTML',
     });
     expect(payload.text).toBe(
-      `<b>Report</b>\n<tg-emoji emoji-id="${id('error')}">⚠️</tg-emoji> Failed: <b>2</b>`,
+      `<tg-emoji emoji-id="${id('error')}">⚠️</tg-emoji> Could not finish the post.\n✅ user post line`,
     );
     expect(
       payload.text.replace(/<tg-emoji[^>]*>([^<]*)<\/tg-emoji>/g, '$1'),
-    ).toBe('<b>Report</b>\n⚠️ Failed: <b>2</b>');
+    ).toBe('⚠️ Could not finish the post.\n✅ user post line');
   });
 
   it('leaves messages without our icons, existing tg-emoji and other markups alone', () => {
@@ -54,6 +61,63 @@ describe('withNexeloqIcons', () => {
     );
     const markdown = { text: '✅ *done*', parse_mode: 'MarkdownV2' };
     expect(withNexeloqIcons(markdown)).toBe(markdown);
+  });
+});
+
+describe('TelegramSystemBotApiClient', () => {
+  const text = `${nexeloqIconFallback('successful')} Sync completed`;
+
+  it('sends custom emoji entities with the message', async () => {
+    const client = new TelegramSystemBotApiClient();
+    const call = jest
+      .spyOn(client, 'call')
+      .mockResolvedValue({ message_id: 1 } as never);
+    await client.sendMessage('token', { chat_id: '1', text });
+    expect(call).toHaveBeenCalledWith(
+      'token',
+      'sendMessage',
+      expect.objectContaining({
+        text,
+        entities: [
+          expect.objectContaining({ custom_emoji_id: id('successful') }),
+        ],
+      }),
+    );
+  });
+
+  it('retries the text as written when Telegram rejects the custom emoji', async () => {
+    const client = new TelegramSystemBotApiClient();
+    const call = jest
+      .spyOn(client, 'call')
+      .mockRejectedValueOnce(
+        new TelegramBotApiError(
+          'Bad Request: ENTITY_TEXT_INVALID',
+          'PERMANENT',
+          {
+            explicitRejected: true,
+            errorCode: 400,
+          },
+        ),
+      )
+      .mockResolvedValueOnce({ message_id: 2 } as never);
+    await expect(
+      client.sendMessage('token', { chat_id: '1', text }),
+    ).resolves.toEqual({ message_id: 2 });
+    expect(call).toHaveBeenLastCalledWith('token', 'sendMessage', {
+      chat_id: '1',
+      text,
+    });
+  });
+
+  it('does not retry an ambiguous failure', async () => {
+    const client = new TelegramSystemBotApiClient();
+    const call = jest
+      .spyOn(client, 'call')
+      .mockRejectedValue(new Error('network'));
+    await expect(
+      client.sendMessage('token', { chat_id: '1', text }),
+    ).rejects.toThrow('network');
+    expect(call).toHaveBeenCalledTimes(1);
   });
 });
 
