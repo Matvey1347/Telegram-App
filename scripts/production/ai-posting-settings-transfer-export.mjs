@@ -1,4 +1,7 @@
-import { TRANSFER_FIELDS } from "./ai-posting-settings-transfer.mjs";
+import {
+  TRANSFER_FIELDS,
+  flatSettings,
+} from "./ai-posting-settings-transfer.mjs";
 
 /**
  * Task 190: reads one channel's AI-posting settings from the LOCAL API and writes the file `diff` compares
@@ -16,7 +19,7 @@ export async function exportLocal(options, io) {
       workspace: workspaceId,
     },
   );
-  const source = settings?.configuration ?? {};
+  const source = flatSettings(settings);
   const configuration = Object.fromEntries(
     TRANSFER_FIELDS.filter((key) => Object.hasOwn(source, key)).map((key) => [
       key,

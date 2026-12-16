@@ -32,6 +32,8 @@ function fakeProd({
 } = {}) {
   const state = {
     version: 3,
+    mode: "TEST",
+    draftExpirationDays: 30,
     configuration,
     writes: [],
     files: new Map(),
@@ -51,21 +53,38 @@ function fakeProd({
         channel: { id: "ch-1", title: identity.channelTitle },
         configurationVersion: state.version,
         configuration: state.configuration,
+        mode: state.mode,
+        draftExpirationDays: state.draftExpirationDays,
       };
     assert.equal(method, "PUT");
-    assert.deepEqual(
-      Object.keys(body).sort(),
-      ["configuration", "expectedConfigurationVersion"],
-      "the write sends only the configuration and its version",
+    const allowed = [
+      "configuration",
+      "draftExpirationDays",
+      "expectedConfigurationVersion",
+      "mode",
+    ];
+    assert.ok(
+      Object.keys(body).every((key) => allowed.includes(key)),
+      "the write sends only the configuration, mode, draft expiry and the version",
+    );
+    assert.ok(
+      !("automationMode" in body.configuration) &&
+        !("draftExpirationDays" in body.configuration),
+      "mode and expiry travel as top-level fields, not inside the configuration",
     );
     if (body.expectedConfigurationVersion !== state.version)
       throw new Error("PUT: HTTP 409 AI_POSTING_SETTINGS_CHANGED");
     state.writes.push(body);
     state.version += 1;
     state.configuration = normalize(body.configuration);
+    if (body.mode !== undefined) state.mode = body.mode;
+    if (body.draftExpirationDays !== undefined)
+      state.draftExpirationDays = body.draftExpirationDays;
     const written = {
       configurationVersion: state.version,
       configuration: state.configuration,
+      mode: state.mode,
+      draftExpirationDays: state.draftExpirationDays,
     };
     afterPut?.(state);
     return written;
@@ -124,7 +143,14 @@ test("diff is read-only and stores identity, version and hashes", async () => {
       takenAt: undefined,
     },
   );
-  assert.equal(snapshot.configurationHash, contentHash(state.configuration));
+  assert.equal(
+    snapshot.configurationHash,
+    contentHash({
+      ...state.configuration,
+      automationMode: "TEST",
+      draftExpirationDays: 30,
+    }),
+  );
   assert.ok(state.logs.some((line) => line.includes("+ spheres: Ніч (s2)")));
 });
 
@@ -479,4 +505,38 @@ test("preflight refuses before any network call", () => {
     () => preflight({ command: "diff", ...base, channelTitle: "" }),
     /--channel-title/u,
   );
+});
+
+test("mode and draft expiry are transferred, diffed and rolled back with the configuration", async () => {
+  const { state, io } = fakeProd();
+  state.files.set("settings.json", {
+    configuration: {
+      style: "old",
+      automationMode: "REVIEW",
+      draftExpirationDays: 7,
+    },
+  });
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  const joined = state.logs.join("\n");
+  assert.match(joined, /automationMode: .*TEST.*REVIEW/u);
+  assert.match(joined, /draftExpirationDays: 30 → 7/u);
+  const applied = await run(
+    { command: "apply", ...base, snapshot: snapshotPath, ownerApproved: true },
+    io,
+  );
+  assert.equal(applied.code, 0);
+  assert.equal(state.mode, "REVIEW");
+  assert.equal(state.draftExpirationDays, 7);
+  const rolled = await run(
+    {
+      command: "rollback",
+      ...base,
+      receipt: applied.receiptPath,
+      ownerApproved: true,
+    },
+    io,
+  );
+  assert.equal(rolled.code, 0);
+  assert.equal(state.mode, "TEST");
+  assert.equal(state.draftExpirationDays, 30);
 });
