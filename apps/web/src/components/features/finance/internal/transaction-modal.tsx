@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import type {
@@ -13,7 +13,6 @@ import type {
 import { telegramChannelsApi } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import {
-  Button,
   DateInput,
   FormField,
   Input,
@@ -21,6 +20,7 @@ import {
   Select,
 } from "@/components/ui/primitives";
 import { IconPicker } from "@/components/icons/icon-picker";
+import { ModalActions } from "./finance-modal-actions";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
 export type InternalTransactionValues = {
@@ -198,8 +198,10 @@ export function InternalTransactionModal({
   categories,
   members,
   initial,
+  saving = false,
 }: {
   open: boolean;
+  saving?: boolean;
   onClose: () => void;
   onSubmit: (values: InternalTransactionValues) => void;
   title: string;
@@ -208,6 +210,7 @@ export function InternalTransactionModal({
   members: WorkspaceMember[];
   initial?: Transaction;
 }) {
+  const formId = useId();
   const {
     register,
     handleSubmit,
@@ -307,8 +310,15 @@ export function InternalTransactionModal({
   }, [availableCategories, categories, getValues, setValue]);
 
   return (
-    <Modal open={open} onClose={onClose} title={title} size="xs">
-      <form className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      size="xs"
+      loading={saving}
+      footer={<ModalActions formId={formId} onClose={onClose} saving={saving} />}
+    >
+      <form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <IconPicker
           iconId={watch("iconId") ?? null}
           icon={initial?.iconPresentation}
@@ -500,12 +510,6 @@ export function InternalTransactionModal({
             value={watch("date")}
           />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit">Save</Button>
-        </div>
       </form>
     </Modal>
   );
