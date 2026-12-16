@@ -1,8 +1,7 @@
 // Development-only: keeps one JSON snapshot of progress and spend per digest
 // run on the owner's Mac and builds the static history site from them.
-// The site is deployed to its own Vercel project (nexeloq-progress) with
-// Vercel Authentication; nothing here touches the Nexeloq or Groshly apps.
-import { execFileSync } from "node:child_process";
+// The site is published to the private Railway host (progress.nexeloq.com);
+// nothing here touches the Nexeloq or Groshly apps.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,8 +16,7 @@ export const SNAP_DIR = join(STATE_DIR, "snapshots");
 export const LOCAL_SNAP_DIR = join(STATE_DIR, "snapshots-local");
 export const SITE_DIR = join(STATE_DIR, "site");
 export const LOCAL_SITE_DIR = join(STATE_DIR, "site-local");
-export const SITE_URL = process.env.NEXELOQ_PROGRESS_URL ?? "https://nexeloq-progress.vercel.app";
-export const VERCEL_PROJECT = { projectId: "prj_w0OQHEbahm2QI8AMZcuynMPRzKBf", orgId: "team_gnrrdbvyVujE901Vd7kkETTI" };
+export const SITE_URL = process.env.NEXELOQ_PROGRESS_URL ?? "https://progress.nexeloq.com";
 export const LOGOS = {
   nexeloq: "https://www.nexeloq.com/brand/nexeloq-pwa-192.png",
   groshly: "https://www.nexeloq.com/brand/groshly-icon.png",
@@ -80,10 +78,6 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
   index.sort((a, b) => a.at.localeCompare(b.at));
   writeFileSync(join(data, "index.json"), JSON.stringify(index));
   copyFileSync(join(HERE, "progress-site", "index.html"), join(out, "index.html"));
-  writeFileSync(join(out, "vercel.json"), JSON.stringify({ cleanUrls: true, headers: [{ source: "/(.*)", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }] }));
-  // Links the folder to the protected Vercel project (Vercel Authentication on all deployments).
-  mkdirSync(join(out, ".vercel"), { recursive: true });
-  writeFileSync(join(out, ".vercel", "project.json"), JSON.stringify(VERCEL_PROJECT));
   mkdirSync(join(out, "brand"), { recursive: true });
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "nexeloq-pwa-192.png"), join(out, "brand", "nexeloq.png"));
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "groshly-icon.png"), join(out, "brand", "groshly.png"));
@@ -94,10 +88,3 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
   return { out, snapshots: files.length, latest: index.at(-1) };
 }
 
-// Uses the Vercel CLI login already on this Mac; the token never leaves it.
-export function deploySite(out = SITE_DIR) {
-  const args = ["--yes", "vercel@latest", "deploy", out, "--prod", "--yes"];
-  if (process.env.NEXELOQ_VERCEL_SCOPE) args.push("--scope", process.env.NEXELOQ_VERCEL_SCOPE);
-  const out_ = execFileSync("npx", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  return out_.match(/https:\/\/[^\s"]+\.vercel\.app/)?.[0] ?? "ok";
-}

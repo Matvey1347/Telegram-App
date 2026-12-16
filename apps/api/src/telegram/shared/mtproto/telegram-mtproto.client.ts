@@ -23,8 +23,17 @@ import {
   type ExportedInvitePayload,
   type InviteLinksProgressCallback,
   type InviteLinkLoadedCallback,
-  type TelegramLongLike,
 } from './telegram-mtproto-client-types';
+import {
+  errorSummary,
+  getErrorProperty,
+  getTelegramErrorCode,
+  isTelegramLongLike,
+  telegramLongToString,
+  toFiniteNumber,
+  toJsonSafe,
+  toTelegramDate,
+} from './telegram-mtproto-values';
 import { TelegramMtprotoAccounts } from './telegram-mtproto-account';
 import { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
@@ -54,28 +63,11 @@ export class TelegramMtprotoClient {
   private readonly telegramMetadataTimeoutMs = 10_000;
 
   public toFiniteNumber(value: unknown): number | null {
-    if (value == null) return null;
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'bigint') return Number(value);
-    if (typeof value === 'string') {
-      const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : null;
-    }
-    if (typeof value === 'object') {
-      const candidate = (value as any).value ?? (value as any).low ?? null;
-      if (candidate != null) return this.toFiniteNumber(candidate);
-    }
-    return null;
+    return toFiniteNumber(value);
   }
 
   public toTelegramDate(value: unknown): Date | null {
-    if (value instanceof Date) return value;
-    const numeric = this.toFiniteNumber(value);
-    if (numeric == null) return null;
-    // Telegram date fields are often unix seconds; detect and normalize.
-    const millis = numeric < 1_000_000_000_000 ? numeric * 1000 : numeric;
-    const date = new Date(millis);
-    return Number.isNaN(date.getTime()) ? null : date;
+    return toTelegramDate(value);
   }
 
   private normalizeChatId(value?: string | null) {
@@ -90,9 +82,7 @@ export class TelegramMtprotoClient {
 
   public toBigInt(value: unknown) {
     const normalized = this.normalizeChatId(
-      typeof value === 'string'
-        ? value
-        : this.toFiniteNumber(value)?.toString(),
+      typeof value === 'string' ? value : toFiniteNumber(value)?.toString(),
     );
     if (!normalized) return null;
     try {
@@ -102,30 +92,13 @@ export class TelegramMtprotoClient {
     }
   }
 
-  private isTelegramLongLike(value: unknown): value is TelegramLongLike {
-    if (value == null) return false;
-    if (typeof value === 'bigint') return true;
-    if (typeof value === 'number') return Number.isFinite(value);
-    if (typeof value === 'string') return value.trim().length > 0;
-    return (
-      typeof value === 'object' &&
-      typeof (value as { toString?: unknown }).toString === 'function'
-    );
-  }
-
-  private telegramLongToString(value: unknown) {
-    if (!this.isTelegramLongLike(value)) return null;
-    const rendered = value.toString().trim();
-    return rendered ? rendered : null;
-  }
-
   private entityAccessHashValue(entity: ImportableTelegramEntity) {
     const raw = (entity as { accessHash?: unknown }).accessHash;
-    return this.isTelegramLongLike(raw) ? raw : null;
+    return isTelegramLongLike(raw) ? raw : null;
   }
 
   private entityAccessHash(entity: ImportableTelegramEntity) {
-    return this.telegramLongToString(this.entityAccessHashValue(entity));
+    return telegramLongToString(this.entityAccessHashValue(entity));
   }
 
   private rememberKnownUser(
@@ -329,56 +302,19 @@ export class TelegramMtprotoClient {
   }
 
   private errorSummary(error: unknown) {
-    if (!error || typeof error !== 'object') {
-      return { message: String(error || 'unknown error') };
-    }
-    return {
-      name: (error as any).name || null,
-      message: (error as any).message || null,
-      errorMessage: (error as any).errorMessage || null,
-      errorCode: (error as any).errorCode || null,
-      code: (error as any).code || null,
-      seconds: this.toFiniteNumber((error as any).seconds),
-      newDc: this.toFiniteNumber((error as any).newDc),
-      stack:
-        typeof (error as any).stack === 'string' ? (error as any).stack : null,
-    };
+    return errorSummary(error);
   }
 
   private toJsonSafe(value: unknown): unknown {
-    if (
-      value == null ||
-      typeof value === 'string' ||
-      typeof value === 'boolean'
-    ) {
-      return value;
-    }
-    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-    if (typeof value === 'bigint') return value.toString();
-    if (value instanceof Date) return value.toISOString();
-    if (Buffer.isBuffer(value)) return value.toString('base64');
-    if (Array.isArray(value)) return value.map((item) => this.toJsonSafe(item));
-    if (typeof value === 'object') {
-      const result: Record<string, unknown> = {};
-      for (const [key, item] of Object.entries(value)) {
-        if (typeof item !== 'function') result[key] = this.toJsonSafe(item);
-      }
-      return result;
-    }
-    return null;
+    return toJsonSafe(value);
   }
 
   private getErrorProperty(error: unknown, property: string) {
-    if (!error || typeof error !== 'object') return null;
-    return (error as Record<string, unknown>)[property];
+    return getErrorProperty(error, property);
   }
 
   private getTelegramErrorCode(error: unknown) {
-    return String(
-      this.getErrorProperty(error, 'errorMessage') ||
-        this.getErrorProperty(error, 'message') ||
-        'UNKNOWN_ERROR',
-    );
+    return getTelegramErrorCode(error);
   }
 
   private async profilePhotoDataUrl(
@@ -611,11 +547,17 @@ export class TelegramMtprotoClient {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }
 
-  async getChannelInviteMembershipEvents(params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteMembershipEvents']>[0]) {
+  async getChannelInviteMembershipEvents(
+    params: Parameters<
+      TelegramMtprotoInviteLinks['getChannelInviteMembershipEvents']
+    >[0],
+  ) {
     return this.inviteLinks.getChannelInviteMembershipEvents(params);
   }
 
-  async getChannelInviteLink(params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteLink']>[0]) {
+  async getChannelInviteLink(
+    params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteLink']>[0],
+  ) {
     return this.inviteLinks.getChannelInviteLink(params);
   }
 

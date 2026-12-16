@@ -48,8 +48,8 @@ export function launchdPlist({ node, script, root, home = homedir() }) {
 `;
 }
 
-// Private Railway host (progress.nexeloq.com) is fed by the same publisher that deploys Vercel.
-// Best effort: a host outage never blocks the Vercel deploy; the next change retries identical bytes.
+// Private Railway host (progress.nexeloq.com) is the only place the site is published.
+// A failure is reported to the caller, which keeps the snapshot pending and retries identical bytes.
 export function progressHostPublisher({ env = process.env, home = homedir(), read = readFileSync, run = execFileSync } = {}) {
   const origin = env.PROGRESS_HOST_URL ?? "https://progress.nexeloq.com";
   let secret = env.PROGRESS_PUBLISH_SECRET;
@@ -59,7 +59,7 @@ export function progressHostPublisher({ env = process.env, home = homedir(), rea
   return (siteDir, last = 3) => {
     if (!secret) return "no-secret";
     try {
-      run(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "progress-publish.mjs"), siteDir, origin, String(last)],
+      run(process.execPath, [env.PROGRESS_PUBLISH_SCRIPT ?? join(dirname(fileURLToPath(import.meta.url)), "progress-publish.mjs"), siteDir, origin, String(last)],
         { env: { ...env, PROGRESS_PUBLISH_SECRET: secret }, stdio: ["ignore", "ignore", "pipe"] });
       return "host-published";
     } catch (e) {
