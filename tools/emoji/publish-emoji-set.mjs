@@ -1,18 +1,19 @@
 // Publishes a built emoji set as a new Telegram custom-emoji sticker set.
-//   node tools/emoji/publish-emoji-set.mjs <setDir> <pngDir> <setName> <title> <envFile> <outJson>
+//   node tools/emoji/publish-emoji-set.mjs <setDir> <pngDir> <setName> <title> <envFile> <outJson> [--resume]
 // Reads TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN, TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME and
 // TELEGRAM_AVATAR_EMOJI_OWNER_USER_ID from <envFile> inside this process: the token never
 // reaches argv, stdout or logs. Writes {key: custom_emoji_id} in manifest order to <outJson>.
-// Refuses to touch a set that already exists (never edits or deletes old sets).
+// Refuses an existing set unless --resume finishes one it left partial; never deletes sets.
 import fs from "node:fs";
 import path from "node:path";
 import { readSet } from "./build-emoji-set.mjs";
 
-const [setDir, pngDir, setName, title, envFile, outJson] =
-  process.argv.slice(2);
+const [setDir, pngDir, setName, title, envFile, outJson] = process.argv
+  .slice(2)
+  .filter((arg) => !arg.startsWith("--"));
 if (!outJson)
   throw new Error(
-    "usage: publish-emoji-set.mjs <setDir> <pngDir> <setName> <title> <envFile> <outJson>",
+    "usage: publish-emoji-set.mjs <setDir> <pngDir> <setName> <title> <envFile> <outJson> [--resume]",
   );
 
 const env = Object.fromEntries(
@@ -60,60 +61,78 @@ const form = (fields) => {
   return data;
 };
 
-try {
-  await call("getStickerSet", form({ name: setName }));
-  throw new Error(`${setName} already exists; publish under a new name`);
-} catch (error) {
-  if (!/STICKERSET_INVALID|not found/i.test(error.description ?? ""))
-    throw error;
-}
-
 const { glyphs } = readSet(setDir);
-// Telegram associates every custom emoji with a real emoji in its emoji
-// presentation form (🗓️, not the text-style 🗓); text symbols get the nearest one.
-const STICKER_EMOJI = { "☐": "⬜", "★": "⭐" };
-const stickerEmoji = (fallback) => {
-  const base = STICKER_EMOJI[fallback] ?? fallback;
-  return /^\p{Emoji_Presentation}/u.test(base) || base.includes("️")
-    ? base
-    : `${base}️`;
-};
-const sticker = async (glyph, attach, data) => {
-  const file = fs.readFileSync(path.join(pngDir, `${glyph.key}.png`));
+// Preflight: every file is read before Telegram is touched.
+const files = new Map(
+  glyphs.map((glyph) => [
+    glyph.key,
+    fs.readFileSync(path.join(pngDir, `${glyph.key}.png`)),
+  ]),
+);
+const sticker = (glyph, attach, data) => {
   data.append(
     attach,
-    new Blob([file], { type: "image/png" }),
+    new Blob([files.get(glyph.key)], { type: "image/png" }),
     `${glyph.key}.png`,
   );
+  // build-emoji-set.mjs --check guarantees an emoji-presentation fallback.
   return {
     sticker: `attach://${attach}`,
     format: "static",
-    emoji_list: [stickerEmoji(glyph.fallback)],
+    emoji_list: [glyph.fallback],
   };
 };
 
-const first = glyphs.slice(0, 50);
-const create = form({
-  user_id: String(owner),
-  name: setName,
-  title,
-  sticker_type: "custom_emoji",
-});
-const stickers = [];
-for (const [index, glyph] of first.entries())
-  stickers.push(await sticker(glyph, `s${index}`, create));
-create.append("stickers", JSON.stringify(stickers));
-await call("createNewStickerSet", create);
-for (const glyph of glyphs.slice(50)) {
+async function existingSet() {
+  try {
+    return await call("getStickerSet", form({ name: setName }));
+  } catch (error) {
+    if (/STICKERSET_INVALID|not found/i.test(error.description ?? ""))
+      return null;
+    throw error;
+  }
+}
+
+// A new name is required; --resume only finishes a set this script left
+// partial (same name, fewer stickers, created in manifest order).
+const existing = await existingSet();
+const resume = process.argv.includes("--resume");
+if (existing && !resume)
+  throw new Error(
+    `${setName} already exists; publish under a new name or pass --resume`,
+  );
+if (existing && existing.stickers.length > glyphs.length)
+  throw new Error(
+    `${setName} has more stickers than the manifest; refusing to resume`,
+  );
+let done = existing?.stickers.length ?? 0;
+if (!existing) {
+  const create = form({
+    user_id: String(owner),
+    name: setName,
+    title,
+    sticker_type: "custom_emoji",
+  });
+  const first = glyphs.slice(0, 50);
+  create.append(
+    "stickers",
+    JSON.stringify(
+      first.map((glyph, index) => sticker(glyph, `s${index}`, create)),
+    ),
+  );
+  await call("createNewStickerSet", create);
+  done = first.length;
+}
+for (const glyph of glyphs.slice(done)) {
   const data = form({ user_id: String(owner), name: setName });
-  data.append("sticker", JSON.stringify(await sticker(glyph, "s0", data)));
+  data.append("sticker", JSON.stringify(sticker(glyph, "s0", data)));
   await call("addStickerToSet", data);
 }
 
 const set = await call("getStickerSet", form({ name: setName }));
 if (set.stickers.length !== glyphs.length)
   throw new Error(
-    `expected ${glyphs.length} stickers, got ${set.stickers.length}`,
+    `expected ${glyphs.length} stickers, got ${set.stickers.length}; rerun with --resume`,
   );
 const ids = Object.fromEntries(
   glyphs.map((glyph, index) => [
