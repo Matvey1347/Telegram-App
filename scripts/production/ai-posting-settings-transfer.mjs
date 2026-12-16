@@ -14,7 +14,7 @@
  * Write scope (PUT /telegram-channels/:id/ai-posting, one transaction, this channel only):
  * TelegramAiPostingSettings.configuration (+configurationVersion), TelegramAiPostingIdea (audience, topic,
  * language) and the channel's TelegramAiPostingSphere/Rubric/Length rows, recreated from the configuration
- * (RubricLength links cascade). Mode, draft expiry, autopilot, budgets, posts and drafts are not sent.
+ * (RubricLength links cascade). Autopilot, budgets, posts and drafts are not sent.
  *
  * Identity: --workspace-id --workspace-name --channel --channel-title, all checked against prod and the snapshot.
  * Credentials: the «Main Account Matvii» block of .env.users (NEXELOQ_USERS_FILE overrides), read in-process.
@@ -51,9 +51,29 @@ export const TRANSFER_FIELDS = [
   "visualStyle",
   "visualVariety",
   "sphereWeights",
+  // Top-level setting next to `configuration`; see flatSettings/writeBody. The mode is NOT here: GET shows
+  // a stored AUTOPILOT as TEST, so it is owned by the autopilot slice and never written by this script.
+  "draftExpirationDays",
 ];
 export const WRITE_SCOPE =
   "TelegramAiPostingSettings.configuration, TelegramAiPostingIdea, сферы/рубрики/длины этого канала";
+
+/** Settings as one flat object: `configuration` plus the top-level draft expiry. */
+export function flatSettings(settings) {
+  const flat = { ...(settings?.configuration ?? {}) };
+  if (settings?.draftExpirationDays !== undefined)
+    flat.draftExpirationDays = settings.draftExpirationDays;
+  return flat;
+}
+/** PUT body for a flat object: the inverse of flatSettings. */
+export function writeBody(flat, expectedConfigurationVersion) {
+  const { draftExpirationDays, ...configuration } = flat;
+  return {
+    configuration,
+    expectedConfigurationVersion,
+    ...(draftExpirationDays === undefined ? {} : { draftExpirationDays }),
+  };
+}
 
 const canonical = (value) =>
   Array.isArray(value)
@@ -139,7 +159,10 @@ async function identify(api, expected) {
     throw new Error(
       `Канал не совпадает: ожидался «${expected.channelTitle}» (${expected.channelId}), на проде «${settings?.channel?.title ?? "—"}».`,
     );
-  return { settings, workspaceId: workspace.id };
+  return {
+    settings: { ...settings, configuration: flatSettings(settings) },
+    workspaceId: workspace.id,
+  };
 }
 
 const identityOf = (value) => ({
@@ -217,10 +240,7 @@ export async function run(options, io) {
     );
     await io.api("PUT", path, {
       workspace: workspaceId,
-      body: {
-        configuration: before.configuration,
-        expectedConfigurationVersion: settings.configurationVersion,
-      },
+      body: writeBody(before.configuration, settings.configurationVersion),
     });
     const after = (await identify(io.api, expected)).settings;
     if (contentHash(after.configuration) !== before.configurationHash)
@@ -275,13 +295,11 @@ export async function run(options, io) {
     io.log("отличий нет, запись не нужна");
     return { code: 0 };
   }
-  const written = await io.api("PUT", path, {
+  const response = await io.api("PUT", path, {
     workspace: workspaceId,
-    body: {
-      configuration: target,
-      expectedConfigurationVersion: settings.configurationVersion,
-    },
+    body: writeBody(target, settings.configurationVersion),
   });
+  const written = { ...response, configuration: flatSettings(response) };
   if (
     !Number.isInteger(written?.configurationVersion) ||
     !written?.configuration
