@@ -148,3 +148,15 @@ test("prod acceptance is required only for critical classes, others get a smoke-
   const full = brief("verify", { id: 6, title: "Публикация ВП по расписанию", body: "x" }, "abc");
   assert.match(full, /preflight-channels/);
 });
+
+test("review fixes: ads/payment/integration classes need prod acceptance; status after merge is accepting, never done", async () => {
+  const { needsProdAcceptance } = await import("./dispatch.mjs");
+  assert.equal(needsProdAcceptance({ title: "Планирование рекламы в календаре" }), true);
+  assert.equal(needsProdAcceptance({ title: "Fix payment rounding" }), true);
+  assert.equal(needsProdAcceptance({ title: "Сценарий не воспроизводится локально" }), true);
+  assert.equal(needsProdAcceptance({ title: "Иконки категорий в UI", body: "x" }), false);
+  const b = brief("build", { id: 1, title: "t" }, "a");
+  assert.match(b, /всегда accepting, никогда сразу done/);
+  assert.doesNotMatch(brief("finish", { id: 1, title: "t" }, "a"), /ставь status: done/);
+  assert.match(brief("verify", { id: 5, title: "Иконки", body: "x" }, "a"), /дымов/);
+});
