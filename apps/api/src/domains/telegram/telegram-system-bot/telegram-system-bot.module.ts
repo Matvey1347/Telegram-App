@@ -30,6 +30,7 @@ import { TelegramBotIconCaptureService } from '@api/telegram/shared/bot/telegram
 import { TelegramSystemBotWorkspaceFlowService } from './telegram-system-bot-workspace-flow.service';
 import { TelegramSystemBotPostImportService } from './telegram-system-bot-post-import.service';
 import { TelegramSystemBotPromoFlowService } from './telegram-system-bot-promo-flow.service';
+import { TelegramSystemBotApiClient } from './telegram-system-bot-icons';
 
 @Module({
   imports: [
@@ -44,7 +45,7 @@ import { TelegramSystemBotPromoFlowService } from './telegram-system-bot-promo-f
   ],
   controllers: [TelegramSystemBotController],
   providers: [
-    TelegramBotApiClient,
+    { provide: TelegramBotApiClient, useClass: TelegramSystemBotApiClient },
     TelegramSystemBotConfigService,
     TelegramSystemBotConnectionsService,
     TelegramSystemBotNotificationConnectionsService,

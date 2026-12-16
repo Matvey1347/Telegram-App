@@ -67,7 +67,7 @@ describe('Telegram System Bot presentation', () => {
 
     expect(result).toContain('📊 <b>Sales &lt;EU&gt;</b>');
     expect(result).toContain('<b>Finance</b>');
-    expect(result).toContain('🔻 Profit: <b>-12.5 USD</b>');
+    expect(result).toContain('📉 Profit: <b>-12.5 USD</b>');
     expect(result).toContain('<b>Channels and audience</b>');
   });
 });

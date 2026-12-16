@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, TelegramSystemBotWorkflowKind } from '@prisma/client';
 import {
@@ -152,7 +153,7 @@ export class TelegramSystemBotPromoFlowService {
       return this.send(
         scope,
         workflow.status === 'COMPLETED'
-          ? '✅ Promo saved.'
+          ? `${nxIcon('successful')} Promo saved.`
           : 'This action is no longer available.',
       );
     const payload = workflow.payload as Payload;
@@ -236,12 +237,12 @@ export class TelegramSystemBotPromoFlowService {
         });
         return true;
       });
-      if (saved) return this.send(scope, '✅ Promo saved.');
+      if (saved) return this.send(scope, `${nxIcon('successful')} Promo saved.`);
       const latest = await this.workflows.get(scope, workflow.id);
       return this.send(
         scope,
         latest.status === 'COMPLETED'
-          ? '✅ Promo saved.'
+          ? `${nxIcon('successful')} Promo saved.`
           : 'This action is no longer available.',
       );
     }
@@ -286,12 +287,12 @@ export class TelegramSystemBotPromoFlowService {
             ],
           ]
         : workflow.step === 'ALBUM'
-          ? [[{ text: '✅ Finish album', callback_data: key('finish') }]]
+          ? [[{ text: `${nxIcon('successful')} Finish album`, callback_data: key('finish') }]]
           : workflow.step === 'REVIEW'
             ? [
                 [
-                  { text: '🔗 Replace link', callback_data: key('replace') },
-                  { text: '✅ Save', callback_data: key('save') },
+                  { text: `${nxIcon('link')} Replace link`, callback_data: key('replace') },
+                  { text: `${nxIcon('successful')} Save`, callback_data: key('save') },
                 ],
               ]
             : [];
