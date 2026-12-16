@@ -436,3 +436,15 @@ test("v<id>-verify-<tag> worktrees belong to the verified task, not coordination
   assert.equal(classifyCwd(wt("v85-verify-o491"), { prToTask: { 491: 119 }, taskIds: new Set([85, 119]) }).task, 85);
   assert.equal(classifyCwd(wt("v999-verify-mxabc123"), { taskIds: ids }).role, "coordination");
 });
+
+test("one Bogdan row: a configured account is not duplicated by the blocked placeholder", () => {
+  const config = { accounts: { acc_b: { label: "Codex Plus · Богдан" } }, codexInstanceAccounts: { codex_2: "acc_b" } };
+  const accounts = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
+  assert.equal(accounts.filter((a) => a.label === "Codex Plus · Богдан").length, 1);
+});
+
+test("the owner's weekly reserve applies when no instance is preferred (undefined is not the Pro route)", () => {
+  const config = { accounts: { acc_p: { label: "Codex Pro", minFreeWeeklyPct: 15 } }, codexInstanceAccounts: { codex_p: "acc_p" } };
+  const [, pro] = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
+  assert.equal(pro.minFreeWeeklyPct, 15);
+});
