@@ -38,7 +38,25 @@ const crm: FeatureDefinition = {
   ],
 };
 
+const mtproto: FeatureDefinition = {
+  id: "mtproto",
+  labelKey: "features.mtproto.label",
+  descriptionKey: "features.mtproto.description",
+  surfaces: { navigation: [], search: [], dashboard: [] },
+  i18nNamespaces: ["common"],
+  permissions: [
+    { id: "mtproto.manageOwn", featureId: "mtproto", capability: "manageOwn", labelKey: "", descriptionKey: "", sensitivity: "critical" },
+    { id: "mtproto.manageAny", featureId: "mtproto", capability: "manageAny", labelKey: "", descriptionKey: "", sensitivity: "critical" },
+  ],
+};
+
 describe("RoleEditor", () => {
+  it("shows No access, not Full access, for a feature with only critical permissions in a new allowlist role", () => {
+    render(<RoleEditor open role={null} features={[mtproto]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "No access" }).className).toContain("bg-blue-600");
+    expect(screen.getByRole("button", { name: "Full access" }).className).not.toContain("bg-blue-600");
+  });
+
   it.each(["ALLOWLIST", "DENYLIST"] as const)("revokes sensitive actions for View and No access in %s", (mode) => {
     for (const level of ["View", "No access"]) {
       const onSave = vi.fn();
