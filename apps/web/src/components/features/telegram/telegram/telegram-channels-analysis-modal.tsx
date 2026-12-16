@@ -79,6 +79,7 @@ export function AdAnalysisModal({
       onClose={onClose}
       title={`${analysis ? "Edit analysis" : "Analyze"} ${channel?.title || "channel"}`}
       allowOverflow
+      loading={isSubmitting}
     >
       <form
         className="space-y-4"
@@ -165,8 +166,8 @@ export function AdAnalysisModal({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Saving..." : "Save analysis"}
+          <Button type="submit" loading={isSubmitting}>
+            Save analysis
           </Button>
         </div>
       </form>

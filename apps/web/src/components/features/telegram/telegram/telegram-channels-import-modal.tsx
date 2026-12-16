@@ -11,7 +11,7 @@ export function ImportChannelModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: (input: string) => void;
+  onSubmit: (input: string) => void | Promise<unknown>;
   isSubmitting: boolean;
 }) {
   const {
@@ -21,12 +21,16 @@ export function ImportChannelModal({
     formState: { errors },
   } = useForm<{ input: string }>({ defaultValues: { input: "" } });
   return (
-    <Modal open={open} onClose={onClose} title="Import">
+    <Modal open={open} onClose={onClose} title="Import" loading={isSubmitting}>
       <form
         className="space-y-3"
-        onSubmit={handleSubmit((values) => {
-          onSubmit(values.input);
-          reset({ input: "" });
+        onSubmit={handleSubmit(async (values) => {
+          try {
+            await onSubmit(values.input);
+            reset({ input: "" });
+          } catch {
+            // The failure alert is shown by the mutation; keep the entered value.
+          }
         })}
       >
         <FormField
@@ -53,8 +57,8 @@ export function ImportChannelModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Importing..." : "Import"}
+          <Button type="submit" loading={isSubmitting}>
+            Import
           </Button>
         </div>
       </form>

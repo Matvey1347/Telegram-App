@@ -52,7 +52,8 @@ export function useTelegramChannelsWorkspaceMutations({
   }) => void;
 }) {
   const queryClient = useQueryClient();
-  const { pushToast, setProgress, clearProgress } = useAppToast();
+  const { pushToast, setProgress: setToastProgress, clearProgress } = useAppToast();
+  const setProgress = setToastProgress;
   const importMutation = useMutation({
     mutationFn: async ({
       input,
@@ -70,6 +71,9 @@ export function useTelegramChannelsWorkspaceMutations({
         mode === "refresh"
           ? "Channel refresh completed"
           : "Channel import completed";
+      // Import runs in a modal (body loader); only the background refresh shows progress.
+      const showProgress = mode === "refresh";
+      const setProgress = showProgress ? setToastProgress : () => undefined;
       setProgress({
         id: progressId,
         title: progressTitle,
@@ -101,7 +105,7 @@ export function useTelegramChannelsWorkspaceMutations({
           failedCount: 0,
           skippedCount: 0,
         });
-        scheduleProgressDismiss(clearProgress, progressId);
+        if (showProgress) scheduleProgressDismiss(clearProgress, progressId);
         return source;
       } catch (error) {
         clearProgress(progressId);
