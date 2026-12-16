@@ -19,6 +19,7 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  LoaderCircle,
 } from "lucide-react";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeUiTokens } from "@consumer-finance/web/components/ui/finance-ui-tokens";
@@ -42,9 +43,13 @@ const optionToneByValue: Record<string, string> = {
 
 export function Button({
   variant = "primary",
+  loading = false,
+  children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "outline" | "cancel" | "danger";
+  /** In-button spinner; disables the button while an action runs. */
+  loading?: boolean;
 }) {
   const styles = {
     primary: "bg-[#194d38] text-white hover:bg-[#113e30]",
@@ -58,8 +63,13 @@ export function Button({
   return (
     <button
       {...props}
+      disabled={props.disabled || loading}
+      aria-busy={loading || props["aria-busy"] || undefined}
       className={`inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[17px] px-4 py-2 text-sm font-semibold disabled:opacity-50 ${styles} ${financeUiTokens.focus} ${props.className ?? ""}`}
-    />
+    >
+      {loading ? <LoaderCircle size={16} aria-hidden="true" className="animate-spin" /> : null}
+      {children}
+    </button>
   );
 }
 

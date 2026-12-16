@@ -51,8 +51,8 @@ describe('sendTelegramSystemBotPostPreview', () => {
 
   it('sends a Premium emoji button through Bot API native icon markup', async () => {
     const api = {
-      call: jest.fn(),
-      sendMessage: jest.fn().mockResolvedValue({ message_id: 7 }),
+      call: jest.fn().mockResolvedValue({ message_id: 7 }),
+      sendMessage: jest.fn(),
       sendMediaGroup: jest.fn(),
       sendPhoto: jest.fn(),
     };
@@ -86,8 +86,9 @@ describe('sendTelegramSystemBotPostPreview', () => {
       },
     });
 
-    expect(api.sendMessage).toHaveBeenCalledWith(
+    expect(api.call).toHaveBeenCalledWith(
       'bot-token',
+      'sendMessage',
       expect.objectContaining({
         reply_markup: {
           inline_keyboard: [
@@ -107,8 +108,8 @@ describe('sendTelegramSystemBotPostPreview', () => {
 
   it('sanitizes an invisible copied URL character before previewing a normal button', async () => {
     const api = {
-      call: jest.fn(),
-      sendMessage: jest.fn().mockResolvedValue({ message_id: 7 }),
+      call: jest.fn().mockResolvedValue({ message_id: 7 }),
+      sendMessage: jest.fn(),
       sendMediaGroup: jest.fn(),
       sendPhoto: jest.fn(),
     };
@@ -140,8 +141,9 @@ describe('sendTelegramSystemBotPostPreview', () => {
       },
     });
 
-    expect(api.sendMessage).toHaveBeenCalledWith(
+    expect(api.call).toHaveBeenCalledWith(
       'bot-token',
+      'sendMessage',
       expect.objectContaining({
         reply_markup: {
           inline_keyboard: [

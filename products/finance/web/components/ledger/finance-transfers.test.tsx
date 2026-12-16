@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as baseRender, screen, waitFor } from "@testing-library/react";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceDashboard,
@@ -8,6 +8,10 @@ import type {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { FinanceTransfers } from "@consumer-finance/web/components/ledger/finance-transfers";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 const api = vi.hoisted(() => ({
   accounts: vi.fn(),

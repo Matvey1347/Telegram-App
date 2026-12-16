@@ -3,7 +3,7 @@ id: 9159
 title: Проверять разрешения роли при планировании постов
 project: nexeloq
 stage: 1
-status: queued
+status: done
 order: 0
 depends: []
 links: R157; apps/api/src/domains/telegram/telegram-channels/telegram-channels.controller.ts; apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publication.service.ts

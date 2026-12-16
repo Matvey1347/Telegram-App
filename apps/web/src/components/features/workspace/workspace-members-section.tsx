@@ -483,6 +483,7 @@ export function WorkspaceMembersSection({
       <WorkspaceMemberModal
         open={open}
         mode="create"
+        loading={createMutation.isPending}
         onClose={() => setOpen(false)}
         onSubmit={(values) =>
           createMutation.mutate({
@@ -505,6 +506,7 @@ export function WorkspaceMembersSection({
       <WorkspaceMemberModal
         open={!!editingMember}
         mode="edit"
+        loading={updateMutation.isPending}
         member={editingMember}
         onClose={() => setEditingMember(null)}
         onSubmit={(values) => {

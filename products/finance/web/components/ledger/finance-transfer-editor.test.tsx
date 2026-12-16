@@ -1,11 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as baseRender, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceTransfer,
 } from "@telegram-system/shared";
 import { FinanceTransferEditor } from "@consumer-finance/web/components/ledger/finance-transfer-editor";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 const apiMocks = vi.hoisted(() => ({
   createTransfer: vi.fn(),
@@ -58,6 +62,40 @@ const renderEditor = (
 describe("FinanceTransferEditor", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  const stored = {
+    id: "t",
+    fromAccountId: "a",
+    toAccountId: "b",
+    fromAmount: "7",
+    toAmount: "7",
+    fromCurrency: "USD",
+    toCurrency: "USD",
+    exchangeRate: "1",
+    occurredAt: "2026-01-01T22:00:00.000Z",
+    description: "Move",
+  } as unknown as ConsumerFinanceTransfer;
+
+  it("saves from the footer button: closes the window with one saved alert", async () => {
+    apiMocks.updateTransfer.mockResolvedValue(stored);
+    const onSaved = vi.fn();
+    renderEditor({ editing: stored, onSaved });
+    const save = screen.getByRole("button", { name: "Save transfer" });
+    expect(save.closest("footer")).not.toBeNull();
+    expect(save).toHaveAttribute("form");
+    fireEvent.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(await screen.findAllByText("Saved.")).toHaveLength(1);
+  });
+
+  it("keeps the window and entered data on failure with one error alert", async () => {
+    apiMocks.updateTransfer.mockRejectedValue(new Error("x"));
+    renderEditor({ editing: stored });
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    expect(await screen.findAllByText("Could not save this transfer.")).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Move")).toBeInTheDocument();
   });
 
   it("loads edit values when the parent switches the keyed editor from create to edit", () => {

@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { TelegramSystemBotWorkflowStatus } from '@prisma/client';
 import {
   compactSystemBotInlineKeyboard,
@@ -97,7 +98,7 @@ export function renderTelegramSystemBotPostCard(input: {
             ? 'updated'
             : 'saved as a draft';
     return {
-      text: `✅ <b>Post ${action}</b>\n${escapeSystemBotHtml(destination)}\n${escapeSystemBotHtml(payload.content?.plainText || payload.content?.text || 'Media post').slice(0, 120)}`,
+      text: `${nxIcon('successful')} <b>Post ${action}</b>\n${escapeSystemBotHtml(destination)}\n${escapeSystemBotHtml(payload.content?.plainText || payload.content?.text || 'Media post').slice(0, 120)}`,
       parse_mode: 'HTML' as const,
     };
   }
@@ -106,7 +107,7 @@ export function renderTelegramSystemBotPostCard(input: {
   }
   if (workflow.status === TelegramSystemBotWorkflowStatus.FAILED) {
     return present({
-      text: `⚠️ Could not finish the post.${workflow.lastError ? `\n${escapeSystemBotHtml(workflow.lastError)}` : ''}`,
+      text: `${nxIcon('error')} Could not finish the post.${workflow.lastError ? `\n${escapeSystemBotHtml(workflow.lastError)}` : ''}`,
       reply_markup: {
         inline_keyboard: [
           [{ text: '↻ Retry', callback_data: `${prefix}retry` }],
@@ -148,23 +149,23 @@ export function renderTelegramSystemBotPostCard(input: {
           ...preview.buttonRows,
           [
             {
-              text: `${targetPicker === 'CHANNELS' ? '◉' : '○'} 📣 Channels`,
+              text: `${targetPicker === 'CHANNELS' ? '◉' : '○'} ${nxIcon('campaign')} Channels`,
               callback_data: `${prefix}target.channels`,
             },
             {
-              text: `${targetPicker === 'NETWORKS' ? '◉' : '○'} 🌐 Networks`,
+              text: `${targetPicker === 'NETWORKS' ? '◉' : '○'} ${nxIcon('network')} Networks`,
               callback_data: `${prefix}target.networks`,
             },
           ],
           ...compactSystemBotInlineKeyboard(
             (input.channels ?? []).map((channel, index) => ({
-              text: `${selectedIds.has(channel.id) ? '☑️' : '☐'} ${storedTelegramIconText(channel.presentationIcon?.emoji, '📢')} ${channel.title}`,
+              text: `${selectedIds.has(channel.id) ? nxIcon('checked') : nxIcon('unchecked')} ${storedTelegramIconText(channel.presentationIcon?.emoji, nxIcon('channel'))} ${channel.title}`,
               callback_data: `${prefix}target.toggle.channel.${index}`,
             })),
           ),
           ...compactSystemBotInlineKeyboard(
             (input.networks ?? []).map((network, index) => ({
-              text: `${selectedIds.has(network.id) ? '☑️' : '☐'} ${network.name} (${network.channelCount})`,
+              text: `${selectedIds.has(network.id) ? nxIcon('checked') : nxIcon('unchecked')} ${network.name} (${network.channelCount})`,
               callback_data: `${prefix}target.toggle.network.${index}`,
             })),
           ),
@@ -189,10 +190,10 @@ export function renderTelegramSystemBotPostCard(input: {
         '<b>Post editor</b>',
         `<i>${escapeSystemBotHtml((payload.content?.plainText || payload.content?.text || 'Media post').slice(0, 90))}</i>`,
         payload.targetLabel
-          ? `📣 ${escapeSystemBotHtml(payload.targetLabel)}`
-          : `📣 ${escapeSystemBotHtml(payload.channelTitle)}`,
+          ? `${nxIcon('campaign')} ${escapeSystemBotHtml(payload.targetLabel)}`
+          : `${nxIcon('campaign')} ${escapeSystemBotHtml(payload.channelTitle)}`,
         payload.groupTitle
-          ? `📁 ${escapeSystemBotHtml(payload.groupTitle)}`
+          ? `${nxIcon('folder')} ${escapeSystemBotHtml(payload.groupTitle)}`
           : null,
         '',
         '<b>Choose an action:</b>',
@@ -201,9 +202,9 @@ export function renderTelegramSystemBotPostCard(input: {
         inline_keyboard: [
           ...preview.buttonRows,
           [
-            { text: '✏️ Edit text', callback_data: `${prefix}edit.text` },
+            { text: `${nxIcon('edit')} Edit text`, callback_data: `${prefix}edit.text` },
             {
-              text: '🔗 Edit buttons',
+              text: `${nxIcon('link')} Edit buttons`,
               callback_data: `${prefix}edit.buttons`,
             },
           ],
@@ -211,7 +212,7 @@ export function renderTelegramSystemBotPostCard(input: {
             ? [
                 [
                   {
-                    text: '🖼 Replace media',
+                    text: `${nxIcon('media')} Replace media`,
                     callback_data: `${prefix}edit.media`,
                   },
                 ],
@@ -222,23 +223,23 @@ export function renderTelegramSystemBotPostCard(input: {
             : [
                 [
                   {
-                    text: '📁 Change group',
+                    text: `${nxIcon('folder')} Change group`,
                     callback_data: `${prefix}group.change`,
                   },
                 ],
               ]),
           ...(payload.existingPostId
-            ? [[{ text: '💾 Save changes', callback_data: `${prefix}save` }]]
+            ? [[{ text: `${nxIcon('save')} Save changes`, callback_data: `${prefix}save` }]]
             : []),
           ...(payload.existingPostId ||
           (payload.channelIds?.length && payload.channelIds.length > 1)
             ? []
-            : [[{ text: '📝 Save draft', callback_data: `${prefix}draft` }]]),
+            : [[{ text: `${nxIcon('draft')} Save draft`, callback_data: `${prefix}draft` }]]),
           ...(!payload.existingPostId
             ? [
                 [
-                  { text: '🕒 Schedule', callback_data: `${prefix}schedule` },
-                  { text: '🚀 Publish now', callback_data: `${prefix}publish` },
+                  { text: `${nxIcon('clock')} Schedule`, callback_data: `${prefix}schedule` },
+                  { text: `${nxIcon('publish')} Publish now`, callback_data: `${prefix}publish` },
                 ],
               ]
             : []),
@@ -261,7 +262,7 @@ export function renderTelegramSystemBotPostCard(input: {
           ...preview.buttonRows,
           ...compactSystemBotInlineKeyboard(
             (input.groups ?? []).map((group, index) => ({
-              text: `${group.isDefault ? '★ ' : ''}${group.title}`,
+              text: `${group.isDefault ? `${nxIcon('star')} ` : ''}${group.title}`,
               callback_data: `${prefix}group.${index}`,
             })),
             { limit: 100 },
@@ -349,12 +350,12 @@ function contentWarnings(payload: TelegramSystemBotPostPayload) {
 
 function warningText(value: string) {
   if (value === 'UNSUPPORTED_BUTTONS_REMOVED')
-    return '⚠️ Unsupported source buttons were removed.';
+    return `${nxIcon('error')} Unsupported source buttons were removed.`;
   if (value === 'INVALID_URL_BUTTONS_REMOVED')
-    return '⚠️ Invalid URL buttons were removed.';
+    return `${nxIcon('error')} Invalid URL buttons were removed.`;
   if (value === 'NOT_FORWARDED')
-    return 'ℹ️ Saved from a new message, not a forward.';
-  return `⚠️ ${escapeSystemBotHtml(value)}`;
+    return `${nxIcon('info')} Saved from a new message, not a forward.`;
+  return `${nxIcon('error')} ${escapeSystemBotHtml(value)}`;
 }
 
 function withNotice<T extends { text: string }>(
@@ -378,7 +379,7 @@ function withNotice<T extends { text: string }>(
   return notice
     ? {
         ...formatted,
-        text: `⚠️ ${escapeSystemBotHtml(notice)}\n\n${card.text}`,
+        text: `${nxIcon('error')} ${escapeSystemBotHtml(notice)}\n\n${card.text}`,
       }
     : formatted;
 }

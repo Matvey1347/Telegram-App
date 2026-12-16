@@ -2,13 +2,12 @@
 
 import { Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
-import type {
-  TelegramChannelsTab,
-} from "./telegram-channels-route-state";
+import type { TelegramChannelsTab } from "./telegram-channels-route-state";
 
 export function TelegramChannelsHeaderActions({
   tab,
   hasChannels,
+  canConnectAccount,
   onCreateNetwork,
   onConnectAccount,
   onSyncAll,
@@ -17,6 +16,7 @@ export function TelegramChannelsHeaderActions({
 }: {
   tab: TelegramChannelsTab;
   hasChannels: boolean;
+  canConnectAccount: boolean;
   onCreateNetwork: () => void;
   onConnectAccount: () => void;
   onSyncAll: () => void;
@@ -27,7 +27,11 @@ export function TelegramChannelsHeaderActions({
     return <Button onClick={onCreateNetwork}>Create network</Button>;
   }
   if (tab === "accounts") {
-    return <Button onClick={onConnectAccount}>Connect account</Button>;
+    return (
+      <Button disabled={!canConnectAccount} onClick={onConnectAccount}>
+        Connect account
+      </Button>
+    );
   }
   return (
     <div className="flex flex-wrap justify-end gap-2">

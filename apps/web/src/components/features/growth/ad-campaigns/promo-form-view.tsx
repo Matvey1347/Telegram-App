@@ -20,6 +20,7 @@ import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import type { WorkspaceFormDraft } from "@/hooks/use-workspace-modal-drafts";
 import type { ReusablePromoPost } from "./promo-invite-template";
 import { hasPromoPostContent, type PromoModalDraft } from "./promo-form-model";
+import { PromoLinkReplace } from "./promo-link-replace";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
 
 type FlowStatus = "idle" | "working" | "waiting" | "done";
@@ -76,6 +77,7 @@ export function PromoFormView(props: {
       title={p.modalTitle}
       titleIcon={featureModalIcon("promo")}
       size="xl"
+      loading={Boolean(p.saving)}
     >
       {!p.initial && p.pendingDrafts.length ? (
         <ModalDraftPicker
@@ -203,6 +205,7 @@ export function PromoFormView(props: {
                 onPreviewTextChange={p.onPreviewTextChange}
                 onChange={(draft) => p.onPostChange(draft)}
               />
+              <PromoLinkReplace post={p.post} onChange={p.onPostChange} />
               <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   type="button"
@@ -231,7 +234,8 @@ export function PromoFormView(props: {
             </Button>
             <Button
               type="button"
-              disabled={p.saving || !p.titleValue.trim()}
+              loading={Boolean(p.saving)}
+              disabled={!p.titleValue.trim()}
               onClick={p.onSubmit}
             >
               {p.initial ? "Save promo" : "Create promo"}

@@ -15,7 +15,6 @@ export type AiProviderOutcome = {
   generationStarted: boolean;
   providerModel: string | null;
   providerRequestId: string | null;
-  audioDurationSeconds?: number | null;
   webSearchCalls?: number;
 };
 const safeIdentifier = (value: unknown, max: number) =>
@@ -46,8 +45,6 @@ export class AiProvider {
     callerSignal?: AbortSignal,
     instructions?: string,
     image?: { mime: 'image/jpeg'; data: Buffer },
-    audio?: { mime: 'audio/wav'; data: Buffer },
-    chatPlan = false,
     revisionDraft = false,
     postingImageSearch?: { domain?: string },
     postingImageSize: '1024x1024' | '1024x1536' | '1536x1024' = '1024x1024',
@@ -80,62 +77,6 @@ export class AiProvider {
           errorCategory: !response.ok ? `PROVIDER_${this.failure(response.status)}`
             : results.completed ? null : 'IMAGE_SEARCH_OUTPUT_INVALID',
           ...(results.completed ? { result: { images: results.images } } : {}),
-        };
-      }
-      if (audio) {
-        if (
-          config.category !== 'TELEGRAM_POSTING_PLAN' ||
-          config.modelId !== 'gpt-transcribe'
-        )
-          return empty('AUDIO_MODEL_UNSUPPORTED');
-        const body = new FormData();
-        body.set('model', config.modelId);
-        body.set('response_format', 'json');
-        body.set(
-          'file',
-          new Blob([new Uint8Array(audio.data)], { type: audio.mime }),
-          'voice.wav',
-        );
-        generationStarted = true;
-        const response = await this.post(
-          '/audio/transcriptions',
-          body,
-          controller.signal,
-        );
-        const metadata = {
-          usage: null,
-          generationStarted,
-          providerModel: config.modelId,
-          providerRequestId: response.requestId,
-        };
-        if (!response.ok)
-          return {
-            ...metadata,
-            errorCategory: `PROVIDER_${this.failure(response.status)}`,
-          };
-        const usage = aiRecord(response.body.usage);
-        const seconds =
-          usage.type === 'duration' &&
-          typeof usage.seconds === 'number' &&
-          Number.isFinite(usage.seconds) &&
-          usage.seconds >= 0 &&
-          usage.seconds <= 60
-            ? usage.seconds
-            : null;
-        if (
-          typeof response.body.text !== 'string' ||
-          !response.body.text.trim()
-        )
-          return {
-            ...metadata,
-            audioDurationSeconds: seconds,
-            errorCategory: 'AUDIO_OUTPUT_INVALID',
-          };
-        return {
-          ...metadata,
-          audioDurationSeconds: seconds,
-          result: { reply: response.body.text.trim() },
-          errorCategory: null,
         };
       }
       const postingCategory =
@@ -212,7 +153,7 @@ export class AiProvider {
       const postingDraft = config.schemaId === TELEGRAM_POSTING_DRAFT_SCHEMA_ID;
       const postingReview = config.schemaId === TELEGRAM_POSTING_REVIEW_SCHEMA_ID;
       const postcardReview = config.schemaId === TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID;
-      const schema = this.registry.schema(config.category, Boolean(image), chatPlan, revisionDraft, postingDraft, postingReview, postcardReview);
+      const schema = this.registry.schema(config.category, Boolean(image), revisionDraft, postingDraft, postingReview, postcardReview);
       const payload = {
         model: config.modelId,
         input: image
@@ -307,7 +248,7 @@ export class AiProvider {
       } catch {
         return { ...metadata, errorCategory: 'OUTPUT_INVALID_JSON' };
       }
-      if (!this.registry.validate(config.category, result, Boolean(image), chatPlan, revisionDraft, postingDraft, postingReview, postcardReview))
+      if (!this.registry.validate(config.category, result, Boolean(image), revisionDraft, postingDraft, postingReview, postcardReview))
         return { ...metadata, errorCategory: 'OUTPUT_SCHEMA_INVALID' };
       return { ...metadata, result, errorCategory: null };
     } catch {

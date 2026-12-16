@@ -630,6 +630,7 @@ enum TelegramSystemBotFinanceDraftKind {
 }
 
 enum TelegramSystemBotWorkflowKind {
+  PROMO
   POST_IMPORT
   POST_BATCH_IMPORT
   WEBSITE_POST_IMPORT
@@ -1107,6 +1108,7 @@ model Workspace {
   telegramChannelStatsSnapshots          TelegramChannelStatsSnapshot[]
   telegramChannelAudienceSnapshots       TelegramChannelAudienceSnapshot[]
   adCampaignAdmissionBatches             AdCampaignAdmissionBatch[]
+  adPlacementObservations                AdPlacementObservation[]
   adCampaignAdmissionBackfillStates      AdCampaignAdmissionBackfillState[]
   telegramChannelNetworks                TelegramChannelNetwork[]
   telegramChannelMessageTemplates        TelegramChannelMessageTemplate[]
@@ -3652,8 +3654,10 @@ model AdCampaign {
   notes                         String?
   createdByUserId               String?
   assignedMemberId              String?
+  workspaceCreativeId           String?
 
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspaceCreative WorkspaceCreative? @relation(fields: [workspaceCreativeId], references: [id], onDelete: SetNull)
   telegramChannel   TelegramChannel    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
   advertisingSource AdvertisingSource? @relation(fields: [advertisingSourceId], references: [id], onDelete: SetNull)
   promo             Promo?             @relation("AdCampaignPrimaryPromo", fields: [promoId], references: [id], onDelete: SetNull)
@@ -3673,11 +3677,13 @@ model AdCampaign {
   trackingScope      Json?
   botInviteLinks      AdCampaignBotInviteLink[]
   inviteLinkWindows   AdCampaignInviteLinkWindow[]
+  placementObservations AdPlacementObservation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([workspaceId, assignedMemberId])
+  @@index([workspaceCreativeId])
   @@index([workspaceId, telegramChannelId, excludeFromAnalytics], map: "AdCampaign_workspace_channel_analytics_idx")
 }
 
@@ -3721,6 +3727,36 @@ model AdCampaignInviteLinkWindow {
 
   @@unique([adCampaignId, inviteLinkId])
   @@index([inviteLinkId])
+}
+
+enum AdPlacementEvidenceSource {
+  PUBLIC_FORWARD
+  SEARCH
+  MANUAL_LINK
+}
+
+enum AdPlacementAvailability {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+/// R109: evidence that a campaign post was seen in a channel. One row per workspace + campaign + Telegram message.
+model AdPlacementObservation {
+  id                  String                    @id @default(cuid())
+  workspaceId         String
+  adCampaignId        String
+  source              AdPlacementEvidenceSource
+  observedChannelTgId String
+  observedMessageId   Int
+  messageDate         DateTime?
+  firstObservedAt     DateTime
+  lastObservedAt      DateTime
+  availability        AdPlacementAvailability   @default(AVAILABLE)
+  workspace           Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  adCampaign          AdCampaign                @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, adCampaignId, observedChannelTgId, observedMessageId], map: "AdPlacementObservation_message_key")
+  @@index([workspaceId, adCampaignId])
 }
 
 model AdCampaignAdmissionBatch {
@@ -7419,6 +7455,7 @@ model WorkspaceCreative {
   workspace   Workspace                    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   attachment  WorkspaceCreativeAttachment?
   comments    WorkspaceCreativeComment[]
+  campaigns   AdCampaign[]
 
   @@index([workspaceId, section, id])
 }

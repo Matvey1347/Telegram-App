@@ -454,6 +454,53 @@ describe("PromoFormModal", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("replaces every link of the promo post and saves the result", async () => {
+    const onSubmit = vi.fn();
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PromoFormModal
+          open
+          title="Edit Promo"
+          initial={
+            {
+              id: "promo-1",
+              title: "Links promo",
+              telegramChannelId: null,
+              isClient: true,
+              text: "Read https://old.com and t.me/old",
+              imageUrls: [],
+              buttonRows: [
+                [{ text: "Go", url: "https://old.com", style: "default" }],
+              ],
+              status: "draft",
+            } as never
+          }
+          channels={[]}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.type(
+      screen.getByPlaceholderText("https://t.me/+invite"),
+      "https://t.me/+fresh",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save promo" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Read https://t.me/+fresh and https://t.me/+fresh",
+        buttonRows: [
+          [{ text: "Go", url: "https://t.me/+fresh", style: "default" }],
+        ],
+      }),
+    );
+  });
+
   it("puts the first emoji into the picker when a post is imported from the bot", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -493,5 +540,31 @@ describe("PromoFormModal", () => {
     expect(
       screen.queryByDisplayValue("🔷 Imported promo"),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows the body loader with a disabled create button while saving, and keeps the typed title after a failed save", async () => {
+    const onSubmit = vi.fn().mockRejectedValue(new Error("nope"));
+    const renderModal = (saving: boolean) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <PromoFormModal
+          open
+          title="Create Promo"
+          defaultIsClient
+          saving={saving}
+          channels={[]}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(renderModal(false));
+    await userEvent.type(screen.getByPlaceholderText("Promo title"), "Keep me");
+    await userEvent.click(screen.getByRole("button", { name: "Create promo" }));
+    expect(await screen.findByText(/Could not save the promo/)).toBeVisible();
+    expect(screen.getByPlaceholderText("Promo title")).toHaveValue("Keep me");
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
+    rerender(renderModal(true));
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Create promo" })).toBeDisabled();
   });
 });

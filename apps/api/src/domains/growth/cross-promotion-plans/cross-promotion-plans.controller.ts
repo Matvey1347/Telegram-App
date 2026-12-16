@@ -37,6 +37,10 @@ import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor'
 import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
+import {
+  CrossPromotionPermissionGuard,
+  VpPermission,
+} from './cross-promotion-permission.guard';
 
 function retiredStreamRoute(replacement: string) {
   return new GoneException({
@@ -46,7 +50,7 @@ function retiredStreamRoute(replacement: string) {
   });
 }
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CrossPromotionPermissionGuard)
 @Controller('cross-promotion-plans')
 export class CrossPromotionPlansController {
   constructor(
@@ -73,6 +77,7 @@ export class CrossPromotionPlansController {
 
   /** Saves the plan and starts the job that creates its posts. */
   @Post('schedule-jobs')
+  @VpPermission('posts.schedule', 'advertising.create')
   @HttpCode(202)
   admitSchedule(
     @CurrentUser() user: JwtUser,
@@ -84,6 +89,7 @@ export class CrossPromotionPlansController {
 
   /** Starts the job for a saved draft; a plan in other hands is refused. */
   @Post(':id/resume-jobs')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @HttpCode(202)
   admitResume(
     @CurrentUser() user: JwtUser,
@@ -94,6 +100,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post('drafts')
+  @VpPermission('advertising.create')
   saveDraft(
     @CurrentUser() user: JwtUser,
     @Body() dto: SaveCrossPromotionPlanDraftDto,
@@ -102,6 +109,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/draft')
+  @VpPermission('advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updateDraft(
     @CurrentUser() user: JwtUser,
@@ -112,12 +120,14 @@ export class CrossPromotionPlansController {
   }
 
   @Delete(':id')
+  @VpPermission('advertising.deleteAny')
   @UseInterceptors(CrossPromotionPlanHold)
   remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.scheduling.remove(user.sub, id);
   }
 
   @Patch(':id/title')
+  @VpPermission('advertising.editAny')
   rename(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -127,6 +137,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/merge')
+  @VpPermission('advertising.editAny', 'advertising.deleteAny')
   @UseInterceptors(CrossPromotionPlanHold)
   async mergeHistorical(
     @CurrentUser() user: JwtUser,
@@ -143,11 +154,13 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/refresh-invite-links')
+  @VpPermission('advertising.editAny')
   refreshInviteLinkData(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.service.refreshInviteLinkData(user.sub, id);
   }
 
   @Patch(':id')
+  @VpPermission('advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updateCompleted(
     @CurrentUser() user: JwtUser,
@@ -158,6 +171,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/details')
+  @VpPermission('advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updateDetails(
     @CurrentUser() user: JwtUser,
@@ -168,6 +182,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/schedule-stream')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   replaceAndSchedule(
     @CurrentUser() user: JwtUser,
@@ -191,6 +206,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publish-now-stream')
+  @VpPermission('posts.publish', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   replaceAndPublishNow(
     @CurrentUser() user: JwtUser,
@@ -213,6 +229,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/publications/:publicationId/telegram')
+  @VpPermission('posts.publish', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updatePublicationInTelegram(
     @CurrentUser() user: JwtUser,
@@ -242,6 +259,7 @@ export class CrossPromotionPlansController {
    * Telegram refused a channel. See CrossPromotionPublicationTimesMoveResponse.
    */
   @Patch(':id/publications/:publicationId/times')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   movePublicationTimes(
     @CurrentUser() user: JwtUser,
@@ -256,6 +274,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/publications/:publicationId/channels/:channelId/schedule')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updatePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
@@ -274,6 +293,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/channels/:channelId/replace-schedule')
+  @VpPermission('posts.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   replacePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
@@ -292,6 +312,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/publish-now-stream')
+  @VpPermission('posts.publish', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   replacePublicationAndPublishNow(
     @CurrentUser() user: JwtUser,
@@ -322,6 +343,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/send-to-bot')
+  @VpPermission('advertising.editAny')
   sendToBot(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.botNotification.send(user.sub, id);
   }

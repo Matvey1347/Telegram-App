@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { sendTelegramCustomEmojiHtml } from '@api/telegram/shared/bot/telegram-custom-emoji-html-send';
@@ -22,6 +23,7 @@ import { compactSystemBotInlineKeyboard } from './telegram-system-bot-inline-key
 import { TelegramSystemBotChannelAccessService } from './telegram-system-bot-channel-access.service';
 import { TelegramSystemBotWorkspaceFlowService } from './telegram-system-bot-workspace-flow.service';
 import { TelegramSystemBotPostImportService } from './telegram-system-bot-post-import.service';
+import { TelegramSystemBotPromoFlowService } from './telegram-system-bot-promo-flow.service';
 import {
   resolveSystemBotAction,
   systemBotWorkflowScope,
@@ -55,6 +57,8 @@ export class TelegramSystemBotHandlerService {
     private readonly postImport?: TelegramSystemBotPostImportService,
     @Optional()
     private readonly notificationConnections?: TelegramSystemBotNotificationConnectionsService,
+    @Optional()
+    private readonly promoFlow?: TelegramSystemBotPromoFlowService,
   ) {}
 
   async handle(update: TelegramSystemBotUpdate) {
@@ -66,7 +70,12 @@ export class TelegramSystemBotHandlerService {
         update.message?.text?.trim() ?? '',
       );
     const group = update.message?.chat;
-    if (groupLink?.[1] && groupLink[1].toLowerCase() !== this.config.username?.replace(/^@/, '').toLowerCase()) return;
+    if (
+      groupLink?.[1] &&
+      groupLink[1].toLowerCase() !==
+        this.config.username?.replace(/^@/, '').toLowerCase()
+    )
+      return;
     if (
       groupLink &&
       group?.id !== undefined &&
@@ -81,8 +90,8 @@ export class TelegramSystemBotHandlerService {
       return this.api.sendMessage(this.config.token, {
         chat_id: String(group.id),
         text: connected
-          ? '✅ This group is now connected to workspace notifications.'
-          : '⚠️ This link is invalid or expired. Create a new link from workspace settings.',
+          ? `${nxIcon('successful')} This group is now connected to workspace notifications.`
+          : `${nxIcon('error')} This link is invalid or expired. Create a new link from workspace settings.`,
       });
     }
     const accountLink =
@@ -108,8 +117,8 @@ export class TelegramSystemBotHandlerService {
       return this.api.sendMessage(this.config.token, {
         chat_id: String(group.id),
         text: linked
-          ? '✅ This Telegram account is now connected to workspace notifications.'
-          : '⚠️ This link is invalid or expired. Create a new link from workspace settings.',
+          ? `${nxIcon('successful')} This Telegram account is now connected to workspace notifications.`
+          : `${nxIcon('error')} This link is invalid or expired. Create a new link from workspace settings.`,
       });
     }
     const action = resolveSystemBotAction(update);
@@ -215,6 +224,10 @@ export class TelegramSystemBotHandlerService {
         return this.postFlow?.begin(workflowScope);
       if (command === '/adsale' || callback === 'adsale')
         return this.adSaleFlow?.begin(workflowScope);
+      if (command === '/promo' || callback === 'promo')
+        return this.promoFlow?.begin(workflowScope);
+      if (callback && this.promoFlow?.isCallback(callback))
+        return this.promoFlow.callback(workflowScope, callback);
       if (callback && this.postFlow?.isCallback(callback))
         return this.postFlow.callback(workflowScope, callback);
       if (callback && this.adSaleFlow?.isCallback(callback))
@@ -250,6 +263,11 @@ export class TelegramSystemBotHandlerService {
       if (command === '/channels' || callback === 'channels')
         return this.channelAccess?.list(chatId, workspace.workspaceId);
       if (update.message) {
+        const promoResult = await this.promoFlow?.input(
+          workflowScope,
+          update.message,
+        );
+        if (promoResult) return promoResult;
         const workspaceResult = await this.workspaceFlow?.input(
           workflowScope,
           update.message,
@@ -289,7 +307,7 @@ export class TelegramSystemBotHandlerService {
       );
       return this.api.sendMessage(this.config.token, {
         chat_id: chatId,
-        text: '⚠️ This action is not available. Reconnect your account or select an accessible workspace.',
+        text: `${nxIcon('error')} This action is not available. Reconnect your account or select an accessible workspace.`,
       });
     }
   }
@@ -297,7 +315,7 @@ export class TelegramSystemBotHandlerService {
   async sendTaskNotification(input: { chatId: string; text: string }) {
     return this.sendSystemMessage({
       chatId: input.chatId,
-      text: `🔔 ${input.text}`,
+      text: `${nxIcon('bell')} ${input.text}`,
     });
   }
 
@@ -315,7 +333,9 @@ export class TelegramSystemBotHandlerService {
     return {
       status: 'SENT' as const,
       ...(input.parseMode === 'HTML' && {
-        customEmojiCount: message?.entities?.filter(({ type }) => type === 'custom_emoji').length ?? 0,
+        customEmojiCount:
+          message?.entities?.filter(({ type }) => type === 'custom_emoji')
+            .length ?? 0,
       }),
     };
   }
@@ -340,7 +360,7 @@ export class TelegramSystemBotHandlerService {
           await this.api.editMessageText(this.config.token, {
             chat_id: input.chatId,
             message_id: input.messageId,
-            text: '✅ Telegram System is connected. Opening the menu below.',
+            text: `${nxIcon('successful')} Telegram System is connected. Opening the menu below.`,
             reply_markup: { inline_keyboard: [] },
           });
         } catch (editError) {
@@ -404,10 +424,10 @@ export class TelegramSystemBotHandlerService {
       });
       const message = await this.api.sendMessage(this.config.token!, {
         chat_id: chatId,
-        text: '🔗 Connect Telegram System to continue. The secure link expires in 10 minutes.',
+        text: `${nxIcon('link')} Connect Telegram System to continue. The secure link expires in 10 minutes.`,
         reply_markup: {
           inline_keyboard: [
-            [{ text: '🔗 Connect Telegram System', url: link.url }],
+            [{ text: `${nxIcon('link')} Connect Telegram System`, url: link.url }],
           ],
         },
       });
@@ -419,7 +439,7 @@ export class TelegramSystemBotHandlerService {
       );
       return this.api.sendMessage(this.config.token!, {
         chat_id: chatId,
-        text: '⚠️ Telegram System connection is not available right now.',
+        text: `${nxIcon('error')} Telegram System connection is not available right now.`,
       });
     }
   }
@@ -474,7 +494,7 @@ export class TelegramSystemBotHandlerService {
     const payload = {
       chat_id: chatId,
       text: [
-        '⚙️ <b>Settings</b>',
+        `${nxIcon('settings')} <b>Settings</b>`,
         typeof connection !== 'string' && connection.user
           ? `Nexeloq account: <b>${escapeTelegramHtml(connection.user.name)}</b> (${escapeTelegramHtml(connection.user.email)})`
           : 'This bot is linked to your Nexeloq account.',
@@ -490,7 +510,7 @@ export class TelegramSystemBotHandlerService {
                   ? workspace.avatarPresentation.telegramCustomEmojiId
                   : null;
               return {
-                text: `${customEmojiId ? '' : `${systemBotEmoji(workspace.avatarPresentation, '🏢')} `}${workspace.name}${workspace.selected ? ' ✓' : ''}`,
+                text: `${customEmojiId ? '' : `${systemBotEmoji(workspace.avatarPresentation, nxIcon('workspace'))} `}${workspace.name}${workspace.selected ? ' ✓' : ''}`,
                 callback_data: `workspace:${workspace.id}`,
                 ...(customEmojiId
                   ? { icon_custom_emoji_id: customEmojiId }
@@ -499,8 +519,8 @@ export class TelegramSystemBotHandlerService {
             }),
           ),
           [
-            { text: '➕ Add workspace', callback_data: 'workspace:new' },
-            { text: '✏️ Edit current', callback_data: 'workspace:edit' },
+            { text: `${nxIcon('add')} Add workspace`, callback_data: 'workspace:new' },
+            { text: `${nxIcon('edit')} Edit current`, callback_data: 'workspace:edit' },
           ],
         ],
       },
@@ -529,14 +549,14 @@ export class TelegramSystemBotHandlerService {
     return this.api.sendMessage(this.config.token!, {
       chat_id: chatId,
       text: [
-        '✅ Sync completed',
-        `🏢 Workspace: ${result.workspaceName}`,
-        `📢 Channels: ${result.total}`,
-        `✅ Successful: ${result.successful}`,
-        `❌ Failed: ${result.failed}`,
-        result.skipped ? `⏭ Skipped: ${result.skipped}` : null,
-        `⏱ Duration: ${Math.max(1, Math.round(result.durationMs / 1000))}s`,
-        ...failures.map((failure) => `⚠️ ${failure}`),
+        `${nxIcon('successful')} Sync completed`,
+        `${nxIcon('workspace')} Workspace: ${result.workspaceName}`,
+        `${nxIcon('channel')} Channels: ${result.total}`,
+        `${nxIcon('successful')} Successful: ${result.successful}`,
+        `${nxIcon('failed')} Failed: ${result.failed}`,
+        result.skipped ? `${nxIcon('skip')} Skipped: ${result.skipped}` : null,
+        `${nxIcon('timer')} Duration: ${Math.max(1, Math.round(result.durationMs / 1000))}s`,
+        ...failures.map((failure) => `${nxIcon('error')} ${failure}`),
       ]
         .filter(Boolean)
         .join('\n'),
@@ -559,7 +579,7 @@ export class TelegramSystemBotHandlerService {
     );
     return this.api.sendMessage(this.config.token!, {
       chat_id: chatId,
-      text: `${result.status === 'success' ? '✅' : '⚠️'} Sync ${result.status === 'success' ? 'completed' : 'finished'}\n⏱ Duration: ${Math.max(1, Math.round((Date.now() - startedAt) / 1000))}s`,
+      text: `${result.status === 'success' ? nxIcon('successful') : nxIcon('error')} Sync ${result.status === 'success' ? 'completed' : 'finished'}\n${nxIcon('timer')} Duration: ${Math.max(1, Math.round((Date.now() - startedAt) / 1000))}s`,
     });
   }
 

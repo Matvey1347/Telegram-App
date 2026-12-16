@@ -25,6 +25,7 @@ import { planHoldTable } from './__fixtures__/plan-hold-table';
 import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor';
 import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
 import { CrossPromotionPlansController } from './cross-promotion-plans.controller';
+import { CrossPromotionPermissionGuard } from './cross-promotion-permission.guard';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
@@ -184,6 +185,8 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       .useValue({ wake: jest.fn() })
       .overrideProvider(WorkspaceJobRetentionService)
       .useValue({})
+      .overrideGuard(CrossPromotionPermissionGuard)
+      .useValue({ canActivate: () => true })
       .overrideGuard(JwtAuthGuard)
       .useValue({
         canActivate: (context: ExecutionContext) => {
