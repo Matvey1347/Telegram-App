@@ -1,6 +1,6 @@
 export const AI_MODEL_POLICY = {
-  FINANCE_EXTRACTION: 'gpt-5-mini',
-  FINANCE_ANALYSIS: 'gpt-5-mini',
+  FINANCE_EXTRACTION: 'gpt-5.4-mini',
+  FINANCE_ANALYSIS: 'gpt-5.4-mini',
   VOICE_TRANSCRIPTION: 'gpt-4o-mini-transcribe',
 } as const;
 
@@ -9,7 +9,10 @@ const prices: Record<
   string,
   { input: number; cached: number; output: number }
 > = {
+  // gpt-5-mini was deprecated by OpenAI (404 model_not_found); kept to price old usage rows.
   'gpt-5-mini': { input: 250_000, cached: 25_000, output: 2_000_000 },
+  // https://developers.openai.com/api/docs/models/gpt-5.4-mini: $0.75 / $0.075 cached / $4.50 per 1M tokens.
+  'gpt-5.4-mini': { input: 750_000, cached: 75_000, output: 4_500_000 },
   'gpt-4o-mini-transcribe': { input: 1_250_000, cached: 0, output: 5_000_000 },
 };
 

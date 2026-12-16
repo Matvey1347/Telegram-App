@@ -444,3 +444,15 @@ test("rv-c<N>-<epoch> review worktrees belong to the PR's task, else to task N, 
   assert.deepEqual(classifyCwd(wt("rv-c27-1796938819"), { taskIds: ids }), { task: 27, role: "review" });
   assert.equal(classifyCwd(wt("rv-c99-1796938819"), { taskIds: ids }).role, "coordination");
 });
+
+test("one Bogdan row: a configured account is not duplicated by the blocked placeholder", () => {
+  const config = { accounts: { acc_b: { label: "Codex Plus · Богдан" } }, codexInstanceAccounts: { codex_2: "acc_b" } };
+  const accounts = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
+  assert.equal(accounts.filter((a) => a.label === "Codex Plus · Богдан").length, 1);
+});
+
+test("the owner's weekly reserve applies when no instance is preferred (undefined is not the Pro route)", () => {
+  const config = { accounts: { acc_p: { label: "Codex Pro", minFreeWeeklyPct: 15 } }, codexInstanceAccounts: { codex_p: "acc_p" } };
+  const [, pro] = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
+  assert.equal(pro.minFreeWeeklyPct, 15);
+});
