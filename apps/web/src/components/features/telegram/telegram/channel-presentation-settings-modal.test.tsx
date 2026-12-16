@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createChannelSettingsDraft } from "./channel-settings-draft";
@@ -310,19 +311,26 @@ describe("ChannelPresentationSettingsModal", () => {
     expect(pending).toHaveBeenLastCalledWith(false);
   });
 
-  function renderStandalone(onClose: () => void) {
+  function StatefulModal({ onClose }: { onClose: () => void }) {
     const channel = { id: "channel-1", title: "Business" } as never;
+    const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
+    return (
+      <ChannelPresentationSettingsModal
+        channel={channel}
+        onClose={onClose}
+        draft={draft}
+        onDraftChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+      />
+    );
+  }
+
+  function renderStandalone(onClose: () => void) {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
     render(
       <QueryClientProvider client={client}>
-        <ChannelPresentationSettingsModal
-          channel={channel}
-          onClose={onClose}
-          draft={createChannelSettingsDraft(channel)}
-          onDraftChange={vi.fn()}
-        />
+        <StatefulModal onClose={onClose} />
       </QueryClientProvider>,
     );
   }
@@ -353,6 +361,10 @@ describe("ChannelPresentationSettingsModal", () => {
     const onClose = vi.fn();
     renderStandalone(onClose);
 
+    const description = screen.getByPlaceholderText(
+      "A short description shown in generated channel lists",
+    );
+    await userEvent.type(description, "Typed text");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(mocks.pushToast).toHaveBeenCalledWith("offline", "error"),
@@ -363,7 +375,7 @@ describe("ChannelPresentationSettingsModal", () => {
       screen.getByPlaceholderText(
         "A short description shown in generated channel lists",
       ),
-    ).toHaveValue("");
+    ).toHaveValue("Typed text");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
