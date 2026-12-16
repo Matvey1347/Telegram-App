@@ -177,6 +177,54 @@ describe("Telegram group modals: one save/action UX", () => {
     expect(screen.getByRole("button", { name: "Move post" })).toBeEnabled();
   });
 
+  it("MovePostModal: a 200 answer with a failed post keeps the window open; a clean answer hands over", async () => {
+    const failedItem = {
+      action: "FAILED",
+      success: false,
+      skipped: false,
+      error: "Channel is read-only",
+    };
+    api.moveManagedPost
+      .mockResolvedValueOnce({
+        total: 1,
+        successCount: 0,
+        failedCount: 1,
+        skippedCount: 0,
+        results: [failedItem],
+      })
+      .mockResolvedValueOnce({
+        total: 1,
+        successCount: 1,
+        failedCount: 0,
+        skippedCount: 0,
+        results: [{ action: "MOVED", success: true, skipped: false }],
+      });
+    const onMoved = vi.fn().mockResolvedValue(undefined);
+    view(
+      <MovePostModal
+        post={{ id: "p1" } as never}
+        channels={[{ id: "c2", title: "Target", photoUrl: null } as never]}
+        sourceChannelId="c1"
+        onClose={vi.fn()}
+        onMoved={onMoved}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /target channel|select/i }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Target" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move post" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Channel is read-only",
+    );
+    expect(onMoved).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Move post" }));
+    await waitFor(() => expect(onMoved).toHaveBeenCalledTimes(1));
+  });
+
   it.each([
     [
       "PublishGroupModal",

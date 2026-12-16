@@ -14,6 +14,10 @@ import {
   Modal,
 } from "@/components/ui/primitives";
 import { useI18n } from "@/providers/i18n-provider";
+import {
+  BulkPartialFailureError,
+  bulkFailureMessage,
+} from "./managed-post-bulk-outcome";
 import { useModalAction } from "@/hooks/use-modal-action";
 
 export function MovePostModal({
@@ -29,7 +33,7 @@ export function MovePostModal({
   onClose: () => void;
   onMoved: (result: BulkActionResult, targetId: string) => Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [targetId, setTargetId] = useState("");
   const action = useModalAction();
   const move = () => {
@@ -40,6 +44,8 @@ export function MovePostModal({
         post.id,
         targetId,
       );
+      const failure = bulkFailureMessage(response, locale, t);
+      if (failure) throw new BulkPartialFailureError(failure);
       await onMoved(response, targetId);
     });
   };

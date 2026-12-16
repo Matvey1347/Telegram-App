@@ -3,13 +3,36 @@
 import { formatDateTime } from "@/lib/date-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Clock3, GripVertical, ListPlus, MoveRight, Pencil, RotateCcw, Rocket } from "lucide-react";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  Archive,
+  Clock3,
+  GripVertical,
+  ListPlus,
+  MoveRight,
+  Pencil,
+  RotateCcw,
+  Rocket,
+} from "lucide-react";
 import { AddPostsModal } from "@/components/features/telegram/telegram/add-posts-to-group-modal";
 import { PostStatusIcon } from "@/components/features/telegram/telegram/managed-post-presentation";
-import { mapManagedPostPages, restoreManagedPostPages, snapshotManagedPostPages } from "@/components/features/telegram/telegram/managed-post-cache";
+import {
+  mapManagedPostPages,
+  restoreManagedPostPages,
+  snapshotManagedPostPages,
+} from "@/components/features/telegram/telegram/managed-post-cache";
 import { MemberBadge } from "@/components/features/workspace/member-badge";
-import { telegramChannelsApi, type BulkActionResult, type PostGroup, type TelegramChannelSelectOption as TelegramChannel, type TelegramManagedPost } from "@/lib/api";
+import {
+  telegramChannelsApi,
+  type BulkActionResult,
+  type PostGroup,
+  type TelegramChannelSelectOption as TelegramChannel,
+  type TelegramManagedPost,
+} from "@/lib/api";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { normalizeManagedPostNumbering } from "@/lib/features/telegram/telegram-post-numbering";
 import { telegramPostGroupTitle } from "@/components/features/telegram/telegram/telegram-post-group-title";
@@ -27,6 +50,10 @@ import {
   ResetGroupDraftsModal,
   ScheduleGroupModal,
 } from "./managed-post-group-publication-modals";
+import {
+  BulkPartialFailureError,
+  bulkFailureMessage,
+} from "./managed-post-bulk-outcome";
 import { MovePostModal } from "./managed-post-move-modal";
 import { ManagedPostGroupList } from "./managed-post-group-list";
 
@@ -296,22 +323,26 @@ export function PostGroupsWorkspace({
   /** One group-wide action inside its modal: no progress toast, one result alert. */
   const runGroupBulk = async (request: () => Promise<BulkActionResult>) => {
     const result = await request();
+    void refresh();
+    const failure = bulkFailureMessage(result, locale, t);
+    if (failure) throw new BulkPartialFailureError(failure);
     pushToast(
       t("telegram.posts.bulk.completed", {
         success: result.successCount,
         failed: result.failedCount,
         skipped: result.skippedCount,
       }),
-      result.failedCount ? "error" : "success",
+      "success",
       7000,
     );
-    void refresh();
   };
   const groupActionError = (title: string) => (error: unknown) =>
-    localizedApiError(
-      error,
-      t("telegram.posts.groups.actionFailed", { action: title }),
-    );
+    error instanceof BulkPartialFailureError
+      ? error.message
+      : localizedApiError(
+          error,
+          t("telegram.posts.groups.actionFailed", { action: title }),
+        );
 
   const groupActionButtonClass =
     "inline-flex h-9 items-center gap-2 rounded-md border border-neutral-700 px-3 text-sm font-medium text-neutral-200 transition hover:bg-neutral-800";
@@ -615,7 +646,9 @@ export function PostGroupsWorkspace({
         <PublishGroupModal
           open={publishOpen}
           onClose={() => setPublishOpen(false)}
-          errorMessage={groupActionError(t("telegram.posts.groups.publishProgress"))}
+          errorMessage={groupActionError(
+            t("telegram.posts.groups.publishProgress"),
+          )}
           onSubmit={(options) =>
             runGroupBulk(() =>
               telegramChannelsApi.publishPostGroup(group!.id, options),
@@ -626,7 +659,9 @@ export function PostGroupsWorkspace({
           open={scheduleOpen}
           group={group}
           onClose={() => setScheduleOpen(false)}
-          errorMessage={groupActionError(t("telegram.posts.groups.scheduleProgress"))}
+          errorMessage={groupActionError(
+            t("telegram.posts.groups.scheduleProgress"),
+          )}
           onSubmit={(payload) =>
             runGroupBulk(() =>
               telegramChannelsApi.schedulePostGroupSequence(group!.id, payload),
@@ -636,7 +671,9 @@ export function PostGroupsWorkspace({
         <ResetGroupDraftsModal
           open={resetDraftsOpen}
           onClose={() => setResetDraftsOpen(false)}
-          errorMessage={groupActionError(t("telegram.posts.groups.draftProgress"))}
+          errorMessage={groupActionError(
+            t("telegram.posts.groups.draftProgress"),
+          )}
           onSubmit={() =>
             runGroupBulk(() =>
               telegramChannelsApi.resetPostGroupToDrafts(group!.id),
