@@ -70,7 +70,7 @@ export function PromoQuickSendModal({
     searchMinimumLength: 2,
   });
   const registerLink = useRegisterTelegramInviteLink({
-    channelId: currentPromo?.telegramChannelId ?? promo.telegramChannelId,
+    channelId: currentPromo?.telegramChannelId ?? promo.telegramChannelId ?? "",
     onRegistered: (link) => setInviteLinkId(link.id),
   });
   const preferredLinkId = inviteLinkId;
@@ -129,14 +129,14 @@ export function PromoQuickSendModal({
       size="sm"
     >
       <div className="min-w-0 space-y-4">
-        <div className="flex max-h-32 min-w-0 items-start gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-950/50 p-3 text-sm leading-5 text-neutral-300">
+        <div className="flex max-h-32 min-w-0 items-center gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-950/50 p-3 text-sm leading-5 text-neutral-300">
           {(currentPromo?.iconPresentation ?? promo.iconPresentation) ? (
             <IconAvatar
               icon={currentPromo?.iconPresentation ?? promo.iconPresentation}
               label={currentPromo?.title ?? promo.title}
               size="xs"
               bordered={false}
-              className="mt-0.5 shrink-0 !bg-transparent"
+              className="shrink-0 !bg-transparent"
             />
           ) : null}
           <p className="min-w-0 break-words">

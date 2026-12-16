@@ -226,7 +226,7 @@ describe("PromoFormModal", () => {
     );
     expect(screen.queryByText("Invite link")).not.toBeInTheDocument();
     await userEvent.click(
-      screen.getByRole("button", { name: "Select channel" }),
+      screen.getByRole("button", { name: "No channel" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "C Channel" }));
     await userEvent.type(
@@ -240,6 +240,103 @@ describe("PromoFormModal", () => {
       expect.objectContaining({ isClient: true }),
     );
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("defaultInviteLinkId");
+  });
+
+  it("saves a client promo without a channel", async () => {
+    const onSubmit = vi.fn();
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PromoFormModal
+          open
+          title="Create Promo"
+          defaultIsClient
+          channels={[{ id: "channel-1", title: "Channel" } as never]}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("Channel")).toBeVisible();
+    expect(screen.getByText("Channel").parentElement).not.toHaveTextContent("*");
+    expect(screen.getByText("Internal title").parentElement).toHaveTextContent(
+      "*",
+    );
+    await userEvent.type(
+      screen.getByPlaceholderText("Promo title"),
+      "Client without channel",
+    );
+    const create = screen.getByRole("button", { name: "Create promo" });
+    expect(create).toBeEnabled();
+    await userEvent.click(create);
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        telegramChannelId: null,
+        isClient: true,
+        title: "Client without channel",
+      }),
+    );
+  });
+
+  it("clears the channel of an existing promo through the No channel option", async () => {
+    const onSubmit = vi.fn();
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PromoFormModal
+          open
+          title="Edit Promo"
+          initial={
+            {
+              id: "promo-1",
+              telegramChannelId: "channel-1",
+              title: "Existing promo",
+              text: "Text",
+              status: "draft",
+              isClient: true,
+            } as never
+          }
+          channels={[{ id: "channel-1", title: "Channel" } as never]}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Channel/ }));
+    await userEvent.click(screen.getByRole("button", { name: "No channel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save promo" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ telegramChannelId: null }),
+    );
+  });
+
+  it("marks the own and client categories with distinct icons", async () => {
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PromoFormModal
+          open
+          title="Create Promo"
+          defaultIsClient
+          channels={[]}
+          onClose={vi.fn()}
+          onSubmit={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("promo-category-client-icon")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /Client/ }));
+    expect(screen.getByTestId("promo-category-own-icon")).toBeVisible();
+    expect(screen.getAllByTestId("promo-category-client-icon")).not.toHaveLength(0);
   });
 
   it("prefills the promo icon from the first emoji in the post", async () => {

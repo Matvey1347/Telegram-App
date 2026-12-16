@@ -19,6 +19,16 @@ import { detachLegacyPromoInvite } from './promo-legacy-link';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
 
+/** A promo without a channel (client promo) is always visible; otherwise its channel must be live. */
+function promoChannelVisibleWhere(workspaceId: string) {
+  return {
+    OR: [
+      { telegramChannelId: null },
+      { telegramChannel: { workspaceId, archivedAt: null } },
+    ],
+  } satisfies Prisma.PromoWhereInput;
+}
+
 const promoDetailSelect = {
   id: true,
   workspaceId: true,
@@ -135,13 +145,26 @@ export class PromosService {
           status.toLowerCase().includes(search.toLowerCase()),
         )
       : [];
+    // Channel-less (client) promos belong to no channel, so a channel scope never hides them.
+    const channelScope = adsChannelWhere(
+      query.telegramChannelId,
+      query.telegramChannelIds,
+    );
     const where: Prisma.PromoWhereInput = {
       workspaceId,
-      telegramChannel: { workspaceId, archivedAt: null },
-      telegramChannelId: adsChannelWhere(
-        query.telegramChannelId,
-        query.telegramChannelIds,
-      ),
+      AND: [
+        promoChannelVisibleWhere(workspaceId),
+        ...(channelScope
+          ? [
+              {
+                OR: [
+                  { telegramChannelId: channelScope },
+                  { telegramChannelId: null },
+                ],
+              },
+            ]
+          : []),
+      ],
       assignedMemberId: query.assignedMemberId || undefined,
       archivedAt: query.archived === 'true' ? { not: null } : null,
       ...(query.isClient !== undefined
@@ -222,7 +245,7 @@ export class PromosService {
       where: {
         id,
         workspaceId,
-        telegramChannel: { workspaceId, archivedAt: null },
+        ...promoChannelVisibleWhere(workspaceId),
       },
       select: promoDetailSelect,
     });
@@ -240,7 +263,8 @@ export class PromosService {
         dto.assignedMemberId,
       );
     const iconId = await this.resolveIconId(workspaceId, dto.iconId);
-    await this.validateChannel(workspaceId, dto.telegramChannelId);
+    if (dto.telegramChannelId)
+      await this.validateChannel(workspaceId, dto.telegramChannelId);
     const promo = await this.prisma.promo.create({
       data: {
         workspaceId,
@@ -280,7 +304,9 @@ export class PromosService {
           ? existing.iconId
           : await this.resolveIconId(existing.workspaceId, dto.iconId);
     const telegramChannelId =
-      dto.telegramChannelId ?? existing.telegramChannelId;
+      dto.telegramChannelId === undefined
+        ? existing.telegramChannelId
+        : dto.telegramChannelId;
     const reassigned = telegramChannelId !== existing.telegramChannelId;
     const content = {
       text: dto.text ?? existing.text,
@@ -307,7 +333,8 @@ export class PromosService {
       dto.mediaItems !== undefined ||
       dto.imageUrls !== undefined ||
       dto.imageData !== undefined;
-    await this.validateChannel(existing.workspaceId, telegramChannelId);
+    if (telegramChannelId)
+      await this.validateChannel(existing.workspaceId, telegramChannelId);
     const promo = await this.prisma.promo.update({
       where: { id },
       data: {

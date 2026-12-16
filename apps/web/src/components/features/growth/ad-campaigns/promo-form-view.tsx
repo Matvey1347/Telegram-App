@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2, Send } from "lucide-react";
+import { BriefcaseBusiness, Link2, Megaphone, Send } from "lucide-react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -113,17 +113,20 @@ export function PromoFormView(props: {
           {!p.botAds ? (
             <>
               <div className="grid gap-3">
-                <FormField label="Channel" required>
+                <FormField label="Channel">
                   <CustomSelect
                     value={p.channelId}
                     onChange={p.onChannelChange}
-                    placeholder="Select channel"
-                    options={p.channels.map((channel) => ({
-                      value: channel.id,
-                      label: channel.title,
-                      iconUrl: channel.photoUrl,
-                      iconFallback: channel.title,
-                    }))}
+                    placeholder="No channel"
+                    options={[
+                      { value: "", label: "No channel" },
+                      ...p.channels.map((channel) => ({
+                        value: channel.id,
+                        label: channel.title,
+                        iconUrl: channel.photoUrl,
+                        iconFallback: channel.title,
+                      })),
+                    ]}
                   />
                 </FormField>
               </div>
@@ -140,8 +143,30 @@ export function PromoFormView(props: {
                     value={p.isClient ? "client" : "own"}
                     onChange={(value) => p.onClientChange(value === "client")}
                     options={[
-                      { value: "own", label: "Own promo" },
-                      { value: "client", label: "Client" },
+                      {
+                        value: "own",
+                        label: "Own promo",
+                        icon: (
+                          <Megaphone
+                            size={16}
+                            aria-hidden
+                            data-testid="promo-category-own-icon"
+                            className="shrink-0 text-emerald-300"
+                          />
+                        ),
+                      },
+                      {
+                        value: "client",
+                        label: "Client",
+                        icon: (
+                          <BriefcaseBusiness
+                            size={16}
+                            aria-hidden
+                            data-testid="promo-category-client-icon"
+                            className="shrink-0 text-sky-300"
+                          />
+                        ),
+                      },
                     ]}
                   />
                 </FormField>
@@ -226,9 +251,7 @@ export function PromoFormView(props: {
             </Button>
             <Button
               type="button"
-              disabled={
-                p.saving || (!p.botAds && !p.channelId) || !p.titleValue.trim()
-              }
+              disabled={p.saving || !p.titleValue.trim()}
               onClick={p.onSubmit}
             >
               {p.initial ? "Save promo" : "Create promo"}
