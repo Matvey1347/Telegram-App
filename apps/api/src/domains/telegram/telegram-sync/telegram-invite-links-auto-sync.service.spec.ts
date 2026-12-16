@@ -6,6 +6,7 @@ import {
   inviteLinkAutoSyncChannelWhere,
   TelegramInviteLinksAutoSyncService,
 } from './telegram-invite-links-auto-sync.service';
+import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import {
   INVITE_DISCOVERY_LIMITS,
@@ -237,18 +238,45 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       telegramChatId: null as unknown as string,
       telegramAccessHash: null as unknown as string,
     };
-    const { access, mtproto, service, catalog, membership } = setup(
+    const { prisma, access, mtproto, service, catalog, membership } = setup(
       [publicChannel],
       [],
     );
+    // The real mapper, so a change to how a username-only channel is
+    // referenced breaks this test.
     access.mtprotoChannelReference.mockImplementation(
-      (value: { username: string | null }) => ({ username: value.username }),
+      (value: Parameters<TelegramChannelAccessService['mtprotoChannelReference']>[0]) =>
+        TelegramChannelAccessService.prototype.mtprotoChannelReference.call(
+          undefined,
+          value,
+        ),
     );
 
     const result = await service.syncWorkspace('workspace-1');
 
     expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledWith(
-      expect.objectContaining({ channel: { username: 'public_test' } }),
+      expect.objectContaining({
+        channel: {
+          username: 'public_test',
+          telegramChatId: null,
+          inviteLink: null,
+          telegramAccessHash: null,
+        },
+      }),
+    );
+    // Eligibility never depends on a chat id, access hash or username.
+    const where = (await inviteLinkAutoSyncChannelWhere(
+      prisma as never,
+      'workspace-1',
+    )) as Record<string, unknown>;
+    expect(Object.keys(where)).not.toEqual(
+      expect.arrayContaining(['username']),
+    );
+    expect(Object.keys(where)).not.toEqual(
+      expect.arrayContaining(['telegramChatId']),
+    );
+    expect(Object.keys(where)).not.toEqual(
+      expect.arrayContaining(['telegramAccessHash']),
     );
     expect(catalog.map(({ telegramChannelId }) => telegramChannelId)).toEqual([
       'channel-pub',
