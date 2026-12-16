@@ -3,7 +3,7 @@ id: 31
 title: Роли: инвестор, владелец, продавец, контент-менеджер
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 88
 depends: []
 links: 
