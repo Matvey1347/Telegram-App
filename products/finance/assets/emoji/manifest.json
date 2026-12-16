@@ -1,0 +1,73 @@
+{
+  "name": "groshly",
+  "tones": {
+    "brand": "#3DA35D"
+  },
+  "glyphs": [
+    {
+      "key": "wallet",
+      "fallback": "💰",
+      "tone": "brand"
+    },
+    {
+      "key": "cash",
+      "fallback": "💵",
+      "tone": "brand"
+    },
+    {
+      "key": "card",
+      "fallback": "💳",
+      "tone": "brand"
+    },
+    {
+      "key": "bank",
+      "fallback": "🏦",
+      "tone": "brand"
+    },
+    {
+      "key": "food",
+      "fallback": "🍽️",
+      "tone": "brand"
+    },
+    {
+      "key": "car",
+      "fallback": "🚗",
+      "tone": "brand"
+    },
+    {
+      "key": "home",
+      "fallback": "🏠",
+      "tone": "brand"
+    },
+    {
+      "key": "subscriptions",
+      "fallback": "🔁",
+      "tone": "brand"
+    },
+    {
+      "key": "shopping",
+      "fallback": "🛍️",
+      "tone": "brand"
+    },
+    {
+      "key": "health",
+      "fallback": "💊",
+      "tone": "brand"
+    },
+    {
+      "key": "entertainment",
+      "fallback": "🎬",
+      "tone": "brand"
+    },
+    {
+      "key": "salary",
+      "fallback": "💼",
+      "tone": "brand"
+    },
+    {
+      "key": "tag",
+      "fallback": "🏷️",
+      "tone": "brand"
+    }
+  ]
+}
