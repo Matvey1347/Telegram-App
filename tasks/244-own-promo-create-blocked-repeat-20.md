@@ -1,13 +1,13 @@
 ---
-id: 242
+id: 244
 title: Повтор задачи 20: own channels promoted не создаётся на проде (Create молча отказывает)
 project: nexeloq
 stage: 1
-status: todo
+status: queued
 order: 36
 depends: [20]
 links: apps/web/src/components/features/growth/ad-campaigns/cross-promotion-plan-modal.tsx, apps/web/src/components/features/growth/ad-campaigns/cross-promotion-submit-validation.ts, apps/web/src/components/features/growth/ad-campaigns/own-promotion-publications.ts
-origin: verify
+origin: agent
 estimate: 2
 ---
 Повтор задачи 20. Проверка 2026-12-17 на проде (версия ad627dea, рабочая область `Test`, канал размещения «Test 2», продвигаемый «Test Hi Bot», аккаунт MTProto @tgManage770).
