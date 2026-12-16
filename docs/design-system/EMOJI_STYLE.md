@@ -32,8 +32,9 @@ Nexeloq tokens come from `apps/web/src/app/globals.css`.
 | `neutral` | `#94A3B8` | inactive, empty, skipped                                  |
 
 `#3B82F6` is the site's focus blue (`--focus`): the darker `--action` blue
-loses contrast on Telegram's night background. Groshly uses its own green
-palette (`BRAND_GUIDE.md`, app icon) with the same line, grid and rules.
+loses contrast on Telegram's night background. Groshly uses one tone, Groshly
+green `#3DA35D` (between the app icon's dark green and lime, readable on night
+and day backgrounds), with the same line, grid and rules.
 
 ## Source and build
 

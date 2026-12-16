@@ -51,3 +51,7 @@ test("the check rejects glyph files missing from the manifest", () => {
     /stray\.svg: not listed in manifest\.json/,
   );
 });
+
+test('the Groshly emoji set follows the style contract', () => {
+  assert.deepEqual(checkSet('products/finance/assets/emoji'), []);
+});
