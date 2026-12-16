@@ -181,6 +181,8 @@ function WorkspaceSettings() {
       <ConfirmDeleteModal
         open={workspaceDeleteOpen}
         onClose={() => setWorkspaceDeleteOpen(false)}
+        autoCloseOnConfirm={false}
+        pending={deleteWorkspaceMutation.isPending}
         onConfirm={() => {
           if (!me.data?.workspace.id) return;
           return deleteWorkspaceMutation.mutateAsync(me.data.workspace.id);
