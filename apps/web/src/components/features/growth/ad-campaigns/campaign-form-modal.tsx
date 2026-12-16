@@ -40,6 +40,7 @@ import {
 } from "./campaign-form-draft";
 import { PromoPicker, usePromoChoices } from "./promo-picker";
 import { CampaignInviteLinksSelect } from "./campaign-invite-links-select";
+import { CampaignCreativeSelect } from "./campaign-creative-select";
 import { accountAdCampaignSelectOption } from "./ad-campaign-view-options";
 import { AdFormSkeleton } from "./ad-form-skeleton";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
@@ -130,6 +131,7 @@ function initialValues(row?: CampaignInitial): CampaignValues {
         telegramChannelId: row.telegramChannelId ?? "",
         assignedMemberId:
           row.assignedMemberId ?? row.assignedMember?.id ?? null,
+        workspaceCreativeId: row.workspaceCreativeId ?? null,
         promoIds: Array.isArray(row.promoIds)
           ? row.promoIds
           : row.promoId
@@ -154,6 +156,7 @@ function initialValues(row?: CampaignInitial): CampaignValues {
     : {
         telegramChannelId: "",
         assignedMemberId: null,
+        workspaceCreativeId: null,
         promoIds: [],
         inviteLinkIds: [],
         inviteLinkWindows: {},
@@ -323,6 +326,7 @@ export function CampaignModal({
                 date: value.date,
                 notes: value.notes,
                 assignedMemberId: value.assignedMemberId || null,
+                workspaceCreativeId: value.workspaceCreativeId || null,
                 promoIds: value.promoIds || [],
                 inviteLinkIds: value.inviteLinkIds || [],
                 ...(Number.isFinite(Number(price)) && Number(price) > 0
@@ -456,6 +460,12 @@ export function CampaignModal({
             </FormField>
             <FormField label="Notes">
               <Textarea rows={1} {...register("notes")} />
+            </FormField>
+            <FormField label="Creative">
+              <CampaignCreativeSelect
+                value={watch("workspaceCreativeId") ?? null}
+                onChange={(id) => setValue("workspaceCreativeId", id, { shouldDirty: true })}
+              />
             </FormField>
           </div>
           <input
