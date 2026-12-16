@@ -3,7 +3,7 @@ id: 210
 title: Единый UX создания/сохранения в модалках: лоадер в теле, компактные алерты (примитивы + образцы)
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 210
 depends: []
 links: PR этой задачи; задачи 211-228 (раскатка по всем модалкам); docs/design-system/FORM_PATTERNS.md
