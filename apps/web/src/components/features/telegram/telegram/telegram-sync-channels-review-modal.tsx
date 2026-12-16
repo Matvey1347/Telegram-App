@@ -153,6 +153,7 @@ export function TelegramSyncChannelsReviewModal({
           </Button>
           <Button
             type="button"
+            loading={isSaving}
             disabled={!selectedIds.length || isSaving}
             onClick={() => onSubmit(selectedIds)}
           >
