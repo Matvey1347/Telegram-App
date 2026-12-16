@@ -54,7 +54,7 @@ export function TelegramTextEditorShortcutsModal({ open, onClose }: { open: bool
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={t("telegram.posts.editorComponents.shortcuts.title")} size="md" loading={mutation.isPending}>
+    <Modal open={open} onClose={onClose} title={t("telegram.posts.editorComponents.shortcuts.title")} size="md" loading={mutation.isPending} footer={<div className="flex justify-end"><Button type="button" variant="secondary" loading={mutation.isPending} onClick={() => mutation.mutate({})}><RotateCcw size={15} /> {t("telegram.posts.editorComponents.shortcuts.reset")}</Button></div>}>
       <p className="mb-4 text-sm text-neutral-400">{t("telegram.posts.editorComponents.shortcuts.description")}</p>
       {meQuery.isLoading ? <p className="py-8 text-sm text-neutral-400">{t("telegram.posts.editorComponents.shortcuts.loading")}</p> : (
         <div className="space-y-1">
@@ -79,7 +79,6 @@ export function TelegramTextEditorShortcutsModal({ open, onClose }: { open: bool
         </div>
       )}
       {mutation.isError ? <p className="mt-3 text-xs text-rose-400">{t("telegram.posts.editorComponents.shortcuts.saveError")}</p> : null}
-      <div className="mt-4 flex justify-end"><Button type="button" variant="secondary" loading={mutation.isPending} onClick={() => mutation.mutate({})}><RotateCcw size={15} /> {t("telegram.posts.editorComponents.shortcuts.reset")}</Button></div>
     </Modal>
   );
 }

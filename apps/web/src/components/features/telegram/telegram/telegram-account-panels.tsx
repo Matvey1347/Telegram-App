@@ -2,7 +2,7 @@
 
 import { formatDateTime } from "@/lib/date-format";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TelegramChannelSyncProgressItem } from "@telegram-system/shared";
@@ -578,9 +578,23 @@ function CreateMtprotoModal({
     handleSubmit,
     formState: { errors },
   } = useForm<{ phone: string }>();
+  const formId = useId();
   return (
-    <Modal open={open} onClose={onClose} title="Connect Telegram account" loading={pending}>
-      <form className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Connect Telegram account"
+      loading={pending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={pending}>Save</Button>
+        </div>
+      }
+    >
+      <form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <FormField
           label="Phone"
           required
@@ -591,12 +605,6 @@ function CreateMtprotoModal({
             {...register("phone", { required: true })}
           />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={pending}>Save</Button>
-        </div>
       </form>
     </Modal>
   );
@@ -618,9 +626,23 @@ function CreateBotModal({
     handleSubmit,
     formState: { errors },
   } = useForm<{ botToken: string }>();
+  const formId = useId();
   return (
-    <Modal open={open} onClose={onClose} title="Connect Telegram bot" loading={pending}>
-      <form className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Connect Telegram bot"
+      loading={pending}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={pending}>Connect</Button>
+        </div>
+      }
+    >
+      <form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <FormField
           label="Bot token"
           required
@@ -631,12 +653,6 @@ function CreateBotModal({
             {...register("botToken", { required: true })}
           />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={pending}>Connect</Button>
-        </div>
       </form>
     </Modal>
   );

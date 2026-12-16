@@ -41,6 +41,8 @@ describe("TelegramAccountPasswordModal", () => {
     const { pushToast, onDone } = setup();
     await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
     expect(pushToast).not.toHaveBeenCalledWith(expect.anything(), "loading");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
     release({});
     await waitFor(() => expect(onDone).toHaveBeenCalled());
   });

@@ -1,21 +1,51 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it } from "vitest";
 import { ConfirmDeleteModal } from "./confirm-delete-modal";
 
-describe("ConfirmDeleteModal pending state", () => {
-  it("shows the body loader and disables the footer while pending", () => {
-    render(<ConfirmDeleteModal open entityName="X" pending autoCloseOnConfirm={false} onClose={vi.fn()} onConfirm={vi.fn()} />);
-    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-  });
+const control = { fail: false };
 
-  it("stays open after confirm when autoCloseOnConfirm is false", () => {
-    const onClose = vi.fn();
-    const onConfirm = vi.fn();
-    render(<ConfirmDeleteModal open entityName="X" autoCloseOnConfirm={false} onClose={onClose} onConfirm={onConfirm} />);
+function Harness() {
+  const [open, setOpen] = useState(true);
+  const [pending, setPending] = useState(false);
+  return (
+    <ConfirmDeleteModal
+      open={open}
+      entityName="X"
+      autoCloseOnConfirm={false}
+      pending={pending}
+      onClose={() => setOpen(false)}
+      onConfirm={async () => {
+        setPending(true);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          if (control.fail) throw new Error("nope");
+          setOpen(false);
+        } finally {
+          setPending(false);
+        }
+      }}
+    />
+  );
+}
+
+describe("ConfirmDeleteModal pending state", () => {
+  it("shows the loader with a disabled footer, then closes on success", async () => {
+    control.fail = false;
+    render(<Harness />);
     expect(document.querySelector("[data-modal-loader]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
-    expect(onConfirm).toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("stays open without loader when the action fails", async () => {
+    control.fail = true;
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });
