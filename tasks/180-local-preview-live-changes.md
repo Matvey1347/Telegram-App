@@ -3,7 +3,7 @@ id: 180
 title: Локальное превью: правки агентов видны на localhost:3310 сразу, параллельно с CI и мерджем
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 0
 depends: [162, 163]
 links: слова владельца 2026-12-15 (очень недоволен: на localhost:3310 правки не видны до мерджа и ручного перезапуска); docs/local-ai-posting.md; docs/agents/ENGINEERING_RULES.md#acceptance-local-first; scripts/dev/dev-ai-posting-preview.mjs
@@ -17,3 +17,5 @@ estimate: 3
 Приёмка (локально, до мержа): тесты `dev-ai-posting-preview-git.test.mjs` (merge, откат конфликта, refresh, блокировка); на отдельных портах 3311/4311 влита открытая ветка `task-167-remove-mass-publications-button` и изменение появилось в браузере без ручного перезапуска. После выката только смоук.
 
 Приёмка локально (2026-12-16): PR #556 влит; `dev-ai-posting-preview-git.test.mjs` 10/10; на портах 3311/4311 стек запущен из превью (`--start`), ветка с изменением `<title>` влита командой preview, заголовок на http://localhost:3311 сменился без перезапуска; ветка снята `--refresh`, стек остановлен. Ветка task-167 к этому моменту уже в main (squash #560), поэтому демонстрация шла на временной ветке.
+
+проверено: 2026-12-16 UTC, версия api ce06ad7c / web 3e1c6bd4 (оба содержат PR #556 2046ff63), смоук: `dev-ai-posting-preview-git.test.mjs` 10/10 на коде деплоя, `pnpm dev:ai-posting:preview` и `:reset` на месте в package.json, подсказка в delegate.mjs есть; прод-данные не создавались, чистить нечего.
