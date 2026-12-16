@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type {
   FeatureDefinition,
   WorkspaceRoleContract,
@@ -80,6 +80,7 @@ export function RoleEditor({
   onClose,
   onSave,
 }: Props) {
+  const formId = useId();
   const [name, setName] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
@@ -147,10 +148,22 @@ export function RoleEditor({
     <Modal
       open={open}
       onClose={onClose}
+      loading={saving}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={saving} disabled={!name.trim()}>
+            Save role
+          </Button>
+        </div>
+      }
       title={role ? `Edit ${role.name}` : "Create role"}
       size="xl"
     >
       <form
+        id={formId}
         className="space-y-5"
         onSubmit={(event) => {
           event.preventDefault();
@@ -351,14 +364,6 @@ export function RoleEditor({
             Access overview
           </p>
           <p className="mt-2 text-sm text-neutral-200">{summary}</p>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!name.trim() || saving}>
-            {saving ? "Saving…" : "Save role"}
-          </Button>
         </div>
       </form>
     </Modal>

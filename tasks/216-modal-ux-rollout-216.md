@@ -3,7 +3,7 @@ id: 216
 title: Единый UX сохранения в модалках: Nexeloq Telegram: посты, группы постов, публикации, расписания, календарь (часть 1)
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 216
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»

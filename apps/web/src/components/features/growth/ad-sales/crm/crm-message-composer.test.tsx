@@ -6,6 +6,7 @@ import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-
 import userEvent from "@testing-library/user-event";
 import { createRef, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useInboxViewport } from "./use-inbox-viewport";
 import { CrmMessageComposer, type CrmMessageComposerHandle } from "./crm-message-composer";
 import { copilotDraft } from "./copilot/copilot-fixtures.test-support";
 import { I18nProvider } from "@/providers/i18n-provider";
@@ -34,6 +35,27 @@ const composer = (onSend: (text: string, key: string) => Promise<boolean>, works
 beforeEach(() => localStorage.clear());
 
 describe("CRM message composer drafts", () => {
+  it("drops its safe-area inset while the keyboard lifts the viewport and restores it after", () => {
+    const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
+    vi.stubGlobal("visualViewport", viewport);
+    vi.stubGlobal("innerWidth", 390);
+    vi.stubGlobal("innerHeight", 844);
+    function Dialog() {
+      const ref = useInboxViewport(true);
+      return <div ref={ref} data-testid="inbox">{composer(vi.fn())}</div>;
+    }
+    render(<Dialog />);
+    const inbox = screen.getByTestId("inbox");
+    const input = screen.getByRole("textbox", { name: "Message text" });
+    expect(input.closest("[class*='--chat-safe-bottom']")).not.toBeNull();
+    expect(inbox.style.getPropertyValue("--chat-safe-bottom")).toContain("safe-area-inset-bottom");
+    act(() => { input.focus(); viewport.height = 500; viewport.dispatchEvent(new Event("resize")); });
+    expect(inbox.style.getPropertyValue("--chat-safe-bottom")).toBe("0px");
+    act(() => { viewport.height = 844; viewport.dispatchEvent(new Event("resize")); });
+    expect(inbox.style.getPropertyValue("--chat-safe-bottom")).toContain("safe-area-inset-bottom");
+    vi.unstubAllGlobals();
+  });
+
   it("uses the selected language for the message placeholder", () => {
     render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ common: commonRu }}>
       {composer(vi.fn())}

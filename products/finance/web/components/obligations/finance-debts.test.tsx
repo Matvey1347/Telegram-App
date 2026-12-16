@@ -1,3 +1,4 @@
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -56,12 +57,14 @@ function renderDebts(onQuickCreateClose?: () => void) {
   return {
     client,
     ...render(
+      <FinanceFeedbackProvider>
       <QueryClientProvider client={client}>
         <FinanceDebts
           botId="bot" profileId="profile" locale="en" timezone="UTC"
           onQuickCreateClose={onQuickCreateClose}
         />
-      </QueryClientProvider>,
+      </QueryClientProvider>
+      </FinanceFeedbackProvider>,
     ),
   };
 }
@@ -181,6 +184,7 @@ describe("FinanceDebts", () => {
     fireEvent.change(within(dialog).getByLabelText("Amount"), { target: { value: "12" } });
     fireEvent.click(create);
     await within(dialog).findByRole("button", { name: "Check / retry repayment" });
+    expect(await screen.findByText(/could not be/i)).toBeInTheDocument();
     const first = api.settleDebt.mock.calls[0];
     unmount();
 

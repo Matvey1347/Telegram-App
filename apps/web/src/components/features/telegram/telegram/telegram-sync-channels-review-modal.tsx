@@ -46,6 +46,7 @@ export function TelegramSyncChannelsReviewModal({
     <Modal
       open
       onClose={onClose}
+      loading={isSaving}
       title={`Sync channels: ${accountName}`}
       leadingHeaderAction={
         <TelegramEntityAvatar
@@ -152,6 +153,7 @@ export function TelegramSyncChannelsReviewModal({
           </Button>
           <Button
             type="button"
+            loading={isSaving}
             disabled={!selectedIds.length || isSaving}
             onClick={() => onSubmit(selectedIds)}
           >

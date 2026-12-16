@@ -1,8 +1,9 @@
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { FinanceInvestmentActionModal } from "@consumer-finance/web/components/investments/finance-investment-action-modal";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
-  render,
+  render as baseRender,
   screen,
   waitFor,
   within,
@@ -10,6 +11,9 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceInvestmentDetailScreen } from "@consumer-finance/web/components/investments/finance-investment-detail";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -127,7 +131,6 @@ describe("FinanceInvestmentActionModal amounts", () => {
         valuations={[]}
         locale="en"
         pending={false}
-        error={false}
         onClose={vi.fn()}
         onSubmit={onSubmit}
       />,
@@ -260,13 +263,17 @@ describe("FinanceInvestmentDetailScreen histories", () => {
     expect(amount).not.toBeNull();
     fireEvent.change(amount!, { target: { value: "12" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Valuation" }));
-    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    expect(
+      await screen.findByText("The investment action could not be completed."),
+    ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Valuation" }));
     await waitFor(() => expect(api.addValuation).toHaveBeenCalledTimes(2));
 
     expect(api.addValuation.mock.calls[0][2].idempotencyKey).toBe(
       api.addValuation.mock.calls[1][2].idempotencyKey,
     );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
   });
 
   it("omits a superseded valuation from the effective trend", async () => {
@@ -344,3 +351,25 @@ describe("FinanceInvestmentDetailScreen histories", () => {
     ).toBe(true);
   });
 });
+
+describe("FinanceInvestmentActionModal save UX", () => {
+  const props = {
+    open: true,
+    action: "VALUATION" as const,
+    investment,
+    accounts: [],
+    valuations: [],
+    locale: "en" as const,
+    onClose: vi.fn(),
+    onSubmit: vi.fn(),
+  };
+
+  it("shows the body loader and a disabled footer while pending, without Processing text", () => {
+    render(<FinanceInvestmentActionModal {...props} pending />);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(dialog.querySelector("footer fieldset")).toBeDisabled();
+    expect(screen.queryByText(/Processing/)).toBeNull();
+  });
+});
+

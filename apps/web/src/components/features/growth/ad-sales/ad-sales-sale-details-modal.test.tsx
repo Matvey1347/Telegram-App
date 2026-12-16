@@ -1,7 +1,16 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render as baseRender, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { ToastProvider } from "@/providers/toast-provider";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
+
+// The delete-payment window reports its result through the app alert host.
+function render(ui: ReactElement) {
+  const wrap = (element: ReactElement) => <ToastProvider>{element}</ToastProvider>;
+  const view = baseRender(wrap(ui));
+  return { ...view, rerender: (next: ReactElement) => view.rerender(wrap(next)) };
+}
 // The API's real allocation validator (Prisma Decimal arithmetic), for the form → JSON → server contract.
 // The API's real allocation validator and Decimal (Prisma, 20 significant digits, half up).
 import { decimal, keptByServer, validatePaymentAllocations } from "./payment-server.test-support";
@@ -545,6 +554,36 @@ describe("SaleDetailsModal", () => {
       }),
     );
     expect(screen.getByText("No finance transaction linked")).toBeTruthy();
+  });
+
+  it("keeps the delete window open with its input and no loader when deleting the linked transaction fails", async () => {
+    const user = userEvent.setup();
+    const onDeletePayment = vi.fn().mockRejectedValue(new Error("Server said no"));
+    render(
+      <SaleDetailsModal
+        open
+        onClose={vi.fn()}
+        sale={sale}
+        accounts={[]}
+        channels={[]}
+        productsByChannelId={{}}
+        settings={undefined}
+        rates={undefined}
+        onSave={vi.fn()}
+        onAction={vi.fn()}
+        onDeletePayment={onDeletePayment}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Delete transaction" }));
+    await user.type(screen.getByPlaceholderText("finance transaction"), "finance transaction");
+    await user.click(screen.getAllByRole("button", { name: "Delete transaction" })[1]);
+
+    await waitFor(() => expect(onDeletePayment).toHaveBeenCalled());
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+    expect(screen.getByPlaceholderText("finance transaction")).toHaveValue("finance transaction");
+    expect(screen.getAllByRole("button", { name: "Delete transaction" })[1]).toBeEnabled();
   });
 
   it("creates a transaction inside the deal with automatic allocation and an idempotent retry", async () => {
