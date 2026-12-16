@@ -55,6 +55,10 @@ describe("RoleEditor", () => {
     render(<RoleEditor open role={null} features={[mtproto]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByRole("button", { name: "No access" }).className).toContain("bg-blue-600");
     expect(screen.getByRole("button", { name: "Full access" }).className).not.toContain("bg-blue-600");
+    fireEvent.click(screen.getByRole("button", { name: "Full access" }));
+    expect(screen.getByRole("button", { name: "Full access" }).className).toContain("bg-blue-600");
+    fireEvent.click(screen.getByRole("button", { name: "Own data" }));
+    expect(screen.getByRole("button", { name: "Own data" }).className).toContain("bg-blue-600");
   });
 
   it.each(["ALLOWLIST", "DENYLIST"] as const)("revokes sensitive actions for View and No access in %s", (mode) => {
