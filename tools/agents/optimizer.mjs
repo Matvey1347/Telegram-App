@@ -55,6 +55,24 @@ export function duplicatePrGroups(prs) {
   return Object.entries(groups).map(([id, g]) => [id, g.filter((a) => g.some((b) => b !== a && overlaps(a, b))).map((p) => p.number)]).filter(([, n]) => n.length > 1);
 }
 
+// Changed files only for tasks with several open PRs (saves API calls), all pages;
+// a failed request leaves that PR without files (never a duplicate) and does not stop the report.
+export async function loadPrFiles(prs, get) {
+  const perTask = {};
+  for (const p of prs) { const id = prTaskId(p); if (id) (perTask[id] ??= []).push(p); }
+  for (const p of Object.values(perTask).filter((g) => g.length > 1).flat()) {
+    try {
+      const files = [];
+      for (let page = 1; ; page++) {
+        const batch = await get(`/pulls/${p.number}/files?per_page=100&page=${page}`);
+        files.push(...batch.map((f) => f.filename));
+        if (batch.length < 100) break;
+      }
+      p.files = files;
+    } catch { /* skipped: no files, no duplicate verdict */ }
+  }
+}
+
 // Compact, model-free report: only numbers and short lines.
 export function buildReport({ usage = {}, prs = [], ciQueued = 0, ciSuperseded = 0, dispatchLines = [], exhausted = {}, now = Date.now() }) {
   const ratio = costRatio(usage);
@@ -110,12 +128,7 @@ const read = (f, d) => { try { return JSON.parse(readFileSync(join(DIR, f), "utf
 async function main(dryRun) {
   const usage = read("usage-state.json", {});
   const prs = (await github("/pulls?state=open&per_page=100")).map((p) => ({ number: p.number, head: p.head.ref, base: p.base.ref, title: p.title }));
-  // Changed files only for tasks with several open PRs (saves API calls).
-  const perTask = {};
-  for (const p of prs) { const id = prTaskId(p); if (id) (perTask[id] ??= []).push(p); }
-  for (const g of Object.values(perTask).filter((g) => g.length > 1)) {
-    for (const p of g) p.files = (await github(`/pulls/${p.number}/files?per_page=100`)).map((f) => f.filename);
-  }
+  await loadPrFiles(prs, github);
   const queued = (await github("/actions/runs?status=queued&per_page=100")).workflow_runs ?? [];
   const seen = new Set();
   let superseded = 0;

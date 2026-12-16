@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMIT_TICKS_MIN, QUIET_MS, buildReport, duplicatePrGroups, launchThread, pickThread, sh, shouldSend } from "./optimizer.mjs";
+import { LIMIT_TICKS_MIN, QUIET_MS, buildReport, duplicatePrGroups, launchThread, loadPrFiles, pickThread, sh, shouldSend } from "./optimizer.mjs";
 import { attribute, classifyCwd } from "./usage-collect.mjs";
 
 const usage = (coord, dev) => ({ coordination: { usd: coord }, perTask: { 1: { usd: dev } } });
@@ -102,4 +102,21 @@ test("duplicate PRs need >half shared files; slices and stacked PRs are not dupl
   assert.deepEqual(ids([pr(1, "r7-a", ["a", "b"]), pr(2, "r7-b", ["a", "b"], "r7-a")]), [], "stack: base is the other head");
   assert.deepEqual(ids([pr(1, "r7-a", ["a", "b"]), pr(2, "r7-b")]), [], "unknown files are not a duplicate");
   assert.deepEqual(duplicatePrGroups([pr(1, "r7-a", ["a"]), pr(2, "r7-b", ["a"]), pr(3, "r7-c", ["q"])])[0][1], [1, 2]);
+});
+
+test("PR files are loaded across all pages; a failed request skips only that PR", async () => {
+  const names = (from, n) => Array.from({ length: n }, (_, i) => ({ filename: `f${from + i}` }));
+  const calls = [];
+  const get = async (path) => {
+    calls.push(path);
+    if (path.startsWith("/pulls/1/files")) return path.endsWith("page=1") ? names(0, 100) : path.endsWith("page=2") ? names(100, 30) : [];
+    if (path.startsWith("/pulls/2/files")) throw new Error("GitHub 502");
+    return names(0, 2);
+  };
+  const prs = [{ number: 1, head: "r7-a" }, { number: 2, head: "r7-b" }, { number: 3, head: "r7-c" }, { number: 4, head: "r9-x" }];
+  await loadPrFiles(prs, get);
+  assert.equal(prs[0].files.length, 130, "both pages are read");
+  assert.equal(prs[1].files, undefined, "failed PR is skipped, not fatal");
+  assert.equal(prs[3].files, undefined, "single-PR task is not fetched");
+  assert.deepEqual(duplicatePrGroups(prs), [["7", [1, 3]]], "skipped PR is never a duplicate");
 });
