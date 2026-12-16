@@ -232,6 +232,21 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     expect(row).toMatchObject({ status: 'READY', sourceId: 'backup-bot' });
   });
 
+  it('rejects unknown journal statuses in the migrated database', async () => {
+    await journal.begin(input());
+    await expect(
+      db.telegramManagedPostSendOperation.updateMany({
+        where: { postId },
+        data: { status: 'INVALID_STATUS' },
+      }),
+    ).rejects.toThrow();
+    expect(
+      await db.telegramManagedPostSendOperation.findFirstOrThrow({
+        where: { postId },
+      }),
+    ).toMatchObject({ status: 'STARTED' });
+  });
+
   it('does not switch an uncertain, accepted or content-blocked operation', async () => {
     for (const status of ['STARTED', 'UNKNOWN', 'ACKED', 'BLOCKED']) {
       await db.telegramManagedPostSendOperation.deleteMany({
