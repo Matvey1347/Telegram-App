@@ -9,6 +9,7 @@ const copy = {
     deleteDescription:
       "The budget limit will be removed. Existing transactions will stay unchanged.",
     saveBudget: "Save budget",
+    budgetSaveError: "Could not save the budget.",
     editBudget: "Edit budget",
     deleteBudget: "Delete budget",
     exceeded: "Exceeded",
@@ -34,6 +35,7 @@ const copy = {
     deleteDescription:
       "Ліміт бюджету буде видалено. Наявні операції не зміняться.",
     saveBudget: "Зберегти бюджет",
+    budgetSaveError: "Не вдалося зберегти бюджет.",
     editBudget: "Редагувати бюджет",
     deleteBudget: "Видалити бюджет",
     exceeded: "Перевищено",
@@ -59,6 +61,7 @@ const copy = {
     deleteDescription:
       "Лимит бюджета будет удалён. Существующие операции не изменятся.",
     saveBudget: "Сохранить бюджет",
+    budgetSaveError: "Не удалось сохранить бюджет.",
     editBudget: "Редактировать бюджет",
     deleteBudget: "Удалить бюджет",
     exceeded: "Превышено",
