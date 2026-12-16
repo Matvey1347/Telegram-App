@@ -73,7 +73,7 @@ describe('CrossPromotionPlanBotNotificationService', () => {
         workspaceId: 'workspace-1',
         userId: 'user-1',
         parseMode: 'HTML',
-        text: expect.stringContaining('✅ <b>Пост заплановано</b>'),
+        text: expect.stringContaining('<tg-emoji emoji-id="5834678995345482162">✅</tg-emoji> <b>Пост заплановано</b>'),
       }),
     );
     const text = notifications.sendToWorkspaceUser.mock.calls[0][0].text;
@@ -207,7 +207,7 @@ describe('CrossPromotionPlanBotNotificationService', () => {
 
     const preview = await service.preview('user-1', 'plan-1');
 
-    expect(preview.text).toContain('✅ <b>Пости опубліковано</b>');
+    expect(preview.text).toContain('<tg-emoji emoji-id="5834678995345482162">✅</tg-emoji> <b>Пости опубліковано</b>');
     expect(preview.text).toContain('<b>Пост «Готовий пост»:</b>');
     expect(preview.text).toContain(
       '— <a href="https://t.me/women_power/123">Пост</a>',
