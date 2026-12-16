@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/providers/toast-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -223,6 +223,84 @@ describe("Telegram group modals: one save/action UX", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Move post" }));
     await waitFor(() => expect(onMoved).toHaveBeenCalledTimes(1));
+  });
+
+  it("closes through the parent on success and shows one success alert (form, add posts, move)", async () => {
+    api.createPostGroup.mockResolvedValue({ id: "g1" });
+    api.addPostsToGroup.mockResolvedValue(undefined);
+    api.moveManagedPost.mockResolvedValue({
+      total: 1,
+      successCount: 1,
+      failedCount: 0,
+      skippedCount: 0,
+      results: [{ action: "MOVED", success: true, skipped: false }],
+    });
+    function Parent() {
+      const [step, setStep] = useState<"form" | "add" | "move" | "done">(
+        "form",
+      );
+      const next = (to: "add" | "move" | "done") => async () => setStep(to);
+      if (step === "form")
+        return (
+          <GroupFormModal
+            value="new"
+            channelId="c1"
+            onClose={vi.fn()}
+            onSaved={next("add")}
+          />
+        );
+      if (step === "add")
+        return (
+          <AddPostsModal
+            group={{ id: "g1" } as never}
+            posts={[
+              {
+                id: "p1",
+                title: "First post",
+                status: "DRAFT",
+                groupId: null,
+              } as never,
+            ]}
+            onPageChange={vi.fn()}
+            onPageSizeChange={vi.fn()}
+            loading={false}
+            onClose={vi.fn()}
+            onAdded={next("move")}
+          />
+        );
+      if (step === "move")
+        return (
+          <MovePostModal
+            post={{ id: "p1" } as never}
+            channels={[{ id: "c2", title: "Target", photoUrl: null } as never]}
+            sourceChannelId="c1"
+            onClose={vi.fn()}
+            onMoved={next("done")}
+          />
+        );
+      return <p>closed</p>;
+    }
+    view(<Parent />);
+
+    fireEvent.change(screen.getAllByRole("textbox")[0], {
+      target: { value: "Spring" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save group" }));
+    expect(await screen.findByText("Group saved")).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
+    expect(
+      await screen.findByText("Posts added to the group"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /target channel|select/i }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Target" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move post" }));
+    expect(await screen.findByText("closed")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it.each([
