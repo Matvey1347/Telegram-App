@@ -1,0 +1,66 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ConfiguredSystemBotProfileModal } from "./configured-system-bot-profile-modal";
+import { RuntimeProfileModal } from "./runtime-profile-modal";
+import { TelegramBotActionModals } from "./telegram-bot-action-modals";
+import { BotAdLinkDialog } from "./ads/bot-ad-placement-dialogs";
+
+const bot = {
+  id: "b1",
+  label: "Bot",
+  applicationType: "FINANCE",
+  applications: [],
+  runtimes: [],
+} as never;
+
+function expectBusy() {
+  expect(screen.getByRole("status")).toBeInTheDocument();
+  expect(screen.queryByText(/Processing|Creating…|Saving…|Connecting|Verifying/)).toBeNull();
+}
+
+describe("Telegram bot modals save UX", () => {
+  it("runtime profile: loader while saving, no loader while idle (error keeps data)", () => {
+    const props = { config: { environment: "LOCAL", bot } as never, onClose: vi.fn(), onSubmit: vi.fn() };
+    const { rerender } = render(<RuntimeProfileModal {...props} saving={false} />);
+    fireEvent.change(screen.getByPlaceholderText("Finance Bot"), { target: { value: "New name" } });
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<RuntimeProfileModal {...props} saving />);
+    expectBusy();
+    rerender(<RuntimeProfileModal {...props} saving={false} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByDisplayValue("New name")).toBeInTheDocument();
+  });
+
+  it("create bot and runtime token modals show the body loader while saving", () => {
+    const base = {
+      createOpen: true, onCreateClose: vi.fn(), onCreate: vi.fn(),
+      switching: null, switchingSaving: false, onSwitchClose: vi.fn(), onSwitch: vi.fn(),
+      runtimeConfig: null, runtimeSaving: false, onRuntimeClose: vi.fn(), onRuntimeSave: vi.fn(),
+      profileConfig: null, profileSaving: false, onProfileClose: vi.fn(), onProfileSave: vi.fn(),
+      deleteConfirmation: null, onDeleteConfirmationClose: vi.fn(), onConfirmDelete: vi.fn(),
+      deleteChoice: null, onDeleteChoiceClose: vi.fn(), onDeleteChoiceRuntime: vi.fn(), onDeleteChoiceBot: vi.fn(),
+    };
+    const { rerender } = render(<TelegramBotActionModals {...base} createSaving={false} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<TelegramBotActionModals {...base} createSaving />);
+    expectBusy();
+    rerender(<TelegramBotActionModals {...base} createOpen={false} createSaving={false}
+      runtimeConfig={{ bot, environment: "LOCAL" }} runtimeSaving />);
+    expectBusy();
+    rerender(<TelegramBotActionModals {...base} createOpen={false} createSaving={false}
+      switching={bot} switchingSaving />);
+    expectBusy();
+  });
+
+  it("configured profile modal shows the loader while saving", () => {
+    render(<ConfiguredSystemBotProfileModal open applicationType="FINANCE" runtimes={[]} environment="LOCAL"
+      saving onClose={vi.fn()} onEnvironmentChange={vi.fn()} onSubmit={vi.fn()} />);
+    expectBusy();
+  });
+
+  it("invite link dialog shows the loader while pending", () => {
+    render(<BotAdLinkDialog seed={{ title: "T" } as never} pending channels={[]} loading={false}
+      channelsError={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expectBusy();
+  });
+});

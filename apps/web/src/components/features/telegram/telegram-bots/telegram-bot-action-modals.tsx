@@ -171,7 +171,7 @@ function CreateBotModal({
     formState: { errors },
   } = useForm<{ botToken: string }>();
   return (
-    <Modal open={open} onClose={onClose} title="Connect Telegram bot">
+    <Modal open={open} onClose={onClose} title="Connect Telegram bot" loading={saving}>
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
         <FormField
           label="Bot token"
@@ -187,8 +187,8 @@ function CreateBotModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Connecting" : "Connect"}
+          <Button type="submit" loading={saving}>
+            Connect
           </Button>
         </div>
       </form>
@@ -215,6 +215,7 @@ function RuntimeTokenModal({
     <Modal
       open
       onClose={onClose}
+      loading={saving}
       title={`${exists ? "Update" : "Connect"} ${config.environment === "LOCAL" ? "local" : "production"} runtime`}
     >
       <form
@@ -243,8 +244,8 @@ function RuntimeTokenModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving || !botToken.trim()}>
-            {saving ? "Verifying" : exists ? "Save token" : "Connect runtime"}
+          <Button type="submit" loading={saving} disabled={!botToken.trim()}>
+            {exists ? "Save token" : "Connect runtime"}
           </Button>
         </div>
       </form>
@@ -264,7 +265,7 @@ function SwitchApplicationModal({
   onSubmit: (applicationType: TelegramBotApplicationType) => void;
 }) {
   return (
-    <Modal open onClose={onClose} title="Change bot app">
+    <Modal open onClose={onClose} title="Change bot app" loading={saving}>
       <SwitchApplicationForm
         key={bot.id}
         bot={bot}
@@ -351,10 +352,8 @@ export function SwitchApplicationForm({
         <Button variant="secondary" type="button" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={disabled}>
-          {saving
-            ? "Changing"
-            : applicationType === "NONE"
+        <Button type="submit" loading={saving} disabled={disabled}>
+          {applicationType === "NONE"
               ? "Disable runtime"
               : `Switch to ${selected?.label || "app"}`}
         </Button>

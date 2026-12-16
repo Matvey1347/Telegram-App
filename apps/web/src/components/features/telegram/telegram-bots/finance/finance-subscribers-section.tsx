@@ -244,6 +244,7 @@ function UserSupportModal({
     <Modal
       open={Boolean(user)}
       onClose={onClose}
+      loading={grant.isPending || repair.isPending}
       title={`Support · ${displayName}`}
     >
       <div className="space-y-5">
@@ -282,10 +283,11 @@ function UserSupportModal({
           </div>
           <Button
             className="mt-2"
-            disabled={!planId || grant.isPending}
+            loading={grant.isPending}
+            disabled={!planId}
             onClick={() => grant.mutate()}
           >
-            {grant.isPending ? "Granting…" : "Gift access"}
+            Gift access
           </Button>
           {grant.isError ? (
             <p className="mt-2 text-sm text-rose-300">

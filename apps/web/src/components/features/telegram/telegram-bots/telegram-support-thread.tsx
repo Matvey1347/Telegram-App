@@ -205,7 +205,7 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
         />
       </>}
     />
-    <Modal open={Boolean(action)} onClose={() => { if (!change.isPending) setAction(undefined); }}
+    <Modal open={Boolean(action)} loading={change.isPending} onClose={() => setAction(undefined)}
       title={action?.kind === "delete" ? "Delete message?" : "Edit message"} size="sm">
       {action?.kind === "delete"
         ? <p className="text-sm text-neutral-300">The message will be deleted from the Telegram conversation.</p>
@@ -215,7 +215,8 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="secondary" disabled={change.isPending} onClick={() => setAction(undefined)}>Cancel</Button>
         <Button variant={action?.kind === "delete" ? "danger" : undefined}
-          disabled={!action || change.isPending || (action.kind === "edit" && !action.text.trim())}
+          loading={change.isPending}
+          disabled={!action || (action.kind === "edit" && !action.text.trim())}
           onClick={() => { if (action) change.mutate(action); }}>
           {action?.kind === "delete" ? "Delete message" : "Save changes"}
         </Button>

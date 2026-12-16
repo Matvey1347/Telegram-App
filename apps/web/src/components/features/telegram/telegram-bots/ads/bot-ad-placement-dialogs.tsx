@@ -53,7 +53,8 @@ export function BotAdLinkDialog({
     <Modal
       open
       title="Create invite link"
-      onClose={pending ? () => {} : onClose}
+      loading={pending}
+      onClose={onClose}
       size="sm"
     >
       <form
@@ -107,8 +108,8 @@ export function BotAdLinkDialog({
           >
             Cancel
           </Button>
-          <Button type="submit" disabled={disabled}>
-            {pending ? "Creating…" : "Create link"}
+          <Button type="submit" loading={pending} disabled={disabled}>
+            Create link
           </Button>
         </div>
       </form>
@@ -163,7 +164,8 @@ export function BotAdPublishDialog({
     <Modal
       open
       title="Publish placement"
-      onClose={pending ? () => {} : onClose}
+      loading={pending}
+      onClose={onClose}
       size="sm"
     >
       <form
@@ -230,8 +232,8 @@ export function BotAdPublishDialog({
           >
             Cancel
           </Button>
-          <Button type="submit" disabled={disabled}>
-            {pending ? "Saving…" : mode === "now" ? "Publish now" : "Schedule"}
+          <Button type="submit" loading={pending} disabled={disabled}>
+            {mode === "now" ? "Publish now" : "Schedule"}
           </Button>
         </div>
       </form>

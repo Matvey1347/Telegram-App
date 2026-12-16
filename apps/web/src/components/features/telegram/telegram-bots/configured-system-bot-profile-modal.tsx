@@ -29,7 +29,7 @@ export function ConfiguredSystemBotProfileModal({
   const nameChanged = name.trim() !== (runtime?.name ?? "").trim();
   const descriptionChanged = description !== (runtime?.description ?? "");
   return (
-    <Modal open={open} onClose={onClose} title="Edit bot" size="md">
+    <Modal open={open} onClose={onClose} title="Edit bot" size="md" loading={saving}>
       <form className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         onSubmit({
@@ -58,7 +58,7 @@ export function ConfiguredSystemBotProfileModal({
         </FormField>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving || (!nameChanged && !descriptionChanged)}>{saving ? "Saving" : "Save bot"}</Button>
+          <Button type="submit" loading={saving} disabled={!nameChanged && !descriptionChanged}>Save bot</Button>
         </div>
       </form>
     </Modal>

@@ -242,7 +242,7 @@ export function BotAdCampaignDialog({
   }
 
   return (
-    <Modal open title="Create placement campaign" size="sm" onClose={close}>
+    <Modal open title="Create placement campaign" size="sm" loading={pending} onClose={close}>
       {drafts.pendingDrafts.length ? (
         <ModalDraftPicker
           drafts={drafts.pendingDrafts}
@@ -413,8 +413,8 @@ export function BotAdCampaignDialog({
             >
               Save as draft
             </Button>
-            <Button type="submit" disabled={disabled}>
-              {pending ? "Creating…" : "Create campaign"}
+            <Button type="submit" loading={pending} disabled={disabled}>
+              Create campaign
             </Button>
           </div>
         </form>

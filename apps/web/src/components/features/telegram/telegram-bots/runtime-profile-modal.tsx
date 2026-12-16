@@ -31,6 +31,7 @@ export function RuntimeProfileModal({
     <Modal
       open={Boolean(config)}
       onClose={onClose}
+      loading={saving}
       title={`Edit ${config?.environment === "LOCAL" ? "local" : "production"} Telegram profile`}
     >
       <form
@@ -85,15 +86,10 @@ export function RuntimeProfileModal({
           </Button>
           <Button
             type="submit"
-            disabled={
-              saving || !confirmed || !name.trim()
-            }
+            loading={saving}
+            disabled={!confirmed || !name.trim()}
           >
-            {saving
-              ? "Updating Telegram"
-              : financeBot
-                ? "Update bot name"
-                : "Update Telegram profile"}
+            {financeBot ? "Update bot name" : "Update Telegram profile"}
           </Button>
         </div>
       </form>
