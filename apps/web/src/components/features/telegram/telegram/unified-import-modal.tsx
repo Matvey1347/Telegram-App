@@ -47,7 +47,7 @@ export function UnifiedImportModal({
   onClose: () => void;
   onApplied: () => Promise<void>;
 }) {
-  const { pushToast, startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
   const { t } = useI18n();
   const [raw, setRaw] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
@@ -166,14 +166,6 @@ export function UnifiedImportModal({
   const apply = async () => {
     if (!parsed.manifest || !preview?.valid) return;
     const controller = new AbortController();
-    const operation = startOperation({
-      id: `unified-import:${channelId}`,
-      title: t("telegram.posts.import.unifiedTitle"),
-      message: t("telegram.posts.import.progressStarting"),
-      current: 0,
-      total: 0,
-      onCancel: () => controller.abort(),
-    });
     setApplyBusy(true);
     setProgressEntries([]);
     setProgressStatus("running");
@@ -201,17 +193,6 @@ export function UnifiedImportModal({
             streamedManifest = nextManifest;
             setRaw(JSON.stringify(streamedManifest, null, 2));
           }
-          const summary = summarizeUnifiedImportProgress(streamedEntries);
-          operation.update({
-            message: `${item.action ?? item.section}: ${item.label ?? item.message}`,
-            current,
-            total,
-            progressSummary: {
-              successful: successfulUnifiedImportProgressCount(summary),
-              failed: summary.failed,
-            },
-            details: t("telegram.posts.import.progressCounts", summary),
-          });
         },
         { signal: controller.signal },
       );
@@ -235,16 +216,18 @@ export function UnifiedImportModal({
       );
       if (failed) {
         setProgressStatus("completed-with-errors");
-        operation.fail({
-          message: `${t("telegram.posts.import.unifiedPartial", { count: failed })} ${countMessage}`,
-        });
+        pushToast(
+          `${t("telegram.posts.import.unifiedPartial", { count: failed })} ${countMessage}`,
+          "error",
+        );
       } else {
         setProgressStatus("completed");
-        operation.succeed({
-          message: `${t("telegram.posts.import.unifiedApplied", {
+        pushToast(
+          `${t("telegram.posts.import.unifiedApplied", {
             hash: result.manifestHash.slice(0, 8),
           })} ${countMessage}`,
-        });
+          "success",
+        );
       }
     } catch (error) {
       if (controller.signal.aborted) {
@@ -255,7 +238,6 @@ export function UnifiedImportModal({
         });
         setProgressStatus("cancelled");
         setProgressError(stoppedMessage);
-        operation.dismiss();
         pushToast(stoppedMessage, "info");
       } else {
         const errorMessage =
@@ -264,9 +246,7 @@ export function UnifiedImportModal({
             : t("telegram.posts.import.unifiedApplyError");
         setProgressStatus("failed");
         setProgressError(errorMessage);
-        operation.fail({
-          message: errorMessage,
-        });
+        pushToast(errorMessage, "error");
       }
     } finally {
       setApplyBusy(false);
@@ -279,6 +259,7 @@ export function UnifiedImportModal({
       onClose={onClose}
       title={t("telegram.posts.import.unifiedTitle")}
       size="xl"
+      loading={applyBusy}
     >
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -386,18 +367,17 @@ export function UnifiedImportModal({
           ) : (
             <span />
           )}
-          <Button
-            type="button"
-            disabled={!preview?.valid || previewBusy || applyBusy}
-            onClick={() => void apply()}
-          >
-            {applyBusy ? (
-              <LoaderCircle className="animate-spin" size={16} />
-            ) : (
-              <CheckCircle2 size={16} />
-            )}
-            {t("common.import")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              loading={applyBusy}
+              disabled={!preview?.valid || previewBusy || applyBusy}
+              onClick={() => void apply()}
+            >
+              {applyBusy ? null : <CheckCircle2 size={16} />}
+              {t("common.import")}
+            </Button>
+          </div>
         </div>
       </div>
     </Modal>
