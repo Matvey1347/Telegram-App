@@ -179,6 +179,36 @@ describe("source import modal save UX", () => {
     expect(setProgress).not.toHaveBeenCalled();
   });
 
+  it("keeps the window open and lists failed sources after a partial import", async () => {
+    vi.spyOn(leadDiscoveryApi, "importSources").mockResolvedValue({
+      created: 0,
+      existing: 0,
+      errors: [{ reference: "@new", error: "NOT_FOUND" }],
+    });
+    const onClose = vi.fn();
+    await ready(onClose);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Import valid new sources" }),
+    );
+    await screen.findByText(/@new: NOT_FOUND/);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(loader()).toBeNull();
+  });
+
+  it("disables the footer while previewing", async () => {
+    const d = deferred<typeof preview>();
+    vi.spyOn(leadDiscoveryApi, "preview").mockReturnValue(d.promise);
+    mount(<LeadSourceImport workspace="w" onClose={vi.fn()} />);
+    type("Source list", "@new");
+    fireEvent.click(screen.getByRole("button", { name: "Preview sources" }));
+    await waitFor(() => expect(loader()).not.toBeNull());
+    expect(
+      screen.getByRole("button", { name: "Preview sources" }).matches(":disabled"),
+    ).toBe(true);
+    d.resolve(preview);
+    await screen.findByText("Valid rows: 1");
+  });
+
   it("keeps the preview and entered data open on a failed import", async () => {
     vi.spyOn(leadDiscoveryApi, "importSources").mockRejectedValue(
       new Error("boom"),

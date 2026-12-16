@@ -36,6 +36,9 @@ export function LeadSourceImport({
   const importable = (previewData?.rows ?? []).filter(
     (v) => !v.error && !v.existingId,
   );
+  const [partial, setPartial] = useState<
+    { reference: string; error: string }[]
+  >([]);
   const runPreview = async () => {
     const result = await action.run(
       () => leadDiscoveryApi.preview({ text, format }),
@@ -73,11 +76,14 @@ export function LeadSourceImport({
         ),
       },
     );
-    if (result.status === "success") onClose();
+    if (result.status !== "success") return;
+    if (result.value.errors.length) setPartial(result.value.errors);
+    else onClose();
   };
   const changeText = (next: string) => {
     setText(next);
     setPreviewData(null);
+    setPartial([]);
   };
   return (
     <Modal
@@ -85,6 +91,28 @@ export function LeadSourceImport({
       title={t("Import source list")}
       onClose={onClose}
       loading={action.pending}
+      footer={
+        <div className="flex flex-wrap gap-2">
+          <Button
+            className="max-w-full !whitespace-normal"
+            variant="secondary"
+            disabled={!text.trim()}
+            onClick={() => void runPreview()}
+          >
+            {t("Preview sources")}
+          </Button>
+          {previewData ? (
+            <Button
+              className="max-w-full !whitespace-normal"
+              disabled={!importable.length || !referenceValid}
+              loading={action.pending}
+              onClick={() => void commit()}
+            >
+              {t("Import valid new sources")}
+            </Button>
+          ) : null}
+        </div>
+      }
     >
       <div className="space-y-3">
         <p className="text-sm text-neutral-400">
@@ -124,14 +152,15 @@ export function LeadSourceImport({
             onChange={(e) => setReference(e.target.value)}
           />
         </FormField>
-        <Button
-          className="max-w-full !whitespace-normal"
-          variant="secondary"
-          disabled={!text.trim()}
-          onClick={() => void runPreview()}
-        >
-          {t("Preview sources")}
-        </Button>
+        {partial.length ? (
+          <p role="alert" className="text-sm text-amber-200">
+            {partial.map((v) => (
+              <span className="block break-words" key={v.reference}>
+                {v.reference}: {v.error}
+              </span>
+            ))}
+          </p>
+        ) : null}
         {previewData ? (
           <div className="space-y-2">
             <p className="text-sm">Valid rows: {previewData.validCount}</p>
@@ -151,14 +180,6 @@ export function LeadSourceImport({
                 </li>
               ))}
             </ol>
-            <Button
-              className="max-w-full !whitespace-normal"
-              disabled={!importable.length || !referenceValid}
-              loading={action.pending}
-              onClick={() => void commit()}
-            >
-              {t("Import valid new sources")}
-            </Button>
           </div>
         ) : null}
       </div>
