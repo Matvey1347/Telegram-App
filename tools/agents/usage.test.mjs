@@ -436,3 +436,11 @@ test("v<id>-verify-<tag> worktrees belong to the verified task, not coordination
   assert.equal(classifyCwd(wt("v85-verify-o491"), { prToTask: { 491: 119 }, taskIds: new Set([85, 119]) }).task, 85);
   assert.equal(classifyCwd(wt("v999-verify-mxabc123"), { taskIds: ids }).role, "coordination");
 });
+
+test("rv-c<N>-<epoch> review worktrees belong to the PR's task, else to task N, not coordination", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([1, 27]);
+  assert.deepEqual(classifyCwd(wt("rv-c34-1796938819"), { prToTask: { 34: 1 }, taskIds: ids }), { task: 1, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-c27-1796938819"), { taskIds: ids }), { task: 27, role: "review" });
+  assert.equal(classifyCwd(wt("rv-c99-1796938819"), { taskIds: ids }).role, "coordination");
+});
