@@ -52,7 +52,7 @@ export function evaluateCreativePerformance(
   if (
     f.viewsToRequests >= t.goodViewsToRequests &&
     f.requestsToSubscribers >= t.goodRequestsToSubscribers &&
-    (ratio == null || ratio <= t.goodCostRatio)
+    (bench != null && bench > 0 ? ratio != null && ratio <= t.goodCostRatio : true)
   ) {
     return 'good';
   }

@@ -14,6 +14,9 @@ describe('evaluateCreativePerformance', () => {
     expect(ev({ ...base, requests: 19 })).toBe('insufficient_data');
     expect(ev({ cost: null, views: null, requests: null, subscribers: null })).toBe('insufficient_data');
   });
+  it('not good when a benchmark exists but cost is unknown', () => {
+    expect(ev({ ...base, cost: null, benchmarkCostPerSubscriber: 1 })).toBe('insufficient_data');
+  });
   it('bad on low view->request conversion', () => {
     expect(ev({ ...base, requests: 40, subscribers: 30 })).toBe('bad');
   });
