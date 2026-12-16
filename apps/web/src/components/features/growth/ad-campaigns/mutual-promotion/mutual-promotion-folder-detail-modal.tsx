@@ -157,6 +157,7 @@ export function MutualPromotionFolderDetailModal({
       onClose={onClose}
       title={folder.title}
       size="xl"
+      loading={mutating}
       headerAction={<MutualPromotionFolderStatusBadge status={folder.status} />}
     >
       <div className="space-y-5">

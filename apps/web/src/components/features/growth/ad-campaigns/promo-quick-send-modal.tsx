@@ -67,6 +67,7 @@ export function PromoQuickSendModal({
       title="Send promo to bot"
       titleIcon={featureModalIcon("promo")}
       size="sm"
+      loading={flow.sendStatus === "working"}
     >
       <div className="min-w-0 space-y-4">
         <div className="flex max-h-32 min-w-0 items-center gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-950/50 p-3 text-sm leading-5 text-neutral-300">
@@ -115,14 +116,11 @@ export function PromoQuickSendModal({
             type="button"
             className="w-full sm:w-auto"
             disabled={!canSend}
+            loading={flow.sendStatus === "working"}
             onClick={() => void flow.send()}
           >
             <Send size={15} />
-            {flow.sendStatus === "working"
-              ? "Sending…"
-              : flow.sendStatus === "done"
-                ? "✅ Sent to bot"
-                : "Send to bot"}
+            {flow.sendStatus === "done" ? "✅ Sent to bot" : "Send to bot"}
           </Button>
         </div>
       </div>
