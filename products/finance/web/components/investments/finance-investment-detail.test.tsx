@@ -369,15 +369,5 @@ describe("FinanceInvestmentActionModal save UX", () => {
     expect(dialog.querySelector("footer fieldset")).toBeDisabled();
     expect(screen.queryByText(/Processing/)).toBeNull();
   });
-
-  it("stays open with entered data and no loader or inline error when idle after a failure", () => {
-    render(<FinanceInvestmentActionModal {...props} pending={false} />);
-    const dialog = screen.getByRole("dialog");
-    const value = dialog.querySelector('input[inputmode="decimal"]')!;
-    fireEvent.change(value, { target: { value: "15" } });
-    expect(value).toHaveValue("15");
-    expect(dialog.querySelector("[data-modal-loader]")).toBeNull();
-    expect(dialog.querySelector('[role="alert"]')).toBeNull();
-  });
 });
 

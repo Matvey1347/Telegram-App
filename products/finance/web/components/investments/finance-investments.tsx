@@ -1,7 +1,7 @@
 "use client";
 
 import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -106,6 +106,10 @@ export function FinanceInvestments({
     queryFn: () => consumerFinanceLedgerApi.accounts(botId),
     retry: false,
   });
+  const accountsFailed = !!contributing && accounts.isError;
+  useEffect(() => {
+    if (accountsFailed) pushToast(t.accountsLoadError, "error");
+  }, [accountsFailed, pushToast, t.accountsLoadError]);
   const save = useMutation({
     mutationFn: (payload: ConsumerFinanceInvestmentInput) => {
       const update = {
