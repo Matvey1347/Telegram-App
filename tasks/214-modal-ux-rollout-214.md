@@ -3,7 +3,7 @@ id: 214
 title: Единый UX сохранения в модалках: Nexeloq CRM: клиенты, сообщения, задачи, теги, copilot (часть 2)
 project: nexeloq
 stage: 2
-status: queued
+status: done
 order: 214
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -23,3 +23,7 @@ estimate: 3
 - `apps/web/src/components/features/growth/ad-sales/crm/crm-unanswered-follow-up.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
+
+## Итог (2026-12-16)
+
+Часть 1 влита в #650: теги, рассылка, действия с сообщениями, follow-up, sales-controls (`loading`, футер disabled, закрытие по успеху, окно остаётся при ошибке, тесты). Остальные окна из списка без правок: `crm-message-composer.tsx` (подтверждение вставки AI-текста — только локальное состояние) и `crm-message-editor.tsx` (`CrmExpandedMessageEditor` — редактор текста «Готово», сохранение inline вне Modal) не создают, не сохраняют и не удаляют на сервере. Локальная приёмка: vitest по 5 crm-тестам зелёный; loading-тостов в этих файлах нет.
