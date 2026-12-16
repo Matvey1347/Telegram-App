@@ -58,3 +58,47 @@ export function evaluateCreativePerformance(
   }
   return 'insufficient_data';
 }
+
+/** Minimum number of other campaigns needed to trust a cost benchmark. */
+export const MIN_BENCHMARK_PEERS = 3;
+
+/** Pooled cost per subscriber of peers; null when too few peers or no subscribers. */
+export function benchmarkCostPerSubscriber(
+  peers: Array<{ cost: number | null; subscribers: number | null }>,
+): number | null {
+  const usable = peers.filter(
+    (p) => p.cost != null && p.cost > 0 && p.subscribers != null && p.subscribers > 0,
+  );
+  if (usable.length < MIN_BENCHMARK_PEERS) return null;
+  const cost = usable.reduce((s, p) => s + (p.cost as number), 0);
+  const subs = usable.reduce((s, p) => s + (p.subscribers as number), 0);
+  return cost / subs;
+}
+
+type BenchmarkItem = {
+  analytics: {
+    costAmount: number;
+    currency: string;
+    funnel: { views: number | null; requests: number | null; subscribers: number | null };
+    creativeVerdict: CreativeVerdict;
+  };
+};
+
+/** Re-evaluates each campaign verdict against the cost benchmark of the other
+ * campaigns in the same currency (cost is never compared across currencies). */
+export function applyCreativeBenchmarks<T extends BenchmarkItem>(items: T[]): T[] {
+  return items.map((item, index) => {
+    const a = item.analytics;
+    const peers = items
+      .filter((_, i) => i !== index && items[i].analytics.currency === a.currency)
+      .map((p) => ({ cost: p.analytics.costAmount, subscribers: p.analytics.funnel.subscribers }));
+    const peerBenchmark = benchmarkCostPerSubscriber(peers);
+    if (peerBenchmark == null) return item;
+    const verdict = evaluateCreativePerformance({
+      cost: a.costAmount,
+      ...a.funnel,
+      benchmarkCostPerSubscriber: peerBenchmark,
+    });
+    return { ...item, analytics: { ...a, creativeVerdict: verdict } };
+  });
+}

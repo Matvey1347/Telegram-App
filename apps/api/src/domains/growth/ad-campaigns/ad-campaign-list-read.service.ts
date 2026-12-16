@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { buildCampaignFunnel, retainedAfterAdmission } from '../campaign-funnel';
-import { evaluateCreativePerformance } from '../creative-performance';
+import { applyCreativeBenchmarks, evaluateCreativePerformance } from '../creative-performance';
 import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
@@ -229,8 +229,8 @@ export class AdCampaignListReadService {
       this.resolveLegacyChannels(workspaceId, rows),
       loadCampaignListHistorySummaries(this.prisma, workspaceId, rows),
     ]);
-    const items = rows.map((row) =>
-      this.mapRow(row, legacyChannels, historySummaries),
+    const items = applyCreativeBenchmarks(
+      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries)),
     );
     const valued = items.length
       ? await this.valueResults(

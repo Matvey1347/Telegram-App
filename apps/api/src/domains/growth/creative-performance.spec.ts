@@ -1,4 +1,8 @@
-import { evaluateCreativePerformance as ev } from './creative-performance';
+import {
+  applyCreativeBenchmarks,
+  benchmarkCostPerSubscriber,
+  evaluateCreativePerformance as ev,
+} from './creative-performance';
 
 const base = { cost: 100, views: 10000, requests: 300, subscribers: 240 };
 
@@ -31,5 +35,33 @@ describe('evaluateCreativePerformance', () => {
   });
   it('threshold edges: exactly min sample counts', () => {
     expect(ev({ cost: 10, views: 1000, requests: 20, subscribers: 14 })).toBe('good');
+  });
+});
+
+describe('benchmarkCostPerSubscriber', () => {
+  const peers = (n: number, cost = 100, subscribers = 100) =>
+    Array.from({ length: n }, () => ({ cost, subscribers }));
+  it('is null below the minimum peer count', () => {
+    expect(benchmarkCostPerSubscriber(peers(2))).toBeNull();
+  });
+  it('pools cost over subscribers of peers with data', () => {
+    expect(benchmarkCostPerSubscriber([...peers(3), { cost: 50, subscribers: null }, { cost: null, subscribers: 9 }])).toBe(1);
+  });
+  it('is null when peers have no subscribers', () => {
+    expect(benchmarkCostPerSubscriber(peers(5, 100, 0))).toBeNull();
+  });
+});
+
+describe('applyCreativeBenchmarks', () => {
+  const item = (cost: number, subscribers: number, currency = 'USD') => ({
+    analytics: { costAmount: cost, currency, funnel: { views: 10000, requests: 300, subscribers }, creativeVerdict: 'good' as const },
+  });
+  it('marks a campaign far costlier than same-currency peers as bad', () => {
+    const items = [item(1000, 240), item(100, 240), item(100, 240), item(100, 240)];
+    expect(applyCreativeBenchmarks(items).map((i) => i.analytics.creativeVerdict)).toEqual(['bad', 'good', 'good', 'good']);
+  });
+  it('ignores peers in another currency', () => {
+    const items = [item(1000, 240), item(100, 240, 'EUR'), item(100, 240, 'EUR'), item(100, 240, 'EUR')];
+    expect(applyCreativeBenchmarks(items)[0].analytics.creativeVerdict).toBe('good');
   });
 });
