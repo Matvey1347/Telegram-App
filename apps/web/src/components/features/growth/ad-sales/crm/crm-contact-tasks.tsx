@@ -119,6 +119,7 @@ export function CrmContactTasks({
         onClose={() => setCreating(false)}
         title="Add reminder"
         size="sm"
+        loading={create.isPending}
         allowOverflow
         leadingHeaderAction={
           <ModalBackButton label="Back to tasks" onClick={() => setCreating(false)} />
@@ -182,15 +183,15 @@ export function CrmContactTasks({
           <div className="flex justify-end">
             <Button
               type="submit"
+              loading={create.isPending}
               disabled={
-                create.isPending ||
                 !assignedMemberId ||
                 !title.trim() ||
                 !dueDate ||
                 !isValidTimeInputValue(dueTime)
               }
             >
-              {create.isPending ? "Creating…" : "Add reminder"}
+              Add reminder
             </Button>
           </div>
         </form>

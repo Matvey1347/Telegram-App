@@ -76,6 +76,7 @@ export function CrmCreateClientDialog({ open, onClose, canEditAll }: {
       onClose={onClose}
       title="Add client"
       size="md"
+      loading={createClient.isPending}
     >
       <form
         className="space-y-3"
@@ -234,11 +235,10 @@ export function CrmCreateClientDialog({ open, onClose, canEditAll }: {
         <div className="flex justify-end">
           <Button
             type="submit"
-            disabled={
-              createClient.isPending || !clientForm.displayName.trim()
-            }
+            loading={createClient.isPending}
+            disabled={!clientForm.displayName.trim()}
           >
-            {createClient.isPending ? "Adding…" : "Add client"}
+            Add client
           </Button>
         </div>
       </form>

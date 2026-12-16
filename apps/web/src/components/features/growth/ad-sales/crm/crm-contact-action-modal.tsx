@@ -172,6 +172,7 @@ function CrmContactDetailActionModal({
     <Modal
       open
       onClose={onClose}
+      loading={update.isPending || syncTelegram.isPending}
       size={crmContactActionSizes[action]}
       title={
         headerContact ? (
