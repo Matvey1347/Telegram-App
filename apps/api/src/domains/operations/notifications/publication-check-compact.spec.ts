@@ -103,7 +103,7 @@ describe('compact publication check', () => {
 
   it('uses only our custom emoji icons for headings and statuses (no plain emoji)', () => {
     const outside = html.replace(/<tg-emoji [^>]*>[^<]*<\/tg-emoji>/gu, '');
-    expect(outside).not.toMatch(/🔴|🟢|📅|🗓|📢/u);
+    expect(outside).not.toMatch(/🔴|🟢|✔️|📅|🗓|📢/u);
     const ids = customEmoji(entities).map(({ id }) => id);
     for (const key of ['days', 'ok', 'alert'] as const)
       expect(ids).toContain(iconId(key));
@@ -112,13 +112,13 @@ describe('compact publication check', () => {
   it('puts custom_emoji entities on the right UTF-16 offsets', () => {
     for (const entity of customEmoji(entities)) {
       const alt = text.slice(entity.offset, entity.offset + entity.length);
-      expect(alt).toMatch(/^(🗓|🟢|🔴|📢)$/u);
+      expect(alt).toMatch(/^(🗓️|✔️|🔴|📢)$/u);
       expect(entity.length).toBe(alt.length);
     }
     const heading = customEmoji(entities)[0];
     expect(heading).toMatchObject({
       offset: 0,
-      length: 2,
+      length: '🗓️'.length,
       id: iconId('days'),
     });
     // a surrogate-pair emoji before the quote shifts every later offset by 2 units

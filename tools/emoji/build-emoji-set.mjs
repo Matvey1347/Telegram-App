@@ -43,6 +43,14 @@ export function checkSet(setDir) {
     if (keys.has(key)) problems.push(`${where}: duplicate key`);
     keys.add(key);
     if (!fallback) problems.push(`${where}: no fallback emoji`);
+    // Telegram rejects custom emoji over text-style symbols (🗓 instead of 🗓️, ☐).
+    else if (
+      !/^\p{Emoji_Presentation}/u.test(fallback) &&
+      !fallback.includes("\uFE0F")
+    )
+      problems.push(
+        `${where}: fallback ${fallback} must be an emoji-presentation emoji`,
+      );
     if (fallbacks.has(fallback))
       problems.push(
         `${where}: fallback ${fallback} already used by ${fallbacks.get(fallback)}`,

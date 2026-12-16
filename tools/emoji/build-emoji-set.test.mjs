@@ -51,3 +51,29 @@ test("the check rejects glyph files missing from the manifest", () => {
     /stray\.svg: not listed in manifest\.json/,
   );
 });
+
+test("the committed Nexeloq TypeScript module matches the SVGs and published ids", async () => {
+  const { emitTs } = await import("./emit-ts.mjs");
+  assert.equal(
+    fs.readFileSync(
+      "packages/shared/src/nexeloq-emoji-set.generated.ts",
+      "utf8",
+    ),
+    emitTs(NEXELOQ),
+    "run: node tools/emoji/emit-ts.mjs packages/shared/assets/nexeloq-emoji packages/shared/src/nexeloq-emoji-set.generated.ts",
+  );
+});
+
+test("the check rejects text-style fallbacks Telegram would refuse", () => {
+  const dir = brokenCopy((d) => {
+    const file = path.join(d, "manifest.json");
+    fs.writeFileSync(
+      file,
+      fs.readFileSync(file, "utf8").replace('"🗓️"', '"🗓"'),
+    );
+  });
+  assert.match(
+    checkSet(dir).join("\n"),
+    /days\.svg: fallback 🗓 must be an emoji-presentation emoji/,
+  );
+});
