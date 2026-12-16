@@ -3,7 +3,7 @@ id: 9158
 title: Черновики сделок: проверять права ролей и описать личное автосохранение
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 0
 depends: []
 links: R157; apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-drafts.service.ts
