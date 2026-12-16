@@ -47,6 +47,7 @@ const messages = {
   "telegram.posts.groups.namedSeries":
     "Именованные серии публикаций этого Telegram-канала",
   "telegram.posts.groups.save": "Сохранить группу",
+  "telegram.posts.groups.saved": "Группа сохранена",
   "telegram.posts.groups.moveDescription":
     "Черновики останутся черновиками. Запланированные публикации будут созданы на то же время. Опубликованные станут черновиками, а старые сообщения Telegram останутся.",
   "telegram.posts.groups.scheduledDraftDescription":
