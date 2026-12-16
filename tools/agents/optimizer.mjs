@@ -57,6 +57,7 @@ export function duplicatePrGroups(prs) {
 
 // Changed files only for tasks with several open PRs (saves API calls), all pages;
 // a failed request leaves that PR without files (never a duplicate) and does not stop the report.
+export const PR_FILES_CAP = 3000; // GitHub returns at most 3000 files per PR
 export async function loadPrFiles(prs, get) {
   const perTask = {};
   for (const p of prs) { const id = prTaskId(p); if (id) (perTask[id] ??= []).push(p); }
@@ -66,9 +67,9 @@ export async function loadPrFiles(prs, get) {
       for (let page = 1; ; page++) {
         const batch = await get(`/pulls/${p.number}/files?per_page=100&page=${page}`);
         files.push(...batch.map((f) => f.filename));
-        if (batch.length < 100) break;
+        if (batch.length < 100 || files.length >= PR_FILES_CAP) break;
       }
-      p.files = files;
+      if (files.length < PR_FILES_CAP) p.files = files; // at the cap the list is truncated: unknown, not a duplicate
     } catch { /* skipped: no files, no duplicate verdict */ }
   }
 }
