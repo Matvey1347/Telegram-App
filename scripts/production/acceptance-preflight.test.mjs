@@ -161,3 +161,13 @@ test("CLI --required-channels 1 accepts one channel; default and invalid values 
   assert.equal(await runAcceptancePreflight([...base, "--required-channels", "0"], { readJson: oneChannel, out }), 2);
   assert.equal(await runAcceptancePreflight([...base, "--required-channels", "two"], { readJson: oneChannel, out }), 2);
 });
+
+test("workspace Test: «Test Hi Bot» and «Test 2» are guard-eligible private test channels", () => {
+  assert.equal(isGuardEligibleTestChannel(channel({ title: "Test Hi Bot" })), true);
+  const result = evaluateAcceptancePreflight({
+    expectedSha: SHA,
+    deployedSha: SHA,
+    channels: [channel({ title: "Test Hi Bot" }), channel({ title: "Test 2" })],
+  });
+  assert.equal(result.ok, true);
+});
