@@ -45,8 +45,7 @@ const artwork = {
 
 export type AutopilotReportIcon = keyof typeof artwork;
 
-/** `clock` and `trash` are drawn but not yet uploaded to the Telegram set: until they get ids, the unicode fallback shows. */
-const documentIds: Record<AutopilotReportIcon, string | undefined> = {
+const documentIds: Record<AutopilotReportIcon, string> = {
   draft: '5834537802590593586',
   schedule: '5834571775781905363',
   stock: '5834787473334478007',
@@ -59,8 +58,8 @@ const documentIds: Record<AutopilotReportIcon, string | undefined> = {
   days: '5841308393330974958',
   ok: '5841727947211287271',
   alert: '5841332462327702285',
-  clock: undefined,
-  trash: undefined,
+  clock: '5841588012881813903',
+  trash: '5843624969841418513',
 };
 
 export function autopilotReportIcon(key: AutopilotReportIcon): ResolvedEmoji {
@@ -74,7 +73,8 @@ export function autopilotReportIcon(key: AutopilotReportIcon): ResolvedEmoji {
   return {
     type: 'unicode',
     value,
-    ...(documentIds[key] ? { telegramCustomEmojiId: documentIds[key], telegramCustomEmojiKind: 'STATIC' as const } : {}),
+    telegramCustomEmojiId: documentIds[key],
+    telegramCustomEmojiKind: 'STATIC',
     telegramCustomEmojiAssetUrl: `data:image/svg+xml,${encodeURIComponent(svg)}`,
   };
 }

@@ -63,7 +63,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
     expect(text).toContain('🧪 <a href="https://t.me/test_channel"><b>Test</b></a>');
     expect(text).toContain('Формат — <b>Автовидалення через 48 годин</b>');
     expect(text).toContain(
-      '<tg-emoji emoji-id="5834571775781905363">📅</tg-emoji> Дата — <b>01.10</b>; 🕒 Час — <b>13:00</b>\n🗑️ Формат — <b>Автовидалення через 48 годин</b>',
+      '<tg-emoji emoji-id="5834571775781905363">📅</tg-emoji> Дата — <b>01.10</b>; <tg-emoji emoji-id="5841588012881813903">🕒</tg-emoji> Час — <b>13:00</b>\n<tg-emoji emoji-id="5843624969841418513">🗑️</tg-emoji> Формат — <b>Автовидалення через 48 годин</b>',
     );
     expect(prisma.telegramAdSale.update).toHaveBeenCalledWith({
       where: { id: 'sale-1' },
@@ -111,7 +111,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
     expect(text).toContain('https://t.me/test_channel/42');
     expect(text).toContain('— <a href="https://t.me/test_channel/42">Пост</a>');
     expect(text).toContain(
-      '<tg-emoji emoji-id="5834571775781905363">📅</tg-emoji> Дата — <b>01.10</b>; 🕒 Час — <b>13:00</b>\n🗑️ Формат — <b>Автовидалення через 48 годин</b>',
+      '<tg-emoji emoji-id="5834571775781905363">📅</tg-emoji> Дата — <b>01.10</b>; <tg-emoji emoji-id="5841588012881813903">🕒</tg-emoji> Час — <b>13:00</b>\n<tg-emoji emoji-id="5843624969841418513">🗑️</tg-emoji> Формат — <b>Автовидалення через 48 годин</b>',
     );
     expect(prisma.telegramAdSale.update).toHaveBeenCalledWith({
       where: { id: 'sale-1' },
