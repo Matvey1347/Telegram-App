@@ -15,7 +15,6 @@ import { withWorkspaceMemberAvatar } from '../../../common/workspace-member-pres
 import { CreatePromoDto, PromoQueryDto, UpdatePromoDto } from './dto';
 import { Prisma, PromoStatus } from '@prisma/client';
 import { adsChannelWhere } from '../ads-channel-scope';
-import { detachLegacyPromoInvite } from './promo-legacy-link';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
 
@@ -307,7 +306,6 @@ export class PromosService {
       dto.telegramChannelId === undefined
         ? existing.telegramChannelId
         : dto.telegramChannelId;
-    const reassigned = telegramChannelId !== existing.telegramChannelId;
     const content = {
       text: dto.text ?? existing.text,
       plainText:
@@ -324,11 +322,8 @@ export class PromosService {
             : existing.formattedHtml,
       buttonRows: dto.buttonRows ?? existing.buttonRows,
     };
-    const detached = reassigned
-      ? detachLegacyPromoInvite(content, existing.defaultInviteLink?.url)
-      : {};
     const contentChanged =
-      reassigned || dto.text !== undefined || dto.plainText !== undefined;
+      dto.text !== undefined || dto.plainText !== undefined;
     const mediaChanged =
       dto.mediaItems !== undefined ||
       dto.imageUrls !== undefined ||
@@ -341,7 +336,6 @@ export class PromosService {
         ...dto,
         mediaItems: dto.mediaItems,
         buttonRows: dto.buttonRows,
-        ...detached,
         imageData:
           dto.imageData !== undefined
             ? dto.imageData
@@ -350,9 +344,7 @@ export class PromosService {
               : undefined,
         iconId,
         assignedMemberId,
-        previewText: contentChanged
-          ? promoPreviewText({ ...content, ...detached })
-          : undefined,
+        previewText: contentChanged ? promoPreviewText(content) : undefined,
         previewImageUrl: mediaChanged
           ? promoPreviewImageUrl({
               mediaItems: dto.mediaItems ?? existing.mediaItems,
