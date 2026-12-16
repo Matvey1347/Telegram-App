@@ -47,6 +47,7 @@ export function TelegramAccountPasswordModal({
       open={open}
       onClose={onClose}
       title={`2FA password: ${account.label}`}
+      loading={mutation.isPending}
     >
       <form
         className="space-y-3"
@@ -66,8 +67,8 @@ export function TelegramAccountPasswordModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending ? "Confirming…" : "Confirm"}
+          <Button type="submit" loading={mutation.isPending}>
+            Confirm
           </Button>
         </div>
       </form>

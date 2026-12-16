@@ -342,6 +342,7 @@ export function MtprotoAccountsPanel({
       <CreateMtprotoModal
         open={createOpen && (canManageAny || canManageOwn)}
         onClose={onCreateClose}
+        pending={createMutation.isPending}
         onSubmit={(values) => createMutation.mutate(values)}
       />
       <TelegramAccountCodeModal
@@ -386,6 +387,8 @@ export function MtprotoAccountsPanel({
         entityName={deleting?.label || ""}
         description="This will remove Telegram user session for this workspace."
         onClose={() => setDeleting(null)}
+        autoCloseOnConfirm={false}
+        pending={deleteMutation.isPending}
         onConfirm={() =>
           deleting ? deleteMutation.mutateAsync(deleting.id) : undefined
         }
@@ -531,6 +534,7 @@ export function BotAccountsPanel({
       <CreateBotModal
         open={createOpen}
         onClose={onCreateClose}
+        pending={createMutation.isPending}
         onSubmit={(values) => createMutation.mutate(values)}
       />
       <ConfirmDeleteModal
@@ -538,6 +542,8 @@ export function BotAccountsPanel({
         entityName={deleting?.label || ""}
         description="This removes the bot token from this workspace."
         onClose={() => setDeleting(null)}
+        autoCloseOnConfirm={false}
+        pending={deleteMutation.isPending}
         onConfirm={() =>
           deleting ? deleteMutation.mutateAsync(deleting.id) : undefined
         }
@@ -560,10 +566,12 @@ function CreateMtprotoModal({
   open,
   onClose,
   onSubmit,
+  pending = false,
 }: {
   open: boolean;
   onClose: () => void;
   onSubmit: (values: { phone: string }) => void;
+  pending?: boolean;
 }) {
   const {
     register,
@@ -571,7 +579,7 @@ function CreateMtprotoModal({
     formState: { errors },
   } = useForm<{ phone: string }>();
   return (
-    <Modal open={open} onClose={onClose} title="Connect Telegram account">
+    <Modal open={open} onClose={onClose} title="Connect Telegram account" loading={pending}>
       <form className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <FormField
           label="Phone"
@@ -587,7 +595,7 @@ function CreateMtprotoModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit">Save</Button>
+          <Button type="submit" loading={pending}>Save</Button>
         </div>
       </form>
     </Modal>
@@ -598,10 +606,12 @@ function CreateBotModal({
   open,
   onClose,
   onSubmit,
+  pending = false,
 }: {
   open: boolean;
   onClose: () => void;
   onSubmit: (values: { botToken: string }) => void;
+  pending?: boolean;
 }) {
   const {
     register,
@@ -609,7 +619,7 @@ function CreateBotModal({
     formState: { errors },
   } = useForm<{ botToken: string }>();
   return (
-    <Modal open={open} onClose={onClose} title="Connect Telegram bot">
+    <Modal open={open} onClose={onClose} title="Connect Telegram bot" loading={pending}>
       <form className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <FormField
           label="Bot token"
@@ -625,7 +635,7 @@ function CreateBotModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit">Connect</Button>
+          <Button type="submit" loading={pending}>Connect</Button>
         </div>
       </form>
     </Modal>

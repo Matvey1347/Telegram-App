@@ -66,6 +66,7 @@ function ConfirmDeleteModalContent({
   return (
     <Modal
       open
+      loading={pending}
       onClose={() => { if (!pending) onClose(); }}
       title={t?.("common.confirmDeletion") ?? "Confirm deletion"}
       titleIcon={<Trash2 size={18} aria-hidden="true" />}
@@ -84,7 +85,7 @@ function ConfirmDeleteModalContent({
         </Button>
         <Button
           variant="danger"
-          disabled={pending}
+          loading={pending}
           aria-busy={pending}
           onClick={() => {
             if (autoCloseOnConfirm) onClose();
