@@ -123,7 +123,7 @@ test("PR files are loaded across all pages; a failed request skips only that PR"
 
 test("a PR at the 3000-file API cap has truncated data and is never a duplicate", async () => {
   const pages = (n) => async (path) => {
-    const page = Number(/page=(\d+)/.exec(path)[1]);
+    const page = Number(/&page=(\d+)/.exec(path)[1]);
     const from = (page - 1) * 100;
     return Array.from({ length: Math.max(0, Math.min(100, n - from)) }, (_, i) => ({ filename: `f${from + i}` }));
   };
