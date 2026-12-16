@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,6 +6,8 @@ import { TelegramPostWorkspace } from "./telegram-post-workspace";
 
 const state = vi.hoisted(() => ({
   batch: vi.fn(),
+  restore: vi.fn(),
+  realRestore: false,
   slotGroup: false,
   runPlannerMutation: vi.fn(),
   mutate: vi.fn(),
@@ -41,6 +44,13 @@ vi.mock("./use-telegram-post-workspace", () => ({
       id: "r1", reason: "MANUAL", createdAt: "2026-01-01T00:00:00.000Z", text: "old", imageUrls: [],
     });
     const [confirmation, setConfirmation] = useState("");
+    const realRestore = useMutation({
+      mutationFn: () => state.restore(),
+      onSuccess: () => {
+        setRevision(null);
+        setConfirmation("");
+      },
+    });
     return {
       postView: "editor", channelTitle: "Chan", channelPhotoUrl: null, channelId: "c1",
       t: (key: string) => key, locale: "en", queryClient: {}, pushToast: vi.fn(),
@@ -54,19 +64,29 @@ vi.mock("./use-telegram-post-workspace", () => ({
       restorePreviewRevision: revision, setRestorePreviewRevision: setRevision,
       restoreConfirmationValue: confirmation, setRestoreConfirmationValue: setConfirmation,
       restoreConfirmationValid: state.restoreFlags.valid,
-      restorePostRevision: { isPending: state.restoreFlags.pending, mutate: state.mutate },
+      restorePostRevision: state.realRestore
+        ? realRestore
+        : { isPending: state.restoreFlags.pending, mutate: state.mutate },
       effectiveCaptionLengthMax: 1024, effectiveMessageLengthMax: 4096,
     };
   },
 }));
 
 const props = { channelId: "c1" } as Parameters<typeof TelegramPostWorkspace>[0];
+const renderWorkspace = () =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TelegramPostWorkspace {...props} />
+    </QueryClientProvider>,
+  );
 const loader = () => document.querySelector("[data-modal-loader]");
 
 describe("TelegramPostWorkspace modal save UX", () => {
   beforeEach(() => {
     state.runPlannerMutation.mockReset();
     state.batch.mockReset();
+    state.restore.mockReset();
+    state.realRestore = false;
     state.slotGroup = false;
     state.mutate.mockReset();
     state.restoreFlags = { pending: false, valid: true };
@@ -75,7 +95,7 @@ describe("TelegramPostWorkspace modal save UX", () => {
 
   it("shows the loader and disables the restore footer while restoring", () => {
     state.restoreFlags.pending = true;
-    render(<TelegramPostWorkspace {...props} />);
+    renderWorkspace();
     const dialogs = screen.getAllByRole("dialog");
     const restore = dialogs.find((dialog) => within(dialog).queryByText("telegram.posts.editor.restoreBackup"))!;
     expect(restore.querySelector("[data-modal-loader]")).not.toBeNull();
@@ -83,15 +103,31 @@ describe("TelegramPostWorkspace modal save UX", () => {
     expect(within(restore).getByRole("button", { name: "telegram.posts.editor.restoreVersion" })).toBeDisabled();
   });
 
+  it("keeps the restore window open with the typed value when restoring fails, closes on success", async () => {
+    state.realRestore = true;
+    state.restore.mockRejectedValueOnce(new Error("nope")).mockResolvedValueOnce({});
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    render(<QueryClientProvider client={client}><TelegramPostWorkspace {...props} /></QueryClientProvider>);
+    fireEvent.change(screen.getByPlaceholderText("Post"), { target: { value: "Post" } });
+    const restore = () => screen.getByRole("button", { name: "telegram.posts.editor.restoreVersion" });
+    fireEvent.click(restore());
+    await waitFor(() => expect(state.restore).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(loader()).toBeNull());
+    expect(screen.getByPlaceholderText("Post")).toHaveValue("Post");
+    expect(restore()).toBeEnabled();
+    fireEvent.click(restore());
+    await waitFor(() => expect(screen.queryByPlaceholderText("Post")).toBeNull());
+  });
+
   it("starts the restore from the footer button once confirmed", () => {
-    render(<TelegramPostWorkspace {...props} />);
+    renderWorkspace();
     fireEvent.click(screen.getByRole("button", { name: "telegram.posts.editor.restoreVersion" }));
     expect(state.mutate).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the planner delete confirmation open when the delete fails and closes on success", async () => {
     state.runPlannerMutation.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    render(<TelegramPostWorkspace {...props} />);
+    renderWorkspace();
     const confirm = () => screen.getByRole("button", { name: "telegram.posts.calendar.deleteFormat" });
     fireEvent.click(confirm());
     await waitFor(() => expect(state.runPlannerMutation).toHaveBeenCalledTimes(1));
@@ -114,7 +150,7 @@ describe("TelegramPostWorkspace modal save UX", () => {
         return false;
       }
     });
-    render(<TelegramPostWorkspace {...props} />);
+    renderWorkspace();
     const confirm = () => screen.getByRole("button", { name: "telegram.posts.calendar.deleteSlot" });
     fireEvent.click(confirm());
     await waitFor(() => expect(state.batch).toHaveBeenCalledTimes(1));
@@ -129,7 +165,7 @@ describe("TelegramPostWorkspace modal save UX", () => {
 
   it("shows the loader on the planner delete confirmation while the planner is busy", () => {
     state.plannerBusy = true;
-    render(<TelegramPostWorkspace {...props} />);
+    renderWorkspace();
     const dialog = screen
       .getAllByRole("dialog")
       .find((item) => within(item).queryByRole("button", { name: "telegram.posts.calendar.deleteFormat" }))!;

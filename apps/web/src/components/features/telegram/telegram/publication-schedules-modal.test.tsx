@@ -272,6 +272,22 @@ describe("PublicationSchedulesModal", () => {
       expect(screen.getByRole("button", { name: "Save schedule" })).toBeEnabled();
     });
 
+    it("shows the loader and disabled footer while deleting, with no loading toast", async () => {
+      const user = userEvent.setup();
+      let release: (value: unknown) => void = () => undefined;
+      mocks.list.mockResolvedValue([schedule]);
+      mocks.remove.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+      renderModal();
+      await user.click(await screen.findByRole("button", { name: "Delete Main plan" }));
+      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+      await waitFor(() => expect(loader()).not.toBeNull());
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      expect(mocks.pushToast).not.toHaveBeenCalledWith(expect.anything(), "loading");
+      release({ success: true });
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Confirm deletion" })).toBeNull());
+      expect(mocks.pushToast).toHaveBeenCalledWith("Schedule deleted", "success");
+    });
+
     it("keeps the delete confirmation open when deleting fails, closes it on success", async () => {
       const user = userEvent.setup();
       mocks.list.mockResolvedValue([schedule]);
