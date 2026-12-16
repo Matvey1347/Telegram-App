@@ -23,6 +23,7 @@ import { accountsApi, authApi, currenciesApi, getTelegramChannelPosts, telegramA
 import { buildAdCalendarSlots, channelLocalDateKey, expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales";
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useAppToast } from "@/providers/toast-provider";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CrmWorkspace } from "./crm/crm-workspace";
@@ -55,7 +56,8 @@ function LegacyAdSalesPage() {
   const requestedSaleId = searchParams.get("saleId")?.trim() || null;
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { pushToast, startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
+  const saleAction = useModalAction();
   const tab = routeTabFromPathname(pathname);
 
   const { calendarRangeMode, setCalendarRangeMode, calendarCursor, calendarRangeSelection, from, to, calendarDays, calendarAvailabilityRange, handleCalendarRangeChange, shiftCalendarRange, goToToday } = useAdSalesCalendarRange();
@@ -509,53 +511,23 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       NonNullable<React.ComponentProps<typeof AdSaleModal>["onSubmit"]>
     >[0],
   ) {
-    const totalOperations =
-      1 +
-      payload.placements.filter((placement) => placement.managedPostDraft)
-        .length *
-        2;
-    const operation = startOperation({
-      id: `ad-sale-create:${Date.now()}`,
-      title: "Creating ad sale",
-      message: payload.externalChannelOwner
-        ? "Saving the sale and recording the payment..."
-        : "Saving the sale and reserving its placements...",
-      current: 0,
-      total: totalOperations,
+    const create = async () => {
+      try {
+        return await handleCreateSale(payload);
+      } catch (error) {
+        await invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
+        throw error;
+      }
+    };
+    const result = await saleAction.run(create, {
+      successMessage: (created) =>
+        created.workflowSummary.failed > 0
+          ? `Ad sale created, ${created.workflowSummary.failed} step(s) failed.`
+          : "Ad sale created.",
+      rethrow: true,
     });
-    try {
-      const result = await handleCreateSale(payload, (item, current, total) =>
-        operation.update({
-          message: item.message,
-          current,
-          total,
-        }),
-      );
-      operation.update({
-        message: "All checkout operations finished.",
-        current: totalOperations,
-        total: totalOperations,
-        progressSummary: {
-          successful: result.workflowSummary.successful,
-          failed: result.workflowSummary.failed,
-        },
-      });
-      operation.succeed({
-        title: "Ad sale created",
-        message: `${result.workflowSummary.successful} successful · ${result.workflowSummary.failed} failed · ${result.workflowSummary.skipped} skipped.`,
-      });
-      return result;
-    } catch (error) {
-      await invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
-      operation.fail({
-        title: "Ad sale creation failed",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Could not create the ad sale.",
-      });
-      throw error;
-    }
+    if (result.status !== "success") throw new Error("Could not create the ad sale.");
+    return result.value;
   }
 
   async function refreshSaleAfterMutation(
@@ -697,6 +669,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         systemBotUsername={systemBotConnectionQuery.data?.botUsername}
         systemBotWorkspaceId={systemBotConnectionQuery.data?.currentWorkspaceId}
         submitAdSale={submitAdSale}
+        submitting={saleAction.pending}
         initialAdvertiser={initialAdvertiser}
       />
 

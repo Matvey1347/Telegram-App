@@ -41,7 +41,6 @@ export function FinanceSavingsActionModal({
   accounts,
   locale,
   pending,
-  error,
   onClose,
   onSubmit,
 }: {
@@ -52,7 +51,6 @@ export function FinanceSavingsActionModal({
   accounts: ConsumerFinanceAccount[];
   locale: FinanceLocale;
   pending: boolean;
-  error: boolean;
   onClose: () => void;
   onSubmit: (values: SavingsActionValues) => void;
 }) {
@@ -87,7 +85,7 @@ export function FinanceSavingsActionModal({
         ? t.release
         : t.move;
   return (
-    <Modal open={open} onClose={onClose} title={`${title}: ${goal.name}`}>
+    <Modal open={open} onClose={onClose} loading={pending} title={`${title}: ${goal.name}`}>
       <form
         className="space-y-3"
         onSubmit={(event) => {
@@ -170,11 +168,6 @@ export function FinanceSavingsActionModal({
         </div>
         {action !== "REALLOCATE" ? (
           <p className="text-xs text-neutral-500">{t.transferHelp}</p>
-        ) : null}
-        {error ? (
-          <p role="alert" className="text-sm text-rose-300">
-            {t.actionError}
-          </p>
         ) : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="cancel" onClick={onClose}>

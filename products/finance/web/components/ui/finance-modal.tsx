@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { LoaderCircle, X } from "lucide-react";
 import { type PropsWithChildren, useEffect, useId, useRef } from "react";
 
 export function Modal({
@@ -10,7 +10,9 @@ export function Modal({
   children,
   size = "md",
   allowOverflow = false,
+  loading = false,
   closeLabel = "Close dialog",
+  loadingLabel = "Loading",
 }: PropsWithChildren<{
   open: boolean;
   onClose: () => void;
@@ -19,14 +21,16 @@ export function Modal({
   allowOverflow?: boolean;
   loading?: boolean;
   closeLabel?: string;
+  loadingLabel?: string;
 }>) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
 
+  // A save in flight cannot be dismissed half way.
   useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
+    onCloseRef.current = loading ? () => undefined : onClose;
+  }, [loading, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,7 +86,7 @@ export function Modal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))]"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !loading) onClose();
       }}
     >
       <div
@@ -91,6 +95,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-busy={loading || undefined}
         tabIndex={-1}
         className={`relative flex max-h-[calc(100dvh-1rem)] w-full flex-col rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl sm:max-h-[84vh] ${allowOverflow ? "overflow-visible" : "overflow-hidden"} ${size === "sm" ? "max-w-[560px]" : size === "xl" ? "max-w-[1280px]" : "max-w-[660px]"}`}
       >
@@ -102,15 +107,31 @@ export function Modal({
             type="button"
             aria-label={closeLabel}
             onClick={onClose}
-            className="cursor-pointer rounded-lg border border-neutral-700 p-2 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            disabled={loading}
+            className="cursor-pointer rounded-lg border border-neutral-700 p-2 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X size={16} />
           </button>
         </div>
-        <div
-          className={`min-h-0 px-4 pb-4 sm:px-5 sm:pb-5 ${allowOverflow ? "overflow-visible" : "overflow-y-auto"}`}
-        >
-          {children}
+        {/* The loader belongs to this non-scrolling wrapper: it stays centered
+            on the visible body and never covers the header. */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            inert={loading}
+            className={`min-h-0 flex-1 px-4 pb-4 sm:px-5 sm:pb-5 ${allowOverflow ? "overflow-visible" : "overflow-y-auto"}`}
+          >
+            {children}
+          </div>
+          {loading ? (
+            <div
+              role="status"
+              aria-label={loadingLabel}
+              data-modal-loader="true"
+              className="absolute inset-0 z-10 flex items-center justify-center bg-neutral-900/70"
+            >
+              <LoaderCircle size={28} className="animate-spin text-blue-300" />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

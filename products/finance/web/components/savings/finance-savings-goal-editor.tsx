@@ -17,7 +17,6 @@ export function FinanceSavingsGoalEditor({
   defaultCurrency,
   goal,
   pending,
-  error,
   onClose,
   onSubmit,
 }: {
@@ -26,7 +25,6 @@ export function FinanceSavingsGoalEditor({
   defaultCurrency: string;
   goal?: ConsumerFinanceSavingsGoal | null;
   pending: boolean;
-  error: boolean;
   onClose: () => void;
   onSubmit: (payload: ConsumerFinanceSavingsGoalInput) => void;
 }) {
@@ -45,7 +43,7 @@ export function FinanceSavingsGoalEditor({
   const canSubmit = !pending && !!name.trim() && normalizedAmount !== null;
 
   return (
-    <Modal open={open} onClose={onClose} title={goal ? t.editGoal : t.add}>
+    <Modal open={open} onClose={onClose} loading={pending} title={goal ? t.editGoal : t.add}>
       <form
         className="grid gap-3 sm:grid-cols-2"
         onSubmit={(event) => {
@@ -101,11 +99,6 @@ export function FinanceSavingsGoalEditor({
             {pending ? t.saving : goal ? t.update : t.create}
           </Button>
         </div>
-        {error ? (
-          <p role="alert" className="text-sm text-rose-300 sm:col-span-2">
-            {t.saveError}
-          </p>
-        ) : null}
       </form>
     </Modal>
   );

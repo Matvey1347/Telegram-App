@@ -18,6 +18,13 @@ export type ToastItem = {
   details?: string;
 };
 
+/**
+ * Compact result alerts: one small row (two lines at most), no progress bar.
+ * On phones the stack sits at the top so it never covers modal footer buttons.
+ */
+export const TOAST_HOST_CLASS =
+  "fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[200] flex flex-col gap-1.5 pointer-events-none sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-auto sm:w-full sm:max-w-sm";
+
 export function ToastStack({
   items,
   onClose,
@@ -33,10 +40,9 @@ export function ToastStack({
     if (!element) {
       element = document.createElement("div");
       element.id = "app-notification-stack";
-      element.className =
-        "fixed bottom-4 right-4 z-[200] flex w-[calc(100%-2rem)] max-w-md flex-col gap-2 pointer-events-none";
       document.body.appendChild(element);
     }
+    element.className = TOAST_HOST_CLASS;
     setHost(element);
   }, []);
 
@@ -47,30 +53,10 @@ export function ToastStack({
       {items.map((item) => {
         const tone = item.tone || "info";
         const styles = {
-          success: {
-            card: "border-emerald-700/70 bg-emerald-950/95",
-            icon: "bg-emerald-500/15 text-emerald-300",
-            bar: "bg-emerald-400",
-            title: t?.("common.success") ?? "Success",
-          },
-          error: {
-            card: "border-red-700/70 bg-red-950/95",
-            icon: "bg-red-500/15 text-red-300",
-            bar: "bg-red-400",
-            title: t?.("common.error.short") ?? "Something went wrong",
-          },
-          info: {
-            card: "border-blue-700/70 bg-neutral-950/95",
-            icon: "bg-blue-500/15 text-blue-300",
-            bar: "bg-blue-400",
-            title: t?.("common.information") ?? "Information",
-          },
-          loading: {
-            card: "border-blue-600/70 bg-neutral-950/95",
-            icon: "bg-blue-500/15 text-blue-300",
-            bar: "bg-blue-500",
-            title: t?.("common.processing") ?? "Processing",
-          },
+          success: { card: "border-emerald-700/60 bg-emerald-950/95", icon: "text-emerald-300" },
+          error: { card: "border-red-700/60 bg-red-950/95", icon: "text-red-300" },
+          info: { card: "border-blue-700/60 bg-neutral-950/95", icon: "text-blue-300" },
+          loading: { card: "border-blue-600/60 bg-neutral-950/95", icon: "text-blue-300" },
         }[tone];
         const StatusIcon =
           tone === "success"
@@ -80,95 +66,55 @@ export function ToastStack({
               : tone === "loading"
                 ? LoaderCircle
                 : Info;
-        const percentage = item.progress?.total
-          ? Math.min(100, (item.progress.current / item.progress.total) * 100)
-          : 0;
+        const closeLabel = item.cancelable
+          ? (t?.("common.stopOperation") ?? "Stop operation")
+          : (t?.("common.closeNotification") ?? "Close notification");
         return (
           <div
             key={item.id}
             role={tone === "error" ? "alert" : "status"}
-            className={`pointer-events-auto overflow-hidden rounded-xl border p-3.5 text-neutral-100 shadow-2xl backdrop-blur-md [animation:notification-in_180ms_ease-out] ${styles.card}`}
+            className={`pointer-events-auto flex items-center gap-2 overflow-hidden rounded-lg border px-2.5 py-2 text-neutral-100 shadow-lg backdrop-blur-md [animation:notification-in_180ms_ease-out] ${styles.card}`}
           >
-            <div className="flex items-start gap-3">
-              {item.iconUrl ? (
-                <img
-                  src={item.iconUrl}
-                  alt=""
-                  className="h-9 w-9 shrink-0 rounded-lg object-cover"
-                />
-              ) : item.iconEmoji ? (
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/5 text-xl">
-                  {item.iconEmoji}
-                </span>
-              ) : (
-                <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${styles.icon}`}
-                >
-                  <StatusIcon
-                    size={19}
-                    className={tone === "loading" ? "animate-spin" : ""}
-                  />
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-sm font-semibold text-white">
-                    {item.title || styles.title}
-                  </p>
-                  {item.progress ? (
-                    <span className="shrink-0 text-xs tabular-nums text-neutral-400">
-                      {item.title === "Генерация AI Posting" ? `${Math.round(percentage)}%` : `${item.progress.current}/${item.progress.total}`}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="mt-0.5 whitespace-pre-line text-sm leading-5 text-neutral-300">
-                  {item.message}
-                </p>
-                {item.progress ? (
-                  <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className={`h-full rounded-full transition-[width] duration-300 ${styles.bar}`}
-                      style={{ width: `${percentage}%` }}
-                    />
-                  </div>
-                ) : null}
-                {item.progressSummary ? (
-                  <div className="mt-2 flex gap-3 text-xs font-medium tabular-nums">
-                    <span className="text-emerald-300">
-                      {item.progressSummary.successful} successful
-                    </span>
-                    <span className="text-rose-300">
-                      {item.progressSummary.failed} failed
-                    </span>
-                  </div>
-                ) : null}
-                {item.details ? (
-                  <p className="mt-2 text-xs text-neutral-400">
-                    {item.details}
-                  </p>
-                ) : null}
-              </div>
-              {tone !== "loading" || item.cancelable ? (
-                <button
-                  type="button"
-                  aria-label={
-                    item.cancelable
-                      ? (t?.("common.stopOperation") ?? "Stop operation")
-                      : (t?.("common.closeNotification") ??
-                        "Close notification")
-                  }
-                  title={
-                    item.cancelable
-                      ? (t?.("common.stopOperation") ?? "Stop operation")
-                      : undefined
-                  }
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-white/10 hover:text-white"
-                  onClick={() => onClose(item.id)}
-                >
-                  <X size={15} />
-                </button>
+            {item.iconUrl ? (
+              <img src={item.iconUrl} alt="" className="h-5 w-5 shrink-0 rounded object-cover" />
+            ) : item.iconEmoji ? (
+              <span className="shrink-0 text-base leading-none">{item.iconEmoji}</span>
+            ) : (
+              <StatusIcon
+                size={16}
+                aria-hidden="true"
+                className={`shrink-0 ${styles.icon} ${tone === "loading" ? "animate-spin" : ""}`}
+              />
+            )}
+            <div className="min-w-0 flex-1 text-[13px] leading-[18px]">
+              {item.title ? (
+                <p className="truncate font-medium text-white">{item.title}</p>
+              ) : null}
+              <p
+                className={`line-clamp-2 whitespace-pre-line ${item.title ? "text-neutral-300" : "text-neutral-100"}`}
+              >
+                {item.message}
+              </p>
+              {tone === "error" && item.details ? (
+                <p className="line-clamp-1 text-[11px] text-neutral-400">{item.details}</p>
               ) : null}
             </div>
+            {tone === "loading" && item.progress ? (
+              <span className="shrink-0 text-[11px] tabular-nums text-neutral-400">
+                {item.progress.current}/{item.progress.total}
+              </span>
+            ) : null}
+            {tone !== "loading" || item.cancelable ? (
+              <button
+                type="button"
+                aria-label={closeLabel}
+                title={item.cancelable ? closeLabel : undefined}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-white/10 hover:text-white"
+                onClick={() => onClose(item.id)}
+              >
+                <X size={14} />
+              </button>
+            ) : null}
           </div>
         );
       })}

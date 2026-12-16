@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import {
   fireEvent,
   render,
@@ -50,7 +51,7 @@ function host(node: React.ReactNode) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      {node}
+      <FinanceFeedbackProvider>{node}</FinanceFeedbackProvider>
     </QueryClientProvider>,
   );
 }
@@ -199,7 +200,12 @@ describe("Consumer Finance savings and investments screens", () => {
     }
     fireEvent.change(amount!, { target: { value: "12,5" } });
     fireEvent.click(submit);
-    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    // The failure is a compact alert outside the dialog; the dialog stays open
+    // with the typed data and no loader.
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be completed/i);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+    expect(amount).toHaveValue("12,5");
     fireEvent.click(within(dialog).getByRole("button", { name: "Allocate" }));
     await waitFor(() => expect(api.allocate).toHaveBeenCalledTimes(2));
 

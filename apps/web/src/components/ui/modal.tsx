@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { LoaderCircle, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { OverlayPortalContext } from "./overlay-portal-context";
 import { overlayPortalHost } from "./overlay-portal-host";
@@ -32,6 +32,7 @@ export function Modal({
   allowOverflow = false,
   stableHeight = false,
   compactTitle = false,
+  loading = false,
   closeLabel,
 }: PropsWithChildren<{
   open: boolean;
@@ -63,9 +64,11 @@ export function Modal({
   const portalTarget = nativeContainer ?? detectedPortalTarget;
   const resolvedTitleIcon = titleIcon ?? featureModalIconForTitle(title);
 
+  // While an action is running the modal cannot be dismissed, so a save in
+  // flight is never abandoned half way.
   useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
+    onCloseRef.current = loading ? () => undefined : onClose;
+  }, [loading, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -123,7 +126,7 @@ export function Modal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pb-4 sm:pl-4 sm:pr-4 sm:pt-4"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !loading) onClose();
       }}
     >
       <div
@@ -132,6 +135,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-busy={loading || undefined}
         tabIndex={-1}
         className={`relative flex w-full min-w-0 max-w-[calc(100vw-1rem)] flex-col rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl sm:max-w-[calc(100vw-2rem)] max-h-[80dvh] ${stableHeight ? "h-[80dvh]" : ""} ${allowOverflow ? "overflow-visible" : "overflow-hidden"} ${size === "xs" ? "!max-w-[min(400px,calc(100vw-2rem))]" : size === "sm" ? "!max-w-[min(560px,calc(100vw-2rem))]" : size === "xl" ? "!max-w-[min(1280px,calc(100vw-2rem))]" : size === "2xl" ? "!max-w-[min(1540px,calc(100vw-2rem))]" : "!max-w-[min(660px,calc(100vw-2rem))]"}`}
       >
@@ -156,20 +160,39 @@ export function Modal({
             type="button"
             aria-label={resolvedCloseLabel}
             onClick={onClose}
-            className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-neutral-700 hover:bg-neutral-800"
+            disabled={loading}
+            className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-neutral-700 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X size={16} />
           </button>
         </div>
-        <div
-          style={{ overflowAnchor: "none" }}
-          className={`min-h-0 min-w-0 flex-1 overscroll-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-5 ${allowOverflow ? "overflow-visible" : "overflow-x-hidden overflow-y-auto"}`}
-        >
-          {children}
+        {/* The loader belongs to this non-scrolling wrapper, not to the scrolled
+            content: it stays centered on the visible body and never covers the
+            header or footer. */}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            style={{ overflowAnchor: "none" }}
+            inert={loading}
+            className={`min-h-0 min-w-0 flex-1 overscroll-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-5 ${allowOverflow ? "overflow-visible" : "overflow-x-hidden overflow-y-auto"}`}
+          >
+            {children}
+          </div>
+          {loading ? (
+            <div
+              role="status"
+              aria-label={i18n?.t("common.processing") ?? "Processing"}
+              data-modal-loader="true"
+              className="absolute inset-0 z-10 flex items-center justify-center bg-neutral-900/70"
+            >
+              <LoaderCircle size={28} className="animate-spin text-blue-300" />
+            </div>
+          ) : null}
         </div>
         {footer ? (
           <footer className="shrink-0 border-t border-neutral-800 bg-neutral-900 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4">
-            {footer}
+            <fieldset disabled={loading} className="m-0 min-w-0 border-0 p-0">
+              {footer}
+            </fieldset>
           </footer>
         ) : null}
       </div>

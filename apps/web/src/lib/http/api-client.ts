@@ -15,6 +15,7 @@ export const apiBaseUrl = resolveBrowserApiBase(publicWebEnvironment.apiUrl);
 export const api = createHttpTransport({ baseURL: apiBaseUrl });
 let lastCorrelationId: string | null = null;
 let freshReadRequestsInFlight = 0;
+let quietFeedbackScopes = 0;
 export function getLastCorrelationId() {
   return lastCorrelationId;
 }
@@ -24,6 +25,18 @@ export async function withFreshApiReads<T>(run: () => Promise<T>): Promise<T> {
     return await run();
   } finally {
     freshReadRequestsInFlight = Math.max(0, freshReadRequestsInFlight - 1);
+  }
+}
+/**
+ * Runs a multi-request action (a modal save, a checkout workflow) without the
+ * per-request automatic toasts. The caller shows one result alert itself.
+ */
+export async function withQuietApiFeedback<T>(run: () => Promise<T>): Promise<T> {
+  quietFeedbackScopes += 1;
+  try {
+    return await run();
+  } finally {
+    quietFeedbackScopes = Math.max(0, quietFeedbackScopes - 1);
   }
 }
 export const API_MUTATION_EVENT = "telegram-system:api-mutation";
@@ -212,7 +225,7 @@ api.interceptors.request.use(async (config) => {
     }
     const feedback = (config as FeedbackAwareConfig).feedback;
     const mode = feedback?.mode || "automatic";
-    if (mode === "managed" || mode === "silent") {
+    if (mode === "managed" || mode === "silent" || quietFeedbackScopes > 0) {
       return config;
     }
     const requestId =
