@@ -27,11 +27,27 @@ describe('AdPlacementObservationService', () => {
     await service.record('w', input);
     await service.record('w', { ...input, source: 'MANUAL_LINK' });
     const [first, second] = prisma.adPlacementObservation.upsert.mock.calls.map((c: any) => c[0]);
-    expect(first.where).toEqual({ workspaceId_observedChannelTgId_observedMessageId: { workspaceId: 'w', observedChannelTgId: '-1001', observedMessageId: 7 } });
+    expect(first.where).toEqual({ workspaceId_adCampaignId_observedChannelTgId_observedMessageId: { workspaceId: 'w', adCampaignId: 'c', observedChannelTgId: '-1001', observedMessageId: 7 } });
     expect(second.where).toEqual(first.where);
     expect(first.update).toEqual({ lastObservedAt: now, messageDate: input.messageDate, availability: 'AVAILABLE' });
     expect(first.update).not.toHaveProperty('source');
     expect(first.create).toMatchObject({ workspaceId: 'w', adCampaignId: 'c', source: 'PUBLIC_FORWARD', firstObservedAt: now, lastObservedAt: now });
+  });
+
+  it('stores one row per campaign and message in a stateful store: repeats do not duplicate, another campaign gets its own row', async () => {
+    const rows = new Map<string, any>();
+    prisma.adPlacementObservation.upsert.mockImplementation(async ({ where, create, update }: any) => {
+      const k = JSON.stringify(Object.values(where)[0]);
+      rows.set(k, rows.has(k) ? { ...rows.get(k), ...update } : { ...create });
+      return rows.get(k);
+    });
+    await service.record('w', input);
+    jest.setSystemTime(new Date('2026-12-16T11:00:00.000Z'));
+    await service.record('w', { ...input, source: 'MANUAL_LINK' });
+    expect(rows.size).toBe(1);
+    expect([...rows.values()][0]).toMatchObject({ source: 'PUBLIC_FORWARD', firstObservedAt: now, lastObservedAt: new Date('2026-12-16T11:00:00.000Z') });
+    await service.record('w', { ...input, adCampaignId: 'c2' });
+    expect(rows.size).toBe(2);
   });
 
   it('keeps a known message date when a later observation has none', async () => {

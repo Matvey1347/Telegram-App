@@ -3736,7 +3736,7 @@ enum AdPlacementAvailability {
   UNAVAILABLE
 }
 
-/// R109: evidence that a campaign post was seen in a channel. One row per workspace + Telegram message.
+/// R109: evidence that a campaign post was seen in a channel. One row per workspace + campaign + Telegram message.
 model AdPlacementObservation {
   id                  String                    @id @default(cuid())
   workspaceId         String
@@ -3751,7 +3751,7 @@ model AdPlacementObservation {
   workspace           Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   adCampaign          AdCampaign                @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
 
-  @@unique([workspaceId, observedChannelTgId, observedMessageId])
+  @@unique([workspaceId, adCampaignId, observedChannelTgId, observedMessageId], map: "AdPlacementObservation_message_key")
   @@index([workspaceId, adCampaignId])
 }
 

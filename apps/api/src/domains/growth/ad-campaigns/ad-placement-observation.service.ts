@@ -14,7 +14,7 @@ export interface RecordAdPlacementObservation {
 /**
  * Stores evidence that a campaign post was seen in a channel (R109, PR 2).
  * Pure persistence: no Telegram calls, timers or publication-lane involvement.
- * One row per workspace + Telegram message; later evidence only refreshes it.
+ * One row per workspace + campaign + Telegram message; later evidence only refreshes it.
  */
 @Injectable()
 export class AdPlacementObservationService {
@@ -26,12 +26,13 @@ export class AdPlacementObservationService {
     const now = new Date();
     const { observedChannelTgId, observedMessageId, messageDate } = input;
     return this.prisma.adPlacementObservation.upsert({
-      where: { workspaceId_observedChannelTgId_observedMessageId: { workspaceId, observedChannelTgId, observedMessageId } },
+      where: { workspaceId_adCampaignId_observedChannelTgId_observedMessageId: { workspaceId, adCampaignId: input.adCampaignId, observedChannelTgId, observedMessageId } },
       create: { workspaceId, adCampaignId: input.adCampaignId, source: input.source, observedChannelTgId, observedMessageId, messageDate: messageDate ?? null, firstObservedAt: now, lastObservedAt: now },
       update: { lastObservedAt: now, ...(messageDate ? { messageDate } : {}), availability: 'AVAILABLE' },
     });
   }
 
+  /** A message is unavailable for every campaign that referenced it. */
   markUnavailable(workspaceId: string, observedChannelTgId: string, observedMessageId: number) {
     return this.prisma.adPlacementObservation.updateMany({
       where: { workspaceId, observedChannelTgId, observedMessageId },

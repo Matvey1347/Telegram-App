@@ -15,7 +15,7 @@ CREATE TABLE "AdPlacementObservation" (
     CONSTRAINT "AdPlacementObservation_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX "AdPlacementObservation_workspaceId_observedChannelTgId_observedMessageId_key" ON "AdPlacementObservation"("workspaceId", "observedChannelTgId", "observedMessageId");
+CREATE UNIQUE INDEX "AdPlacementObservation_message_key" ON "AdPlacementObservation"("workspaceId", "adCampaignId", "observedChannelTgId", "observedMessageId");
 CREATE INDEX "AdPlacementObservation_workspaceId_adCampaignId_idx" ON "AdPlacementObservation"("workspaceId", "adCampaignId");
 
 ALTER TABLE "AdPlacementObservation" ADD CONSTRAINT "AdPlacementObservation_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
