@@ -1,0 +1,14 @@
+---
+id: 9161
+title: Единый UX сохранения в модалках: Nexeloq Telegram: каналы (часть 2: sync-scope, economics, reimport-delete, system-bot, traffic-attribution, hypotheses, export)
+project: nexeloq
+stage: 2
+status: queued
+order: 9161
+depends: [218]
+origin: owner
+estimate: 3
+---
+Продолжение задачи 218 (первый PR: настройки и оформление канала). Те же правила (docs/design-system/FORM_PATTERNS.md, задача 210): лоадер в теле, футер disabled, один алерт, закрытие при успехе, при ошибке окно с данными.
+
+Окна в `apps/web/src/components/features/telegram/telegram/`: `channel-sync-scope-modal.tsx` (синхронизация с прогрессом: один результат-алерт, без loading-тоста), `channel-economics-editor.tsx`, `channel-reimport-delete-modal.tsx` (startOperation), `channel-system-bot-access-modal.tsx`, `channel-traffic-attribution-modal.tsx`, `content-hypotheses-modal.tsx`, `telegram-channel-export-modal.tsx`. Read-only: `channel-analytics-sync-status.tsx`, `invite-link-preview-modal.tsx`. Кнопки действий выносить в `footer` Modal. Регрессионные тесты как в 218. Приёмка локально.
