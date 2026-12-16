@@ -152,7 +152,7 @@
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | в очереди | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
 | 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | в очереди | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
-| 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | на проде, идёт проверка агентом | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
+| 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | проверено на проде | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
 | 90 | Nexeloq | 2 | Публикация обычных постов через бота (вместо MTProto): план, запасные боты, безопасность | проверено на проде | PR #96, PR #267, docs/telegram/BOT_PUBLISHING_PLAN.md | — |
 | 93 | Nexeloq | 2 | Разделить telegram-managed-post-publisher.service.ts (ветка бота и выбор источника в отдельные файлы) | проверено на проде | Issue #443, PR #445, docs/telegram/BOT_PUBLISHING_PLAN.md | 90 |
 | 91 | Nexeloq | 2 | Отслеживание рекламной кампании: просмотры, каналы выхода и креативы | на проде, идёт проверка агентом | слова владельца 2026-12-12, план docs/plans/ad-campaign-tracking.md, PR #112, #313, #318, #323, #328, #335 | — |
