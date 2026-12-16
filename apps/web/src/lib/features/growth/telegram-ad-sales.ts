@@ -99,6 +99,22 @@ export function toNumber(value: string | number | null | undefined) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * Sums money amounts without float noise (0.57 + 1.34 is 1.9100000000000001
+ * in JavaScript): the result is rounded to the finest fraction an input has.
+ */
+export function sumMoneyAmounts(values: Array<string | number | null | undefined>) {
+  let sum = 0;
+  let digits = 0;
+  for (const value of values) {
+    const amount = toNumber(value);
+    const [, fraction = ""] = String(amount).split(".");
+    digits = Math.max(digits, /e/i.test(fraction) ? 20 : fraction.length);
+    sum += amount;
+  }
+  return Number(sum.toFixed(Math.min(digits, 20)));
+}
+
 export function formatPercentValue(value: number) {
   return Math.max(0, Number(value.toFixed(2)));
 }

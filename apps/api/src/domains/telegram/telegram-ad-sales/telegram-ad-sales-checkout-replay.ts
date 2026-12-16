@@ -9,6 +9,28 @@ type CheckoutIntent = Omit<CreateTelegramAdSaleCheckoutDto, 'payment'> & {
   payment?: CreateTelegramAdSaleCheckoutDto['payment'];
 };
 
+// Browsers add two-decimal shares as floats (0.57 + 1.34 = 1.9100000000000001).
+const FLOAT_NOISE = decimal('0.0001');
+
+/** A split total's payment that differs from the total only by float noise is
+ * the total: store the exact amount the user agreed to. Real mismatches stay. */
+export function normalizeCheckoutPayment(
+  dto: CheckoutIntent,
+): CheckoutIntent['payment'] {
+  const { payment, priceAllocation } = dto;
+  if (
+    !payment ||
+    priceAllocation?.mode !== 'PROPORTIONAL_BY_AUDIENCE' ||
+    decimal(payment.amount)
+      .minus(priceAllocation.totalAmount)
+      .abs()
+      .gte(FLOAT_NOISE)
+  ) {
+    return payment;
+  }
+  return { ...payment, amount: priceAllocation.totalAmount };
+}
+
 export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
   if (dto.priceAllocation?.mode !== 'PROPORTIONAL_BY_AUDIENCE') {
     return dto.placements.map((placement) => placement.agreedPrice);
