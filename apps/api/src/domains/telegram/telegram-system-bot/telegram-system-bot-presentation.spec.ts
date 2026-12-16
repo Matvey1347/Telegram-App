@@ -65,9 +65,9 @@ describe('Telegram System Bot presentation', () => {
       telegramChannelsCount: 1,
     });
 
-    expect(result).toContain('📊 <b>Sales &lt;EU&gt;</b>');
+    expect(result).toMatch(/<tg-emoji emoji-id="\d+">📊<\/tg-emoji> <b>Sales &lt;EU&gt;<\/b>/);
     expect(result).toContain('<b>Finance</b>');
-    expect(result).toContain('🔻 Profit: <b>-12.5 USD</b>');
+    expect(result).toMatch(/<tg-emoji emoji-id="\d+">📉<\/tg-emoji> Profit: <b>-12.5 USD<\/b>/);
     expect(result).toContain('<b>Channels and audience</b>');
   });
 });
