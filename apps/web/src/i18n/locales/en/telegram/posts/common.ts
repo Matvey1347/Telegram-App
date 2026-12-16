@@ -234,6 +234,7 @@ const messages = {
     "Clears local schedules and cancels confirmed Telegram schedules for the selected ordinary posts.",
   "telegram.posts.support.noPostsAvailable": "No posts available to add.",
   "telegram.posts.support.addSelected": "Add selected",
+  "telegram.posts.support.postsAdded": "Posts added to the group",
   "telegram.posts.support.planNotScheduled":
     "Nothing is scheduled until you confirm the complete plan.",
   "telegram.posts.support.scheduleChanges":

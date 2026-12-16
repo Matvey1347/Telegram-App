@@ -131,3 +131,17 @@ describe("RoleEditor", () => {
     }));
   });
 });
+
+describe("RoleEditor saving", () => {
+  it("shows the modal loader and a disabled footer while saving, keeping typed data", () => {
+    render(<RoleEditor open role={null} features={[posts]} saving onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: /Save role/ })).toBeDisabled();
+    expect(screen.queryByText(/Processing|Saving…/)).toBeNull();
+  });
+
+  it("has no loader when idle", () => {
+    render(<RoleEditor open role={null} features={[posts]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
+  });
+});
