@@ -125,7 +125,7 @@ describe("ResetChannelScheduledPostsButton", () => {
         7000,
       ),
     );
-    // The confirmation stays open and recoverable: no loader, confirm enabled again.
+    // The confirmation stays open (no loader) so the reset can be retried.
     await waitFor(() =>
       expect(document.querySelector("[data-modal-loader]")).toBeNull(),
     );

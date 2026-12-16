@@ -6,7 +6,6 @@ import { AdSalesSaleDetailsDialog } from "./ad-sales-sale-details-dialog";
 
 type ModalProps = {
   onSave: (sale: unknown, draft: unknown) => Promise<void>;
-  onDeletePayment: (sale: unknown, id: string, options: unknown) => Promise<void>;
 };
 const captured: { props?: ModalProps } = {};
 
@@ -19,7 +18,7 @@ vi.mock("./ad-sales-sale-details-modal", () => ({
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
-  telegramAdSalesApi: { saveSaleWorkflow: vi.fn(), deletePayment: vi.fn() },
+  telegramAdSalesApi: { saveSaleWorkflow: vi.fn() },
 }));
 
 import { telegramAdSalesApi } from "@/lib/api";
@@ -69,14 +68,5 @@ describe("AdSalesSaleDetailsDialog feedback", () => {
     });
     await waitFor(() => expect(screen.getByText("Server rejected the save")).toBeInTheDocument());
     expect(screen.queryByText(/Saving deal changes|Processing/i)).toBeNull();
-  });
-
-  it("alerts once and rethrows when deleting the finance transaction fails", async () => {
-    vi.mocked(telegramAdSalesApi.deletePayment).mockRejectedValue(new Error("Ledger is locked"));
-    mount();
-    await act(async () => {
-      await expect(captured.props!.onDeletePayment(sale, "p1", {})).rejects.toThrow("Ledger is locked");
-    });
-    expect(screen.getByText("Ledger is locked")).toBeInTheDocument();
   });
 });

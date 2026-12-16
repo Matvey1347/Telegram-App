@@ -69,7 +69,6 @@ export function AdSalesSaleDetailsDialog({
 }) {
   const { startOperation } = useAppToast();
   const saveAction = useModalAction();
-  const paymentAction = useModalAction();
   return (
     <SaleDetailsModal
       sale={selectedSale}
@@ -114,20 +113,15 @@ export function AdSalesSaleDetailsDialog({
         }
       }}
       onDeletePayment={async (sale, paymentId, options) => {
-        await paymentAction.run(
-          async () => {
-            try {
-              await telegramAdSalesApi.deletePayment(sale.id, paymentId, options);
-            } finally {
-              await refreshSaleAfterMutation(
-                sale.id,
-                sale.placements.map((item) => item.telegramChannelId),
-                true,
-              ).catch(() => undefined);
-            }
-          },
-          { successMessage: "Finance transaction deleted.", rethrow: true },
-        );
+        try {
+          await telegramAdSalesApi.deletePayment(sale.id, paymentId, options);
+        } finally {
+          await refreshSaleAfterMutation(
+            sale.id,
+            sale.placements.map((item) => item.telegramChannelId),
+            true,
+          ).catch(() => undefined);
+        }
       }}
       onSave={(sale, draft) => saveAction.run(async () => {
         const currentBuyer = sale.advertiserId

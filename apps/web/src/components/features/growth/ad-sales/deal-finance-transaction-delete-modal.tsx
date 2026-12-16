@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button, Input, Modal } from "@/components/ui/primitives";
+import { useModalAction } from "@/hooks/use-modal-action";
 
 const confirmation = "finance transaction";
 
@@ -18,8 +19,14 @@ export function DealFinanceTransactionDeleteModal({
 }) {
   const [value, setValue] = useState("");
   const [clearDealAmount, setClearDealAmount] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const action = useModalAction();
+  const saving = action.pending;
+  const confirmDelete = async () => {
+    const result = await action.run(() => onConfirm(clearDealAmount), {
+      successMessage: "Finance transaction deleted.",
+    });
+    if (result.status === "success") onClose();
+  };
   return (
     <Modal
       open
@@ -36,22 +43,7 @@ export function DealFinanceTransactionDeleteModal({
             variant="danger"
             loading={saving}
             disabled={value !== confirmation}
-            onClick={async () => {
-              setSaving(true);
-              setError("");
-              try {
-                await onConfirm(clearDealAmount);
-                onClose();
-              } catch (cause) {
-                setError(
-                  cause instanceof Error
-                    ? cause.message
-                    : "Could not delete the finance transaction.",
-                );
-              } finally {
-                setSaving(false);
-              }
-            }}
+            onClick={() => void confirmDelete()}
           >
             Delete transaction
           </Button>
@@ -87,11 +79,6 @@ export function DealFinanceTransactionDeleteModal({
         onChange={(event) => setValue(event.target.value)}
         placeholder={confirmation}
       />
-      {error ? (
-        <p role="alert" className="mt-3 text-sm text-rose-300">
-          {error}
-        </p>
-      ) : null}
     </Modal>
   );
 }

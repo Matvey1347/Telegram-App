@@ -77,6 +77,7 @@ export function FinanceOverviewEditors({
           open
           initial={editor.item}
           currencies={currencies}
+          saving={saving}
           onClose={onClose}
           onSubmit={(value) =>
             onSubmit(editor, {
@@ -104,6 +105,7 @@ export function FinanceOverviewEditors({
           accounts={accounts}
           categories={categories}
           members={members}
+          saving={saving}
           onClose={onClose}
           onSubmit={(value) =>
             onSubmit(editor, { ...value, amount: Number(value.amount) })
@@ -115,6 +117,7 @@ export function FinanceOverviewEditors({
           open
           initial={editor.item}
           initialType={categoryType}
+          saving={saving}
           onClose={onClose}
           onSubmit={(value) => onSubmit(editor, value)}
         />
@@ -124,6 +127,7 @@ export function FinanceOverviewEditors({
           open
           initial={editor.item}
           accounts={accounts}
+          saving={saving}
           onClose={onClose}
           onSubmit={(value) => onSubmit(editor, value)}
         />

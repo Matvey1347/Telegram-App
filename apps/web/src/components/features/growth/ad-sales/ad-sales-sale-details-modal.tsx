@@ -581,7 +581,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           currency={sale.settlementCurrency}
           onConfirm={async (clearDealAmount) => {
             if (!props.onDeletePayment) return;
-            // The delete dialog owns the loader and shows a failure; the deal stays open with its draft.
+            // Failures propagate: the delete window shows the alert and stays open.
             if (stale) throw new Error("Reload the latest deal before deleting a payment.");
             await props.onDeletePayment(sale, paymentToDelete, {
               clearDealAmount,
