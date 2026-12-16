@@ -2,10 +2,9 @@
 
 import { useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
-import type { CreativeSection } from "@telegram-system/shared";
+import type { CreativeSection, WorkspaceCreative } from "@telegram-system/shared";
 import { CustomSelect } from "@/components/ui/primitives";
 import { workspaceCreativesApi } from "@/lib/features/workspace/workspace-creatives-api";
-import { workspaceCreativeKeys } from "@/lib/query-keys";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
 
 const sections: CreativeSection[] = ["good", "attempt", "bad"];
@@ -22,8 +21,18 @@ export function CampaignCreativeSelect({
   const workspaceId = workspace?.workspaceId ?? "";
   const results = useQueries({
     queries: sections.map((section) => ({
-      queryKey: workspaceCreativeKeys.list(workspaceId, section),
-      queryFn: () => workspaceCreativesApi.list(workspaceId, section),
+      // Own key: the encyclopedia caches the same list as an infinite query.
+      queryKey: ["campaign-creative-options", workspaceId, section] as const,
+      queryFn: async () => {
+        const items: WorkspaceCreative[] = [];
+        let cursor: string | null = null;
+        do {
+          const page = await workspaceCreativesApi.list(workspaceId, section, cursor);
+          items.push(...page.items);
+          cursor = page.nextCursor;
+        } while (cursor);
+        return items;
+      },
       enabled: Boolean(workspaceId),
     })),
   });
@@ -31,7 +40,7 @@ export function CampaignCreativeSelect({
     () => [
       { value: "", label: "No creative" },
       ...results.flatMap((result) =>
-        (result.data?.items ?? []).map((item) => ({ value: item.id, label: item.title })),
+        (result.data ?? []).map((item) => ({ value: item.id, label: item.title })),
       ),
     ],
     [results],
