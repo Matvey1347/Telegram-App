@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import type { PublicationNotificationLine, PublicationNotificationPart } from '@telegram-system/shared';
 import {
   publicationNotificationChannel,
@@ -132,8 +133,8 @@ function channelLine(
   }
   return {
     text: '',
-    icon: iconPresentation ?? { type: 'unicode', value: '📢' },
-    iconFallback: '📢',
+    icon: iconPresentation ?? { type: 'unicode', value: nxIcon('channel') },
+    iconFallback: nxIcon('channel'),
     parts,
   };
 }

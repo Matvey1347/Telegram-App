@@ -30,3 +30,4 @@ When adding a new icon-enabled entity:
 5. Do not add React Query hooks or component-local requests for display-only icon hydration.
 
 Telegram custom emoji sets (bot reports and messages) follow `docs/design-system/EMOJI_STYLE.md`.
+Message → meaning → icon map for the Nexeloq Bot: `docs/telegram/NEXELOQ_BOT_ICONS.md`.

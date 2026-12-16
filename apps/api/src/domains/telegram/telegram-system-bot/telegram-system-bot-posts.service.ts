@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { TelegramManagedPostStatus } from '@prisma/client';
@@ -99,7 +100,7 @@ export class TelegramSystemBotPostsService {
       reply_markup: {
         inline_keyboard: [
           [{ text: t(locale, 'addNew'), callback_data: 'posts:add' }],
-          [{ text: '🗓 Content plan', callback_data: 'posts:calendar' }],
+          [{ text: `${nxIcon('days')} Content plan`, callback_data: 'posts:calendar' }],
         ],
       },
     };
@@ -124,17 +125,17 @@ export class TelegramSystemBotPostsService {
           inline_keyboard: [
             [
               {
-                text: `${mode === 'CHANNELS' ? '◉' : '○'} 📣 Channels`,
+                text: `${mode === 'CHANNELS' ? '◉' : '○'} ${nxIcon('campaign')} Channels`,
                 callback_data: 'posts:calendar:channels',
               },
               {
-                text: `${mode === 'NETWORKS' ? '◉' : '○'} 🌐 Networks`,
+                text: `${mode === 'NETWORKS' ? '◉' : '○'} ${nxIcon('network')} Networks`,
                 callback_data: 'posts:calendar:networks',
               },
             ],
             ...channels.map((channel, index) => [
               {
-                text: `${selectedMask & (1 << index) ? '☑️' : '☐'} ${storedTelegramIconText(channel.presentationIcon?.emoji, '📢')} ${channel.title}`,
+                text: `${selectedMask & (1 << index) ? nxIcon('checked') : nxIcon('unchecked')} ${storedTelegramIconText(channel.presentationIcon?.emoji, nxIcon('channel'))} ${channel.title}`,
                 callback_data: `posts:calendar:select:${selectedMask ^ (1 << index)}`,
               },
             ]),
@@ -142,7 +143,7 @@ export class TelegramSystemBotPostsService {
               ? [
                   [
                     {
-                      text: `🗓 View ${channels.filter((_, index) => selectedMask & (1 << index)).length} channel(s)`,
+                      text: `${nxIcon('days')} View ${channels.filter((_, index) => selectedMask & (1 << index)).length} channel(s)`,
                       callback_data: `posts:calendar:channel:m${selectedMask}`,
                     },
                   ],
@@ -150,7 +151,7 @@ export class TelegramSystemBotPostsService {
               : []),
             ...networks.map((network, index) => [
               {
-                text: `🌐 ${network.name} (${network.channelCount})`,
+                text: `${nxIcon('network')} ${network.name} (${network.channelCount})`,
                 callback_data: `posts:calendar:network:${index}`,
               },
             ]),
@@ -281,15 +282,15 @@ export class TelegramSystemBotPostsService {
         const dayPosts = postsByDay.get(postDate) ?? [];
         const marker =
           selectedDate === postDate
-            ? '🔵 '
+            ? `${nxIcon('selected')} `
             : dayPosts.some(
                   (post) => post.status === TelegramManagedPostStatus.SCHEDULED,
                 )
-              ? '🟡 '
+              ? `${nxIcon('pending')} `
               : dayPosts.length
-                ? '🟢 '
+                ? `${nxIcon('active')} `
                 : postDate === today
-                  ? '📍 '
+                  ? `${nxIcon('pin')} `
                   : '';
         return {
           text: `${marker}${offset + 1}`,
@@ -312,7 +313,7 @@ export class TelegramSystemBotPostsService {
       {
         text: [
           `<b>${escapeHtml(selectedChannels.length === 1 ? channel.title : `${selectedChannels.length} channels`)} · ${monthName(month, scope.locale)} ${year}</b>`,
-          `📍 today · 🟡 scheduled · 🟢 published · 🔵 selected · ${postsByDay.size} day(s) with posts`,
+          `${nxIcon('pin')} today · ${nxIcon('pending')} scheduled · ${nxIcon('active')} published · ${nxIcon('selected')} selected · ${postsByDay.size} day(s) with posts`,
           selectedDate
             ? selectedPosts.length
               ? [
@@ -336,7 +337,7 @@ export class TelegramSystemBotPostsService {
             ...(selectedPosts.length
               ? selectedPosts.map((post) => [
                   {
-                    text: `✏️ Edit: ${post.title.slice(0, 32)}`,
+                    text: `${nxIcon('edit')} Edit: ${post.title.slice(0, 32)}`,
                     callback_data: `posts:edit:${availableChannels.findIndex((item) => item.id === post.telegramChannelId)}:${post.id}`,
                   },
                 ])
@@ -433,8 +434,8 @@ function calendarPostSummary(
 ) {
   const state =
     post.status === TelegramManagedPostStatus.PUBLISHED
-      ? '✅ Published'
-      : '🕒 Scheduled';
+      ? `${nxIcon('successful')} Published`
+      : `${nxIcon('clock')} Scheduled`;
   const removeAfter = post.deleteAfterHours
     ? ` · Remove: ${post.deleteAfterHours / 24}/24`
     : '';
