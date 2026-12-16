@@ -1,6 +1,6 @@
 import { AxiosError } from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as baseRender, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerFinanceAccount,
@@ -13,6 +13,10 @@ import { FinanceTransactionEditor } from "@consumer-finance/web/components/ledge
 import { reconcileConsumerRegularPaymentPages } from "@consumer-finance/web/lib/cache/consumer-finance-obligations-cache";
 import { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
   consumerFinanceApi: {
@@ -272,6 +276,8 @@ describe("FinanceTransactionEditor", () => {
       ),
     );
     expect(onSaved).toHaveBeenCalledWith(created);
+    expect(await screen.findAllByText("Saved.")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("records an ordinary expense without an opaque analytics-share field", async () => {
@@ -783,7 +789,9 @@ describe("FinanceTransactionEditor", () => {
       renderEditor(onSaved);
       await pickPayment();
       fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
-      expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
+      expect(await screen.findAllByText(/Could not save/)).toHaveLength(1);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save transaction" }).closest("footer")).not.toBeNull();
       expect(onSaved).not.toHaveBeenCalled();
     });
   });
