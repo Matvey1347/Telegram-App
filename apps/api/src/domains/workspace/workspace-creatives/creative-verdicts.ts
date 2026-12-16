@@ -7,19 +7,27 @@ import {
 } from '../../growth/creative-performance';
 import { retainedAfterAdmission } from '../../growth/campaign-funnel';
 
+export type CreativePerformance = {
+  verdict: CreativeVerdict;
+  /** Same verdict computed per channel the creative ran in. */
+  channels: Array<{ telegramChannelId: string; title: string; verdict: CreativeVerdict }>;
+};
+
 /** Verdict per creative id from the campaigns linked to it (same service and
  * thresholds as the campaign tile: growth/creative-performance). */
 export async function creativeVerdicts(
   prisma: PrismaService,
   workspaceId: string,
   creativeIds: string[],
-): Promise<Map<string, CreativeVerdict>> {
-  const result = new Map<string, CreativeVerdict>();
+): Promise<Map<string, CreativePerformance>> {
+  const result = new Map<string, CreativePerformance>();
   if (!creativeIds.length) return result;
   const campaigns = await prisma.adCampaign.findMany({
     where: { workspaceId, workspaceCreativeId: { in: creativeIds } },
     select: {
       workspaceCreativeId: true,
+      telegramChannelId: true,
+      telegramChannel: { select: { title: true } },
       price: true,
       currency: true,
       sourcePostViews: true,
@@ -50,7 +58,8 @@ export async function creativeVerdicts(
       },
     },
   });
-  const byCreative = new Map<string, Parameters<typeof evaluateCreativeFromCampaigns>[0]>();
+  type Funnel = Parameters<typeof evaluateCreativeFromCampaigns>[0][number];
+  const byCreative = new Map<string, Array<Funnel & { channelId: string; channelTitle: string }>>();
   for (const row of campaigns) {
     if (!row.workspaceCreativeId) continue;
     const counts = campaignInviteWindowMetrics(
@@ -61,6 +70,8 @@ export async function creativeVerdicts(
     const joined = row.inviteLinks.length ? counts.joined : row.joinedCount;
     const list = byCreative.get(row.workspaceCreativeId) ?? [];
     list.push({
+      channelId: row.telegramChannelId,
+      channelTitle: row.telegramChannel?.title ?? '',
       cost: Number(row.price),
       currency: row.currency,
       views: row.sourcePostViews ?? null,
@@ -74,7 +85,19 @@ export async function creativeVerdicts(
     const list = byCreative.get(id) ?? [];
     const currencies = new Set(list.map((c) => c.currency));
     const benchmark = currencies.size === 1 ? benchmarks.get([...currencies][0]) : null;
-    result.set(id, evaluateCreativeFromCampaigns(list, benchmark));
+    const byChannel = new Map<string, typeof list>();
+    for (const c of list) byChannel.set(c.channelId, [...(byChannel.get(c.channelId) ?? []), c]);
+    result.set(id, {
+      verdict: evaluateCreativeFromCampaigns(list, benchmark),
+      channels: [...byChannel.entries()].map(([telegramChannelId, rows]) => {
+        const cur = new Set(rows.map((c) => c.currency));
+        return {
+          telegramChannelId,
+          title: rows[0].channelTitle,
+          verdict: evaluateCreativeFromCampaigns(rows, cur.size === 1 ? benchmarks.get([...cur][0]) : null),
+        };
+      }),
+    });
   }
   return result;
 }
