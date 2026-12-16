@@ -52,7 +52,7 @@ function setup() {
 }
 
 describe('shared follow-up eligibility at publication and ready dispatch', () => {
-  it('requires current active origin conversation and connected CRM account in one bounded read', async () => {
+  it('requires current active origin conversation in one bounded read; account connection and CRM sync do not matter', async () => {
     const { allowed, tx } = setup();
     expect((await allowed()).has('notification-a')).toBe(true);
     expect(tx.telegramCrmConversation.findMany).toHaveBeenCalledWith({
@@ -60,17 +60,11 @@ describe('shared follow-up eligibility at publication and ready dispatch', () =>
         workspaceId: 'workspace-a',
         state: 'ACTIVE',
         OR: [{ id: 'conversation-a', contactId: 'client-a' }],
-        mtprotoAccount: {
-          workspaceId: 'workspace-a',
-          isActive: true,
-          status: 'connected',
-          crmSyncEnabled: true,
-        },
       },
       select: { id: true, contactId: true },
     });
   });
-  it.each(['archived', 'reassigned', 'disconnected'])(
+  it.each(['archived', 'reassigned'])(
     'vetoes an %s origin while retaining the task record',
     async (reason) => {
       const { allowed, tx } = setup();
