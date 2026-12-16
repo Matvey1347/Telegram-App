@@ -70,7 +70,7 @@
     },
     {
       "key": "unchecked",
-      "fallback": "☐",
+      "fallback": "⬜",
       "tone": "neutral"
     },
     {
@@ -95,7 +95,7 @@
     },
     {
       "key": "days",
-      "fallback": "🗓",
+      "fallback": "🗓️",
       "tone": "brand"
     },
     {
@@ -105,7 +105,7 @@
     },
     {
       "key": "timer",
-      "fallback": "⏱",
+      "fallback": "⏱️",
       "tone": "brand"
     },
     {
@@ -130,7 +130,7 @@
     },
     {
       "key": "skip",
-      "fallback": "⏭",
+      "fallback": "⏭️",
       "tone": "neutral"
     },
     {
@@ -150,7 +150,7 @@
     },
     {
       "key": "media",
-      "fallback": "🖼",
+      "fallback": "🖼️",
       "tone": "brand"
     },
     {
@@ -170,7 +170,7 @@
     },
     {
       "key": "star",
-      "fallback": "★",
+      "fallback": "⭐",
       "tone": "brand"
     },
     {
