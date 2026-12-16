@@ -151,5 +151,7 @@ describe("sumMoneyAmounts", () => {
   it("keeps finer typed prices and ignores invalid ones", () => {
     expect(sumMoneyAmounts(["0.125", "0.25", "abc", ""])).toBe(0.375);
     expect(sumMoneyAmounts([])).toBe(0);
+    expect(sumMoneyAmounts(["1", "0.0000001"])).toBe(1.0000001);
+    expect(sumMoneyAmounts(["1.5e-8", "2"])).toBe(2.000000015);
   });
 });

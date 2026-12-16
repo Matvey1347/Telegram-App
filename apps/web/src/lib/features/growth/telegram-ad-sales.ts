@@ -108,11 +108,17 @@ export function sumMoneyAmounts(values: Array<string | number | null | undefined
   let digits = 0;
   for (const value of values) {
     const amount = toNumber(value);
-    const [, fraction = ""] = String(amount).split(".");
-    digits = Math.max(digits, /e/i.test(fraction) ? 20 : fraction.length);
+    digits = Math.max(digits, fractionDigits(amount));
     sum += amount;
   }
-  return Number(sum.toFixed(Math.min(digits, 20)));
+  return Number(sum.toFixed(Math.min(digits, 100)));
+}
+
+/** Fraction digits of a number, also in exponent form (1e-7 has 7). */
+function fractionDigits(value: number) {
+  const [mantissa, exponent = "0"] = String(value).toLowerCase().split("e");
+  const fraction = mantissa.split(".")[1]?.length ?? 0;
+  return Math.max(0, fraction - Number(exponent));
 }
 
 export function formatPercentValue(value: number) {

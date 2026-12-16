@@ -816,19 +816,22 @@ describe('TelegramAdSalesCheckoutService', () => {
     });
   });
 
-  it('rejects a payment one cent off the requested total price', async () => {
-    const { service, prisma } = setup();
-    const dto = checkoutDto();
+  it.each([1.9, 1.90995, 1.9100001])(
+    'rejects a payment of %s for a requested total price of 1.91',
+    async (amount) => {
+      const { service, prisma } = setup();
+      const dto = checkoutDto();
 
-    await expect(
-      service.create('user-1', {
-        ...dto,
-        priceAllocation: { mode: 'PROPORTIONAL_BY_AUDIENCE', totalAmount: 1.91 },
-        payment: { ...dto.payment, amount: 1.9 },
-      }),
-    ).rejects.toThrow('Payment amount must equal the total placement price');
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-  });
+      await expect(
+        service.create('user-1', {
+          ...dto,
+          priceAllocation: { mode: 'PROPORTIONAL_BY_AUDIENCE', totalAmount: 1.91 },
+          payment: { ...dto.payment, amount },
+        }),
+      ).rejects.toThrow('Payment amount must equal the total placement price');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects a payment that does not match the requested total price', async () => {
     const { service, prisma } = setup();
