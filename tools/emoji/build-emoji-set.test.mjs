@@ -77,3 +77,7 @@ test("the check rejects text-style fallbacks Telegram would refuse", () => {
     /days\.svg: fallback 🗓 must be an emoji-presentation emoji/,
   );
 });
+
+test('the Groshly emoji set follows the style contract', () => {
+  assert.deepEqual(checkSet('products/finance/assets/emoji'), []);
+});
