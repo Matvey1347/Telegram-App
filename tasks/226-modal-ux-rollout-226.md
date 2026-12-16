@@ -3,7 +3,7 @@ id: 226
 title: Единый UX сохранения в модалках: Groshly: операции, переводы, категории, бюджет, импорт, подтверждения
 project: groshly
 stage: 2
-status: queued
+status: accepting
 order: 226
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
