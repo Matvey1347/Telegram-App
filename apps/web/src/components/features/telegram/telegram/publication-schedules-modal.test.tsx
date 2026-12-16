@@ -229,4 +229,61 @@ describe("PublicationSchedulesModal", () => {
     expect(await screen.findByText("Saved drafts")).toBeInTheDocument();
     expect(screen.getByText("Unfinished plan")).toBeInTheDocument();
   });
+  describe("save and delete UX", () => {
+    const loader = () => document.querySelector("[data-modal-loader]");
+    const schedule = {
+      id: "schedule-1", name: "Main plan", iconId: null, iconPresentation: null,
+      timezone: "Europe/Kyiv", isDefault: false, assignedChannelsCount: 0,
+      createdAt: "2026-09-14T00:00:00.000Z", updatedAt: "2026-09-14T00:00:00.000Z",
+      slots: [{ id: "slot-1", scheduleId: "schedule-1", title: "Morning post", kind: "CONTENT", time: "09:00", position: 0, isActive: true, iconPresentation: null }],
+    };
+
+    async function openNewSchedule(user: ReturnType<typeof userEvent.setup>) {
+      renderModal();
+      await user.click(await screen.findByRole("button", { name: "New schedule" }));
+      await user.type(screen.getByPlaceholderText("Main publication plan"), "Draft plan");
+    }
+
+    it("shows the body loader with a disabled footer while saving, then returns to the list", async () => {
+      const user = userEvent.setup();
+      let release: (value: unknown) => void = () => undefined;
+      mocks.create.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+      await openNewSchedule(user);
+      await user.click(screen.getByRole("button", { name: "Save schedule" }));
+      await waitFor(() => expect(loader()).not.toBeNull());
+      expect(screen.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+      expect(mocks.pushToast).not.toHaveBeenCalledWith(expect.anything(), "loading");
+      release({ ...schedule, id: "new-1", name: "Draft plan" });
+      await waitFor(() => expect(loader()).toBeNull());
+      expect(await screen.findByRole("button", { name: "New schedule" })).toBeInTheDocument();
+      expect(mocks.pushToast).toHaveBeenCalledWith("Schedule created", "success");
+    });
+
+    it("keeps the editor open with the typed data and no loader when saving fails", async () => {
+      const user = userEvent.setup();
+      mocks.create.mockRejectedValue(new Error("nope"));
+      await openNewSchedule(user);
+      await user.click(screen.getByRole("button", { name: "Save schedule" }));
+      await waitFor(() =>
+        expect(mocks.pushToast).toHaveBeenCalledWith(expect.stringContaining("Could not save schedule"), "error"),
+      );
+      await waitFor(() => expect(loader()).toBeNull());
+      expect(screen.getByPlaceholderText("Main publication plan")).toHaveValue("Draft plan");
+      expect(screen.getByRole("button", { name: "Save schedule" })).toBeEnabled();
+    });
+
+    it("keeps the delete confirmation open when deleting fails, closes it on success", async () => {
+      const user = userEvent.setup();
+      mocks.list.mockResolvedValue([schedule]);
+      mocks.remove.mockRejectedValueOnce(new Error("nope")).mockResolvedValueOnce({ success: true });
+      renderModal();
+      await user.click(await screen.findByRole("button", { name: "Delete Main plan" }));
+      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+      await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledWith("Could not delete schedule", "error"));
+      await waitFor(() => expect(loader()).toBeNull());
+      expect(screen.getByRole("button", { name: "Confirm deletion" })).toBeEnabled();
+      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Confirm deletion" })).toBeNull());
+    });
+  });
 });

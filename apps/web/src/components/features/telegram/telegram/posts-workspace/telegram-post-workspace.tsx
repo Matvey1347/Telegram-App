@@ -69,6 +69,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
     bulkDeleteOpen,
     setBulkDeleteOpen,
     selectedPosts,
+    autoPlannerBusy,
   } = model;
 
   const viewNavigation = (
@@ -109,9 +110,11 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
         entityName={deletingPlannerFormat?.name || ""}
         label={t("telegram.posts.calendar.deleteFormat")}
         description={t("telegram.posts.calendar.deleteFormatDescription")}
+        autoCloseOnConfirm={false}
+        pending={autoPlannerBusy}
         onConfirm={async () => {
           if (!deletingPlannerFormat) return;
-          await runPlannerMutation(
+          const ok = await runPlannerMutation(
             () =>
               telegramChannelsApi.deletePostPlannerFormat(
                 channelId,
@@ -119,7 +122,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
               ),
             t("telegram.posts.calendar.formatDeleted"),
           );
-          setDeletingPlannerFormat(null);
+          if (ok) setDeletingPlannerFormat(null);
         }}
       />
       {customEmojiPacksOpen ? (
@@ -165,9 +168,11 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
         }
         label={t("telegram.posts.calendar.deleteSlot")}
         description={t("telegram.posts.calendar.deleteSlotDescription")}
+        autoCloseOnConfirm={false}
+        pending={autoPlannerBusy}
         onConfirm={async () => {
           if (!deletingPlannerSlotGroup) return;
-          await runPlannerMutation(
+          const ok = await runPlannerMutation(
             () =>
               telegramChannelsApi.mutatePostPlannerSlotsWithProgress(
                 channelId,
@@ -183,7 +188,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
                   count: deletingPlannerSlotGroup.slots.length,
                 }),
           );
-          setDeletingPlannerSlotGroup(null);
+          if (ok) setDeletingPlannerSlotGroup(null);
         }}
       />
       {postView === "ai-posting" ? (
@@ -260,6 +265,29 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
           }}
           title={t("telegram.posts.editor.restoreBackup")}
           size="xl"
+          loading={restorePostRevision.isPending}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setRestorePreviewRevision(null);
+                  setRestoreConfirmationValue("");
+                }}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                disabled={!restoreConfirmationValid}
+                loading={restorePostRevision.isPending}
+                onClick={() =>
+                  restorePostRevision.mutate(restorePreviewRevision)
+                }
+              >
+                {t("telegram.posts.editor.restoreVersion")}
+              </Button>
+            </div>
+          }
         >
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1.05fr)_360px]">
             <TelegramPostPreview
@@ -317,32 +345,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
                     setRestoreConfirmationValue(event.target.value)
                   }
                   placeholder={editing.title}
-                  disabled={restorePostRevision.isPending}
                 />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setRestorePreviewRevision(null);
-                    setRestoreConfirmationValue("");
-                  }}
-                  disabled={restorePostRevision.isPending}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  disabled={
-                    restorePostRevision.isPending || !restoreConfirmationValid
-                  }
-                  onClick={() =>
-                    restorePostRevision.mutate(restorePreviewRevision)
-                  }
-                >
-                  {restorePostRevision.isPending
-                    ? t("telegram.posts.editor.restoring")
-                    : t("telegram.posts.editor.restoreVersion")}
-                </Button>
               </div>
             </div>
           </div>

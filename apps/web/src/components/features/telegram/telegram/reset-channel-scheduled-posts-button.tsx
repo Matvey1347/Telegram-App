@@ -33,6 +33,7 @@ export function ResetChannelScheduledPostsButton({
     mutationFn: () =>
       telegramChannelsApi.resetChannelScheduledPostsToDrafts(channelId, postIds),
     onSuccess: async (result) => {
+      setConfirmationOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: telegramPostKeys.managedLists(channelId),
@@ -109,6 +110,8 @@ export function ResetChannelScheduledPostsButton({
         entityName={channelTitle}
         label={t("telegram.posts.support.returnDrafts")}
         description={t("telegram.posts.support.returnDraftsDescription")}
+        autoCloseOnConfirm={false}
+        pending={resetScheduled.isPending}
         onConfirm={() => resetScheduled.mutateAsync()}
       />
     </>
