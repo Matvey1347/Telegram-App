@@ -9,6 +9,10 @@ import {
 import { TelegramCustomEmojiPickerModal } from "./telegram-custom-emoji-picker-modal";
 import { TelegramCustomEmojiPacksModal } from "./telegram-custom-emoji-packs-modal";
 
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }),
+}));
+
 const pack: TelegramCustomEmojiPackSummary = {
   id: "pack_1",
   shortName: "team",
