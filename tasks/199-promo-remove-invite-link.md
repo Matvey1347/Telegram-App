@@ -3,7 +3,7 @@ id: 199
 title: Промо: убрать подстановку invite link из формы и отправки в бота
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 199
 depends: [197]
 links: PR задачи 197, задача 200 (замена ссылки)
