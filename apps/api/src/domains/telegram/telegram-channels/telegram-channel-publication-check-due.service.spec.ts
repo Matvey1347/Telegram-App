@@ -109,8 +109,9 @@ describe('daily publication check', () => {
         '<tg-emoji emoji-id="5841308393330974958">🗓</tg-emoji> <b>Сверка публикаций · 23.11.2026</b>',
         '',
         '<tg-emoji emoji-id="5841727947211287271">🟢</tg-emoji> <b>Всё вышло · 2</b>',
-        '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 2 из 2 запланированных',
-        'Channel 1 · вышло 1 из 1 запланированных',
+        '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · Channel 1',
+        '<blockquote expandable>Channel 0 · вышло 2 из 2',
+        'Channel 1 · вышло 1 из 1</blockquote>',
       ].join('\n'),
     ]);
     expect(delivery.deliver.mock.calls[0][0].destination).toBe(
@@ -134,11 +135,12 @@ describe('daily publication check', () => {
     expect(messages()[0].split('\n').slice(1)).toEqual([
       '',
       '<tg-emoji emoji-id="5841332462327702285">🔴</tg-emoji> <b>Вышло не всё · 2</b>',
-      '<b>Channel 1</b> · 🔴 вышло 3 из 5 запланированных',
-      '<b>Channel 2</b> · 🔴 вышло 0 из 2 запланированных',
+      '<b>Channel 1</b> · вышло 3 из 5',
+      '<b>Channel 2</b> · вышло 0 из 2',
       '',
       '<tg-emoji emoji-id="5841727947211287271">🟢</tg-emoji> <b>Всё вышло · 1</b>',
-      '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 4 из 4 запланированных',
+      '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0',
+      '<blockquote expandable>Channel 0 · вышло 4 из 4</blockquote>',
     ]);
   });
 
