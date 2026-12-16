@@ -3,7 +3,7 @@ id: 118
 title: Nexeloq: единый набор кастомных иконок
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 100
 depends: []
 links: R39 (иконки и emoji для отчётов)
