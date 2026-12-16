@@ -120,12 +120,29 @@ export function CrmContactTasks({
         title="Add reminder"
         size="sm"
         loading={create.isPending}
+        footer={
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              form="crm-reminder-form"
+              loading={create.isPending}
+              disabled={
+                !assignedMemberId ||
+                !title.trim() ||
+                !dueDate ||
+                !isValidTimeInputValue(dueTime)
+              }
+            >
+              Add reminder
+            </Button>
+          </div>
+        }
         allowOverflow
         leadingHeaderAction={
           <ModalBackButton label="Back to tasks" onClick={() => setCreating(false)} />
         }
       >
-        <form onSubmit={submit} className="space-y-3">
+        <form id="crm-reminder-form" onSubmit={submit} className="space-y-3">
           <div className="flex items-center gap-2">
             <IconPicker
               compact
@@ -180,20 +197,6 @@ export function CrmContactTasks({
           {create.error ? (
             <p className="text-xs text-rose-300">Reminder could not be created.</p>
           ) : null}
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              loading={create.isPending}
-              disabled={
-                !assignedMemberId ||
-                !title.trim() ||
-                !dueDate ||
-                !isValidTimeInputValue(dueTime)
-              }
-            >
-              Add reminder
-            </Button>
-          </div>
         </form>
       </Modal>
       {query.isLoading ? (

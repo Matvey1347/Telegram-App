@@ -216,7 +216,7 @@ function CrmContactDetailActionModal({
           canEditAll={permissions.canEditAll}
           updatePending={update.isPending}
           updateError={Boolean(update.error)}
-          onInfoSave={(payload) => update.mutate(payload)}
+          onInfoSave={(payload) => update.mutate(payload, { onSuccess: onClose })}
           onSyncTelegram={(reference) => syncTelegram.mutate(reference)}
         />
       ) : null}

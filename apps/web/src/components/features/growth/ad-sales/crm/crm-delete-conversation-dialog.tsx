@@ -37,7 +37,10 @@ export function CrmDeleteConversationDialog({ id, title, onClose, onConfirmed }:
       else setReceipt(result);
     },
   });
-  return <Modal open onClose={() => { if (!action.isPending) onClose(); }} title={t("crmThread.deleteConversation")} size="sm" loading={action.isPending}>
+  return <Modal open onClose={() => { if (!action.isPending) onClose(); }} title={t("crmThread.deleteConversation")} size="sm" loading={action.isPending}
+    footer={<Button variant={checkId ? "secondary" : "danger"} loading={action.isPending} disabled={(!peerKind && !checkId)} onClick={() => action.mutate()}>
+          {t(checkId ? "crmThread.checkConversationDeletion" : "crmThread.deleteConversation")}
+        </Button>}>
     <p className="mb-4 text-sm text-neutral-200">
       <strong className="block break-words">{title}</strong>
       {t("crmThread.deleteConversationBody")}
@@ -54,8 +57,5 @@ export function CrmDeleteConversationDialog({ id, title, onClose, onConfirmed }:
       </div>)}
     {receipt?.status === "UNKNOWN" && <p role="alert" className="mb-3 text-xs text-amber-300">{t("crmThread.deleteConversationUnknown")}</p>}
     {receipt?.status === "FAILED" && <p role="alert" className="mb-3 text-xs text-rose-300">{t("crmThread.deleteConversationFailed")}</p>}
-    <Button variant={checkId ? "secondary" : "danger"} loading={action.isPending} disabled={(!peerKind && !checkId)} onClick={() => action.mutate()}>
-      {t(checkId ? "crmThread.checkConversationDeletion" : "crmThread.deleteConversation")}
-    </Button>
   </Modal>;
 }

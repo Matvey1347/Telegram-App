@@ -77,8 +77,21 @@ export function CrmCreateClientDialog({ open, onClose, canEditAll }: {
       title="Add client"
       size="md"
       loading={createClient.isPending}
+      footer={
+        <div className="flex justify-end">
+          <Button
+            type="submit"
+            form="crm-create-client-form"
+            loading={createClient.isPending}
+            disabled={!clientForm.displayName.trim()}
+          >
+            Add client
+          </Button>
+        </div>
+      }
     >
       <form
+        id="crm-create-client-form"
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
@@ -232,15 +245,6 @@ export function CrmCreateClientDialog({ open, onClose, canEditAll }: {
             Client could not be created.
           </p>
         ) : null}
-        <div className="flex justify-end">
-          <Button
-            type="submit"
-            loading={createClient.isPending}
-            disabled={!clientForm.displayName.trim()}
-          >
-            Add client
-          </Button>
-        </div>
       </form>
     </Modal>
   );
