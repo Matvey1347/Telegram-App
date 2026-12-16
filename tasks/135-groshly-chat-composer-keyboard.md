@@ -3,7 +3,7 @@ id: 135
 title: Groshly: поле ввода чата как в Telegram (поднимается над клавиатурой без прыжков и зазора)
 project: groshly
 stage: 1
-status: in_progress
+status: accepting
 order: 4
 depends: []
 links: просьба владельца 2026-12-14 (скриншоты AI-чата Groshly против Telegram на iPhone)
