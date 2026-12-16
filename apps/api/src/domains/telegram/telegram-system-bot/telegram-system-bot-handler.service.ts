@@ -22,6 +22,7 @@ import { compactSystemBotInlineKeyboard } from './telegram-system-bot-inline-key
 import { TelegramSystemBotChannelAccessService } from './telegram-system-bot-channel-access.service';
 import { TelegramSystemBotWorkspaceFlowService } from './telegram-system-bot-workspace-flow.service';
 import { TelegramSystemBotPostImportService } from './telegram-system-bot-post-import.service';
+import { TelegramSystemBotPromoFlowService } from './telegram-system-bot-promo-flow.service';
 import {
   resolveSystemBotAction,
   systemBotWorkflowScope,
@@ -55,6 +56,8 @@ export class TelegramSystemBotHandlerService {
     private readonly postImport?: TelegramSystemBotPostImportService,
     @Optional()
     private readonly notificationConnections?: TelegramSystemBotNotificationConnectionsService,
+    @Optional()
+    private readonly promoFlow?: TelegramSystemBotPromoFlowService,
   ) {}
 
   async handle(update: TelegramSystemBotUpdate) {
@@ -215,6 +218,10 @@ export class TelegramSystemBotHandlerService {
         return this.postFlow?.begin(workflowScope);
       if (command === '/adsale' || callback === 'adsale')
         return this.adSaleFlow?.begin(workflowScope);
+      if (command === '/promo' || callback === 'promo')
+        return this.promoFlow?.begin(workflowScope);
+      if (callback && this.promoFlow?.isCallback(callback))
+        return this.promoFlow.callback(workflowScope, callback);
       if (callback && this.postFlow?.isCallback(callback))
         return this.postFlow.callback(workflowScope, callback);
       if (callback && this.adSaleFlow?.isCallback(callback))
@@ -250,6 +257,8 @@ export class TelegramSystemBotHandlerService {
       if (command === '/channels' || callback === 'channels')
         return this.channelAccess?.list(chatId, workspace.workspaceId);
       if (update.message) {
+        const promoResult = await this.promoFlow?.input(workflowScope, update.message);
+        if (promoResult) return promoResult;
         const workspaceResult = await this.workspaceFlow?.input(
           workflowScope,
           update.message,
