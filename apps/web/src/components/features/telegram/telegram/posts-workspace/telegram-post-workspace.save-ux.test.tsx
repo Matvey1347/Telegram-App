@@ -4,12 +4,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TelegramPostWorkspace } from "./telegram-post-workspace";
 
 const state = vi.hoisted(() => ({
+  batch: vi.fn(),
+  slotGroup: false,
   runPlannerMutation: vi.fn(),
   mutate: vi.fn(),
   restoreFlags: { pending: false, valid: true },
   plannerBusy: false,
 }));
 
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  telegramChannelsApi: { mutatePostPlannerSlotsWithProgress: state.batch },
+}));
 vi.mock("@/components/features/telegram/telegram/telegram-posts-workspace-navigation", () => ({
   TelegramPostsPageTabHead: () => null,
   TelegramPostsViewNavigation: () => null,
@@ -25,7 +31,12 @@ vi.mock("./telegram-post-workspace-lazy-views", () => ({
 }));
 vi.mock("./use-telegram-post-workspace", () => ({
   useTelegramPostWorkspace: () => {
-    const [format, setFormat] = useState<{ id: string; name: string } | null>({ id: "f1", name: "Quiz" });
+    const [format, setFormat] = useState<{ id: string; name: string } | null>(
+      state.slotGroup ? null : { id: "f1", name: "Quiz" },
+    );
+    const [slotGroup, setSlotGroup] = useState<unknown>(
+      state.slotGroup ? { timePostIds: ["t1"], slots: [{ id: "s1" }] } : null,
+    );
     const [revision, setRevision] = useState<Record<string, unknown> | null>({
       id: "r1", reason: "MANUAL", createdAt: "2026-01-01T00:00:00.000Z", text: "old", imageUrls: [],
     });
@@ -34,7 +45,7 @@ vi.mock("./use-telegram-post-workspace", () => ({
       postView: "editor", channelTitle: "Chan", channelPhotoUrl: null, channelId: "c1",
       t: (key: string) => key, locale: "en", queryClient: {}, pushToast: vi.fn(),
       deletingPlannerFormat: format, setDeletingPlannerFormat: setFormat,
-      deletingPlannerSlotGroup: null, setDeletingPlannerSlotGroup: vi.fn(),
+      deletingPlannerSlotGroup: slotGroup, setDeletingPlannerSlotGroup: setSlotGroup,
       runPlannerMutation: state.runPlannerMutation,
       autoPlannerBusy: state.plannerBusy,
       customEmojiPacksOpen: false, customEmojiPacks: {}, channels: [],
@@ -55,6 +66,8 @@ const loader = () => document.querySelector("[data-modal-loader]");
 describe("TelegramPostWorkspace modal save UX", () => {
   beforeEach(() => {
     state.runPlannerMutation.mockReset();
+    state.batch.mockReset();
+    state.slotGroup = false;
     state.mutate.mockReset();
     state.restoreFlags = { pending: false, valid: true };
     state.plannerBusy = false;
@@ -87,6 +100,30 @@ describe("TelegramPostWorkspace modal save UX", () => {
     fireEvent.click(confirm());
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "telegram.posts.calendar.deleteFormat" })).toBeNull(),
+    );
+  });
+
+  it("keeps the slot delete confirmation open when part of the batch fails", async () => {
+    state.slotGroup = true;
+    state.batch.mockResolvedValue({ failedCount: 1, successCount: 0 });
+    state.runPlannerMutation.mockImplementation(async (action: () => Promise<unknown>) => {
+      try {
+        await action();
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    render(<TelegramPostWorkspace {...props} />);
+    const confirm = () => screen.getByRole("button", { name: "telegram.posts.calendar.deleteSlot" });
+    fireEvent.click(confirm());
+    await waitFor(() => expect(state.batch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(state.runPlannerMutation).toHaveReturned());
+    expect(confirm()).toBeEnabled();
+    state.batch.mockResolvedValue({ failedCount: 0, successCount: 1 });
+    fireEvent.click(confirm());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "telegram.posts.calendar.deleteSlot" })).toBeNull(),
     );
   });
 

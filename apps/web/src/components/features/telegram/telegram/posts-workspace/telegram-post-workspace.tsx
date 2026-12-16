@@ -173,15 +173,21 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
         onConfirm={async () => {
           if (!deletingPlannerSlotGroup) return;
           const ok = await runPlannerMutation(
-            () =>
-              telegramChannelsApi.mutatePostPlannerSlotsWithProgress(
-                channelId,
-                deletingPlannerSlotGroup.slots.map((slot) => ({
-                  action: "DELETE" as const,
-                  slotId: slot.id,
-                })),
-                () => undefined,
-              ),
+            async () => {
+              const result =
+                await telegramChannelsApi.mutatePostPlannerSlotsWithProgress(
+                  channelId,
+                  deletingPlannerSlotGroup.slots.map((slot) => ({
+                    action: "DELETE" as const,
+                    slotId: slot.id,
+                  })),
+                  () => undefined,
+                );
+              // A partially failed batch must keep the confirmation open with an error.
+              if (result.failedCount) {
+                throw new Error(t("telegram.posts.calendar.error.updatePlanner"));
+              }
+            },
             deletingPlannerSlotGroup.slots.length === 1
               ? t("telegram.posts.calendar.slotDeleted")
               : t("telegram.posts.calendar.slotsDeleted", {
