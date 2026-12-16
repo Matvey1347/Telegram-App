@@ -152,24 +152,18 @@ test("main tasks: missing ref falls back to local main and a bad task file is sk
   assert.throws(() => loadMainTasks("origin/none", mkdtempSync(join(tmpdir(), "nexeloq-empty-"))), /no tasks/);
 });
 
-test("a capped or failed deployment keeps the main snapshot pending until a release succeeds", (t) => {
+test("a failed host publication keeps the main snapshot pending until a release succeeds", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nexeloq-release-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cli = new URL("./progress.mjs", import.meta.url);
-  const publisher = join(dir, "npx");
-  writeFileSync(publisher, `#!/bin/sh
-[ "$2" = "vercel@latest" ] || exit 99
-if [ "$TEST_VERCEL_LIMIT" = "1" ]; then
-  echo 'Error: api-deployments-free-per-day' >&2
-  exit 1
-fi
-echo 'https://fixture.vercel.app'
-`, { mode: 0o700 });
+  const publisher = join(dir, "fake-host.mjs");
+  writeFileSync(publisher, `if (process.env.TEST_HOST_FAIL === "1") { console.error("host down"); process.exit(1); }
+`);
   const main = spawnSync("git", ["rev-parse", "--verify", "origin/main"], { encoding: "utf8" });
   const sha = (main.status === 0 ? main.stdout : execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })).trim();
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
   const run = (args, limit = "0") => {
-    const result = spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8", env: { ...env, TEST_VERCEL_LIMIT: limit } });
+    const result = spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8", env: { ...env, TEST_HOST_FAIL: limit } });
     assert.equal(result.status, 0, result.stderr);
     return result;
   };
@@ -180,37 +174,27 @@ echo 'https://fixture.vercel.app'
   const oldMain = "previous-main";
   const statuses = ["done", "accepting", "in_progress", "queued"];
   const expected = loadMainTasks(sha);
-  const today = new Date().toISOString().slice(0, 10);
   writeFileSync(file("site-publication.json"), JSON.stringify({ publishedAt: previous }));
   writeFileSync(file("site-last-main-sha"), oldMain);
-  writeFileSync(file("site-deploys-today"), `${today} 60`);
 
-  assert.match(run(["publish"]).stderr, /daily-cap/);
-  assert.equal(release().pending.reason, "daily-cap");
   const history = () => readdirSync(file("snapshots")).map((name) => JSON.parse(read(`snapshots/${name}`)));
-  assert.equal(history()[0].mainCommit, sha);
-  writeFileSync(file("site-deploys-today"), `${today} 1`);
-  utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
-
-  assert.match(run(["publish"], "1").stderr, /vercel-limit/);
+  assert.match(run(["publish"], "1").stderr, /deploy-failed/);
   const failed = release();
   assert.equal(failed.publishedAt, previous);
-  assert.equal(failed.pending.reason, "vercel-limit");
+  assert.equal(failed.pending.reason, "deploy-failed");
   assert.ok(history().some((snapshot) => snapshot.at === failed.pending.at));
   assert.equal(read("site-last-main-sha"), oldMain);
-  assert.equal(read("site-deploys-today"), `${today} 1`);
   assert.equal(existsSync(file("site-last-publish")), false);
-  assert.match(run(["digest", "--no-collect", "--no-snapshot"]).stdout, /Исчерпан дневной лимит деплоев команды Vercel/);
+  assert.match(run(["digest", "--no-collect", "--no-snapshot"]).stdout, /Ошибка публикации на progress\.nexeloq\.com/);
 
   utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
-  assert.match(run(["publish"], "1").stderr, /vercel-limit/);
+  assert.match(run(["publish"], "1").stderr, /deploy-failed/);
   assert.equal(release().pending.at, failed.pending.at);
   assert.equal(history().length, 1);
   assert.match(run(["publish"], "1").stderr, /throttled/);
   utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
   assert.match(run(["publish"]).stderr, /site: published/);
   assert.equal(read("site-last-main-sha"), sha);
-  assert.equal(read("site-deploys-today"), `${today} 2`);
   const index = JSON.parse(read("site/data/index.json"));
   const latest = index.at(-1);
   assert.deepEqual(release(), { publishedAt: latest.at, publishedMainCommit: sha });
@@ -234,15 +218,13 @@ echo 'https://fixture.vercel.app'
 test("digest shows the published snapshot, also after a failed publication, and local changes do not leak", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nexeloq-digest-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const publisher = join(dir, "npx");
-  writeFileSync(publisher, `#!/bin/sh
-if [ "$TEST_VERCEL_LIMIT" = "1" ]; then echo 'Error: api-deployments-free-per-day' >&2; exit 1; fi
-echo 'https://fixture.vercel.app'
-`, { mode: 0o700 });
+  const publisher = join(dir, "fake-host.mjs");
+  writeFileSync(publisher, `if (process.env.TEST_HOST_FAIL === "1") { console.error("host down"); process.exit(1); }
+`);
   const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
   const run = (args, limit = "0") => {
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), ...args], { encoding: "utf8", env: { ...env, TEST_VERCEL_LIMIT: limit } });
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), ...args], { encoding: "utf8", env: { ...env, TEST_HOST_FAIL: limit } });
     assert.equal(r.status, 0, r.stderr);
     return r;
   };
@@ -275,7 +257,7 @@ echo 'https://fixture.vercel.app'
 
   // A failed publication of a newer local snapshot keeps the digest on the published one.
   const failed = run(["digest", "--no-collect", "--publish"], "1");
-  assert.match(failed.stderr, /vercel-limit/);
+  assert.match(failed.stderr, /deploy-failed/);
   assert.deepEqual(shown(failed.stdout), { ready: [2, 5], total: 5, stages: [2, 1, 2] });
   assert.deepEqual(counts(failed.stdout), counts(first));
   assert.match(failed.stdout, /Локальный снимок от/);

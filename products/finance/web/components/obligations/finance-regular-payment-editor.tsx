@@ -1,7 +1,7 @@
 "use client";
 
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   ConsumerFinanceRegularPayment,
@@ -20,6 +20,7 @@ import {
   Select,
   Textarea,
 } from "@consumer-finance/web/components/ui";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -46,6 +47,8 @@ export function FinanceRegularPaymentEditor({
   onSaved: (payment: ConsumerFinanceRegularPayment) => void;
 }) {
   const t = financeRegularPaymentsCopy(locale);
+  const { pushToast } = useFinanceFeedback();
+  const formId = useId();
   // Both references are independent and start once when this editor mounts.
   const accounts = useQuery({
     queryKey: consumerFinanceKeys.accounts(botId),
@@ -122,7 +125,11 @@ export function FinanceRegularPaymentEditor({
           )
         : consumerFinanceObligationsApi.createRegularPayment(botId, input);
     },
-    onSuccess: (saved) => onSaved(saved),
+    onSuccess: (saved) => {
+      onSaved(saved);
+      pushToast(t.saved, "success");
+    },
+    onError: () => pushToast(t.paymentSaveError, "error"),
   });
   if (accounts.isLoading || categories.isLoading)
     return <LoadingState text={t.loadingReferences} />;
@@ -151,9 +158,21 @@ export function FinanceRegularPaymentEditor({
       open
       onClose={onClose}
       closeLabel={t.close}
+      loading={save.isPending}
       title={editing ? t.editRegularPayment : t.addRegularPayment}
+      footer={
+        <Button
+          className="w-full"
+          type="submit"
+          form={formId}
+          loading={save.isPending}
+          disabled={!valid || !normalizedAmount || save.isPending}
+        >
+          {save.isPending ? t.saving : t.save}
+        </Button>
+      }
     >
-      <form className="grid grid-cols-2 gap-3"
+      <form id={formId} className="grid grid-cols-2 gap-3"
         onSubmit={(event) => {
           event.preventDefault();
           if (!valid || !normalizedAmount || save.isPending) return;
@@ -269,18 +288,6 @@ export function FinanceRegularPaymentEditor({
             onChange={(event) => setNote(event.target.value)}
           />
         </FormField>
-        <Button
-          className="w-full col-span-2"
-          type="submit"
-          disabled={!valid || !normalizedAmount || save.isPending}
-        >
-          {save.isPending ? t.saving : t.save}
-        </Button>
-        {save.isError ? (
-          <div className="col-span-2">
-            <ErrorState text={t.paymentSaveError} />
-          </div>
-        ) : null}
       </form>
     </Modal>
   );

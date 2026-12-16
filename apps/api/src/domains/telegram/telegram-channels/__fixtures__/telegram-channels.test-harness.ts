@@ -48,6 +48,7 @@ import { TelegramInviteAttributionService } from '../telegram-invite-attribution
 import { TelegramInviteCampaignService } from '../telegram-invite-campaign.service';
 import { TelegramInviteHistoryService } from '../telegram-invite-history.service';
 import { TelegramInvitePersistenceService } from '../telegram-invite-persistence.service';
+import { TelegramInviteMembershipService } from '../telegram-invite-membership.service';
 import { TelegramInviteSnapshotStore } from '../telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from '../telegram-invite-sync.service';
 import { TelegramManagedPostBulkService } from '../telegram-managed-post-bulk.service';
@@ -96,6 +97,7 @@ const narrowProviders: ProviderType[] = [
   TelegramManagedPostGroupPresentationService,
   TelegramInvitePersistenceService,
   TelegramInviteHistoryService,
+  TelegramInviteMembershipService,
   TelegramChannelAdPricingReadService,
   TelegramChannelAudienceTrendReadService,
   TelegramChannelFinancialReadService,

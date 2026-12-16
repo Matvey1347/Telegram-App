@@ -4,7 +4,10 @@ import { createHash } from 'crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { assertManagedPostDeliveryActive } from './telegram-managed-post-delivery-context';
+import {
+  assertManagedPostDeliveryActive,
+  managedPostDeliveryContext,
+} from './telegram-managed-post-delivery-context';
 import { isSenderRefusal } from './telegram-sender-refusal';
 
 export type ManagedPostSendInput = {
@@ -86,6 +89,39 @@ export class TelegramManagedPostSendJournalService {
       );
   }
 
+  async switchRefusedSource(input: ManagedPostSendInput) {
+    const context = managedPostDeliveryContext.getStore();
+    if (!context || context.postId !== input.postId)
+      throw new Error('Publication claim required to switch sender');
+    context.signal.throwIfAborted();
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize against claim renewal, expiry recovery and cancellation.
+      await tx.$queryRaw`SELECT id FROM "TelegramManagedPost" WHERE id = ${input.postId} FOR UPDATE`;
+      await assertManagedPostDeliveryActive(tx as PrismaService, input.postId);
+      const updated = await tx.$executeRaw`
+        UPDATE "TelegramManagedPostSendOperation" AS operation
+        SET "sourceType" = CAST(${input.sourceType} AS "TelegramSourceType"),
+            "sourceId" = ${input.sourceId}, status = 'READY',
+            "retryAt" = NULL, "errorCode" = NULL, "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+        WHERE operation."postId" = ${input.postId}
+          AND operation."workspaceId" = ${input.workspaceId}
+          AND operation."channelId" = ${input.channelId}
+          AND operation.ordinal = ${input.ordinal}
+          AND operation."payloadHash" = ${input.payloadHash}
+          AND operation.status = 'SENDER_REFUSED'
+          AND (operation."sourceType" <> CAST(${input.sourceType} AS "TelegramSourceType")
+               OR operation."sourceId" <> ${input.sourceId})
+          AND EXISTS (
+            SELECT 1 FROM "TelegramManagedPost" AS post
+            WHERE post.id = operation."postId" AND post.status = 'PUBLISHING'
+              AND post."deliveryClaimOwner" = ${context.owner}
+              AND post."deliveryClaimExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+          )`;
+      if (updated !== 1) throw new Error('Sender cannot be switched');
+      context.signal.throwIfAborted();
+    });
+  }
+
   async begin(input: ManagedPostSendInput) {
     if (
       !Number.isInteger(input.ordinal) ||
@@ -140,7 +176,9 @@ export class TelegramManagedPostSendJournalService {
         data: {
           status: 'STARTED',
           startedAt: now,
-          ...(productionOperatorRequest.getStore() ? { relayStartedAt: null, relayPostRevision: post.updatedAt } : {}),
+          ...(productionOperatorRequest.getStore()
+            ? { relayStartedAt: null, relayPostRevision: post.updatedAt }
+            : {}),
           retryAt: null,
           errorCode: null,
           attemptCount: { increment: 1 },
@@ -166,10 +204,15 @@ export class TelegramManagedPostSendJournalService {
       });
     if (result.count === 1) return;
     if (productionOperatorRequest.getStore()) {
-      const stored = await this.prisma.telegramManagedPostSendOperation.findFirst({
-        where: { id: key, status: 'ACKED', messageIds: { equals: messageIds } },
-        select: { id: true },
-      });
+      const stored =
+        await this.prisma.telegramManagedPostSendOperation.findFirst({
+          where: {
+            id: key,
+            status: 'ACKED',
+            messageIds: { equals: messageIds },
+          },
+          select: { id: true },
+        });
       if (stored) return;
     }
     throw new AmbiguousManagedPostSendError(key);
@@ -241,12 +284,15 @@ export class TelegramManagedPostSendJournalService {
     const operator = productionOperatorRequest.getStore();
     if (operator?.acknowledgedActor) {
       await assertManagedPostDeliveryActive(this.prisma, input.postId);
-      const receipt = await this.prisma.telegramManagedPostSendOperation.findFirst({
-        where: { ...input, status: 'ACKED' },
-        select: { messageIds: true },
-      });
+      const receipt =
+        await this.prisma.telegramManagedPostSendOperation.findFirst({
+          where: { ...input, status: 'ACKED' },
+          select: { messageIds: true },
+        });
       if (!receipt || !operator.remainingAckOrdinals?.delete(input.ordinal))
-        throw new Error('The current rendered operation has no acknowledged receipt');
+        throw new Error(
+          'The current rendered operation has no acknowledged receipt',
+        );
       return receipt.messageIds;
     }
     const attempt = await this.begin(input);
@@ -262,7 +308,12 @@ export class TelegramManagedPostSendJournalService {
       throw error;
     }
     try {
-      const ids = extract(await journaledTelegramSend.run({ operationId: attempt.key, input }, call));
+      const ids = extract(
+        await journaledTelegramSend.run(
+          { operationId: attempt.key, input },
+          call,
+        ),
+      );
       await this.confirmed(attempt.key, ids);
       return ids;
     } catch (error) {
