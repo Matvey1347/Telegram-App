@@ -283,14 +283,14 @@ export function PromoFormModal({
   };
 
   const submit = async () => {
-    if (saving || (!botAdsScope && !channelId) || !titleValue.trim()) return;
+    if (saving || !titleValue.trim()) return;
     const mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
       post.imageUrls,
     );
     try {
       await onSubmit({
-        telegramChannelId: channelId,
+        telegramChannelId: channelId || null,
         assignedMemberId,
         iconId,
         title: titleValue.trim(),
