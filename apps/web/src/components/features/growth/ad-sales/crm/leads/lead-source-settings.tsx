@@ -1,7 +1,8 @@
 "use client";
 import { useLeadText } from "./lead-copy";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useModalAction } from "@/hooks/use-modal-action";
 import type { LeadSourceView } from "@telegram-system/shared";
 import {
   Button,
@@ -35,25 +36,48 @@ export function LeadSourceSettings({
     ...leadQueryPolicy,
   });
   const [own, setOwn] = useState(source.allowOwnChannel);
-  const mutation = useMutation({
-    mutationFn: () =>
-      leadDiscoveryApi.updateSource(source.id, {
-        processingReference: reference.trim(),
-        allowOwnChannel: own,
-        ...(account ? { accountId: account } : {}),
-      }),
-    onSuccess: async (result) => {
-      await patchLeadEntity(
-        client,
-        leadKeys.sourcesRoot(source.workspaceId),
-        result,
-      );
-      onClose();
-    },
-    retry: false,
-  });
+  const action = useModalAction();
+  const referenceValid = /^(policy|consent):[A-Za-z0-9_.-]{1,80}$/.test(
+    reference.trim(),
+  );
+  const submit = async () => {
+    const result = await action.run(
+      async () => {
+        const updated = await leadDiscoveryApi.updateSource(source.id, {
+          processingReference: reference.trim(),
+          allowOwnChannel: own,
+          ...(account ? { accountId: account } : {}),
+        });
+        await patchLeadEntity(
+          client,
+          leadKeys.sourcesRoot(source.workspaceId),
+          updated,
+        );
+      },
+      {
+        successMessage: t("Source settings saved."),
+        errorMessage: t("Source settings could not be saved."),
+      },
+    );
+    if (result.status === "success") onClose();
+  };
   return (
-    <Modal open title={t("Source processing settings")} onClose={onClose}>
+    <Modal
+      open
+      title={t("Source processing settings")}
+      onClose={onClose}
+      loading={action.pending}
+      footer={
+        <Button
+          className="max-w-full !whitespace-normal"
+          disabled={!referenceValid}
+          loading={action.pending}
+          onClick={() => void submit()}
+        >
+          {t("Save source settings")}
+        </Button>
+      }
+    >
       <div className="space-y-3">
         <p className="text-sm text-neutral-400">
           {t(
@@ -101,19 +125,6 @@ export function LeadSourceSettings({
           />
           {t("I deliberately allow this own channel for an approved use case")}
         </label>
-        <Button
-          className="max-w-full !whitespace-normal"
-          disabled={
-            mutation.isPending ||
-            !/^(policy|consent):[A-Za-z0-9_.-]{1,80}$/.test(reference.trim())
-          }
-          onClick={() => mutation.mutate()}
-        >
-          {t("Save source settings")}
-        </Button>
-        {mutation.isError ? (
-          <p role="alert">{t("Source settings could not be saved.")}</p>
-        ) : null}
       </div>
     </Modal>
   );
