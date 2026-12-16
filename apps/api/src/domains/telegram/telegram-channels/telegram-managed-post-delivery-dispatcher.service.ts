@@ -182,6 +182,14 @@ export class TelegramManagedPostDeliveryDispatcherService {
             !('senderRefused' in after && after.senderRefused)
           )
             throw error;
+          // Only this claim's refusals are excluded: after a retry delay the
+          // same sender may have its rights back.
+          for (const sender of await this.journal.refusedSenders(
+            post.id,
+            post.workspaceId,
+            post.telegramChannelId,
+          ))
+            refusedSenders.add(sender);
         }
       }
     };

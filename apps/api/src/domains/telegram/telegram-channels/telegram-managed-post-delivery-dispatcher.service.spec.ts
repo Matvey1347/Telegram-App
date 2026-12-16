@@ -24,6 +24,7 @@ function setup(state = 'READY') {
   };
   const journal = {
     summarise: jest.fn().mockResolvedValue({ state, retryAt: null }),
+    refusedSenders: jest.fn().mockResolvedValue(['BOT:primary']),
   };
   const reconciliation = {
     reconcileManagedPostIdentities: jest.fn().mockResolvedValue({}),
@@ -198,6 +199,7 @@ describe('durable publication dispatch', () => {
 
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
     expect(contexts[1]).toBe(contexts[0]);
+    expect([...contexts[1]!]).toEqual(['BOT:primary']);
     expect(test.prisma.telegramManagedPost.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'FAILED' }),
@@ -243,6 +245,22 @@ describe('durable publication dispatch', () => {
     await flush();
 
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts every new claim without the senders refused by an earlier claim', async () => {
+    const test = setup();
+    test.journal.summarise.mockResolvedValue({ state: 'READY', retryAt: null });
+    const contexts: Array<Set<string> | undefined> = [];
+    test.publication.publishManagedPost.mockImplementation(async () => {
+      contexts.push(managedPostDeliveryContext.getStore()?.refusedSenders);
+      return { status: 'PUBLISHED' };
+    });
+
+    await test.service.dispatch(post);
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(contexts.map((set) => set?.size)).toEqual([0, 0]);
   });
 
   it('does not try another sender after a content rejection', async () => {
