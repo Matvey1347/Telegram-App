@@ -245,6 +245,22 @@ export function ChannelPresentationSettingsModal({
     if (result.status === "success") onClose();
   };
 
+  const footer = (
+    <div className="flex justify-end gap-2">
+      <Button type="button" variant="secondary" onClick={onClose}>
+        Cancel
+      </Button>
+      <Button
+        type="button"
+        onClick={() => void save()}
+        loading={saveAction.pending}
+        disabled={registerLink.isPending}
+      >
+        Save
+      </Button>
+    </div>
+  );
+
   const content = (
     <div className="space-y-4">
       <p className="text-sm text-neutral-400">
@@ -402,21 +418,6 @@ export function ChannelPresentationSettingsModal({
           The invite link could not be verified with Telegram.
         </p>
       ) : null}
-      {!embedded ? (
-        <div className="flex justify-end gap-2 border-t border-neutral-800 pt-4">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            onClick={() => void save()}
-            loading={saveAction.pending}
-            disabled={registerLink.isPending}
-          >
-            Save
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
   return (
@@ -424,7 +425,7 @@ export function ChannelPresentationSettingsModal({
       {embedded ? (
         content
       ) : (
-        <Modal open onClose={onClose} title="Channel appearance" size="sm" loading={saveAction.pending}>
+        <Modal open onClose={onClose} title="Channel appearance" size="sm" loading={saveAction.pending} footer={footer}>
           {content}
         </Modal>
       )}

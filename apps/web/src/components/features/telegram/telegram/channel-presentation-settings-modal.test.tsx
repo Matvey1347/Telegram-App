@@ -337,6 +337,7 @@ describe("ChannelPresentationSettingsModal", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     expect(mocks.startOperation).not.toHaveBeenCalled();
 
     resolve({ id: "channel-1" });
@@ -358,6 +359,11 @@ describe("ChannelPresentationSettingsModal", () => {
     );
     expect(onClose).not.toHaveBeenCalled();
     expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    expect(
+      screen.getByPlaceholderText(
+        "A short description shown in generated channel lists",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });
