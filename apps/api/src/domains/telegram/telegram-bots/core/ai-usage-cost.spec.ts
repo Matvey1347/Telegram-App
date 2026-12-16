@@ -1,4 +1,4 @@
-import { priceAiUsage } from './ai-usage-cost';
+import { AI_MODEL_POLICY, priceAiUsage } from './ai-usage-cost';
 
 describe('priceAiUsage', () => {
   it('prices regular, cached, and output tokens with the persisted catalog snapshot', () => {
@@ -58,5 +58,19 @@ describe('priceAiUsage', () => {
     expect(
       priceAiUsage('gpt-5-mini', { inputTokens: 1.5, outputTokens: 2 }),
     ).toMatchObject({ inputTokens: null, estimatedCostMicros: null });
+  });
+
+  it('uses a current, priced model for finance AI (gpt-5-mini was deprecated by OpenAI)', () => {
+    expect(AI_MODEL_POLICY.FINANCE_EXTRACTION).not.toBe('gpt-5-mini');
+    expect(AI_MODEL_POLICY.FINANCE_ANALYSIS).not.toBe('gpt-5-mini');
+    for (const model of [
+      AI_MODEL_POLICY.FINANCE_EXTRACTION,
+      AI_MODEL_POLICY.FINANCE_ANALYSIS,
+    ]) {
+      expect(
+        priceAiUsage(model, { inputTokens: 1_000_000, outputTokens: 1_000_000 })
+          .estimatedCostMicros,
+      ).not.toBeNull();
+    }
   });
 });
