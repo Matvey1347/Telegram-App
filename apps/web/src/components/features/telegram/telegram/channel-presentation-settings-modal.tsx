@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { TelegramChannel } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { ChannelAvatarEmojiControl } from "./channel-avatar-emoji-control";
@@ -18,6 +18,7 @@ import {
   telegramChannelKeys,
 } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
 import type { ChannelSettingsDraft } from "./channel-settings-draft";
 import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
 import { telegramMessageTemplateKeys } from "@/lib/features/telegram/telegram-channel-message-templates-api";
@@ -41,7 +42,6 @@ export function ChannelPresentationSettingsModal({
   onRegisterPendingChange?: (pending: boolean) => void;
 }) {
   const queryClient = useQueryClient();
-  const { pushToast } = useAppToast();
   const [localDraft, setLocalDraft] = useState({
     description: channel.shortDescription || "",
     tgStatUrl: channel.tgStatUrl || "",
@@ -200,9 +200,10 @@ export function ChannelPresentationSettingsModal({
     if (target === "transfer")
       update({ audienceTransferInviteLinkId: result.id });
   };
-  const save = useMutation({
-    mutationFn: () =>
-      telegramChannelsApi.updateQuiet(channel.id, {
+  const saveAction = useModalAction();
+  const save = async () => {
+    const result = await saveAction.run(async () => {
+      await telegramChannelsApi.updateQuiet(channel.id, {
         shortDescription: values.description.trim() || null,
         tgStatUrl: values.tgStatUrl.trim() || null,
         publicInviteLinkId: values.publicInviteLinkId || null,
@@ -214,8 +215,7 @@ export function ChannelPresentationSettingsModal({
           values.audienceTransferInviteLinkId || null,
         folderDefaultInviteLinkIds: values.folderDefaultInviteLinkIds,
         mutualPromotionInviteLinkIds: values.mutualPromotionInviteLinkIds,
-      }),
-    onSuccess: async () => {
+      });
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: telegramChannelKeys.lists(),
@@ -241,10 +241,9 @@ export function ChannelPresentationSettingsModal({
           queryKey: telegramMessageTemplateKeys.sources(),
         }),
       ]);
-      pushToast("Channel appearance saved", "success");
-      onClose();
-    },
-  });
+    }, { successMessage: "Channel appearance saved" });
+    if (result.status === "success") onClose();
+  };
 
   const content = (
     <div className="space-y-4">
@@ -410,10 +409,11 @@ export function ChannelPresentationSettingsModal({
           </Button>
           <Button
             type="button"
-            onClick={() => save.mutate()}
-            disabled={save.isPending || registerLink.isPending}
+            onClick={() => void save()}
+            loading={saveAction.pending}
+            disabled={registerLink.isPending}
           >
-            {save.isPending ? "Saving…" : "Save"}
+            Save
           </Button>
         </div>
       ) : null}
@@ -424,7 +424,7 @@ export function ChannelPresentationSettingsModal({
       {embedded ? (
         content
       ) : (
-        <Modal open onClose={onClose} title="Channel appearance" size="sm">
+        <Modal open onClose={onClose} title="Channel appearance" size="sm" loading={saveAction.pending}>
           {content}
         </Modal>
       )}

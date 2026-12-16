@@ -170,7 +170,7 @@ export function ChannelSyncScopeModal({
   ).length;
 
   return (
-    <Modal open={open} onClose={onClose} title={title}>
+    <Modal open={open} onClose={onClose} title={title} loading={isSyncing}>
       <div className="space-y-4">
         <div className="text-sm text-neutral-300">
           <p>{description}</p>

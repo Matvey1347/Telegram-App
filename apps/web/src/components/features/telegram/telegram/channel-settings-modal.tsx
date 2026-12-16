@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
   Cable,
@@ -42,7 +42,7 @@ import {
   type ChannelSettingsDraft,
 } from "./channel-settings-draft";
 import { ChannelSystemBotAccessModal } from "./channel-system-bot-access-modal";
-import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import { ChannelSourcesSettings } from "./channel-sources-settings";
 import {
@@ -104,7 +104,7 @@ export function ChannelSettingsModal({
   const [publicationScheduleDraft, setPublicationScheduleDraft] =
     useState<ChannelPublicationScheduleDraft | null>(null);
   const queryClient = useQueryClient();
-  const { startOperation } = useAppToast();
+  const modalAction = useModalAction();
   const scheduleAssignment = useQuery({
     queryKey: telegramPublicationScheduleKeys.assignment(channel.id),
     queryFn: () => telegramPublicationSchedulesApi.getAssignment(channel.id),
@@ -128,14 +128,9 @@ export function ChannelSettingsModal({
   }).percent;
   const updateDraft = (patch: Partial<ChannelSettingsDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
-  const save = useMutation({
-    mutationFn: async () => {
-      const operation = startOperation({
-        id: `channel-settings:${channel.id}`,
-        title: "Saving channel settings",
-        message: "Applying channel settings…",
-      });
-      try {
+  const save = async () => {
+    const result = await modalAction.run(
+      async () => {
         const channelUpdate = telegramChannelsApi.updateQuiet(
           channel.id,
           buildChannelSettingsPayload(draft),
@@ -147,51 +142,37 @@ export function ChannelSettingsModal({
               selectedSlotIds: publicationScheduleDraft.selectedSlotIds,
             })
           : Promise.resolve(null);
-        const [updatedChannel] = await Promise.all([
-          channelUpdate,
-          scheduleUpdate,
+        await Promise.all([channelUpdate, scheduleUpdate]);
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: telegramChannelKeys.lists(),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: telegramChannelKeys.cardLists(),
+          }),
+          queryClient.invalidateQueries({ queryKey: networkKeys.list() }),
+          queryClient.invalidateQueries({
+            queryKey: telegramChannelKeys.detail(channel.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: telegramChannelKeys.trafficAttribution(channel.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: telegramPublicationScheduleKeys.assignment(channel.id),
+          }),
+          ...(publicationScheduleDraft
+            ? [
+                queryClient.invalidateQueries({
+                  queryKey: telegramPublicationScheduleKeys.all(),
+                }),
+              ]
+            : []),
         ]);
-        operation.succeed({
-          title: "Channel settings saved",
-          message: "Your changes were saved successfully.",
-        });
-        return updatedChannel;
-      } catch (error) {
-        operation.fail({
-          title: "Could not save channel settings",
-          message: "Check the settings and try again.",
-        });
-        throw error;
-      }
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: telegramChannelKeys.lists(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramChannelKeys.cardLists(),
-        }),
-        queryClient.invalidateQueries({ queryKey: networkKeys.list() }),
-        queryClient.invalidateQueries({
-          queryKey: telegramChannelKeys.detail(channel.id),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramChannelKeys.trafficAttribution(channel.id),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramPublicationScheduleKeys.assignment(channel.id),
-        }),
-        ...(publicationScheduleDraft
-          ? [
-              queryClient.invalidateQueries({
-                queryKey: telegramPublicationScheduleKeys.all(),
-              }),
-            ]
-          : []),
-      ]);
-    },
-  });
+      },
+      { successMessage: "Channel settings saved" },
+    );
+    if (result.status === "success") onClose();
+  };
 
   return (
     <Modal
@@ -200,6 +181,7 @@ export function ChannelSettingsModal({
       title="Channel settings"
       titleIcon={featureModalIcon("channel-settings")}
       size="xl"
+      loading={modalAction.pending}
       footer={(
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -207,8 +189,8 @@ export function ChannelSettingsModal({
           </Button>
           <Button
             type="button"
+            loading={modalAction.pending}
             disabled={
-              save.isPending ||
               registerPending ||
               (activeTab === "schedule" &&
                 publicationScheduleDraft !== null &&
@@ -216,9 +198,9 @@ export function ChannelSettingsModal({
                   publicationScheduleDraft.selectedSlotIds.length === 0)) ||
               channelSettingsDraftIsInvalid(draft)
             }
-            onClick={() => save.mutate()}
+            onClick={() => void save()}
           >
-            {save.isPending ? "Saving…" : "Save"}
+            Save
           </Button>
         </div>
       )}

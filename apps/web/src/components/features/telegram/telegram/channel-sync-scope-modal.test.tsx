@@ -94,6 +94,24 @@ describe("ChannelSyncScopeModal", () => {
     ).toBeDisabled();
   });
 
+  it("shows the body loader while a sync runs", () => {
+    render(
+      <ChannelSyncScopeModal
+        open
+        title="Sync all channels"
+        description="d"
+        helperText="h"
+        selection={DEFAULT_CHANNEL_SYNC_SELECTION}
+        isSyncing
+        submitLabel="Sync all channels"
+        onClose={vi.fn()}
+        onSelectionChange={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+  });
+
   it("keeps the per-channel full-sync action separate from the saved selection", async () => {
     const user = userEvent.setup();
     const onSyncAll = vi.fn();

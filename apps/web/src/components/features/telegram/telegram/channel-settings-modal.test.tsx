@@ -9,9 +9,7 @@ const mocks = vi.hoisted(() => ({
   updateQuiet: vi.fn(),
   getScheduleAssignment: vi.fn(),
   assignSchedule: vi.fn(),
-  startOperation: vi.fn(),
-  operationSucceed: vi.fn(),
-  operationFail: vi.fn(),
+  pushToast: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -101,17 +99,12 @@ vi.mock("./channel-publication-schedule-settings", () => ({
   ),
 }));
 vi.mock("@/providers/toast-provider", () => ({
-  useAppToast: () => ({ startOperation: mocks.startOperation }),
+  useAppToast: () => ({ pushToast: mocks.pushToast }),
 }));
 
 describe("ChannelSettingsModal", () => {
   beforeEach(() => {
-    mocks.startOperation.mockReset().mockReturnValue({
-      succeed: mocks.operationSucceed,
-      fail: mocks.operationFail,
-    });
-    mocks.operationSucceed.mockReset();
-    mocks.operationFail.mockReset();
+    mocks.pushToast.mockReset();
   });
 
   it("saves schedule slots with the single modal Save button", async () => {
@@ -119,6 +112,7 @@ describe("ChannelSettingsModal", () => {
     mocks.updateQuiet.mockResolvedValue({});
     mocks.getScheduleAssignment.mockResolvedValue(null);
     mocks.assignSchedule.mockReset().mockResolvedValue({});
+    const onClose = vi.fn();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -128,7 +122,7 @@ describe("ChannelSettingsModal", () => {
         <ChannelSettingsModal
           channel={{ id: "channel-1", title: "Business" } as never}
           initialTab="schedule"
-          onClose={vi.fn()}
+          onClose={onClose}
         />
       </QueryClientProvider>,
     );
@@ -148,13 +142,10 @@ describe("ChannelSettingsModal", () => {
         selectedSlotIds: ["slot-1"],
       }),
     );
-    expect(mocks.startOperation).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Applying channel settings…" }),
-    );
-    expect(mocks.operationSucceed).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Your changes were saved successfully.",
-      }),
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mocks.pushToast).toHaveBeenCalledWith(
+      "Channel settings saved",
+      "success",
     );
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["telegram-publication-schedules"],
@@ -286,10 +277,10 @@ describe("ChannelSettingsModal", () => {
         internalCpm: 175,
       }),
     );
-    expect(onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
-  it("changes the settings operation to an error and keeps the modal open", async () => {
+  it("shows one error alert and keeps the modal open", async () => {
     mocks.analyticsSources.mockReset().mockResolvedValue({ sources: [] });
     mocks.updateQuiet.mockReset().mockRejectedValue(new Error("offline"));
     mocks.getScheduleAssignment.mockReset().mockResolvedValue(null);
@@ -308,11 +299,9 @@ describe("ChannelSettingsModal", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(mocks.operationFail).toHaveBeenCalledOnce());
-    expect(mocks.operationFail).toHaveBeenCalledWith({
-      title: "Could not save channel settings",
-      message: "Check the settings and try again.",
-    });
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith("offline", "error"),
+    );
     expect(onClose).not.toHaveBeenCalled();
     expect(
       screen.getByRole("dialog", { name: "Channel settings" }),
@@ -356,5 +345,40 @@ describe("ChannelSettingsModal", () => {
       "channel-1",
       expect.objectContaining({ postSyncLimit: 750 }),
     );
+  });
+
+  it("shows the body loader while saving and keeps the window open with data on error", async () => {
+    mocks.analyticsSources.mockReset().mockResolvedValue({ sources: [] });
+    mocks.getScheduleAssignment.mockReset().mockResolvedValue(null);
+    let reject: (error: Error) => void = () => undefined;
+    mocks.updateQuiet.mockReset().mockImplementation(
+      () => new Promise((_, rej) => (reject = rej)),
+    );
+    const onClose = vi.fn();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <ChannelSettingsModal
+          channel={{ id: "channel-1", title: "Business", tgStatUrl: "" } as never}
+          onClose={onClose}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.type(screen.getByLabelText("Appearance URL"), "https://tgstat.com/x");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.queryByText(/Saving/)).toBeNull();
+
+    reject(new Error("Boom"));
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith("Boom", "error"),
+    );
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Appearance URL")).toHaveValue("https://tgstat.com/x");
   });
 });

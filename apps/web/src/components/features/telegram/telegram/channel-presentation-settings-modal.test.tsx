@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   succeed: vi.fn(),
   fail: vi.fn(),
   updateQuiet: vi.fn(),
+  pushToast: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -78,7 +79,7 @@ vi.mock("@/components/ui/primitives", async (importOriginal) => {
 });
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
-    pushToast: vi.fn(),
+    pushToast: mocks.pushToast,
     startOperation: mocks.startOperation,
   }),
 }));
@@ -118,6 +119,7 @@ describe("ChannelPresentationSettingsModal", () => {
     mocks.succeed.mockReset();
     mocks.fail.mockReset();
     mocks.updateQuiet.mockReset().mockResolvedValue({ id: "channel-1" });
+    mocks.pushToast.mockReset();
   });
 
   it("edits the short channel description in Appearance", () => {
@@ -306,5 +308,56 @@ describe("ChannelPresentationSettingsModal", () => {
       message: "The invite link could not be verified with Telegram.",
     });
     expect(pending).toHaveBeenLastCalledWith(false);
+  });
+
+  function renderStandalone(onClose: () => void) {
+    const channel = { id: "channel-1", title: "Business" } as never;
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <ChannelPresentationSettingsModal
+          channel={channel}
+          onClose={onClose}
+          draft={createChannelSettingsDraft(channel)}
+          onDraftChange={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("standalone save shows the body loader and closes on success without a loading toast", async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    mocks.updateQuiet.mockReset().mockImplementation(
+      () => new Promise((res) => (resolve = res)),
+    );
+    const onClose = vi.fn();
+    renderStandalone(onClose);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(mocks.startOperation).not.toHaveBeenCalled();
+
+    resolve({ id: "channel-1" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mocks.pushToast).toHaveBeenCalledWith(
+      "Channel appearance saved",
+      "success",
+    );
+  });
+
+  it("standalone save error shows one alert, keeps the window open without a loader", async () => {
+    mocks.updateQuiet.mockReset().mockRejectedValue(new Error("offline"));
+    const onClose = vi.fn();
+    renderStandalone(onClose);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith("offline", "error"),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });
