@@ -106,6 +106,18 @@ export function replacementPlanFields(dto: CreateCrossPromotionPlanDto) {
   };
 }
 
+/** A channel-less promo is a free creative and fits any promoted channel. */
+export function promoFitsChannel(
+  promo: { telegramChannelId: string | null } | undefined,
+  telegramChannelId: string,
+) {
+  return Boolean(
+    promo &&
+    (promo.telegramChannelId === null ||
+      promo.telegramChannelId === telegramChannelId),
+  );
+}
+
 export async function validatePlanInput(
   prisma: PrismaService,
   workspaceId: string,
@@ -184,8 +196,7 @@ export async function validatePlanInput(
   for (const target of dto.targets) {
     if (
       target.promoId &&
-      promoById.get(target.promoId)?.telegramChannelId !==
-        target.telegramChannelId
+      !promoFitsChannel(promoById.get(target.promoId), target.telegramChannelId)
     )
       throw new BadRequestException(
         'Every promo must belong to its promoted channel',

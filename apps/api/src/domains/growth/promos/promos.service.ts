@@ -145,13 +145,26 @@ export class PromosService {
           status.toLowerCase().includes(search.toLowerCase()),
         )
       : [];
+    // Channel-less (client) promos belong to no channel, so a channel scope never hides them.
+    const channelScope = adsChannelWhere(
+      query.telegramChannelId,
+      query.telegramChannelIds,
+    );
     const where: Prisma.PromoWhereInput = {
       workspaceId,
-      AND: [promoChannelVisibleWhere(workspaceId)],
-      telegramChannelId: adsChannelWhere(
-        query.telegramChannelId,
-        query.telegramChannelIds,
-      ),
+      AND: [
+        promoChannelVisibleWhere(workspaceId),
+        ...(channelScope
+          ? [
+              {
+                OR: [
+                  { telegramChannelId: channelScope },
+                  { telegramChannelId: null },
+                ],
+              },
+            ]
+          : []),
+      ],
       assignedMemberId: query.assignedMemberId || undefined,
       archivedAt: query.archived === 'true' ? { not: null } : null,
       ...(query.isClient !== undefined

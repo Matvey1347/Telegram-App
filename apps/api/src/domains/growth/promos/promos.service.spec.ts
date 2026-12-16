@@ -40,7 +40,12 @@ describe('PromosService.findAll', () => {
           {
             OR: [
               { telegramChannelId: null },
-              { telegramChannel: { workspaceId: 'workspace-1', archivedAt: null } },
+              {
+                telegramChannel: {
+                  workspaceId: 'workspace-1',
+                  archivedAt: null,
+                },
+              },
             ],
           },
         ],
@@ -199,8 +204,11 @@ describe('PromosService.findAll', () => {
       telegramChannelIds: 'channel-1,channel-2',
     });
 
-    expect(findWhere?.telegramChannelId).toEqual({
-      in: ['channel-1', 'channel-2'],
+    expect(findWhere?.AND).toContainEqual({
+      OR: [
+        { telegramChannelId: { in: ['channel-1', 'channel-2'] } },
+        { telegramChannelId: null },
+      ],
     });
   });
 });
@@ -341,13 +349,11 @@ describe('PromosService.update', () => {
       },
       promo: {
         findFirst: jest.fn().mockResolvedValue(existing),
-        update: jest
-          .fn()
-          .mockResolvedValue({
-            ...existing,
-            telegramChannelId: 'channel-2',
-            defaultInviteLinkId: null,
-          }),
+        update: jest.fn().mockResolvedValue({
+          ...existing,
+          telegramChannelId: 'channel-2',
+          defaultInviteLinkId: null,
+        }),
       },
     };
     const service = new PromosService(
@@ -501,7 +507,11 @@ describe('PromosService.findOne', () => {
       promo: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ id: 'promo-1', icon: null, assignedMember: null }),
+          .mockResolvedValue({
+            id: 'promo-1',
+            icon: null,
+            assignedMember: null,
+          }),
       },
     };
     const service = new PromosService(
