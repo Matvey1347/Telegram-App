@@ -3,7 +3,7 @@ id: 223
 title: Единый UX сохранения в модалках: Nexeloq: AI Posting, уведомления, запланированные задачи, рабочее пространство и роли (часть 2)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 223
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
