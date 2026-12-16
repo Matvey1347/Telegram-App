@@ -3,7 +3,7 @@ id: 163
 title: Процесс: приёмка задач локально до мержа, прод только дымовая проверка и критичные классы
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 0
 depends: [162]
 links: слова владельца 2026-12-15; docs/agents/ENGINEERING_RULES.md#acceptance-local-first; docs/agents/MULTI_AGENT.md; задача 162 (локальный запуск на уникальных портах)
