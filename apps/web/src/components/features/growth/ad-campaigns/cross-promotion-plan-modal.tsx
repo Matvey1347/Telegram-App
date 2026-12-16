@@ -461,8 +461,6 @@ export function CrossPromotionPlanModal({
           kind === "DIRECT_MUTUAL" ? partnerTelegram.trim() || null : null,
         title: title.trim(),
         publisherChannelIds: publisherIds,
-        // Keep older API deployments compatible until the rollout completes.
-        partnerChannelIds: kind === "DIRECT_MUTUAL" ? partnerIds : [],
         targets: configuredTargets,
         publicationPost: {
           ...publicationPost,
@@ -507,7 +505,7 @@ export function CrossPromotionPlanModal({
               Math.max(...trackingBoundaries.map((item) => item.getTime())),
             ).toISOString()
           : null,
-      } satisfies CreateCrossPromotionPlanPayload & { partnerChannelIds: string[] };
+      } satisfies CreateCrossPromotionPlanPayload;
       if (publicationId && channelId && onReplacePublicationChannelSchedule) {
         await onReplacePublicationChannelSchedule(publicationId, channelId, payload);
       } else if (publicationId && channelId && onUpdatePublicationChannelSchedule) {

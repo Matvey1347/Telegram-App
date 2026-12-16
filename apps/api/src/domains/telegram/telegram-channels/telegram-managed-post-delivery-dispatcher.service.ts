@@ -9,6 +9,9 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 
+// Primary bot, reserves, system bot and MTProto: bounded so a bad channel cannot spin.
+const MAX_SENDER_ATTEMPTS = 4;
+
 export class ManagedPostDeliveryBlockedError extends Error {}
 
 type Post = { id: string; workspaceId: string; telegramChannelId: string };
@@ -54,7 +57,8 @@ export class TelegramManagedPostDeliveryDispatcherService {
       post.telegramChannelId,
     );
     admission.throwIfAborted();
-    if (disposition.state === 'BLOCKED')
+    // A sender refusal is not final: the next sender may still take the post.
+    if (disposition.state === 'BLOCKED' && !disposition.senderRefused)
       throw new ManagedPostDeliveryBlockedError(
         'Telegram permanently rejected this publication; correct channel access or content',
       );
@@ -141,19 +145,53 @@ export class TelegramManagedPostDeliveryDispatcherService {
           'Telegram outcome is uncertain; checking remote history before any resend',
         );
       }
-      if (outcome.state === 'BLOCKED')
+      if (outcome.state === 'BLOCKED' && !outcome.senderRefused)
         throw new Error(
           'Telegram rejected publication; channel access or content needs correction',
         );
-      await managedPostDeliveryContext.run(
-        { postId: post.id, owner, signal: controller.signal },
-        () =>
-          this.publication.publishManagedPost(
+      const refusedSenders = new Set<string>();
+      // A definite sender refusal hands the post to the next sender inside the
+      // same claim; a content refusal or an uncertain outcome never does.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await managedPostDeliveryContext.run(
+            {
+              postId: post.id,
+              owner,
+              signal: controller.signal,
+              refusedSenders,
+            },
+            () =>
+              this.publication.publishManagedPost(
+                post.workspaceId,
+                post.telegramChannelId,
+                post.id,
+              ),
+          );
+          return;
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          const after = await this.journal.summarise(
+            post.id,
             post.workspaceId,
             post.telegramChannelId,
+          );
+          if (
+            attempt >= MAX_SENDER_ATTEMPTS ||
+            after.state !== 'BLOCKED' ||
+            !('senderRefused' in after && after.senderRefused)
+          )
+            throw error;
+          // Only this claim's refusals are excluded: after a retry delay the
+          // same sender may have its rights back.
+          for (const sender of await this.journal.refusedSenders(
             post.id,
-          ),
-      );
+            post.workspaceId,
+            post.telegramChannelId,
+          ))
+            refusedSenders.add(sender);
+        }
+      }
     };
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -188,7 +226,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
             Math.min(5, Math.max(0, (current?.deliveryAttemptCount ?? 1) - 1)),
       );
       const retryAt =
-        outcome.state === 'BLOCKED'
+        outcome.state === 'BLOCKED' && !outcome.senderRefused
           ? null
           : (outcome.retryAt ??
             new Date(
