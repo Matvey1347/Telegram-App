@@ -1,9 +1,8 @@
 "use client";
 
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { ArrowUpDown, Plus, RotateCcw } from "lucide-react";
 import type {
   ConsumerFinanceAccount,
@@ -50,8 +49,6 @@ export function FinanceTransferEditor({
   onCreateTransaction?: () => void;
 }) {
   const t = financeTransfersCopy(locale);
-  const { pushToast } = useFinanceFeedback();
-  const formId = useId();
   const [open, setOpen] = useState(initiallyOpen);
   const [fromAccountId, setFrom] = useState(editing?.fromAccountId ?? "");
   const [toAccountId, setTo] = useState(editing?.toAccountId ?? "");
@@ -122,9 +119,7 @@ export function FinanceTransferEditor({
     onSuccess: (item) => {
       onSaved(item);
       setOpen(false);
-      pushToast(t.savedToast, "success");
     },
-    onError: () => pushToast(t.transferSaveError, "error"),
   });
   const activeCount = accounts.filter((item) => !item.archivedAt).length;
   return (
@@ -155,22 +150,9 @@ export function FinanceTransferEditor({
           setOpen(false);
           onClose();
         }}
-        loading={mutation.isPending}
         title={editing ? t.editTransfer : t.addTransfer}
-        footer={
-          <Button
-            className="w-full"
-            type="submit"
-            form={formId}
-            loading={mutation.isPending}
-            disabled={!valid || !normalizedAmount || mutation.isPending}
-          >
-            {mutation.isPending ? t.saving : t.saveTransfer}
-          </Button>
-        }
       >
         <form
-          id={formId}
           className="grid grid-cols-2 gap-3"
           onSubmit={(event) => {
             event.preventDefault();
@@ -311,7 +293,19 @@ export function FinanceTransferEditor({
               {t.switchToTransaction}
             </Button>
           ) : null}
-</form>
+          <Button
+            className="w-full col-span-2"
+            type="submit"
+            disabled={!valid || !normalizedAmount || mutation.isPending}
+          >
+            {mutation.isPending ? t.saving : t.saveTransfer}
+          </Button>
+          {mutation.isError ? (
+            <p className="text-sm text-rose-300 col-span-2">
+              {t.transferSaveError}
+            </p>
+          ) : null}
+        </form>
       </Modal>
     </>
   );

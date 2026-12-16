@@ -41,7 +41,6 @@ import {
   QuickInvestmentPicker,
   useQuickInvestmentContribution,
 } from "@consumer-finance/web/components/ledger/finance-quick-investment";
-import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { confirmQuickRegularPayment, quickRegularPaymentError, QuickRegularPaymentPicker, useQuickRegularPaymentResult } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
 
 import { FinanceSharedExpenseParticipants } from "./finance-shared-expense-participants";
@@ -87,7 +86,6 @@ export function FinanceTransactionEditor({
 }) {
   const client = useQueryClient();
   const t = financeTransactionsCopy(locale);
-  const { pushToast } = useFinanceFeedback();
   const [open, setOpen] = useState(!!initiallyOpenType);
   const [type, setType] = useState<ConsumerFinanceTransactionInput["type"]>(
     editing?.type ?? initiallyOpenType ?? "EXPENSE",
@@ -172,11 +170,6 @@ export function FinanceTransactionEditor({
     !!occurredAt &&
     sharedValid &&
     (!payingRegular || !!regularPayment) && (!payingInvestment || !!investment);
-  const refundErrorKey = (error: unknown) => {
-    const message = isAxiosError<{ message?: unknown }>(error) ? error.response?.data?.message : undefined;
-    if (meaning !== "SHARED_EXPENSE" || typeof message !== "string") return undefined;
-    return /exchange rate/i.test(message) ? "refundRateUnavailable" : /Refund exceeds/.test(message) ? "refundAmountInvalid" : undefined;
-  };
   const mutation = useMutation<ConsumerFinanceTransaction | ConsumerFinanceRegularPaymentConfirmation>({
     mutationFn: () => {
       if (normalizedAmount === null) throw new Error("Invalid transaction amount");
@@ -247,8 +240,6 @@ export function FinanceTransactionEditor({
     onError: (error) => {
       if (payingRegular && quickPayment.refreshAfterConflict(error))
         setRegularPayment(null);
-      const key = refundErrorKey(error) ?? quickRegularPaymentError(error, payingRegular, archivedPaymentAccount);
-      pushToast(t[key ?? "transactionSaveError"], "error");
     },
     onSuccess: (item) => {
       if ("transaction" in item) {
@@ -266,7 +257,6 @@ export function FinanceTransactionEditor({
         });
       }
       setOpen(false);
-      pushToast(t.savedToast, "success");
       if (!editing) {
         setAmount("");
         setMeaning("ORDINARY");
@@ -279,7 +269,12 @@ export function FinanceTransactionEditor({
     },
   });
   if (quickPayment.prompt) return quickPayment.prompt;
-  const saveError = archivedPaymentAccount ? "regularPaymentAccountUnavailable" : null;
+  const message = isAxiosError<{ message?: unknown }>(mutation.error) ? mutation.error.response?.data?.message : undefined;
+  const refundError = meaning === "SHARED_EXPENSE" && typeof message === "string"
+    ? /exchange rate/i.test(message) ? "refundRateUnavailable"
+      : /Refund exceeds/.test(message) ? "refundAmountInvalid" : undefined
+    : undefined;
+  const saveError = refundError ?? quickRegularPaymentError(mutation.error, payingRegular, archivedPaymentAccount);
   return (
     <Modal
       open={open || !!editing}
@@ -289,18 +284,7 @@ export function FinanceTransactionEditor({
         setOpen(false);
         onClose();
       }}
-      loading={mutation.isPending}
       title={editing ? t.editTransaction : t.addTransaction}
-      footer={
-        <Button
-          className="w-full"
-          loading={mutation.isPending}
-          disabled={!valid || mutation.isPending}
-          onClick={() => mutation.mutate()}
-        >
-          {mutation.isPending ? t.saving : t.saveTransaction}
-        </Button>
-      }
     >
       <div className="grid grid-cols-2 gap-3">
         <FormField label={t.transactionType}>
@@ -469,6 +453,13 @@ export function FinanceTransactionEditor({
             onChange={(event) => setDescription(event.target.value)}
           />
         </FormField>
+        <Button
+          className="w-full col-span-2"
+          disabled={!valid || mutation.isPending}
+          onClick={() => mutation.mutate()}
+        >
+          {mutation.isPending ? t.saving : t.saveTransaction}
+        </Button>
         {saveError ? (
           <p role="alert" className="text-sm text-rose-300 col-span-2">{t[saveError]}</p>
         ) : null}

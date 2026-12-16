@@ -1,6 +1,6 @@
 ---
 id: 232
-title: Единый UX сохранения в модалках: Groshly: окно импорта (остаток задачи 226)
+title: Единый UX сохранения в модалках: Groshly: окно импорта (остаток задачи 226: операция, перевод, импорт)
 project: groshly
 stage: 2
 status: queued
@@ -10,4 +10,4 @@ links: задача 226, задача 210, docs/design-system/FORM_PATTERNS.md �
 origin: owner
 estimate: 2
 ---
-Остаток серии 226: `products/finance/web/components/shared/finance-import-modal.tsx` (запуск импорта). `loading` у `Modal`, действия в `footer`, успех: окно закрывается и один alert, ошибка: окно и введённые данные остаются, один alert через `useFinanceFeedback().pushToast`, inline-ошибку убрать, строки в `i18n/*` на en/uk/ru. Регрессионные тесты как в 226. Read-only окна `finance-transaction-detail-modal.tsx` и `finance-transaction-filters.tsx` проверены в 226: правки не нужны (нет сохранения/действия).
+Остаток серии 226 (срез 1 урезан до ~300 строк по ревью): `ledger/finance-transaction-editor.tsx`, `ledger/finance-transfer-editor.tsx` (кнопку в `footer`, `form={formId}` у перевода; ошибки возврата/регулярного платежа через `pushToast`, `archivedPaymentAccount` оставить inline как валидацию) и `shared/finance-import-modal.tsx` (запуск импорта). Тесты окон оборачивать в `FinanceFeedbackProvider`; ключ `savedToast` уже в core i18n. `loading` у `Modal`, действия в `footer`, успех: окно закрывается и один alert, ошибка: окно и введённые данные остаются, один alert через `useFinanceFeedback().pushToast`, inline-ошибку убрать, строки в `i18n/*` на en/uk/ru. Регрессионные тесты как в 226. Read-only окна `finance-transaction-detail-modal.tsx` и `finance-transaction-filters.tsx` проверены в 226: правки не нужны (нет сохранения/действия).

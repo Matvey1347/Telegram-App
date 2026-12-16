@@ -1,5 +1,4 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type {
   ConsumerFinanceAccount,
@@ -49,14 +48,14 @@ function renderTransfers(
   }),
 ) {
   render(
-    <FinanceFeedbackProvider><QueryClientProvider client={client}>
+    <QueryClientProvider client={client}>
       <FinanceTransfers
         botId="bot"
         locale="en"
         timezone="UTC"
         onCreateAccount={onCreateAccount}
       />
-    </QueryClientProvider></FinanceFeedbackProvider>,
+    </QueryClientProvider>,
   );
   return onCreateAccount;
 }
