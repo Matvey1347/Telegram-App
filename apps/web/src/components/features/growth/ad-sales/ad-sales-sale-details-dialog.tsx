@@ -12,6 +12,7 @@ import {
   telegramAdSalesApi,
   telegramChannelsApi,
 } from "@/lib/api";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { apiErrorMessage } from "@/lib/http/api-client";
 import { telegramPostKeys } from "@/lib/query-keys";
 import {
@@ -66,7 +67,9 @@ export function AdSalesSaleDetailsDialog({
     finance?: boolean,
   ) => Promise<void>;
 }) {
-  const { pushToast, startOperation } = useAppToast();
+  const { startOperation } = useAppToast();
+  const saveAction = useModalAction();
+  const paymentAction = useModalAction();
   return (
     <SaleDetailsModal
       sale={selectedSale}
@@ -111,17 +114,22 @@ export function AdSalesSaleDetailsDialog({
         }
       }}
       onDeletePayment={async (sale, paymentId, options) => {
-        try {
-          await telegramAdSalesApi.deletePayment(sale.id, paymentId, options);
-        } finally {
-          await refreshSaleAfterMutation(
-            sale.id,
-            sale.placements.map((item) => item.telegramChannelId),
-            true,
-          ).catch(() => undefined);
-        }
+        await paymentAction.run(
+          async () => {
+            try {
+              await telegramAdSalesApi.deletePayment(sale.id, paymentId, options);
+            } finally {
+              await refreshSaleAfterMutation(
+                sale.id,
+                sale.placements.map((item) => item.telegramChannelId),
+                true,
+              ).catch(() => undefined);
+            }
+          },
+          { successMessage: "Finance transaction deleted.", rethrow: true },
+        );
       }}
-      onSave={async (sale, draft) => {
+      onSave={(sale, draft) => saveAction.run(async () => {
         const currentBuyer = sale.advertiserId
           ? sale.advertiserTelegramSnapshot ??
             sale.advertiserTelegram ??
@@ -197,7 +205,6 @@ export function AdSalesSaleDetailsDialog({
               (placement) => placement.telegramChannelId,
             ),
           });
-          pushToast("Deal changes saved.", "success");
         } catch (error) {
           // A streaming workflow may have committed earlier operations before
           // failing or losing its connection. Reconcile authoritative reads,
@@ -211,7 +218,7 @@ export function AdSalesSaleDetailsDialog({
           // The open deal modal shows the failure inline with the draft intact.
           throw error;
         }
-      }}
+      }, { successMessage: "Deal changes saved.", rethrow: true }).then(() => undefined)}
       onUpdateSharedPost={async (sale, draft) => {
         const linkedPlacements = sale.placements.filter(
           (placement) => placement.managedPostId,
