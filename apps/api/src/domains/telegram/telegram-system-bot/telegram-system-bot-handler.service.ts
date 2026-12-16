@@ -69,7 +69,12 @@ export class TelegramSystemBotHandlerService {
         update.message?.text?.trim() ?? '',
       );
     const group = update.message?.chat;
-    if (groupLink?.[1] && groupLink[1].toLowerCase() !== this.config.username?.replace(/^@/, '').toLowerCase()) return;
+    if (
+      groupLink?.[1] &&
+      groupLink[1].toLowerCase() !==
+        this.config.username?.replace(/^@/, '').toLowerCase()
+    )
+      return;
     if (
       groupLink &&
       group?.id !== undefined &&
@@ -257,7 +262,10 @@ export class TelegramSystemBotHandlerService {
       if (command === '/channels' || callback === 'channels')
         return this.channelAccess?.list(chatId, workspace.workspaceId);
       if (update.message) {
-        const promoResult = await this.promoFlow?.input(workflowScope, update.message);
+        const promoResult = await this.promoFlow?.input(
+          workflowScope,
+          update.message,
+        );
         if (promoResult) return promoResult;
         const workspaceResult = await this.workspaceFlow?.input(
           workflowScope,
@@ -324,7 +332,9 @@ export class TelegramSystemBotHandlerService {
     return {
       status: 'SENT' as const,
       ...(input.parseMode === 'HTML' && {
-        customEmojiCount: message?.entities?.filter(({ type }) => type === 'custom_emoji').length ?? 0,
+        customEmojiCount:
+          message?.entities?.filter(({ type }) => type === 'custom_emoji')
+            .length ?? 0,
       }),
     };
   }

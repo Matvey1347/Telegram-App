@@ -37,7 +37,7 @@ export class TelegramSystemBotPromoFlowService {
   ) {}
 
   isCallback(value: string) {
-    return value.startsWith('sbp:');
+    return value.startsWith('sbpr:');
   }
 
   async begin(scope: TelegramSystemBotPostFlowScope) {
@@ -88,7 +88,7 @@ export class TelegramSystemBotPromoFlowService {
     }
     if (
       workflow.step === 'CONTENT' ||
-      (workflow.step === 'REVIEW' &&
+      (workflow.step === 'ALBUM' &&
         message.media_group_id &&
         message.media_group_id === payload.content?.mediaGroupId)
     ) {
@@ -105,7 +105,7 @@ export class TelegramSystemBotPromoFlowService {
         if (
           current.step !== 'CONTENT' &&
           !(
-            current.step === 'REVIEW' &&
+            current.step === 'ALBUM' &&
             previous?.mediaGroupId &&
             previous.mediaGroupId === captured.content.mediaGroupId
           )
@@ -120,10 +120,15 @@ export class TelegramSystemBotPromoFlowService {
         try {
           return this.render(
             scope,
-            await this.move(scope, current, 'REVIEW', {
-              ...currentPayload,
-              content,
-            }),
+            await this.move(
+              scope,
+              current,
+              content.mediaGroupId ? 'ALBUM' : 'REVIEW',
+              {
+                ...currentPayload,
+                content,
+              },
+            ),
           );
         } catch (error) {
           if (!(error instanceof ConflictException) || attempt === 2)
@@ -136,9 +141,10 @@ export class TelegramSystemBotPromoFlowService {
   }
 
   async callback(scope: TelegramSystemBotPostFlowScope, callback: string) {
-    const match = /^sbp:([^:]+):(\d+):(own|client|replace|save|cancel)$/.exec(
-      callback,
-    );
+    const match =
+      /^sbpr:([^:]+):(\d+):(own|client|replace|save|finish|cancel)$/.exec(
+        callback,
+      );
     if (!match) return null;
     const workflow = await this.workflows.get(scope, match[1]);
     if (workflow.kind !== TelegramSystemBotWorkflowKind.PROMO) return null;
@@ -172,6 +178,11 @@ export class TelegramSystemBotPromoFlowService {
       return this.render(
         scope,
         await this.move(scope, workflow, 'LINK', payload),
+      );
+    if (workflow.step === 'ALBUM' && match[3] === 'finish')
+      return this.render(
+        scope,
+        await this.move(scope, workflow, 'REVIEW', payload),
       );
     if (workflow.step === 'REVIEW' && match[3] === 'save' && payload.content) {
       const content = payload.content;
@@ -260,7 +271,7 @@ export class TelegramSystemBotPromoFlowService {
   ) {
     const payload = workflow.payload as Payload;
     const key = (action: string) =>
-      `sbp:${workflow.id}:${workflow.version}:${action}`;
+      `sbpr:${workflow.id}:${workflow.version}:${action}`;
     const buttons =
       workflow.step === 'TYPE'
         ? [
@@ -269,22 +280,26 @@ export class TelegramSystemBotPromoFlowService {
               { text: 'Client', callback_data: key('client') },
             ],
           ]
-        : workflow.step === 'REVIEW'
-          ? [
-              [
-                { text: '🔗 Replace link', callback_data: key('replace') },
-                { text: '✅ Save', callback_data: key('save') },
-              ],
-            ]
-          : [];
+        : workflow.step === 'ALBUM'
+          ? [[{ text: '✅ Finish album', callback_data: key('finish') }]]
+          : workflow.step === 'REVIEW'
+            ? [
+                [
+                  { text: '🔗 Replace link', callback_data: key('replace') },
+                  { text: '✅ Save', callback_data: key('save') },
+                ],
+              ]
+            : [];
     const text =
       workflow.step === 'TYPE'
         ? 'Choose a promo type.'
         : workflow.step === 'CONTENT'
           ? 'Forward a post for the promo.'
-          : workflow.step === 'LINK'
-            ? 'Send the new link.'
-            : `${payload.count === undefined ? 'Post captured.' : `Replaced ${payload.count} links.`} Replace its links or save the promo.${payload.content?.mediaGroupId ? ' For an album, wait for all media before continuing.' : ''}`;
+          : workflow.step === 'ALBUM'
+            ? 'Wait until every album item arrives, then press Finish album.'
+            : workflow.step === 'LINK'
+              ? 'Send the new link.'
+              : `${payload.count === undefined ? 'Post captured.' : `Replaced ${payload.count} links.`} Replace its links or save the promo.${payload.content?.mediaGroupId ? ' For an album, wait for all media before continuing.' : ''}`;
     return this.api.sendMessage(this.config.token!, {
       chat_id: scope.chatId,
       text,
