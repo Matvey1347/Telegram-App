@@ -177,7 +177,7 @@
 | 213 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq CRM: клиенты, сообщения, задачи, теги, copilot (часть 1) | на проде, идёт проверка агентом | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
 | 214 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq CRM: клиенты, сообщения, задачи, теги, copilot (часть 2) | в очереди | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
 | 215 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq CRM: лиды (источники, кандидаты, импорт материалов) | в очереди | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
-| 216 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: посты, группы постов, публикации, расписания, календарь (часть 1) | в очереди | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
+| 216 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: посты, группы постов, публикации, расписания, календарь (часть 1) | в работе | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
 | 217 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: посты, группы постов, публикации, расписания, календарь (часть 2) | в очереди | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
 | 218 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: каналы (настройки, синхронизация, аналитика, сети, экспорт, инвайт-ссылки) (часть 1) | в очереди | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
 | 219 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: каналы (настройки, синхронизация, аналитика, сети, экспорт, инвайт-ссылки) (часть 2) | в очереди | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
@@ -193,6 +193,7 @@
 | 229 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: аккаунты, боты, эмодзи, шаблоны, редакторы, импорт (часть 3) | в очереди | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210, 221 |
 | 232 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: окно импорта (остаток задачи 226: операция, перевод, импорт) | на проде, идёт проверка агентом | задача 226, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 226 |
 | 233 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 225 (встроенное создание ссылки, промо отправка боту) | в очереди | задача 225 (PR 638), задача 210 | 225 |
+| 234 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 216 (ссылка на пост Telegram, ручная коррекция аналитики, восстановление из истории) | в очереди | задача 216 (срез 1: перенос, группы, публикация, расписание, сброс в черновики), задача 210 | 216 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | в очереди | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | в очереди | — | 9 |
 | 57 | Nexeloq | 3 | Защита агентов от prompt injection и подтверждения | в очереди | — | 9 |

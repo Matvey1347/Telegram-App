@@ -12,6 +12,7 @@ import {
   Textarea,
   ToggleRow,
 } from "@/components/ui/primitives";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n } from "@/providers/i18n-provider";
 
 export function GroupFormModal({
@@ -33,7 +34,29 @@ export function GroupFormModal({
   const [statusNumberingEnabled, setStatusNumberingEnabled] = useState(
     Boolean(editing?.statusNumberingEnabled),
   );
-  const [busy, setBusy] = useState(false);
+  const action = useModalAction();
+  const save = () =>
+    void action.run(
+      async () => {
+        const group = editing
+          ? await telegramChannelsApi.updatePostGroup(editing.id, {
+              title: title.trim(),
+              description: description.trim() || null,
+              icon,
+              statusNumberingEnabled,
+            })
+          : await telegramChannelsApi.createPostGroup({
+              telegramChannelId: channelId,
+              title: title.trim(),
+              description: description.trim() || null,
+              icon,
+              statusNumberingEnabled,
+              postIds: [],
+            });
+        await onSaved(group);
+      },
+      { successMessage: t("telegram.posts.groups.saved") },
+    );
   return (
     <Modal
       open={Boolean(value)}
@@ -43,8 +66,22 @@ export function GroupFormModal({
           ? t("telegram.posts.groups.edit")
           : t("telegram.posts.groups.create")
       }
-      loading={busy}
+      loading={action.pending}
       allowOverflow
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            disabled={!title.trim()}
+            loading={action.pending}
+            onClick={save}
+          >
+            {t("telegram.posts.groups.save")}
+          </Button>
+        </div>
+      }
     >
       <div className="space-y-3">
         <FormField label={t("telegram.posts.groups.titleField")} required>
@@ -83,39 +120,6 @@ export function GroupFormModal({
             <MemberBadge member={editing.createdByMember} />
           </div>
         ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={!title.trim() || busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                const group = editing
-                  ? await telegramChannelsApi.updatePostGroup(editing.id, {
-                      title: title.trim(),
-                      description: description.trim() || null,
-                      icon,
-                      statusNumberingEnabled,
-                    })
-                  : await telegramChannelsApi.createPostGroup({
-                      telegramChannelId: channelId,
-                      title: title.trim(),
-                      description: description.trim() || null,
-                      icon,
-                      statusNumberingEnabled,
-                      postIds: [],
-                    });
-                await onSaved(group);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {t("telegram.posts.groups.save")}
-          </Button>
-        </div>
       </div>
     </Modal>
   );
