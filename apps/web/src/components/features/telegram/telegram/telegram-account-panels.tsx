@@ -3,6 +3,7 @@
 import { formatDateTime } from "@/lib/date-format";
 
 import { useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TelegramChannelSyncProgressItem } from "@telegram-system/shared";
 import { useForm } from "react-hook-form";
@@ -14,10 +15,7 @@ import {
   type TelegramUserAccount,
   type TelegramUserAccountSyncDialogsResponse,
 } from "@/lib/api";
-import {
-  scheduleProgressDismiss,
-  syncProgressToToast,
-} from "@/lib/progress";
+import { scheduleProgressDismiss, syncProgressToToast } from "@/lib/progress";
 import {
   Button,
   ConfirmDeleteModal,
@@ -62,6 +60,11 @@ export function MtprotoAccountsPanel({
   onCreateClose: () => void;
 }) {
   const qc = useQueryClient();
+  const { user, workspace } = useAuth();
+  const access = workspace?.access;
+  const canManageAny =
+    !!access?.isOwner || !!access?.permissionKeys.includes("mtproto.manageAny");
+  const canManageOwn = !!access?.permissionKeys.includes("mtproto.manageOwn");
   const { pushToast, setProgress, clearProgress } = useAppToast();
   const [codeTarget, setCodeTarget] = useState<TelegramUserAccount | null>(
     null,
@@ -244,11 +247,7 @@ export function MtprotoAccountsPanel({
           await telegramUserAccountsApi.importChannelsWithProgress(
             account.id,
             channelIds.map((telegramChannelId) => ({ telegramChannelId })),
-            (
-              item: TelegramChannelSyncProgressItem,
-              current,
-              total,
-            ) => {
+            (item: TelegramChannelSyncProgressItem, current, total) => {
               setProgress(
                 syncProgressToToast({
                   id: progressId,
@@ -311,6 +310,12 @@ export function MtprotoAccountsPanel({
             <TelegramMtprotoAccountCard
               key={account.id}
               account={account}
+              canManage={
+                canManageAny ||
+                (canManageOwn &&
+                  !!user &&
+                  account.assignedMember?.userId === user.id)
+              }
               isStartingLogin={isStartingLogin}
               onStartLogin={() => startLoginMutation.mutate({ account })}
               onRefreshQr={() => qrRecovery.openQr(account)}
@@ -335,7 +340,7 @@ export function MtprotoAccountsPanel({
         <EmptyState text="No MTProto accounts" />
       ) : null}
       <CreateMtprotoModal
-        open={createOpen}
+        open={createOpen && (canManageAny || canManageOwn)}
         onClose={onCreateClose}
         onSubmit={(values) => createMutation.mutate(values)}
       />
@@ -550,7 +555,6 @@ function accountDisplayName(account: TelegramUserAccount) {
     .trim();
   return username ? `@${username}` : fullName || account.label;
 }
-
 
 function CreateMtprotoModal({
   open,
