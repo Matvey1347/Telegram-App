@@ -127,19 +127,30 @@ AI-провайдер убирает одиночные суррогаты пр�
 Только по слову владельца «закинь на прод». Запись идёт через API прода
 (`PUT /telegram-channels/cmt0ev41y9z8z0lnvt3sleqsa/ai-posting` с
 `expectedConfigurationVersion` прода), прямой записи в БД нет. Скрипт
-`scripts/production/ai-posting-settings-transfer.mjs`:
+`scripts/production/ai-posting-settings-transfer.mjs`. Общие аргументы:
+`--workspace-id <id Business> --workspace-name Business --channel cmt0ev41y9z8z0lnvt3sleqsa --channel-title "💌 Улюблені листівки 💌" --out <scratchpad>`;
+перед любым чтением и записью скрипт проверяет на проде и id, и названия.
 
-1. `diff --channel cmt0ev41y9z8z0lnvt3sleqsa --workspace Business --file docs/telegram/ai-posting-channels/ulyubleni-lystivky.settings.json --out <scratchpad>`:
-   только чтение. Сохраняет снимок «до» (версия и конфигурация, mode 600) и
-   печатает дифф по полям и по id сфер, рубрик, длин и стилей.
-2. `apply … --owner-approved`: снова снимок «до», запись только редакционных полей
-   (`TRANSFER_FIELDS`; водяной знак, источники и запреты остаются как на проде),
-   затем чтение «после» и сверка.
-3. `rollback --backup <снимок «до»> --owner-approved`: возвращает прежнюю
-   конфигурацию той же записью с проверкой версии.
+1. `diff … --file docs/telegram/ai-posting-channels/ulyubleni-lystivky.settings.json`:
+   только чтение. Снимок «до» (mode 600): идентичность, версия, sha256 содержимого
+   прода, sha256 плана, полная конфигурация. Печатает дифф по полям и id; поля
+   с токенами и секретами, URL с логинами и токен-параметры скрыты.
+2. `apply … --file … --snapshot <снимок diff> --owner-approved`: отказ, если на проде
+   изменилась версия или содержимое либо файл настроек изменился после diff (нужен
+   новый diff). Пишет только редакционные поля (`TRANSFER_FIELDS`), читает «после»,
+   сверяет с планом (расхождение: код 2) и сохраняет квитанцию для отката.
+3. `rollback … --receipt <квитанция apply> --owner-approved`: только если на проде
+   всё ещё ровно то, что записал apply; восстанавливает весь снимок «до» и сверяет
+   всю конфигурацию, при расхождении завершается ошибкой.
+
+Что меняет запись (`PUT …/ai-posting`, одна транзакция, только этот канал):
+`TelegramAiPostingSettings.configuration` и `configurationVersion`,
+`TelegramAiPostingIdea` (audience, topic, language), пересоздание сфер, рубрик и
+длин канала (связи рубрика–длина каскадом). Режим, срок черновиков, автопилот,
+бюджеты, посты и черновики не отправляются и не меняются.
 
 Вход: блок «Main Account Matvii» из `.env.users` читается внутри процесса и не
-печатается; workspace выбирается по имени через `x-workspace-id`.
+печатается.
 
 Дифф с продом на 2026-12-16 (прод на версии 3): новые подсферы, рубрики, длина
 «Листівка» и 29 стилей; `emojiPolicy` contextual → end; `visualVariety` → true;
