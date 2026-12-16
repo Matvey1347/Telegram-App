@@ -29,6 +29,11 @@ export class WorkspaceRolesController {
     return this.service.registry(user.sub);
   }
 
+  @Get('presets')
+  presets(@CurrentUser() user: JwtUser) {
+    return this.service.presets(user.sub);
+  }
+
   @Get()
   list(@CurrentUser() user: JwtUser) {
     return this.service.list(user.sub);

@@ -3,7 +3,7 @@ id: 136
 title: Nexeloq CRM: поле ввода чата как в Telegram (над клавиатурой, без зазора и прыжков)
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 5
 depends: [135]
 links: просьба владельца 2026-12-14 (скриншоты CRM-чата на iPhone); общий слой с задачей 135

@@ -14,6 +14,7 @@ import {
   WORKSPACE_FEATURE_REGISTRY,
   WORKSPACE_PERMISSION_REGISTRY,
   accessibleWorkspaceFeatureIds,
+  WORKSPACE_ROLE_PRESETS,
   effectiveWorkspacePermissionKeys,
   summarizeWorkspaceRole,
   validateWorkspacePermissionKeys,
@@ -160,6 +161,11 @@ export class WorkspaceRolesService {
       permissions: WORKSPACE_PERMISSION_REGISTRY,
       access,
     };
+  }
+
+  async presets(userId: string) {
+    await this.membership(userId);
+    return WORKSPACE_ROLE_PRESETS;
   }
 
   async list(userId: string) {
