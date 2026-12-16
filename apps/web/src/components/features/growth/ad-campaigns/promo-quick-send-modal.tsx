@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 import { promosApi, telegramSystemBotApi, type Promo } from "@/lib/api";
@@ -53,6 +54,10 @@ export function PromoQuickSendModal({
       : null,
     errorCopy: { preview: "Could not send the promo to the system bot." },
   });
+  const sent = flow.sendStatus === "done";
+  useEffect(() => {
+    if (sent) onClose();
+  }, [sent, onClose]);
   const canSend = Boolean(
     currentPromo &&
     connection.data?.connected &&
@@ -120,7 +125,7 @@ export function PromoQuickSendModal({
             onClick={() => void flow.send()}
           >
             <Send size={15} />
-            {flow.sendStatus === "done" ? "✅ Sent to bot" : "Send to bot"}
+            Send to bot
           </Button>
         </div>
       </div>
