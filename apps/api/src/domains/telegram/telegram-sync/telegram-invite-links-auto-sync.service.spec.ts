@@ -265,19 +265,12 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       }),
     );
     // Eligibility never depends on a chat id, access hash or username.
-    const where = (await inviteLinkAutoSyncChannelWhere(
-      prisma as never,
-      'workspace-1',
-    )) as Record<string, unknown>;
-    expect(Object.keys(where)).not.toEqual(
-      expect.arrayContaining(['username']),
+    const where = JSON.stringify(
+      await inviteLinkAutoSyncChannelWhere(prisma as never, 'workspace-1'),
     );
-    expect(Object.keys(where)).not.toEqual(
-      expect.arrayContaining(['telegramChatId']),
-    );
-    expect(Object.keys(where)).not.toEqual(
-      expect.arrayContaining(['telegramAccessHash']),
-    );
+    for (const field of ['username', 'telegramChatId', 'telegramAccessHash']) {
+      expect(where).not.toContain(field);
+    }
     expect(catalog.map(({ telegramChannelId }) => telegramChannelId)).toEqual([
       'channel-pub',
       'channel-pub',
