@@ -22,9 +22,10 @@ import {
   UpdateTelegramUserAccountDto,
 } from './dto';
 import { TelegramUserAccountsService } from './telegram-user-accounts.service';
+import { TelegramUserAccountsGuard } from './telegram-user-accounts.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, TelegramUserAccountsGuard)
 @Controller('telegram-user-accounts')
 export class TelegramUserAccountsController {
   constructor(

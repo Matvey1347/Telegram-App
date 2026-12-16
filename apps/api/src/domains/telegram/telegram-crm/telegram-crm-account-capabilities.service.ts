@@ -41,6 +41,15 @@ export class TelegramCrmAccountCapabilitiesService {
       'adSales.crm.editAny',
     );
     const account = await this.requireAccount(access.workspaceId, accountId);
+    await this.authorization.requireOwnOrAny(
+      userId,
+      account,
+      'mtproto.manageOwn',
+      'mtproto.manageAny',
+    );
+    if (dto.isPreferredInviteLinkAccount !== undefined) {
+      await this.authorization.require(userId, 'mtproto.manageAny');
+    }
     const data = {
       ...(dto.crmSyncEnabled === undefined ||
       dto.crmSyncEnabled === account.crmSyncEnabled
@@ -64,7 +73,8 @@ export class TelegramCrmAccountCapabilitiesService {
       throw new BadRequestException('No account capability changes');
     }
     const preferred = dto.isPreferredInviteLinkAccount;
-    if (!Object.keys(data).length && preferred === undefined) return this.map(account);
+    if (!Object.keys(data).length && preferred === undefined)
+      return this.map(account);
     if (data.crmSendEnabled === false) {
       const defaultSettings =
         await this.prisma.telegramAdCrmWorkspaceSettings.findFirst({
@@ -81,32 +91,61 @@ export class TelegramCrmAccountCapabilitiesService {
       }
     }
     const where = { id: accountId, workspaceId: access.workspaceId };
-    const updated = preferred === undefined
-      ? await this.prisma.telegramUserAccountIntegration.update({ where, data, select: crmAccountSelect })
-      : await this.prisma.$transaction(async (tx) => {
-        await acquirePostgresTransactionLock(tx, `mtproto-invite-account:${access.workspaceId}`);
-        const current = await tx.telegramUserAccountIntegration.findUnique({ where, select: crmAccountSelect });
-        if (!current) throw new NotFoundException('Telegram user account not found');
-        if (preferred && (!current.isActive || current.status !== TelegramUserAccountStatus.connected ||
-          !current.sessionEncrypted || !current.sessionIv || !current.sessionAuthTag))
-          throw new BadRequestException('Connect and activate this account before selecting it for invite links.');
-        if (preferred === current.isPreferredInviteLinkAccount && !Object.keys(data).length)
-          return current;
-        if (preferred) await tx.telegramUserAccountIntegration.updateMany({
-          where: { workspaceId: access.workspaceId, isPreferredInviteLinkAccount: true, id: { not: accountId } },
-          data: { isPreferredInviteLinkAccount: false },
-        });
-        return tx.telegramUserAccountIntegration.update({
-          where,
-          data: { ...data, isPreferredInviteLinkAccount: preferred },
-          select: crmAccountSelect,
-        });
+    const updated =
+      preferred === undefined
+        ? await this.prisma.telegramUserAccountIntegration.update({
+            where,
+            data,
+            select: crmAccountSelect,
+          })
+        : await this.prisma.$transaction(async (tx) => {
+            await acquirePostgresTransactionLock(
+              tx,
+              `mtproto-invite-account:${access.workspaceId}`,
+            );
+            const current = await tx.telegramUserAccountIntegration.findUnique({
+              where,
+              select: crmAccountSelect,
+            });
+            if (!current)
+              throw new NotFoundException('Telegram user account not found');
+            if (
+              preferred &&
+              (!current.isActive ||
+                current.status !== TelegramUserAccountStatus.connected ||
+                !current.sessionEncrypted ||
+                !current.sessionIv ||
+                !current.sessionAuthTag)
+            )
+              throw new BadRequestException(
+                'Connect and activate this account before selecting it for invite links.',
+              );
+            if (
+              preferred === current.isPreferredInviteLinkAccount &&
+              !Object.keys(data).length
+            )
+              return current;
+            if (preferred)
+              await tx.telegramUserAccountIntegration.updateMany({
+                where: {
+                  workspaceId: access.workspaceId,
+                  isPreferredInviteLinkAccount: true,
+                  id: { not: accountId },
+                },
+                data: { isPreferredInviteLinkAccount: false },
+              });
+            return tx.telegramUserAccountIntegration.update({
+              where,
+              data: { ...data, isPreferredInviteLinkAccount: preferred },
+              select: crmAccountSelect,
+            });
+          });
+    if (Object.keys(data).length)
+      this.runtimeNotifier.wake({
+        workspaceId: access.workspaceId,
+        accountId,
+        reason: 'capability',
       });
-    if (Object.keys(data).length) this.runtimeNotifier.wake({
-      workspaceId: access.workspaceId,
-      accountId,
-      reason: 'capability',
-    });
     if ('crmSyncEnabled' in data) {
       notifyScheduledTaskDueWorkChanged(
         `workspace-auto-sync:${access.workspaceId}`,

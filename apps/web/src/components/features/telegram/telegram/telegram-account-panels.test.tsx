@@ -68,6 +68,10 @@ vi.mock("@/lib/api", () => ({
   telegramBotsApi: {},
 }));
 
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ user: { id: "user-1" }, workspace: { access: { isOwner: true, permissionKeys: [] } } }),
+}));
+
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
     pushToast: vi.fn(),

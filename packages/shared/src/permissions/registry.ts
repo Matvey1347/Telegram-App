@@ -79,6 +79,14 @@ export const WORKSPACE_FEATURE_REGISTRY = [
     dashboard: ["channelMetrics"],
   }),
   feature({
+    id: "mtproto",
+    capabilities: [],
+    extra: [
+      { capability: "manageOwn", sensitivity: "critical" },
+      { capability: "manageAny", sensitivity: "critical" },
+    ],
+  }),
+  feature({
     id: "posts",
     i18nNamespaces: [
       "common",
