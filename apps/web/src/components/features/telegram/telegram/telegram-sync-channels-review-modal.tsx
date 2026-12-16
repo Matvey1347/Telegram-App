@@ -46,6 +46,7 @@ export function TelegramSyncChannelsReviewModal({
     <Modal
       open
       onClose={onClose}
+      loading={isSaving}
       title={`Sync channels: ${accountName}`}
       leadingHeaderAction={
         <TelegramEntityAvatar

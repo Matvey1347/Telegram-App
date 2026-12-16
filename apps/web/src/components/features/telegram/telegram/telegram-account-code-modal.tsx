@@ -57,7 +57,12 @@ export function TelegramAccountCodeModal({
   if (!account) return null;
 
   return (
-    <Modal open={open} onClose={onClose} title={`Enter code: ${account.label}`}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      loading={isResending || mutation.isPending}
+      title={`Enter code: ${account.label}`}
+    >
       <form
         className="space-y-3"
         onSubmit={handleSubmit((values) => mutation.mutate(values.code))}

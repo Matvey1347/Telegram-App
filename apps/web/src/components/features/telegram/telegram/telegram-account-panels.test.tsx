@@ -11,6 +11,7 @@ const {
   importChannelsWithProgress,
   listSourceChannels,
   setProgress,
+  pushToast,
   account,
 } = vi.hoisted(() => ({
   listAccounts: vi.fn(),
@@ -20,6 +21,7 @@ const {
   importChannelsWithProgress: vi.fn(),
   listSourceChannels: vi.fn(),
   setProgress: vi.fn(),
+  pushToast: vi.fn(),
   account: {
     id: "account-1",
     label: "Owner account",
@@ -35,6 +37,9 @@ const {
 }));
 
 vi.mock("@/lib/api", () => ({
+  withQuietApiFeedback: <T,>(action: () => Promise<T>) => action(),
+  apiErrorMessage: (error: unknown) =>
+    error instanceof Error ? error.message : "Request failed",
   authApi: {
     me: vi.fn().mockResolvedValue({
       user: { id: "user-1", email: "owner@example.com", name: "Owner" },
@@ -74,7 +79,7 @@ vi.mock("@/hooks/use-auth", () => ({
 
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
-    pushToast: vi.fn(),
+    pushToast,
     setProgress,
     clearProgress: vi.fn(),
   }),
@@ -377,5 +382,72 @@ describe("MtprotoAccountsPanel QR recovery", () => {
         total: 5,
       }),
     );
+  });
+
+  it("keeps the sync review open and reports the error when the import fails", async () => {
+    listAccounts.mockResolvedValue([
+      { ...account, status: "connected", username: "owner", lastErrorMessage: undefined },
+    ]);
+    syncDialogsWithProgress.mockResolvedValue({
+      success: true,
+      syncedChannels: [],
+      availableChannels: [
+        {
+          channelId: "channel-2",
+          telegramChannelId: "-1002",
+          title: "New channel",
+          username: null,
+          photoUrl: null,
+          role: "ADMIN",
+          permissions: {},
+          canBeUsedForAnalytics: true,
+        },
+      ],
+    });
+    importChannelsWithProgress.mockRejectedValue(new Error("Import exploded"));
+    pushToast.mockClear();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for @owner" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sync channels" }));
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
+
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith("Failed to add channels.", "error"),
+    );
+    expect(screen.getByRole("button", { name: "Add 1" })).toBeTruthy();
+  });
+
+  it("does not open the code modal when startLogin fails", async () => {
+    listAccounts.mockResolvedValue([
+      { ...account, status: "pending", username: "owner", lastErrorMessage: undefined },
+    ]);
+    startLogin.mockRejectedValue(new Error("Login exploded"));
+    pushToast.mockClear();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start login" }));
+
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith("Failed to start login.", "error"),
+    );
+    expect(screen.queryByText(/Enter code/)).toBeNull();
   });
 });
