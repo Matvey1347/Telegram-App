@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
   ConsumerFinanceInvestment,
   ConsumerFinanceInvestmentInput,
@@ -60,7 +60,6 @@ export function FinanceInvestmentEditor({
   locale,
   defaultCurrency,
   pending,
-  error,
   onClose,
   onSubmit,
 }: {
@@ -69,7 +68,6 @@ export function FinanceInvestmentEditor({
   locale: FinanceLocale;
   defaultCurrency: string;
   pending: boolean;
-  error: boolean;
   onClose: () => void;
   onSubmit: (payload: ConsumerFinanceInvestmentInput) => void;
 }) {
@@ -91,13 +89,35 @@ export function FinanceInvestmentEditor({
   const [startedAt, setStartedAt] = useState(
     investment?.startedAt.slice(0, 10) ?? todayInputValue(),
   );
+  const formId = useId();
   return (
     <Modal
       open={open}
       onClose={onClose}
+      loading={pending}
       title={investment ? t.editInvestment : t.add}
+      footer={
+        <div className="flex items-end justify-end gap-2">
+          <Button type="button" variant="cancel" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={
+              pending ||
+              !name.trim() ||
+              (type === "CUSTOM" &&
+                (!customTypeName.trim() || !customTypeEmoji.trim()))
+            }
+          >
+            {pending ? t.saving : investment ? t.update : t.create}
+          </Button>
+        </div>
+      }
     >
       <form
+        id={formId}
         className="grid gap-3 sm:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault();
@@ -176,27 +196,6 @@ export function FinanceInvestmentEditor({
             onChange={(e) => setDescription(e.target.value)}
           />
         </FormField>
-        <div className="flex items-end justify-end gap-2 sm:col-span-2">
-          <Button type="button" variant="cancel" onClick={onClose}>
-            {t.cancel}
-          </Button>
-          <Button
-            type="submit"
-            disabled={
-              pending ||
-              !name.trim() ||
-              (type === "CUSTOM" &&
-                (!customTypeName.trim() || !customTypeEmoji.trim()))
-            }
-          >
-            {pending ? t.saving : investment ? t.update : t.create}
-          </Button>
-        </div>
-        {error ? (
-          <p role="alert" className="text-sm text-rose-300 sm:col-span-2">
-            {t.saveError}
-          </p>
-        ) : null}
       </form>
     </Modal>
   );

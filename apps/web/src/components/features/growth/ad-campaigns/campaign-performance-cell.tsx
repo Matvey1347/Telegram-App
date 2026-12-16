@@ -3,6 +3,7 @@
 import { type ReactNode } from "react";
 import { Line, LineChart, ResponsiveContainer } from "recharts";
 import { KpiStatusBadge } from "./campaign-kpi-status-badge";
+import { CreativeVerdictBadge } from "./creative-verdict-badge";
 import { useCampaignText } from "./use-campaign-text";
 import {
   MetricPreviewLabel,
@@ -260,6 +261,7 @@ export function PerformanceCell({
             onHideKpiTooltip();
           }}
         />
+        <CreativeVerdictBadge verdict={incomplete ? null : campaign.analytics?.creativeVerdict} />
         {campaign.inviteLinks?.length ? (
           <>
             {!incomplete && showTrendDelta ? (

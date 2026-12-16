@@ -8,6 +8,7 @@ import {
 import {
   assertCheckoutReplayMatches,
   checkoutAgreedPrices,
+  normalizeCheckoutPayment,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
 import {
@@ -131,7 +132,7 @@ export class TelegramAdSalesCheckoutService {
         ...dto,
         idempotencyKey: dto.payment.idempotencyKey ?? undefined,
         financeSkipped: false,
-        payment: dto.payment,
+        payment: normalizeCheckoutPayment(dto),
       },
       options.generatedPaymentTimestamp ?? false,
     );

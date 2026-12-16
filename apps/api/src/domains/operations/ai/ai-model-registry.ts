@@ -54,18 +54,6 @@ const REVISION_DRAFT_SCHEMA = {
   properties: { title: { type: 'string' }, text: { type: 'string' }, imagePrompt: { type: 'string' } },
   required: ['title', 'text', 'imagePrompt'],
 };
-const CHAT_PLAN_SCHEMA = {
-  type: 'object', additionalProperties: false,
-  properties: {
-    reply: { type: 'string' },
-    setup: { anyOf: [
-      { type: 'object', additionalProperties: false, properties: { query: { type: 'string' }, rubric: { type: 'string' }, description: { type: ['string', 'null'] }, entityId: { type: ['string', 'null'] } }, required: ['query', 'rubric', 'description', 'entityId'] },
-      { type: 'null' },
-    ] },
-    topic: { type: ['string', 'null'] },
-    revision: { anyOf: [{ type: 'string', enum: ['text', 'image'] }, { type: 'null' }] },
-  }, required: ['reply', 'setup', 'topic', 'revision'],
-};
 const text = { type: 'string', maxLength: 16000 };
 function shape(properties: Record<string, unknown>) {
   return {
@@ -125,28 +113,10 @@ const SCHEMAS: Record<
 
 @Injectable()
 export class AiModelRegistry {
-  transcriptionPrice() {
-    return {
-      modelId: 'gpt-transcribe',
-      provider: 'openai' as const,
-      version: VERSION,
-      effectiveAt: '2026-10-31T00:00:00.000Z',
-      verifiedAt: '2026-11-13T00:00:00.000Z',
-      currency: 'USD' as const,
-      inputPerMillion: '0',
-      cachedInputPerMillion: '0',
-      cacheWritePerMillion: null,
-      outputPerMillion: '0',
-      billingUnit: 'audio_seconds' as const,
-      audioPerMinute: '0.0045',
-      sourceUrl: 'https://developers.openai.com/api/docs/pricing',
-    };
-  }
   private readonly postcardReviewValidator = new Ajv({ strict: true }).compile(POSTCARD_REVIEW_SCHEMA);
   private readonly postingReviewValidator = new Ajv({ strict: true }).compile(POSTING_REVIEW_SCHEMA);
   private readonly postingDraftValidator = new Ajv({ strict: true }).compile(POSTING_DRAFT_SCHEMA);
   private readonly revisionDraftValidator = new Ajv({ strict: true }).compile(REVISION_DRAFT_SCHEMA);
-  private readonly chatPlanValidator = new Ajv({ strict: true, allowUnionTypes: true }).compile(CHAT_PLAN_SCHEMA);
   private readonly mediaValidator = new Ajv({ strict: true }).compile(
     AI_LEAD_MEDIA_SCHEMA,
   );
@@ -167,29 +137,25 @@ export class AiModelRegistry {
     const imageModel = modelId.startsWith('gpt-image-');
     return category === 'TELEGRAM_POSTING_IMAGE' ? imageModel : !imageModel;
   }
-  schema(category: AiCategory, media = false, chatPlan = false, revisionDraft = false, postingDraft = false, postingReview = false, postcardReview = false) {
+  schema(category: AiCategory, media = false, revisionDraft = false, postingDraft = false, postingReview = false, postcardReview = false) {
     if (postcardReview) {
       if (category !== 'TELEGRAM_POSTING_REVIEW' || !media)
         throw new Error('AI_POSTCARD_REVIEW_CATEGORY_INVALID');
       return { id: TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, jsonSchema: structuredClone(POSTCARD_REVIEW_SCHEMA) };
     }
     if (postingReview) {
-      if (category !== 'TELEGRAM_POSTING_REVIEW' || media || chatPlan || revisionDraft || postingDraft)
+      if (category !== 'TELEGRAM_POSTING_REVIEW' || media || revisionDraft || postingDraft)
         throw new Error('AI_POSTING_REVIEW_CATEGORY_INVALID');
       return { id: TELEGRAM_POSTING_REVIEW_SCHEMA_ID, jsonSchema: structuredClone(POSTING_REVIEW_SCHEMA) };
     }
     if (postingDraft) {
-      if (category !== 'TELEGRAM_POSTING_TEXT' || media || chatPlan || revisionDraft)
+      if (category !== 'TELEGRAM_POSTING_TEXT' || media || revisionDraft)
         throw new Error('AI_POSTING_DRAFT_CATEGORY_INVALID');
       return { id: TELEGRAM_POSTING_DRAFT_SCHEMA_ID, jsonSchema: structuredClone(POSTING_DRAFT_SCHEMA) };
     }
     if (revisionDraft) {
-      if (category !== 'TELEGRAM_POSTING_TEXT' || media || chatPlan) throw new Error('AI_REVISION_DRAFT_CATEGORY_INVALID');
+      if (category !== 'TELEGRAM_POSTING_TEXT' || media) throw new Error('AI_REVISION_DRAFT_CATEGORY_INVALID');
       return { id: 'telegram_posting_revision_v1', jsonSchema: structuredClone(REVISION_DRAFT_SCHEMA) };
-    }
-    if (chatPlan) {
-      if (category !== 'TELEGRAM_POSTING_PLAN' || media) throw new Error('AI_CHAT_PLAN_CATEGORY_INVALID');
-      return { id: 'telegram_posting_chat_plan_v1', jsonSchema: structuredClone(CHAT_PLAN_SCHEMA) };
     }
     if (media) {
       if (category === 'TELEGRAM_POSTING_PLAN')
@@ -211,15 +177,14 @@ export class AiModelRegistry {
       jsonSchema: structuredClone(SCHEMAS[category]),
     };
   }
-  validate(category: AiCategory, value: unknown, media = false, chatPlan = false, revisionDraft = false, postingDraft = false, postingReview = false, postcardReview = false): boolean {
+  validate(category: AiCategory, value: unknown, media = false, revisionDraft = false, postingDraft = false, postingReview = false, postcardReview = false): boolean {
     if (postcardReview)
       return category === 'TELEGRAM_POSTING_REVIEW' && media && this.postcardReviewValidator(value) === true;
     if (postingReview)
-      return category === 'TELEGRAM_POSTING_REVIEW' && !media && !chatPlan && !revisionDraft && !postingDraft && this.postingReviewValidator(value) === true;
+      return category === 'TELEGRAM_POSTING_REVIEW' && !media && !revisionDraft && !postingDraft && this.postingReviewValidator(value) === true;
     if (postingDraft)
-      return category === 'TELEGRAM_POSTING_TEXT' && !media && !chatPlan && !revisionDraft && this.postingDraftValidator(value) === true;
-    if (revisionDraft) return category === 'TELEGRAM_POSTING_TEXT' && !media && !chatPlan && this.revisionDraftValidator(value) === true;
-    if (chatPlan) return category === 'TELEGRAM_POSTING_PLAN' && !media && this.chatPlanValidator(value) === true;
+      return category === 'TELEGRAM_POSTING_TEXT' && !media && !revisionDraft && this.postingDraftValidator(value) === true;
+    if (revisionDraft) return category === 'TELEGRAM_POSTING_TEXT' && !media && this.revisionDraftValidator(value) === true;
     if (media && (category === 'TELEGRAM_POSTING_PLAN' || category === 'TELEGRAM_POSTING_REVIEW'))
       return this.validators.get(category)?.(value) === true;
     if (media)

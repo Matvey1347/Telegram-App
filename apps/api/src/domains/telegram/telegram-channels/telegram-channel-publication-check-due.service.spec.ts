@@ -1,3 +1,4 @@
+import { nexeloqIconHtml } from '@telegram-system/shared';
 import { TelegramBotApiError } from '../../../telegram/shared/bot/telegram-bot-api.client';
 import {
   PUBLICATION_CHECK_RETRY_MS,
@@ -106,11 +107,12 @@ describe('daily publication check', () => {
     });
     expect(messages()).toEqual([
       [
-        '🗓 <b>Сверка публикаций · 23.11.2026</b>',
+        `${nexeloqIconHtml('days')} <b>Сверка публикаций · 23.11.2026</b>`,
         '',
-        '🟢 <b>Всё вышло · 2</b>',
-        '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 2 из 2 запланированных',
-        'Channel 1 · вышло 1 из 1 запланированных',
+        `${nexeloqIconHtml('ok')} <b>Всё вышло · 2</b>`,
+        '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · Channel 1',
+        '<blockquote expandable>Channel 0 · вышло 2 из 2',
+        'Channel 1 · вышло 1 из 1</blockquote>',
       ].join('\n'),
     ]);
     expect(delivery.deliver.mock.calls[0][0].destination).toBe(
@@ -133,12 +135,13 @@ describe('daily publication check', () => {
     await service.processDueActions(now);
     expect(messages()[0].split('\n').slice(1)).toEqual([
       '',
-      '🔴 <b>Вышло не всё · 2</b>',
-      '<b>Channel 1</b> · 🔴 вышло 3 из 5 запланированных',
-      '<b>Channel 2</b> · 🔴 вышло 0 из 2 запланированных',
+      `${nexeloqIconHtml('alert')} <b>Вышло не всё · 2</b>`,
+      '<b>Channel 1</b> · вышло 3 из 5',
+      '<b>Channel 2</b> · вышло 0 из 2',
       '',
-      '🟢 <b>Всё вышло · 1</b>',
-      '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 4 из 4 запланированных',
+      `${nexeloqIconHtml('ok')} <b>Всё вышло · 1</b>`,
+      '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0',
+      '<blockquote expandable>Channel 0 · вышло 4 из 4</blockquote>',
     ]);
   });
 
@@ -255,7 +258,9 @@ describe('daily publication check', () => {
     ]);
     await service.processDueActions(now);
     expect(messages().join('\n')).toContain('Old flagged');
-    expect(prisma.telegramManagedPost.groupBy.mock.calls[0][0].where).toMatchObject({
+    expect(
+      prisma.telegramManagedPost.groupBy.mock.calls[0][0].where,
+    ).toMatchObject({
       telegramChannelId: { in: ['c0'] },
     });
   });

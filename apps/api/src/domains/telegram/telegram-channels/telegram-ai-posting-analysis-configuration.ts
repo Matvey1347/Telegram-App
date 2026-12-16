@@ -131,7 +131,7 @@ export function buildTelegramAiPostingAnalysisConfiguration(
       style,
       ...(hasVisualEvidence && reply.visualVariety === true ? { visualVariety: true } : {}),
       visualStyle: hasVisualEvidence ? text(reply.visualStyle, 850) || config.visualStyle : config.visualStyle,
-      ...(!configured && ['start', 'contextual'].includes(String(reply.emojiPolicy)) ? { emojiPolicy: reply.emojiPolicy } : {}),
+      ...(!configured && ['start', 'end', 'contextual'].includes(String(reply.emojiPolicy)) ? { emojiPolicy: reply.emojiPolicy } : {}),
       ...(!configured && ['disabled', 'start', 'end', 'ending_inline'].includes(String(reply.hashtags)) ? { hashtags: reply.hashtags } : {}),
       spheres,
       rubrics,

@@ -27,7 +27,6 @@ type ChannelSource = {
   defaultInviteLink?: { url: string; isRevoked?: boolean } | null;
 };
 
-const unicode = (value: string): ResolvedEmoji => ({ type: 'unicode', value });
 
 export function publicationNotificationChannel(channel: ChannelSource, includeOtherIcons = false) {
   const icons = [channel.presentationIcon, channel.avatarEmojiIcon]
@@ -195,10 +194,24 @@ export function formatReportMoney(amount: string | null | undefined) {
   return value < 0.005 ? '<$0.01' : `$${value.toFixed(2)}`;
 }
 
-export function coverageNotificationLines(days: number, channels: PublicationNotificationChannel[]): PublicationNotificationLine[] {
+/** Heading plus every channel in one line (avatar + link), not one line per channel. */
+export function coverageNotificationLines(
+  days: number,
+  channels: (PublicationNotificationChannel & { href?: string })[],
+): PublicationNotificationLine[] {
   return [
-    { icon: unicode(days === 0 ? '⚠️' : '📅'), text: days === 0 ? 'Сегодня нет публикаций' : `Запас публикаций · ${days} дн.`, strong: true },
-    ...channels.map(({ title, iconPresentation }) => ({ text: title, icon: iconPresentation })),
+    { icon: autopilotReportIcon(days === 0 ? 'error' : 'days'), text: days === 0 ? 'Сегодня нет публикаций' : `Запас публикаций · ${days} дн.`, strong: true },
+    ...(channels.length
+      ? [
+          {
+            text: channels.map(({ title }) => title).join(' · '),
+            parts: channels.flatMap(({ title, href, iconPresentation }, index) => [
+              ...(index ? [{ text: ' · ' }] : []),
+              { text: title, href, icon: iconPresentation },
+            ]),
+          },
+        ]
+      : []),
   ];
 }
 

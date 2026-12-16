@@ -25,6 +25,40 @@ pnpm dev:ai-posting:stop      # останавливает только лаун
 и `DATABASE_URL_PRODUCTION`. Последний используется **только** процессом синка
 для чтения; API, web и Prisma его не получают.
 
+## Превью: правки агентов видны сразу (задача 180)
+
+Стек идёт из постоянного worktree `local-preview`
+(`~/.config/nexeloq-agents/local-preview/worktree`, ветка только локально, не
+пушится) в режиме разработки: Next dev (HMR) для web, Nest `--watch` для API.
+Правка попадает в превью, и владелец видит её на `http://localhost:3310` сразу,
+**параллельно** с CI, ревью и мерджем (ждать «ок» владельца не нужно).
+
+```sh
+pnpm dev:ai-posting:preview -- --start         # один раз: поднять стек из превью (останавливает только лаунчер AI-постинга, не dev:stop)
+pnpm dev:ai-posting:preview -- <ветка|PR#>     # влить ветку агента: «видно на http://localhost:3310»
+pnpm dev:ai-posting:preview -- --refresh       # подтянуть origin/main и свежие концы влитых веток (лаунчер делает это сам каждые 5 минут)
+pnpm dev:ai-posting:preview:reset              # сбросить превью к свежему origin/main (после мерджей)
+pnpm dev:ai-posting:preview -- --status
+```
+
+- Слияние: `git merge --no-ff` в worktree превью; конфликт откатывается целиком
+  (`merge --abort`), команда называет файлы, превью не меняется. Ветки читаются по ссылкам
+  (origin или локальная, у кого больше коммитов; PR по `refs/pull/N/head`), чужие
+  worktree и их незакоммиченные изменения не трогаются. Грязный worktree превью
+  отклоняется. Параллельные вызовы идут по блокировке.
+- Автообновление: ветки, влитые в main и удалённые, снимаются с превью сами, ветка с
+  новым конфликтом снимается с сообщением. После изменений `package.json`/lock
+  выполняется `pnpm install`, после изменений `apps/api/prisma/` стек перезапускается
+  (миграция идёт на локальную копию, не на прод).
+- Состояние синка (`.env.ai-posting.sync.json`) лежит рядом с превью
+  (`NEXELOQ_LOCAL_STATE_DIR`); `pnpm dev:ai-posting:sync` запускай из worktree превью.
+  Плановый синк без записи о снимке пропускается, локальные настройки не затираются.
+- Env-файл берётся из `NEXELOQ_LOCAL_ENV_FILE` или `.env` основного checkout.
+  Порты и частота: `NEXELOQ_LOCAL_WEB_PORT`, `NEXELOQ_LOCAL_API_PORT`,
+  `NEXELOQ_LOCAL_PREVIEW_REFRESH_MINUTES` (по умолчанию 5; 0 выключает).
+- Публикационную часть и «прод-приёмку» превью не заменяет: Telegram-транспорт
+  отключён, критичные классы идут по `ENGINEERING_RULES.md#acceptance-local-first`.
+
 ## Вход
 
 Любой пользователь копии входит со **своим прод-паролем**: хеши паролей
@@ -101,11 +135,16 @@ pnpm dev:ai-posting:stop      # останавливает только лаун
 workspace выставляются при санитизации и при запуске (только категории
 `TELEGRAM_POSTING_*`, не больше 10 постов за прогон); без ключа AI выключен.
 
-Картинки сохраняются в B2. Боевые B2-ключи в процессы **не передаются**: текст
-генерируется, картинка завершается ошибкой `AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING`.
-Чтобы видеть картинки, создайте отдельный ТЕСТОВЫЙ бакет и задайте
-`NEXELOQ_LOCAL_B2_KEY_ID`, `NEXELOQ_LOCAL_B2_APP_KEY`, `NEXELOQ_LOCAL_B2_BUCKET_NAME`,
-`NEXELOQ_LOCAL_B2_ENDPOINT` (в env-файле; они проброшены в API как `B2_*`).
+Боевые B2-ключи в процессы **не передаются**. Сгенерированные картинки (задача 192)
+сохраняются на этой машине в `~/.config/nexeloq-agents/ai-posting-media` (общая для
+превью и worktree агентов, `NEXELOQ_LOCAL_MEDIA_DIR` меняет) и раздаются API по `http://localhost:4310/local-object-storage/...`: лаунчер задаёт
+`LOCAL_OBJECT_STORAGE_DIR` и `LOCAL_OBJECT_STORAGE_PUBLIC_URL`, хранилище
+использует их только при `DATABASE_ENV=local` и без `B2_KEY_ID`. Свои картинки
+(водяной знак, «Отправить в бота») API читает с диска, а не по HTTP: загрузка по
+URL принимает только публичный HTTPS. Вместо этого можно
+задать отдельный ТЕСТОВЫЙ бакет: `NEXELOQ_LOCAL_B2_KEY_ID`, `NEXELOQ_LOCAL_B2_APP_KEY`,
+`NEXELOQ_LOCAL_B2_BUCKET_NAME`, `NEXELOQ_LOCAL_B2_ENDPOINT` (в env-файле; они
+проброшены в API как `B2_*`).
 
 Если API при первой сборке падает по памяти type-check, используется
 `apps/api/webpack.ai-posting-dev.cjs` (лимит type-check 6 ГБ).

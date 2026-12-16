@@ -29,10 +29,6 @@ import { TelegramChannelPublicationCheckDueService } from './telegram-channel-pu
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
-import { TelegramAiPostingChatController } from './telegram-ai-posting-chat.controller';
-import { TelegramAiPostingChatService } from './telegram-ai-posting-chat.service';
-import { TelegramAiPostingChatSourcesService } from './telegram-ai-posting-chat-sources.service';
-import { TelegramAiPostingChatMediaService } from './telegram-ai-posting-chat-media.service';
 import { TelegramAiPostingService } from './telegram-ai-posting.service';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingSourceService } from './telegram-ai-posting-source.service';
@@ -174,7 +170,6 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelsController,
     TelegramAiPostingController,
     TelegramAiPostingAutopilotController,
-    TelegramAiPostingChatController,
     TelegramAiPostingRhythmController,
     TelegramChannelRemindersController,
     TelegramPublicationSchedulesController,
@@ -202,9 +197,6 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelsService,
     TelegramAiPostingService,
     TelegramAiPostingContentModelService,
-    TelegramAiPostingChatService,
-    TelegramAiPostingChatSourcesService,
-    TelegramAiPostingChatMediaService,
     TelegramAiPostingGeneratorService,
     TelegramAiPostingAutopilotService,
     TelegramAiPostingAutopilotChannelService,

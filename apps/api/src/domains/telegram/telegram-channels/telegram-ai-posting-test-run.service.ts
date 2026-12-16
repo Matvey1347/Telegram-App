@@ -493,7 +493,7 @@ export class TelegramAiPostingTestRunService {
           channelId,
           topic: item.topic,
           language: telegramAiPostingLanguageName(typeof config.language === 'string' ? config.language : undefined),
-          postcard: readStoredPostcardLettering(settings.telegramChannel?.title, item, index),
+          postcard: readStoredPostcardLettering(settings.telegramChannel?.title, item, index, Boolean(preference?.generationDescription)),
           publicationText: item.text.slice(0, 950),
           imageMode: config.imageMode === 'ai' && Boolean(telegramAiPostingPostcardProfile(settings.telegramChannel?.title)) ? 'ai' : preference?.purpose === 'SEARCH' && item.editorialMetadata?.sphere ? 'found' : item.mediaMode ?? (!item.imageUrl && item.mediaReadiness === 'MISSING' && config.imageMode === 'hybrid'
             ? 'found'

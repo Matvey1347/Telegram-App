@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import {
@@ -317,7 +318,7 @@ export class TelegramOverduePostAlertService {
         bot.sendToWorkspace(
           post.workspaceId,
           [
-            '⚠️ Публикация не подтверждена',
+            `${nxIcon('error')} Публикация не подтверждена`,
             `Канал: ${channel}`,
             `Пост: ${post.title} (${post.id})`,
             `Запланирован: ${at}`,

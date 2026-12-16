@@ -19,6 +19,8 @@
     "dev:stop": "node scripts/dev/stop-local-dev.mjs",
     "dev:ai-posting": "node scripts/dev/dev-ai-posting.mjs",
     "dev:ai-posting:sync": "node scripts/dev/dev-ai-posting-sync.mjs",
+    "dev:ai-posting:preview": "node scripts/dev/dev-ai-posting-preview.mjs",
+    "dev:ai-posting:preview:reset": "node scripts/dev/dev-ai-posting-preview.mjs --reset",
     "dev:ai-posting:stop": "node scripts/dev/dev-ai-posting.mjs --stop",
     "dev:finance:tunnel": "node scripts/dev/dev-tunnel.mjs --cloudflare --finance",
     "dev:bots": "TUNNEL_TARGET_PORT=4000 node scripts/dev/dev-tunnel.mjs --cloudflare --bots",
@@ -61,7 +63,7 @@
     "archive": "python3 scripts/build/source-archive.py",
     "avatar-emoji": "pnpm --filter api avatar-emoji",
     "test:e2e": "node scripts/qa/e2e/stack.mjs",
-    "test:tooling": "node --test tools/agents/*.test.mjs scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs && python3 scripts/build/source-archive.test.py"
+    "test:tooling": "node --test tools/agents/*.test.mjs tools/emoji/*.test.mjs scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs && python3 scripts/build/source-archive.test.py"
   },
   "packageManager": "pnpm@9.0.0",
   "devDependencies": {

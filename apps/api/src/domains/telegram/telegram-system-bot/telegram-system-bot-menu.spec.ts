@@ -13,6 +13,7 @@ describe('Telegram System Bot menu', () => {
       'posts',
       'post',
       'adsale',
+      'promo',
       'finance',
       'settings',
     ]);
@@ -34,6 +35,7 @@ describe('Telegram System Bot menu', () => {
       expect.arrayContaining([
         '📝 Posts',
         '💼 Ad Sale',
+        '➕ Create promo',
         '💰 Finance',
         '⚙️ Settings',
       ]),

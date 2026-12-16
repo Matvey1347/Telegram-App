@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import type {
   ConsumerFinanceSavingsGoal,
@@ -17,7 +17,6 @@ export function FinanceSavingsGoalEditor({
   defaultCurrency,
   goal,
   pending,
-  error,
   onClose,
   onSubmit,
 }: {
@@ -26,7 +25,6 @@ export function FinanceSavingsGoalEditor({
   defaultCurrency: string;
   goal?: ConsumerFinanceSavingsGoal | null;
   pending: boolean;
-  error: boolean;
   onClose: () => void;
   onSubmit: (payload: ConsumerFinanceSavingsGoalInput) => void;
 }) {
@@ -42,11 +40,28 @@ export function FinanceSavingsGoalEditor({
   );
   const [note, setNote] = useState(goal?.note ?? "");
 
+  const formId = useId();
   const canSubmit = !pending && !!name.trim() && normalizedAmount !== null;
 
   return (
-    <Modal open={open} onClose={onClose} title={goal ? t.editGoal : t.add}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      loading={pending}
+      title={goal ? t.editGoal : t.add}
+      footer={
+        <div className="flex items-end justify-end gap-2">
+          <Button type="button" variant="cancel" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button type="submit" form={formId} loading={pending} disabled={!canSubmit}>
+            {pending ? t.saving : goal ? t.update : t.create}
+          </Button>
+        </div>
+      }
+    >
       <form
+        id={formId}
         className="grid gap-3 sm:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault();
@@ -93,19 +108,6 @@ export function FinanceSavingsGoalEditor({
         <FormField label={t.note}>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} />
         </FormField>
-        <div className="flex items-end justify-end gap-2 sm:col-span-2">
-          <Button type="button" variant="cancel" onClick={onClose}>
-            {t.cancel}
-          </Button>
-          <Button type="submit" disabled={!canSubmit}>
-            {pending ? t.saving : goal ? t.update : t.create}
-          </Button>
-        </div>
-        {error ? (
-          <p role="alert" className="text-sm text-rose-300 sm:col-span-2">
-            {t.saveError}
-          </p>
-        ) : null}
       </form>
     </Modal>
   );

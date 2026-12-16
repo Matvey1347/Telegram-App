@@ -13,6 +13,10 @@
       "types": "./src/telegram-invite-link.ts",
       "default": "./dist/telegram-invite-link.js"
     },
+    "./nexeloq-icons": {
+      "types": "./src/nexeloq-icons.ts",
+      "default": "./dist/nexeloq-icons.js"
+    },
     "./telegram-spoilers": {
       "types": "./src/telegram-spoilers.ts",
       "default": "./dist/telegram-spoilers.js"

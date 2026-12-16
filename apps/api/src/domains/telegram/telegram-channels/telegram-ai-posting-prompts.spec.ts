@@ -50,4 +50,10 @@ describe('AI posting prompt context', () => {
       'Prefer placing emojis at the beginning of sentences or paragraphs',
     );
   });
+
+  it('puts a single emoji at the end when the channel signs greetings that way', () => {
+    expect(publicationEmojiInstruction({ emojiPolicy: 'end' })).toBe(
+      'Use exactly one relevant emoji at the very end of the post and no other emojis.',
+    );
+  });
 });

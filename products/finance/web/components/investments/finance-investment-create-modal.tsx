@@ -1,5 +1,7 @@
 "use client";
 
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
+import { financeInvestmentsCopy } from "@consumer-finance/web/components/i18n/investments";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ConsumerFinanceInvestmentInput } from "@telegram-system/shared";
 import { FinanceInvestmentEditor } from "@consumer-finance/web/components/investments/finance-investment-editor";
@@ -20,6 +22,8 @@ export function FinanceInvestmentCreateModal({
   onClose: () => void;
 }) {
   const client = useQueryClient();
+  const { pushToast } = useFinanceFeedback();
+  const t = financeInvestmentsCopy(locale);
   const save = useMutation({
     mutationFn: (input: ConsumerFinanceInvestmentInput) =>
       consumerFinanceInvestmentsApi.create(botId, input),
@@ -29,7 +33,9 @@ export function FinanceInvestmentCreateModal({
       });
       invalidateConsumerAssetDerivations(client, botId);
       onClose();
+      pushToast(t.saved, "success");
     },
+    onError: () => pushToast(t.saveError, "error"),
   });
   return (
     <FinanceInvestmentEditor
@@ -37,7 +43,6 @@ export function FinanceInvestmentCreateModal({
       locale={locale}
       defaultCurrency={defaultCurrency}
       pending={save.isPending}
-      error={save.isError}
       onClose={onClose}
       onSubmit={(input) => save.mutate(input)}
     />

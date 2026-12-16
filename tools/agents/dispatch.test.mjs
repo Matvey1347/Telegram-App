@@ -131,3 +131,32 @@ test("critical comes from the title only; trivial tasks use the quick tier", () 
   assert.equal(tierFor("build", { title: "Деньги", estimate: 1 }), "critical");
   assert.equal(tierFor("verify", { title: "Деньги", estimate: 1 }), "standard");
 });
+
+test("prod acceptance is required only for critical classes, others get a smoke-only verify brief", async () => {
+  const { needsProdAcceptance } = await import("./dispatch.mjs");
+  assert.equal(needsProdAcceptance({ title: "Планирование и claims публикации ВП" }), true);
+  assert.equal(needsProdAcceptance({ title: "Webhook бота Telegram" }), true);
+  assert.equal(needsProdAcceptance({ title: "Платежи и долги", body: "" }), true);
+  assert.equal(needsProdAcceptance({ title: "Railway deploy и cron" }), true);
+  assert.equal(needsProdAcceptance({ title: "Иконки категорий в UI", body: "перенос кнопки" }), false);
+  assert.equal(needsProdAcceptance({ title: "Смена валюты сделки", body: "пересчёт платежей и долгов" }), true);
+  assert.match(brief("build", { id: 1, title: "t" }, "a"), /Статус после мержа/);
+  assert.equal(needsProdAcceptance({ title: "Хотфикс: сменить валюту сделки (UAH → USD) из блока Finance transaction" }), true);
+  const smoke = brief("verify", { id: 5, title: "Иконки категорий в UI", body: "x" }, "abc");
+  assert.match(smoke, /дымов/);
+  assert.doesNotMatch(smoke, /preflight-channels/);
+  const full = brief("verify", { id: 6, title: "Публикация ВП по расписанию", body: "x" }, "abc");
+  assert.match(full, /preflight-channels/);
+});
+
+test("review fixes: ads/payment/integration classes need prod acceptance; status after merge is accepting, never done", async () => {
+  const { needsProdAcceptance } = await import("./dispatch.mjs");
+  assert.equal(needsProdAcceptance({ title: "Планирование рекламы в календаре" }), true);
+  assert.equal(needsProdAcceptance({ title: "Fix payment rounding" }), true);
+  assert.equal(needsProdAcceptance({ title: "Сценарий не воспроизводится локально" }), true);
+  assert.equal(needsProdAcceptance({ title: "Иконки категорий в UI", body: "x" }), false);
+  const b = brief("build", { id: 1, title: "t" }, "a");
+  assert.match(b, /всегда accepting, никогда сразу done/);
+  assert.doesNotMatch(brief("finish", { id: 1, title: "t" }, "a"), /ставь status: done/);
+  assert.match(brief("verify", { id: 5, title: "Иконки", body: "x" }, "a"), /дымов/);
+});

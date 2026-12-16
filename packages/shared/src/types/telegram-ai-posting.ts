@@ -17,19 +17,6 @@ export const TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES = 8;
 export const TELEGRAM_AI_POSTING_MAX_MEDIA_GUIDANCE_LENGTH = 1200;
 export const TELEGRAM_AI_POSTING_MAX_REFERENCE_IMAGE_BYTES = 10 * 1024 * 1024;
 
-export type TelegramAiPostingChatMessage = { id?: string; replyToMessageId?: string | null; role: 'user' | 'assistant'; text: string; suggestedTopic?: string };
-export type TelegramAiPostingChatAction = {
-  kind: 'setup' | 'revision';
-  status: 'completed' | 'failed';
-  message: string;
-};
-export type TelegramAiPostingChatReply = {
-  reply: string;
-  actions: TelegramAiPostingChatAction[];
-  suggestedTopic: string | null;
-  revisedPublication: { runId: string; version: number; publication: { title: string; text: string; imageUrl: string | null } } | null;
-};
-
 export type TelegramAiPostingAnalytics = {
   channelId: string;
   currency: 'USD';

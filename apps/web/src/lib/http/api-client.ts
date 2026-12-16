@@ -15,6 +15,7 @@ export const apiBaseUrl = resolveBrowserApiBase(publicWebEnvironment.apiUrl);
 export const api = createHttpTransport({ baseURL: apiBaseUrl });
 let lastCorrelationId: string | null = null;
 let freshReadRequestsInFlight = 0;
+let quietFeedbackScopes = 0;
 export function getLastCorrelationId() {
   return lastCorrelationId;
 }
@@ -24,6 +25,21 @@ export async function withFreshApiReads<T>(run: () => Promise<T>): Promise<T> {
     return await run();
   } finally {
     freshReadRequestsInFlight = Math.max(0, freshReadRequestsInFlight - 1);
+  }
+}
+/**
+ * Runs a multi-request action (a modal save, a checkout workflow) without the
+ * per-request automatic *success* alerts; the caller shows one result alert
+ * itself. Failures are still announced so a request that starts in the same
+ * window for an unrelated reason can never fail silently (the caller's own
+ * error alert replaces the matching API one within the dedupe window).
+ */
+export async function withQuietApiFeedback<T>(run: () => Promise<T>): Promise<T> {
+  quietFeedbackScopes += 1;
+  try {
+    return await run();
+  } finally {
+    quietFeedbackScopes = Math.max(0, quietFeedbackScopes - 1);
   }
 }
 export const API_MUTATION_EVENT = "telegram-system:api-mutation";
@@ -227,8 +243,11 @@ api.interceptors.request.use(async (config) => {
     (
       config as typeof config & {
         mutationFeedback?: ApiFeedbackConfig;
+        quietSuccessFeedback?: boolean;
       }
     ).mutationFeedback = feedback;
+    (config as typeof config & { quietSuccessFeedback?: boolean }).quietSuccessFeedback =
+      quietFeedbackScopes > 0;
     emitMutationEvent({
       id: requestId,
       phase: "start",
@@ -253,7 +272,12 @@ api.interceptors.response.use(
         mutationFeedback?: ApiFeedbackConfig;
       }
     ).mutationFeedback;
-    if (requestId) {
+    const quietSuccess = (
+      response.config as typeof response.config & {
+        quietSuccessFeedback?: boolean;
+      }
+    ).quietSuccessFeedback;
+    if (requestId && !quietSuccess) {
       emitMutationEvent({
         id: requestId,
         phase: "success",

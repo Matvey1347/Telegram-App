@@ -35,7 +35,7 @@ const folder = {
   ],
 } as never;
 
-function renderModal(onSubmit = vi.fn().mockResolvedValue(undefined)) {
+function renderModal(onSubmit = vi.fn().mockResolvedValue(undefined), saving = false) {
   return {
     onSubmit,
     ...render(
@@ -43,7 +43,7 @@ function renderModal(onSubmit = vi.fn().mockResolvedValue(undefined)) {
         <MutualPromotionInviteLinksModal
           open
           folder={folder}
-          saving={false}
+          saving={saving}
           error={null}
           onClose={vi.fn()}
           onSubmit={onSubmit}
@@ -216,5 +216,13 @@ describe("MutualPromotionInviteLinksModal", () => {
         endsAt: "2026-09-10T08:00:00.000Z",
       }),
     );
+  });
+
+  it("shows the body loader and a disabled save without a Saving label while saving", async () => {
+    mocks.inviteLinkOptions.mockResolvedValue([]);
+    renderModal(undefined, true);
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Save invite links" })).toBeDisabled();
+    expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
   });
 });

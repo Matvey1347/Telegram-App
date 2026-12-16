@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2, Send } from "lucide-react";
+import { BriefcaseBusiness, Megaphone, Send } from "lucide-react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -18,11 +18,9 @@ import {
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import type { WorkspaceFormDraft } from "@/hooks/use-workspace-modal-drafts";
-import {
-  PROMO_INVITE_LINK_TOKEN,
-  type ReusablePromoPost,
-} from "./promo-invite-template";
+import type { ReusablePromoPost } from "./promo-invite-template";
 import { hasPromoPostContent, type PromoModalDraft } from "./promo-form-model";
+import { PromoLinkReplace } from "./promo-link-replace";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
 
 type FlowStatus = "idle" | "working" | "waiting" | "done";
@@ -67,7 +65,6 @@ export function PromoFormView(props: {
   onImport: () => void;
   onPreviewTextChange: (text: string) => void;
   onPostChange: (post: ReusablePromoPost) => void;
-  onReplaceTelegramLinks: () => void;
   onSend: () => void;
   onSubmit: () => void;
   titleValue: string;
@@ -80,6 +77,7 @@ export function PromoFormView(props: {
       title={p.modalTitle}
       titleIcon={featureModalIcon("promo")}
       size="xl"
+      loading={Boolean(p.saving)}
     >
       {!p.initial && p.pendingDrafts.length ? (
         <ModalDraftPicker
@@ -113,17 +111,20 @@ export function PromoFormView(props: {
           {!p.botAds ? (
             <>
               <div className="grid gap-3">
-                <FormField label="Channel" required>
+                <FormField label="Channel">
                   <CustomSelect
                     value={p.channelId}
                     onChange={p.onChannelChange}
-                    placeholder="Select channel"
-                    options={p.channels.map((channel) => ({
-                      value: channel.id,
-                      label: channel.title,
-                      iconUrl: channel.photoUrl,
-                      iconFallback: channel.title,
-                    }))}
+                    placeholder="No channel"
+                    options={[
+                      { value: "", label: "No channel" },
+                      ...p.channels.map((channel) => ({
+                        value: channel.id,
+                        label: channel.title,
+                        iconUrl: channel.photoUrl,
+                        iconFallback: channel.title,
+                      })),
+                    ]}
                   />
                 </FormField>
               </div>
@@ -140,8 +141,30 @@ export function PromoFormView(props: {
                     value={p.isClient ? "client" : "own"}
                     onChange={(value) => p.onClientChange(value === "client")}
                     options={[
-                      { value: "own", label: "Own promo" },
-                      { value: "client", label: "Client" },
+                      {
+                        value: "own",
+                        label: "Own promo",
+                        icon: (
+                          <Megaphone
+                            size={16}
+                            aria-hidden
+                            data-testid="promo-category-own-icon"
+                            className="shrink-0 text-emerald-300"
+                          />
+                        ),
+                      },
+                      {
+                        value: "client",
+                        label: "Client",
+                        icon: (
+                          <BriefcaseBusiness
+                            size={16}
+                            aria-hidden
+                            data-testid="promo-category-client-icon"
+                            className="shrink-0 text-sky-300"
+                          />
+                        ),
+                      },
                     ]}
                   />
                 </FormField>
@@ -162,12 +185,6 @@ export function PromoFormView(props: {
             onToggleEditor={p.onToggleEditor}
           >
             <div className="space-y-3">
-              {!p.botAds && (
-                <div className="rounded-lg border border-blue-900/60 bg-blue-950/20 p-3 text-xs text-blue-100">
-                  Use <code>{PROMO_INVITE_LINK_TOKEN}</code> in text or button
-                  URLs. The invite link is selected only when sending the promo.
-                </div>
-              )}
               <TelegramPostDraftEditor
                 draft={{
                   title: p.titleValue,
@@ -188,17 +205,8 @@ export function PromoFormView(props: {
                 onPreviewTextChange={p.onPreviewTextChange}
                 onChange={(draft) => p.onPostChange(draft)}
               />
+              <PromoLinkReplace post={p.post} onChange={p.onPostChange} />
               <div className="flex flex-wrap justify-end gap-2">
-                {!p.botAds && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={p.onReplaceTelegramLinks}
-                    disabled={!hasPromoPostContent(p.post)}
-                  >
-                    <Link2 size={15} /> Replace links with {"{{invite_link}}"}
-                  </Button>
-                )}
                 <Button
                   type="button"
                   variant="secondary"
@@ -226,9 +234,8 @@ export function PromoFormView(props: {
             </Button>
             <Button
               type="button"
-              disabled={
-                p.saving || (!p.botAds && !p.channelId) || !p.titleValue.trim()
-              }
+              loading={Boolean(p.saving)}
+              disabled={!p.titleValue.trim()}
               onClick={p.onSubmit}
             >
               {p.initial ? "Save promo" : "Create promo"}

@@ -1,3 +1,4 @@
+import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import { Injectable } from '@nestjs/common';
 import { TELEGRAM_BOT_ACTION_TEXT } from '@api/telegram/shared/bot/telegram-bot-action-buttons';
 import { TransactionType } from '@prisma/client';
@@ -19,20 +20,20 @@ export class TelegramSystemBotFinanceHandlerService {
   menu(chatId: string, messageId?: number) {
     return this.render(chatId, messageId, {
       chat_id: chatId,
-      text: '💰 Finance — choose an action:',
+      text: `${nxIcon('money')} Finance — choose an action:`,
       reply_markup: {
         inline_keyboard: [
           [
-            { text: '🟢 ＋ Income', callback_data: 'finance:begin:income' },
-            { text: '🔴 − Expense', callback_data: 'finance:begin:expense' },
+            { text: `${nxIcon('active')} ＋ Income`, callback_data: 'finance:begin:income' },
+            { text: `${nxIcon('alert')} − Expense`, callback_data: 'finance:begin:expense' },
           ],
           [
             {
-              text: '💳 Accounts and balances',
+              text: `${nxIcon('costs')} Accounts and balances`,
               callback_data: 'finance:accounts',
             },
           ],
-          [{ text: '↔ Transfer', callback_data: 'finance:begin:transfer' }],
+          [{ text: `${nxIcon('currency')} Transfer`, callback_data: 'finance:begin:transfer' }],
         ],
       },
     });
@@ -69,7 +70,7 @@ export class TelegramSystemBotFinanceHandlerService {
           : 'No accounts in this workspace.',
         reply_markup: {
           inline_keyboard: [
-            [{ text: '↔ Transfer', callback_data: 'finance:begin:transfer' }],
+            [{ text: `${nxIcon('currency')} Transfer`, callback_data: 'finance:begin:transfer' }],
             [{ text: '← Finance', callback_data: 'finance:menu' }],
           ],
         },

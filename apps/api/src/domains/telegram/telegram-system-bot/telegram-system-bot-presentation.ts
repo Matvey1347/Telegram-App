@@ -1,5 +1,7 @@
 import type { ResolvedEmoji } from '@telegram-system/shared';
 import { storedTelegramIconHtml } from '@api/telegram/shared/bot/telegram-bot-icon-source';
+import { nexeloqIconFallback } from '@telegram-system/shared';
+import { nexeloqIconHtml } from '@api/telegram/shared/bot/nexeloq-icon-html';
 import { renderTelegramCustomEmojiToken } from '@api/telegram/shared/markup/telegram-custom-emoji-markup';
 
 export function systemBotEmoji(
@@ -10,12 +12,12 @@ export function systemBotEmoji(
 }
 
 export function systemBotTaskEmoji(taskKey: string) {
-  if (taskKey.includes('channels')) return '📢';
-  if (taskKey.includes('post_metrics')) return '📈';
-  if (taskKey.includes('broadcast_stats')) return '📊';
-  if (taskKey.includes('analytics')) return '🧮';
-  if (taskKey.includes('currencies')) return '💱';
-  return '⚙️';
+  if (taskKey.includes('channels')) return nexeloqIconFallback('channel');
+  if (taskKey.includes('post_metrics')) return nexeloqIconFallback('growth');
+  if (taskKey.includes('broadcast_stats')) return nexeloqIconFallback('stats');
+  if (taskKey.includes('analytics')) return nexeloqIconFallback('total');
+  if (taskKey.includes('currencies')) return nexeloqIconFallback('currency');
+  return nexeloqIconFallback('settings');
 }
 
 type SystemBotStatsSummary = {
@@ -65,40 +67,40 @@ export function renderSystemBotStats(
 ) {
   const primaryCurrency = escapeHtml(summary.primaryCurrency ?? '');
   const lines = [
-    `📊 <b>${escapeHtml(workspaceName)}</b>`,
+    `${nexeloqIconHtml('stats')} <b>${escapeHtml(workspaceName)}</b>`,
     '<b>Finance</b>',
     typeof summary.totalBalancePrimary === 'number'
-      ? `💰 Balance: <b>${formatNumber(summary.totalBalancePrimary)} ${primaryCurrency}</b>`.trim()
+      ? `${nexeloqIconHtml('money')} Balance: <b>${formatNumber(summary.totalBalancePrimary)} ${primaryCurrency}</b>`.trim()
       : null,
     typeof summary.totalBalanceSecondary === 'number' &&
     summary.secondaryCurrency
-      ? `💱 Secondary: <b>${formatNumber(summary.totalBalanceSecondary)} ${escapeHtml(summary.secondaryCurrency)}</b>`
+      ? `${nexeloqIconHtml('currency')} Secondary: <b>${formatNumber(summary.totalBalanceSecondary)} ${escapeHtml(summary.secondaryCurrency)}</b>`
       : null,
     typeof summary.incomeForPeriod === 'number'
-      ? `📈 Income: ${formatNumber(summary.incomeForPeriod)} ${primaryCurrency}`.trim()
+      ? `${nexeloqIconHtml('growth')} Income: ${formatNumber(summary.incomeForPeriod)} ${primaryCurrency}`.trim()
       : null,
     typeof summary.expensesForPeriod === 'number'
-      ? `📉 Expenses: ${formatNumber(summary.expensesForPeriod)} ${primaryCurrency}`.trim()
+      ? `${nexeloqIconHtml('decline')} Expenses: ${formatNumber(summary.expensesForPeriod)} ${primaryCurrency}`.trim()
       : null,
     typeof summary.profitForPeriod === 'number'
-      ? `${summary.profitForPeriod >= 0 ? '✅' : '🔻'} Profit: <b>${formatNumber(summary.profitForPeriod)} ${primaryCurrency}</b>`.trim()
+      ? `${nexeloqIconHtml(summary.profitForPeriod >= 0 ? 'successful' : 'decline')} Profit: <b>${formatNumber(summary.profitForPeriod)} ${primaryCurrency}</b>`.trim()
       : null,
     '',
     '<b>Channels and audience</b>',
     typeof summary.telegramChannelsCount === 'number'
-      ? `📢 Channels: ${summary.telegramChannelsCount} (own ${summary.ownChannelsCount ?? 0}, external ${summary.externalChannelsCount ?? 0})`
+      ? `${nexeloqIconHtml('channel')} Channels: ${summary.telegramChannelsCount} (own ${summary.ownChannelsCount ?? 0}, external ${summary.externalChannelsCount ?? 0})`
       : null,
     typeof summary.totalSubscribers === 'number'
-      ? `👥 Subscribers: ${formatNumber(summary.totalSubscribers)}`
+      ? `${nexeloqIconHtml('users')} Subscribers: ${formatNumber(summary.totalSubscribers)}`
       : null,
     typeof summary.activeSubscribersEstimate === 'number'
-      ? `🟢 Active audience: ${formatNumber(summary.activeSubscribersEstimate)}`
+      ? `${nexeloqIconHtml('active')} Active audience: ${formatNumber(summary.activeSubscribersEstimate)}`
       : null,
     typeof summary.campaignsCount === 'number'
-      ? `📣 Campaigns: ${summary.campaignsCount} (${summary.periodCampaignsCount ?? 0} in period)`
+      ? `${nexeloqIconHtml('campaign')} Campaigns: ${summary.campaignsCount} (${summary.periodCampaignsCount ?? 0} in period)`
       : null,
     typeof summary.workspaceMembersCount === 'number'
-      ? `👤 Workspace members: ${summary.workspaceMembersCount}`
+      ? `${nexeloqIconHtml('user')} Workspace members: ${summary.workspaceMembersCount}`
       : null,
   ].filter((line): line is string => Boolean(line));
 
@@ -110,7 +112,7 @@ export function renderSystemBotStats(
         .slice(0, 5)
         .map(
           (account) =>
-            `${systemBotEmoji(account.iconPresentation, '💳')} ${escapeHtml(account.name)}: ${formatNumber(account.balance)} ${escapeHtml(account.currency)}`,
+            `${systemBotEmoji(account.iconPresentation, nexeloqIconFallback('costs'))} ${escapeHtml(account.name)}: ${formatNumber(account.balance)} ${escapeHtml(account.currency)}`,
         ),
     );
   }
@@ -122,7 +124,7 @@ export function renderSystemBotStats(
         .slice(0, 5)
         .map(
           (channel) =>
-            `${systemBotEmojiHtml(channel.iconPresentation, '📢')} ${escapeHtml(channel.title)}: ${formatNumber(channel.subscribers)} subscribers`,
+            `${systemBotEmojiHtml(channel.iconPresentation, nexeloqIconFallback('channel'))} ${escapeHtml(channel.title)}: ${formatNumber(channel.subscribers)} subscribers`,
         ),
     );
   }

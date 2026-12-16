@@ -1,14 +1,17 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import { CreateActionIcon } from "./create-action-icon";
 
 export function Button({
   variant = "primary",
+  loading = false,
   children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "danger";
+  /** Shows the in-button spinner and disables the button while an action runs. */
+  loading?: boolean;
 }) {
   const styles = {
     primary: "bg-blue-600 hover:bg-blue-500 text-white",
@@ -18,9 +21,15 @@ export function Button({
   return (
     <button
       {...props}
+      disabled={props.disabled || loading}
+      aria-busy={loading || props["aria-busy"] || undefined}
       className={`inline-flex min-w-0 items-center justify-center gap-2 whitespace-nowrap cursor-pointer rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50 [&>svg]:size-4 [&>svg]:shrink-0 ${styles} ${props.className ?? ""}`}
     >
-      <CreateActionIcon>{children}</CreateActionIcon>
+      {loading ? (
+        <LoaderCircle aria-hidden="true" className="animate-spin" />
+      ) : (
+        <CreateActionIcon>{children}</CreateActionIcon>
+      )}
       {children}
     </button>
   );

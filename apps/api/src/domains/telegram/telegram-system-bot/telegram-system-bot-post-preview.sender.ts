@@ -111,7 +111,8 @@ export async function sendTelegramSystemBotPostPreview(input: {
       (text && (!mediaItems.length || visibleCaptionText.length > 1024)) ||
       replyMarkup.inline_keyboard.length
     ) {
-      const sent = await api.sendMessage(token, {
+      // `call`, not `sendMessage`: the user's post text must reach Telegram as written.
+      const sent = await api.call<{ message_id: number }>(token, 'sendMessage', {
         chat_id: scope.chatId,
         text:
           mediaItems.length && visibleCaptionText.length <= 1024

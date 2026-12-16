@@ -789,6 +789,55 @@ describe('TelegramAdSalesCheckoutService', () => {
     });
   });
 
+  it('accepts a split total whose share sum the browser adds with float noise', async () => {
+    // Shares 0.57 + 1.34 sum to 1.9100000000000001 in JavaScript.
+    const { service, prisma, tx } = setup();
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      { id: 'channel-1', currentSubscribersCount: 30_000 },
+      { id: 'channel-2', currentSubscribersCount: 70_000 },
+    ]);
+    tx.telegramAdSalePlacement.create
+      .mockResolvedValueOnce({ id: 'placement-1', telegramChannelId: 'channel-1', agreedPrice: new Prisma.Decimal(0.57) })
+      .mockResolvedValueOnce({ id: 'placement-2', telegramChannelId: 'channel-2', agreedPrice: new Prisma.Decimal(1.34) });
+    const dto = checkoutDto();
+
+    await service.create('user-1', {
+      ...dto,
+      placements: [
+        { ...dto.placements[0], recommendedPrice: 30 },
+        { ...dto.placements[0], telegramChannelId: 'channel-2', recommendedPrice: 70 },
+      ],
+      priceAllocation: { mode: 'PROPORTIONAL_BY_AUDIENCE', totalAmount: 1.91 },
+      payment: { ...dto.payment, amount: 0.57 + 1.34 },
+    });
+
+    expect(tx.transaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ amount: new Prisma.Decimal('1.91') }),
+    });
+  });
+
+  it.each([
+    [1.9, 1.91],
+    [1.90995, 1.91],
+    [1.9100001, 1.91],
+    [9_999_999_999.99, 10_000_000_000],
+  ])(
+    'rejects a payment of %s for a requested total price of %s',
+    async (amount, totalAmount) => {
+      const { service, prisma } = setup();
+      const dto = checkoutDto();
+
+      await expect(
+        service.create('user-1', {
+          ...dto,
+          priceAllocation: { mode: 'PROPORTIONAL_BY_AUDIENCE', totalAmount },
+          payment: { ...dto.payment, amount },
+        }),
+      ).rejects.toThrow('Payment amount must equal the total placement price');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects a payment that does not match the requested total price', async () => {
     const { service, prisma } = setup();
     const dto = checkoutDto();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
@@ -77,6 +78,9 @@ export function TelegramChannelsWorkspace() {
 }
 
 function TelegramChannelsContent() {
+  const { workspace } = useAuth();
+  const access = workspace?.access;
+  const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
   const displayCurrency = useFinanceValuationCurrency();
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
@@ -213,6 +217,7 @@ function TelegramChannelsContent() {
     <TelegramChannelsHeaderActions
       tab={tab}
       hasChannels={Boolean(channels?.length)}
+      canConnectAccount={canConnectAccount}
       onCreateNetwork={() => {
         setEditingNetwork(null);
         setNetworkFormOpen(true);

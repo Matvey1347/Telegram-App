@@ -1,3 +1,4 @@
+import { nexeloqIconHtml } from '@telegram-system/shared';
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
 
 const sale = {
@@ -56,14 +57,18 @@ describe('TelegramAdSaleBotNotificationService', () => {
         workspaceId: 'workspace-1',
         userId: 'user-1',
         parseMode: 'HTML',
-        text: expect.stringContaining('✅ <b>Пост заплановано</b>'),
+        text: expect.stringContaining(
+          `${nexeloqIconHtml('successful')} <b>Пост заплановано</b>`,
+        ),
       }),
     );
     const text = notifications.sendToWorkspaceUser.mock.calls[0][0].text;
-    expect(text).toContain('🧪 <a href="https://t.me/test_channel"><b>Test</b></a>');
+    expect(text).toContain(
+      '🧪 <a href="https://t.me/test_channel"><b>Test</b></a>',
+    );
     expect(text).toContain('Формат — <b>Автовидалення через 48 годин</b>');
     expect(text).toContain(
-      '📅 Дата — <b>01.10</b>; 🕒 Час — <b>13:00</b>\n🗑️ Формат — <b>Автовидалення через 48 годин</b>',
+      `${nexeloqIconHtml('schedule')} Дата — <b>01.10</b>; ${nexeloqIconHtml('clock')} Час — <b>13:00</b>\n${nexeloqIconHtml('trash')} Формат — <b>Автовидалення через 48 годин</b>`,
     );
     expect(prisma.telegramAdSale.update).toHaveBeenCalledWith({
       where: { id: 'sale-1' },
@@ -107,11 +112,13 @@ describe('TelegramAdSaleBotNotificationService', () => {
     await service.sendPublishedOnce('sale-1');
 
     const text = notifications.sendToWorkspaceUser.mock.calls[0][0].text;
-    expect(text).toContain('✅ <b>Пости опубліковано</b>');
+    expect(text).toContain(
+      `${nexeloqIconHtml('successful')} <b>Пости опубліковано</b>`,
+    );
     expect(text).toContain('https://t.me/test_channel/42');
     expect(text).toContain('— <a href="https://t.me/test_channel/42">Пост</a>');
     expect(text).toContain(
-      '📅 Дата — <b>01.10</b>; 🕒 Час — <b>13:00</b>\n🗑️ Формат — <b>Автовидалення через 48 годин</b>',
+      `${nexeloqIconHtml('schedule')} Дата — <b>01.10</b>; ${nexeloqIconHtml('clock')} Час — <b>13:00</b>\n${nexeloqIconHtml('trash')} Формат — <b>Автовидалення через 48 годин</b>`,
     );
     expect(prisma.telegramAdSale.update).toHaveBeenCalledWith({
       where: { id: 'sale-1' },

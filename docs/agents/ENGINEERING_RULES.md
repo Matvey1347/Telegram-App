@@ -98,6 +98,21 @@ merge the prod smoke: deploy `version` from `/api/health` contains the PR commit
 (`git merge-base --is-ancestor`) and the app opens. A task accepted this way gets
 `done` directly, there is no waiting `accepting` step and no separate prod verifier.
 
+**Local preview for the owner (task 180, owner decision 2026-12-15).** The owner
+looks at the local Nexeloq (`pnpm dev:ai-posting`, `http://localhost:3310`) while
+the agents work, so a change the owner can see (UI, reports, AI-posting behavior)
+reaches that stack **in parallel with the normal path, not before it and not after
+the owner's "ok"**. As soon as the executor has pushed the branch it runs
+`pnpm dev:ai-posting:preview -- <branch|PR#>` (merges into the permanent
+`local-preview` worktree the hot-reload stack runs from; a conflict is rolled back
+with a clear error) and reports "visible at http://localhost:3310". Then CI, the
+other provider's review and the merge to main go on automatically, **without
+waiting for the owner**; the preview follows `origin/main` by itself (every 5
+minutes, or `--refresh`; `pnpm dev:ai-posting:preview:reset` resets it). If the
+owner objects later, it is a new task or a revert. Nothing in this changes the
+prod-acceptance classes below, the publication rules or the secret/DB rules: the
+preview never touches the copy's database or production.
+
 **Prod acceptance stays mandatory (then `accepting` until an agent checks it on the
 `Test` workspace with test channels, as in "Production publication test cleanup")
 for tasks that touch:**

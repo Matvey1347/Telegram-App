@@ -187,6 +187,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
     <>
       <Modal
         open={open}
+        loading={busy}
         onClose={() => {
           setReturnToDrafts(false);
           setViewingSavedDrafts(false);
@@ -223,10 +224,11 @@ export function AdSaleModal(props: AdSaleModalProps) {
             <Button
               type="button"
               onClick={() => void createSale()}
-              disabled={busy || !canSubmit}
+              loading={busy}
+              disabled={!canSubmit}
               aria-label={submissionError ? "Retry sale creation" : "Create sale"}
             >
-              <Plus size={16} aria-hidden="true" />
+              {busy ? null : <Plus size={16} aria-hidden="true" />}
               {submissionError ? "Retry" : "Create sale"}
             </Button>
           </div>

@@ -18,8 +18,7 @@ import { telegramAiPostingKeys, telegramChannelKeys, telegramPostKeys } from "@/
 import { api, telegramChannelsApi } from "@/lib/api";
 import { AiPostingChannelAnalysis } from "./ai-posting-channel-analysis";
 import { AiPostingSphereWeights } from "./ai-posting-sphere-weights";
-import { AiPostingChat } from "./ai-posting-chat";
-import { appendChannelEndingSignature } from "./channel-ending-signature";
+import { appendChannelEndingSignature, storedChannelEnding } from "./channel-ending-signature";
 import type { ChannelEndingSignatureSource } from "./channel-ending-signature";
 import { useEndingEmojiPacks } from "./use-ending-emoji-packs";
 import { aiPostingPreferenceIcons } from "./ai-posting-entity-icons";
@@ -63,7 +62,7 @@ type Config = {
   historyMode: string;
   historyFrom: string;
   variedLength: boolean;
-  emojiPolicy: "start" | "contextual";
+  emojiPolicy: "start" | "end" | "contextual";
   ending: string;
   hashtags: string;
   imageMode: string;
@@ -172,7 +171,7 @@ export function AiPostingPage({
         "aiPostingTab",
       );
       if (
-        ["chat", "idea", "writing", "images", "autopilot", "transfer"].includes(
+        ["idea", "writing", "images", "autopilot", "transfer"].includes(
           requested ?? "",
         )
       ) {
@@ -357,14 +356,6 @@ export function AiPostingPage({
               className="min-w-0 space-y-3"
               aria-label="Настройки AI Posting"
             >
-              <div hidden={settingsTab !== "chat"}>
-                <AiPostingChat
-                  key={channelId}
-                  channelId={channelId}
-                  active={settingsTab === "chat"}
-                  settingsReady={settingsReady}
-                />
-              </div>
               <div hidden={settingsTab !== "idea"}>
                 <Card className={section}>
                   <h2 className="text-lg font-semibold">Идея канала</h2>
@@ -472,6 +463,10 @@ export function AiPostingPage({
                         {
                           value: "start",
                           label: "Один уместный эмодзи в начале",
+                        },
+                        {
+                          value: "end",
+                          label: "Один эмодзи в конце текста",
                         },
                         {
                           value: "contextual",
@@ -626,7 +621,7 @@ export function AiPostingPage({
                   />
                 </Card>
               </div>
-              {settingsTab !== "chat" && settingsTab !== "transfer" && settingsTab !== "autopilot" ? (
+              {settingsTab !== "transfer" && settingsTab !== "autopilot" ? (
                 <div className="flex justify-end border-t border-neutral-800 pt-3">
                   <Button
                     disabled={
@@ -680,7 +675,7 @@ export function AiPostingPage({
                 type="button"
                 onClick={() => {
                   patch({
-                    ending: endingDraft === baseEnding ? "" : endingDraft,
+                    ending: storedChannelEnding(endingDraft, baseEnding),
                   });
                   setEndingEditorOpen(false);
                 }}
