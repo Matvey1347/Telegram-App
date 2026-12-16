@@ -454,6 +454,53 @@ describe("PromoFormModal", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("replaces every link of the promo post and saves the result", async () => {
+    const onSubmit = vi.fn();
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PromoFormModal
+          open
+          title="Edit Promo"
+          initial={
+            {
+              id: "promo-1",
+              title: "Links promo",
+              telegramChannelId: null,
+              isClient: true,
+              text: "Read https://old.com and t.me/old",
+              imageUrls: [],
+              buttonRows: [
+                [{ text: "Go", url: "https://old.com", style: "default" }],
+              ],
+              status: "draft",
+            } as never
+          }
+          channels={[]}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.type(
+      screen.getByPlaceholderText("https://t.me/+invite"),
+      "https://t.me/+fresh",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save promo" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Read https://t.me/+fresh and https://t.me/+fresh",
+        buttonRows: [
+          [{ text: "Go", url: "https://t.me/+fresh", style: "default" }],
+        ],
+      }),
+    );
+  });
+
   it("puts the first emoji into the picker when a post is imported from the bot", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

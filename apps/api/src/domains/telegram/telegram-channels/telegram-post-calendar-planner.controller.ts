@@ -15,6 +15,7 @@ import {
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import {
   CreatePostPlannerFormatDto,
@@ -34,6 +35,7 @@ export class TelegramPostCalendarPlannerController {
   constructor(
     private readonly planner: TelegramPostCalendarPlannerService,
     private readonly streamResponse: StreamResponseService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get('formats')
@@ -126,20 +128,22 @@ export class TelegramPostCalendarPlannerController {
   }
 
   @Post('apply')
-  apply(
+  async apply(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: PostPlannerApplyDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.planner.apply(user.sub, id, dto);
   }
 
   @Post('reroll-day')
-  rerollDay(
+  async rerollDay(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: PostPlannerRerollDayDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.planner.rerollDay(user.sub, id, dto);
   }
 }
