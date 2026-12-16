@@ -345,31 +345,54 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error(`[transfer] ${redact(error.message)}`);
     process.exit(1);
   }
-  try {
-    preflight(options);
-  } catch (error) {
-    console.error(`[transfer] ${redact(error.message)}`);
-    process.exit(1);
-  }
-  mkdirSync(options.out, { recursive: true });
-  productionApi()
-    .then((api) =>
-      run(options, {
-        api,
-        readJson: (file) => JSON.parse(readFileSync(file, "utf8")),
-        writeJson: (file, value) => {
-          writeFileSync(file, JSON.stringify(value, null, 1), { mode: 0o600 });
-          chmodSync(file, 0o600);
-        },
-        log: (line) => console.log(line),
-        now: () => new Date(),
-      }),
-    )
-    .then(({ code }) => process.exit(code))
-    .catch((error) => {
-      console.error(
-        `[transfer] ${redact(error instanceof Error ? error.message : String(error))}`,
-      );
+  if (options.command === "export") {
+    import("./ai-posting-settings-transfer-export.mjs")
+      .then(({ exportLocal, localApi }) =>
+        exportLocal(options, {
+          api: localApi(),
+          writeJson: (file, value) => {
+            writeFileSync(file, JSON.stringify(value, null, 1), {
+              mode: 0o600,
+            });
+            chmodSync(file, 0o600);
+          },
+          now: () => new Date(),
+        }),
+      )
+      .then(({ fields }) => console.log(`экспорт: ${fields.join(", ")}`))
+      .catch((error) => {
+        console.error(`[transfer] ${redact(error.message)}`);
+        process.exit(1);
+      });
+  } else {
+    try {
+      preflight(options);
+    } catch (error) {
+      console.error(`[transfer] ${redact(error.message)}`);
       process.exit(1);
-    });
+    }
+    mkdirSync(options.out, { recursive: true });
+    productionApi()
+      .then((api) =>
+        run(options, {
+          api,
+          readJson: (file) => JSON.parse(readFileSync(file, "utf8")),
+          writeJson: (file, value) => {
+            writeFileSync(file, JSON.stringify(value, null, 1), {
+              mode: 0o600,
+            });
+            chmodSync(file, 0o600);
+          },
+          log: (line) => console.log(line),
+          now: () => new Date(),
+        }),
+      )
+      .then(({ code }) => process.exit(code))
+      .catch((error) => {
+        console.error(
+          `[transfer] ${redact(error instanceof Error ? error.message : String(error))}`,
+        );
+        process.exit(1);
+      });
+  }
 }
