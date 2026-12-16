@@ -3,7 +3,7 @@ id: 180
 title: Локальное превью: правки агентов видны на localhost:3310 сразу, параллельно с CI и мерджем
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 0
 depends: [162, 163]
 links: слова владельца 2026-12-15 (очень недоволен: на localhost:3310 правки не видны до мерджа и ручного перезапуска); docs/local-ai-posting.md; docs/agents/ENGINEERING_RULES.md#acceptance-local-first; scripts/dev/dev-ai-posting-preview.mjs
