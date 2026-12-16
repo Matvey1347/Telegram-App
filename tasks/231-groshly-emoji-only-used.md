@@ -3,7 +3,7 @@ id: 231
 title: "Groshly: оставить в наборе эмодзи только используемые глифы"
 project: groshly
 stage: 1
-status: in_progress
+status: accepting
 order: 6
 depends: [230]
 links: owner wish 2026-12-16; задача 132 (требовала 40+, владелец передумал); стиль docs/design-system/EMOJI_STYLE.md
