@@ -363,7 +363,8 @@ describe("ChannelPresentationSettingsModal", () => {
       screen.getByPlaceholderText(
         "A short description shown in generated channel lists",
       ),
-    ).toBeInTheDocument();
+    ).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });
