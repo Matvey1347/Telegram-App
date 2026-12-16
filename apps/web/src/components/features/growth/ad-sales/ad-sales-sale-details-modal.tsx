@@ -580,27 +580,16 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           currency={sale.settlementCurrency}
           onConfirm={async (clearDealAmount) => {
             if (!props.onDeletePayment) return;
-            setSaving(true);
-            setError("");
-            try {
-              if (stale) throw new Error("Reload the latest deal before deleting a payment.");
-              await props.onDeletePayment(sale, paymentToDelete, {
-                clearDealAmount,
-                expectedUpdatedAt: sale.payments?.find((payment) => payment.id === paymentToDelete)?.updatedAt,
-              });
-              setPayments((items) => items.filter((payment) => payment.id !== paymentToDelete));
-              setPaymentOpen(false);
-              setPaymentToDelete(null);
-              props.onClose();
-            } catch (cause) {
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : "Could not delete the finance transaction.",
-              );
-            } finally {
-              setSaving(false);
-            }
+            // Failures propagate: the delete window shows the alert and stays open.
+            if (stale) throw new Error("Reload the latest deal before deleting a payment.");
+            await props.onDeletePayment(sale, paymentToDelete, {
+              clearDealAmount,
+              expectedUpdatedAt: sale.payments?.find((payment) => payment.id === paymentToDelete)?.updatedAt,
+            });
+            setPayments((items) => items.filter((payment) => payment.id !== paymentToDelete));
+            setPaymentOpen(false);
+            setPaymentToDelete(null);
+            props.onClose();
           }}
         />
       ) : null}
