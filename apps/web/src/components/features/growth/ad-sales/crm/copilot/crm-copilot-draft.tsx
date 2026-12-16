@@ -87,11 +87,12 @@ export function CrmCopilotDraftEditor({
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button
+          loading={using || pending}
           disabled={cannotUse}
           onClick={() => void handleUseText()}
         >
           <Check size={15} aria-hidden />
-          {using ? "Подготовка…" : approving ? "Одобрить для отправки" : compact ? "Заменить черновик" : "Использовать"}
+          {approving ? "Одобрить для отправки" : compact ? "Заменить черновик" : "Использовать"}
         </Button>
         {!compact && <Button
           variant="secondary"
