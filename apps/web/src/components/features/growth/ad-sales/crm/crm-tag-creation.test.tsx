@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ToastProvider } from "@/providers/toast-provider";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { CrmTagCreationProvider, useCrmTagCreation } from "./crm-tag-creation";
@@ -13,7 +14,7 @@ function Opener() {
 }
 async function setup() {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-  render(<QueryClientProvider client={client}><CrmTagCreationProvider><Opener /></CrmTagCreationProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><ToastProvider><CrmTagCreationProvider><Opener /></CrmTagCreationProvider></ToastProvider></QueryClientProvider>);
   await userEvent.click(screen.getByText("open"));
   await userEvent.type(screen.getByLabelText("Название"), "VIP");
 }
@@ -26,6 +27,8 @@ describe("CRM tag modal UX", () => {
     await setup();
     await userEvent.click(screen.getByRole("button", { name: "Создать тег" }));
     expect(await screen.findByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Создать тег" })).toBeDisabled();
+    expect(screen.queryByText(/Processing|Обработка/)).not.toBeInTheDocument();
     finish();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
@@ -34,6 +37,7 @@ describe("CRM tag modal UX", () => {
     await setup();
     await userEvent.click(screen.getByRole("button", { name: "Создать тег" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Создать тег" })).toBeEnabled();
     expect(screen.getByLabelText("Название")).toHaveValue("VIP");
     expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
   });

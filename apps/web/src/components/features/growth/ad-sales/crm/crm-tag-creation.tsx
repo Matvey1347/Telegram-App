@@ -8,6 +8,7 @@ import { IconPicker } from "@/components/icons/icon-picker";
 import { Button, ConfirmDeleteModal, Input, Modal } from "@/components/ui/primitives";
 import { patchInboxTag } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
+import { useOptionalAppToast } from "@/providers/toast-provider";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmTagDisplayName } from "./crm-tag-presentation";
 
@@ -76,6 +77,7 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
     ? [...colors, ["Текущий цвет", existing.color] as const]
     : colors;
   const client = useQueryClient();
+  const pushToast = useOptionalAppToast()?.pushToast ?? (() => undefined);
   const create = useMutation({
     mutationFn: async () => {
       const payload = { name: existing && name.trim() === initialName ? existing.name : name.trim(), color, emoji };
@@ -96,13 +98,14 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
         await request.onCreated?.(tag);
       }
     },
-    onSuccess: onClose,
+    onSuccess: () => { pushToast(existing ? "Тег сохранён" : "Тег создан", "success"); onClose(); },
   });
   const nameConflict = isAxiosError<{ message?: string }>(create.error)
     && create.error.response?.status === 409
     && create.error.response.data?.message === "A tag with this name already exists";
-  return <Modal open title={existing ? "Редактировать тег" : "Создать тег"} size="sm" loading={create.isPending} onClose={onClose}>
-    <form className="space-y-4" onSubmit={(event) => {
+  return <Modal open title={existing ? "Редактировать тег" : "Создать тег"} size="sm" loading={create.isPending} onClose={onClose}
+    footer={<div className="flex justify-end"><Button type="submit" form="crm-tag-form" loading={create.isPending} disabled={!name.trim() || create.isPending}>{existing ? "Сохранить тег" : "Создать тег"}</Button></div>}>
+    <form id="crm-tag-form" className="space-y-4" onSubmit={(event) => {
       event.preventDefault();
       if (name.trim() && !create.isPending) create.mutate();
     }}>
@@ -121,9 +124,6 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
       {create.isError && <p role="alert" className="text-sm text-rose-300">{nameConflict
         ? "Тег с таким названием уже есть в этом рабочем пространстве."
         : "Не удалось сохранить тег. Попробуйте ещё раз."}</p>}
-      <div className="flex justify-end">
-        <Button type="submit" loading={create.isPending} disabled={!name.trim() || create.isPending}>{existing ? "Сохранить тег" : "Создать тег"}</Button>
-      </div>
     </form>
   </Modal>;
 }

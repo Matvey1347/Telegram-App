@@ -109,3 +109,19 @@ describe("CRM sales controls modal UX", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });
+
+describe("CRM sales status modal UX", () => {
+  it("closes the status window after a successful save and keeps it open on failure", async () => {
+    vi.mocked(crmSalesWorkflowApi.setStatus).mockRejectedValueOnce(new Error("boom"));
+    setup(true);
+    await userEvent.click(await screen.findByRole("button", { name: "Sales actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Change sales status" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Sales status" }));
+    await userEvent.click(screen.getByRole("button", { name: "Closed" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
+    await userEvent.click(screen.getByRole("button", { name: "Sales status" }));
+    await userEvent.click(screen.getByRole("button", { name: "Interested" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});

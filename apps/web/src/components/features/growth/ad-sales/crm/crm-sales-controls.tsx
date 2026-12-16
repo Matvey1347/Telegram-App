@@ -27,7 +27,7 @@ export function CrmSalesControls({ conversationId, compact = false, menuOpen, on
     <span className="block text-xs text-neutral-400">{t("crmSales.salesStatus")}</span>
     <CustomSelect ariaLabel={t("crmSales.salesStatus")} value={data?.manualStatus ?? ""} searchable={false}
       className="[&_button]:min-h-11" dropdownClassName="[&_button]:min-h-11"
-      disabled={!canEdit || workflow.pending} onChange={(value) => { if (canEdit && !workflow.pending) workflow.mutation.mutate({ kind: "status", input: { manualStatus: (value || null) as CrmManualSalesStatus | null } }); }}
+      disabled={!canEdit || workflow.pending} onChange={(value) => { if (canEdit && !workflow.pending) workflow.mutation.mutate({ kind: "status", input: { manualStatus: (value || null) as CrmManualSalesStatus | null } }, { onSuccess: () => setModal(null) }); }}
       options={[{ value: "", label: t("crmSales.status.automatic") }, ...CRM_MANUAL_SALES_STATUSES.map((status) => ({ value: status, label: salesStatusLabel(status, t) }))]} />
     <p className="text-xs leading-5 text-neutral-500">{t("crmSales.manualHint")}</p>
   </div>;
@@ -66,8 +66,9 @@ export function CrmSalesControls({ conversationId, compact = false, menuOpen, on
     <Modal open={showStatus && modal === "status"} loading={workflow.pending} onClose={() => setModal(null)} title={t("crmSales.changeStatus")} size="sm">
       <div className="space-y-3">{statusControl}{error}<Button variant="secondary" onClick={() => setModal(null)}>{t("crmSales.close")}</Button></div>
     </Modal>
-    <Modal open={modal !== null && modal !== "status"} loading={workflow.pending} onClose={() => setModal(null)} title={t(modal === "snooze" ? "crmSales.snooze" : modal === "reschedule" ? "crmSales.reschedule" : "crmSales.schedule")} size="sm">
-      {modal && modal !== "status" ? <CrmFollowUpForm key={`${modal}:${reminder?.id ?? "new"}`} initialAt={reminder?.effectiveAt} initialTitle={reminder?.title} pending={workflow.pending} error={Boolean(workflow.mutation.error)} mode={modal}
+    <Modal open={modal !== null && modal !== "status"} loading={workflow.pending} onClose={() => setModal(null)} title={t(modal === "snooze" ? "crmSales.snooze" : modal === "reschedule" ? "crmSales.reschedule" : "crmSales.schedule")} size="sm"
+      footer={<Button type="submit" form="crm-follow-up-form" loading={workflow.pending} className="min-h-11 w-full">{t("crmSales.save")}</Button>}>
+      {modal && modal !== "status" ? <CrmFollowUpForm formId="crm-follow-up-form" key={`${modal}:${reminder?.id ?? "new"}`} initialAt={reminder?.effectiveAt} initialTitle={reminder?.title} pending={workflow.pending} error={Boolean(workflow.mutation.error)} mode={modal}
         onSubmit={async (at, title) => {
           if (modal === "schedule") await workflow.mutation.mutateAsync({ kind: "schedule", input: { at, title } });
           else if (reminder) await workflow.mutation.mutateAsync({ kind: "followUp", taskId: reminder.id, input: { action: modal === "snooze" ? "SNOOZE" : "RESCHEDULE", at } });
