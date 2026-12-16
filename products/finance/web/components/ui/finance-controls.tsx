@@ -64,7 +64,7 @@ export function Button({
     <button
       {...props}
       disabled={props.disabled || loading}
-      aria-busy={loading || undefined}
+      aria-busy={loading || props["aria-busy"] || undefined}
       className={`inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[17px] px-4 py-2 text-sm font-semibold disabled:opacity-50 ${styles} ${financeUiTokens.focus} ${props.className ?? ""}`}
     >
       {loading ? <LoaderCircle size={16} aria-hidden="true" className="animate-spin" /> : null}

@@ -22,7 +22,7 @@ export function Button({
     <button
       {...props}
       disabled={props.disabled || loading}
-      aria-busy={loading || undefined}
+      aria-busy={loading || props["aria-busy"] || undefined}
       className={`inline-flex min-w-0 items-center justify-center gap-2 whitespace-nowrap cursor-pointer rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50 [&>svg]:size-4 [&>svg]:shrink-0 ${styles} ${props.className ?? ""}`}
     >
       {loading ? (
