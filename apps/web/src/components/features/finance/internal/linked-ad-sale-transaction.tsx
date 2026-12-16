@@ -5,7 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { accountKeys } from "@/lib/query-keys";
 import { invalidateTelegramAdSaleReads } from "@/lib/features/growth/telegram-ad-sales-query";
 import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/finance-dashboard-cache";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Transaction } from "@/lib/api";
 import { formatDate } from "@/lib/date-format";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
@@ -78,10 +78,23 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
   const payment = transaction.adSalePayment;
   const editable = linkedAdSaleEditable(payment);
   const [description, setDescription] = useState(transaction.description ?? "");
+  const formId = useId();
 
   return (
-    <Modal open onClose={onClose} title={editable ? "Edit transaction" : "Transaction details"} size="sm">
-      <form className="space-y-4" onSubmit={(event) => {
+    <Modal
+      open
+      onClose={onClose}
+      title={editable ? "Edit transaction" : "Transaction details"}
+      size="sm"
+      loading={saving}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
+          {editable && <Button type="submit" form={formId} loading={saving}>Save</Button>}
+        </div>
+      }
+    >
+      <form id={formId} className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (editable && !saving) onSubmit({ description, expectedUpdatedAt: payment.updatedAt });
       }}>
@@ -150,10 +163,6 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
             ? "Edit the description here. Change the amount, account, payment date, allocations, or remove this payment through the linked deal."
             : "This transaction is read-only. Its payment history is available in the linked deal."}
         </p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
-          {editable && <Button type="submit" disabled={saving}>Save</Button>}
-        </div>
       </form>
     </Modal>
   );

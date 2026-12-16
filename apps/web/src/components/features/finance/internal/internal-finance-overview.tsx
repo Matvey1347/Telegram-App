@@ -40,7 +40,7 @@ import {
   PageHeader,
 } from "@/components/ui/primitives";
 import { Pagination } from "@/components/ui/pagination";
-import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { patchFinanceAccountCache } from "@/lib/features/finance/account-cache";
 import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/finance-dashboard-cache";
 import { FinanceActionMenu } from "./finance-action-menu";
@@ -82,12 +82,18 @@ import {
 } from "./use-finance-transaction-filters";
 
 type PageState = FinancePageState;
+
+function isStaleLinkedPayment(target: Exclude<FinanceEditor, null>, error: unknown) {
+  return target.kind === "transaction" && !!target.item?.adSalePayment &&
+    isAxiosError(error) && error.response?.status === 409;
+}
+
 export function InternalFinanceOverview() {
   const qc = useQueryClient();
   const { workspace } = useAuth();
   const displayCurrency = useFinanceDisplay().currency ?? workspace?.primaryCurrency;
   const timezone = workspace?.timezone;
-  const { startOperation } = useAppToast();
+  const saveAction = useModalAction();
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
   const [editor, setEditor] = useState<FinanceEditor>(null);
@@ -353,33 +359,20 @@ export function InternalFinanceOverview() {
   );
 
   const submit = async (target: Exclude<FinanceEditor, null>, value: unknown) => {
-    const operation = startOperation({
-      id: `finance-save:${target.kind}:${Date.now()}`,
-      title: "Saving",
-      message: `Saving ${target.kind}...`,
-    });
-    if (target.kind === "transaction" && !target.item?.adSalePayment) setEditor(null);
-    try {
-      await save.mutateAsync({ target, value });
-      operation.succeed({
-        title: "Saved",
-        message: `${target.kind[0].toUpperCase()}${target.kind.slice(1)} saved successfully`,
-      });
-    } catch (error) {
-      const staleLinkedPayment = target.kind === "transaction" && target.item?.adSalePayment &&
-        isAxiosError(error) && error.response?.status === 409;
-      if (staleLinkedPayment && target.kind === "transaction" && target.item?.adSalePayment) {
-        setEditor(null);
-        await refreshLinkedAdSaleTransaction(qc, target.item.adSalePayment.saleId);
-      }
-      operation.fail({
-        title: "Save failed",
-        message: staleLinkedPayment
+    // One compact alert, no loading toast. Success closes the window (see the
+    // mutation's onSuccess); a failure leaves it open with the entered data.
+    const result = await saveAction.run(() => save.mutateAsync({ target, value }), {
+      successMessage: `${target.kind[0].toUpperCase()}${target.kind.slice(1)} saved`,
+      errorMessage: (error) =>
+        isStaleLinkedPayment(target, error)
           ? "The advertising payment changed elsewhere. Reopen the refreshed transaction before editing."
           : error instanceof Error
             ? error.message
             : `Failed to save ${target.kind}`,
-      });
+    });
+    if (result.status === "error" && isStaleLinkedPayment(target, result.error) && target.kind === "transaction" && target.item?.adSalePayment) {
+      setEditor(null);
+      await refreshLinkedAdSaleTransaction(qc, target.item.adSalePayment.saleId);
     }
   };
 
@@ -661,7 +654,7 @@ export function InternalFinanceOverview() {
       <FinanceOverviewEditors
         editor={editor}
         timezone={timezone}
-        saving={save.isPending}
+        saving={saveAction.pending}
         categoryType={categoryType}
         currencies={settings.data?.supportedCurrencies ?? ["USD"]}
         accounts={allAccounts.data ?? accounts.data?.items ?? []}
@@ -670,14 +663,6 @@ export function InternalFinanceOverview() {
         onClose={() => setEditor(null)}
         onSubmit={(target, value) => void submit(target, value)}
       />
-      {save.error && (
-        <div
-          role="alert"
-          className="fixed bottom-4 right-4 z-50 rounded-lg border border-rose-800 bg-rose-950 px-4 py-3 text-sm text-rose-200"
-        >
-          Failed to save. Check the values and try again.
-        </div>
-      )}
       <ConfirmDeleteModal
         open={!!deleting}
         entityName={
