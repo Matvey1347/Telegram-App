@@ -3,7 +3,7 @@ id: 140
 title: Экономия: повтор задачи 103 — доказать снижение расходов
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 0
 depends: []
 links: повтор задачи 103; PR #349, #355, #360; задача 119
@@ -16,3 +16,5 @@ estimate: 2
 
 
 Результат (2026-12-15): добавлены `progress.mjs plan-evidence` и поля `plan`/`plan_model` (PR этой задачи). Замер по #133 и #134: план не записан, код на gpt-6.2-sol, расход выше медианы — критерии R103 не выполнены, подробности в `docs/agents/COST_OPTIMIZER_PLAN.md`. Приёмку R103 повторить на двух следующих крупных задачах через `delegate.mjs --plan` с `plan_model` в файле задачи.
+
+проверено: 2026-12-16 UTC, версия ad627dea (содержит 9044c9f9, PR #498): `plan-evidence.test.mjs` 7/7 зелёные, `progress.mjs plan-evidence --task 133,134` выдаёт по каждому критерию вердикт (план/модель плана, код Haiku/Sonnet, расход против медианы $2,84 по 87 задачам); замер честно фиксирует «не доказано» для #133/#134. Приёмка самой R103 остаётся accepting до двух задач с `delegate.mjs --plan` и `plan_model`.
