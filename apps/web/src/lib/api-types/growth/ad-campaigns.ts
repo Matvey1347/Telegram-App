@@ -171,6 +171,7 @@ export type AdCampaignAdmissionLatestBatch = {
   originalTrackedPostsCount: number;
   lastCollectedAt: string | null;
 };
+export type CreativeVerdict = "good" | "bad" | "insufficient_data";
 export type AdCampaignFunnel = {
   views: number | null;
   requests: number | null;
@@ -263,6 +264,7 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
     costPerJoinedSubscriber?: number | null;
     costPerNetSubscriber?: number | null;
     funnel?: AdCampaignFunnel | null;
+    creativeVerdict?: CreativeVerdict | null;
   };
 };
 export type AdCampaignAnalyticsSummary = AdCampaignAnalyticsFields & {

@@ -8,4 +8,5 @@ Inputs come from `buildCampaignFunnel` (views, requests, subscribers remaining a
 - good: views->requests >= 2%, requests->subscribers >= 60%, cost per subscriber <= 0.8x benchmark (if a benchmark exists).
 - Anything between stays `insufficient_data`.
 
-Status: step 1 (service + tests). Pending: link creative -> campaign/placement aggregation, label in creatives list and campaign tile.
+Status: step 1 service + tests; step 2 verdict `analytics.creativeVerdict` on campaign list/detail API and badge on the campaign tile (per-campaign funnel, no benchmark yet).
+Not covered: workspace creatives encyclopedia has no link to campaigns/placements (only `creativeKey` hash on placements); aggregation per creative needs that link.

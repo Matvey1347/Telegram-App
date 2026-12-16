@@ -1,4 +1,5 @@
 import { buildCampaignFunnel, retainedAfterAdmission } from '../campaign-funnel';
+import { evaluateCreativePerformance } from '../creative-performance';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 
@@ -11,12 +12,14 @@ export async function campaignDetailMetrics(prisma: PrismaService, campaign: any
   const requestedCount = links.length ? counts.pending : Number(campaign.requestedCount ?? 0);
   const attributedCount = joinedCount == null || requestedCount == null ? null : joinedCount + requestedCount;
   const costAmount = Number(campaign.price || 0);
+  const funnelInput = { cost: costAmount, views: campaign.sourcePostViews ?? null, requests: requestedCount, subscribers: retainedAfterAdmission({ estimatedActive: null, joined: joinedCount }) };
   return {
     hasInviteWindows: windows.length > 0,
     analytics: { joinedCount, requestedCount, attributedCount, leftCount: null, netGrowth: null, costAmount, currency: campaign.currency,
       costPerJoinedSubscriber: attributedCount && attributedCount > 0 ? costAmount / attributedCount : null,
       costPerNetSubscriber: null,
-      funnel: buildCampaignFunnel({ cost: costAmount, views: campaign.sourcePostViews ?? null, requests: requestedCount, subscribers: retainedAfterAdmission({ estimatedActive: null, joined: joinedCount }) }),
+      funnel: buildCampaignFunnel(funnelInput),
+      creativeVerdict: evaluateCreativePerformance(funnelInput),
       attributionSource: 'mtproto_invite_link_usage', periodCountsUnavailable: counts.joined == null || counts.pending == null },
   };
 }
