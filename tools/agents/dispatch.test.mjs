@@ -30,7 +30,7 @@ test("stops on low free memory and after repeated attempts on the same task", ()
   const tasks = [t(1, "accepting"), t(2, "queued")];
   assert.equal(plan({ tasks, threads: [], freeMemPct: 5 }).reason, "memory");
   const now = 10_000_000_000;
-  const out = plan({ tasks, threads: [], now, state: { "n:verify:1": 3 } }).launch.map((l) => l.task.id);
+  const out = plan({ tasks, threads: [], now, state: { "verify:1": now - 60_000, "n:verify:1": 3 } }).launch.map((l) => l.task.id);
   assert.deepEqual(out, [2]);
 });
 
@@ -82,7 +82,7 @@ test("other naming forms still map to the task, and attempts add up across lanes
   const busy = plan({ tasks, threads: [{ title: "Задача 8 · доводка", status: "running" }], load: 1 }).launch.map((l) => l.task.id);
   assert.deepEqual(busy, [7]);
   const now = 10_000_000_000;
-  const state = { "build:7": now - 10 * LIMITS.cooldownMs, "n:build:7": 2, "n:finish:7": 1 };
+  const state = { "build:7": now - 5 * LIMITS.cooldownMs, "n:build:7": 2, "n:finish:7": 1 };
   assert.equal(plan({ tasks: [tasks[0]], threads: [], now, state, load: 1 }).launch.length, 0, "3 attempts over lanes stop the task");
 });
 
@@ -159,4 +159,12 @@ test("review fixes: ads/payment/integration classes need prod acceptance; status
   assert.match(b, /всегда accepting, никогда сразу done/);
   assert.doesNotMatch(brief("finish", { id: 1, title: "t" }, "a"), /ставь status: done/);
   assert.match(brief("verify", { id: 5, title: "Иконки", body: "x" }, "a"), /дымов/);
+});
+
+test("a task out of attempts gets a fresh try after the rest period", () => {
+  const tasks = [t(1, "in_progress")];
+  const now = 10_000_000_000;
+  const at = (ms) => plan({ tasks, threads: [], now, state: { "finish:1": now - ms, "n:finish:1": LIMITS.maxAttempts }, load: 1 }).launch.length;
+  assert.equal(at(LIMITS.exhaustedRetryMs - 60_000), 0, "still resting");
+  assert.equal(at(LIMITS.exhaustedRetryMs + 60_000), 1, "retried after the rest");
 });

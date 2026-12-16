@@ -1,4 +1,3 @@
-import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -12,6 +11,7 @@ import type {
   ConsumerFinanceRegularPayment,
   ConsumerFinanceRegularPaymentConfirmation,
 } from "@telegram-system/shared";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { FinanceRegularPayments } from "@consumer-finance/web/components/obligations/finance-regular-payments";
 
 const api = vi.hoisted(() => ({
@@ -101,14 +101,16 @@ function renderPayments(
   return {
     client,
     ...render(
-      <QueryClientProvider client={client}>
-        <FinanceRegularPayments
-          botId="bot"
-          locale="en"
-          timezone="UTC"
-          {...props}
-        />
-      </QueryClientProvider>,
+      <FinanceFeedbackProvider>
+        <QueryClientProvider client={client}>
+          <FinanceRegularPayments
+            botId="bot"
+            locale="en"
+            timezone="UTC"
+            {...props}
+          />
+        </QueryClientProvider>
+      </FinanceFeedbackProvider>,
     ),
   };
 }
@@ -308,8 +310,7 @@ describe("FinanceRegularPayments", () => {
       expect(api.confirmRegularPayment).not.toHaveBeenCalled();
     }
     fireEvent.change(amount, { target: { value: "12,500" } });
-    amount.focus();
-    await userEvent.keyboard("{Enter}");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm payment" }));
 
     await waitFor(() =>
       expect(api.confirmRegularPayment).toHaveBeenCalledWith("bot", "rent", {
@@ -336,8 +337,7 @@ describe("FinanceRegularPayments", () => {
       fireEvent.click(screen.getByRole("button", { name: "Change amount" }));
       const name = screen.getByDisplayValue(payment.name);
       fireEvent.change(name, { target: { value: "owoce" } });
-      name.focus();
-      await userEvent.keyboard("{Enter}");
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm payment" }));
       await waitFor(() => expect(api.confirmRegularPayment).toHaveBeenCalledOnce());
       const [, , payload] = api.confirmRegularPayment.mock.calls[0];
       expect(payload.description).toBe("owoce");
@@ -345,6 +345,16 @@ describe("FinanceRegularPayments", () => {
       else expect(payload.emoji).toBe("🍎");
     },
   );
+
+  it("reports a failed confirmation by toast and keeps the modal open", async () => {
+    api.confirmRegularPayment.mockRejectedValue(new Error("boom"));
+    renderPayments();
+    fireEvent.click(await screen.findByRole("button", { name: "Payment actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change amount" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm payment" }));
+    expect(await screen.findByText("The payment action could not be completed.")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm payment" })).toBeEnabled();
+  });
 
   it("keeps the subscription date by default for an early payment and can opt out", async () => {
     api.confirmRegularPayment.mockResolvedValue({
