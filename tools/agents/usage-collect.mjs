@@ -446,7 +446,7 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
       ? { ...BOGDAN_RESERVES, blocked: !instance || route.bogdanAccessConfirmed !== true }
       : { minFreeWeeklyPct: 20, evening: DIMA_NIGHT };
     if (account) Object.assign(account, { label, ...reserve });
-    else out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });
+    else if (!out.some((a) => a.label === label)) out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });
   }
   return out;
 }
