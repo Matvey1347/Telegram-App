@@ -60,23 +60,8 @@ export class AiSettlementService {
       }
       const price = fresh.pricingSnapshot as unknown as AiPrice & { webSearchCallUsd?: string };
       const modelCompatible = outcome.providerModel === fresh.model;
-      const audioSnapshot = fresh.pricingSnapshot as {
-        billingUnit?: string;
-        audioPerMinute?: string;
-      } | null;
-      const audioPrice =
-        fresh.model === 'gpt-transcribe' &&
-        audioSnapshot?.billingUnit === 'audio_seconds' &&
-        audioSnapshot.audioPerMinute === '0.0045';
       const tokenCost =
-        audioPrice && modelCompatible && outcome.audioDurationSeconds != null
-          ? new Prisma.Decimal(outcome.audioDurationSeconds)
-              .mul(audioSnapshot.audioPerMinute!)
-              .div(60)
-              .toDecimalPlaces(12, Prisma.Decimal.ROUND_UP)
-          : outcome.usage && modelCompatible
-            ? priceUsage(price, outcome.usage)
-            : null;
+        outcome.usage && modelCompatible ? priceUsage(price, outcome.usage) : null;
       const actualCost = price.webSearchCallUsd === undefined ? tokenCost
         : outcome.webSearchCalls === undefined || !tokenCost ? null
           : tokenCost.plus(new Prisma.Decimal(price.webSearchCallUsd).mul(outcome.webSearchCalls));
@@ -95,7 +80,7 @@ export class AiSettlementService {
         ? 'NOT_SENT'
         : actualCost !== null
           ? 'PRICED'
-          : outcome.usage || outcome.audioDurationSeconds != null
+          : outcome.usage
             ? 'UNPRICED'
             : 'UNKNOWN';
       if (durableOutput !== undefined)
@@ -116,7 +101,6 @@ export class AiSettlementService {
           actualCost,
           ...(outcome.usage ?? EMPTY_USAGE),
           webSearchCalls: outcome.webSearchCalls ?? null,
-          audioDurationSeconds: outcome.audioDurationSeconds ?? null,
           providerModel: outcome.providerModel,
           providerRequestId: outcome.providerRequestId,
           errorCategory:

@@ -21,6 +21,7 @@ export * from "./types/telegram-system-bot";
 export * from "./types/telegram-managed-posts";
 export * from "./types/telegram-post-batches";
 export * from "./types/telegram-post-buttons";
+export * from "./telegram-link-replacement";
 export * from "./types/telegram-post-media";
 export * from "./types/telegram-video";
 export * from "./types/telegram-capabilities";

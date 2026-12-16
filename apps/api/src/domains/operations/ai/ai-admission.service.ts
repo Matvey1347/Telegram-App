@@ -17,7 +17,6 @@ import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisor
 import { AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { budgetPeriods, reservationCost } from './ai-pricing';
-import { aiTranscriptionWavSeconds } from './ai-transcription-audio';
 
 export type AiExecutionRequest = {
   userId: string;
@@ -28,14 +27,12 @@ export type AiExecutionRequest = {
   input: string;
   /** Server-only, transient image; never persisted in operation records. */
   image?: { mime: 'image/jpeg'; data: Buffer };
-  chatPlan?: boolean;
   revisionDraft?: boolean;
   postingDraft?: boolean;
   postingReview?: boolean;
   postcardReview?: boolean;
   postingImageSearch?: { domain?: string };
   postingImageSize?: '1024x1024' | '1024x1536' | '1536x1024';
-  audio?: { mime: 'audio/wav'; data: Buffer };
   /** Restricts this experimental manual media batch to one approved source. */
   mediaPilotSourceId?: string;
   /** Trusted server instructions; never populated from a client override. */
@@ -64,7 +61,8 @@ export const operationFingerprint = (request: AiExecutionRequest) =>
         request.category,
         request.mode,
         request.input,
-        request.chatPlan === true,
+        // Former chatPlan slot: kept as a constant so fingerprints of pre-removal operations stay replayable.
+        false,
         request.revisionDraft === true,
         ...(request.postingDraft ? [TELEGRAM_POSTING_DRAFT_SCHEMA_ID] : []),
         ...(request.postcardReview ? [TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID] : []),
@@ -86,12 +84,6 @@ export const operationFingerprint = (request: AiExecutionRequest) =>
           ? [
               request.image.mime,
               createHash('sha256').update(request.image.data).digest('hex'),
-            ]
-          : []),
-        ...(request.audio
-          ? [
-              request.audio.mime,
-              createHash('sha256').update(request.audio.data).digest('hex'),
             ]
           : []),
         ...(request.mediaPilotSourceId ? [request.mediaPilotSourceId] : []),
@@ -170,27 +162,16 @@ export class AiAdmissionService {
       request.mode !== 'MANUAL' || request.durableVersion !== 'crm-proofread-v1'
     )) throw new BadRequestException('AI_REQUEST_INVALID');
     if (request.postingImageSearch && (
-      request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || request.image || request.audio ||
+      request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || request.image ||
       request.postingReview || request.durableVersion || request.input.length > 2400 ||
       (request.postingImageSearch.domain !== undefined && !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/u.test(request.postingImageSearch.domain))
     )) throw new BadRequestException('AI_POSTING_IMAGE_SEARCH_INVALID');
-    if (
-      request.chatPlan &&
-      (request.category !== 'TELEGRAM_POSTING_PLAN' ||
-        request.mode !== 'MANUAL' ||
-        !request.aiPosting ||
-        request.image ||
-        request.audio)
-    )
-      throw new BadRequestException('AI_CHAT_PLAN_INVALID');
     if (
       request.revisionDraft &&
       (request.category !== 'TELEGRAM_POSTING_TEXT' ||
         request.mode !== 'MANUAL' ||
         !request.aiPosting ||
-        request.image ||
-        request.audio ||
-        request.chatPlan)
+        request.image)
     )
       throw new BadRequestException('AI_REVISION_DRAFT_INVALID');
     if (
@@ -198,28 +179,16 @@ export class AiAdmissionService {
       (request.category !== 'TELEGRAM_POSTING_TEXT' ||
         !request.aiPosting ||
         request.image ||
-        request.audio ||
-        request.chatPlan ||
         request.revisionDraft)
     )
       throw new BadRequestException('AI_POSTING_DRAFT_CATEGORY_INVALID');
     if (request.postingReview && (
       request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting ||
-      request.image || request.audio || request.chatPlan || request.revisionDraft || request.postingDraft
+      request.image || request.revisionDraft || request.postingDraft
     ))
       throw new BadRequestException('AI_POSTING_REVIEW_CATEGORY_INVALID');
     if (request.postcardReview && (request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || !request.image))
       throw new BadRequestException('AI_POSTCARD_REVIEW_CATEGORY_INVALID');
-    const audioInvalid =
-      request.audio !== undefined &&
-      (request.category !== 'TELEGRAM_POSTING_PLAN' ||
-        request.mode !== 'MANUAL' ||
-        !request.aiPosting ||
-        !!request.image ||
-        !!request.durableVersion ||
-        !!request.mediaPilotSourceId ||
-        request.audio.mime !== 'audio/wav' ||
-        aiTranscriptionWavSeconds(request.audio.data) === null);
     const imagePayloadInvalid =
       request.image !== undefined &&
       (![
@@ -272,7 +241,6 @@ export class AiAdmissionService {
         Buffer.byteLength(request.instructions ?? '', 'utf8') >
         256 * 1024 ||
       imagePayloadInvalid ||
-      audioInvalid ||
       (request.durableVersion === 'lead-media-vision-v1' && !request.image) ||
       (request.image !== undefined &&
         request.category === 'LEAD_AD_CLASSIFICATION' &&
@@ -343,13 +311,6 @@ export class AiAdmissionService {
         throw new ConflictException('AI_MODEL_CATEGORY_UNSUPPORTED');
       const config = request.postingImageSearch
         ? { ...configured, modelId: AI_POSTING_SEARCH_MODEL, promptVersion: AI_POSTING_SEARCH_PROMPT_VERSION, maxOutputTokens: 512 }
-        : request.audio
-        ? {
-            ...configured,
-            modelId: 'gpt-transcribe',
-            schemaId: 'telegram_posting_chat_audio_v1',
-            promptVersion: 'telegram-posting-chat-audio-v1',
-          }
         : request.image && request.category === 'LEAD_AD_CLASSIFICATION'
           ? {
               ...configured,
@@ -418,14 +379,10 @@ export class AiAdmissionService {
         config.concurrencyLimit > 8
       )
         throw new ConflictException('AI_CONFIG_INVALID');
-      const price = request.audio
-        ? this.registry.transcriptionPrice()
-        : this.registry.price(config.modelId);
+      const price = this.registry.price(config.modelId);
       if (!price) throw new ConflictException('AI_MODEL_UNPRICED');
-      const reservedCost = request.audio
-        ? new Prisma.Decimal('0.0045')
-        : reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
-            .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
+      const reservedCost = reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
+        .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
       if (request.image && request.category === 'LEAD_AD_CLASSIFICATION') {
         // The existing workspace advisory lock also fences settlement and concurrent admissions.
         // Uncertain and still-running operations retain their entire reservation.
