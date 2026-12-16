@@ -11,7 +11,8 @@ import type { TelegramPostMediaItem } from "@telegram-system/shared";
 
 export type Promo = {
   id: string;
-  telegramChannelId: string;
+  /** Absent for client promos: they are not tied to one of our channels. */
+  telegramChannelId?: string | null;
   iconId?: string | null;
   icon?: Icon | null;
   iconPresentation?: ResolvedEmoji | null;
@@ -32,7 +33,7 @@ export type Promo = {
   status: "draft" | "active" | "archived";
   archivedAt?: string | null;
   isClient?: boolean;
-  telegramChannel?: TelegramChannel;
+  telegramChannel?: TelegramChannel | null;
   createdByUser?: { id: string; name?: string | null } | null;
 };
 export type AdvertisingChannel = {

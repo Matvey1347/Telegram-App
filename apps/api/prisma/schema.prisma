@@ -3496,7 +3496,7 @@ model TelegramChannelMessageTemplate {
 model Promo {
   id                  String      @id @default(cuid())
   workspaceId         String
-  telegramChannelId   String
+  telegramChannelId   String?
   iconId              String?
   title               String
   text                String
@@ -3517,7 +3517,7 @@ model Promo {
   createdByUserId     String?
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  telegramChannel   TelegramChannel     @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
+  telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
   defaultInviteLink TelegramInviteLink? @relation("PromoDefaultInviteLink", fields: [defaultInviteLinkId], references: [id], onDelete: SetNull)
   icon              Icon?               @relation(fields: [iconId], references: [id], onDelete: SetNull)
   assignedMember    WorkspaceMember?    @relation("PromoAssignedMember", fields: [assignedMemberId], references: [id], onDelete: SetNull)
