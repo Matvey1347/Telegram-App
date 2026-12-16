@@ -630,6 +630,7 @@ enum TelegramSystemBotFinanceDraftKind {
 }
 
 enum TelegramSystemBotWorkflowKind {
+  PROMO
   POST_IMPORT
   POST_BATCH_IMPORT
   WEBSITE_POST_IMPORT
