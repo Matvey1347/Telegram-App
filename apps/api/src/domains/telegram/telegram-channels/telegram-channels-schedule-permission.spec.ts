@@ -1,11 +1,12 @@
 import {
-  ForbiddenException,
   type ExecutionContext,
   type INestApplication,
   NotFoundException,
+  Scope,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { hasWorkspacePermission } from '@telegram-system/shared';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { RequestContextService } from '../../../common/request-context/request-context.service';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
@@ -20,51 +21,86 @@ import { TelegramManagedPostScheduledResetService } from './telegram-managed-pos
 import { TelegramPostCalendarPlannerController } from './telegram-post-calendar-planner.controller';
 import { TelegramPostCalendarPlannerService } from './telegram-post-calendar-planner.service';
 
-type Member = { workspace: string; isOwner: boolean; permissionKeys: string[] };
-// Role grants per test user; each user belongs to exactly one workspace.
-const members: Record<string, Member> = {
-  owner: { workspace: 'ws-a', isOwner: true, permissionKeys: [] },
-  scheduler: {
-    workspace: 'ws-a',
-    isOwner: false,
-    permissionKeys: ['posts.schedule'],
+const role = (keys: string[]) => ({
+  id: 'r',
+  version: 1,
+  mode: 'ALLOWLIST',
+  permissions: keys.map((permissionKey) => ({ permissionKey })),
+});
+// Membership rows read by the real WorkspaceAuthorizationService.
+const memberships = [
+  {
+    userId: 'owner',
+    workspaceId: 'ws-a',
+    role: 'owner',
+    roleDefinition: role([]),
   },
-  publisher: {
-    workspace: 'ws-a',
-    isOwner: false,
-    permissionKeys: ['posts.publish'],
+  {
+    userId: 'scheduler',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.schedule']),
   },
-  otherOwner: { workspace: 'ws-b', isOwner: true, permissionKeys: [] },
-};
-// Channels and groups live in ws-a; any other workspace gets a 404 from the
-// service, as the real membership lookup does.
-const owned = (userId: string, workspaceOf: string) => {
-  if (members[userId].workspace !== workspaceOf) throw new NotFoundException();
-  return { ok: true };
+  {
+    userId: 'publisher',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.publish']),
+  },
+  {
+    userId: 'otherOwner',
+    workspaceId: 'ws-b',
+    role: 'owner',
+    roleDefinition: role([]),
+  },
+  // One user, different roles in two workspaces.
+  {
+    userId: 'multi',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.schedule']),
+  },
+  {
+    userId: 'multi',
+    workspaceId: 'ws-b',
+    role: 'member',
+    roleDefinition: role(['posts.publish']),
+  },
+].map((m, i) => ({ id: `m${i}`, ...m }));
+const fakePrisma = {
+  workspaceMember: {
+    findFirst: async ({ where }: any) =>
+      memberships.find(
+        (m) =>
+          m.userId === where.userId &&
+          (!where.workspaceId || m.workspaceId === where.workspaceId),
+      ) ?? null,
+  },
 };
 
-const ok = (userId: string) => owned(userId, 'ws-a');
 const calls: string[] = [];
-const spy = (name: string, fn: (u: string) => unknown) =>
-  jest.fn(async (u: string) => {
-    const result = fn(u);
+// Channels and groups belong to ws-a. The stub resolves the caller's workspace
+// through the real authorization service, like the real lookups do.
+const spy = (name: string, auth: () => WorkspaceAuthorizationService) =>
+  jest.fn(async (userId: string) => {
+    const { workspaceId } = await auth().context(userId);
+    if (workspaceId !== 'ws-a') throw new NotFoundException();
     calls.push(name);
-    return result;
+    return { ok: true };
   });
 
 describe('scheduling routes enforce workspace permissions over HTTP', () => {
   let app: INestApplication;
-  const svc = {
-    scheduleManagedPost: spy('schedule', ok),
-    scheduleManagedPostsBatch: spy('batch', ok),
-    schedulePostGroupSequence: spy('sequence', ok),
-    publishPostGroup: spy('publishAll', ok),
-  };
-  const planner = {
-    apply: spy('apply', ok),
-    rerollDay: spy('reroll', ok),
-  };
-  const reset = { rescheduleChannelScheduledPosts: spy('rescheduleAll', ok) };
+  // Request-scoped like the real authorization service they share.
+  const scoped = (
+    token: unknown,
+    build: (a: WorkspaceAuthorizationService) => object,
+  ) => ({
+    provide: token,
+    scope: Scope.REQUEST,
+    inject: [WorkspaceAuthorizationService],
+    useFactory: build,
+  });
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -75,10 +111,23 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         TelegramPostCalendarPlannerController,
       ],
       providers: [
-        { provide: TelegramChannelsService, useValue: svc },
+        WorkspaceAuthorizationService,
+        RequestContextService,
+        { provide: PrismaService, useValue: fakePrisma },
+        scoped(TelegramChannelsService, (a) => ({
+          scheduleManagedPost: spy('schedule', () => a),
+          scheduleManagedPostsBatch: spy('batch', () => a),
+          schedulePostGroupSequence: spy('sequence', () => a),
+          publishPostGroup: spy('publishAll', () => a),
+        })),
+        scoped(TelegramPostCalendarPlannerService, (a) => ({
+          apply: spy('apply', () => a),
+          rerollDay: spy('reroll', () => a),
+        })),
+        scoped(TelegramManagedPostScheduledResetService, (a) => ({
+          rescheduleChannelScheduledPosts: spy('rescheduleAll', () => a),
+        })),
         { provide: TelegramChannelGptContextExporter, useValue: {} },
-        { provide: TelegramPostCalendarPlannerService, useValue: planner },
-        { provide: TelegramManagedPostScheduledResetService, useValue: reset },
         { provide: TelegramManagedPostRecoverySnapshotService, useValue: {} },
         {
           provide: StreamResponseService,
@@ -86,16 +135,6 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
             stream: async (res: any, o: any) =>
               res.status(201).json(await o.action(() => undefined)),
           },
-        },
-        {
-          provide: WorkspaceAuthorizationService,
-          useFactory: () => ({
-            require: async (userId: string, key: string) => {
-              if (!hasWorkspacePermission(members[userId], key)) {
-                throw new ForbiddenException(`Missing ${key}`);
-              }
-            },
-          }),
         },
       ],
     })
@@ -160,8 +199,12 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       'reroll',
     ],
   ];
-  const post = (url: string, user: string) =>
-    request(app.getHttpServer()).post(url).set('x-user', user).send({});
+  const post = (url: string, user: string, workspace?: string) =>
+    request(app.getHttpServer())
+      .post(url)
+      .set('x-user', user)
+      .set('x-workspace-id', workspace ?? '')
+      .send({});
 
   it.each(routes)('%s: 403 without posts.schedule', async (_n, url) => {
     await post(url, 'publisher').expect(403);
@@ -180,6 +223,19 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     await post(url, 'otherOwner').expect(404);
     expect(calls).toEqual([]);
   });
+
+  it.each(routes)(
+    '%s: one user, different roles per workspace',
+    async (_n, url, call) => {
+      // Scheduler in ws-a, publish-only in ws-b.
+      expect((await post(url, 'multi', 'ws-a')).status).toBeLessThan(300);
+      expect(calls).toEqual([call]);
+      await post(url, 'multi', 'ws-b').expect(403);
+      // Not a member of ws-a at all.
+      await post(url, 'otherOwner', 'ws-a').expect(403);
+      expect(calls).toEqual([call]);
+    },
+  );
 
   it('publish-all requires posts.publish', async () => {
     const url = '/telegram-channels/post-groups/g1/publish-all';
