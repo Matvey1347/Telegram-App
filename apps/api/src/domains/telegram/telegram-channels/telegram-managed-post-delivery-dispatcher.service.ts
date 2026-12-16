@@ -9,6 +9,9 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 
+// Primary bot, reserves, system bot and MTProto: bounded so a bad channel cannot spin.
+const MAX_SENDER_ATTEMPTS = 4;
+
 export class ManagedPostDeliveryBlockedError extends Error {}
 
 type Post = { id: string; workspaceId: string; telegramChannelId: string };
@@ -145,15 +148,41 @@ export class TelegramManagedPostDeliveryDispatcherService {
         throw new Error(
           'Telegram rejected publication; channel access or content needs correction',
         );
-      await managedPostDeliveryContext.run(
-        { postId: post.id, owner, signal: controller.signal },
-        () =>
-          this.publication.publishManagedPost(
+      const refusedSenders = new Set<string>();
+      // A definite sender refusal hands the post to the next sender inside the
+      // same claim; a content refusal or an uncertain outcome never does.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await managedPostDeliveryContext.run(
+            {
+              postId: post.id,
+              owner,
+              signal: controller.signal,
+              refusedSenders,
+            },
+            () =>
+              this.publication.publishManagedPost(
+                post.workspaceId,
+                post.telegramChannelId,
+                post.id,
+              ),
+          );
+          return;
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          const after = await this.journal.summarise(
+            post.id,
             post.workspaceId,
             post.telegramChannelId,
-            post.id,
-          ),
-      );
+          );
+          if (
+            attempt >= MAX_SENDER_ATTEMPTS ||
+            after.state !== 'BLOCKED' ||
+            !('senderRefused' in after && after.senderRefused)
+          )
+            throw error;
+        }
+      }
     };
     let timer: NodeJS.Timeout | undefined;
     try {

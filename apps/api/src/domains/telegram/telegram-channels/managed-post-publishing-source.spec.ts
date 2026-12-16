@@ -219,6 +219,61 @@ describe('managedPostRequiresBotApi', () => {
   });
 });
 
+describe('selectManagedPostPublishingSource after a sender refusal', () => {
+  const ordered = (id: string, publishingOrder: number | null) => ({
+    ...source(id, TelegramSourceType.BOT),
+    publishingOrder,
+  });
+
+  it('moves from the refused primary bot to the next reserve in order', () => {
+    const bots = [
+      ordered('reserve', 2),
+      ordered('primary', 1),
+      ordered('free', null),
+    ];
+    expect(
+      selectManagedPostPublishingSource(bots, {
+        requiresBotApi: true,
+        refusedSenders: new Set(['BOT:primary']),
+      }),
+    ).toMatchObject({ sourceId: 'reserve' });
+    expect(
+      selectManagedPostPublishingSource(bots, {
+        requiresBotApi: true,
+        refusedSenders: new Set(['BOT:primary', 'BOT:reserve']),
+      }),
+    ).toMatchObject({ sourceId: 'free' });
+  });
+
+  it('has no source when every bot refused and the post needs Bot API', () => {
+    expect(
+      selectManagedPostPublishingSource([ordered('primary', 1)], {
+        requiresBotApi: true,
+        refusedSenders: new Set(['BOT:primary']),
+      }),
+    ).toBeUndefined();
+  });
+
+  it('uses MTProto when the bot refused and nothing is left once both refused', () => {
+    const both = [
+      ordered('primary', 1),
+      source('account', TelegramSourceType.MTPROTO),
+    ];
+    expect(
+      selectManagedPostPublishingSource(both, {
+        requiresBotApi: false,
+        refusedSenders: new Set(['BOT:primary']),
+      }),
+    ).toMatchObject({ sourceId: 'account' });
+    expect(
+      selectManagedPostPublishingSource(both, {
+        requiresBotApi: false,
+        refusedSenders: new Set(['MTPROTO:account', 'BOT:primary']),
+      }),
+    ).toBeUndefined();
+  });
+});
+
 describe('isRevokedTelegramSessionError', () => {
   it('matches explicit revoked Telegram authorization codes', () => {
     expect(isRevokedTelegramSessionError('AUTH_KEY_UNREGISTERED')).toBe(true);

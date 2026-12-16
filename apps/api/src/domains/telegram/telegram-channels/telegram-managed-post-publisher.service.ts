@@ -150,7 +150,17 @@ export class TelegramManagedPostPublisherService {
       actorUserId,
     );
     const buttonRows = normalizeTelegramPostButtonRows(post.buttonRows);
+    const delivery = managedPostDeliveryContext.getStore();
+    if (delivery?.postId === postId) {
+      for (const sender of await this.sendJournal.refusedSenders(
+        postId,
+        workspaceId,
+        channelId,
+      ))
+        (delivery.refusedSenders ??= new Set()).add(sender);
+    }
     const { source, sources } = await resolveManagedPostPublisherSource({
+      refusedSenders: delivery?.refusedSenders,
       sourceAccess: this.sourceAccessService,
       channelAccess: this.telegramChannelAccessService,
       workspaceId,

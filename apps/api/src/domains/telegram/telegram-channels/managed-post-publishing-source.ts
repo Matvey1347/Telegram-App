@@ -46,14 +46,26 @@ export function managedPostRequiresBotApi(input: {
   return input.hasInlineButtons || input.requiresRichMessage;
 }
 
+export const senderKey = (source: {
+  sourceType: TelegramSourceType;
+  sourceId: string;
+}) => `${source.sourceType}:${source.sourceId}`;
+
 export function selectManagedPostPublishingSource<T extends PublishSource>(
-  sources: T[],
+  allSources: T[],
   options: {
     existingScheduledSourceId?: string | null;
     requiresBotApi: boolean;
     preferredBotSourceId?: string;
+    // Senders (see senderKey) that definitively refused this publication.
+    refusedSenders?: ReadonlySet<string>;
   },
 ) {
+  const sources = options.refusedSenders?.size
+    ? allSources.filter(
+        (source) => !options.refusedSenders!.has(senderKey(source)),
+      )
+    : allSources;
   const bot = orderedBotPublishingSources(sources).find(
     (source) =>
       !options.preferredBotSourceId ||

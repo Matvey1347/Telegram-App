@@ -175,6 +175,78 @@ describe('durable publication dispatch', () => {
     expect(test.prisma.telegramManagedPost.updateMany).not.toHaveBeenCalled();
   });
 
+  it('tries the next sender in the same claim after a sender refusal', async () => {
+    const test = setup();
+    test.journal.summarise
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // admission
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // before send
+      .mockResolvedValue({
+        state: 'BLOCKED',
+        retryAt: null,
+        senderRefused: true,
+      });
+    const contexts: Array<Set<string> | undefined> = [];
+    test.publication.publishManagedPost.mockImplementation(async () => {
+      const context = managedPostDeliveryContext.getStore();
+      contexts.push(context?.refusedSenders);
+      if (contexts.length === 1) throw new Error('bot revoked');
+      return { status: 'PUBLISHED' };
+    });
+
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
+    expect(contexts[1]).toBe(contexts[0]);
+    expect(test.prisma.telegramManagedPost.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'FAILED' }),
+      }),
+    );
+  });
+
+  it('stops after the last sender refuses and leaves the post blocked', async () => {
+    const test = setup();
+    test.journal.summarise
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // admission
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // before send
+      .mockResolvedValue({
+        state: 'BLOCKED',
+        retryAt: null,
+        senderRefused: true,
+      });
+    test.publication.publishManagedPost.mockRejectedValue(new Error('refused'));
+
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(4);
+    expect(test.prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'FAILED',
+          deliveryNextAttemptAt: null,
+        }),
+      }),
+    );
+  });
+
+  it('does not try another sender after a content rejection', async () => {
+    const test = setup();
+    test.journal.summarise
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // admission
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // before send
+      .mockResolvedValue({ state: 'BLOCKED', retryAt: null });
+    test.publication.publishManagedPost.mockRejectedValue(
+      new Error('too long'),
+    );
+
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(1);
+  });
+
   it('fences preparation resuming after deadline before any remote call', async () => {
     const prisma = {
       telegramManagedPost: { count: jest.fn().mockResolvedValue(0) },

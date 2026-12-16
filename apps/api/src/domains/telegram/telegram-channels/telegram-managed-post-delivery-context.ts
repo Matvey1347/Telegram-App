@@ -6,6 +6,9 @@ export const managedPostDeliveryContext = new AsyncLocalStorage<{
   postId: string;
   owner: string;
   signal: AbortSignal;
+  // Senders (BOT:<id>) that refused this post during the current claim; the
+  // publisher adds to it so a failover never returns to a refused sender.
+  refusedSenders?: Set<string>;
 }>();
 
 /** Fences a preflight that resumes after its dispatcher deadline or process lease. */
