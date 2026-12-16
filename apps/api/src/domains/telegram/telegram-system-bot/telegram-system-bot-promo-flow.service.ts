@@ -203,11 +203,16 @@ export class TelegramSystemBotPromoFlowService {
           },
         });
         if (!claimed.count) return false;
+        const member = await tx.workspaceMember.findFirstOrThrow({
+          where: { userId: scope.userId, workspaceId: scope.workspaceId },
+          select: { id: true },
+        });
         await tx.promo.create({
           data: {
             id: workflow.id,
             workspaceId: scope.workspaceId,
             createdByUserId: scope.userId,
+            assignedMemberId: member.id,
             title:
               (
                 content.sourceTitle ||

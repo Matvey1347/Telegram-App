@@ -85,6 +85,7 @@ describe('promo creation through System Bot updates', () => {
     const prisma = {
       $transaction: async (fn: any) =>
         fn({
+          workspaceMember: { findFirstOrThrow: async () => ({ id: 'member' }) },
           telegramSystemBotWorkflow: {
             updateMany: async ({ where }: any) => {
               if (row.status !== 'ACTIVE' || row.version !== where.version)
@@ -189,6 +190,7 @@ describe('promo creation through System Bot updates', () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({
       workspaceId: 'workspace',
+      assignedMemberId: 'member',
       isClient: true,
       text: 'See https://new.test',
       formattedHtml: '<a href="https://new.test">See</a>',
