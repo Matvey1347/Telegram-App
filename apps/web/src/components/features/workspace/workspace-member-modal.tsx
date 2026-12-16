@@ -40,6 +40,7 @@ export function WorkspaceMemberModal({
   roles,
   rolesLoading,
   rolesError,
+  loading = false,
 }: {
   open: boolean;
   mode: "create" | "edit";
@@ -52,6 +53,7 @@ export function WorkspaceMemberModal({
   roles: WorkspaceRoleContract[];
   rolesLoading: boolean;
   rolesError: boolean;
+  loading?: boolean;
 }) {
   const [identityMode, setIdentityMode] = useState<"username" | "account">(
     "username",
@@ -128,6 +130,7 @@ export function WorkspaceMemberModal({
     <Modal
       open={open}
       onClose={onClose}
+      loading={loading}
       title={
         mode === "create"
           ? "Add Member"
@@ -286,7 +289,7 @@ export function WorkspaceMemberModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={!watch("roleDefinitionId")}>
+          <Button type="submit" loading={loading} disabled={!watch("roleDefinitionId")}>
             {mode === "create" ? "Add" : "Save"}
           </Button>
         </div>

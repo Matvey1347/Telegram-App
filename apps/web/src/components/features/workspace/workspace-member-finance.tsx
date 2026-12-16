@@ -269,6 +269,7 @@ export function WorkspaceMemberFinance({
       <Modal
         open={salaryAction !== null}
         onClose={closeSalaryAction}
+        loading={mutation.isPending}
         title={salaryAction === "pay" ? "Pay salary" : "Invest salary"}
         titleIcon={
           salaryAction === "pay" ? (
@@ -310,26 +311,17 @@ export function WorkspaceMemberFinance({
             </FormField>
           ) : null}
         </div>
-        {mutation.error ? (
-          <p className="mt-2 text-sm text-rose-300">
-            {(
-              mutation.error as {
-                response?: { data?: { message?: string } };
-              }
-            ).response?.data?.message ?? "Operation failed"}
-          </p>
-        ) : null}
         <div className="mt-5 flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={closeSalaryAction}>
             Cancel
           </Button>
           <Button
             type="button"
+            loading={mutation.isPending}
             disabled={
               enteredAmount <= 0 ||
               enteredAmount > maximum ||
-              (salaryAction === "pay" && !accountId) ||
-              mutation.isPending
+              (salaryAction === "pay" && !accountId)
             }
             onClick={() => mutation.mutate()}
           >

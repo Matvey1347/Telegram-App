@@ -322,6 +322,7 @@ export function RolesWorkspace() {
       <Modal
         open={!!assigning}
         onClose={() => setAssigning(null)}
+        loading={assign.isPending}
         title={`Assign ${assigning?.name ?? "role"}`}
         size="sm"
       >
@@ -378,7 +379,8 @@ export function RolesWorkspace() {
             {assignedCount} selected
           </span>
           <Button
-            disabled={assign.isPending || !assigning || assignedCount === 0}
+            loading={assign.isPending}
+            disabled={!assigning || assignedCount === 0}
             onClick={() =>
               assigning &&
               assign.mutate({ roleId: assigning.id, ids: [...memberIds] })
@@ -391,6 +393,8 @@ export function RolesWorkspace() {
       <ConfirmDeleteModal
         open={!!deleting}
         onClose={() => setDeleting(null)}
+        autoCloseOnConfirm={false}
+        pending={remove.isPending}
         onConfirm={() =>
           deleting ? remove.mutateAsync(deleting.id) : Promise.resolve()
         }

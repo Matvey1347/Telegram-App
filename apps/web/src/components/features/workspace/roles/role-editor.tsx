@@ -147,6 +147,7 @@ export function RoleEditor({
     <Modal
       open={open}
       onClose={onClose}
+      loading={saving}
       title={role ? `Edit ${role.name}` : "Create role"}
       size="xl"
     >
@@ -356,8 +357,8 @@ export function RoleEditor({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={!name.trim() || saving}>
-            {saving ? "Saving…" : "Save role"}
+          <Button type="submit" loading={saving} disabled={!name.trim()}>
+            Save role
           </Button>
         </div>
       </form>

@@ -62,7 +62,24 @@ it("keeps the form open after a failed create so the same name can be retried", 
   const input = form.getByLabelText("navigation.workspaceName");
   fireEvent.change(input, { target: { value: "My workspace" } });
   fireEvent.click(form.getByRole("button", { name: "navigation.createWorkspace" }));
-  expect(await form.findByRole("alert")).toHaveTextContent("navigation.createWorkspaceError");
+  await waitFor(() => expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy"));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(form.queryByRole("alert")).toBeNull();
   expect(input).toHaveValue("My workspace");
   expect(switchWorkspace).not.toHaveBeenCalled();
+});
+
+it("shows the body loader and disables the footer while the workspace is being created", async () => {
+  setup();
+  let resolve!: (value: WorkspaceInfo) => void;
+  vi.spyOn(workspacesApi, "create").mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+  fireEvent.click(screen.getByRole("button", { name: "navigation.createWorkspace" }));
+  const form = within(screen.getByRole("dialog"));
+  fireEvent.change(form.getByLabelText("navigation.workspaceName"), { target: { value: "Busy" } });
+  fireEvent.click(form.getByRole("button", { name: "navigation.createWorkspace" }));
+  await waitFor(() => expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true"));
+  expect(form.getByRole("button", { name: "navigation.createWorkspace" })).toBeDisabled();
+  expect(screen.queryByText(/Processing/i)).toBeNull();
+  resolve({ id: "x", name: "Busy", role: "owner" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
