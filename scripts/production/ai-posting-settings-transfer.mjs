@@ -22,7 +22,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { homedir } from "node:os";
+import {
+  masked,
+  redact,
+  redactDeep,
+  sensitiveKey,
+} from "./ai-posting-settings-transfer-redact.mjs";
+export { redact, redactDeep } from "./ai-posting-settings-transfer-redact.mjs";
+import { args, productionApi } from "./ai-posting-settings-transfer-io.mjs";
+export { args, ownerCredentials } from "./ai-posting-settings-transfer-io.mjs";
 
 /** Editorial fields the transfer writes; watermark, sources, avoidances and the rest stay as on prod. */
 export const TRANSFER_FIELDS = [
@@ -66,23 +74,9 @@ export function transferConfiguration(prod, source) {
   return next;
 }
 
-const sensitiveKey =
-  /token|secret|password|passwd|cookie|session|api.?key|credential|authorization/iu;
-/** Redacts credentials in URLs, token-like query values and bot tokens inside any printed text. */
-export function redact(text) {
-  return String(text)
-    .replace(/(https?:\/\/)[^/\s:@]+:[^/\s@]+@/giu, "$1<скрыто>@")
-    .replace(
-      /([?&](?:token|key|secret|sig|signature|access_token|auth)=)[^&\s)"]+/giu,
-      "$1<скрыто>",
-    )
-    .replace(/\b\d{6,12}:[A-Za-z0-9_-]{30,}\b/gu, "<скрыт токен бота>");
-}
-const masked = (value) =>
-  `<скрыто: ${canonical(value).length} симв., sha256 ${contentHash(value).slice(0, 12)}>`;
 function show(key, value) {
   if (sensitiveKey.test(key)) return masked(value);
-  const text = redact(JSON.stringify(value) ?? "нет");
+  const text = redact(JSON.stringify(redactDeep(value)) ?? "нет");
   return text.length > 140 ? `${text.slice(0, 140)}…` : text;
 }
 
@@ -117,23 +111,6 @@ export function settingsDiff(before, after) {
       );
   }
   return lines;
-}
-
-export function ownerCredentials(text) {
-  const block =
-    text.split(/^# Main Account Matvii\s*$/mu)[1]?.split(/^#/mu)[0] ?? "";
-  const value = (name) =>
-    block
-      .match(new RegExp(`^${name}=(.*)$`, "mu"))?.[1]
-      ?.trim()
-      .replace(/^(['"])(.*)\1$/u, "$2");
-  const email = value("login");
-  const password = value("password");
-  if (!email || !password)
-    throw new Error(
-      "В .env.users нет login/password в блоке «Main Account Matvii».",
-    );
-  return { email, password };
 }
 
 /** Reads prod and checks it is exactly the expected workspace and channel (ids and names). */
@@ -182,11 +159,12 @@ function sameIdentity(a, b, what) {
  * Core flow with injected I/O, so the safety rules are testable without the network.
  * io: { api(method, path, {workspace, body}), readJson(path), writeJson(path, value), log(line), now() }
  */
-export async function run(options, io) {
+/** Checks that need no network: command, owner approval, identity and the files each command needs. */
+export function preflight(options) {
   const { command } = options;
   if (!["diff", "apply", "rollback"].includes(command))
     throw new Error("Команда: diff | apply | rollback.");
-  if (command !== "diff" && !options.ownerApproved)
+  if (command !== "diff" && options.ownerApproved !== true)
     throw new Error(
       "Запись на прод только после слова владельца «закинь на прод»: добавь --owner-approved.",
     );
@@ -195,6 +173,20 @@ export async function run(options, io) {
     throw new Error(
       "Нужны --workspace-id, --workspace-name, --channel и --channel-title.",
     );
+  const needs = {
+    diff: ["file"],
+    apply: ["file", "snapshot"],
+    rollback: ["receipt"],
+  }[command];
+  const missing = needs.filter((name) => !options[name]);
+  if (missing.length)
+    throw new Error(`Нужны: ${missing.map((name) => `--${name}`).join(", ")}.`);
+  return expected;
+}
+
+export async function run(options, io) {
+  const { command } = options;
+  const expected = preflight(options);
   const stamp = io.now().toISOString().replace(/[:.]/gu, "-");
   const path = `/telegram-channels/${expected.channelId}/ai-posting`;
 
@@ -231,10 +223,9 @@ export async function run(options, io) {
       },
     });
     const after = (await identify(io.api, expected)).settings;
-    const left = settingsDiff(before.configuration, after.configuration);
-    if (left.length)
+    if (contentHash(after.configuration) !== before.configurationHash)
       throw new Error(
-        `После отката конфигурация не совпадает со снимком «до»:\n${left.join("\n")}`,
+        `После отката конфигурация не совпадает со снимком «до» (sha256 отличается):\n${settingsDiff(before.configuration, after.configuration).join("\n") || "отличается порядок элементов"}`,
       );
     io.log(
       `откат выполнен: версия ${after.configurationVersion}, конфигурация совпадает со снимком «до»`,
@@ -284,13 +275,20 @@ export async function run(options, io) {
     io.log("отличий нет, запись не нужна");
     return { code: 0 };
   }
-  await io.api("PUT", path, {
+  const written = await io.api("PUT", path, {
     workspace: workspaceId,
     body: {
       configuration: target,
       expectedConfigurationVersion: settings.configurationVersion,
     },
   });
+  if (
+    !Number.isInteger(written?.configurationVersion) ||
+    !written?.configuration
+  )
+    throw new Error(
+      "PUT не вернул записанную конфигурацию: проверь прод вручную перед откатом.",
+    );
   const after = (await identify(io.api, expected)).settings;
   const receiptPath = join(
     options.out,
@@ -301,10 +299,16 @@ export async function run(options, io) {
     ...expected,
     snapshotPath: resolve(options.snapshot),
     versionBefore: settings.configurationVersion,
-    writtenVersion: after.configurationVersion,
-    writtenHash: contentHash(after.configuration),
-    writtenConfiguration: after.configuration,
+    writtenVersion: written.configurationVersion,
+    writtenHash: contentHash(written.configuration),
+    writtenConfiguration: written.configuration,
   });
+  if (after.configurationVersion !== written.configurationVersion) {
+    io.log(
+      `после записи (версия ${written.configurationVersion}) настройки уже изменил кто-то другой (версия ${after.configurationVersion}); откат по квитанции ${receiptPath} будет остановлен, нужна ручная проверка`,
+    );
+    return { code: 2, receiptPath };
+  }
   const pick = (value) =>
     Object.fromEntries(
       TRANSFER_FIELDS.filter((key) => Object.hasOwn(target, key)).map((key) => [
@@ -312,7 +316,13 @@ export async function run(options, io) {
         value[key],
       ]),
     );
-  const left = settingsDiff(pick(target), pick(after.configuration));
+  const left =
+    contentHash(pick(target)) === contentHash(pick(after.configuration))
+      ? []
+      : [
+          settingsDiff(pick(target), pick(after.configuration)).join("\n") ||
+            "отличается порядок элементов",
+        ];
   io.log(
     `записано: версия ${settings.configurationVersion} → ${after.configurationVersion}; квитанция для отката: ${receiptPath}`,
   );
@@ -326,62 +336,20 @@ export async function run(options, io) {
   return { code: 0, receiptPath };
 }
 
-function args(argv) {
-  const [command, ...rest] = argv;
-  const options = { command };
-  const names = {
-    channel: "channelId",
-    "channel-title": "channelTitle",
-    "workspace-id": "workspaceId",
-    "workspace-name": "workspaceName",
-  };
-  for (let index = 0; index < rest.length; index += 1) {
-    const key = rest[index].replace(/^--/u, "");
-    if (key === "owner-approved") options.ownerApproved = true;
-    else options[names[key] ?? key] = rest[++index];
-  }
-  options.out = resolve(options.out ?? ".");
-  return options;
-}
-
-async function productionApi() {
-  const base = process.env.PRODUCTION_API_URL ?? "https://api.nexeloq.com/api";
-  if (!base.startsWith("https://"))
-    throw new Error("PRODUCTION_API_URL must be HTTPS.");
-  const users = readFileSync(
-    process.env.NEXELOQ_USERS_FILE ??
-      join(homedir(), "Documents/Telegram-App/.env.users"),
-    "utf8",
-  );
-  const call = async (method, path, { token, workspace, body } = {}) => {
-    const response = await fetch(`${base}${path}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(workspace ? { "x-workspace-id": workspace } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    const text = await response.text();
-    const data = text ? JSON.parse(text) : null;
-    if (!response.ok)
-      throw new Error(
-        redact(
-          `${method} ${path}: HTTP ${response.status} ${data?.message ?? ""}`.trim(),
-        ),
-      );
-    return data;
-  };
-  const login = await call("POST", "/auth/login", {
-    body: ownerCredentials(users),
-  });
-  return (method, path, options = {}) =>
-    call(method, path, { ...options, token: login.accessToken });
-}
-
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const options = args(process.argv.slice(2));
+  let options;
+  try {
+    options = args(process.argv.slice(2));
+  } catch (error) {
+    console.error(`[transfer] ${redact(error.message)}`);
+    process.exit(1);
+  }
+  try {
+    preflight(options);
+  } catch (error) {
+    console.error(`[transfer] ${redact(error.message)}`);
+    process.exit(1);
+  }
   mkdirSync(options.out, { recursive: true });
   productionApi()
     .then((api) =>

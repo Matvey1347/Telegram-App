@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  args,
   contentHash,
+  redactDeep,
   ownerCredentials,
+  preflight,
   redact,
   run,
   settingsDiff,
@@ -25,6 +28,7 @@ function fakeProd({
   },
   normalize = (value) => value,
   fail,
+  afterPut,
 } = {}) {
   const state = {
     version: 3,
@@ -59,7 +63,12 @@ function fakeProd({
     state.writes.push(body);
     state.version += 1;
     state.configuration = normalize(body.configuration);
-    return { configurationVersion: state.version };
+    const written = {
+      configurationVersion: state.version,
+      configuration: state.configuration,
+    };
+    afterPut?.(state);
+    return written;
   };
   const io = {
     api,
@@ -312,5 +321,134 @@ test("owner credentials come from the Main Account block only, quotes stripped",
   assert.throws(
     () => ownerCredentials("# Secondary Account\nlogin=a\n"),
     /Main Account Matvii/u,
+  );
+});
+
+test("a concurrent edit between the write and the check is reported and blocks the rollback", async () => {
+  let once = true;
+  const { state, io } = fakeProd({
+    afterPut: (prod) => {
+      if (!once) return;
+      once = false;
+      prod.version += 1;
+      prod.configuration = { ...prod.configuration, style: "someone else" };
+    },
+  });
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  const applied = await run(
+    { command: "apply", ...base, snapshot: snapshotPath, ownerApproved: true },
+    io,
+  );
+  assert.equal(applied.code, 2);
+  assert.equal(state.files.get(applied.receiptPath).writtenVersion, 4);
+  await assert.rejects(
+    run(
+      {
+        command: "rollback",
+        ...base,
+        receipt: applied.receiptPath,
+        ownerApproved: true,
+      },
+      io,
+    ),
+    /Откат остановлен/u,
+  );
+  assert.equal(state.configuration.style, "someone else");
+});
+
+test("a rollback that only reorders list items is not a match", async () => {
+  const { io } = fakeProd({
+    configuration: {
+      style: "old",
+      spheres: [
+        { id: "s1", name: "Ранок" },
+        { id: "s0", name: "Ніч" },
+      ],
+    },
+    normalize: (value) => ({
+      ...value,
+      spheres: [...(value.spheres ?? [])].reverse(),
+    }),
+  });
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  const applied = await run(
+    { command: "apply", ...base, snapshot: snapshotPath, ownerApproved: true },
+    io,
+  );
+  await assert.rejects(
+    run(
+      {
+        command: "rollback",
+        ...base,
+        receipt: applied.receiptPath,
+        ownerApproved: true,
+      },
+      io,
+    ),
+    /sha256 отличается/u,
+  );
+});
+
+test("nested secrets and bearer tokens are never printed", () => {
+  const value = {
+    sources: [{ url: "https://x.test", auth: { accessToken: "ZZ-SECRET-1" } }],
+    note: "Bearer ZZ-SECRET-2",
+  };
+  const text =
+    JSON.stringify(redactDeep(value)) +
+    settingsDiff({ ending: "" }, { ending: value }).join("\n");
+  assert.ok(
+    !text.includes("ZZ-SECRET-1") && !text.includes("ZZ-SECRET-2"),
+    text,
+  );
+  assert.equal(
+    redact("POST /x: HTTP 401 Bearer abc.def-ghi"),
+    "POST /x: HTTP 401 Bearer <скрыто>",
+  );
+});
+
+test("the argument parser accepts only known flags and a bare --owner-approved", async () => {
+  assert.throws(
+    () => args(["apply", "--ownerApproved", "false"]),
+    /Неизвестный аргумент/u,
+  );
+  assert.throws(() => args(["apply", "--channel"]), /Нет значения/u);
+  assert.throws(
+    () => args(["apply", "--channel", "--owner-approved"]),
+    /Нет значения/u,
+  );
+  assert.equal(
+    args(["apply", "--channel", "ch-1", "--owner-approved"]).ownerApproved,
+    true,
+  );
+  const { state, io } = fakeProd();
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  await assert.rejects(
+    run(
+      {
+        command: "apply",
+        ...base,
+        snapshot: snapshotPath,
+        ownerApproved: "false",
+      },
+      io,
+    ),
+    /закинь на прод/u,
+  );
+  assert.equal(state.writes.length, 0);
+});
+
+test("preflight refuses before any network call", () => {
+  assert.throws(
+    () => preflight({ command: "apply", ...base, snapshot: "s.json" }),
+    /закинь на прод/u,
+  );
+  assert.throws(
+    () => preflight({ command: "apply", ...base, ownerApproved: true }),
+    /--snapshot/u,
+  );
+  assert.throws(
+    () => preflight({ command: "diff", ...base, channelTitle: "" }),
+    /--channel-title/u,
   );
 });
