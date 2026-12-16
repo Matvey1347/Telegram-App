@@ -160,8 +160,8 @@ describe('publication notification settings', () => {
         parts: expect.arrayContaining([{ text: 'One', href: 'https://t.me/one', strong: true }]),
       }));
     }
-    expect(preview.scheduledConfirmation[0].parts?.[1].text).toBe('Пост заплановано');
-    expect(preview.publishedConfirmation[0].parts?.[1].text).toBe('Пости опубліковано');
+    expect(preview.scheduledConfirmation[0].parts?.[0].text).toBe('Пост заплановано');
+    expect(preview.publishedConfirmation[0].parts?.[0].text).toBe('Пости опубліковано');
     expect(prisma.workspace.update).not.toHaveBeenCalled();
   });
 });

@@ -147,37 +147,18 @@ describe("PromoCard", () => {
     expect(screen.queryByText(/\*\*/)).not.toBeInTheDocument();
   });
 
-  it("sends a copy with a new invite link without saving the promo", async () => {
-    const oldLink = {
-      id: "old-link",
-      telegramChannelId: "channel-1",
-      url: "https://t.me/+old",
-      name: "Old link",
-      joinedCount: 0,
-      requestedCount: 0,
-      isRevoked: false,
-      isDefaultForChannel: true,
-    };
-    const newLink = {
-      ...oldLink,
-      id: "new-link",
-      url: "https://t.me/+new",
-      name: "New link",
-      isDefaultForChannel: false,
-    };
-    mocks.getInitialInviteLinks.mockResolvedValue([oldLink]);
-    mocks.getAllInviteLinks.mockResolvedValue([oldLink, newLink]);
+  it("sends the loaded promo to the bot without invite link selection or saving", async () => {
     mocks.sendPostPreview.mockResolvedValue({ status: "SENT" });
     const onEdit = vi.fn();
     const onDelete = vi.fn();
     mocks.getPromo.mockResolvedValue({
       ...promo,
-      text: "Join https://t.me/+old",
+      text: "Join {{invite_link}} or https://t.me/+kept",
       buttonRows: [
-        [{ text: "Join", url: "https://t.me/+old", style: "primary" }],
+        [{ text: "Join", url: "{{invite_link}}", style: "primary" }],
       ],
-      defaultInviteLinkId: oldLink.id,
-      defaultInviteLink: oldLink,
+      defaultInviteLinkId: "old-link",
+      defaultInviteLink: { id: "old-link", url: "https://t.me/+old" },
     });
     render(
       <QueryClientProvider
@@ -196,81 +177,26 @@ describe("PromoCard", () => {
       screen.getByRole("menuitem", { name: "Send to bot" }),
     );
     expect(await screen.findByText("✨")).toBeInTheDocument();
-    await userEvent.click(
-      await screen.findByRole("button", { name: /Old link/ }),
-    );
-    await userEvent.click(
-      await screen.findByRole("button", { name: /New link/ }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Send to bot" }));
+    expect(screen.queryByText("Invite link")).not.toBeInTheDocument();
+    const send = screen.getByRole("button", { name: "Send to bot" });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
 
     await waitFor(() =>
       expect(mocks.sendPostPreview).toHaveBeenCalledWith(
         expect.objectContaining({
-          text: "Join https://t.me/+new",
+          text: "Join https://t.me/+old or https://t.me/+kept",
           buttonRows: [
-            [{ text: "Join", url: "https://t.me/+new", style: "primary" }],
+            [{ text: "Join", url: "https://t.me/+old", style: "primary" }],
           ],
         }),
       ),
     );
     expect(mocks.getPromo).toHaveBeenCalledWith("promo-1");
+    expect(mocks.getInitialInviteLinks).not.toHaveBeenCalled();
+    expect(mocks.getAllInviteLinks).not.toHaveBeenCalled();
     expect(onEdit).not.toHaveBeenCalled();
     expect(onDelete).not.toHaveBeenCalled();
-  });
-
-  it("uses the channel Main link instead of the formerly saved promo link", async () => {
-    mocks.getInitialInviteLinks.mockClear();
-    const savedLink = {
-      id: "saved-link",
-      telegramChannelId: "channel-1",
-      url: "https://t.me/+saved",
-      name: "Saved link",
-      joinedCount: 0,
-      requestedCount: 0,
-      isRevoked: false,
-    };
-    const mainLink = {
-      ...savedLink,
-      id: "main",
-      name: "Main",
-      url: "https://t.me/+main",
-      isDefaultForChannel: true,
-    };
-    mocks.getInitialInviteLinks.mockResolvedValue([mainLink]);
-    mocks.getPromo.mockResolvedValue({
-      ...promo,
-      text: "Join https://t.me/+saved",
-      defaultInviteLinkId: savedLink.id,
-      defaultInviteLink: savedLink,
-    });
-    render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <PromoCard promo={promo} onEdit={vi.fn()} onDelete={vi.fn()} />
-      </QueryClientProvider>,
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Actions for Крео 1" }),
-    );
-    await userEvent.click(
-      screen.getByRole("menuitem", { name: "Send to bot" }),
-    );
-    expect(await screen.findByRole("button", { name: /Main/ })).toBeEnabled();
-    expect(mocks.getInitialInviteLinks).toHaveBeenCalledWith(
-      "channel-1",
-      undefined,
-      [],
-    );
-    expect(screen.getByText("The bot will receive this link:")).toBeVisible();
-    expect(
-      within(
-        screen.getByText("The bot will receive this link:").parentElement!,
-      ).getByText("https://t.me/+main"),
-    ).toBeVisible();
   });
 
   it("does not send when the full promo cannot be loaded", async () => {

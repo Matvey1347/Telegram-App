@@ -7,7 +7,7 @@ import type { Promo } from "@/lib/api";
 import type { ReusablePromoPost } from "./promo-invite-template";
 
 export type PromoFormPayload = {
-  telegramChannelId: string;
+  telegramChannelId?: string | null;
   assignedMemberId?: string | null;
   iconId?: string | null;
   title: string;

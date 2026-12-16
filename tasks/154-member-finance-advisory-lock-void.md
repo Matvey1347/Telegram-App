@@ -3,7 +3,7 @@ id: 154
 title: Деньги: блокировка member-finance через $queryRaw падает на void (выплата комиссии, распределение прибыли)
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 2
 depends: []
 links: issue #481, PR #482; находка из задачи 144 (PR #464); apps/api/src/prisma/postgres-advisory-lock.ts
@@ -30,3 +30,5 @@ Critical по деньгам. `MemberFinanceService.lockMemberFinance` (`apps/ap
 
 проверено: 2026-12-15 UTC, версия Nexeloq API 2059d501, workspace `Test`. Данные с маркером ZZ-R158-MF: комиссия продавца 10% включена в настройках Test, счёт USD, сделка с продавцом-участником и размещением в «Test 2» на 100 USD, платёж 100 с распределением. `member-finance/:id` показал commissionEarned 10, payable 10. Выплата комиссии (`pay`) 6 и вложение комиссии (`invest-salary`) 4 прошли с 201, без ошибки `void`; после них commissionSettled 10, payable 0, вложений 4. Обе операции берут `lockMemberFinance`. Распределение прибыли (`distributeReinvestment`) через HTTP недоступно: в `member-finance.controller.ts` нет маршрута (метод вызывается только из сервиса и тестов), на проде не проверялось; покрыто регрессией на PostgreSQL из PR #482. Очистка через приложение: платёж по сделке, сделка, счёт (деактивирован) удалены, настройки комиссии возвращены (выключена, 0). Приложение не удаляет выплату комиссии и вложение: в `Test` остались 2 записи MemberCompensationSettlement (cmxpah70j00130ctd3wkakksy, cmxpah8kv00150ctd768mcf62), Investment cmxpah8i500140ctdlp39cbkn и расходная транзакция cmxpah6xx00120ctde4rpp4k4 (все ZZ-R158, только тестовый workspace).
 
+
+проверено: 2026-12-16 UTC, версия Nexeloq API ce06ad7c4100eb0c0e8a7e13cfd6604a561b83a6 содержит коммит PR #482; preflight для одного приватного тестового канала пройден. Координатор принял проверку выплаты и вложения комиссии от 2026-12-15: обе операции берут lockMemberFinance и прошли без ошибки void. Распределение прибыли не имеет HTTP-маршрута и на проде не проверено; блокировка покрыта регрессией на PostgreSQL из PR #482. По сообщению координатора, четыре оставшиеся записи ZZ-R158 в Test удалены им напрямую из БД, после чего выплат и вложений в Test стало 0.
