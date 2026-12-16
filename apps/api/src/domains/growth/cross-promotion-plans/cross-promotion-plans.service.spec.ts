@@ -483,7 +483,6 @@ describe('CrossPromotionPlansService', () => {
     });
     await service.updateCompleted('user-1', 'plan-1', {
       ...payload,
-      partnerChannelIds: ['legacy-partner'],
       targets: [
         {
           telegramChannelId: 'target-1',

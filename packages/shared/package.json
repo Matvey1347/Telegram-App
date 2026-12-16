@@ -17,6 +17,10 @@
       "types": "./src/nexeloq-icons.ts",
       "default": "./dist/nexeloq-icons.js"
     },
+    "./chat-viewport": {
+      "types": "./src/chat-viewport.ts",
+      "default": "./dist/chat-viewport.js"
+    },
     "./telegram-spoilers": {
       "types": "./src/telegram-spoilers.ts",
       "default": "./dist/telegram-spoilers.js"

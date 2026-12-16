@@ -147,7 +147,7 @@ export const CrmMessageComposer = forwardRef<
       clearSent(key);
     }
   };
-  const chromeClass = `shrink-0 border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 md:px-3 ${colors.chrome}`;
+  const chromeClass = `shrink-0 border-t px-2 pb-[max(0.5rem,var(--chat-safe-bottom,env(safe-area-inset-bottom)))] pt-2 md:px-3 ${colors.chrome}`;
   if (edit) return <div className={chromeClass}>
     <CrmInlineMessageEditor key={edit.messageId} edit={edit} disabled={disabled || sending} />
   </div>;
