@@ -289,7 +289,6 @@ export async function run(options, io) {
     throw new Error(
       "PUT не вернул записанную конфигурацию: проверь прод вручную перед откатом.",
     );
-  const after = (await identify(io.api, expected)).settings;
   const receiptPath = join(
     options.out,
     `receipt-${expected.channelId}-${stamp}.json`,
@@ -303,6 +302,8 @@ export async function run(options, io) {
     writtenHash: contentHash(written.configuration),
     writtenConfiguration: written.configuration,
   });
+  // The receipt is saved before any further read: rollback must stay possible if that read fails.
+  const after = (await identify(io.api, expected)).settings;
   if (after.configurationVersion !== written.configurationVersion) {
     io.log(
       `после записи (версия ${written.configurationVersion}) настройки уже изменил кто-то другой (версия ${after.configurationVersion}); откат по квитанции ${receiptPath} будет остановлен, нужна ручная проверка`,
@@ -357,7 +358,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         api,
         readJson: (file) => JSON.parse(readFileSync(file, "utf8")),
         writeJson: (file, value) => {
-          writeFileSync(file, JSON.stringify(value, null, 1));
+          writeFileSync(file, JSON.stringify(value, null, 1), { mode: 0o600 });
           chmodSync(file, 0o600);
         },
         log: (line) => console.log(line),

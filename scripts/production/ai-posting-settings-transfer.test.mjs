@@ -286,6 +286,34 @@ test("API errors stop the flow without a write", async () => {
   assert.equal(state.writes.length, 0);
 });
 
+test("the receipt is saved even when the read after the write fails", async () => {
+  let putDone = false;
+  const { state, io } = fakeProd({
+    fail: (method) => (method === "GET" ? putDone : false),
+    afterPut: () => {
+      putDone = true;
+    },
+  });
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  await assert.rejects(
+    run(
+      {
+        command: "apply",
+        ...base,
+        snapshot: snapshotPath,
+        ownerApproved: true,
+      },
+      io,
+    ),
+    /HTTP 500/u,
+  );
+  assert.equal(state.writes.length, 1);
+  assert.ok(
+    [...state.files.keys()].some((file) => file.includes("receipt-")),
+    "the receipt for rollback exists",
+  );
+});
+
 test("the diff never prints secrets", () => {
   const lines = settingsDiff(
     {
