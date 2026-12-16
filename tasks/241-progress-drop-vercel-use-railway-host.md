@@ -3,7 +3,7 @@ id: 241
 title: Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 241
 depends: []
 links: tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs
