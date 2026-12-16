@@ -230,6 +230,35 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     });
   });
 
+  it('discovers links of a public channel known only by username through the same path', async () => {
+    const publicChannel = {
+      ...channel('channel-pub'),
+      username: 'public_test',
+      telegramChatId: null as unknown as string,
+      telegramAccessHash: null as unknown as string,
+    };
+    const { access, mtproto, service, catalog, membership } = setup(
+      [publicChannel],
+      [],
+    );
+    access.mtprotoChannelReference.mockImplementation(
+      (value: { username: string | null }) => ({ username: value.username }),
+    );
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: { username: 'public_test' } }),
+    );
+    expect(catalog.map(({ telegramChannelId }) => telegramChannelId)).toEqual([
+      'channel-pub',
+      'channel-pub',
+      'channel-pub',
+    ]);
+    expect(membership.record).toHaveBeenCalled();
+    expect(result.details).toMatchObject({ complete: 1, imported: 3 });
+  });
+
   it('writes nothing and builds no attribution when every link is already known', async () => {
     const { prisma, attribution, service } = setup(
       [channel('channel-a')],
