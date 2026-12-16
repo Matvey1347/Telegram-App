@@ -198,11 +198,10 @@ describe("PromoFormModal", () => {
     expect(titleRow).toHaveClass("sm:grid-cols-[auto_minmax(0,1fr)]");
     expect(screen.getByTestId("telegram-text-editor")).toBeInTheDocument();
 
+    expect(screen.queryByText(/invite_link/)).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", {
-        name: "Replace links with {{invite_link}}",
-      }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /Replace links with/ }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Add Telegram buttons")).not.toBeInTheDocument();
   });
 
@@ -404,69 +403,54 @@ describe("PromoFormModal", () => {
     expect(mocks.getInitialInviteLink).not.toHaveBeenCalled();
   });
 
-  it("quick-sends the rendered promo with the selected invite link without saving", async () => {
+  it("sends the promo to the bot as saved, with its legacy link, without invite link selection", async () => {
     const onSubmit = vi.fn();
-    mocks.getInitialInviteLink.mockResolvedValue([
-      {
-        id: "default-link",
-        telegramChannelId: "channel-1",
-        name: "Fresh campaign link",
-        url: "https://t.me/+fresh-campaign",
-        joinedCount: 0,
-        requestedCount: 0,
-        isRevoked: false,
-        isDefaultForChannel: true,
-      },
-    ]);
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
     render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
         <PromoFormModal
           open
           title="Edit Promo"
           initial={
             {
               id: "promo-1",
-              title: "Reusable promo",
-              telegramChannelId: "channel-1",
-              defaultInviteLinkId: "default-link",
-              defaultInviteLink: {
-                id: "default-link",
-                url: "https://t.me/+old-campaign",
-              },
-              text: "Join us: https://t.me/+old-campaign",
+              title: "Legacy promo",
+              telegramChannelId: null,
+              isClient: true,
+              defaultInviteLinkId: "old-link",
+              defaultInviteLink: { id: "old-link", url: "https://t.me/+old" },
+              text: "Join {{invite_link}}",
               imageUrls: [],
-              buttonRows: [
-                [{ text: "Join", url: "https://t.me/+old-campaign" }],
-              ],
+              buttonRows: [[{ text: "Join", url: "{{invite_link}}" }]],
             } as never
           }
-          channels={[{ id: "channel-1", title: "Channel" } as never]}
+          channels={[]}
           onClose={vi.fn()}
           onSubmit={onSubmit}
         />
       </QueryClientProvider>,
     );
 
-    const quickSend = await screen.findByRole("button", {
+    const send = await screen.findByRole("button", {
       name: "Send promo to bot",
     });
-    await waitFor(() => expect(quickSend).toBeEnabled());
-    await userEvent.click(quickSend);
-    await screen.findByRole("button", { name: /Fresh campaign link/ });
-    await userEvent.click(screen.getByRole("button", { name: "Send to bot" }));
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
 
     await waitFor(() =>
       expect(mocks.sendPostPreview).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: "Reusable promo",
-          text: "Join us: https://t.me/+fresh-campaign",
-          buttonRows: [[{ text: "Join", url: "https://t.me/+fresh-campaign" }]],
+          title: "Legacy promo",
+          text: "Join https://t.me/+old",
+          buttonRows: [[{ text: "Join", url: "https://t.me/+old" }]],
         }),
       ),
     );
+    expect(screen.queryByText("Invite link")).not.toBeInTheDocument();
+    expect(mocks.getInitialInviteLink).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
