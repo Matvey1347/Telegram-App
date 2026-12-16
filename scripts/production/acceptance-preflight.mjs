@@ -27,7 +27,7 @@ import { pathToFileURL } from "node:url";
 
 // Titles allowed for private acceptance fixtures. The publication smoke
 // imports this same list, so the two guards cannot drift apart.
-export const TEST_CHANNEL_TITLES = Object.freeze(["Test", "Test 2", "Test2", "Test4"]);
+export const TEST_CHANNEL_TITLES = Object.freeze(["Test", "Test 2", "Test2", "Test4", "Test Hi Bot"]);
 export const TEST_CHANNEL_MAX_SUBSCRIBERS = 5;
 // Two-channel publication smoke (ad + VP). It keeps this default and its
 // guard; single-channel acceptance passes --required-channels 1 explicitly.
