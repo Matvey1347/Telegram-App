@@ -79,7 +79,10 @@ export function Modal({
       'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const focusable = () =>
       Array.from(dialog?.querySelectorAll<HTMLElement>(selector) ?? []).filter(
-        (element) => element.getAttribute("aria-hidden") !== "true",
+        (element) =>
+          element.getAttribute("aria-hidden") !== "true" &&
+          !element.closest("[inert]") &&
+          !element.matches(":disabled"),
       );
     const frame = window.requestAnimationFrame(() => {
       if (dialog?.contains(document.activeElement)) return;
@@ -141,7 +144,11 @@ export function Modal({
       >
         <div className="mb-1 flex shrink-0 items-center justify-between gap-2 p-3 pb-2 sm:gap-3 sm:p-5 sm:pb-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            {leadingHeaderAction}
+            {leadingHeaderAction ? (
+              <fieldset disabled={loading} className="contents">
+                {leadingHeaderAction}
+              </fieldset>
+            ) : null}
             <span
               data-modal-title-icon="true"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-800/70 bg-blue-950/40 text-blue-300"
@@ -154,7 +161,11 @@ export function Modal({
             >
               {title}
             </h3>
-            {headerAction}
+            {headerAction ? (
+              <fieldset disabled={loading} className="contents">
+                {headerAction}
+              </fieldset>
+            ) : null}
           </div>
           <button
             type="button"

@@ -1,13 +1,20 @@
 "use client";
 
 import { LoaderCircle, X } from "lucide-react";
-import { type PropsWithChildren, useEffect, useId, useRef } from "react";
+import {
+  type PropsWithChildren,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 
 export function Modal({
   open,
   onClose,
   title,
   children,
+  footer,
   size = "md",
   allowOverflow = false,
   loading = false,
@@ -17,6 +24,8 @@ export function Modal({
   open: boolean;
   onClose: () => void;
   title: string;
+  /** Action row kept outside the scrolling body; disabled while `loading`. */
+  footer?: ReactNode;
   size?: "md" | "sm" | "xl";
   allowOverflow?: boolean;
   loading?: boolean;
@@ -40,7 +49,10 @@ export function Modal({
       'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const focusable = () =>
       Array.from(dialog?.querySelectorAll<HTMLElement>(selector) ?? []).filter(
-        (element) => element.getAttribute("aria-hidden") !== "true",
+        (element) =>
+          element.getAttribute("aria-hidden") !== "true" &&
+          !element.closest("[inert]") &&
+          !element.matches(":disabled"),
       );
     const frame = window.requestAnimationFrame(() => {
       if (dialog?.contains(document.activeElement)) return;
@@ -133,6 +145,13 @@ export function Modal({
             </div>
           ) : null}
         </div>
+        {footer ? (
+          <footer className="shrink-0 border-t border-neutral-800 bg-neutral-900 px-4 py-3 sm:px-5 sm:py-4">
+            <fieldset disabled={loading} className="m-0 min-w-0 border-0 p-0">
+              {footer}
+            </fieldset>
+          </footer>
+        ) : null}
       </div>
     </div>
   );

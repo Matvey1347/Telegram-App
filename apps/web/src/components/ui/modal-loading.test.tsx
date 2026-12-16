@@ -70,4 +70,35 @@ describe("Modal loading state", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("disables header actions while loading", () => {
+    render(
+      <Modal
+        open
+        loading
+        onClose={vi.fn()}
+        title="Back test"
+        leadingHeaderAction={<button type="button">Back to drafts</button>}
+        headerAction={<button type="button">Header tool</button>}
+      >
+        <p>Body</p>
+      </Modal>,
+    );
+    expect(screen.getByRole("button", { name: "Back to drafts" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Header tool" })).toBeDisabled();
+  });
+
+  it("keeps Tab inside the dialog when every control is inert or disabled", () => {
+    render(
+      <Modal open loading onClose={vi.fn()} title="Trap" footer={<button type="button">Save</button>}>
+        <input aria-label="Name" />
+      </Modal>,
+    );
+    const dialog = screen.getByRole("dialog");
+    (screen.getByLabelText("Name") as HTMLElement).focus();
+    const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(dialog).toHaveFocus();
+  });
 });

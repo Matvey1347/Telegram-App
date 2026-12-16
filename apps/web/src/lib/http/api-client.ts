@@ -29,7 +29,10 @@ export async function withFreshApiReads<T>(run: () => Promise<T>): Promise<T> {
 }
 /**
  * Runs a multi-request action (a modal save, a checkout workflow) without the
- * per-request automatic toasts. The caller shows one result alert itself.
+ * per-request automatic *success* alerts; the caller shows one result alert
+ * itself. Failures are still announced so a request that starts in the same
+ * window for an unrelated reason can never fail silently (the caller's own
+ * error alert replaces the matching API one within the dedupe window).
  */
 export async function withQuietApiFeedback<T>(run: () => Promise<T>): Promise<T> {
   quietFeedbackScopes += 1;
@@ -225,7 +228,7 @@ api.interceptors.request.use(async (config) => {
     }
     const feedback = (config as FeedbackAwareConfig).feedback;
     const mode = feedback?.mode || "automatic";
-    if (mode === "managed" || mode === "silent" || quietFeedbackScopes > 0) {
+    if (mode === "managed" || mode === "silent") {
       return config;
     }
     const requestId =
@@ -240,8 +243,11 @@ api.interceptors.request.use(async (config) => {
     (
       config as typeof config & {
         mutationFeedback?: ApiFeedbackConfig;
+        quietSuccessFeedback?: boolean;
       }
     ).mutationFeedback = feedback;
+    (config as typeof config & { quietSuccessFeedback?: boolean }).quietSuccessFeedback =
+      quietFeedbackScopes > 0;
     emitMutationEvent({
       id: requestId,
       phase: "start",
@@ -266,7 +272,12 @@ api.interceptors.response.use(
         mutationFeedback?: ApiFeedbackConfig;
       }
     ).mutationFeedback;
-    if (requestId) {
+    const quietSuccess = (
+      response.config as typeof response.config & {
+        quietSuccessFeedback?: boolean;
+      }
+    ).quietSuccessFeedback;
+    if (requestId && !quietSuccess) {
       emitMutationEvent({
         id: requestId,
         phase: "success",

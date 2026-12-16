@@ -95,7 +95,13 @@ export function ToastStack({
               >
                 {item.message}
               </p>
-              {tone === "error" && item.details ? (
+              {item.progressSummary ? (
+                <p className="flex gap-2 text-[11px] font-medium tabular-nums">
+                  <span className="text-emerald-300">{item.progressSummary.successful} successful</span>
+                  <span className="text-rose-300">{item.progressSummary.failed} failed</span>
+                </p>
+              ) : null}
+              {item.details ? (
                 <p className="line-clamp-1 text-[11px] text-neutral-400">{item.details}</p>
               ) : null}
             </div>

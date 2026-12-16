@@ -208,13 +208,13 @@ describe("ToastProvider", () => {
     expect(screen.getByText("Sync channel")).toBeInTheDocument();
   });
 
-  it("cancels a loading operation without a progress bar or tally rows", async () => {
+  it("shows the live success and failure tally compactly and cancels a loading operation", async () => {
     renderWithProviders(<OperationHarness />);
 
     fireEvent.click(screen.getByRole("button", { name: "Cancelable import" }));
 
-    expect(await screen.findByRole("button", { name: "Stop operation" })).toBeInTheDocument();
-    expect(screen.queryByText("2 successful")).not.toBeInTheDocument();
+    expect(await screen.findByText("2 successful")).toBeInTheDocument();
+    expect(screen.getByText("1 failed")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stop operation" }));
 
     expect(cancelOperation).toHaveBeenCalledTimes(1);
@@ -399,6 +399,7 @@ describe("ToastProvider", () => {
 
     expect(await screen.findByText("Channel sync completed")).toBeInTheDocument();
     expect(screen.getByText("8 success · 1 failed · 0 skipped")).toBeInTheDocument();
+    expect(screen.getByText("1 failed")).toBeInTheDocument();
     expect(screen.queryByText("2/4")).not.toBeInTheDocument();
   });
 
