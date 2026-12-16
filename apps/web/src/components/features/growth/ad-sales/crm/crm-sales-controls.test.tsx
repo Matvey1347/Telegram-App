@@ -95,3 +95,17 @@ describe("CRM sales controls", () => {
     await waitFor(() => expect(crmSalesWorkflowApi.setStatus).toHaveBeenCalledOnce());
   });
 });
+
+describe("CRM sales controls modal UX", () => {
+  it("keeps the schedule window open with its data and no loader when saving fails, then closes on success", async () => {
+    vi.mocked(crmSalesWorkflowApi.schedule).mockRejectedValueOnce(new Error("boom"));
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Schedule follow-up" }));
+    fireEvent.change(screen.getByLabelText("Reminder text"), { target: { value: "Keep me" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("dialog")).not.toHaveAttribute("aria-busy");
+    expect(screen.getByLabelText("Reminder text")).toHaveValue("Keep me");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});

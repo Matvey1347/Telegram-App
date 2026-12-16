@@ -17,6 +17,7 @@ export function CrmUnansweredFollowUp({ workspaceId }: { workspaceId: string }) 
     mutationFn: async (body: string) => {
       setProgress({ sent: 0, unresolved: 0 });
       let cursor: string | undefined;
+      let unresolved = 0;
       do {
         const page = await telegramCrmApi.listUnansweredRecipients(workspaceId, cursor);
         for (const recipient of page.items) {
@@ -28,6 +29,7 @@ export function CrmUnansweredFollowUp({ workspaceId }: { workspaceId: string }) 
             });
             setProgress((current) => ({ ...current, sent: current.sent + 1 }));
           } catch (error) {
+            unresolved += 1;
             setProgress((current) => ({ ...current, unresolved: current.unresolved + 1 }));
             const failure = chatRequestFailure(error);
             if (/429|FLOOD_WAIT|RATE_LIMIT|WORKSPACE_CHANGED/i.test(failure.errorCode)) {
@@ -37,6 +39,10 @@ export function CrmUnansweredFollowUp({ workspaceId }: { workspaceId: string }) 
         }
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
+      return unresolved;
+    },
+    onSuccess: (unresolved) => {
+      if (unresolved === 0) { setText(""); setOpen(false); }
     },
     onSettled: () => client.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
   });
@@ -48,7 +54,7 @@ export function CrmUnansweredFollowUp({ workspaceId }: { workspaceId: string }) 
       <Button type="button" variant="secondary" className="mb-2 w-full" onClick={() => { send.reset(); setOpen(true); }}>
         <Send size={15} aria-hidden="true" /> Отправить сообщение
       </Button>
-      <Modal open={open} onClose={close} title="Тем, кто не ответил" size="sm">
+      <Modal open={open} loading={send.isPending} onClose={close} title="Тем, кто не ответил" size="sm">
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
           if (!send.isPending && text.trim()) send.mutate(text.trim());
@@ -57,12 +63,12 @@ export function CrmUnansweredFollowUp({ workspaceId }: { workspaceId: string }) 
           <FormField label="Сообщение Telegram">
             <Textarea aria-label="Сообщение Telegram" value={text} onChange={(event) => setText(event.target.value)} maxLength={4096} disabled={send.isPending} />
           </FormField>
-          {send.isPending || send.isSuccess || send.isError ? (
+          {send.isSuccess || send.isError ? (
             <p role="status" className="text-sm tabular-nums">Отправлено {progress.sent}. Требуют проверки {progress.unresolved}.</p>
           ) : null}
           {send.isError ? <p role="alert" className="text-sm text-rose-400">{send.error instanceof Error ? send.error.message : "Не удалось продолжить рассылку."}</p> : null}
-          <Button type="submit" disabled={send.isPending || !text.trim()}>
-            <Send size={16} aria-hidden="true" /> {send.isPending ? "Отправка…" : "Подтвердить отправку"}
+          <Button type="submit" loading={send.isPending} disabled={send.isPending || !text.trim()}>
+            <Send size={16} aria-hidden="true" /> Подтвердить отправку
           </Button>
         </form>
       </Modal>

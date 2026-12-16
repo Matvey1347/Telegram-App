@@ -28,6 +28,6 @@ export function CrmFollowUpForm({ initialAt, initialTitle, pending, error, mode,
     </div>
     {!at ? <p role="alert" className="text-xs text-amber-300">{t("crmSales.invalidTime")}</p> : null}
     {error ? <p role="alert" className="text-xs text-rose-300">{t("crmSales.saveError")}</p> : null}
-    <Button type="submit" className="min-h-11 w-full" disabled={pending || !at || (mode === "schedule" && !title.trim())}>{t("crmSales.save")}</Button>
+    <Button type="submit" loading={pending} className="min-h-11 w-full" disabled={pending || !at || (mode === "schedule" && !title.trim())}>{t("crmSales.save")}</Button>
   </form>;
 }

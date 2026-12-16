@@ -101,7 +101,7 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
   const nameConflict = isAxiosError<{ message?: string }>(create.error)
     && create.error.response?.status === 409
     && create.error.response.data?.message === "A tag with this name already exists";
-  return <Modal open title={existing ? "Редактировать тег" : "Создать тег"} size="sm" onClose={() => { if (!create.isPending) onClose(); }}>
+  return <Modal open title={existing ? "Редактировать тег" : "Создать тег"} size="sm" loading={create.isPending} onClose={onClose}>
     <form className="space-y-4" onSubmit={(event) => {
       event.preventDefault();
       if (name.trim() && !create.isPending) create.mutate();
@@ -122,7 +122,7 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
         ? "Тег с таким названием уже есть в этом рабочем пространстве."
         : "Не удалось сохранить тег. Попробуйте ещё раз."}</p>}
       <div className="flex justify-end">
-        <Button type="submit" disabled={!name.trim() || create.isPending}>{existing ? "Сохранить тег" : "Создать тег"}</Button>
+        <Button type="submit" loading={create.isPending} disabled={!name.trim() || create.isPending}>{existing ? "Сохранить тег" : "Создать тег"}</Button>
       </div>
     </form>
   </Modal>;

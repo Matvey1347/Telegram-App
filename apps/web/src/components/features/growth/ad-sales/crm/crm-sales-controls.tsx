@@ -63,10 +63,10 @@ export function CrmSalesControls({ conversationId, compact = false, menuOpen, on
       </> : null}
       {workflow.error ? <ActionMenuItem icon={<CircleHelp size={16} />} onClick={() => void workflow.refetch()}>{t("crmSales.retry")}</ActionMenuItem> : null}
     </ActionMenu> : <div className="space-y-5 [&_button]:min-h-10">{content}</div>}
-    <Modal open={showStatus && modal === "status"} onClose={() => setModal(null)} title={t("crmSales.changeStatus")} size="sm">
+    <Modal open={showStatus && modal === "status"} loading={workflow.pending} onClose={() => setModal(null)} title={t("crmSales.changeStatus")} size="sm">
       <div className="space-y-3">{statusControl}{error}<Button variant="secondary" onClick={() => setModal(null)}>{t("crmSales.close")}</Button></div>
     </Modal>
-    <Modal open={modal !== null && modal !== "status"} onClose={() => setModal(null)} title={t(modal === "snooze" ? "crmSales.snooze" : modal === "reschedule" ? "crmSales.reschedule" : "crmSales.schedule")} size="sm">
+    <Modal open={modal !== null && modal !== "status"} loading={workflow.pending} onClose={() => setModal(null)} title={t(modal === "snooze" ? "crmSales.snooze" : modal === "reschedule" ? "crmSales.reschedule" : "crmSales.schedule")} size="sm">
       {modal && modal !== "status" ? <CrmFollowUpForm key={`${modal}:${reminder?.id ?? "new"}`} initialAt={reminder?.effectiveAt} initialTitle={reminder?.title} pending={workflow.pending} error={Boolean(workflow.mutation.error)} mode={modal}
         onSubmit={async (at, title) => {
           if (modal === "schedule") await workflow.mutation.mutateAsync({ kind: "schedule", input: { at, title } });
