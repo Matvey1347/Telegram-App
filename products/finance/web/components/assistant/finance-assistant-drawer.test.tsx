@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
-  render,
+  render as baseRender,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -10,6 +10,10 @@ import type { ConsumerFinanceAssistantMessageResult } from "@telegram-system/sha
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { consumerFinanceAssistantApi, FinanceAssistantRequestError } from "@consumer-finance/web/lib/api/consumer-finance-assistant-api";
 import { FinanceAssistantDrawer } from "@consumer-finance/web/components/assistant/finance-assistant-drawer";
+import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
+
+const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
+  baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-assistant-api", () => ({
   FinanceAssistantRequestError: class FinanceAssistantRequestError extends Error {
