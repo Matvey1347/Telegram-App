@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { RefreshCw, Trash2 } from "lucide-react";
 import type { TelegramCustomEmojiPackSummary } from "@telegram-system/shared";
 import { Button, Input, Modal } from "@/components/ui/primitives";
@@ -26,20 +27,12 @@ export function TelegramCustomEmojiPacksModal({
 }: Props) {
   const { t } = useI18n();
   const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const action = useModalAction();
+  const busy = action.pending;
   const run = async (operation: () => Promise<void> | void) => {
-    setBusy(true);
-    setError("");
-    try {
+    await action.run(async () => {
       await operation();
-    } catch (reason) {
-      const response = reason as { response?: { data?: { message?: string | string[] } } };
-      const message = response.response?.data?.message;
-      setError(Array.isArray(message) ? message.join(" ") : message || "Не удалось выполнить операцию. Проверьте подключение и попробуйте снова.");
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   return (
     <Modal
@@ -47,9 +40,9 @@ export function TelegramCustomEmojiPacksModal({
       onClose={onClose}
       title={t("telegram.posts.editorComponents.emojiPacks.title")}
       size="md"
+      loading={busy}
     >
       <div className="space-y-4">
-        {error ? <p role="alert" className="rounded-lg border border-rose-900/60 bg-rose-950/30 p-3 text-sm text-rose-200">{error}</p> : null}
         <div className="space-y-2">
           <Input
             value={input}
@@ -65,6 +58,7 @@ export function TelegramCustomEmojiPacksModal({
           </p>
         </div>
         <Button
+          loading={busy}
           disabled={!input.trim() || busy}
           onClick={() =>
             run(async () => {
