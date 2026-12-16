@@ -442,3 +442,9 @@ test("one Bogdan row: a configured account is not duplicated by the blocked plac
   const accounts = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
   assert.equal(accounts.filter((a) => a.label === "Codex Plus · Богдан").length, 1);
 });
+
+test("the owner's weekly reserve applies when no instance is preferred (undefined is not the Pro route)", () => {
+  const config = { accounts: { acc_p: { label: "Codex Pro", minFreeWeeklyPct: 15 } }, codexInstanceAccounts: { codex_p: "acc_p" } };
+  const [, pro] = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
+  assert.equal(pro.minFreeWeeklyPct, 15);
+});
