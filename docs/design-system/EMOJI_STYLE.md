@@ -54,6 +54,18 @@ and day backgrounds), with the same line, grid and rules.
   day backgrounds. Look at the preview before publishing: every glyph must read
   at 32 px.
 - No downloaded or generated raster art: the SVGs are the only source.
+- Publishing: `node tools/emoji/publish-emoji-set.mjs <setDir> <pngDir> <name>_by_<bot> <title> <envFile> <ids.json>`
+  creates a **new** set (it refuses an existing name; old sets are deleted only
+  after acceptance). The bot token is read from `<envFile>` inside the process and
+  never printed. Copy the ids into `<setDir>/telegram.json` (`{ set, ids }`) and
+  run `node tools/emoji/emit-ts.mjs <setDir> <module.ts>`; a test fails when the
+  committed module drifts from the SVGs or ids.
+- Telegram needs every fallback to be a real emoji in emoji presentation
+  (`🗓️`, `⬜`, not `🗓` or `☐`): a `custom_emoji` entity over other text is
+  rejected (`ENTITY_TEXT_INVALID`).
+- Telegram strips custom emoji from bot messages in **channels** (old and new
+  sets alike, checked 2026-12-16); they show in private chats and groups. Channel
+  messages therefore rely on the fallback.
 
 ## Using a glyph in a message
 
