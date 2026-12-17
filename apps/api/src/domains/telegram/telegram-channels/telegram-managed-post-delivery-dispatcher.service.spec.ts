@@ -13,6 +13,7 @@ const flush = async () => {
   for (let i = 0; i < 30; i++) await Promise.resolve();
 };
 function setup(state = 'READY') {
+  const alerts = { notify: jest.fn().mockResolvedValue(undefined) };
   const prisma = {
     telegramManagedPost: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -35,8 +36,9 @@ function setup(state = 'READY') {
     publication as never,
     journal as never,
     moduleRef as never,
+    alerts as never,
   );
-  return { prisma, publication, journal, reconciliation, service };
+  return { prisma, publication, journal, reconciliation, alerts, service };
 }
 
 describe('durable publication dispatch', () => {
@@ -231,6 +233,25 @@ describe('durable publication dispatch', () => {
         }),
       }),
     );
+  });
+
+  it('tells the owner when every sender refused instead of calling it a content rejection', async () => {
+    const test = setup();
+    test.journal.summarise
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null })
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null })
+      .mockResolvedValue({
+        state: 'BLOCKED',
+        retryAt: null,
+        senderRefused: true,
+      });
+    test.publication.publishManagedPost.mockRejectedValue(new Error('refused'));
+
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(test.alerts.notify).toHaveBeenCalledTimes(1);
+    expect(test.alerts.notify).toHaveBeenCalledWith(post, 'SENDERS_EXHAUSTED');
   });
 
   it('continues with the next sender when an earlier claim ended on a sender refusal', async () => {

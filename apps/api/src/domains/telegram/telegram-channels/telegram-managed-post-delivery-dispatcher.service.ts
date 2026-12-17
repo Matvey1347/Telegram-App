@@ -247,9 +247,11 @@ export class TelegramManagedPostDeliveryDispatcherService {
         },
       });
       const alertState =
-        outcome.state === 'UNKNOWN' || outcome.state === 'BLOCKED'
-          ? outcome.state
-          : 'RETRY';
+        outcome.state === 'BLOCKED' && outcome.senderRefused
+          ? 'SENDERS_EXHAUSTED'
+          : outcome.state === 'UNKNOWN' || outcome.state === 'BLOCKED'
+            ? outcome.state
+            : 'RETRY';
       void this.alerts
         ?.notify(post, alertState)
         .catch(() =>
