@@ -509,5 +509,5 @@ test("codex sessions keep the first real user prompt so executor t3-* threads ar
   writeFileSync(join(day, "rollout-a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
   const [s] = codexSessions(home, 0).spend;
   assert.match(s.prompt, /^Ты исполнитель/);
-  assert.equal(classifyCwd(s.cwd, { prompt: s.prompt }).role, "unassigned-dev");
+  assert.deepEqual(classifyCwd(s.cwd, { prompt: s.prompt }), { task: 5, role: "impl" });
 });
