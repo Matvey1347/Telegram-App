@@ -290,6 +290,7 @@ export function AppShell({ children }: {
 
         <AppNavigation
           pathname={pathname}
+          workspaceId={activeWorkspace?.id}
           canViewAdmin={canViewSystemLogs}
           effectiveFeatureIds={activeWorkspace?.access?.featureIds}
           effectivePermissionKeys={activeWorkspace?.access?.permissionKeys}

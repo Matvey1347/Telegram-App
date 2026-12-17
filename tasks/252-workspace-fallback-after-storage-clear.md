@@ -3,7 +3,7 @@ id: 252
 title: После очистки localStorage открывается тестовый workspace вместо рабочего
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 252
 depends: []
 links: инцидент владельца 2026-12-17

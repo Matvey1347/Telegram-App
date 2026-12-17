@@ -2,6 +2,69 @@ import { nexeloqIconHtml } from '@telegram-system/shared';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 
 describe('CrossPromotionPlanBotNotificationService', () => {
+  it('does not let an old schedule claim the rescheduled plan', async () => {
+    let revision = 1;
+    let claimed = false;
+    let continueOld!: () => void;
+    let oldRead!: () => void;
+    const oldWaiting = new Promise<void>((resolve) => { oldRead = resolve; });
+    const unblockOld = new Promise<void>((resolve) => { continueOld = resolve; });
+    const channels = jest.fn()
+      .mockImplementationOnce(async () => { oldRead(); await unblockOld; return []; })
+      .mockResolvedValue([]);
+    const prisma = {
+      crossPromotionPlan: {
+        findFirst: jest.fn().mockImplementation(() => Promise.resolve({
+          revision, status: 'SCHEDULED', title: 'VP', workspace: { timezone: 'UTC' },
+          placementPostIds: [],
+          publicationPost: { publisherPublications: [{ id: 'p', post: { title: `Post ${revision}` }, placements: [{ telegramChannelId: 'channel', scheduledAt: '2100-01-01T10:00:00Z' }] }] },
+        })),
+        updateMany: jest.fn().mockImplementation(({ where }: { where: { revision?: number } }) => {
+          const count = where.revision === revision && !claimed ? 1 : 0;
+          if (count) claimed = true;
+          return Promise.resolve({ count });
+        }),
+      },
+      telegramChannel: { findMany: channels },
+    };
+    const notifications = { sendToWorkspaceUser: jest.fn().mockResolvedValue({ status: 'SENT' }) };
+    const service = new CrossPromotionPlanBotNotificationService(prisma as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace') } as never,
+      notifications as never);
+    const oldSend = service.sendScheduledOnce('user', 'plan');
+    await oldWaiting;
+    revision = 2;
+    continueOld();
+    await oldSend;
+    expect(notifications.sendToWorkspaceUser).not.toHaveBeenCalled();
+    await service.sendScheduledOnce('user', 'plan');
+    expect(notifications.sendToWorkspaceUser).toHaveBeenCalledTimes(1);
+    expect(notifications.sendToWorkspaceUser.mock.calls[0][0].text).toContain('Post 2');
+  });
+  it('sends one confirmation for simultaneous completed scheduling calls', async () => {
+    let claimed = false;
+    const prisma = {
+      crossPromotionPlan: {
+        findFirst: jest.fn().mockResolvedValue({
+          status: 'SCHEDULED', title: 'VP', workspace: { timezone: 'UTC' },
+          placementPostIds: [],
+          publicationPost: { publisherPublications: [{ id: 'p', post: { title: 'Post' }, placements: [{ telegramChannelId: 'channel', scheduledAt: '2100-01-01T10:00:00Z' }] }] },
+        }),
+        updateMany: jest.fn().mockImplementation(() => {
+          const count = claimed ? 0 : 1;
+          claimed = true;
+          return Promise.resolve({ count });
+        }),
+      },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const notifications = { sendToWorkspaceUser: jest.fn().mockResolvedValue({ status: 'SENT' }) };
+    const service = new CrossPromotionPlanBotNotificationService(prisma as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace') } as never,
+      notifications as never);
+    await Promise.all([service.sendScheduledOnce('user', 'plan'), service.sendScheduledOnce('user', 'plan')]);
+    expect(notifications.sendToWorkspaceUser).toHaveBeenCalledTimes(1);
+  });
   it('groups scheduled channels by post and links each channel through its public link', async () => {
     const notifications = {
       sendToWorkspaceUser: jest.fn().mockResolvedValue({ status: 'SENT' }),

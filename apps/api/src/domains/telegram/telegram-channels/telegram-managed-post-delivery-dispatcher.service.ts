@@ -8,6 +8,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import { shouldSwitchAfterRateLimit } from './telegram-rate-limit-failover';
 
 // Primary bot, reserves, system bot and MTProto: bounded so a bad channel cannot spin.
 const MAX_SENDER_ATTEMPTS = 4;
@@ -113,6 +114,51 @@ export class TelegramManagedPostDeliveryDispatcherService {
     return true;
   }
 
+  /** The 429 senders a reserve may replace for this post; empty means wait. */
+  private async reserveAfterRateLimit(post: Post) {
+    const { senders, pauseMs } = await this.journal.rateLimitedSenders(
+      post.id,
+      post.workspaceId,
+      post.telegramChannelId,
+    );
+    const bots = senders.filter((sender) => sender.startsWith('BOT:'));
+    if (!senders.length || bots.length !== senders.length) return [];
+    const priority =
+      (await this.prisma.telegramManagedPost.count({
+        where: {
+          id: post.id,
+          workspaceId: post.workspaceId,
+          OR: [
+            { adSalePlacements: { some: {} } },
+            { mutualPromotionDelivery: { isNot: null } },
+          ],
+        },
+      })) > 0;
+    if (!priority) return [];
+    const tokenScoped = (
+      await Promise.all(
+        bots.map((sender) =>
+          this.journal.tokenRateLimitedElsewhere(
+            sender.slice('BOT:'.length),
+            post.telegramChannelId,
+          ),
+        ),
+      )
+    ).every(Boolean);
+    const channelSlotFree = await this.journal.channelSlotFree(
+      post.telegramChannelId,
+    );
+    return shouldSwitchAfterRateLimit({
+      priority,
+      delayMs: pauseMs,
+      tokenScoped,
+      channelSlotFree,
+      alreadySwitched: false,
+    })
+      ? senders
+      : [];
+  }
+
   private async run(post: Post, owner: string) {
     const controller = new AbortController();
     let sendersExhausted = false;
@@ -151,6 +197,8 @@ export class TelegramManagedPostDeliveryDispatcherService {
           'Telegram rejected publication; channel access or content needs correction',
         );
       const refusedSenders = new Set<string>();
+      const rateLimited = new Set<string>();
+      let rateSwitches = 0;
       // A definite sender refusal hands the post to the next sender inside the
       // same claim; a content refusal or an uncertain outcome never does.
       for (let attempt = 1; ; attempt++) {
@@ -161,6 +209,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
               owner,
               signal: controller.signal,
               refusedSenders,
+              rateLimited,
             },
             () =>
               this.publication.publishManagedPost(
@@ -181,6 +230,19 @@ export class TelegramManagedPostDeliveryDispatcherService {
             after.state === 'BLOCKED' &&
             'senderRefused' in after &&
             after.senderRefused;
+          // A confirmed 429 may hand only the rejected operation to a reserve,
+          // once per claim and only when plan 5.5 allows; otherwise it waits.
+          if (!refused && after.state === 'RETRY' && rateSwitches === 0) {
+            const limited = await this.reserveAfterRateLimit(post);
+            if (limited.length) {
+              rateSwitches += 1;
+              for (const sender of limited) {
+                rateLimited.add(sender);
+                refusedSenders.add(sender);
+              }
+              continue;
+            }
+          }
           // Only the end of this loop means that the senders ran out; a
           // deadline or an abort leaves the post to the ordinary retry.
           if (attempt >= MAX_SENDER_ATTEMPTS || !refused) {
