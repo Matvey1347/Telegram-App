@@ -471,6 +471,7 @@ test("fix-*/hotfix-* worktrees without a task id are development, not coordinati
   const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
   assert.deepEqual(classifyCwd(wt("hotfix-deal-currency-29")), { task: null, role: "unassigned-dev" });
   assert.deepEqual(classifyCwd(wt("fix-overdue-missing-pos")), { task: null, role: "unassigned-dev" });
+  assert.equal(classifyCwd("/Users/x/.t3/worktrees/Other/hotfix-a-0123456789abcdef").role, "other");
   assert.equal(classifyCwd(wt("t3-175dd312")).role, "coordination");
   assert.equal(classifyCwd(wt("coordinator-next")).role, "coordination");
   const spend = [{ provider: "claude", account: "claude", cwd: wt("hotfix-x"), model: "m", tokens: 1, weighted: 1, usd: 5, at: "2026-12-01T00:00:00Z" }];

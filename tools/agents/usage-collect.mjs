@@ -311,7 +311,7 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
   const wtMatch = /\/\.t3\/worktrees\/[^/]+\/([^/]+)/.exec(cwd);
   const folder = wtMatch ? wtMatch[1].replace(/-[0-9a-f]{16}$/, "") : "";
   if (!folder) return { task: null, role: inRepo ? "coordination" : "other" };
-  if (/^(hotfix|fix)-/.test(folder) && !/(?:^|-)r\d/.test(folder)) return { task: null, role: "unassigned-dev" };
+  if (inRepo && /^(hotfix|fix)-/.test(folder) && !/(?:^|-)r\d/.test(folder)) return { task: null, role: "unassigned-dev" };
   if (/^optimizer/.test(folder)) return { task: null, role: "optimizer" };
   const role = /review|^rv-|^ci-/.test(folder) ? "review" : "impl";
   const verify = /^v(\d+)-verify-/.exec(folder);
