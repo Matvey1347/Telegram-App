@@ -43,23 +43,24 @@ export function createTelegramPostDeletion(input: Input) {
   const modalAction = useModalAction();
 
   /**
-   * Resolves on success and rejects on failure so the confirm modal owns the
-   * wait: body loader while pending, closes on success, stays open on error.
-   * No progress toast (task 2174).
+   * One-click delete (R268): the modal closes at once. Success and failure
+   * are announced here exactly once, with no progress toast. Resolves with the
+   * action result (a `status` outcome makes ConfirmDeleteModal skip its own
+   * generic "deleted" alert) and rejects on failure.
    */
   const deletePosts = async (targetPosts: TelegramManagedPost[]) => {
     if (targetPosts.some((post) => post.readOnlyTelegramPost)) {
       pushToast(t("telegram.posts.editor.readOnlyDelete"), "info");
-      return;
+      return false;
     }
-    await modalAction.run(
+    return await modalAction.run(
       async () => {
         const result = await telegramChannelsApi.deleteManagedPosts(
           channelId,
           targetPosts.map((post) => post.id),
         );
         if (result.successCount === 0 && result.failedCount > 0) {
-          // Nothing was deleted: keep the modal open so it can be retried.
+          // Nothing was deleted: surface it as one error alert.
           throw new Error(
             result.results.find((item) => !item.success && item.message)
               ?.message || t("telegram.posts.editor.deleteError"),
