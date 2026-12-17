@@ -54,6 +54,7 @@ type SaveDraft = {
   buyerContact: string;
   returnType: NonNullable<TelegramAdSale["returnType"]>;
   returnComment: string | null;
+  freeDeal?: boolean;
   advertiserId: string | null;
 };
 
@@ -367,6 +368,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         buyerContact: buyerContact.trim(),
         returnType,
         returnComment: returnComment.trim() || null,
+        ...(freeDeal ? { freeDeal: true } : {}),
         advertiserId: selectedAdvertiserId,
         placements: placementsToSave.map((p) => {
           const original = sale.placements.find((item) => item.id === p.id);

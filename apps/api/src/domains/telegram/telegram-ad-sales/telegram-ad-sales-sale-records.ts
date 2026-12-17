@@ -214,6 +214,7 @@ export async function updateSale(
       ...(dto.notes === undefined ? {} : { notes: dto.notes?.trim() || null }),
       ...(dto.returnType === undefined ? {} : { returnType: dto.returnType }),
       ...(dto.returnComment === undefined ? {} : { returnComment: dto.returnComment?.trim() || null }),
+      ...(dto.externalAgreedAmount === 0 && existing.externalAgreedAmount != null ? { externalAgreedAmount: 0 } : {}),
       ...(dto.origin === undefined ? {} : { origin: dto.origin }),
       ...(dto.settlementCurrency === undefined ? {} : { settlementCurrency: dto.settlementCurrency }),
       ...(dto.reservedUntil === undefined

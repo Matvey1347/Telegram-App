@@ -16,6 +16,7 @@ function setup() {
         updatedAt: '2026-11-01T00:00:00.000Z',
       },
     ],
+    payments: [{ id: 'payment-a', updatedAt: '2026-11-01T00:00:00.000Z' }],
   };
   const sales = {
     getSale: jest.fn().mockResolvedValue(sale),
@@ -61,6 +62,33 @@ const placement = {
 };
 
 describe('TelegramAdSalesEditWorkflowService', () => {
+  it('saves payments (clearing shares) before a placement price cut to 0 and zeroes the external amount', async () => {
+    const { sales, service } = setup();
+    const order: string[] = [];
+    sales.updatePayment.mockImplementation(() => { order.push('payment'); return Promise.resolve(); });
+    sales.updatePlacement.mockImplementation(() => { order.push('placement'); return Promise.resolve({ id: 'placement-a', status: 'RESERVED', managedPostId: null }); });
+    sales.updateSale.mockImplementation(() => { order.push('sale'); return Promise.resolve(); });
+    await service.save('user-a', 'sale-a', {
+      sale: { externalAgreedAmount: 0 },
+      placements: [{ ...placement, agreedPrice: 0, managedPostDraft: undefined }],
+      payments: [{ id: 'payment-a', amount: 0, allocations: [] }],
+    } as never, () => undefined);
+    expect(order).toEqual(['sale', 'payment', 'placement']);
+    expect(sales.updateSale).toHaveBeenCalledWith('user-a', 'sale-a', { externalAgreedAmount: 0 });
+  });
+
+  it('keeps placements before payments when a price is raised', async () => {
+    const { sales, service } = setup();
+    const order: string[] = [];
+    sales.updatePayment.mockImplementation(() => { order.push('payment'); return Promise.resolve(); });
+    sales.updatePlacement.mockImplementation(() => { order.push('placement'); return Promise.resolve({ id: 'placement-a', status: 'RESERVED', managedPostId: null }); });
+    await service.save('user-a', 'sale-a', {
+      placements: [{ ...placement, agreedPrice: 20, managedPostDraft: undefined }],
+      payments: [{ id: 'payment-a', amount: 20 }],
+    } as never, () => undefined);
+    expect(order).toEqual(['placement', 'payment']);
+  });
+
   it('saves placement, creates and schedules its post in one reported workflow', async () => {
     const { sales, service, sale } = setup();
     const progress: Array<{

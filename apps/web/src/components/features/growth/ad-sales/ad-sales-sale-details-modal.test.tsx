@@ -1421,6 +1421,7 @@ describe("SaleDetailsModal", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
       placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
       payments: [expect.objectContaining({ amount: 0, allocations: [] })],
+      freeDeal: true,
     })));
     expect(screen.queryByText(/greater than zero/)).toBeNull();
   });

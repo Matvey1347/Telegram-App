@@ -93,6 +93,15 @@ export class TelegramAdSalesEditWorkflowService {
         throw new ConflictException('Payment no longer belongs to the deal');
       assertExpectedEditVersion(current.updatedAt, payment.expectedUpdatedAt);
     }
+    // A price cut to 0 is refused while payment shares still cover the placement, so payments (which clear
+    // the shares) are saved first; a raise needs the old order, so any raise keeps placements first.
+    const paymentsFirst =
+      dto.placements.some((item) => decimal(item.agreedPrice).lt(originalPlacements.get(item.id)!.agreedPrice)) &&
+      !dto.placements.some((item) => decimal(item.agreedPrice).gt(originalPlacements.get(item.id)!.agreedPrice));
+    const paymentSteps = dto.payments.map(() => ({
+      operation: 'UPDATE_PAYMENT' as const,
+      message: 'Update payment',
+    }));
     const plan: Array<
       Pick<TelegramAdSaleEditProgress, 'operation' | 'message' | 'placementId'>
     > = [
@@ -105,6 +114,7 @@ export class TelegramAdSalesEditWorkflowService {
             },
           ]
         : []),
+      ...(paymentsFirst ? paymentSteps : []),
       ...dto.placements.flatMap((placement) => [
         ...(placement.managedPostDraft && originalPlacements.get(placement.id)?.managedPostId
           ? [{ operation: 'UPDATE_POST' as const, message: 'Update advertising post', placementId: placement.id }]
@@ -144,10 +154,7 @@ export class TelegramAdSalesEditWorkflowService {
             ]
           : []),
       ]),
-      ...dto.payments.map(() => ({
-        operation: 'UPDATE_PAYMENT' as const,
-        message: 'Update payment',
-      })),
+      ...(paymentsFirst ? [] : paymentSteps),
       { operation: 'REFRESH', message: 'Load saved deal data' },
     ];
     const total = plan.length;
@@ -180,6 +187,14 @@ export class TelegramAdSalesEditWorkflowService {
       await this.sales.updateSale(userId, saleId, dto.sale);
       report('UPDATE_SALE', 'Deal details saved');
     }
+
+    const savePayments = async () => {
+      for (const payment of dto.payments) {
+        await this.sales.updatePayment(userId, saleId, payment.id, payment);
+        report('UPDATE_PAYMENT', 'Payment updated');
+      }
+    };
+    if (paymentsFirst) await savePayments();
 
     for (const item of dto.placements) {
       const original = originalPlacements.get(item.id);
@@ -253,10 +268,7 @@ export class TelegramAdSalesEditWorkflowService {
       }
     }
 
-    for (const payment of dto.payments) {
-      await this.sales.updatePayment(userId, saleId, payment.id, payment);
-      report('UPDATE_PAYMENT', 'Payment updated');
-    }
+    if (!paymentsFirst) await savePayments();
 
     const sale = await this.sales.getSale(userId, saleId);
     report('REFRESH', 'Saved deal data loaded');
