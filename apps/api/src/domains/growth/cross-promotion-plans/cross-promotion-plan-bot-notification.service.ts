@@ -63,7 +63,8 @@ export class CrossPromotionPlanBotNotificationService {
 
   async preview(userId: string, id: string) {
     const workspaceId = await this.workspaces.resolveWorkspaceIdForUser(userId);
-    return this.renderScheduledMessage(workspaceId, id);
+    const { state, text } = await this.renderScheduledMessage(workspaceId, id);
+    return { state, text };
   }
 
   async sendScheduledOnce(userId: string, id: string) {
@@ -72,7 +73,7 @@ export class CrossPromotionPlanBotNotificationService {
     await sendWithScheduledConfirmationClaim(
       // Do not announce a schedule that has already entered publication.
       async (at) => (await this.prisma.crossPromotionPlan.updateMany({
-        where: { id, workspaceId, status: 'SCHEDULED', scheduledBotConfirmationSentAt: null },
+        where: { id, workspaceId, status: 'SCHEDULED', revision: message.revision, scheduledBotConfirmationSentAt: null },
         data: { scheduledBotConfirmationSentAt: at },
       })).count === 1,
       (at) => this.prisma.crossPromotionPlan.updateMany({
@@ -122,6 +123,7 @@ export class CrossPromotionPlanBotNotificationService {
       select: {
         title: true,
         status: true,
+        revision: true,
         publicationPost: true,
         placementPostIds: true,
         workspace: { select: { timezone: true } },
@@ -176,6 +178,7 @@ export class CrossPromotionPlanBotNotificationService {
         managedPosts,
       );
       return {
+        revision: plan.revision,
         state: 'published' as const,
         text: publishedMessage(
           publications,
@@ -186,6 +189,7 @@ export class CrossPromotionPlanBotNotificationService {
       };
     }
     return {
+      revision: plan.revision,
       state: 'scheduled' as const,
       text: renderPublicationConfirmation({
         state: 'scheduled',
