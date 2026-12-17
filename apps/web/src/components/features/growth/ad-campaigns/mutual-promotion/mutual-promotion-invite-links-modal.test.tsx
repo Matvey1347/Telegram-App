@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   inviteLinkOptions: vi.fn(),
 }));
 
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }),
+}));
 vi.mock("@/lib/features/growth/mutual-promotion-folders-api", () => ({
   mutualPromotionFoldersApi: {
     inviteLinkOptions: mocks.inviteLinkOptions,

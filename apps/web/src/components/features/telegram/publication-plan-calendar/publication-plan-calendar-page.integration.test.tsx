@@ -208,7 +208,10 @@ describe("PublicationPlanCalendarPage slot events", () => {
   });
 
   it("lists both ads of different channels in the slot modal without a conflict", async () => {
-    await renderWith([ad("a", "channel-a", "Only channel A"), ad("b", "channel-b", "All except A")]);
+    await renderWith([
+      { ...ad("a", "channel-a", "Only channel A"), adSaleId: "sale-x" },
+      { ...ad("b", "channel-b", "All except A"), adSaleId: "sale-x" },
+    ]);
     fireEvent.click(await screen.findByRole("button", { name: /18:10/ }));
     expect(await screen.findByText("Publications in this slot")).toBeTruthy();
     expect(screen.getAllByText("Only channel A").length).toBeGreaterThan(0);
@@ -217,12 +220,60 @@ describe("PublicationPlanCalendarPage slot events", () => {
 
   it("keeps the other channel's ad openable when a same-channel conflict exists", async () => {
     await renderWith([
-      ad("a1", "channel-a", "First A"),
-      ad("a2", "channel-a", "Second A"),
-      ad("b", "channel-b", "Channel B"),
+      { ...ad("a1", "channel-a", "First A"), adSaleId: "sale-x" },
+      { ...ad("a2", "channel-a", "Second A"), adSaleId: "sale-x" },
+      { ...ad("b", "channel-b", "Channel B"), adSaleId: "sale-x" },
     ]);
     fireEvent.click(await screen.findByRole("button", { name: /18:10/ }));
     expect(await screen.findByText("Slot conflict")).toBeTruthy();
     expect(screen.getAllByText("Channel B").length).toBeGreaterThan(0);
+  });
+
+  it("shows 7 placements of one deal as one tile worth the whole deal and lists channels on click", async () => {
+    const shares = ["12.01", "8.16", "16.89", "17.96", "35.89", "11.35", "23.74"];
+    await renderWith(shares.map((share, index) => ({
+      ...ad(`p${index}`, `channel-${index}`, "@Dimaa0022"),
+      slotId: null,
+      scheduledAt: `${date}T18:30:00.000Z`,
+      adSaleId: "sale-1",
+      dealAmount: { amount: "126", currency: "UAH" },
+      placementAmount: { amount: share, currency: "UAH" },
+    })));
+
+    const tiles = await screen.findAllByRole("button", { name: /@Dimaa0022/ });
+    expect(tiles).toHaveLength(1);
+    expect(within(tiles[0]).getByText("7 кан.")).toBeTruthy();
+    expect(within(tiles[0]).getByText("126 UAH")).toBeTruthy();
+    fireEvent.click(tiles[0]);
+    expect(await screen.findByText("Publications in this slot")).toBeTruthy();
+    expect(screen.getByText(/16[.,]89/)).toBeTruthy();
+  });
+
+  it("keeps different deals in one slot as separate tiles and names channels in the list", async () => {
+    const deal = (id: string, sale: string, channel: string, title: string, share: string) => ({
+      ...ad(id, channel, title), adSaleId: sale, channelTitle: `Chan ${id}`,
+      dealAmount: { amount: "100", currency: "UAH" }, placementAmount: { amount: share, currency: "UAH" },
+    });
+    await renderWith([
+      deal("a1", "sale-1", "channel-a", "Client One", "60"),
+      deal("a2", "sale-1", "channel-b", "Client One", "40"),
+      deal("b1", "sale-2", "channel-c", "Client Two", "100"),
+    ]);
+    expect(await screen.findByRole("button", { name: /Client One/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Client Two/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Client One/ }));
+    expect(await screen.findByText("Chan a1")).toBeTruthy();
+    expect(screen.getByText("Chan a2")).toBeTruthy();
+  });
+
+  it("still flags a same-channel conflict between different deals", async () => {
+    await renderWith([
+      { ...ad("a", "channel-a", "Deal One"), adSaleId: "sale-1" },
+      { ...ad("b", "channel-a", "Deal Two"), adSaleId: "sale-2" },
+      { ...ad("c", "channel-b", "Deal Three"), adSaleId: "sale-3" },
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: /Deal One/ }));
+    expect(await screen.findByText("Slot conflict")).toBeTruthy();
+    expect(screen.getAllByText("Deal Two").length).toBeGreaterThan(0);
   });
 });

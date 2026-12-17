@@ -567,4 +567,38 @@ describe("PromoFormModal", () => {
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("button", { name: "Create promo" })).toBeDisabled();
   });
+  it("blocks the whole promo window and its footer while the bot send runs", async () => {
+    mocks.sendPostPreview.mockReset().mockReturnValueOnce(new Promise(() => undefined));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <PromoFormModal
+          open
+          title="Edit Promo"
+          initial={
+            {
+              id: "promo-1",
+              title: "Locked promo",
+              telegramChannelId: null,
+              isClient: true,
+              text: "Hello",
+              imageUrls: [],
+              buttonRows: [],
+            } as never
+          }
+          channels={[]}
+          onClose={vi.fn()}
+          onSubmit={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    const send = await screen.findByRole("button", { name: "Send promo to bot" });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+    expect(screen.getByRole("button", { name: "Save promo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
 });

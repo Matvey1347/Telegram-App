@@ -79,6 +79,19 @@ describe('compact publication check', () => {
   const html = publicationNotificationHtml(message.lines);
   const { text, entities } = parseTelegramHtml(html);
 
+  it('summarizes eight complete channels and keeps every avatar inside the quote', () => {
+    const [result] = publicationCheckMessages(
+      '2026-12-16',
+      Array.from({ length: 8 }, (_, index) => row(index, 2, 2)),
+    );
+    const html = publicationNotificationHtml(result.lines);
+    const [top, quote] = html.split('<blockquote expandable>');
+    expect(top).toContain('Всё вышло · 8 из 8 каналов');
+    expect(top).not.toContain('Канал');
+    expect(quote.match(/вышло 2 из 2/g)).toHaveLength(8);
+    expect(quote.match(/<tg-emoji/g)).toHaveLength(8);
+  });
+
   it('fits 10 channels into one message', () => {
     expect(rest).toHaveLength(0);
     expect(message.channelIds).toHaveLength(10);
@@ -87,7 +100,8 @@ describe('compact publication check', () => {
   it('lists the complete channels once, without per-channel counts outside the quote', () => {
     const [top, hidden] = html.split('<blockquote expandable>');
     expect(top).not.toContain('вышло 2 из 2');
-    expect(top.match(/<a href="https:\/\/t\.me\/ch\d">/g)).toHaveLength(10);
+    expect(top.match(/<a href="https:\/\/t\.me\/ch\d">/g)).toHaveLength(1);
+    expect(hidden.match(/<tg-emoji emoji-id="90\d">/g)).toHaveLength(9);
     expect(hidden.match(/вышло 2 из 2/g)).toHaveLength(9);
     expect(html.match(/<blockquote/g)).toHaveLength(1);
   });
@@ -99,6 +113,24 @@ describe('compact publication check', () => {
       '<a href="https://t.me/ch9"><b>Канал 9</b></a> · вышло 3 из 5',
     );
     expect(top).not.toContain('Канал 0');
+  });
+
+  it('hides three missed channels in a quote', () => {
+    const [result] = publicationCheckMessages('2026-12-16', [
+      row(0, 0, 1),
+      row(1, 0, 1),
+      row(2, 0, 1),
+    ]);
+    const rendered = publicationNotificationHtml(result.lines);
+    expect(rendered.split('<blockquote expandable>')[0]).toContain(
+      'Вышло не всё · 3',
+    );
+    expect(rendered.split('<blockquote expandable>')[0]).not.toContain(
+      'Канал 0',
+    );
+    expect(rendered.split('<blockquote expandable>')[1]).toContain(
+      'emoji-id="900"',
+    );
   });
 
   it('uses only our custom emoji icons for headings and statuses (no plain emoji)', () => {
@@ -126,8 +158,24 @@ describe('compact publication check', () => {
     const quote = entities.find(
       ({ type }) => type === 'expandable_blockquote',
     )!;
-    expect(text.slice(quote.offset, quote.offset + 8)).toBe('Канал 0 ');
+    expect(text.slice(quote.offset, quote.offset + 11)).toBe('📢 Канал 0 ');
+    const inside = customEmoji(entities).filter(
+      ({ offset }) =>
+        offset >= quote.offset && offset < quote.offset + quote.length,
+    );
+    expect(inside).toHaveLength(9);
     expect(quote.offset + quote.length).toBe(text.length);
+  });
+
+  it('reports the total channel count consistently across split messages', () => {
+    const rows = Array.from({ length: 60 }, (_, index) => row(index, 1, 1));
+    const messages = publicationCheckMessages('2026-12-16', rows);
+    expect(messages.length).toBeGreaterThan(1);
+    for (const { lines } of messages) {
+      expect(lines.find(({ text }) => text.startsWith('Всё вышло'))?.text).toBe(
+        'Всё вышло · 60 из 60 каналов',
+      );
+    }
   });
 
   it('keeps a message under Telegram limits for a very long channel list', () => {
@@ -136,7 +184,7 @@ describe('compact publication check', () => {
     expect(messages.length).toBeGreaterThan(1);
     for (const { lines } of messages) {
       const parsed = parseTelegramHtml(publicationNotificationHtml(lines));
-      expect(customEmoji(parsed.entities).length).toBeLessThanOrEqual(100);
+      expect(parsed.entities.length).toBeLessThanOrEqual(100);
       expect(parsed.text.length).toBeLessThanOrEqual(4096);
     }
     expect(messages.flatMap(({ channelIds }) => channelIds)).toHaveLength(200);
@@ -144,14 +192,23 @@ describe('compact publication check', () => {
 });
 
 describe('compact "no publications today" message', () => {
-  it('lists all channels in one line instead of a line per channel', () => {
+  it('keeps channels inside an expandable quote', () => {
     const channels = Array.from({ length: 9 }, (_, index) => row(index, 0, 0));
     const lines = coverageNotificationLines(0, channels);
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(10);
     const { text, entities } = parseTelegramHtml(
       publicationNotificationHtml(lines),
     );
-    expect(text.split('\n')).toHaveLength(2);
+    const quote = entities.find(
+      ({ type }) => type === 'expandable_blockquote',
+    )!;
+    expect(quote).toBeDefined();
+    expect(
+      customEmoji(entities).filter(
+        ({ offset }) =>
+          offset >= quote.offset && offset < quote.offset + quote.length,
+      ),
+    ).toHaveLength(9);
     expect(text).toContain('Сегодня нет публикаций');
     expect(customEmoji(entities)[0].id).toBe(iconId('error'));
     expect(customEmoji(entities)).toHaveLength(10);
