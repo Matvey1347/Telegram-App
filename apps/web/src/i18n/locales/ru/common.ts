@@ -1,6 +1,10 @@
 import en from "@/i18n/locales/en/common";
 
 const common = {
+  "adSale.uncertain": "Сделка могла быть создана — проверьте список сделок.",
+  "adSale.viewSales": "Открыть список сделок",
+  "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",
+  "adSale.differentSale": "Начать другую сделку",
   "aiUsage.candidate_offers_only": "Только первые предложения кандидатам",
   "aiUsage.candidate_history_scope": "Фильтр только для истории. Финансовые итоги выше сохраняют выбранный охват категорий.",
   "aiUsage.candidate_preparation": "Подготовка предложения кандидату",
