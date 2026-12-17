@@ -265,7 +265,7 @@ export function CrossPromotionPlanView({
       open={open}
       onClose={onClose}
       title={crossPromotionModalTitle(mode, kind)}
-      loading={botFlow.sendStatus === "working"}
+      loading={botFlow.sendStatus === "working" || saving || savingDraft}
       leadingHeaderAction={
         onBack && !saving && !savingDraft ? <ModalBackButton label="Back to promotion types" onClick={onBack} /> : null
       }

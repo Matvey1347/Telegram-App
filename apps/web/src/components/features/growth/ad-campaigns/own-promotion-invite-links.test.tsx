@@ -8,11 +8,16 @@ const mocks = vi.hoisted(() => ({
   createInviteLink: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   telegramChannelsApi: {
     inviteLinkAccounts: mocks.sources,
     createInviteLink: mocks.createInviteLink,
   },
+}));
+
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }),
 }));
 
 beforeAll(() => {
