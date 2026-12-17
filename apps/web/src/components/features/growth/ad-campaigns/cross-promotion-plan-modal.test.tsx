@@ -165,7 +165,7 @@ it("has no emoji picker, leaves the title empty and shows the generated name as 
       />
     </QueryClientProvider>,
   );
-  const title = await screen.findByPlaceholderText("Generated from partner and date");
+  const title = await screen.findByLabelText("Promotion title");
   expect(title).toHaveValue("");
   expect(screen.queryByText("Emoji")).toBeNull();
   expect(screen.queryByRole("button", { name: "Add emoji" })).toBeNull();

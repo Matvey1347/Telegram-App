@@ -99,6 +99,7 @@ export function CrossPromotionIdentityStep({
         <Input
           value={title}
           onChange={(event) => onTitleChange(event.target.value)}
+          aria-label="Promotion title"
           placeholder={titlePlaceholder || "Generated from partner and date"}
         />
       </FormField>
