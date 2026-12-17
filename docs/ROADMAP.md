@@ -91,7 +91,7 @@
 | 18 | Nexeloq | 1 | Удалить тестовые ВП и рекламу агентов на проде | проверено на проде | PR #78 | — |
 | 19 | Nexeloq | 1 | Большие модалки: не выше 80% экрана, адаптив Ad sell | проверено на проде | PR #42 | — |
 | 20 | Nexeloq | 1 | Own channels promoted: промо как в ВП и ссылки по каналам | на проде, идёт проверка агентом | — | 4 |
-| 244 | Nexeloq | 1 | Повтор задачи 20: own channels promoted не создаётся на проде (Create молча отказывает) | в очереди | apps/web/src/components/features/growth/ad-campaigns/cross-promotion-plan-modal.tsx, apps/web/src/components/features/growth/ad-campaigns/cross-promotion-submit-validation.ts, apps/web/src/components/features/growth/ad-campaigns/own-promotion-publications.ts | 20 |
+| 244 | Nexeloq | 1 | Повтор задачи 20: own channels promoted не создаётся на проде (Create молча отказывает) | на проде, идёт проверка агентом | apps/web/src/components/features/growth/ad-campaigns/cross-promotion-plan-modal.tsx, apps/web/src/components/features/growth/ad-campaigns/cross-promotion-submit-validation.ts, apps/web/src/components/features/growth/ad-campaigns/own-promotion-publications.ts | 20 |
 | 71 | Nexeloq | 1 | ВП: обновление сохранённого черновика не сохраняется | проверено на проде | PR #73 | — |
 | 21 | Nexeloq | 1 | ВП: убрать partner channels | на проде, идёт проверка агентом | issue #343 | 1 |
 | 22 | Nexeloq | 1 | Кампании: клик открывает редактирование, высота поля промо | проверено на проде | commit c7735605 | — |
