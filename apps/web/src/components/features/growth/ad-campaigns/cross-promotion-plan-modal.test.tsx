@@ -200,9 +200,15 @@ it("keeps the legacy icon of an edited promotion", async () => {
     publicationPost: { ...post, formDraft: { ...formDraft, iconId: "legacy-icon" } },
   } as never);
   await screen.findByRole("button", { name: "Save draft" });
-  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-  await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
-  expect(onSaveDraft).toHaveBeenCalledWith(
+  // The form hydrates from the saved draft asynchronously; retry until it has.
+  await waitFor(() => {
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(onSaveDraft).toHaveBeenLastCalledWith(
+      expect.objectContaining({ iconId: "legacy-icon" }),
+      savedPlan.id,
+    );
+  });
+  expect(onSaveDraft).toHaveBeenLastCalledWith(
     expect.objectContaining({ iconId: "legacy-icon", title: draftTitle }),
     savedPlan.id,
   );
