@@ -41,6 +41,8 @@ import type { PaginatedResponse, PaginationParams } from "../../api-types";
 import type { TelegramManagedPost } from "../../api-types/telegram/telegram-posts";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
+import { ApiStreamError } from "../../http/api-progress";
+import { clearAdSaleCheckoutUncertainty, markAdSaleCheckoutUncertain } from "./ad-sale-checkout-attempt";
 
 type TelegramAdSalesApiDeps = {
   api: AxiosInstance;
@@ -53,7 +55,7 @@ type TelegramAdSalesApiDeps = {
     path: string,
     payload: unknown,
     onProgress: (item: TItem, current: number, total: number) => void,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; headers?: Record<string, string> },
   ) => Promise<TResult>;
 };
 
@@ -172,19 +174,28 @@ export function createTelegramAdSalesApi({
     ) => {
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const attempt = markAdSaleCheckoutUncertain();
       try {
         return await Promise.race([
           streamProgressAction<
             TelegramAdSaleCheckoutWorkflowResponse,
             { operation: string; message: string; placementId?: string }
-          >("/telegram-ad-sales/checkout-workflow", payload, onProgress, { signal: controller.signal }),
+          >("/telegram-ad-sales/checkout-workflow", payload, onProgress, {
+            signal: controller.signal,
+            ...(attempt.workspaceId !== "default" ? { headers: { "X-Workspace-Id": attempt.workspaceId } } : {}),
+          }),
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => {
-              reject(new Error("Request timed out. Check the sales list before retrying."));
+              reject(new Error("Request timed out. The sale may have been created. Check the sales list."));
               controller.abort();
             }, 60_000);
           }),
         ]);
+      } catch (error) {
+        if (error instanceof ApiStreamError && error.status >= 400 && error.status < 500) {
+          clearAdSaleCheckoutUncertainty(attempt);
+        }
+        throw error;
       } finally {
         clearTimeout(timer);
       }

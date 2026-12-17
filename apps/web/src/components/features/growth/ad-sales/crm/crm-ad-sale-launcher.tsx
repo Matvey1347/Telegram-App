@@ -17,7 +17,7 @@ import {
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
@@ -61,7 +61,8 @@ export function CrmAdSaleLauncher({
   });
   const checkout = useMutation({
     mutationFn: async (payload: SubmitPayload) => {
-      const key = getAdSaleCheckoutAttempt();
+      const attempt = getAdSaleCheckoutAttemptContext();
+      const key = attempt.key;
       try {
         const result = await telegramAdSalesApi.checkoutSaleWorkflow(
           {
@@ -106,10 +107,11 @@ export function CrmAdSaleLauncher({
           () => undefined,
         );
         if (result.failures.length) {
-          void invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
+          if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
           throw new Error(result.failures[0]?.message);
         }
-        clearAdSaleCheckoutAttempt(key);
+        clearAdSaleCheckoutAttempt(key, attempt.workspaceId);
+        if (!isAdSaleCheckoutWorkspace(attempt.workspaceId)) return result;
         void Promise.all([
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
@@ -126,7 +128,7 @@ export function CrmAdSaleLauncher({
         ]).catch(() => undefined);
         return result;
       } catch (error) {
-        void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
+        if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
         throw error;
       }
     },
