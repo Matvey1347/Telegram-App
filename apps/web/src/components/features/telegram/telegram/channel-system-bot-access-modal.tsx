@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
@@ -109,11 +110,14 @@ export function ChannelSystemBotAccessModal({
   onClose,
   embedded = false,
   onPendingChange,
+  footerContainer,
 }: {
   channel: TelegramChannel;
   onClose: () => void;
   embedded?: boolean;
   onPendingChange?: (pending: boolean) => void;
+  /** Embedded mode: the parent Modal footer slot that receives the actions. */
+  footerContainer?: HTMLElement | null;
 }) {
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
@@ -250,7 +254,8 @@ export function ChannelSystemBotAccessModal({
         </div>
       ) : null}
 
-      {embedded ? footer : null}
+      {embedded && footerContainer === undefined ? footer : null}
+      {embedded && footerContainer ? createPortal(footer, footerContainer) : null}
     </div>
   );
   return embedded ? (

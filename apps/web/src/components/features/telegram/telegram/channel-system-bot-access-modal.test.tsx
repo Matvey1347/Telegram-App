@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -148,5 +148,40 @@ describe("ChannelSystemBotAccessModal", () => {
       />,
     );
     expect(screen.getByText("Bot connected")).toBeInTheDocument();
+  });
+
+  it("renders the embedded actions into the parent footer slot, not the body", () => {
+    const slot = document.createElement("div");
+    slot.setAttribute("data-testid", "parent-footer");
+    document.body.appendChild(slot);
+    const queryClient = new QueryClient();
+    const channel = {
+      id: "channel-1",
+      title: "Freudzone",
+      preview: {
+        systemBotConnection: {
+          connected: false,
+          status: "UNVERIFIED",
+          botUsername: "nexeloq_bot",
+          lastCheckedAt: null,
+          requiredPermission: "POST_MESSAGES",
+        },
+      },
+    } as never;
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChannelSystemBotAccessModal
+          channel={channel}
+          onClose={vi.fn()}
+          embedded
+          footerContainer={slot}
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      within(slot).getByRole("button", { name: "Check connection" }),
+    ).toBeInTheDocument();
+    expect(within(slot).getByText("Add in Telegram")).toBeInTheDocument();
+    slot.remove();
   });
 });

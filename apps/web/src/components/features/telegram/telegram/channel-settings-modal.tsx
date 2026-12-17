@@ -102,6 +102,7 @@ export function ChannelSettingsModal({
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
   const [registerPending, setRegisterPending] = useState(false);
   const [botCheckPending, setBotCheckPending] = useState(false);
+  const [botFooterEl, setBotFooterEl] = useState<HTMLDivElement | null>(null);
   const [publicationScheduleDraft, setPublicationScheduleDraft] =
     useState<ChannelPublicationScheduleDraft | null>(null);
   const queryClient = useQueryClient();
@@ -189,6 +190,9 @@ export function ChannelSettingsModal({
       loading={modalAction.pending || registerPending || botCheckPending}
       footer={(
         <div className="flex justify-end gap-2">
+          {activeTab === "bot" && canManageBot ? (
+            <div ref={setBotFooterEl} className="mr-auto flex flex-wrap gap-2" />
+          ) : null}
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
@@ -305,6 +309,7 @@ export function ChannelSettingsModal({
           channel={channel}
           onClose={onClose}
           onPendingChange={setBotCheckPending}
+          footerContainer={botFooterEl}
           embedded
         />
       ) : null}
