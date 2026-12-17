@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import type {
-  FeatureDefinition,
+import {
+  WORKSPACE_ROLE_PRESETS,
+  type FeatureDefinition,
   WorkspaceRoleContract,
-  WorkspaceRoleMode,
+  type WorkspaceRoleMode,
 } from "@telegram-system/shared";
 import { Eye, EyeOff, ShieldCheck, UserRound } from "lucide-react";
 import {
@@ -32,6 +33,12 @@ type Props = {
   onClose: () => void;
   onSave: (input: WorkspaceRoleInput) => void;
 };
+
+const PRESET_LABELS = {
+  investor: "Investor",
+  seller: "Seller",
+  contentManager: "Content manager",
+} as const;
 
 const LEVELS = [
   {
@@ -139,6 +146,13 @@ export function RoleEditor({
     setKeys(inverted);
     setMode(nextMode);
   };
+  const applyPreset = (id: keyof typeof PRESET_LABELS) => {
+    const preset = WORKSPACE_ROLE_PRESETS.find((item) => item.id === id);
+    if (!preset) return;
+    setName(PRESET_LABELS[id]);
+    setMode(preset.mode);
+    setKeys(new Set(preset.permissionKeys));
+  };
   const summary = useMemo(
     () => summarizeRole(features, mode, keys),
     [features, keys, mode],
@@ -177,6 +191,22 @@ export function RoleEditor({
           });
         }}
       >
+        {!role && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-neutral-400">Start from a preset:</span>
+            {WORKSPACE_ROLE_PRESETS.map((preset) => (
+              <Button
+                key={preset.id}
+                type="button"
+                variant="secondary"
+                aria-label={`Preset: ${PRESET_LABELS[preset.id]}`}
+                onClick={() => applyPreset(preset.id)}
+              >
+                {PRESET_LABELS[preset.id]}
+              </Button>
+            ))}
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-[44px_1fr]">
           <FormField label="Icon">
             <IconPicker
