@@ -25,6 +25,7 @@ import { TelegramChannelRemindersController } from './telegram-channel-reminders
 import { TelegramChannelRemindersService } from './telegram-channel-reminders.service';
 import { TelegramChannelRemindersDueService } from './telegram-channel-reminders-due.service';
 import { TelegramOverduePostAlertService } from './telegram-overdue-post-alert.service';
+import { TelegramPublisherRightsPrecheckService } from './telegram-publisher-rights-precheck.service';
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
@@ -215,6 +216,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelRemindersService,
     TelegramChannelRemindersDueService,
     TelegramOverduePostAlertService,
+    TelegramPublisherRightsPrecheckService,
     TelegramChannelPublicationCheckDueService,
     TelegramPublicationSchedulesService,
     TelegramContentHypothesesService,
@@ -328,6 +330,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,
     TelegramOverduePostAlertService,
+    TelegramPublisherRightsPrecheckService,
     TelegramChannelPublicationCheckDueService,
     TelegramChannelsService,
     TelegramChannelAnalyticsService,

@@ -144,3 +144,6 @@ export function indexPublicationCalendarItems(
   }
   return days;
 }
+
+/** Min width of the month/week grid; the horizontal scroll wrapper keeps the page itself from overflowing. */
+export const CALENDAR_GRID_MIN_WIDTH_CLASS = "min-w-[790px]";
