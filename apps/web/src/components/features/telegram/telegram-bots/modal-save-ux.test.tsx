@@ -64,13 +64,14 @@ describe("Telegram bot modals save UX", () => {
     expectBusy();
   });
 
-  it("while saving the primary button is busy and the body (with its buttons) is inert", () => {
+  it("while saving the primary button lives in the footer, is busy and the footer is disabled", () => {
     const props = { config: { environment: "LOCAL", bot } as never, onClose: vi.fn(), onSubmit: vi.fn() };
     render(<RuntimeProfileModal {...props} saving />);
     const button = screen.getByRole("button", { name: /Update bot name/ });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
-    expect(button.closest("[inert]")).not.toBeNull();
+    expect(button.closest("footer")).not.toBeNull();
+    expect(button.closest("fieldset[disabled]")).not.toBeNull();
   });
 
   it("submitting calls onSubmit once and error (saving false again) leaves the typed data", () => {
@@ -85,5 +86,28 @@ describe("Telegram bot modals save UX", () => {
     rerender(<RuntimeProfileModal {...props} saving={false} />);
     expect(screen.getByDisplayValue("Kept")).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("runtime token modal submits from the footer button and keeps the token after an error", () => {
+    const onRuntimeSave = vi.fn();
+    const base = {
+      createOpen: false, onCreateClose: vi.fn(), onCreate: vi.fn(), createSaving: false,
+      switching: null, switchingSaving: false, onSwitchClose: vi.fn(), onSwitch: vi.fn(),
+      runtimeConfig: { bot, environment: "LOCAL" } as never, onRuntimeClose: vi.fn(), onRuntimeSave,
+      profileConfig: null, profileSaving: false, onProfileClose: vi.fn(), onProfileSave: vi.fn(),
+      deleteConfirmation: null, onDeleteConfirmationClose: vi.fn(), onConfirmDelete: vi.fn(),
+      deleteChoice: null, onDeleteChoiceClose: vi.fn(), onDeleteChoiceRuntime: vi.fn(), onDeleteChoiceBot: vi.fn(),
+    };
+    const { rerender } = render(<TelegramBotActionModals {...base} runtimeSaving={false} />);
+    fireEvent.change(screen.getByPlaceholderText("123456:ABC..."), { target: { value: "1:tok" } });
+    const submit = screen.getByRole("button", { name: /Connect runtime/ });
+    expect(submit.closest("footer")).not.toBeNull();
+    fireEvent.click(submit);
+    expect(onRuntimeSave).toHaveBeenCalledWith("1:tok");
+    rerender(<TelegramBotActionModals {...base} runtimeSaving />);
+    expectBusy();
+    rerender(<TelegramBotActionModals {...base} runtimeSaving={false} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByDisplayValue("1:tok")).toBeInTheDocument();
   });
 });

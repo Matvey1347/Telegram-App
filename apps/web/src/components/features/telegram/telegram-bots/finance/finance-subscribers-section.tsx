@@ -180,7 +180,7 @@ function UserCard({
   );
 }
 
-function UserSupportModal({
+export function UserSupportModal({
   botId,
   user,
   onClose,
@@ -223,7 +223,10 @@ function UserSupportModal({
         expiresAt,
       });
     },
-    onSuccess: refresh,
+    onSuccess: async () => {
+      await refresh();
+      onClose();
+    },
   });
   const repair = useMutation({
     mutationFn: ({ resetOnboarding }: { resetOnboarding: boolean }) => {
@@ -235,7 +238,10 @@ function UserSupportModal({
         resetOnboarding,
       });
     },
-    onSuccess: refresh,
+    onSuccess: async () => {
+      await refresh();
+      onClose();
+    },
   });
   const displayName = user?.username
     ? `@${user.username}`

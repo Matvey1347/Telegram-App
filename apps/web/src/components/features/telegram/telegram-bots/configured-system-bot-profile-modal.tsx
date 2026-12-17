@@ -29,8 +29,13 @@ export function ConfiguredSystemBotProfileModal({
   const nameChanged = name.trim() !== (runtime?.name ?? "").trim();
   const descriptionChanged = description !== (runtime?.description ?? "");
   return (
-    <Modal open={open} onClose={onClose} title="Edit bot" size="md" loading={saving}>
-      <form className="space-y-4" onSubmit={(event) => {
+    <Modal open={open} onClose={onClose} title="Edit bot" size="md" loading={saving} footer={
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="configured-bot-profile-form" loading={saving} disabled={!nameChanged && !descriptionChanged}>Save bot</Button>
+      </div>
+    }>
+      <form id="configured-bot-profile-form" className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         onSubmit({
           name: nameChanged ? name.trim() : undefined,
@@ -56,10 +61,6 @@ export function ConfiguredSystemBotProfileModal({
         <FormField label="Description">
           <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder={runtime?.description || "Describe this bot"} maxLength={512} />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" loading={saving} disabled={!nameChanged && !descriptionChanged}>Save bot</Button>
-        </div>
       </form>
     </Modal>
   );

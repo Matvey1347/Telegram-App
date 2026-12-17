@@ -3,7 +3,7 @@ id: 220
 title: Единый UX сохранения в модалках: Nexeloq Telegram: аккаунты, боты, эмодзи, шаблоны, редакторы, импорт (часть 1)
 project: nexeloq
 stage: 2
-status: blocked
+status: in_progress
 order: 220
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -26,5 +26,3 @@ estimate: 3
 - `apps/web/src/components/features/telegram/telegram/telegram-account-code-modal.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
-
-Blocked 2026-12-16: PR #652 CI зелёный, но ревью (codex) держит блокеры: кнопки в теле модалки, а не в footer; нет поведенческих регрессий (submit + ответ API) для большинства окон; Finance support не закрывается при успехе. Нужна следующая задача серии: перенос действий в footer Modal и тесты с реальной отправкой формы.

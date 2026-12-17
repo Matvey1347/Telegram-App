@@ -171,8 +171,27 @@ function CreateBotModal({
     formState: { errors },
   } = useForm<{ botToken: string }>();
   return (
-    <Modal open={open} onClose={onClose} title="Connect Telegram bot" loading={saving}>
-      <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Connect Telegram bot"
+      loading={saving}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="create-bot-form" loading={saving}>
+            Connect
+          </Button>
+        </div>
+      }
+    >
+      <form
+        id="create-bot-form"
+        className="space-y-4"
+        onSubmit={handleSubmit(onSubmit)}
+      >
         <FormField
           label="Bot token"
           required
@@ -183,14 +202,6 @@ function CreateBotModal({
             {...register("botToken", { required: true })}
           />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={saving}>
-            Connect
-          </Button>
-        </div>
       </form>
     </Modal>
   );
@@ -216,9 +227,25 @@ function RuntimeTokenModal({
       open
       onClose={onClose}
       loading={saving}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="runtime-token-form"
+            loading={saving}
+            disabled={!botToken.trim()}
+          >
+            {exists ? "Save token" : "Connect runtime"}
+          </Button>
+        </div>
+      }
       title={`${exists ? "Update" : "Connect"} ${config.environment === "LOCAL" ? "local" : "production"} runtime`}
     >
       <form
+        id="runtime-token-form"
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
@@ -240,14 +267,6 @@ function RuntimeTokenModal({
             required
           />
         </FormField>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={saving} disabled={!botToken.trim()}>
-            {exists ? "Save token" : "Connect runtime"}
-          </Button>
-        </div>
       </form>
     </Modal>
   );
@@ -265,15 +284,13 @@ function SwitchApplicationModal({
   onSubmit: (applicationType: TelegramBotApplicationType) => void;
 }) {
   return (
-    <Modal open onClose={onClose} title="Change bot app" loading={saving}>
-      <SwitchApplicationForm
-        key={bot.id}
-        bot={bot}
-        saving={saving}
-        onClose={onClose}
-        onSubmit={onSubmit}
-      />
-    </Modal>
+    <SwitchApplicationForm
+      key={bot.id}
+      bot={bot}
+      saving={saving}
+      onClose={onClose}
+      onSubmit={onSubmit}
+    />
   );
 }
 
@@ -319,45 +336,60 @@ export function SwitchApplicationForm({
         : `This will stop ${current?.label || "the current runtime"}, then enable ${selected?.label || "the selected app"}. The webhook and bot commands will be replaced.`;
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit(applicationType);
-      }}
-    >
-      <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-        <p className="font-medium">You are changing what {bot.label} does.</p>
-        <p className="mt-1 text-amber-100/80">{impactText}</p>
-      </div>
-      <FormField label="Runtime app">
-        <CustomSelect
-          value={applicationType}
-          onChange={(value) =>
-            setApplicationType(value as TelegramBotApplicationType)
-          }
-          options={options}
-          searchable={false}
-        />
-      </FormField>
-      {selected?.unavailableReason ? (
-        <p className="text-sm text-amber-300">{selected.unavailableReason}</p>
-      ) : null}
-      {unchanged ? (
-        <p className="text-sm text-neutral-400">
-          This app is already selected. Choose another app to make a change.
-        </p>
-      ) : null}
-      <div className="flex justify-end gap-2">
-        <Button variant="secondary" type="button" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" loading={saving} disabled={disabled}>
-          {applicationType === "NONE"
+    <Modal
+      open
+      onClose={onClose}
+      title="Change bot app"
+      loading={saving}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="switch-application-form"
+            loading={saving}
+            disabled={disabled}
+          >
+            {applicationType === "NONE"
               ? "Disable runtime"
               : `Switch to ${selected?.label || "app"}`}
-        </Button>
-      </div>
-    </form>
+          </Button>
+        </div>
+      }
+    >
+      <form
+        id="switch-application-form"
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit(applicationType);
+        }}
+      >
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
+          <p className="font-medium">You are changing what {bot.label} does.</p>
+          <p className="mt-1 text-amber-100/80">{impactText}</p>
+        </div>
+        <FormField label="Runtime app">
+          <CustomSelect
+            value={applicationType}
+            onChange={(value) =>
+              setApplicationType(value as TelegramBotApplicationType)
+            }
+            options={options}
+            searchable={false}
+          />
+        </FormField>
+        {selected?.unavailableReason ? (
+          <p className="text-sm text-amber-300">{selected.unavailableReason}</p>
+        ) : null}
+        {unchanged ? (
+          <p className="text-sm text-neutral-400">
+            This app is already selected. Choose another app to make a change.
+          </p>
+        ) : null}
+      </form>
+    </Modal>
   );
 }
