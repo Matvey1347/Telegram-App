@@ -9,6 +9,7 @@ const tabs = [
 ] as const;
 
 export type PromoLibraryTab = (typeof tabs)[number]["id"];
+export const PROMO_LIBRARY_TABS: readonly PromoLibraryTab[] = tabs.map((tab) => tab.id);
 
 /** The filter is part of the paginated server read, not a client-side slice. */
 export function promoLibraryFilter(tab: PromoLibraryTab) {
