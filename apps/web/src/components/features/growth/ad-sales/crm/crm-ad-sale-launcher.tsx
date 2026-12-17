@@ -107,11 +107,11 @@ export function CrmAdSaleLauncher({
           () => undefined,
         );
         if (result.failures.length) {
-          await invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
+          void invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
           throw new Error(result.failures[0]?.message);
         }
         idempotencyKey.current = null;
-        await Promise.all([
+        void Promise.all([
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
           queryClient.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() }),
@@ -124,10 +124,10 @@ export function CrmAdSaleLauncher({
             channelIds: result.sale.placements.map(placement => placement.telegramChannelId),
             publicationCalendar: result.sale.placements.length > 0,
           }),
-        ]);
+        ]).catch(() => undefined);
         return result;
       } catch (error) {
-        await invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
+        void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
         throw error;
       }
     },

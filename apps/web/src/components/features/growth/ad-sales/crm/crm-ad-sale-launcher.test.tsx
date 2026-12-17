@@ -1,0 +1,69 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { CrmAdSaleLauncher } from "./crm-ad-sale-launcher";
+
+const checkout = vi.hoisted(() => vi.fn());
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+vi.mock("@/lib/api", () => ({
+  withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
+  apiErrorMessage: () => "Request failed",
+  accountsApi: { list: async () => [] },
+  authApi: { me: async () => ({ workspace: {} }) },
+  telegramChannelNetworksApi: { list: async () => [] },
+  telegramSystemBotApi: { connection: async () => ({}) },
+  telegramAdSalesApi: { checkoutSaleWorkflow: checkout },
+}));
+vi.mock("../use-ad-sales-channels", () => ({ useAdSalesChannels: () => ({ channels: [] }) }));
+vi.mock("../ad-sales-checkout-dialogs", () => ({
+  AdSalesCheckoutDialogs: ({ adSaleModalOpen, submitting, submitAdSale, setAdSaleModalOpen }: {
+    adSaleModalOpen: boolean; submitting: boolean;
+    submitAdSale: (payload: unknown) => Promise<unknown>;
+    setAdSaleModalOpen: (open: boolean) => void;
+  }) => {
+    const [error, setError] = useState("");
+    return adSaleModalOpen ? <div>
+      <button disabled={submitting} onClick={() => void submitAdSale({
+        advertiserName: "Client", origin: "DIRECT", financeSkipped: false,
+        accountId: "account", paymentAmount: 180, paymentCurrency: "UAH",
+        paymentPaidAt: "2026-12-17T19:00:00Z", placements: [],
+      }).then(() => setAdSaleModalOpen(false)).catch((reason: Error) => setError(reason.message))}>Create sale</button>
+      {submitting && <span>Loading</span>}{error && <span>{error}</span>}
+    </div> : <span>Closed</span>;
+  },
+}));
+
+beforeEach(() => { checkout.mockReset(); });
+
+function renderLauncher() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.spyOn(client, "invalidateQueries").mockImplementation(() => new Promise(() => {}));
+  const onClose = vi.fn();
+  render(<QueryClientProvider client={client}><CrmAdSaleLauncher open onClose={onClose} /></QueryClientProvider>);
+  return { client, onClose };
+}
+
+it("closes after success without waiting for stalled refreshes", async () => {
+  let resolve!: (value: unknown) => void;
+  checkout.mockReturnValue(new Promise((done) => { resolve = done; }));
+  const { client, onClose } = renderLauncher();
+  fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+  await waitFor(() => expect(checkout).toHaveBeenCalledOnce());
+  await act(async () => { await client.resetQueries(); });
+  await act(async () => { resolve({ sale: { id: "sale-1", placements: [] }, failures: [] }); });
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create sale" })).toBeEnabled());
+});
+
+it("shows checkout errors and releases the loader even when refreshes stall", async () => {
+  let reject!: (error: Error) => void;
+  checkout.mockReturnValue(new Promise((_, fail) => { reject = fail; }));
+  renderLauncher();
+  fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+  await waitFor(() => expect(checkout).toHaveBeenCalledOnce());
+  await act(async () => { reject(new Error("Request timed out")); });
+  expect(await screen.findByText("Request timed out")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Create sale" })).toBeEnabled();
+  expect(screen.queryByText("Loading")).not.toBeInTheDocument();
+});

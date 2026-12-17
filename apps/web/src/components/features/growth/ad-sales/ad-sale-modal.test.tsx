@@ -141,6 +141,23 @@ describe("AdSaleModal", () => {
     expect(within(dialog).getByRole("button", { name: "Close dialog" })).toBeDisabled();
   });
 
+  it("keeps the form usable after a checkout error and clears the error on reopening", async () => {
+    const onSubmit = vi.fn().mockRejectedValue(new Error("Request timed out"));
+    const modal = renderModal({ onSubmit, initialScheduledAt: futureScheduledAt() });
+    fireEvent.click(screen.getByRole("button", { name: "External channels" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Client contact" }), { target: { value: "client@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "180" } });
+    const submit = screen.getByRole("button", { name: "Create sale" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect((await screen.findAllByText("Request timed out")).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Retry sale creation" })).toBeEnabled();
+    modal.updateProps({ open: false });
+    modal.updateProps({ open: true });
+    await waitFor(() => expect(screen.queryAllByText("Request timed out")).toHaveLength(0));
+  });
+
   it("records the client, owner and received amount for external channels without scheduling", async () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit, workspaceTimezone: "UTC" });

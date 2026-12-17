@@ -53,6 +53,7 @@ type TelegramAdSalesApiDeps = {
     path: string,
     payload: unknown,
     onProgress: (item: TItem, current: number, total: number) => void,
+    options?: { signal?: AbortSignal },
   ) => Promise<TResult>;
 };
 
@@ -168,11 +169,26 @@ export function createTelegramAdSalesApi({
         current: number,
         total: number,
       ) => void,
-    ) =>
-      streamProgressAction<
-        TelegramAdSaleCheckoutWorkflowResponse,
-        { operation: string; message: string; placementId?: string }
-      >("/telegram-ad-sales/checkout-workflow", payload, onProgress),
+    ) => {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          streamProgressAction<
+            TelegramAdSaleCheckoutWorkflowResponse,
+            { operation: string; message: string; placementId?: string }
+          >("/telegram-ad-sales/checkout-workflow", payload, onProgress, { signal: controller.signal }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error("Request timed out. Check the sales list before retrying."));
+              controller.abort();
+            }, 60_000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     saveSaleWorkflow: async (
       saleId: string,
       payload: TelegramAdSaleEditWorkflowRequest,
