@@ -115,7 +115,8 @@ function CrmThreadSession({
       actions={{ onReply: setReply, onEdit: (model) => {
         const message = originals.get(model.id);
         if (message) setEdit({ message, preview: model.text });
-      }, onDelete: (message) => selectAction("DELETE", message), onReact: (message, anchor) => selectAction("REACTION", message, anchor),
+      }, onDelete: (message) => { void chat.execute({ kind: "DELETE", messageId: message.id, revoke: !!chat.capabilities?.canDeleteForEveryone }); }, onDeleteForMe: chat.capabilities?.canDeleteForEveryone ? (message) => { void chat.execute({ kind: "DELETE", messageId: message.id, revoke: false }); } : undefined,
+        onReact: (message, anchor) => selectAction("REACTION", message, anchor),
         reactionChoices: chat.capabilities?.reactionEmoji,
         onQuickReact: (message, emoji) => void chat.execute({
           kind: "REACTION", messageId: message.id,
@@ -183,7 +184,7 @@ function CrmThreadSession({
       }}
       composer={
         <>
-          {selection ? <CrmMessageActionDialog key={`${selection.kind}:${selection.message.id}`} selection={selection} workspaceId={conversation.workspaceId} accountId={conversation.mtprotoAccountId} capabilities={chat.capabilities} pending={chat.pending} blocked={chat.blocked} onExecute={chat.execute} onClose={() => setSelection(null)} /> : null}
+          {selection ? <CrmMessageActionDialog key={`${selection.kind}:${selection.message.id}`} selection={selection} workspaceId={conversation.workspaceId} accountId={conversation.mtprotoAccountId} pending={chat.pending} blocked={chat.blocked} onExecute={chat.execute} onClose={() => setSelection(null)} /> : null}
           {chat.receipt && chat.receipt.status !== "CONFIRMED" ? <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-neutral-800 px-3 py-2 text-xs">
             <span>{chat.receipt.status === "UNKNOWN" ? "Result unknown. Do not repeat the operation; check its result." : `Operation failed: ${chat.receipt.errorCode ?? "Telegram rejected the action"}`}</span>
             {chat.receipt.status === "UNKNOWN" ? <Button variant="secondary" disabled={chat.pending} onClick={() => { void chat.check().then((confirmed) => { if (confirmed && edit) setEdit((current) => current === edit ? null : current); }); }}>Check result</Button> : <Button variant="secondary" onClick={chat.dismiss}>Dismiss</Button>}

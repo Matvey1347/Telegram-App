@@ -58,6 +58,7 @@ export function MessageActions({ message, capabilities, actions, open, point, on
         {actionable && allowed.canReply && actions?.onReply ? <ActionMenuItem icon={<Reply size={16} aria-hidden />} onClick={() => actions.onReply?.(message)}>Reply</ActionMenuItem> : null}
         {actionable && own && allowed.canEdit && actions?.onEdit ? <ActionMenuItem icon={<Pencil size={16} aria-hidden />} onClick={() => actions.onEdit?.(message)}>Edit</ActionMenuItem> : null}
         {actionable && (own || message.actionCapabilities?.canDelete === true) && allowed.canDelete && actions?.onDelete ? <ActionMenuItem danger icon={<Trash2 size={16} aria-hidden />} onClick={() => actions.onDelete?.(message)}>Delete</ActionMenuItem> : null}
+        {actionable && (own || message.actionCapabilities?.canDelete === true) && allowed.canDelete && actions?.onDeleteForMe ? <ActionMenuItem danger icon={<Trash2 size={16} aria-hidden />} onClick={() => actions.onDeleteForMe?.(message)}>Delete for me</ActionMenuItem> : null}
         {actionable && allowed.canForward && actions?.onForward ? actions.forwardRecipients
           ? <ActionSubmenu icon={<Forward size={16} aria-hidden />} label="Forward" onSelect={() => actions.onForward?.(message)}>
               {(dismiss) => actions.forwardRecipients?.(message, dismiss)}
