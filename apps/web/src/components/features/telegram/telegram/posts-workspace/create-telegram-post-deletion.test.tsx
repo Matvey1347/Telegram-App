@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
@@ -59,20 +59,19 @@ function Harness() {
   );
 }
 
-describe("post deletion modal UX", () => {
+describe("post deletion (one-click, R268)", () => {
   beforeEach(() => {
     api.deleteManagedPosts.mockReset();
     setProgress.mockReset();
   });
 
-  it("waits with the body loader and no progress toast, then closes with one notice", async () => {
+  it("closes at once, no progress toast, then exactly one success notice", async () => {
     const gate = deferred<unknown>();
     api.deleteManagedPosts.mockReturnValue(gate.promise);
     renderWithProviders(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("status", { name: /processing/i })).toBeInTheDocument();
+    expect(await screen.findByText("closed")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(setProgress).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
 
     await act(async () =>
       gate.resolve({
@@ -80,31 +79,27 @@ describe("post deletion modal UX", () => {
         results: [{ postId: "p1", success: true }, { postId: "p2", success: true }],
       }),
     );
-    expect(await screen.findByText("telegram.posts.editor.deletedCount:2")).toBeInTheDocument();
-    expect(screen.getByText("closed")).toBeInTheDocument();
+    expect(await screen.findAllByText("telegram.posts.editor.deletedCount:2")).toHaveLength(1);
+    expect(screen.queryByText("common.deleted")).not.toBeInTheDocument();
+    expect(api.deleteManagedPosts).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the modal open and shows one error when deletion fails", async () => {
+  it("shows exactly one error notice when deletion fails", async () => {
     api.deleteManagedPosts.mockRejectedValue(new Error("Telegram refused"));
     renderWithProviders(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("Telegram refused")).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.queryByRole("status", { name: /processing/i })).not.toBeInTheDocument(),
-    );
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.queryByText("closed")).not.toBeInTheDocument();
+    expect(await screen.findAllByText("Telegram refused")).toHaveLength(1);
+    expect(screen.queryByText("common.deleted")).not.toBeInTheDocument();
+    expect(api.deleteManagedPosts).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the modal open when the API reports every post as failed", async () => {
+  it("shows exactly one error notice when the API reports every post as failed", async () => {
     api.deleteManagedPosts.mockResolvedValue({
       total: 2, successCount: 0, failedCount: 2, skippedCount: 0,
       results: [{ postId: "p1", success: false, message: "Not allowed" }],
     });
     renderWithProviders(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("Not allowed")).toBeInTheDocument();
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.queryByText("closed")).not.toBeInTheDocument();
+    expect(await screen.findAllByText("Not allowed")).toHaveLength(1);
+    expect(screen.queryByText("common.deleted")).not.toBeInTheDocument();
+    expect(api.deleteManagedPosts).toHaveBeenCalledTimes(1);
   });
 });
