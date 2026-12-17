@@ -3,7 +3,7 @@ id: 233
 title: Единый UX сохранения в модалках: остаток задачи 225 (встроенное создание ссылки, промо отправка боту)
 project: nexeloq
 stage: 2
-status: blocked
+status: accepting
 order: 233
 depends: [225]
 links: задача 225 (PR 638), задача 210
