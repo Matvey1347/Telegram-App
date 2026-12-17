@@ -142,7 +142,11 @@ export function ChannelSettingsModal({
               selectedSlotIds: publicationScheduleDraft.selectedSlotIds,
             })
           : Promise.resolve(null);
-        await Promise.all([channelUpdate, scheduleUpdate]);
+        const settled = await Promise.allSettled([channelUpdate, scheduleUpdate]);
+        const failed = settled.find(
+          (item): item is PromiseRejectedResult => item.status === "rejected",
+        );
+        if (failed) throw failed.reason;
         await Promise.all([
           queryClient.invalidateQueries({
             queryKey: telegramChannelKeys.lists(),

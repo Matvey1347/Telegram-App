@@ -381,4 +381,40 @@ describe("ChannelSettingsModal", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Appearance URL")).toHaveValue("https://tgstat.com/x");
   });
+  it("keeps the loader until the slower schedule request settles after the channel update fails", async () => {
+    mocks.analyticsSources.mockReset().mockResolvedValue({ sources: [] });
+    mocks.getScheduleAssignment.mockReset().mockResolvedValue(null);
+    mocks.updateQuiet.mockReset().mockRejectedValue(new Error("Boom"));
+    let resolveSchedule: (value: unknown) => void = () => undefined;
+    mocks.assignSchedule.mockReset().mockImplementation(
+      () => new Promise((res) => (resolveSchedule = res)),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <ChannelSettingsModal
+          channel={{ id: "channel-1", title: "Business" } as never}
+          initialTab="schedule"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Choose schedule slots" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(mocks.pushToast).not.toHaveBeenCalled();
+
+    resolveSchedule({});
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith("Boom", "error"),
+    );
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
 });
