@@ -48,18 +48,21 @@ describe('AdCampaignsController write authorization', () => {
     expect(stream.stream).not.toHaveBeenCalled();
   });
 
-  it('seller with create/editOwn can create and edit but not delete', async () => {
-    const { controller, service } = setup(['advertising.create', 'advertising.editOwn']);
+  it('own-scoped grants cannot edit or delete: campaigns have no owner', async () => {
+    const { controller, service } = setup(['advertising.create', 'advertising.editOwn', 'advertising.deleteOwn']);
     await controller.create(user, {} as never);
-    await controller.update(user, 'a1', {} as never);
     expect(service.create).toHaveBeenCalled();
-    expect(service.update).toHaveBeenCalled();
+    await expect(controller.update(user, 'a1', {} as never)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.remove(user, 'a1')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(service.update).not.toHaveBeenCalled();
+    expect(service.remove).not.toHaveBeenCalled();
   });
 
-  it('delete allowed with deleteOwn', async () => {
-    const { controller, service } = setup(['advertising.deleteOwn']);
+  it('Any grants allow edit and delete', async () => {
+    const { controller, service } = setup(['advertising.editAny', 'advertising.deleteAny']);
+    await controller.update(user, 'a1', {} as never);
     await controller.remove(user, 'a1');
+    expect(service.update).toHaveBeenCalled();
     expect(service.remove).toHaveBeenCalled();
   });
 });

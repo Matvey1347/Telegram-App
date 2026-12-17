@@ -41,7 +41,7 @@ export class AdCampaignsController {
     private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
-  /** Campaigns carry no per-record owner here: either own or any grant allows. */
+  /** Campaigns have no per-record owner, so own-scoped grants cannot be honored: only the Any grants allow edit/delete. */
   private async requireAny(userId: string, keys: string[]) {
     for (const key of keys) {
       if (await this.authorization.can(userId, key)) return;
@@ -50,7 +50,7 @@ export class AdCampaignsController {
   }
 
   private requireEdit(userId: string) {
-    return this.requireAny(userId, ['advertising.editAny', 'advertising.editOwn']);
+    return this.requireAny(userId, ['advertising.editAny']);
   }
 
   @Get()
@@ -160,7 +160,7 @@ export class AdCampaignsController {
 
   @Delete(':id')
   async remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    await this.requireAny(user.sub, ['advertising.deleteAny', 'advertising.deleteOwn']);
+    await this.requireAny(user.sub, ['advertising.deleteAny']);
     return this.service.remove(user.sub, id);
   }
 
