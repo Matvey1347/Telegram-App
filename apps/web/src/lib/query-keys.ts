@@ -285,12 +285,23 @@ export const telegramPublicationScheduleKeys = {
     ] as const,
   calendarRoot: () =>
     [...telegramPublicationScheduleKeys.all(), "calendar"] as const,
-  calendar: (scheduleId: string, range: { from: string; to: string; displayCurrency?: string }) =>
-    [
-      ...telegramPublicationScheduleKeys.calendarRoot(),
-      scheduleId,
-      range,
-    ] as const,
+  calendar: (
+    scheduleId: string,
+    range: { from: string; to: string; displayCurrency?: string },
+    workspaceId = "",
+  ) =>
+    workspaceId
+      ? ([
+          ...telegramPublicationScheduleKeys.calendarRoot(),
+          scheduleId,
+          range,
+          workspaceId,
+        ] as const)
+      : ([
+          ...telegramPublicationScheduleKeys.calendarRoot(),
+          scheduleId,
+          range,
+        ] as const),
 };
 
 export const telegramContentHypothesisKeys = {

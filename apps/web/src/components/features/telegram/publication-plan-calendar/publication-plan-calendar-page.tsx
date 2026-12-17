@@ -25,9 +25,13 @@ import {
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
+import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
-import { EventMarker, PublicationCalendarSlotModal } from "./publication-calendar-slot-modal";
+import {
+  EventMarker,
+  PublicationCalendarSlotModal,
+} from "./publication-calendar-slot-modal";
 import { DealGroupMarker } from "./publication-calendar-deal-marker";
 import { groupDealEvents } from "./publication-calendar-deal-groups";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
@@ -99,8 +103,16 @@ function monthGridDays(cursor: Date) {
 function calendarDayKey(value: Date) {
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 }
-function calendarShiftDays(view: CalendarView) {
-  return view === "month" ? 30 : view === "threeWeeks" ? 21 : 7;
+export function shiftCalendarCursor(
+  view: CalendarView,
+  cursor: Date,
+  direction: -1 | 1,
+) {
+  if (view === "month") {
+    // Calendar months, not 30 days: 31 Mar - 30 days is still March.
+    return new Date(cursor.getFullYear(), cursor.getMonth() + direction, 1, 12);
+  }
+  return addDays(cursor, direction * (view === "threeWeeks" ? 21 : 7));
 }
 function calendarRequestRange(
   view: CalendarView,
@@ -137,12 +149,17 @@ function eventTone(event: TelegramPublicationPlanCalendarEvent) {
 }
 
 export function PublicationPlanCalendarPage() {
-  return <AppShell><PublicationPlanCalendar /></AppShell>;
+  return (
+    <AppShell>
+      <PublicationPlanCalendar />
+    </AppShell>
+  );
 }
 
 function PublicationPlanCalendar() {
   const { currency: displayCurrency } = useFinanceDisplay();
   const timezone = useWorkspaceTimezone();
+  const workspaceId = useAuth().workspace?.id ?? "";
   const queryClient = useQueryClient();
   const [view, setView] = useState<CalendarView>("month");
   const [cursor, setCursor] = useState(() => new Date());
@@ -165,7 +182,9 @@ function PublicationPlanCalendar() {
     )[0];
     return schedule?.id ?? "";
   }, [schedulesQuery.data]);
-  const explicitScheduleId = schedulesQuery.data?.some((schedule) => schedule.id === scheduleId)
+  const explicitScheduleId = schedulesQuery.data?.some(
+    (schedule) => schedule.id === scheduleId,
+  )
     ? scheduleId
     : undefined;
   const selectedScheduleId = explicitScheduleId || defaultScheduleId;
@@ -175,11 +194,14 @@ function PublicationPlanCalendar() {
     () => calendarRequestRange(view, cursor, timezone),
     [cursor, timezone, view],
   );
-  const calendarParams = displayCurrency ? { ...requestRange, displayCurrency } : requestRange;
+  const calendarParams = displayCurrency
+    ? { ...requestRange, displayCurrency }
+    : requestRange;
   const calendarQuery = useQuery({
     queryKey: telegramPublicationScheduleKeys.calendar(
       calendarRequestScheduleId,
       calendarParams,
+      workspaceId,
     ),
     queryFn: () =>
       telegramPublicationSchedulesApi.calendar(
@@ -204,25 +226,35 @@ function PublicationPlanCalendar() {
   const calendarLoaded = calendarQuery.isSuccess;
   useEffect(() => {
     if (!calendarLoaded) return;
-    for (const direction of [1, -1] as const) {
-      const neighbour = calendarRequestRange(
-        view,
-        addDays(cursor, direction * calendarShiftDays(view)),
-        timezone,
-      );
-      const params = displayCurrency
-        ? { ...neighbour, displayCurrency }
-        : neighbour;
-      void queryClient.prefetchQuery({
-        queryKey: telegramPublicationScheduleKeys.calendar(
-          calendarRequestScheduleId,
-          params,
-        ),
-        queryFn: () =>
-          telegramPublicationSchedulesApi.calendar(explicitScheduleId, params),
-        staleTime: 5 * 60 * 1000,
-      });
-    }
+    // Low priority: only after the visible period is rendered and the browser
+    // is idle, so a cold open never competes with its own request.
+    const run = () => {
+      for (const direction of [1, -1] as const) {
+        const neighbour = calendarRequestRange(
+          view,
+          shiftCalendarCursor(view, cursor, direction),
+          timezone,
+        );
+        const params = displayCurrency
+          ? { ...neighbour, displayCurrency }
+          : neighbour;
+        void queryClient.prefetchQuery({
+          queryKey: telegramPublicationScheduleKeys.calendar(
+            calendarRequestScheduleId,
+            params,
+            workspaceId,
+          ),
+          queryFn: () =>
+            telegramPublicationSchedulesApi.calendar(
+              explicitScheduleId,
+              params,
+            ),
+          staleTime: 5 * 60 * 1000,
+        });
+      }
+    };
+    const timer = setTimeout(run, 1_500);
+    return () => clearTimeout(timer);
   }, [
     calendarLoaded,
     calendarRequestScheduleId,
@@ -232,6 +264,7 @@ function PublicationPlanCalendar() {
     queryClient,
     timezone,
     view,
+    workspaceId,
   ]);
   // Manual refresh drops cached ranges so the loader shows and data is
   // re-read from the server rather than served stale.
@@ -289,12 +322,7 @@ function PublicationPlanCalendar() {
     setEditorEvent(event);
   };
   const shift = (direction: -1 | 1) =>
-    setCursor((current) =>
-      addDays(
-        current,
-        direction * calendarShiftDays(view),
-      ),
-    );
+    setCursor((current) => shiftCalendarCursor(view, current, direction));
   const today = calendarDateKey(new Date().toISOString(), timezone);
 
   return (
@@ -384,7 +412,10 @@ function PublicationPlanCalendar() {
         <EmptyState text="No publication plans yet. Create and assign a publication plan to see its occupancy calendar." />
       ) : null}
       {calendarQuery.isError ? (
-        <ErrorState text="Could not load plan occupancy." onRetry={() => void calendarQuery.refetch()} />
+        <ErrorState
+          text="Could not load plan occupancy."
+          onRetry={() => void calendarQuery.refetch()}
+        />
       ) : null}
       {selected && !calendarLoading ? (
         <section className="rounded-[22px] border border-neutral-800 bg-[#171717]">
@@ -410,17 +441,31 @@ function PublicationPlanCalendar() {
                     view === "month" && day.getMonth() !== cursor.getMonth();
                   const rows = dayItems?.slots ?? [];
                   const outside = dayItems?.outsideEvents ?? [];
-                  const vpByTime = new Map<string, TelegramPublicationPlanCalendarEvent[]>();
-                  for (const event of [...outside, ...(dayItems?.eventsBySlot.values() ?? [])].flat()) {
+                  const vpByTime = new Map<
+                    string,
+                    TelegramPublicationPlanCalendarEvent[]
+                  >();
+                  for (const event of [
+                    ...outside,
+                    ...(dayItems?.eventsBySlot.values() ?? []),
+                  ].flat()) {
                     if (event.kind !== "VP") continue;
                     const time = `${event.channelId}:${Math.floor(Date.parse(event.scheduledAt) / 60_000)}`;
                     const simultaneous = vpByTime.get(time) ?? [];
                     simultaneous.push(event);
                     vpByTime.set(time, simultaneous);
                   }
-                  const vpConflicts = [...vpByTime.values()].filter((events) =>
-                    new Set(events.map(({ crossPromotionPlanId, id }) => crossPromotionPlanId ?? id)).size > 1,
-                  ).flat();
+                  const vpConflicts = [...vpByTime.values()]
+                    .filter(
+                      (events) =>
+                        new Set(
+                          events.map(
+                            ({ crossPromotionPlanId, id }) =>
+                              crossPromotionPlanId ?? id,
+                          ),
+                        ).size > 1,
+                    )
+                    .flat();
                   return (
                     <div
                       key={day.toISOString()}
@@ -436,7 +481,8 @@ function PublicationPlanCalendar() {
                             onClick={() => setConflictEvents(vpConflicts)}
                             className="flex items-center gap-1 rounded border border-rose-700 bg-rose-950/30 px-1 text-[9px] text-rose-100"
                           >
-                            <TriangleAlert size={11} aria-hidden="true" /> VP conflict
+                            <TriangleAlert size={11} aria-hidden="true" /> VP
+                            conflict
                           </button>
                         ) : null}
                         {dayKey === today ? (
@@ -448,13 +494,18 @@ function PublicationPlanCalendar() {
                       <div className="space-y-1">
                         {[
                           ...rows.flatMap((slot) => {
-                            const events = dayItems?.eventsBySlot.get(`${slot.slotId}:${slot.scheduledAt}`) ?? [];
-                            return [{
-                              type: "slot" as const,
-                              scheduledAt: slot.scheduledAt,
-                              slot,
-                              events,
-                            }];
+                            const events =
+                              dayItems?.eventsBySlot.get(
+                                `${slot.slotId}:${slot.scheduledAt}`,
+                              ) ?? [];
+                            return [
+                              {
+                                type: "slot" as const,
+                                scheduledAt: slot.scheduledAt,
+                                slot,
+                                events,
+                              },
+                            ];
                           }),
                           ...groupDealEvents(outside).map((group) => ({
                             type: "outside" as const,
@@ -474,44 +525,67 @@ function PublicationPlanCalendar() {
                                   key={event.id}
                                   type="button"
                                   onClick={() => {
-                                    if (group.length > 1) setConflictEvents(group);
+                                    if (group.length > 1)
+                                      setConflictEvents(group);
                                     else openEvent(event);
                                   }}
                                   className={`grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5 rounded-md border border-dashed px-1.5 py-1 text-left text-[10px] font-medium ${vpConflicts.includes(event) ? "border-rose-700 bg-rose-950/30 text-rose-100" : eventTone(event)}`}
                                 >
                                   <span className="shrink-0">
-                                    {calendarDisplayTime(event.scheduledAt, timezone)}
+                                    {calendarDisplayTime(
+                                      event.scheduledAt,
+                                      timezone,
+                                    )}
                                   </span>
                                   <span className="min-w-0 flex-1 truncate">
                                     {event.title}
                                   </span>
-                                  <span className="col-span-2"><DealGroupMarker group={group} /></span>
+                                  <span className="col-span-2">
+                                    <DealGroupMarker group={group} />
+                                  </span>
                                 </button>
                               );
                             }
                             const { slot, events } = entry;
                             const slotDeals = groupDealEvents(events);
                             if (slotDeals.length > 1) {
-                              const slotConflicts = new Set(conflictingSlotEvents(events).map(({ id }) => id));
+                              const slotConflicts = new Set(
+                                conflictingSlotEvents(events).map(
+                                  ({ id }) => id,
+                                ),
+                              );
                               return slotDeals.map((group) => {
                                 const event = group[0];
-                                const sameChannel = group.some(({ id }) => slotConflicts.has(id));
+                                const sameChannel = group.some(({ id }) =>
+                                  slotConflicts.has(id),
+                                );
                                 return (
                                   <button
                                     key={`${slot.slotId}:${slot.scheduledAt}:${event.id}`}
                                     type="button"
                                     onClick={() => {
-                                      if (sameChannel) setConflictEvents(events);
-                                      else if (group.length > 1) setConflictEvents(group);
+                                      if (sameChannel)
+                                        setConflictEvents(events);
+                                      else if (group.length > 1)
+                                        setConflictEvents(group);
                                       else openEvent(event);
                                     }}
                                     className={`grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-medium ${sameChannel ? "border-rose-700 bg-rose-950/30 text-rose-100" : eventTone(event)}`}
                                   >
-                                    <span className="shrink-0">{slot.time}</span>
-                                    <span className="min-w-0 flex-1 truncate">{event.title}</span>
+                                    <span className="shrink-0">
+                                      {slot.time}
+                                    </span>
+                                    <span className="min-w-0 flex-1 truncate">
+                                      {event.title}
+                                    </span>
                                     <span className="col-span-2 flex min-w-0 items-center gap-1">
                                       <DealGroupMarker group={group} />
-                                      {sameChannel ? <TriangleAlert className="shrink-0" size={11} /> : null}
+                                      {sameChannel ? (
+                                        <TriangleAlert
+                                          className="shrink-0"
+                                          size={11}
+                                        />
+                                      ) : null}
                                     </span>
                                   </button>
                                 );
@@ -520,14 +594,18 @@ function PublicationPlanCalendar() {
                             const conflicting = conflictingSlotEvents(events);
                             const conflict = conflicting.length > 0;
                             const dealGroups = groupDealEvents(events);
-                            const singleDeal = dealGroups.length === 1 && !conflict ? dealGroups[0] : null;
+                            const singleDeal =
+                              dealGroups.length === 1 && !conflict
+                                ? dealGroups[0]
+                                : null;
                             return (
                               <button
                                 key={`${slot.slotId}:${slot.scheduledAt}`}
                                 type="button"
                                 disabled={!events.length}
                                 onClick={() => {
-                                  if (events.length > 1) setConflictEvents(events);
+                                  if (events.length > 1)
+                                    setConflictEvents(events);
                                   else if (events[0]) openEvent(events[0]);
                                 }}
                                 className={`grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-medium ${conflict ? "border-rose-700 bg-rose-950/30 text-rose-100" : events.length ? eventTone(events[0]) : "border-neutral-800 bg-neutral-950/70 text-neutral-400"}`}
@@ -543,9 +621,17 @@ function PublicationPlanCalendar() {
                                     {singleDeal ? (
                                       <DealGroupMarker group={singleDeal} />
                                     ) : (
-                                      <EventMarker event={events[0]} showDealAmount={events.length === 1} />
+                                      <EventMarker
+                                        event={events[0]}
+                                        showDealAmount={events.length === 1}
+                                      />
                                     )}
-                                    {conflict ? <TriangleAlert className="shrink-0" size={11} /> : null}
+                                    {conflict ? (
+                                      <TriangleAlert
+                                        className="shrink-0"
+                                        size={11}
+                                      />
+                                    ) : null}
                                   </span>
                                 ) : null}
                               </button>

@@ -15,6 +15,9 @@ vi.mock("@/components/layout/page-tab-head", () => ({
 vi.mock("@/components/features/telegram/publication-plan-calendar/publication-calendar-event-editor", () => ({
   PublicationCalendarEventEditor: () => null,
 }));
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ workspace: { id: (globalThis as { __ws?: string }).__ws ?? "ws-1" } }),
+}));
 vi.mock("@/hooks/use-workspace-timezone", () => ({
   useWorkspaceTimezone: () => "UTC",
 }));
@@ -186,8 +189,8 @@ describe("PublicationPlanCalendarPage slot events", () => {
     expect(within(await screen.findByRole("button", { name: /Booked ad/ })).getByText("125 PLN")).toBeTruthy();
     expect(within(screen.getByRole("button", { name: /Zero-priced ad/ })).getByText("0 PLN")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Unpriced ad/ }).textContent).not.toMatch(/\d+ PLN/);
-    // Visible month plus prefetched previous and next period.
-    expect(calendarMock).toHaveBeenCalledTimes(3);
+    // Neighbour prefetch is deferred, so only the visible period is requested.
+    expect(calendarMock).toHaveBeenCalledTimes(1);
   });
 
   it("shows no Test marker on tiles even when a stale payload carries channelIsTest", async () => {
