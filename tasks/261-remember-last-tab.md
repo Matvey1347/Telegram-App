@@ -3,7 +3,7 @@ id: 261
 title: Запоминать выбранную вкладку (CRM, Реклама) в cookie на устройстве
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 261
 depends: []
 origin: owner

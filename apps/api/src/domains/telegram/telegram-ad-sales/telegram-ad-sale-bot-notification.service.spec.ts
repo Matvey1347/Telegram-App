@@ -1,5 +1,6 @@
 import { nexeloqIconHtml } from '@telegram-system/shared';
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
+import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
 
 const sale = {
   title: 'Тестова угода',
@@ -32,11 +33,66 @@ const sale = {
 };
 
 describe('TelegramAdSaleBotNotificationService', () => {
+  it('releases the claim if a connection could not be established', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const service = new TelegramAdSaleBotNotificationService(
+      { telegramAdSale: { findFirst: jest.fn().mockResolvedValue(sale), updateMany } } as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1') } as never,
+      { sendToWorkspaceUser: jest.fn().mockRejectedValue(new Error('connection failed', { cause: { code: 'ENOTFOUND' } })) } as never,
+    );
+    await expect(service.sendScheduledOnce('user-1', 'sale-1')).rejects.toThrow('connection failed');
+    expect(updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { scheduledBotConfirmationSentAt: null } }));
+  });
+  it('keeps the claim when the Telegram outcome is unknown', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const service = new TelegramAdSaleBotNotificationService(
+      { telegramAdSale: { findFirst: jest.fn().mockResolvedValue(sale), updateMany } } as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1') } as never,
+      { sendToWorkspaceUser: jest.fn().mockRejectedValue(new Error('timeout')) } as never,
+    );
+    await expect(service.sendScheduledOnce('user-1', 'sale-1')).rejects.toThrow('timeout');
+    expect(updateMany).toHaveBeenCalledTimes(1);
+  });
+  it('releases the claim after a definite Telegram rejection', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const service = new TelegramAdSaleBotNotificationService(
+      { telegramAdSale: { findFirst: jest.fn().mockResolvedValue(sale), updateMany } } as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1') } as never,
+      { sendToWorkspaceUser: jest.fn().mockRejectedValue(new TelegramBotApiError('rejected', 'PERMANENT', { explicitRejected: true, errorCode: 400 })) } as never,
+    );
+    await expect(service.sendScheduledOnce('user-1', 'sale-1')).rejects.toThrow('rejected');
+    expect(updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { scheduledBotConfirmationSentAt: null } }));
+  });
+  it('does not send duplicate confirmations when scheduling finishes concurrently', async () => {
+    let claimed = false;
+    const prisma = { telegramAdSale: {
+      findFirst: jest.fn().mockResolvedValue(sale),
+      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockImplementation(() => {
+        const count = claimed ? 0 : 1;
+        claimed = true;
+        return Promise.resolve({ count });
+      }),
+    } };
+    const notifications = { sendToWorkspaceUser: jest.fn().mockResolvedValue({ status: 'SENT' }) };
+    const service = new TelegramAdSaleBotNotificationService(
+      prisma as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1') } as never,
+      notifications as never,
+    );
+    await Promise.all([
+      service.sendScheduledOnce('user-1', 'sale-1'),
+      service.sendScheduledOnce('user-1', 'sale-1'),
+    ]);
+    expect(notifications.sendToWorkspaceUser).toHaveBeenCalledTimes(1);
+  });
+
   it('sends the scheduled confirmation once after every deal placement is scheduled', async () => {
     const prisma = {
       telegramAdSale: {
         findFirst: jest.fn().mockResolvedValue(sale),
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
     const notifications = {
@@ -70,8 +126,8 @@ describe('TelegramAdSaleBotNotificationService', () => {
     expect(text).toContain(
       `${nexeloqIconHtml('schedule')} Дата — <b>01.10</b>; ${nexeloqIconHtml('clock')} Час — <b>13:00</b>\n${nexeloqIconHtml('trash')} Формат — <b>Автовидалення через 48 годин</b>`,
     );
-    expect(prisma.telegramAdSale.update).toHaveBeenCalledWith({
-      where: { id: 'sale-1' },
+    expect(prisma.telegramAdSale.updateMany).toHaveBeenCalledWith({
+      where: { id: 'sale-1', workspaceId: 'workspace-1', scheduledBotConfirmationSentAt: null },
       data: { scheduledBotConfirmationSentAt: expect.any(Date) },
     });
   });
@@ -146,6 +202,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
         telegramAdSale: {
           findFirst: jest.fn().mockResolvedValue(permanentSale),
           update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
       } as never,
       {
@@ -171,6 +228,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
         }),
         findFirst: jest.fn().mockResolvedValue(sale),
         update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
     const notifications = { sendToWorkspaceUser: jest.fn() };
@@ -191,6 +249,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
       telegramAdSale: {
         findFirst: jest.fn().mockResolvedValue(sale),
         update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
     const service = new TelegramAdSaleBotNotificationService(
@@ -207,6 +266,6 @@ describe('TelegramAdSaleBotNotificationService', () => {
 
     await service.sendScheduledOnce('user-1', 'sale-1');
 
-    expect(prisma.telegramAdSale.update).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSale.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { scheduledBotConfirmationSentAt: null } }));
   });
 });

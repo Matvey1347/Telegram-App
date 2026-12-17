@@ -12,6 +12,7 @@ import type {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { TelegramSystemBotNotificationsService } from '../../telegram/telegram-system-bot/telegram-system-bot-notifications.service';
+import { sendWithScheduledConfirmationClaim } from '../../telegram/telegram-system-bot/scheduled-confirmation-claim';
 import { renderPublicationConfirmation, type PublicationConfirmationChannel } from '../../telegram/telegram-system-bot/telegram-system-bot-publication-confirmation';
 import { publicationNotificationChannelSelect } from '../../operations/notifications/publication-notification-message';
 
@@ -62,7 +63,27 @@ export class CrossPromotionPlanBotNotificationService {
 
   async preview(userId: string, id: string) {
     const workspaceId = await this.workspaces.resolveWorkspaceIdForUser(userId);
-    return this.renderScheduledMessage(workspaceId, id);
+    const { state, text } = await this.renderScheduledMessage(workspaceId, id);
+    return { state, text };
+  }
+
+  async sendScheduledOnce(userId: string, id: string) {
+    const workspaceId = await this.workspaces.resolveWorkspaceIdForUser(userId);
+    const message = await this.renderScheduledMessage(workspaceId, id, true);
+    await sendWithScheduledConfirmationClaim(
+      // Do not announce a schedule that has already entered publication.
+      async (at) => (await this.prisma.crossPromotionPlan.updateMany({
+        where: { id, workspaceId, status: 'SCHEDULED', revision: message.revision, scheduledBotConfirmationSentAt: null },
+        data: { scheduledBotConfirmationSentAt: at },
+      })).count === 1,
+      (at) => this.prisma.crossPromotionPlan.updateMany({
+        where: { id, workspaceId, scheduledBotConfirmationSentAt: at },
+        data: { scheduledBotConfirmationSentAt: null },
+      }),
+      () => this.notifications.sendToWorkspaceUser({
+        workspaceId, userId, publicationState: message.state, text: message.text, parseMode: 'HTML',
+      }),
+    );
   }
 
   async sendPublicationConfirmation(input: {
@@ -102,6 +123,7 @@ export class CrossPromotionPlanBotNotificationService {
       select: {
         title: true,
         status: true,
+        revision: true,
         publicationPost: true,
         placementPostIds: true,
         workspace: { select: { timezone: true } },
@@ -156,6 +178,7 @@ export class CrossPromotionPlanBotNotificationService {
         managedPosts,
       );
       return {
+        revision: plan.revision,
         state: 'published' as const,
         text: publishedMessage(
           publications,
@@ -166,6 +189,7 @@ export class CrossPromotionPlanBotNotificationService {
       };
     }
     return {
+      revision: plan.revision,
       state: 'scheduled' as const,
       text: renderPublicationConfirmation({
         state: 'scheduled',

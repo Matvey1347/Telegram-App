@@ -4244,7 +4244,8 @@ model CrossPromotionPlan {
   baselineTargetCounters       Json                     @default("[]")
   baselinePublisherSubscribers Json                     @default("[]")
   placementPostIds             Json                     @default("[]")
-  botPublicationConfirmedAt    DateTime?
+  botPublicationConfirmedAt      DateTime?
+  scheduledBotConfirmationSentAt DateTime?
   lastError                    String?
   createdByUserId              String
   createdAt                    DateTime                 @default(now())

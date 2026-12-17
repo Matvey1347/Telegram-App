@@ -193,9 +193,11 @@ function world(
     },
   );
   const validate = jest.fn((input: object) => Promise.resolve(input));
+  const notifyScheduled = jest.fn().mockResolvedValue(undefined);
   const ports = {
     store,
     validate,
+    notifyScheduled,
     groups: {
       ensureMutualPromotionGroup: () => Promise.resolve({ id: 'group-1' }),
     },
@@ -247,12 +249,20 @@ function world(
     deleteManagedPost,
     checkpoint,
     progress,
+    notifyScheduled,
     run,
     statuses,
   };
 }
 
 describe('CrossPromotionScheduleJob', () => {
+  it('starts one confirmation after scheduling without waiting for Telegram', async () => {
+    const { run, notifyScheduled } = world();
+    notifyScheduled.mockImplementation(() => new Promise(() => {}));
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(notifyScheduled).toHaveBeenCalledTimes(1);
+    expect(notifyScheduled).toHaveBeenCalledWith('user-1', 'plan-1');
+  });
   it('creates and schedules one post per channel and reports each step', async () => {
     const { plan, posts, progress, run, statuses } = world();
 
