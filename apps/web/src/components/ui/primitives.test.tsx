@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 import { floatingMenuStyle } from "./select-shared";
 import { Plus } from "lucide-react";
 import {
@@ -199,22 +200,12 @@ describe("Button", () => {
 });
 
 describe("ConfirmDeleteModal", () => {
-  it("uses one-click confirmation instead of requiring the entity name", async () => {
-    const user = userEvent.setup();
+  it("deletes at once without any confirmation dialog", () => {
     const onConfirm = vi.fn();
     render(
-      <ConfirmDeleteModal
-        open
-        onClose={vi.fn()}
-        onConfirm={onConfirm}
-        entityName="Main plan"
-      />,
+      <ConfirmDeleteModal open onClose={vi.fn()} onConfirm={onConfirm} entityName="Main plan" />,
     );
-
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    const remove = screen.getByRole("button", { name: "Confirm deletion" });
-    await user.click(remove);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 });

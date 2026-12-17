@@ -1,10 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Input, Modal } from "@/components/ui/primitives";
+import { Button, Modal } from "@/components/ui/primitives";
 import { useModalAction } from "@/hooks/use-modal-action";
-
-const confirmation = "finance transaction";
 
 export function DealFinanceTransactionDeleteModal({
   dealAmount,
@@ -17,7 +15,6 @@ export function DealFinanceTransactionDeleteModal({
   onClose: () => void;
   onConfirm: (clearDealAmount: boolean) => Promise<void>;
 }) {
-  const [value, setValue] = useState("");
   const [clearDealAmount, setClearDealAmount] = useState(false);
   const action = useModalAction();
   const saving = action.pending;
@@ -34,18 +31,14 @@ export function DealFinanceTransactionDeleteModal({
       onClose={onClose}
       title="Delete finance transaction"
       footer={
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
+        <div className="flex justify-end">
           <Button
             type="button"
             variant="danger"
             loading={saving}
-            disabled={value !== confirmation}
             onClick={() => void confirmDelete()}
           >
-            Delete transaction
+            Delete
           </Button>
         </div>
       }
@@ -71,14 +64,6 @@ export function DealFinanceTransactionDeleteModal({
           </span>
         </span>
       </label>
-      <p className="mb-2 mt-4 text-sm text-neutral-300">
-        Type {confirmation} to confirm deletion.
-      </p>
-      <Input
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        placeholder={confirmation}
-      />
     </Modal>
   );
 }
