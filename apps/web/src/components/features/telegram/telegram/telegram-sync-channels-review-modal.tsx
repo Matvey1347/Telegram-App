@@ -157,7 +157,7 @@ export function TelegramSyncChannelsReviewModal({
             disabled={!selectedIds.length || isSaving}
             onClick={() => onSubmit(selectedIds)}
           >
-            {isSaving ? "Adding..." : `Add ${selectedIds.length || ""}`.trim()}
+            {`Add ${selectedIds.length || ""}`.trim()}
           </Button>
         </div>
       </div>
