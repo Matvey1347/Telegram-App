@@ -1,8 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { telegramChannelsApi } from "@/lib/api";
 import { CrossPromotionTargetEditor } from "./cross-promotion-target-editor";
+
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }),
+}));
 
 const mocks = vi.hoisted(() => ({
   register: vi.fn(),
@@ -81,5 +86,44 @@ describe("CrossPromotionTargetEditor", () => {
         }),
       }),
     );
+  });
+
+  it("keeps the create-link window with its data on failure, shows the loader while creating and closes on success", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    vi.spyOn(telegramChannelsApi, "inviteLinkAccounts").mockResolvedValue([
+      { sourceId: "acc", isPreferredInviteLinkAccount: true, role: "OWNER", displayName: "@me", avatarUrl: null },
+    ] as never);
+    let settle!: (ok: boolean) => void;
+    vi.spyOn(telegramChannelsApi, "createInviteLink")
+      .mockReturnValueOnce(new Promise((_, reject) => { settle = () => reject(new Error("denied")); }))
+      .mockResolvedValueOnce({ id: "l1", name: "", url: "https://t.me/+x", creatorUsername: null, creatorPhotoUrl: null } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <CrossPromotionTargetEditor
+          channel={{ id: "channel-1", title: "Channel" } as never}
+          value={{ telegramChannelId: "channel-1", inviteLinkId: "" }}
+          onChange={vi.fn()}
+          showPromo={false}
+        />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create a new invite link" }));
+    await user.type(screen.getByPlaceholderText("e.g. Mutual promotion October"), "October VP");
+    const submit = screen.getByRole("button", { name: "Create and select" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+    expect(submit).toBeDisabled();
+    await act(async () => { settle(false); });
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Create tracking invite link" })).toBeVisible();
+    expect(screen.getByPlaceholderText("e.g. Mutual promotion October")).toHaveValue("October VP");
+
+    await user.click(screen.getByRole("button", { name: "Create and select" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Create tracking invite link" })).toBeNull());
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
   });
 });

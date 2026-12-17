@@ -24,15 +24,15 @@ export function CrossPromotionPublishConfirmation({
       onClose={onClose}
       title={isDraft ? "Publish draft now?" : "Replace published posts now?"}
       size="sm"
+      loading={saving}
       footer={
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
           <Button
             variant="danger"
-            disabled={saving}
-            aria-busy={saving}
+            loading={saving}
             onClick={onConfirm}
           >
             {saving ? pendingLabel : actionLabel}

@@ -9,11 +9,17 @@ const mocks = vi.hoisted(() => ({
   createInviteLink: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   telegramChannelsApi: {
     inviteLinkAccounts: mocks.sources,
     createInviteLink: mocks.createInviteLink,
   },
+}));
+
+const pushToast = vi.hoisted(() => vi.fn());
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast, startOperation: vi.fn() }),
 }));
 
 beforeAll(() => {
@@ -101,6 +107,36 @@ describe("TelegramInviteLinkCreateInline", () => {
         }),
       ),
     );
+  });
+
+  it("reports pending to the hosting modal and releases it when creation fails", async () => {
+    mocks.sources.mockResolvedValue([{
+      sourceId: "account-1", isPreferredInviteLinkAccount: true, role: "OWNER", displayName: "@creator", avatarUrl: null,
+    }]);
+    let fail!: (error: Error) => void;
+    mocks.createInviteLink.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const onPendingChange = vi.fn();
+    const onCreated = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+        <TelegramInviteLinkCreateInline channelId="channel-1" open onCreated={onCreated} onPendingChange={onPendingChange} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "October VP" } });
+    const submit = screen.getByRole("button", { name: "Create and select" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(true));
+    expect(submit).toBeDisabled();
+    expect(screen.queryByText("Creating in Telegram…")).toBeNull();
+    await act(async () => { fail(new Error("denied")); });
+
+    await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(false));
+    expect(pushToast).toHaveBeenCalledWith("denied", "error");
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText("e.g. Mutual promotion October")).toHaveValue("October VP");
+    expect(screen.getByRole("button", { name: "Create and select" })).toBeEnabled();
   });
 
   it("uses discrete accessible sliders for the Telegram time and user limits", async () => {

@@ -104,16 +104,18 @@ function MoveModalBody({
       open
       onClose={onClose}
       size="sm"
+      loading={move.isPending}
       title="Move publication time"
       footer={
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
+          <Button type="button" variant="secondary" disabled={move.isPending} onClick={onClose}>Close</Button>
           <Button
             type="button"
-            disabled={Boolean(targetError) || move.isPending || requested}
+            loading={move.isPending}
+            disabled={Boolean(targetError) || requested}
             onClick={() => { setNote(null); move.mutate(); }}
           >
-            {move.isPending ? "Moving…" : "Move"}
+            Move
           </Button>
         </div>
       }

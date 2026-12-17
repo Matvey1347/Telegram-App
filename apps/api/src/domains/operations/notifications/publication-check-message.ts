@@ -12,7 +12,7 @@ export type PublicationCheckRow = PublicationNotificationChannel & {
 
 // Telegram accepts 4096 visible characters and 100 custom emoji per message.
 const CHECK_MESSAGE_TEXT_LIMIT = 3500;
-const CHECK_MESSAGE_CHANNEL_LIMIT = 90;
+const CHECK_MESSAGE_CHANNEL_LIMIT = 25;
 
 type CheckMessage = {
   channelIds: string[];
@@ -21,8 +21,8 @@ type CheckMessage = {
 
 /**
  * Daily "published X of Y" report. Channels that missed posts come first, each
- * on its own line with the counts. Complete channels are listed once, in one
- * line (avatar + link), and their counts hide in one expandable quote.
+ * on its own line with the counts. Complete channels are listed in an
+ * expandable quote with their avatars and counts.
  */
 export function publicationCheckMessages(
   date: string,
@@ -42,7 +42,7 @@ export function publicationCheckMessages(
   let size = 0;
   for (const row of ordered) {
     const red = missed(row);
-    const length = row.title.length * (red ? 1 : 2) + 32;
+    const length = Math.min(row.title.length, 1000) + 80;
     let group = groups.at(-1);
     if (
       !group ||
@@ -57,6 +57,8 @@ export function publicationCheckMessages(
     group.channelIds.push(row.id);
     size += length;
   }
+  const missedCount = rows.filter(missed).length;
+  const collapseMissed = missedCount >= 3;
   return groups.map(({ channelIds, red, ok }): CheckMessage => {
     const section = (
       icon: 'alert' | 'ok',
@@ -66,7 +68,10 @@ export function publicationCheckMessages(
       { text: '' },
       {
         icon: autopilotReportIcon(icon),
-        text: `${title} · ${count}`,
+        text:
+          icon === 'ok'
+            ? `${title} · ${count} из ${rows.length} каналов`
+            : `${title} · ${count}`,
         strong: true,
       },
     ];
@@ -81,33 +86,27 @@ export function publicationCheckMessages(
         ...(red.length ? section('alert', 'Вышло не всё', red.length) : []),
         ...red.map((row) => {
           const status = ` · вышло ${row.published} из ${row.planned}`;
+          const title = row.title.slice(0, 1000);
           return {
             icon: row.iconPresentation,
-            text: row.title + status,
+            text: title + status,
+            quote: collapseMissed,
             parts: [
-              { text: row.title, href: row.href, strong: true },
+              { text: title, href: row.href, strong: true },
               { text: status },
             ],
           };
         }),
-        ...(ok.length ? section('ok', 'Всё вышло', ok.length) : []),
         ...(ok.length
-          ? [
-              {
-                text: ok.map(({ title }) => title).join(' · '),
-                parts: ok.flatMap((row, index) => [
-                  ...(index ? [{ text: ' · ' }] : []),
-                  {
-                    text: row.title,
-                    href: row.href,
-                    icon: row.iconPresentation,
-                  },
-                ]),
-              },
-            ]
+          ? section('ok', 'Всё вышло', rows.length - missedCount)
           : []),
         ...ok.map((row) => ({
-          text: `${row.title} · вышло ${row.published} из ${row.planned}`,
+          icon: row.iconPresentation,
+          text: `${row.title.slice(0, 1000)} · вышло ${row.published} из ${row.planned}`,
+          parts: [
+            { text: row.title.slice(0, 1000), href: row.href },
+            { text: ` · вышло ${row.published} из ${row.planned}` },
+          ],
           quote: true,
         })),
       ],

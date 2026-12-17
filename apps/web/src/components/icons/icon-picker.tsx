@@ -6,12 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Plus, Search, Upload } from "lucide-react";
 import { iconsApi, type Icon, type ResolvedEmoji } from "@/lib/api";
 import { iconToResolvedEmoji } from "@/lib/resolved-emoji";
-import {
-  emojiCategoryLabels,
-  emojiIcons,
-  type EmojiCategory,
-  type EmojiIcon,
-} from "@/lib/emoji-icons";
+import { emojiIcons, type EmojiCategory, type EmojiIcon } from "@/lib/emoji-icons";
 import { Button, Input } from "@/components/ui/primitives";
 import { IconAvatar } from "./icon-avatar";
 import { type IconPickerAnchor, useIconPickerPosition } from "./use-icon-picker-position";
@@ -21,11 +16,18 @@ import {
   IconImageUploadPanel,
   type IconUploadPreview,
 } from "./icon-image-upload-panel";
+import { uiCopy, type UiLocale } from "@/lib/ui-i18n";
 import {
-  emojiLocalizedSearchTerms,
-  uiCopy,
-  type UiLocale,
-} from "@/lib/ui-i18n";
+  RECENT_KEY,
+  RECENT_LIMIT,
+  isStandardRecent,
+  loadRecentIcons,
+  matchesRecentSaved,
+  matchesRecentStandard,
+  matchesSearch,
+  selectableSavedIcon,
+  stripExtension,
+} from "./icon-picker-utils";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import {
   IconPickerBrowser,
@@ -61,61 +63,6 @@ type IconPickerProps = {
 };
 const tabOrder = ["icons", "upload"] as const;
 type Tab = (typeof tabOrder)[number] | "extra";
-function stripExtension(fileName: string) {
-  return fileName.replace(/\.[^.]+$/, "");
-}
-
-const RECENT_KEY = "telegram-system-recent-icons";
-const RECENT_LIMIT = 12;
-
-function loadRecentIcons(): RecentIcon[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(RECENT_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as RecentIcon[];
-    return Array.isArray(parsed) ? parsed.slice(0, RECENT_LIMIT) : [];
-  } catch {
-    return [];
-  }
-}
-
-function isStandardRecent(icon: RecentIcon): icon is RecentStandardIcon {
-  return icon.kind === "standard";
-}
-
-function matchesSearch(icon: EmojiIcon, search: string, locale?: UiLocale) {
-  if (!search) return true;
-  const haystack =
-    `${icon.emoji} ${icon.name} ${icon.keywords.join(" ")} ${emojiCategoryLabels[icon.category]} ${emojiLocalizedSearchTerms(icon.name, icon.category, locale)}`.toLowerCase();
-  return haystack.includes(search);
-}
-
-function matchesRecentStandard(
-  item: RecentStandardIcon,
-  search: string,
-  locale?: UiLocale,
-) {
-  if (!search) return true;
-  const haystack =
-    `${item.emoji} ${item.name} ${item.keywords.join(" ")} ${emojiCategoryLabels[item.category]} ${emojiLocalizedSearchTerms(item.name, item.category, locale)}`.toLowerCase();
-  return haystack.includes(search);
-}
-
-function selectableSavedIcon(
-  icon: RecentSavedIcon["icon"],
-  allowImages: boolean,
-) {
-  return (
-    (allowImages && icon.type === "image") ||
-    (icon.type === "emoji" && Boolean(icon.emoji?.includes("tg://emoji?id=")))
-  );
-}
-
-function matchesRecentSaved(item: RecentSavedIcon, search: string) {
-  if (!search) return true;
-  return item.icon.name.toLowerCase().includes(search);
-}
 
 export function IconPicker({
   iconId,
