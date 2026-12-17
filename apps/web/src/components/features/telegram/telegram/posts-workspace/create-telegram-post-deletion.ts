@@ -1,5 +1,6 @@
 "use client";
 
+import { useModalAction } from "@/hooks/use-modal-action";
 import { type TelegramManagedPost, telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
 import type { useTelegramWorkspaceView } from "./use-telegram-workspace-view";
@@ -11,9 +12,7 @@ type Input = Pick<
   ReturnType<typeof useTelegramWorkspaceView>,
   | "pushToast"
   | "t"
-  | "setProgress"
   | "locale"
-  | "clearProgress"
   | "queryClient"
   | "localizedApiError"
 > &
@@ -31,9 +30,6 @@ export function createTelegramPostDeletion(input: Input) {
   const {
     pushToast,
     t,
-    setProgress,
-    locale,
-    clearProgress,
     queryClient,
     localizedApiError,
     channelId,
@@ -44,95 +40,72 @@ export function createTelegramPostDeletion(input: Input) {
     reset,
   } = input;
 
+  const modalAction = useModalAction();
+
+  /**
+   * Resolves on success and rejects on failure so the confirm modal owns the
+   * wait: body loader while pending, closes on success, stays open on error.
+   * No progress toast (task 2174).
+   */
   const deletePosts = async (targetPosts: TelegramManagedPost[]) => {
     if (targetPosts.some((post) => post.readOnlyTelegramPost)) {
       pushToast(t("telegram.posts.editor.readOnlyDelete"), "info");
       return;
     }
-    const progressId = `managed-post-delete:${channelId}`;
-    try {
-      setProgress({
-        id: progressId,
-        title: t("telegram.posts.editor.deletePosts"),
-        current: 0,
-        total: targetPosts.length,
-        message: t("telegram.posts.editor.deleting"),
-        iconUrl: channelPhotoUrl || undefined,
-      });
-      const result = await telegramChannelsApi.deleteManagedPosts(
-        channelId,
-        targetPosts.map((post) => post.id),
-        (item, current, total) => {
-          setProgress({
-            id: progressId,
-            title: t("telegram.posts.editor.deletePosts"),
-            current,
-            total,
-            message:
-              (locale === "en" ? item.message : null) ||
-              t("telegram.posts.editor.deleting"),
-            iconUrl: channelPhotoUrl || undefined,
-          });
-        },
-      );
-      setProgress({
-        id: progressId,
-        title: t("telegram.posts.editor.deletePosts"),
-        current: result.total,
-        total: result.total,
-        message: t("telegram.posts.editor.deleteResult", {
-          deleted: result.successCount,
-          failed: result.failedCount,
-          skipped: result.skippedCount,
-        }),
-        completed: true,
-        successCount: result.successCount,
-        failedCount: result.failedCount,
-        skippedCount: result.skippedCount,
-        iconUrl: channelPhotoUrl || undefined,
-      });
-      window.setTimeout(() => clearProgress(progressId), 2800);
-      const deletedPostIds = new Set(
-        result.results
-          .filter((item) => item.success)
-          .map((item) => item.postId),
-      );
-      if (editing?.id && deletedPostIds.has(editing.id)) {
-        reset();
-        onPostSelect(null);
-      }
-      setSelectedPostIds((current) =>
-        current.filter((id) => !deletedPostIds.has(id)),
-      );
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.managedLists(channelId),
-        }),
-        queryClient.invalidateQueries({ queryKey: ["post-groups", channelId] }),
-      ]);
-      pushToast(
-        result.failedCount
-          ? t("telegram.posts.editor.deleteResultShort", {
-              successful: result.successCount,
-              failed: result.failedCount,
-            })
-          : targetPosts.length === 1
-            ? t("telegram.posts.editor.deleted", {
-                title: targetPosts[0].title,
+    await modalAction.run(
+      async () => {
+        const result = await telegramChannelsApi.deleteManagedPosts(
+          channelId,
+          targetPosts.map((post) => post.id),
+        );
+        if (result.successCount === 0 && result.failedCount > 0) {
+          // Nothing was deleted: keep the modal open so it can be retried.
+          throw new Error(
+            result.results.find((item) => !item.success && item.message)
+              ?.message || t("telegram.posts.editor.deleteError"),
+          );
+        }
+        const deletedPostIds = new Set(
+          result.results
+            .filter((item) => item.success)
+            .map((item) => item.postId),
+        );
+        if (editing?.id && deletedPostIds.has(editing.id)) {
+          reset();
+          onPostSelect(null);
+        }
+        setSelectedPostIds((current) =>
+          current.filter((id) => !deletedPostIds.has(id)),
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: telegramPostKeys.managedLists(channelId),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["post-groups", channelId],
+          }),
+        ]);
+        return result;
+      },
+      {
+        rethrow: true,
+        successMessage: (result) =>
+          result.failedCount
+            ? t("telegram.posts.editor.deleteResultShort", {
+                successful: result.successCount,
+                failed: result.failedCount,
               })
-            : t("telegram.posts.editor.deletedCount", {
-                count: result.successCount,
-              }),
-        result.failedCount ? "info" : "success",
-      );
-    } catch (error) {
-      clearProgress(progressId);
-      pushToast(
-        localizedApiError(error, t("telegram.posts.editor.deleteError")),
-        "error",
-        7000,
-      );
-    }
+            : targetPosts.length === 1
+              ? t("telegram.posts.editor.deleted", {
+                  title: targetPosts[0].title,
+                })
+              : t("telegram.posts.editor.deletedCount", {
+                  count: result.successCount,
+                }),
+        errorMessage: (error) =>
+          localizedApiError(error, t("telegram.posts.editor.deleteError")),
+      },
+    );
   };
 
   return { deletePosts };

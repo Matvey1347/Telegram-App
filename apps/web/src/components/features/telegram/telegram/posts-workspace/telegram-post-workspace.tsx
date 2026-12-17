@@ -222,12 +222,9 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
             ? t("telegram.posts.editor.deleteScheduledDescription")
             : t("telegram.posts.editor.deleteDescription")
         }
-        onConfirm={() => {
-          if (!deletingPost) return;
-          const postToDelete = deletingPost;
-          setDeletingPost(null);
-          void deletePosts([postToDelete]);
-        }}
+        onConfirm={() =>
+          deletingPost ? deletePosts([deletingPost]) : undefined
+        }
       />
       {movingPost ? (
         <MovePostModal
@@ -370,11 +367,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
             ? t("telegram.posts.editor.deleteSelectedScheduledDescription")
             : t("telegram.posts.editor.deleteSelectedDescription")
         }
-        onConfirm={() => {
-          const postsToDelete = [...selectedPosts];
-          setBulkDeleteOpen(false);
-          void deletePosts(postsToDelete);
-        }}
+        onConfirm={() => deletePosts([...selectedPosts])}
       />
     </>
   );
