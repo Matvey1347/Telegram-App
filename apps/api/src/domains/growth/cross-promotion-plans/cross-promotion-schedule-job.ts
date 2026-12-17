@@ -21,6 +21,8 @@ import {
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
+import { dispatchConfirmation } from '../../telegram/telegram-system-bot/scheduled-confirmation-claim';
+import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import {
   managedPostPayload,
   publisherPublications,
@@ -38,6 +40,7 @@ import type { CreateCrossPromotionPlanDto } from './dto';
 
 /** The plan's records and the post services of the job's workspace. */
 export type CrossPromotionScheduleJobPorts = {
+  notifyScheduled: (userId: string, planId: string) => Promise<unknown>;
   store: Pick<
     CrossPromotionPlanPlacementStore,
     | 'schedulingState'
@@ -132,6 +135,10 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
     const { workspaceId } = context.job;
     return this.run(context, {
       store: this.store,
+      notifyScheduled: async (userId, planId) => {
+        const service = await resolveForWorkspace(this.moduleRef, CrossPromotionPlanBotNotificationService, workspaceId);
+        return service.sendScheduledOnce(userId, planId);
+      },
       validate: (dto) => validatePlanInput(this.prisma, workspaceId, dto),
       groups: await resolveForWorkspace(
         this.moduleRef,
@@ -148,7 +155,7 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
 
   async run(
     { job, checkpoint, progress }: WorkspaceJobRunContext,
-    { store, validate, groups, posts }: CrossPromotionScheduleJobPorts,
+    { store, validate, groups, posts, notifyScheduled }: CrossPromotionScheduleJobPorts,
   ): Promise<WorkspaceJobRunResult> {
     const { id: jobId, workspaceId, actorUserId: userId } = job;
     const planId = job.subjectId ?? '';
@@ -388,7 +395,10 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
           .find(Boolean) ?? null,
       );
     }
-    if (!missing.length) return { status: 'SUCCEEDED' };
+    if (!missing.length) {
+      dispatchConfirmation(() => notifyScheduled(userId, planId));
+      return { status: 'SUCCEEDED' };
+    }
     const channels = await store.channelSummaries(
       workspaceId,
       missing.map(({ channelId }) => channelId),

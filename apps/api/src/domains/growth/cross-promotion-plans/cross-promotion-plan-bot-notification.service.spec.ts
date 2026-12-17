@@ -2,6 +2,30 @@ import { nexeloqIconHtml } from '@telegram-system/shared';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 
 describe('CrossPromotionPlanBotNotificationService', () => {
+  it('sends one confirmation for simultaneous completed scheduling calls', async () => {
+    let claimed = false;
+    const prisma = {
+      crossPromotionPlan: {
+        findFirst: jest.fn().mockResolvedValue({
+          status: 'SCHEDULED', title: 'VP', workspace: { timezone: 'UTC' },
+          placementPostIds: [],
+          publicationPost: { publisherPublications: [{ id: 'p', post: { title: 'Post' }, placements: [{ telegramChannelId: 'channel', scheduledAt: '2100-01-01T10:00:00Z' }] }] },
+        }),
+        updateMany: jest.fn().mockImplementation(() => {
+          const count = claimed ? 0 : 1;
+          claimed = true;
+          return Promise.resolve({ count });
+        }),
+      },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const notifications = { sendToWorkspaceUser: jest.fn().mockResolvedValue({ status: 'SENT' }) };
+    const service = new CrossPromotionPlanBotNotificationService(prisma as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace') } as never,
+      notifications as never);
+    await Promise.all([service.sendScheduledOnce('user', 'plan'), service.sendScheduledOnce('user', 'plan')]);
+    expect(notifications.sendToWorkspaceUser).toHaveBeenCalledTimes(1);
+  });
   it('groups scheduled channels by post and links each channel through its public link', async () => {
     const notifications = {
       sendToWorkspaceUser: jest.fn().mockResolvedValue({ status: 'SENT' }),

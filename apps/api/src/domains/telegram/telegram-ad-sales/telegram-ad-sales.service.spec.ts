@@ -1358,7 +1358,8 @@ describe('TelegramAdSalesService', () => {
 
   it('schedules every future placement without publishing up to a minute early', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-27T07:30:00.000Z'));
-    const { service, prisma } = createService();
+    const { service, prisma, botConfirmation } = createService();
+    botConfirmation.sendScheduledOnce.mockImplementation(() => new Promise(() => {}));
     const placements = [
       makePlacement({
         id: 'placement-1',
@@ -1398,6 +1399,7 @@ describe('TelegramAdSalesService', () => {
 
     expect(publish).not.toHaveBeenCalled();
     expect(schedule).toHaveBeenCalledTimes(2);
+    expect(botConfirmation.sendScheduledOnce).toHaveBeenCalledTimes(1);
     expect(result.results).toEqual([
       expect.objectContaining({ placementId: 'placement-1', success: true }),
       expect.objectContaining({ placementId: 'placement-2', success: true }),
