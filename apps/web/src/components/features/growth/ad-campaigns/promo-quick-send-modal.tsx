@@ -54,6 +54,8 @@ export function PromoQuickSendModal({
     : post;
   const channelId = currentPromo?.telegramChannelId ?? promo.telegramChannelId;
   const [inviteLinkId, setInviteLinkId] = useState("");
+  // Invite links load only once the person opens the selector or picks one.
+  const [linksWanted, setLinksWanted] = useState(false);
   const [creating, setCreating] = useState(false);
   const [inviteLinkSearch, setInviteLinkSearch] = useState("");
   const [createdLink, setCreatedLink] = useState<TelegramInviteLink | null>(
@@ -63,7 +65,9 @@ export function PromoQuickSendModal({
     channelId,
     selectedId: inviteLinkId,
     seedLinks: createdLink ? [createdLink] : [],
-    enabled: Boolean(currentPromo && channelId),
+    enabled: Boolean(
+      currentPromo && channelId && (linksWanted || inviteLinkId),
+    ),
     search: inviteLinkSearch,
     searchMinimumLength: 2,
   });
@@ -154,7 +158,10 @@ export function PromoQuickSendModal({
                 <TelegramInviteLinkSelect
                   value={inviteLinkId}
                   onChange={setInviteLinkId}
-                  onOpen={inviteOptions.requestAll}
+                  onOpen={() => {
+                    setLinksWanted(true);
+                    inviteOptions.requestAll();
+                  }}
                   onSearchChange={setInviteLinkSearch}
                   disabled={registerLink.isPending}
                   loading={inviteOptions.loading}
