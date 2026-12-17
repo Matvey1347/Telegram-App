@@ -114,10 +114,6 @@ export function CrossPromotionPlanView({
   const [publisherPostOpen, setPublisherPostOpen] = useState<Record<string, boolean>>({});
   const [clearedPublisherPosts, setClearedPublisherPosts] = useState<Record<string, boolean>>({});
   const {
-    iconId,
-    setIconId,
-    iconPresentation,
-    setIconPresentation,
     title,
     setTitle,
     publisherMode,
@@ -290,17 +286,11 @@ export function CrossPromotionPlanView({
             <h3 className="flex items-center gap-3 font-semibold text-white"><FormSectionNumber>1</FormSectionNumber>Promotion details</h3>
             <CrossPromotionIdentityStep
               kind={kind}
-              iconId={iconId}
-              iconPresentation={iconPresentation}
               title={title}
               partnerContact={partnerContact}
               partnerTelegram={partnerTelegram}
               partnerAdvertiserId={partnerAdvertiserId}
               selectedClient={initial?.advertiser ?? null}
-              onIconChange={(value, presentation) => {
-                setIconId(value);
-                setIconPresentation(presentation);
-              }}
               onTitleChange={(value) => {
                 autoTitle.current = null;
                 setTitle(value);

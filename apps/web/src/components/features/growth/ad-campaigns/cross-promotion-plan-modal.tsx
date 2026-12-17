@@ -27,6 +27,7 @@ import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-que
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
 import { ensureCrossPromotionPartnerClient } from "./cross-promotion-partner-client";
 import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
+import { placementAutoTitle } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
@@ -183,6 +184,10 @@ export function CrossPromotionPlanModal({
     [channels, importedChannels],
   );
   const ownChannels = useMemo(() => allChannels.filter(isOwn), [allChannels]);
+  const autoPartner = kind === "DIRECT_MUTUAL"
+    ? partnerTelegram.trim() || partnerContact.trim()
+    : allChannels.filter((channel) => partnerIds.includes(channel.id)).map((channel) => channel.title).join(" + ");
+  const effectiveTitle = title.trim() || placementAutoTitle({ date, partner: autoPartner });
   const ownNetworks = useMemo(
     () =>
       networks.filter((network) =>
@@ -419,20 +424,20 @@ export function CrossPromotionPlanModal({
           const draft = ownPosts[index]!;
           return {
             id: `publisher-${slot.telegramChannelId}`,
-            post: { ...draft, title: draft.title.trim() || title.trim() },
+            post: { ...draft, title: draft.title.trim() || effectiveTitle },
             placements: [slot],
           };
         }) : [{
           id: desiredPlacements[0].id,
           post: {
             ...publicationPost,
-            title: publicationPost.title.trim() || title.trim(),
+            title: publicationPost.title.trim() || effectiveTitle,
           },
           placements: publisherPlacements,
         }]),
         ...additionalPlacements.map((publication) => ({
           ...publication,
-          post: { ...publication.post, title: publication.post.title.trim() || title.trim() },
+          post: { ...publication.post, title: publication.post.title.trim() || effectiveTitle },
         })),
       ];
       const scheduledAt = new Date(
@@ -460,12 +465,12 @@ export function CrossPromotionPlanModal({
         advertiserId: kind === "DIRECT_MUTUAL" ? advertiserId : null,
         partnerTelegramUsername:
           kind === "DIRECT_MUTUAL" ? partnerTelegram.trim() || null : null,
-        title: title.trim(),
+        title: effectiveTitle,
         publisherChannelIds: publisherIds,
         targets: configuredTargets,
         publicationPost: {
           ...publicationPost,
-          title: publicationPost.title.trim() || title.trim(),
+          title: publicationPost.title.trim() || effectiveTitle,
           iconId,
           ...(kind === "OWN_CHANNELS" && outboundMode === "CUSTOM" ? { ownSourcePost: post } : {}),
           partnerPostSource: outboundMode,
@@ -563,7 +568,7 @@ export function CrossPromotionPlanModal({
           : null;
       if (advertiserId) setPartnerAdvertiserId(advertiserId);
       await onUpdateDetails({
-        title: title.trim(),
+        title: effectiveTitle,
         ...(trackingChanged ? { targets } : {}),
         ...(iconId !== (initial?.publicationPost.iconId ?? null) ? { iconId } : {}),
         advertiserId,

@@ -6,7 +6,7 @@ import { Button, Modal } from "@/components/ui/primitives";
 import { TelegramInviteLinkCreateInline } from "@/components/features/telegram/telegram/telegram-invite-link-create-inline";
 import type { CrossPromotionTargetInput } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
-import { estimatedPlacementViews, placementLinkName } from "./placement-link-name";
+import { placementLinkName } from "./placement-link-name";
 
 export function promotionChannelViews(channel: TelegramChannel) {
   return channel.preview?.audience.avgViewsAdjusted ?? channel.preview?.adAnalysis?.metrics?.avgViews ?? null;
@@ -16,8 +16,6 @@ export function OwnPromotionInviteLinks({
   value,
   publishers,
   placementDateFor,
-  promoCount = 1,
-  exits = 1,
   onChange,
 }: {
   value: CrossPromotionTargetInput;
@@ -59,7 +57,7 @@ export function OwnPromotionInviteLinks({
             key={publisher.id}
             onPendingChange={setCreating}
             channelId={value.telegramChannelId}
-            initialTitle={placementLinkName({ date: placementDateFor(publisher.id), partner: publisher.title, views: estimatedPlacementViews(promotionChannelViews(publisher), promoCount, exits) })}
+            initialTitle={placementLinkName({ date: placementDateFor(publisher.id), partner: publisher.title })}
             open
             onOpenChange={(open) => { if (!open) setPublisher(null); }}
             onCreated={(link) => onChange({
