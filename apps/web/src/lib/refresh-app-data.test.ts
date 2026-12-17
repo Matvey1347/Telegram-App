@@ -5,7 +5,7 @@ import { clearRefreshableCache, reloadWorkspaceData } from "./refresh-app-data";
 vi.mock("@/providers/query-provider", () => ({
   clearPersistedQueryCache: vi.fn(),
   isWorkspaceScopedQuery: (key: readonly unknown[]) =>
-    key[0] === "telegram-channels",
+    key[0] === "telegram-channels" || key[0] === "account-shell",
 }));
 
 function setup() {
@@ -44,6 +44,20 @@ describe("manual refresh", () => {
 
     expect(qc.getQueryData(["telegram-channels", "other"])).toBeUndefined();
     expect(qc.getQueryData(["unrelated"])).toBe("keep");
+  });
+
+  it("keeps header account data in place instead of resetting it", async () => {
+    const { qc } = setup();
+    await qc.fetchQuery({ queryKey: ["account-shell"], queryFn: async () => "me" });
+    const observer = new QueryObserver(qc, { queryKey: ["account-shell"], queryFn: async () => "me2" });
+    const unsubscribe = observer.subscribe(() => {});
+    const seen: unknown[] = [];
+    observer.subscribe((r) => seen.push(r.data));
+
+    await reloadWorkspaceData(qc);
+
+    expect(seen).not.toContain(undefined);
+    unsubscribe();
   });
 
   it("rejects when a refetch fails so the caller can notify", async () => {

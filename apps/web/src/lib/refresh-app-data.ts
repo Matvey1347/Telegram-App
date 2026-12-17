@@ -1,8 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
   clearPersistedQueryCache,
-  isWorkspaceScopedQuery,
+  isWorkspaceScopedQuery as isWorkspaceScoped,
 } from "@/providers/query-provider";
+
+const isContentQuery = (queryKey: QueryKey) =>
+  !isShellQuery(queryKey) && isWorkspaceScoped(queryKey);
 
 type QueryKey = readonly unknown[];
 
@@ -10,7 +13,9 @@ type QueryKey = readonly unknown[];
 // workspace switcher do not blink; workspace-scoped data is reset instead.
 function isShellQuery(queryKey: QueryKey) {
   const [root] = queryKey;
-  return root === "auth" || root === "workspaces";
+  return (
+    root === "auth" || root === "workspaces" || root === "account-shell"
+  );
 }
 
 /** Drops every cached workspace read, in memory and in the persisted cache. */
@@ -18,8 +23,7 @@ export function clearRefreshableCache(qc: QueryClient) {
   clearPersistedQueryCache();
   qc.removeQueries({
     predicate: (query) =>
-      (isShellQuery(query.queryKey) ||
-        isWorkspaceScopedQuery(query.queryKey)) &&
+      (isShellQuery(query.queryKey) || isWorkspaceScoped(query.queryKey)) &&
       query.getObserversCount() === 0,
   });
 }
@@ -31,7 +35,7 @@ export function clearRefreshableCache(qc: QueryClient) {
  */
 export async function reloadWorkspaceData(qc: QueryClient) {
   await qc.cancelQueries({
-    predicate: (query) => isWorkspaceScopedQuery(query.queryKey),
+    predicate: (query) => isContentQuery(query.queryKey),
   });
   await qc.invalidateQueries({
     predicate: (query) => isShellQuery(query.queryKey),
@@ -39,7 +43,7 @@ export async function reloadWorkspaceData(qc: QueryClient) {
   });
   await Promise.all([
     qc.resetQueries(
-      { predicate: (query) => isWorkspaceScopedQuery(query.queryKey) },
+      { predicate: (query) => isContentQuery(query.queryKey) },
       { throwOnError: true },
     ),
     qc.refetchQueries(
