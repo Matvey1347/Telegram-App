@@ -7,13 +7,12 @@ import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { normalizeCrossPromotionModalDraft } from "./cross-promotion-plan-draft";
 
 export function CrossPromotionPlanActions({
-  initial, mode, saving, savingDraft, hasTitle, onSaveDraft, onSubmit,
+  initial, mode, saving, savingDraft, onSaveDraft, onSubmit,
 }: {
   initial: CrossPromotionPlan | null;
   mode: CrossPromotionModalMode;
   saving: boolean;
   savingDraft: boolean;
-  hasTitle: boolean;
   onSaveDraft: () => void;
   onSubmit: () => void;
 }) {
@@ -34,7 +33,7 @@ export function CrossPromotionPlanActions({
           {savingDraft ? "Saving draft…" : "Save draft"}
         </Button>
       )}
-      <Button type="button" disabled={saving || savingDraft || (editing && !hasTitle)} onClick={onSubmit}>
+      <Button type="button" disabled={saving || savingDraft} onClick={onSubmit}>
         <Icon size={16} aria-hidden="true" />
         {editing ? saving || savingDraft ? "Updating…" : "Update"
           : saving ? "Scheduling…" : initial?.status === "DRAFT" ? "Activate and schedule" : "Create"}

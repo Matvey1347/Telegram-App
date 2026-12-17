@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { AiPostingChannelAnalysis } from "./ai-posting-channel-analysis";
@@ -40,5 +40,40 @@ describe("AI Posting channel analysis", () => {
     </QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Детальный анализ канала" }));
     expect(screen.getByRole("button", { name: "Запустить анализ" })).toBeDisabled();
+  });
+
+  it("shows the body loader with a disabled footer while analysing, without a Processing toast", async () => {
+    let resolve!: (value: unknown) => void;
+    post.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    render(<QueryClientProvider client={new QueryClient()}>
+      <AiPostingChannelAnalysis channelId="channel" version={1} dirty={false} onUse={vi.fn()} />
+    </QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Детальный анализ канала" }));
+    fireEvent.click(screen.getByRole("button", { name: "Запустить анализ" }));
+    const loader = await screen.findByRole("status", { name: "Processing" });
+    expect(loader).toHaveAttribute("data-modal-loader", "true");
+    expect(screen.getByRole("button", { name: "Запустить анализ" })).toBeDisabled();
+    expect(screen.queryByText("Анализируем…")).toBeNull();
+    resolve({ data: {
+      schemaVersion: 2, configurationVersion: 1, configuration: {}, findings: "Готово",
+      performanceExamples: { high: [], low: [] },
+      coverage: { organicPosts: 1, excludedPosts: 0, scoredPosts: 0, sampledPosts: 1, visualExamples: 0, classifiedPosts: 0, firstPost: "2026-08-11", lastPost: "2026-09-05" },
+    } });
+    expect(await screen.findByText("Готово")).toBeVisible();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Обновить анализ" })).toBeEnabled();
+  });
+
+  it("keeps the dialog open without a loader when the analysis fails", async () => {
+    post.mockRejectedValueOnce({ response: { data: { message: "AI_POSTING_CHANNEL_HISTORY_EMPTY" } } });
+    render(<QueryClientProvider client={new QueryClient()}>
+      <AiPostingChannelAnalysis channelId="channel" version={1} dirty={false} onUse={vi.fn()} />
+    </QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Детальный анализ канала" }));
+    fireEvent.click(screen.getByRole("button", { name: "Запустить анализ" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("В истории канала пока нет");
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Processing" })).toBeNull());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Запустить анализ" })).toBeEnabled();
   });
 });

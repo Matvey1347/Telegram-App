@@ -3,7 +3,7 @@ id: 222
 title: Единый UX сохранения в модалках: Nexeloq: AI Posting, уведомления, запланированные задачи, рабочее пространство и роли (часть 1)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 222
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -24,3 +24,6 @@ estimate: 3
 - `apps/web/src/components/features/workspace/creatives/creative-encyclopedia.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
+
+## Результат (PR #783)
+Сделано: редактирование запланированной задачи, детальный анализ канала AI Posting, энциклопедия креативов (`Modal loading`, `Button loading`, тесты успеха/ошибки/лоадера). Пропущены как предпросмотры или локальные черновики без запроса: publication-notification-settings (модалка — предпросмотр), taxonomy-editor, media-preference-editor, редактор концовки в ai-posting-page. Анализ и энциклопедия — рабочие окна, при успехе остаются открытыми (результат/список нужны на экране).

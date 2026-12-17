@@ -405,12 +405,8 @@ function TelegramChannelsContent() {
         }}
         onSubmit={(payload) => {
           if (editingNetwork) {
-            const networkId = editingNetwork.id;
-            setNetworkFormOpen(false);
-            setEditingNetwork(null);
-            updateNetworkMutation.mutate({ id: networkId, payload });
+            updateNetworkMutation.mutate({ id: editingNetwork.id, payload });
           } else {
-            setNetworkFormOpen(false);
             createNetworkMutation.mutate({
               name: payload.name!,
               description: payload.description,

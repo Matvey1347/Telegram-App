@@ -54,6 +54,11 @@ export type WorkspaceJobAdmissionInput = WorkspaceJobRequestIdentity & {
   phase: WorkspaceJobPhase;
   /** Earliest publication instant among the job's steps. */
   deadlineAt?: Date | null;
+  /**
+   * Writes of the item that must stand or fall with the job row: run with
+   * the job's own client, so a refused job leaves the item unchanged.
+   */
+  prepare?: (db: WorkspaceJobWriter) => Promise<unknown>;
 };
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,64}$/;
@@ -107,23 +112,28 @@ export class WorkspaceJobsService {
     if (existing) return this.replay(existing, input, payloadHash);
     try {
       const item = { ...input, subjectId: input.subject?.id };
-      const created = await this.registry.activate(item, this.prisma, (db) =>
-        db.workspaceJob.create({
-          data: {
-            ...byKey,
-            actorUserId: input.actorUserId,
-            kind: input.kind,
-            payloadHash,
-            subjectType: input.subject?.type ?? null,
-            subjectId: input.subject?.id ?? null,
-            subjectTitle: input.subject?.title.slice(0, 200) ?? null,
-            payload: input.payload ?? Prisma.DbNull,
-            phase: input.phase,
-            progressTotal: input.total,
-            deadlineAt: input.deadlineAt ?? null,
-          },
-          omit: VIEW,
-        }),
+      const created = await this.registry.activate(
+        item,
+        this.prisma,
+        async (db) => {
+          await input.prepare?.(db);
+          return db.workspaceJob.create({
+            data: {
+              ...byKey,
+              actorUserId: input.actorUserId,
+              kind: input.kind,
+              payloadHash,
+              subjectType: input.subject?.type ?? null,
+              subjectId: input.subject?.id ?? null,
+              subjectTitle: input.subject?.title.slice(0, 200) ?? null,
+              payload: input.payload ?? Prisma.DbNull,
+              phase: input.phase,
+              progressTotal: input.total,
+              deadlineAt: input.deadlineAt ?? null,
+            },
+            omit: VIEW,
+          });
+        },
       );
       // Other members read the subject with its job from now on.
       this.cache.clearWorkspace(input.workspaceId);

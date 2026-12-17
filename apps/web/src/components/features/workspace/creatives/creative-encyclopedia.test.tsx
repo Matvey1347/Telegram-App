@@ -30,7 +30,10 @@ const createAttempt = (
   ...details,
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
 
 describe("creative encyclopedia", () => {
   it("copies the entire encyclopedia from the button and shows the text if clipboard access fails", async () => {
@@ -98,6 +101,58 @@ describe("creative encyclopedia", () => {
     const copied = await loadCreativeEncyclopediaText(workspaceId, locale, "https://example.test", new AbortController().signal);
     expect(copied).toContain(locale.sections.mentor);
     expect(copied).toContain(advice.text);
+  });
+
+  it("shows the modal body loader while saving advice and keeps the entered data after an error", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(telegramSystemBotApi, "connection");
+    vi.spyOn(workspaceCreativesApi, "list").mockResolvedValue({ items: [], nextCursor: null });
+    vi.spyOn(authApi, "me").mockResolvedValue({ user: {} } as never);
+    let reject!: (error: Error) => void;
+    vi.spyOn(workspaceCreativesApi, "create").mockReturnValue(
+      new Promise((_resolve, rej) => { reject = rej; }),
+    );
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+      <I18nProvider initialLocale="ru">
+        <CreativeEncyclopedia workspaceId={workspaceId} linkedId={null} labels={locale} onClose={vi.fn()} onBack={vi.fn()} />
+      </I18nProvider>
+    </QueryClientProvider>);
+    await user.click(screen.getByRole("button", { name: locale.sections.mentor }));
+    await user.click(screen.getByRole("button", { name: locale.addAdvice }));
+    await user.type(screen.getByLabelText(locale.entryTitle), "Заголовок");
+    await user.type(screen.getByLabelText(locale.adviceText), "Текст совета");
+    await user.click(screen.getByRole("button", { name: locale.saveAdvice }));
+
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+    expect(screen.getByLabelText(locale.entryTitle)).toBeDisabled();
+    expect(screen.getByRole("button", { name: locale.saveAdvice })).toBeDisabled();
+    reject(new Error("boom"));
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent(locale.saveError);
+    expect(screen.getByLabelText(locale.entryTitle)).toHaveValue("Заголовок");
+    expect(screen.getByLabelText(locale.adviceText)).toHaveValue("Текст совета");
+  });
+
+  it("closes the editor and removes the loader after advice is saved", async () => {
+    const user = userEvent.setup();
+    const advice = createAttempt({ section: "mentor", target: null, title: "Совет", text: "Текст" });
+    vi.spyOn(telegramSystemBotApi, "connection");
+    vi.spyOn(workspaceCreativesApi, "list").mockResolvedValue({ items: [], nextCursor: null });
+    vi.spyOn(authApi, "me").mockResolvedValue({ user: {} } as never);
+    vi.spyOn(workspaceCreativesApi, "create").mockResolvedValue(advice);
+    render(<QueryClientProvider client={new QueryClient()}>
+      <I18nProvider initialLocale="ru">
+        <CreativeEncyclopedia workspaceId={workspaceId} linkedId={null} labels={locale} onClose={vi.fn()} onBack={vi.fn()} />
+      </I18nProvider>
+    </QueryClientProvider>);
+    await user.click(screen.getByRole("button", { name: locale.sections.mentor }));
+    await user.click(screen.getByRole("button", { name: locale.addAdvice }));
+    await user.type(screen.getByLabelText(locale.entryTitle), advice.title);
+    await user.type(screen.getByLabelText(locale.adviceText), advice.text);
+    await user.click(screen.getByRole("button", { name: locale.saveAdvice }));
+    await waitFor(() => expect(screen.queryByLabelText(locale.entryTitle)).toBeNull());
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    expect(screen.queryByText("Processing")).toBeNull();
   });
 
   it("saves a creative in the selected section and appends mentor feedback", async () => {
