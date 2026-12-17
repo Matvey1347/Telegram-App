@@ -26,11 +26,18 @@ export async function exportLocal(options, io) {
       source[key],
     ]),
   );
+  // Only the on/off flag: the autopilot response also carries run history and costs, which never leave.
+  const autopilot = await io.api(
+    "GET",
+    `/telegram-channels/${channelId}/ai-posting/autopilot`,
+    { workspace: workspaceId },
+  );
   io.writeJson(file, {
     kind: "ai-posting-settings-export",
     exportedAt: io.now().toISOString(),
     sourceChannelTitle: settings?.channel?.title ?? null,
     sourceVersion: settings?.configurationVersion ?? null,
+    autopilot: { enabled: autopilot?.enabled === true },
     configuration,
   });
   return { fields: Object.keys(configuration) };
