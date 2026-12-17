@@ -257,16 +257,20 @@ export function UserSupportModal({
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
-          <Button disabled={!planId} onClick={() => grant.mutate()}>
+          <Button loading={grant.isPending} disabled={!planId} onClick={() => grant.mutate()}>
             Gift access
           </Button>
           {user?.profile ? (
             <>
-              <Button onClick={() => repair.mutate({ resetOnboarding: false })}>
+              <Button
+                loading={repair.isPending && repair.variables?.resetOnboarding === false}
+                onClick={() => repair.mutate({ resetOnboarding: false })}
+              >
                 Save profile
               </Button>
               <Button
                 variant="secondary"
+                loading={repair.isPending && repair.variables?.resetOnboarding === true}
                 onClick={() => repair.mutate({ resetOnboarding: true })}
               >
                 Reset onboarding
