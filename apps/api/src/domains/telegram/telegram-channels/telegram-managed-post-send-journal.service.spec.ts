@@ -189,7 +189,7 @@ describe('Managed post durable send journal', () => {
     }
   });
 
-  it('keeps a sender refusal terminal until switching exists', async () => {
+  it('keeps a sender refusal on the same sender and reports it as a sender refusal', async () => {
     const { service, input, current } = setup();
     await service.begin(input);
     await service.rejected('operation', {
@@ -203,7 +203,27 @@ describe('Managed post durable send journal', () => {
     });
     await expect(
       service.summarise('post', 'workspace', 'channel'),
-    ).resolves.toEqual({ state: 'BLOCKED', retryAt: null });
+    ).resolves.toEqual({
+      state: 'BLOCKED',
+      retryAt: null,
+      senderRefused: true,
+    });
+  });
+
+  it('does not report a content refusal as a sender refusal', async () => {
+    const { service, input } = setup();
+    await service.begin(input);
+    await service.rejected('operation', {
+      errorCode: 400,
+      message: 'message is too long',
+    });
+    await expect(
+      service.summarise('post', 'workspace', 'channel'),
+    ).resolves.toEqual({
+      state: 'BLOCKED',
+      retryAt: null,
+      senderRefused: false,
+    });
   });
 
   it('refuses payload changes or cross-workspace use after an operation exists', async () => {

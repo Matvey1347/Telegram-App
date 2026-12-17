@@ -89,7 +89,14 @@ export class TelegramManagedPostSendJournalService {
       );
   }
 
-  async switchRefusedSource(input: ManagedPostSendInput) {
+  /**
+   * Hands an operation that cannot have reached Telegram (SENDER_REFUSED, or
+   * READY left by an interrupted failover) to another sender, under the claim.
+   */
+  async switchRefusedSource(
+    input: ManagedPostSendInput,
+    from: 'SENDER_REFUSED' | 'READY' = 'SENDER_REFUSED',
+  ) {
     const context = managedPostDeliveryContext.getStore();
     if (!context || context.postId !== input.postId)
       throw new Error('Publication claim required to switch sender');
@@ -108,7 +115,7 @@ export class TelegramManagedPostSendJournalService {
           AND operation."channelId" = ${input.channelId}
           AND operation.ordinal = ${input.ordinal}
           AND operation."payloadHash" = ${input.payloadHash}
-          AND operation.status = 'SENDER_REFUSED'
+          AND operation.status = ${from}
           AND (operation."sourceType" <> CAST(${input.sourceType} AS "TelegramSourceType")
                OR operation."sourceId" <> ${input.sourceId})
           AND EXISTS (
@@ -144,12 +151,35 @@ export class TelegramManagedPostSendJournalService {
       data: [{ ...input }],
       skipDuplicates: true,
     });
-    const row =
+    const where = {
+      postId_ordinal: { postId: input.postId, ordinal: input.ordinal },
+    };
+    let row =
       await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
-        where: {
-          postId_ordinal: { postId: input.postId, ordinal: input.ordinal },
-        },
+        where,
       });
+    const sameIdentity =
+      row.payloadHash === input.payloadHash &&
+      row.workspaceId === input.workspaceId &&
+      row.channelId === input.channelId;
+    const otherSender =
+      row.sourceType !== input.sourceType || row.sourceId !== input.sourceId;
+    if (sameIdentity && otherSender) {
+      // An acknowledged part is never sent again, whoever sent it; the rest of
+      // the post continues with the next sender.
+      if (row.status === 'ACKED')
+        return { key: row.id, acknowledged: true, messageIds: row.messageIds };
+      // A definite sender refusal hands the operation over, under the claim.
+      // READY was never started, so a claim interrupted right after a switch
+      // may continue with whichever sender the next attempt selects.
+      if (row.status === 'SENDER_REFUSED' || row.status === 'READY') {
+        await this.switchRefusedSource(input, row.status);
+        row =
+          await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
+            where,
+          });
+      }
+    }
     if (
       row.payloadHash !== input.payloadHash ||
       row.workspaceId !== input.workspaceId ||
@@ -246,6 +276,15 @@ export class TelegramManagedPostSendJournalService {
     });
   }
 
+  /** Senders (BOT:<id>) that definitively refused a part of this post. */
+  async refusedSenders(postId: string, workspaceId: string, channelId: string) {
+    const rows = await this.prisma.telegramManagedPostSendOperation.findMany({
+      where: { postId, workspaceId, channelId, status: 'SENDER_REFUSED' },
+      select: { sourceType: true, sourceId: true },
+    });
+    return [...new Set(rows.map((row) => `${row.sourceType}:${row.sourceId}`))];
+  }
+
   async summarise(postId: string, workspaceId: string, channelId: string) {
     const rows = await this.prisma.telegramManagedPostSendOperation.findMany({
       where: { postId, workspaceId, channelId },
@@ -261,7 +300,12 @@ export class TelegramManagedPostSendJournalService {
         (row) => row.status === 'BLOCKED' || row.status === 'SENDER_REFUSED',
       )
     )
-      return { state: 'BLOCKED' as const, retryAt: null };
+      return {
+        state: 'BLOCKED' as const,
+        retryAt: null,
+        // Only senders refused: another sender may still take the post.
+        senderRefused: rows.every((row) => row.status !== 'BLOCKED'),
+      };
     const retryAt = rows
       .filter((row) => row.status === 'REJECTED' && row.retryAt)
       .map((row) => row.retryAt!)

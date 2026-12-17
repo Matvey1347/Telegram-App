@@ -25,7 +25,7 @@
 | 119 | Nexeloq | 1 | Экономия: снизить расход на координацию | в работе | R103 оптимизатор расходов; #418 диспетчер без дублей; #409; оптимизатор 138 | — |
 | 137 | Nexeloq | 1 | Флоу агентов: скиллы (grill, to-tickets, implement, review, retro, handoff), стандарты ревью, глоссарий | проверено на проде | одобрение владельца 2026-12-14 (документ «Флоу разработки Nexeloq: что взять из скиллов Matt Pocock»); связано с 119; #414 #418 и PR флоу (AGENTS.md, ревью, handoff) | — |
 | 138 | Nexeloq | 1 | Оптимизатор: постоянный тред рядом с координатором, следит за расходом и флоу | на проде, идёт проверка агентом | просьба владельца 2026-12-14; PR #433; основа R103; связано с 119, 137 | — |
-| 140 | Nexeloq | 1 | Экономия: повтор задачи 103 — доказать снижение расходов | на проде, идёт проверка агентом | повтор задачи 103; PR #349, #355, #360; задача 119 | — |
+| 140 | Nexeloq | 1 | Экономия: повтор задачи 103 — доказать снижение расходов | проверено на проде | повтор задачи 103; PR #349, #355, #360; задача 119 | — |
 | 157 | Nexeloq | 1 | Богдан (со-владелец): проверить полный доступ владельца к публикации, сделке и ВП | на проде, идёт проверка агентом | слова владельца 2026-12-15; docs/agents/OWNER_WISHES.md | — |
 | 158 | Nexeloq | 1 | Nexeloq: тестовый workspace с тестовыми аккаунтами и каналами; убрать тестовое из рабочего workspace | проверено на проде | слова владельца 2026-12-15; docs/agents/OWNER_WISHES.md; вкладка «ForTest» | — |
 | 159 | Nexeloq | 1 | Календарь: одна и та же сделка рекламы показана 7 раз в одном слоте (Ad 126 UAH, @Dimaa0022, 18:30) | проверено на проде | слова владельца 2026-12-15 (скриншот календаря, 9 декабря) | — |
@@ -38,7 +38,7 @@
 | 9157 | Nexeloq | 1 | Проверять права роли для управления MTProto-аккаунтами | проверено на проде | PR #602; R157; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-accounts.controller.ts; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-removal.service.ts | — |
 | 9158 | Nexeloq | 1 | Черновики сделок: проверять права ролей и описать личное автосохранение | проверено на проде | R157; apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-drafts.service.ts | — |
 | 9159 | Nexeloq | 1 | Проверять разрешения роли при планировании постов | проверено на проде | R157; apps/api/src/domains/telegram/telegram-channels/telegram-channels.controller.ts; apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publication.service.ts | — |
-| 9160 | Nexeloq | 1 | Проверять права роли при постановке ВП на публикацию | на проде, идёт проверка агентом | R157; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.controller.ts; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-schedule-admission.service.ts | — |
+| 9160 | Nexeloq | 1 | Проверять права роли при постановке ВП на публикацию | проверено на проде | R157; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.controller.ts; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-schedule-admission.service.ts | — |
 | 114 | Nexeloq | 1 | Сайт прогресса показывает устаревшие статусы при исчерпании лимита деплоев | заблокировано: 2 раунда ревью без мержа или блокер | Issue #152, PR #153, PR #207; обновление сайта ждёт решения по приватному хранилищу | — |
 | 144 | Nexeloq | 1 | Хотфикс: сменить валюту сделки (UAH → USD) из блока Finance transaction | проверено на проде | PR #464 (API, влит d9f80b62); PR #469 (web) | — |
 | 72 | Nexeloq | 1 | Граф кода для всех агентов (раздача и свежесть) | проверено на проде | PR #45 | — |
@@ -61,7 +61,7 @@
 | 230 | Nexeloq | 1 | "Nexeloq: перерисовать набор эмодзи и привязать ко всем отчётам (объединяет 153)" | на проде, идёт проверка агентом | owner wish 2026-12-16; задачи 39, 118, 131, 153 (влита сюда); стиль docs/design-system/EMOJI_STYLE.md | — |
 | 77 | Nexeloq | 1 | Оценка и подключение инструментов, снижающих расход токенов | проверено на проде | docs/agents/TOKEN_TOOLS.md, PR #509 | 72 |
 | 131 | Nexeloq | 1 | Nexeloq: оставить один набор эмодзи AI Reports (синий) и удалить второй | проверено на проде | R39 (иконки и emoji для отчётов); задача 39; найдено владельцем 2026-12-14; PR #388 | — |
-| 231 | Groshly | 1 | "Groshly: оставить в наборе эмодзи только используемые глифы" | на проде, идёт проверка агентом | owner wish 2026-12-16; задача 132 (требовала 40+, владелец передумал); стиль docs/design-system/EMOJI_STYLE.md | 230 |
+| 231 | Groshly | 1 | "Groshly: оставить в наборе эмодзи только используемые глифы" | проверено на проде | owner wish 2026-12-16; задача 132 (требовала 40+, владелец передумал); стиль docs/design-system/EMOJI_STYLE.md | 230 |
 | 83 | Nexeloq | 1 | web typecheck падает в telegram-channel-message-templates-modal.test.tsx | проверено на проде | PR #85 | — |
 | 84 | Nexeloq | 1 | Jest API иногда падает с SIGSEGV (код 139), runInBand всегда | проверено на проде | PR #89 | — |
 | 85 | Nexeloq | 1 | Railway: окно остановки при деплое около 0 с и расхождение живого конфига с railway.json | на проде, идёт проверка агентом | PR #90, PR #337, продолжение — задача 97 | — |
@@ -90,8 +90,9 @@
 | 18 | Nexeloq | 1 | Удалить тестовые ВП и рекламу агентов на проде | проверено на проде | PR #78 | — |
 | 19 | Nexeloq | 1 | Большие модалки: не выше 80% экрана, адаптив Ad sell | проверено на проде | PR #42 | — |
 | 20 | Nexeloq | 1 | Own channels promoted: промо как в ВП и ссылки по каналам | на проде, идёт проверка агентом | — | 4 |
+| 244 | Nexeloq | 1 | Повтор задачи 20: own channels promoted не создаётся на проде (Create молча отказывает) | в очереди | apps/web/src/components/features/growth/ad-campaigns/cross-promotion-plan-modal.tsx, apps/web/src/components/features/growth/ad-campaigns/cross-promotion-submit-validation.ts, apps/web/src/components/features/growth/ad-campaigns/own-promotion-publications.ts | 20 |
 | 71 | Nexeloq | 1 | ВП: обновление сохранённого черновика не сохраняется | проверено на проде | PR #73 | — |
-| 21 | Nexeloq | 1 | ВП: убрать partner channels | в работе | issue #343 | 1 |
+| 21 | Nexeloq | 1 | ВП: убрать partner channels | на проде, идёт проверка агентом | issue #343 | 1 |
 | 22 | Nexeloq | 1 | Кампании: клик открывает редактирование, высота поля промо | проверено на проде | commit c7735605 | — |
 | 23 | Nexeloq | 1 | Финансовый бот: AI-расходы не попадают в админку | на проде, идёт проверка агентом | PR #49 | — |
 | 155 | Nexeloq | 1 | Повтор задачи 23 — учёт успешного AI-запроса Groshly | на проде, идёт проверка агентом | Issue #474, PR #49, PR #676 | — |
@@ -138,7 +139,7 @@
 | 34 | Nexeloq | 1 | Визуал: pull-to-refresh, аккаунт на мобилке, дашборд | проверено на проде | PR #57, PR #145, PR #291; убранное поле categoryBreakdown добивает задача 68 | — |
 | 35 | Nexeloq | 1 | Календарь: пересечение слотов с учётом каналов | проверено на проде | PR #55 | — |
 | 36 | Nexeloq | 1 | CRM: мгновенные статусы и теги, свайпы как в Telegram | проверено на проде | PR #61 (мгновенные статусы и теги), PR #66 (свайпы и скелетоны табов); проверено агентом на проде 2026-12-15 в CRM-инбоксе: свайп раскрывает три кнопки В архив, Статус, Удалить, при длинном свайпе кнопка архива растягивается, смена табов мгновенная; порог полного свайпа и скелетоны покрыты тестами; реальные чаты не менялись, тестовых данных нет | — |
-| 37 | Nexeloq | 1 | CRM: переработать систему алертов | в очереди | — | 36 |
+| 37 | Nexeloq | 1 | CRM: переработать систему алертов | в работе | — | 36 |
 | 38 | Nexeloq | 1 | Saved messages: лишние поля и старая ссылка в Telegram | на проде, идёт проверка агентом | PR #64 | 5 |
 | 68 | Nexeloq | 1 | Дашборд: убрать мёртвое поле categoryBreakdown из API | проверено на проде | issue #196; PR #204; остаток ревью PR #57 (R34) | 34 |
 | 39 | Nexeloq | 1 | Красивые отчёты об AI-расходах в группу с кастомными emoji | проверено на проде | Issue #330, PR #333 | 32 |
@@ -149,8 +150,10 @@
 | 197 | Nexeloq | 1 | Промо: канал необязателен, иконки категорий, выровнять иконку и название в карточках | проверено на проде | задачи 199 (убрать invite link из промо), 200 (замена ссылки), 198 (создание промо из бота) | — |
 | 199 | Nexeloq | 1 | Промо: убрать подстановку invite link из формы и отправки в бота | проверено на проде | PR задачи 197, задача 200 (замена ссылки) | 197 |
 | 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
+| 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | в очереди | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
+| 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | в очереди | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
-| 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | на проде, идёт проверка агентом | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
+| 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | проверено на проде | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
 | 90 | Nexeloq | 2 | Публикация обычных постов через бота (вместо MTProto): план, запасные боты, безопасность | проверено на проде | PR #96, PR #267, docs/telegram/BOT_PUBLISHING_PLAN.md | — |
 | 93 | Nexeloq | 2 | Разделить telegram-managed-post-publisher.service.ts (ветка бота и выбор источника в отдельные файлы) | проверено на проде | Issue #443, PR #445, docs/telegram/BOT_PUBLISHING_PLAN.md | 90 |
 | 91 | Nexeloq | 2 | Отслеживание рекламной кампании: просмотры, каналы выхода и креативы | на проде, идёт проверка агентом | слова владельца 2026-12-12, план docs/plans/ad-campaign-tracking.md, PR #112, #313, #318, #323, #328, #335 | — |
@@ -195,7 +198,7 @@
 | 232 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: окно импорта (остаток задачи 226: операция, перевод, импорт) | на проде, идёт проверка агентом | задача 226, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 226 |
 | 233 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 225 (встроенное создание ссылки, промо отправка боту) | в очереди | задача 225 (PR 638), задача 210 | 225 |
 | 234 | Nexeloq | 2 | "Единый UX сохранения в модалках: sync review и startLogin в telegram-account-panels (остаток 229)" | в работе | задача 229, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 229 |
-| 235 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: остаток 227 (долги: создание/погашение; регулярные платежи) | в работе | задача 227, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 227 |
+| 235 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: остаток 227 (долги: создание/погашение; регулярные платежи) | на проде, идёт проверка агентом | задача 227, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 227 |
 | 240 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 216 (ссылка на пост Telegram, ручная коррекция аналитики, восстановление из истории) | в очереди | задача 216 (срез 1: перенос, группы, публикация, расписание, сброс в черновики), задача 210 | 216 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | в очереди | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | в очереди | — | 9 |
