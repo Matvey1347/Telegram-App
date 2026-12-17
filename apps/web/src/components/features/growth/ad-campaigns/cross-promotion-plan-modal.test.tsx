@@ -207,3 +207,30 @@ it("keeps the legacy icon of an edited promotion", async () => {
     savedPlan.id,
   );
 });
+
+it("reopens collapsed My side and names the empty post field after a failed submit", async () => {
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal
+        open
+        kind="DIRECT_MUTUAL"
+        initial={null}
+        channels={[]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onBack={vi.fn()}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+        onSaveDraft={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const mySide = await screen.findByRole("button", { name: /My side/ });
+  fireEvent.click(mySide);
+  expect(mySide).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(screen.getByText(/My side → Post text/)).toBeVisible();
+  await waitFor(() => expect(mySide).toHaveAttribute("aria-expanded", "true"));
+});
