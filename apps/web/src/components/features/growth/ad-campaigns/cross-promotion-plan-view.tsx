@@ -139,7 +139,6 @@ export function CrossPromotionPlanView({
     setPartnerAdvertiserId,
     partnerContact,
     setPartnerContact,
-    partnerTelegram,
     setPartnerTelegram,
     targets,
     setTargets,
@@ -290,7 +289,6 @@ export function CrossPromotionPlanView({
             <CrossPromotionIdentityStep
               kind={kind}
               partnerContact={partnerContact}
-              partnerTelegram={partnerTelegram}
               partnerAdvertiserId={partnerAdvertiserId}
               selectedClient={initial?.advertiser ?? null}
               onContactChange={setPartnerContact}

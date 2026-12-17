@@ -186,7 +186,8 @@ it("keeps the generated title (not the link name) when a tracking link is select
     title: "",
     publicationPost: { ...post, formDraft: draft },
   } as never);
-  await screen.findByText("Telegram: @acme");
+  await screen.findByRole("button", { name: "Save draft" });
+  expect(screen.queryByText("Telegram: @acme")).toBeNull();
   expect(screen.queryByLabelText("Promotion title")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
