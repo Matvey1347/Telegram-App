@@ -407,7 +407,9 @@ describe('CrossPromotionScheduleJob', () => {
 
     await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
     expect(posts.map(({ id }) => id)).toEqual(['existing-draft']);
-    expect(plan.placements).toMatchObject([{ managedPostId: 'existing-draft' }]);
+    expect(plan.placements).toMatchObject([
+      { managedPostId: 'existing-draft' },
+    ]);
     expect(scheduleManagedPost).toHaveBeenCalledTimes(1);
   });
 
@@ -434,6 +436,43 @@ describe('CrossPromotionScheduleJob', () => {
         },
       ],
     });
+  });
+
+  // Regression of the draft activated with an old plan anchor: the posts take
+  // the time of their own placement, never the passed anchor.
+  it('creates and schedules all five posts of a draft whose plan anchor has passed', async () => {
+    const channelIds = Array.from(
+      { length: 5 },
+      (_, index) => `channel-${index + 1}`,
+    );
+    const publicationPost = {
+      title: 'Post',
+      text: 'Text',
+      publisherPlacements: channelIds.map((telegramChannelId) => ({
+        telegramChannelId,
+        scheduledAt: FUTURE,
+      })),
+    };
+    const steps = crossPromotionScheduleSteps({
+      kind: 'OWN_CHANNELS',
+      title: 'Promotion',
+      publisherChannelIds: channelIds,
+      partnerChannelIds: [],
+      targets: [],
+      publicationPost,
+      scheduledAt: '2001-01-01T10:00:00.000Z',
+    } as unknown as CreateCrossPromotionPlanDto);
+    expect(steps.map((step) => step.scheduledAt)).toEqual(
+      channelIds.map(() => FUTURE),
+    );
+
+    const { plan, statuses, run } = world(channelIds, publicationPost);
+
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+
+    expect(statuses()).toEqual(channelIds.map((id) => `${id}:SCHEDULED`));
+    expect(plan.status).toBe('SCHEDULED');
+    expect(plan.placements).toHaveLength(5);
   });
 
   it('creates no post for a time that has passed', async () => {
