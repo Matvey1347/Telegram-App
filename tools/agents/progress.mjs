@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { costFlags, optimizerReport, proposeSavingTask } from "./cost-ratio.mjs";
+import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
@@ -56,7 +56,7 @@ export function parseTask(text, file = "?") {
 
 export function loadTasks(dir = join(ROOT, "tasks")) {
   const tasks = readdirSync(dir)
-    .filter((f) => f.endsWith(".md") && f !== "README.md" && f !== "optimizer.md")
+    .filter((f) => f.endsWith(".md") && f !== "README.md")
     .map((f) => parseTask(readFileSync(join(dir, f), "utf8"), f));
   const ids = new Set();
   for (const t of tasks) {
@@ -203,12 +203,12 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, activity, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit, snapshotAt }) {
+export function renderDigest({ tasks, usage = [], state = null, activity, history = [], deploys = null, now = new Date(), logos, publication, mainCommit, snapshotAt }) {
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
   const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
-  const notes = [optimizerNotes, ...cost, ...health, ...flags].filter(Boolean).join("\n");
-  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos, publication, mainCommit, snapshotAt });
+  const notes = [...cost, ...health, ...flags].filter(Boolean).join("\n");
+  return renderOwnerDigest({ tasks, state, history, deploys, notes, now, logos, publication, mainCommit, snapshotAt });
 }
 
 const MARK_START = "<!-- tasks:table:start -->";
@@ -395,8 +395,6 @@ async function main([cmd, ...rest]) {
   const dir = dirname(USAGE_FILE);
   const at = new Date().toISOString();
   if (cmd === "digest") {
-    let notes = "";
-    try { notes = readFileSync(join(ROOT, "tasks", "optimizer.md"), "utf8").replace(/^#.*\n/, "").trim(); } catch {}
     const tasks = loadMainTasks(sha || TASKS_REF());
     const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
     if (state && !o["no-collect"]) saveUsageState(state);
@@ -420,7 +418,7 @@ async function main([cmd, ...rest]) {
       tasks: published.tasks,
       state: { accounts, perTask: published.spend?.perTask, coordination: published.spend?.coordination, otherProjects: published.spend?.otherProjects },
     } : { tasks, state };
-    const input = { ...shown, usage: loadUsage(), history: readHistory(), deploys, optimizerNotes: notes, logos, now: new Date(at), mainCommit: published ? published.mainCommit : sha, snapshotAt: published?.at ?? snap.at, publication: { ...publication, unpublished: !published } };
+    const input = { ...shown, usage: loadUsage(), history: readHistory(), deploys, logos, now: new Date(at), mainCommit: published ? published.mainCommit : sha, snapshotAt: published?.at ?? snap.at, publication: { ...publication, unpublished: !published } };
     const { subject, html } = renderDigest(input);
     if (o.out) {
       writeFileSync(o.out, html);
@@ -512,13 +510,6 @@ async function main([cmd, ...rest]) {
       writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
       console.log(`created tasks/${task.file}`);
     }
-  } else if (cmd === "optimizer-report") {
-    // Weekly/event report (R103): prints, or with --write saves tasks/optimizer.md for the digest.
-    const tasks = loadTasks();
-    const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
-    const { text } = optimizerReport(tasks, state);
-    if (o.write) writeFileSync(join(ROOT, "tasks", "optimizer.md"), text);
-    console.log(text);
   } else if (cmd === "context") {
     // Coordinator thread context limit (R103): exit 1 when a thread must be recreated.
     const { coordinatorContext } = await import("./coordinator-context.mjs");

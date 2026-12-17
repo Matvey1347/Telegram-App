@@ -3,7 +3,7 @@ id: 242
 title: Убрать оптимизатор (LaunchAgent, тред, код, доки)
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 242
 depends: []
 links: tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md
