@@ -104,6 +104,7 @@ describe('MutualPromotionActivationService', () => {
     const publication = {
       scheduleManagedPostNatively: jest.fn().mockResolvedValue({}),
     };
+    const botConfirmation = { sendScheduledOnce: jest.fn().mockImplementation(() => new Promise(() => {})) };
     const service = new MutualPromotionActivationService(
       prisma as never,
       {
@@ -114,15 +115,17 @@ describe('MutualPromotionActivationService', () => {
       validation as never,
       read as never,
       publication as never,
+      botConfirmation as never,
     );
-    return { service, tx, validation, publication, prisma, posts };
+    return { service, tx, validation, publication, prisma, posts, botConfirmation };
   }
 
   it('creates one aggregate work item per boundary and logical post', async () => {
-    const { service, tx, validation, publication } = setup();
+    const { service, tx, validation, publication, botConfirmation } = setup();
     const onProgress = jest.fn();
 
     const result = await service.activate('user-1', 'folder-1', onProgress);
+    expect(botConfirmation.sendScheduledOnce).toHaveBeenCalledTimes(1);
 
     expect(result.deliveriesCreated).toBe(10);
     expect(result).toMatchObject({

@@ -241,6 +241,7 @@ export class CrossPromotionPlanPlacementStore {
           baselinePublisherSubscribers: [],
         }),
         status: 'RESCHEDULING',
+        scheduledBotConfirmationSentAt: null,
         lastError: null,
       },
       select: { revision: true },

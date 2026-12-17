@@ -20,6 +20,7 @@ import { MutualPromotionReadService } from './mutual-promotion-read.service';
 import { runMutualPromotionBounded } from './mutual-promotion-lifecycle.utils';
 import { MutualPromotionValidationService } from './mutual-promotion-validation.service';
 import { MutualPromotionBotNotificationService } from './mutual-promotion-bot-notification.service';
+import { dispatchConfirmation } from '../../telegram/telegram-system-bot/scheduled-confirmation-claim';
 
 type ActivationDelivery = {
   deliveryId: string;
@@ -407,7 +408,9 @@ export class MutualPromotionActivationService {
         `${schedulingErrors.length} publication delivery(s) could not be added to Telegram Scheduled Messages: ${schedulingErrors[0]}`,
       );
     }
-    await this.botConfirmation?.sendScheduledOnce(folderId);
+    if (this.botConfirmation) {
+      dispatchConfirmation(() => this.botConfirmation!.sendScheduledOnce(folderId));
+    }
     return {
       folder: await this.read.detailForWorkspace(
         membership.workspaceId,
