@@ -65,6 +65,18 @@ export function useCrossPromotionScheduleJob() {
   );
 }
 
+/** Replaces the posts of a saved plan with the edited ones, as a job. */
+export function useCrossPromotionRescheduleJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    (planId: string, payload: CreateCrossPromotionPlanPayload) =>
+      admit(`${planId}:${JSON.stringify(payload)}`, (key) =>
+        crossPromotionPlansApi.rescheduleJob(planId, payload, key),
+      ),
+    [admit],
+  );
+}
+
 /** Creates the posts a saved draft still lacks as a job. */
 export function useCrossPromotionResumeJob() {
   const admit = useJobAdmission();

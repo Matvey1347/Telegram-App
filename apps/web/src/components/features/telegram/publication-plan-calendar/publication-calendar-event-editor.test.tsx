@@ -43,13 +43,17 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   },
   telegramChannelsApi: { select: vi.fn().mockResolvedValue([]) },
 }));
+const rescheduleJob = vi.hoisted(() => vi.fn());
+vi.mock(
+  "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job",
+  () => ({ useCrossPromotionRescheduleJob: () => rescheduleJob }),
+);
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
   crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind] },
   crossPromotionPlansApi: {
     list: vi.fn().mockResolvedValue([{ id: "vp-1" }]),
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
-    replaceAndSchedule: vi.fn(),
     replaceAndPublishNow: vi.fn(),
     updatePublicationInTelegram: vi.fn(),
     replacePublicationAndPublishNow: vi.fn(),
