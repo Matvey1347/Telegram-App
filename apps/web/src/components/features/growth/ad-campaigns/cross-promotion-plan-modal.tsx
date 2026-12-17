@@ -184,9 +184,13 @@ export function CrossPromotionPlanModal({
     [channels, importedChannels],
   );
   const ownChannels = useMemo(() => allChannels.filter(isOwn), [allChannels]);
+  const partnerChannelNames = allChannels
+    .filter((channel) => partnerIds.includes(channel.id))
+    .map((channel) => channel.title)
+    .join(" + ");
   const autoPartner = kind === "DIRECT_MUTUAL"
-    ? partnerTelegram.trim() || partnerContact.trim()
-    : allChannels.filter((channel) => partnerIds.includes(channel.id)).map((channel) => channel.title).join(" + ");
+    ? partnerTelegram.trim() || partnerContact.trim() || initial?.advertiser?.displayName?.trim() || partnerChannelNames
+    : partnerChannelNames;
   const effectiveTitle = title.trim() || placementAutoTitle({ date, partner: autoPartner });
   const ownNetworks = useMemo(
     () =>

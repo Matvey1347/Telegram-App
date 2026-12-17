@@ -170,3 +170,40 @@ it("has no emoji picker, leaves the title empty and shows the generated name as 
   expect(screen.queryByText("Emoji")).toBeNull();
   expect(screen.queryByRole("button", { name: "Add emoji" })).toBeNull();
 });
+
+it("keeps the generated title (not the link name) when a tracking link is selected", async () => {
+  const draft = {
+    ...formDraft,
+    title: "",
+    partnerTelegram: "@acme",
+    partnerIds: [],
+    targets: [{ telegramChannelId: "c1", inviteLinkId: "link-1" }],
+  };
+  const { onSaveDraft } = renderSavedPlan({
+    ...savedPlan,
+    title: "x",
+    publicationPost: { ...post, formDraft: draft },
+  } as never);
+  await screen.findByLabelText("Promotion title");
+  expect(screen.getByLabelText("Promotion title")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
+  expect(onSaveDraft).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "" }),
+    savedPlan.id,
+  );
+});
+
+it("keeps the legacy icon of an edited promotion", async () => {
+  const { onSaveDraft } = renderSavedPlan({
+    ...savedPlan,
+    publicationPost: { ...post, formDraft: { ...formDraft, iconId: "legacy-icon" } },
+  } as never);
+  fireEvent.change(await screen.findByDisplayValue(draftTitle), { target: { value: "Edited" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
+  expect(onSaveDraft).toHaveBeenCalledWith(
+    expect.objectContaining({ iconId: "legacy-icon", title: "Edited" }),
+    savedPlan.id,
+  );
+});
