@@ -54,7 +54,6 @@ export function invalidCrossPromotionFields({
     kind === "OWN_CHANNELS" ||
     ids.every((id) => !productsByChannelId[id]?.length || Boolean(settings.formatIds[id]));
 
-  if (!form.title.trim()) invalid.push("Title");
   if (!form.publisherIds.length) invalid.push("Publishing channel");
   if (!form.date) invalid.push("Date");
   if (!form.time) invalid.push("Time");
