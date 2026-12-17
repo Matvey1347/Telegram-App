@@ -16,4 +16,5 @@ estimate: 6
 - Срез 2a: права на API для сетей каналов (`channels.create/editAny/deleteAny`) и шаблонов сообщений (`posts.create/editAny/deleteAny`); инвестор (только view) получает 403.
 - Срез 2a (PR #715, влит): сети каналов и шаблоны сообщений.
 - Срез 2b: каталог/цены/политика ad-sales требуют `adSales.sales.manage`.
+- Срез 2c: запись в рекламные кампании требует advertising.create/edit*/delete*; инвестор получает 403.
 - Осталось: аудит остальных контроллеров без проверки (telegram-crm, ad-sales catalog, ad-campaigns, promos, bots), срез 3 — «Создать из пресета» в UI ролей и скрытие кнопок изменения для инвестора.

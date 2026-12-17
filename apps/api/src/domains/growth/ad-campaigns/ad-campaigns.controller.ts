@@ -18,6 +18,8 @@ import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { AdCampaignsService } from './ad-campaigns.service';
 import { AdCampaignListReadService } from './ad-campaign-list-read.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { ForbiddenException } from '@nestjs/common';
 import { AdCampaignInviteWindowsService } from './ad-campaign-invite-windows.service';
 import { SetAdCampaignInviteWindowsDto } from './ad-campaign-invite-windows.dto';
 import {
@@ -36,7 +38,20 @@ export class AdCampaignsController {
     private readonly listReadService: AdCampaignListReadService,
     private readonly streamResponse: StreamResponseService,
     private readonly inviteWindows: AdCampaignInviteWindowsService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
+
+  /** Campaigns carry no per-record owner here: either own or any grant allows. */
+  private async requireAny(userId: string, keys: string[]) {
+    for (const key of keys) {
+      if (await this.authorization.can(userId, key)) return;
+    }
+    throw new ForbiddenException(`Missing workspace permission: ${keys[0]}`);
+  }
+
+  private requireEdit(userId: string) {
+    return this.requireAny(userId, ['advertising.editAny', 'advertising.editOwn']);
+  }
 
   @Get()
   findAll(@CurrentUser() user: JwtUser, @Query() query: AdCampaignQueryDto) {
@@ -44,7 +59,8 @@ export class AdCampaignsController {
   }
 
   @Post()
-  create(@CurrentUser() user: JwtUser, @Body() dto: CreateAdCampaignDto) {
+  async create(@CurrentUser() user: JwtUser, @Body() dto: CreateAdCampaignDto) {
+    await this.requireAny(user.sub, ['advertising.create']);
     return this.service.create(user.sub, dto);
   }
 
@@ -77,12 +93,14 @@ export class AdCampaignsController {
   }
 
   @Put(':id/invite-link-windows')
-  setInviteLinkWindows(@CurrentUser() user: JwtUser, @Param('id') id: string, @Body() dto: SetAdCampaignInviteWindowsDto) {
+  async setInviteLinkWindows(@CurrentUser() user: JwtUser, @Param('id') id: string, @Body() dto: SetAdCampaignInviteWindowsDto) {
+    await this.requireEdit(user.sub);
     return this.inviteWindows.set(user.sub, id, dto);
   }
 
   @Post(':id/invite-link-windows/refresh')
-  refreshInviteLinkWindows(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async refreshInviteLinkWindows(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.requireEdit(user.sub);
     return this.inviteWindows.refresh(user.sub, id);
   }
 
@@ -95,11 +113,12 @@ export class AdCampaignsController {
   }
 
   @Post(':id/refresh-invite-links')
-  refreshInviteLinks(
+  async refreshInviteLinks(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Res() response: Response,
   ) {
+    await this.requireEdit(user.sub);
     return this.streamResponse.stream(response, {
       eventPrefix: 'ad_campaign.refresh_invite_links',
       persistLifecycleLogs: false,
@@ -109,16 +128,18 @@ export class AdCampaignsController {
   }
 
   @Patch(':id/analytics-input')
-  updateAnalyticsInput(
+  async updateAnalyticsInput(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: AdCampaignAnalyticsInputDto,
   ) {
+    await this.requireEdit(user.sub);
     return this.service.updateAnalyticsInput(user.sub, id, dto);
   }
 
   @Post(':id/recalculate-analytics')
-  recalculateAnalytics(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async recalculateAnalytics(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.requireEdit(user.sub);
     return this.service.recalculateAnalytics(user.sub, id);
   }
 
@@ -128,16 +149,18 @@ export class AdCampaignsController {
   }
 
   @Patch(':id')
-  update(
+  async update(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateAdCampaignDto,
   ) {
+    await this.requireEdit(user.sub);
     return this.service.update(user.sub, id, dto);
   }
 
   @Delete(':id')
-  remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.requireAny(user.sub, ['advertising.deleteAny', 'advertising.deleteOwn']);
     return this.service.remove(user.sub, id);
   }
 
