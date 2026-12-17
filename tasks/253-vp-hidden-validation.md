@@ -3,7 +3,7 @@ id: 253
 title: Срочно: ВП Edit promotion — ошибка Post text без видимого поля
 project: nexeloq
 stage: 1
-status: accepting
+status: blocked
 order: 253
 depends: [33]
 origin: owner
@@ -14,3 +14,5 @@ estimate: 1
 Сделано: при ошибке валидации раскрываются секции с невалидными полями (My side / Partner side) и редактор поста, страница прокручивается к нему, ошибка подписана в самом поле; сообщение внизу называет секцию («My side → Post text»). Публикации, расписание, claim не затронуты.
 
 Приёмка (локально): в «Create promotion» свернуть «My side», нажать «Create» — секция раскрыта, у поста красная рамка и «Post text is required.», внизу «My side → Post text».
+
+Blocked (2026-12-17): ревью PR #796 дважды запросило изменения: сценарий приёмки не прогнан до мержа (локально в браузере или owner-flow e2e), покрыт только vitest. Нужно пройти сценарий и записать результат в PR.
