@@ -1,16 +1,17 @@
 "use client";
 
 import { PublicationSchedulesAction } from "../telegram/publication-schedules-action";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
+  RefreshCw,
   TriangleAlert,
 } from "lucide-react";
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import {
@@ -98,6 +99,31 @@ function monthGridDays(cursor: Date) {
 function calendarDayKey(value: Date) {
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 }
+function calendarShiftDays(view: CalendarView) {
+  return view === "month" ? 30 : view === "threeWeeks" ? 21 : 7;
+}
+function calendarRequestRange(
+  view: CalendarView,
+  cursor: Date,
+  timezone: string,
+) {
+  const range = rangeFor(view, cursor);
+  const visibleDays = view === "month" ? monthGridDays(cursor) : null;
+  const from = visibleDays?.[0] ?? range.from;
+  const to = visibleDays?.at(-1) ?? range.to;
+  return {
+    from: zonedDateTimeToUtc(
+      calendarDayKey(from),
+      "00:00",
+      timezone,
+    ).toISOString(),
+    to: zonedDateTimeToUtc(
+      calendarDayKey(addDays(to, 1)),
+      "00:00",
+      timezone,
+    ).toISOString(),
+  };
+}
 function secondaryButton(active = false) {
   return active
     ? "border-blue-500 bg-blue-600 text-white"
@@ -117,6 +143,7 @@ export function PublicationPlanCalendarPage() {
 function PublicationPlanCalendar() {
   const { currency: displayCurrency } = useFinanceDisplay();
   const timezone = useWorkspaceTimezone();
+  const queryClient = useQueryClient();
   const [view, setView] = useState<CalendarView>("month");
   const [cursor, setCursor] = useState(() => new Date());
   const [scheduleId, setScheduleId] = useState("");
@@ -144,23 +171,10 @@ function PublicationPlanCalendar() {
   const selectedScheduleId = explicitScheduleId || defaultScheduleId;
   const calendarRequestScheduleId = explicitScheduleId || "__default__";
   const range = useMemo(() => rangeFor(view, cursor), [cursor, view]);
-  const requestRange = useMemo(() => {
-    const visibleDays = view === "month" ? monthGridDays(cursor) : null;
-    const from = visibleDays?.[0] ?? range.from;
-    const to = visibleDays?.at(-1) ?? range.to;
-    return {
-      from: zonedDateTimeToUtc(
-        calendarDayKey(from),
-        "00:00",
-        timezone,
-      ).toISOString(),
-      to: zonedDateTimeToUtc(
-        calendarDayKey(addDays(to, 1)),
-        "00:00",
-        timezone,
-      ).toISOString(),
-    };
-  }, [cursor, range, timezone, view]);
+  const requestRange = useMemo(
+    () => calendarRequestRange(view, cursor, timezone),
+    [cursor, timezone, view],
+  );
   const calendarParams = displayCurrency ? { ...requestRange, displayCurrency } : requestRange;
   const calendarQuery = useQuery({
     queryKey: telegramPublicationScheduleKeys.calendar(
@@ -184,6 +198,48 @@ function PublicationPlanCalendar() {
     // A different range must never display the previous range's events.
     placeholderData: () => undefined,
   });
+  // Warm the previous and next period once the visible one is on screen, so
+  // paging renders from cache. Same key and fetcher as the visible query;
+  // fresh entries are not requested again.
+  const calendarLoaded = calendarQuery.isSuccess;
+  useEffect(() => {
+    if (!calendarLoaded) return;
+    for (const direction of [1, -1] as const) {
+      const neighbour = calendarRequestRange(
+        view,
+        addDays(cursor, direction * calendarShiftDays(view)),
+        timezone,
+      );
+      const params = displayCurrency
+        ? { ...neighbour, displayCurrency }
+        : neighbour;
+      void queryClient.prefetchQuery({
+        queryKey: telegramPublicationScheduleKeys.calendar(
+          calendarRequestScheduleId,
+          params,
+        ),
+        queryFn: () =>
+          telegramPublicationSchedulesApi.calendar(explicitScheduleId, params),
+        staleTime: 5 * 60 * 1000,
+      });
+    }
+  }, [
+    calendarLoaded,
+    calendarRequestScheduleId,
+    cursor,
+    displayCurrency,
+    explicitScheduleId,
+    queryClient,
+    timezone,
+    view,
+  ]);
+  // Manual refresh drops cached ranges so the loader shows and data is
+  // re-read from the server rather than served stale.
+  const refresh = () => {
+    void queryClient.resetQueries({
+      queryKey: telegramPublicationScheduleKeys.calendarRoot(),
+    });
+  };
   const selected = schedulesQuery.data?.find(
     (schedule) => schedule.id === selectedScheduleId,
   );
@@ -236,7 +292,7 @@ function PublicationPlanCalendar() {
     setCursor((current) =>
       addDays(
         current,
-        direction * (view === "month" ? 30 : view === "threeWeeks" ? 21 : 7),
+        direction * calendarShiftDays(view),
       ),
     );
   const today = calendarDateKey(new Date().toISOString(), timezone);
@@ -278,6 +334,14 @@ function PublicationPlanCalendar() {
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="Refresh calendar"
+                onClick={refresh}
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${secondaryButton()}`}
+              >
+                <RefreshCw size={16} />
+              </button>
               <button
                 type="button"
                 aria-label="Previous calendar period"

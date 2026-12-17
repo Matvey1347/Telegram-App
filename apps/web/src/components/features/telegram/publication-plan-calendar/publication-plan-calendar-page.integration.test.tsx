@@ -134,7 +134,7 @@ describe("PublicationPlanCalendarPage slot events", () => {
       fireEvent.click(screen.getByRole("button", { name: "Display USD" }));
       expect(await screen.findByText("18 USD")).toBeVisible();
       expect(screen.queryByText("738 UAH")).not.toBeInTheDocument();
-      expect(calendarMock.mock.calls.map(([, params]) => params.displayCurrency)).toEqual(["UAH", "USD"]);
+      expect([...new Set(calendarMock.mock.calls.map(([, params]) => params.displayCurrency))]).toEqual(["UAH", "USD"]);
     } finally {
       unmount();
       client.clear();
@@ -186,7 +186,8 @@ describe("PublicationPlanCalendarPage slot events", () => {
     expect(within(await screen.findByRole("button", { name: /Booked ad/ })).getByText("125 PLN")).toBeTruthy();
     expect(within(screen.getByRole("button", { name: /Zero-priced ad/ })).getByText("0 PLN")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Unpriced ad/ }).textContent).not.toMatch(/\d+ PLN/);
-    expect(calendarMock).toHaveBeenCalledTimes(1);
+    // Visible month plus prefetched previous and next period.
+    expect(calendarMock).toHaveBeenCalledTimes(3);
   });
 
   it("shows no Test marker on tiles even when a stale payload carries channelIsTest", async () => {
