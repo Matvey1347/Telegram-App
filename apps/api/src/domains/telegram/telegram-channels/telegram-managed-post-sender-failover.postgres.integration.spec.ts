@@ -4,6 +4,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import {
   AmbiguousManagedPostSendError,
   TelegramManagedPostSendJournalService,
+  DeferredManagedPostSendError,
   managedPostSendPayloadHash,
   type ManagedPostSendInput,
 } from './telegram-managed-post-send-journal.service';
@@ -200,5 +201,118 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
     expect(
       await journal.refusedSenders(postId, workspaceId, channelId),
     ).toEqual(['BOT:primary-bot']);
+  });
+
+  describe('confirmed 429 (plan 5.5)', () => {
+    async function floodWith(ordinal: number, sourceId: string, seconds = 60) {
+      const attempt = await journal.begin(input(ordinal, sourceId));
+      await journal.rejected(attempt.key, {
+        errorCode: 429,
+        retryAfterSeconds: seconds,
+      });
+    }
+    const claimedLimited = <T>(call: () => Promise<T>, senders: string[]) =>
+      managedPostDeliveryContext.run(
+        {
+          postId,
+          owner: 'owner',
+          signal: new AbortController().signal,
+          rateLimited: new Set(senders),
+        },
+        call,
+      );
+
+    it('hands only the rejected operation to the reserve while the token is paused', async () => {
+      const first = await journal.begin(input(0, 'primary-bot'));
+      await journal.confirmed(first.key, ['101']);
+      await floodWith(1, 'primary-bot');
+
+      const replay = await claimedLimited(
+        () => journal.begin(input(0, 'reserve-bot')),
+        ['BOT:primary-bot'],
+      );
+      const rest = await claimedLimited(
+        () => journal.begin(input(1, 'reserve-bot')),
+        ['BOT:primary-bot'],
+      );
+
+      expect(replay).toMatchObject({ acknowledged: true, messageIds: ['101'] });
+      expect(rest.acknowledged).toBe(false);
+      expect(await operations()).toMatchObject([
+        { ordinal: 0, sourceId: 'primary-bot', status: 'ACKED' },
+        {
+          ordinal: 1,
+          sourceId: 'reserve-bot',
+          status: 'STARTED',
+          errorCode: null,
+        },
+      ]);
+    });
+
+    it('keeps the paused operation on its bot without the claim authorisation', async () => {
+      await floodWith(0, 'primary-bot');
+
+      await expect(
+        claimed(() => journal.begin(input(0, 'reserve-bot'))),
+      ).rejects.toBeInstanceOf(DeferredManagedPostSendError);
+
+      expect(await operations()).toMatchObject([
+        { sourceId: 'primary-bot', status: 'REJECTED', errorCode: 429 },
+      ]);
+    });
+
+    it('lets any sender take the operation once the pause is over', async () => {
+      await floodWith(0, 'primary-bot');
+      await db.telegramManagedPostSendOperation.updateMany({
+        where: { postId },
+        data: { retryAt: new Date(Date.now() - 1000) },
+      });
+
+      await claimed(() => journal.begin(input(0, 'reserve-bot')));
+
+      expect(await operations()).toMatchObject([
+        { sourceId: 'reserve-bot', status: 'STARTED' },
+      ]);
+    });
+
+    it.each(['STARTED', 'UNKNOWN'])(
+      'never hands a %s operation over even with the authorisation',
+      async (status) => {
+        await journal.begin(input(0, 'primary-bot'));
+        await db.telegramManagedPostSendOperation.updateMany({
+          where: { postId },
+          data: { status, errorCode: 429 },
+        });
+
+        await expect(
+          claimedLimited(
+            () => journal.begin(input(0, 'reserve-bot')),
+            ['BOT:primary-bot'],
+          ),
+        ).rejects.toBeInstanceOf(AmbiguousManagedPostSendError);
+      },
+    );
+
+    it('reports the limited senders, token evidence from another channel and the channel slot', async () => {
+      await floodWith(0, 'primary-bot');
+      expect(
+        await journal.rateLimitedSenders(postId, workspaceId, channelId),
+      ).toEqual(['BOT:primary-bot']);
+      expect(
+        await journal.tokenRateLimitedElsewhere('primary-bot', channelId),
+      ).toBe(false);
+      expect(
+        await journal.tokenRateLimitedElsewhere(
+          'primary-bot',
+          'another-channel',
+        ),
+      ).toBe(true);
+      const first = await journal.begin(input(1, 'primary-bot'));
+      expect(await journal.channelSlotFree(channelId)).toBe(false);
+      await journal.confirmed(first.key, ['5']);
+      expect(
+        await journal.channelSlotFree(channelId, new Date(Date.now() + 2000)),
+      ).toBe(true);
+    });
   });
 });

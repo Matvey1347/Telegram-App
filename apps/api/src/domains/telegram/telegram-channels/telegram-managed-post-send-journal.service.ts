@@ -9,6 +9,10 @@ import {
   managedPostDeliveryContext,
 } from './telegram-managed-post-delivery-context';
 import { isSenderRefusal } from './telegram-sender-refusal';
+import {
+  CHANNEL_SEND_SLOT_MS,
+  RATE_LIMIT_TOKEN_EVIDENCE_MS,
+} from './telegram-rate-limit-failover';
 
 export type ManagedPostSendInput = {
   postId: string;
@@ -95,7 +99,7 @@ export class TelegramManagedPostSendJournalService {
    */
   async switchRefusedSource(
     input: ManagedPostSendInput,
-    from: 'SENDER_REFUSED' | 'READY' = 'SENDER_REFUSED',
+    from: 'SENDER_REFUSED' | 'READY' | 'REJECTED' = 'SENDER_REFUSED',
   ) {
     const context = managedPostDeliveryContext.getStore();
     if (!context || context.postId !== input.postId)
@@ -116,6 +120,7 @@ export class TelegramManagedPostSendJournalService {
           AND operation.ordinal = ${input.ordinal}
           AND operation."payloadHash" = ${input.payloadHash}
           AND operation.status = ${from}
+          AND (CAST(${from} AS text) <> 'REJECTED' OR operation."errorCode" = 429)
           AND (operation."sourceType" <> CAST(${input.sourceType} AS "TelegramSourceType")
                OR operation."sourceId" <> ${input.sourceId})
           AND EXISTS (
@@ -172,8 +177,31 @@ export class TelegramManagedPostSendJournalService {
       // A definite sender refusal hands the operation over, under the claim.
       // READY was never started, so a claim interrupted right after a switch
       // may continue with whichever sender the next attempt selects.
-      if (row.status === 'SENDER_REFUSED' || row.status === 'READY') {
-        await this.switchRefusedSource(input, row.status);
+      // A confirmed 429 was never sent either: the claim may hand it to a
+      // reserve while the token is paused, and any sender once the pause is over.
+      const limited =
+        row.status === 'REJECTED' && row.errorCode === 429
+          ? managedPostDeliveryContext
+              .getStore()
+              ?.rateLimited?.has(`${row.sourceType}:${row.sourceId}`) ||
+            (row.retryAt !== null && row.retryAt <= new Date())
+          : false;
+      if (
+        row.status === 'REJECTED' &&
+        row.errorCode === 429 &&
+        !limited &&
+        row.retryAt
+      )
+        throw new DeferredManagedPostSendError(row.id, row.retryAt);
+      if (
+        row.status === 'SENDER_REFUSED' ||
+        row.status === 'READY' ||
+        limited
+      ) {
+        await this.switchRefusedSource(
+          input,
+          limited ? 'REJECTED' : (row.status as 'SENDER_REFUSED' | 'READY'),
+        );
         row =
           await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
             where,
@@ -283,6 +311,60 @@ export class TelegramManagedPostSendJournalService {
       select: { sourceType: true, sourceId: true },
     });
     return [...new Set(rows.map((row) => `${row.sourceType}:${row.sourceId}`))];
+  }
+
+  /** Senders (BOT:<id>) whose operation of this post got a confirmed 429. */
+  async rateLimitedSenders(
+    postId: string,
+    workspaceId: string,
+    channelId: string,
+  ) {
+    const rows = await this.prisma.telegramManagedPostSendOperation.findMany({
+      where: {
+        postId,
+        workspaceId,
+        channelId,
+        status: 'REJECTED',
+        errorCode: 429,
+      },
+      select: { sourceType: true, sourceId: true },
+    });
+    return [...new Set(rows.map((row) => `${row.sourceType}:${row.sourceId}`))];
+  }
+
+  /** The same token was limited in another channel just now: a token-wide limit. */
+  async tokenRateLimitedElsewhere(
+    sourceId: string,
+    channelId: string,
+    now = new Date(),
+  ) {
+    const row = await this.prisma.telegramManagedPostSendOperation.findFirst({
+      where: {
+        sourceType: 'BOT',
+        sourceId,
+        channelId: { not: channelId },
+        status: 'REJECTED',
+        errorCode: 429,
+        updatedAt: {
+          gte: new Date(now.getTime() - RATE_LIMIT_TOKEN_EVIDENCE_MS),
+        },
+      },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
+  /** No send of this channel started or was confirmed within its one-second pace. */
+  async channelSlotFree(channelId: string, now = new Date()) {
+    const row = await this.prisma.telegramManagedPostSendOperation.findFirst({
+      where: {
+        channelId,
+        status: { in: ['STARTED', 'ACKED'] },
+        updatedAt: { gt: new Date(now.getTime() - CHANNEL_SEND_SLOT_MS) },
+      },
+      select: { id: true },
+    });
+    return !row;
   }
 
   async summarise(postId: string, workspaceId: string, channelId: string) {

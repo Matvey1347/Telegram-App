@@ -18,6 +18,7 @@ function setup(state = 'READY') {
     telegramManagedPost: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findFirst: jest.fn().mockResolvedValue({ status: 'FAILED' }),
+      count: jest.fn().mockResolvedValue(1),
     },
   };
   const publication = {
@@ -26,6 +27,9 @@ function setup(state = 'READY') {
   const journal = {
     summarise: jest.fn().mockResolvedValue({ state, retryAt: null }),
     refusedSenders: jest.fn().mockResolvedValue(['BOT:primary']),
+    rateLimitedSenders: jest.fn().mockResolvedValue([]),
+    tokenRateLimitedElsewhere: jest.fn().mockResolvedValue(true),
+    channelSlotFree: jest.fn().mockResolvedValue(true),
   };
   const reconciliation = {
     reconcileManagedPostIdentities: jest.fn().mockResolvedValue({}),
@@ -167,6 +171,97 @@ describe('durable publication dispatch', () => {
         data: expect.objectContaining({ deliveryNextAttemptAt: retryAt }),
       }),
     );
+  });
+
+  describe('reserve bot after a confirmed 429 (plan 5.5)', () => {
+    function limited() {
+      const test = setup('RETRY');
+      const retryAt = new Date(Date.now() + 60_000);
+      test.journal.summarise.mockResolvedValue({ state: 'RETRY', retryAt });
+      test.journal.rateLimitedSenders.mockResolvedValue(['BOT:primary']);
+      test.publication.publishManagedPost
+        .mockRejectedValueOnce(new Error('Too Many Requests'))
+        .mockResolvedValue({ status: 'PUBLISHED' });
+      return { test, retryAt };
+    }
+
+    it('retries an ad post once through the reserve inside the same claim', async () => {
+      const { test } = limited();
+      await test.service.dispatch(post);
+      await flush();
+      expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
+      expect(test.alerts.notify).not.toHaveBeenCalled();
+    });
+
+    it('excludes the limited bot and authorises handing over only its operation', async () => {
+      const { test } = limited();
+      const seen: unknown[] = [];
+      test.publication.publishManagedPost.mockReset();
+      test.publication.publishManagedPost
+        .mockImplementationOnce(async () => {
+          seen.push(managedPostDeliveryContext.getStore()?.rateLimited?.size);
+          throw new Error('Too Many Requests');
+        })
+        .mockImplementationOnce(async () => {
+          const context = managedPostDeliveryContext.getStore();
+          seen.push(
+            [...(context?.rateLimited ?? [])],
+            [...(context?.refusedSenders ?? [])],
+          );
+          return { status: 'PUBLISHED' };
+        });
+      await test.service.dispatch(post);
+      await flush();
+      expect(seen).toEqual([0, ['BOT:primary'], ['BOT:primary']]);
+    });
+
+    it.each([
+      [
+        'an ordinary post',
+        (t: ReturnType<typeof limited>['test']) =>
+          t.prisma.telegramManagedPost.count.mockResolvedValue(0),
+      ],
+      [
+        'a limit not known to be token-wide',
+        (t: ReturnType<typeof limited>['test']) =>
+          t.journal.tokenRateLimitedElsewhere.mockResolvedValue(false),
+      ],
+      [
+        'a channel slot that is taken',
+        (t: ReturnType<typeof limited>['test']) =>
+          t.journal.channelSlotFree.mockResolvedValue(false),
+      ],
+      [
+        'a pause shorter than the tolerance',
+        (t: ReturnType<typeof limited>['test']) =>
+          t.journal.summarise.mockResolvedValue({
+            state: 'RETRY',
+            retryAt: new Date(Date.now() + 2_000),
+          }),
+      ],
+    ])('waits for retry_after for %s', async (_name, arrange) => {
+      const { test } = limited();
+      arrange(test);
+      await test.service.dispatch(post);
+      await flush();
+      expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(1);
+      expect(test.prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'FAILED' }),
+        }),
+      );
+    });
+
+    it('switches at most once per claim', async () => {
+      const { test } = limited();
+      test.publication.publishManagedPost.mockReset();
+      test.publication.publishManagedPost.mockRejectedValue(
+        new Error('Too Many Requests'),
+      );
+      await test.service.dispatch(post);
+      await flush();
+      expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('blocks permanent rejection without an endless retry timer', async () => {
