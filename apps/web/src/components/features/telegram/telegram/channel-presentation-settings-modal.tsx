@@ -425,7 +425,7 @@ export function ChannelPresentationSettingsModal({
       {embedded ? (
         content
       ) : (
-        <Modal open onClose={onClose} title="Channel appearance" size="sm" loading={saveAction.pending} footer={footer}>
+        <Modal open onClose={onClose} title="Channel appearance" size="sm" loading={saveAction.pending || registerLink.isPending} footer={footer}>
           {content}
         </Modal>
       )}

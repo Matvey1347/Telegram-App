@@ -7,8 +7,13 @@ import {
   ChannelSystemBotBadge,
 } from "./channel-system-bot-access-modal";
 
-const { checkSystemBotAccess } = vi.hoisted(() => ({
+const { checkSystemBotAccess, pushToast } = vi.hoisted(() => ({
   checkSystemBotAccess: vi.fn(),
+  pushToast: vi.fn(),
+}));
+
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast }),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -46,7 +51,10 @@ function renderModal(
 }
 
 describe("ChannelSystemBotAccessModal", () => {
-  beforeEach(() => checkSystemBotAccess.mockReset());
+  beforeEach(() => {
+    checkSystemBotAccess.mockReset();
+    pushToast.mockReset();
+  });
 
   it("shows the minimal Telegram permission instructions", () => {
     renderModal();
@@ -88,6 +96,30 @@ describe("ChannelSystemBotAccessModal", () => {
     expect(
       screen.getByRole("button", { name: "Check connection" }),
     ).toBeInTheDocument();
+  });
+
+  it("disables the footer while checking and shows one error alert on failure", async () => {
+    let reject!: (error: Error) => void;
+    checkSystemBotAccess.mockReturnValue(
+      new Promise((_, r) => (reject = r)),
+    );
+    renderModal();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Check connection" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Check/ })).toBeDisabled(),
+    );
+    expect(pushToast).not.toHaveBeenCalled();
+
+    reject(new Error("offline"));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledTimes(1));
+    expect(pushToast.mock.calls[0][1]).toBe("error");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Check connection" }),
+    ).toBeEnabled();
   });
 
   it("renders compact confirmed and unconfirmed card states", () => {

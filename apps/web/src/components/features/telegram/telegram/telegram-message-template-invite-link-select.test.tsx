@@ -18,7 +18,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
-    startOperation: () => ({ succeed: vi.fn(), fail: vi.fn() }),
+    pushToast: vi.fn(),
   }),
 }));
 

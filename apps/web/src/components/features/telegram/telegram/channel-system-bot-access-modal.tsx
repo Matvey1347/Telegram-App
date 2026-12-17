@@ -17,6 +17,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-format";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { useAppToast } from "@/providers/toast-provider";
 
 const unverifiedConnection: TelegramChannelSystemBotConnection = {
   connected: false,
@@ -113,6 +114,7 @@ export function ChannelSystemBotAccessModal({
   embedded?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const { pushToast } = useAppToast();
   const [verifiedConnection, setVerifiedConnection] =
     useState<TelegramChannelSystemBotConnection | null>(null);
   const connection =
@@ -132,7 +134,37 @@ export function ChannelSystemBotAccessModal({
         queryKey: telegramChannelKeys.cardLists(),
       });
     },
+    onError: () =>
+      pushToast("Telegram could not be reached. Please try the check again.", "error"),
   });
+
+  const footer = (
+    <div className="flex flex-wrap justify-end gap-2">
+      {botUsername && !connection.connected ? (
+        <a
+          href={`https://t.me/${encodeURIComponent(botUsername)}?startchannel&admin=post_messages`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-neutral-700 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-600"
+        >
+          <ExternalLink size={16} aria-hidden="true" />
+          Add in Telegram
+        </a>
+      ) : null}
+      <Button
+        type="button"
+        onClick={() => verify.mutate()}
+        disabled={verify.isPending}
+      >
+        <RefreshCw
+          size={16}
+          className={verify.isPending ? "animate-spin" : ""}
+          aria-hidden="true"
+        />
+        {verify.isPending ? "Checking…" : "Check connection"}
+      </Button>
+    </div>
+  );
 
   const content = (
     <div className="space-y-4">
@@ -210,43 +242,20 @@ export function ChannelSystemBotAccessModal({
         </div>
       ) : null}
 
-      {verify.isError ? (
-        <p role="alert" className="text-sm text-rose-300">
-          Telegram could not be reached. Please try the check again.
-        </p>
-      ) : null}
-
-      <div className="flex flex-wrap justify-end gap-2">
-        {botUsername && !connection.connected ? (
-          <a
-            href={`https://t.me/${encodeURIComponent(botUsername)}?startchannel&admin=post_messages`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-neutral-700 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-600"
-          >
-            <ExternalLink size={16} aria-hidden="true" />
-            Add in Telegram
-          </a>
-        ) : null}
-        <Button
-          type="button"
-          onClick={() => verify.mutate()}
-          disabled={verify.isPending}
-        >
-          <RefreshCw
-            size={16}
-            className={verify.isPending ? "animate-spin" : ""}
-            aria-hidden="true"
-          />
-          {verify.isPending ? "Checking…" : "Check connection"}
-        </Button>
-      </div>
+      {embedded ? footer : null}
     </div>
   );
   return embedded ? (
     content
   ) : (
-    <Modal open onClose={onClose} title="Channel bot connection" size="sm">
+    <Modal
+      open
+      onClose={onClose}
+      title="Channel bot connection"
+      size="sm"
+      loading={verify.isPending}
+      footer={footer}
+    >
       {content}
     </Modal>
   );
