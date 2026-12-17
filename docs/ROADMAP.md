@@ -35,7 +35,7 @@
 | 167 | Nexeloq | 1 | Nexeloq: убрать кнопку «Массовые публикации» из шапки «Публикации Telegram», освободить место под плавающие UAH и перезагрузку | проверено на проде | слова владельца 2026-12-15; apps/web/src/components/features/telegram/telegram/telegram-posts-header-workflows.tsx | — |
 | 168 | Nexeloq | 1 | MTProto: поиск канала по id при публикации смотрит ту же широкую выборку диалогов (1000), не 200-300 | проверено на проде | R158, R164; apps/api/src/telegram/shared/mtproto/telegram-dialog-scan-limit.ts | 164 |
 | 180 | Nexeloq | 1 | Локальное превью: правки агентов видны на localhost:3310 сразу, параллельно с CI и мерджем | проверено на проде | слова владельца 2026-12-15 (очень недоволен: на localhost:3310 правки не видны до мерджа и ручного перезапуска); docs/local-ai-posting.md; docs/agents/ENGINEERING_RULES.md#acceptance-local-first; scripts/dev/dev-ai-posting-preview.mjs | 162, 163 |
-| 246 | Nexeloq | 1 | Календарь: одна рекламная сделка одной плиткой, а не по каналам | на проде, идёт проверка агентом | задача 159, PR #530; слова владельца 2026-12-17 (скриншот календаря, 16 декабря, 18:30) | 159 |
+| 246 | Nexeloq | 1 | Календарь: одна рекламная сделка одной плиткой, а не по каналам | проверено на проде | задача 159, PR #530; слова владельца 2026-12-17 (скриншот календаря, 16 декабря, 18:30) | 159 |
 | 247 | Nexeloq | 1 | Срочно: сделка с оплатой 0 после возврата денег; переключатель «Бесплатное размещение» | на проде, идёт проверка агентом | слова владельца 2026-12-17 (срочно, нужно на прод сегодня) | — |
 | 9157 | Nexeloq | 1 | Проверять права роли для управления MTProto-аккаунтами | проверено на проде | PR #602; R157; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-accounts.controller.ts; apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-removal.service.ts | — |
 | 9158 | Nexeloq | 1 | Черновики сделок: проверять права ролей и описать личное автосохранение | проверено на проде | R157; apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-drafts.service.ts | — |
@@ -154,7 +154,9 @@
 | 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
 | 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | на проде, идёт проверка агентом | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
+| 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | на проде, идёт проверка агентом | — | 33 |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
+| 248 | Nexeloq | 2 | Срочно: «Send promo to bot» — выбрать/создать ссылку и заменить ссылки в посте перед отправкой | на проде, идёт проверка агентом | слова владельца 2026-12-17 (срочно, нужно на прод сегодня) | 199, 200 |
 | 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | проверено на проде | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
 | 90 | Nexeloq | 2 | Публикация обычных постов через бота (вместо MTProto): план, запасные боты, безопасность | проверено на проде | PR #96, PR #267, docs/telegram/BOT_PUBLISHING_PLAN.md | — |
 | 93 | Nexeloq | 2 | Разделить telegram-managed-post-publisher.service.ts (ветка бота и выбор источника в отдельные файлы) | проверено на проде | Issue #443, PR #445, docs/telegram/BOT_PUBLISHING_PLAN.md | 90 |
@@ -202,11 +204,12 @@
 | 234 | Nexeloq | 2 | "Единый UX сохранения в модалках: sync review и startLogin в telegram-account-panels (остаток 229)" | на проде, идёт проверка агентом | задача 229, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 229 |
 | 235 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: остаток 227 (долги: создание/погашение; регулярные платежи) | на проде, идёт проверка агентом | задача 227, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 227 |
 | 236 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq перекрёстное продвижение (часть 1б, остаток задачи 224) | на проде, идёт проверка агентом | задача 224, задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 224 |
-| 240 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 216 (ссылка на пост Telegram, ручная коррекция аналитики, восстановление из истории) | на проде, идёт проверка агентом | задача 216 (срез 1: перенос, группы, публикация, расписание, сброс в черновики), задача 210 | 216 |
+| 240 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 216 (ссылка на пост Telegram, ручная коррекция аналитики, восстановление из истории) | проверено на проде | задача 216 (срез 1: перенос, группы, публикация, расписание, сброс в черновики), задача 210 | 216 |
 | 245 | Nexeloq | 2 | Сверка публикаций — сводка и аватары внутри цитаты | на проде, идёт проверка агентом | PR #742; задача 150; PR #590; apps/api/src/domains/operations/notifications/publication-check-message.ts | 150 |
 | 2171 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 217 (импорт постов и групп, перенос расписания, календарь, удаление постов) | в работе | задача 217 (PR этой серии), задача 210 | 217 |
 | 2172 | Nexeloq | 2 | Единый UX модалок Telegram: импорт постов, перенос, календарь и удаление | в очереди | задача 2171 | 2171 |
-| 9161 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: каналы (часть 2: sync-scope, economics, reimport-delete, system-bot, traffic-attribution, hypotheses, export) | на проде, идёт проверка агентом | — | 218 |
+| 9161 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: каналы (часть 2: sync-scope, economics, reimport-delete, system-bot, traffic-attribution, hypotheses, export) | проверено на проде | — | 218 |
+| 9162 | Nexeloq | 2 | Модалки на телефоне на всю видимую высоту, кнопки ВП без горизонтального переполнения | в работе | — | — |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | в очереди | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | в очереди | — | 9 |
 | 57 | Nexeloq | 3 | Защита агентов от prompt injection и подтверждения | в очереди | — | 9 |

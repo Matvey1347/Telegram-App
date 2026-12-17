@@ -1,7 +1,7 @@
 const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 
 const plans = (ctx) => ctx.db.crossPromotionPlan.findMany({ where: { workspaceId: ctx.workspaceId } });
-const titleInput = (page) => page.getByPlaceholder('Mentor ↔ Partner channel');
+const titleInput = (page) => page.getByLabel('Promotion title', { exact: true });
 const postInput = (page) => page.getByPlaceholder('Write or edit the Telegram post…');
 
 async function reloadDraft(page, title) {

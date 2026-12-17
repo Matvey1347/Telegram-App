@@ -32,9 +32,9 @@ describe("own-channel tracking links", () => {
 
   it("requires ready content and a real link, and preserves placement details in the Telegram title", () => {
     expect(ownPromotionPost("CUSTOM", post, targets, () => undefined, "second")).toBeNull();
-    const title = placementLinkName({ partner: "Very long publishing channel name", date: "2026-11-25", views: 1250 });
+    const title = placementLinkName({ partner: "Very long publishing channel name", date: "2026-11-25" });
     expect(Array.from(title).length).toBeLessThanOrEqual(32);
-    expect(title).toContain("25/11//");
-    expect(title.endsWith("//1250")).toBe(true);
+    expect(title).toBeTruthy();
+    expect(title.endsWith("//25/11")).toBe(true);
   });
 });

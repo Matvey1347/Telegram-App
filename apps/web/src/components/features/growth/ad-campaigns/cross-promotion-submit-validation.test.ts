@@ -66,7 +66,7 @@ describe("cross-promotion submit validation", () => {
   });
 
   it("names the fields that block submitting", () => {
-    expect(invalidCrossPromotionFields(argumentsFor({ title: " ", date: "" }))).toEqual(["Title", "Date"]);
+    expect(invalidCrossPromotionFields(argumentsFor({ title: " ", date: "" }))).toEqual(["Date"]);
     expect(invalidCrossPromotionFields(argumentsFor())).toEqual([]);
   });
 });

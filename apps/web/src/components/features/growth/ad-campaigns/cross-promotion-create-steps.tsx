@@ -1,6 +1,5 @@
-import type { CrossPromotionPlanKind, ResolvedEmoji, TelegramAdvertiser } from "@telegram-system/shared";
+import type { CrossPromotionPlanKind, TelegramAdvertiser } from "@telegram-system/shared";
 import { FormField, Input } from "@/components/ui/primitives";
-import { IconPicker } from "@/components/icons/icon-picker";
 import { CrmClientField } from "../crm/crm-client-field";
 import { Folder, Network, Repeat2 } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -63,24 +62,21 @@ export function CrossPromotionKindChoice({ kind, onSelect }: {
 }
 
 export function CrossPromotionIdentityStep({
-  iconId,
-  iconPresentation,
   title,
+  titlePlaceholder,
   partnerContact,
   partnerTelegram,
   partnerAdvertiserId,
   selectedClient,
   kind,
-  onIconChange,
   onTitleChange,
   onContactChange,
   onTelegramChange,
   onAdvertiserChange,
   onSearchAdvertisers,
 }: {
-  iconId: string | null;
-  iconPresentation: ResolvedEmoji | null;
   title: string;
+  titlePlaceholder?: string;
   partnerContact: string;
   partnerTelegram: string;
   partnerAdvertiserId: string | null;
@@ -91,7 +87,6 @@ export function CrossPromotionIdentityStep({
     photoUrl?: string | null;
   } | null;
   kind: CrossPromotionPlanKind;
-  onIconChange: (iconId: string | null, presentation: ResolvedEmoji | null) => void;
   onTitleChange: (title: string) => void;
   onContactChange: (value: string) => void;
   onTelegramChange: (value: string) => void;
@@ -100,25 +95,14 @@ export function CrossPromotionIdentityStep({
 }) {
   return (
     <section className="space-y-4">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2 sm:gap-3">
-        <FormField label="Emoji">
-          <IconPicker
-            compact
-            iconId={iconId}
-            icon={iconPresentation}
-            onChange={(value, presentation) => onIconChange(value, presentation ?? null)}
-            buttonLabel="Add emoji"
-            iconOnly
-          />
-        </FormField>
-        <FormField label="Promotion title" required>
-          <Input
-            value={title}
-            onChange={(event) => onTitleChange(event.target.value)}
-            placeholder="Mentor ↔ Partner channel"
-          />
-        </FormField>
-      </div>
+      <FormField label="Promotion title">
+        <Input
+          value={title}
+          onChange={(event) => onTitleChange(event.target.value)}
+          aria-label="Promotion title"
+          placeholder={titlePlaceholder || "Generated from partner and date"}
+        />
+      </FormField>
       {kind === "DIRECT_MUTUAL" ? (
         <>
           <CrmClientField

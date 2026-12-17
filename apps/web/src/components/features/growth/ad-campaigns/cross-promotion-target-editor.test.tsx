@@ -126,4 +126,34 @@ describe("CrossPromotionTargetEditor", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Create tracking invite link" })).toBeNull());
     expect(document.querySelector("[data-modal-loader]")).toBeNull();
   });
+
+  it("opens the real create-link form with the generated «partner//day/month» name", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    vi.spyOn(telegramChannelsApi, "inviteLinkAccounts").mockResolvedValue([
+      { sourceId: "acc", isPreferredInviteLinkAccount: true, role: "OWNER", displayName: "@me", avatarUrl: null },
+    ] as never);
+    const create = vi.spyOn(telegramChannelsApi, "createInviteLink").mockResolvedValue(
+      { id: "l1", name: "", url: "https://t.me/+x", creatorUsername: null, creatorPhotoUrl: null } as never,
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <CrossPromotionTargetEditor
+          channel={{ id: "channel-1", title: "Channel" } as never}
+          value={{ telegramChannelId: "channel-1", inviteLinkId: "" }}
+          onChange={vi.fn()}
+          showPromo={false}
+          inviteLinkTitle="Acme//5/12"
+        />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Create a new invite link" }));
+    expect(screen.getByPlaceholderText("e.g. Mutual promotion October")).toHaveValue("Acme//5/12");
+    const submit = screen.getByRole("button", { name: "Create and select" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(JSON.stringify(create.mock.calls[0])).toContain("Acme//5/12");
+  });
 });

@@ -1,13 +1,23 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Send } from "lucide-react";
-import { promosApi, telegramSystemBotApi, type Promo } from "@/lib/api";
+import { replaceAllLinksInPost } from "@telegram-system/shared";
+import {
+  promosApi,
+  telegramSystemBotApi,
+  type Promo,
+  type TelegramInviteLink,
+} from "@/lib/api";
+import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
+import { useRegisterTelegramInviteLink } from "@/lib/features/telegram/use-register-telegram-invite-link";
+import { TelegramInviteLinkSelect } from "@/components/features/telegram/telegram/telegram-invite-link-select";
+import { TelegramInviteLinkCreateInline } from "@/components/features/telegram/telegram/telegram-invite-link-create-inline";
 import { telegramSystemBotKeys } from "@/lib/query-keys";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { Button, FormError, Modal } from "@/components/ui/primitives";
+import { Button, FormError, FormField, Modal } from "@/components/ui/primitives";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import { hasPromoPostContent, postFromPromo } from "./promo-form-model";
 import { renderPromoInviteLink } from "./promo-invite-template";
@@ -36,9 +46,46 @@ export function PromoQuickSendModal({
   const post = postFromPromo(currentPromo);
   // Promos saved before invite links were removed may still carry a
   // `{{invite_link}}` placeholder; their old saved link fills it.
-  const sendPost = currentPromo?.defaultInviteLink?.url
+  // Kept on purpose: old promos still hold `{{invite_link}}` and would reach
+  // the bot with the literal placeholder without their saved link. A link
+  // chosen below replaces every link anyway, so this only affects "no choice".
+  const legacyPost = currentPromo?.defaultInviteLink?.url
     ? renderPromoInviteLink(post, currentPromo.defaultInviteLink.url)
     : post;
+  const channelId = currentPromo?.telegramChannelId ?? promo.telegramChannelId;
+  const [inviteLinkId, setInviteLinkId] = useState("");
+  // Invite links load only once the person opens the selector or picks one.
+  const [linksWanted, setLinksWanted] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [inviteLinkSearch, setInviteLinkSearch] = useState("");
+  const [createdLink, setCreatedLink] = useState<TelegramInviteLink | null>(
+    null,
+  );
+  const inviteOptions = useTelegramInviteLinkOptions({
+    channelId,
+    selectedId: inviteLinkId,
+    seedLinks: createdLink ? [createdLink] : [],
+    enabled: Boolean(
+      currentPromo && channelId && (linksWanted || inviteLinkId),
+    ),
+    search: inviteLinkSearch,
+    searchMinimumLength: 2,
+  });
+  const registerLink = useRegisterTelegramInviteLink({
+    channelId: channelId ?? "",
+    onRegistered: (link) => setInviteLinkId(link.id),
+  });
+  // The optional chosen link replaces every link of the post before sending.
+  const selectedUrl = inviteLinkId
+    ? inviteOptions.links.find((link) => link.id === inviteLinkId)?.url
+    : undefined;
+  const sendPost = useMemo(
+    () =>
+      selectedUrl
+        ? replaceAllLinksInPost(legacyPost, selectedUrl).post
+        : legacyPost,
+    [legacyPost, selectedUrl],
+  );
   const flow = useTelegramSystemBotPostFlow({
     mode: "single",
     recoveryKey: "promo-quick-send",
@@ -62,6 +109,8 @@ export function PromoQuickSendModal({
     currentPromo &&
     connection.data?.connected &&
     hasPromoPostContent(post) &&
+    // A chosen link must be resolved to its URL before the post can go out.
+    (!inviteLinkId || selectedUrl) &&
     flow.sendStatus !== "working",
   );
 
@@ -89,6 +138,60 @@ export function PromoQuickSendModal({
             {currentPromo?.title ?? promo.title}
           </p>
         </div>
+        {channelId ? (
+          creating ? (
+            <TelegramInviteLinkCreateInline
+              channelId={channelId}
+              open
+              onOpenChange={(open) => {
+                if (!open) setCreating(false);
+              }}
+              onCreated={(link) => {
+                setCreatedLink(link);
+                setInviteLinkId(link.id);
+                setCreating(false);
+              }}
+            />
+          ) : (
+            <div className="min-w-0 space-y-2">
+              <FormField label="Link">
+                <TelegramInviteLinkSelect
+                  value={inviteLinkId}
+                  onChange={setInviteLinkId}
+                  onOpen={() => {
+                    setLinksWanted(true);
+                    inviteOptions.requestAll();
+                  }}
+                  onSearchChange={setInviteLinkSearch}
+                  disabled={registerLink.isPending}
+                  loading={inviteOptions.loading}
+                  loadingLabel="Loading invite links…"
+                  placeholder="Keep the post links as they are"
+                  links={inviteOptions.links}
+                  onCreate={async (url) => {
+                    await registerLink.mutateAsync(url);
+                  }}
+                />
+              </FormField>
+              {selectedUrl ? (
+                <p className="break-all text-xs text-sky-300">
+                  All links of the post will be replaced with {selectedUrl}
+                </p>
+              ) : null}
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full"
+                onClick={() => setCreating(true)}
+              >
+                Create a new invite link
+              </Button>
+            </div>
+          )
+        ) : null}
+        {inviteOptions.error ? (
+          <FormError message="Could not load invite links." />
+        ) : null}
         {detail.isLoading ? (
           <p className="text-xs text-neutral-400">Loading promo post…</p>
         ) : null}

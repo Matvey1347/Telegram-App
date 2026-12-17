@@ -1,6 +1,5 @@
 "use client";
 import { useRef, useState, type MutableRefObject } from "react";
-import { trackingLinkTitle } from "./cross-promotion-auto-title";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import type {
   CrossPromotionPlan,
@@ -72,6 +71,8 @@ export function CrossPromotionPlanView({
   showValidationErrors,
   publicationChanges,
   publicationHasTelegramMessage,
+  autoTitle,
+  partnerLinkTitle,
 }: {
   open: boolean;
   kind: CrossPromotionPlanKind;
@@ -108,16 +109,14 @@ export function CrossPromotionPlanView({
   showValidationErrors: boolean;
   publicationChanges: Record<string, boolean>;
   publicationHasTelegramMessage: Record<string, boolean>;
+  autoTitle: string;
+  partnerLinkTitle: string;
 }) {
   const [mySideOpen, setMySideOpen] = useState(true);
   const [partnerSideOpen, setPartnerSideOpen] = useState(true);
   const [publisherPostOpen, setPublisherPostOpen] = useState<Record<string, boolean>>({});
   const [clearedPublisherPosts, setClearedPublisherPosts] = useState<Record<string, boolean>>({});
   const {
-    iconId,
-    setIconId,
-    iconPresentation,
-    setIconPresentation,
     title,
     setTitle,
     publisherMode,
@@ -153,14 +152,6 @@ export function CrossPromotionPlanView({
     error,
     drafts,
   } = state;
-  const autoTitle = useRef<string | null>(null);
-  const suggestTitleFromTrackingLink = (link?: TelegramInviteLinkOption) => {
-    const next = trackingLinkTitle(title, autoTitle.current, link?.name);
-    if (next) {
-      autoTitle.current = next;
-      setTitle(next);
-    }
-  };
   const publishedPrimaryMediaCount =
     initial?.status === "ACTIVE"
       ? normalizeTelegramPostMediaItems(
@@ -290,19 +281,13 @@ export function CrossPromotionPlanView({
             <h3 className="flex items-center gap-3 font-semibold text-white"><FormSectionNumber>1</FormSectionNumber>Promotion details</h3>
             <CrossPromotionIdentityStep
               kind={kind}
-              iconId={iconId}
-              iconPresentation={iconPresentation}
               title={title}
+              titlePlaceholder={autoTitle}
               partnerContact={partnerContact}
               partnerTelegram={partnerTelegram}
               partnerAdvertiserId={partnerAdvertiserId}
               selectedClient={initial?.advertiser ?? null}
-              onIconChange={(value, presentation) => {
-                setIconId(value);
-                setIconPresentation(presentation);
-              }}
               onTitleChange={(value) => {
-                autoTitle.current = null;
                 setTitle(value);
               }}
               onContactChange={setPartnerContact}
@@ -359,11 +344,11 @@ export function CrossPromotionPlanView({
                     {kind === "DIRECT_MUTUAL" ? (
                       <>
                         <section className="space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:p-3">
-                          <div className="relative flex items-center justify-between gap-2 pr-8">
+                          <div className="relative flex flex-wrap items-center justify-between gap-2 pr-8">
                             <div>
                               <h4 className="text-sm font-semibold text-white">Partner post 1</h4>
                             </div>
-                            <div className="flex items-center gap-1">{publicationActions("publisher-1")}</div>
+                            <div className="flex min-w-0 flex-wrap items-center gap-1">{publicationActions("publisher-1")}</div>
                             <button
                               type="button"
                               className="absolute right-0 top-0 rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white"
@@ -430,11 +415,11 @@ export function CrossPromotionPlanView({
                             key={publication.id}
                             className="space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:p-3"
                           >
-                            <div className="relative flex items-center justify-between gap-2 pr-8">
+                            <div className="relative flex flex-wrap items-center justify-between gap-2 pr-8">
                               <span>
                                 <h4 className="text-sm font-semibold text-white">Partner post {index + 2}</h4>
                               </span>
-                              <div className="flex items-center gap-1">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1">
                                 <Button
                                   type="button"
                                   variant="danger"
@@ -619,6 +604,7 @@ export function CrossPromotionPlanView({
           <section className="space-y-4 rounded-xl border border-neutral-800 p-3 sm:p-4">
             {kind === "DIRECT_MUTUAL" ? (
               <CrossPromotionPartnerSide
+                inviteLinkTitle={partnerLinkTitle}
                 expanded={partnerSideOpen}
                 onExpandedChange={setPartnerSideOpen}
                 showPartnerIdentity={false}
@@ -648,7 +634,6 @@ export function CrossPromotionPlanView({
                 }}
                 onResolved={(channelId, resolved) => {
                   resolvedTargets.current.set(channelId, resolved);
-                  if (channelId === "target:0") suggestTitleFromTrackingLink(resolved.inviteLink);
                 }}
                 outboundMode={outboundMode}
                 onOutboundModeChange={(value) => {

@@ -5,8 +5,8 @@ import type { Promo, TelegramChannel, TelegramInviteLinkOption } from "@/lib/api
 import { DateInput, FormField, MultiSelect, TimeInput } from "@/components/ui/primitives";
 import { CrossPromotionTargetEditor } from "./cross-promotion-target-editor";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { OwnPromotionInviteLinks, promotionChannelViews } from "./own-promotion-invite-links";
-import { estimatedPlacementViews, placementLinkName } from "./placement-link-name";
+import { OwnPromotionInviteLinks } from "./own-promotion-invite-links";
+import { placementLinkName } from "./placement-link-name";
 import { CommonAdSlotOptions } from "../common-ad-slot-options";
 
 export function CrossPromotionOwnTargets({
@@ -46,9 +46,6 @@ export function CrossPromotionOwnTargets({
   ) => void;
 }) {
   const publishers = channels.filter((channel) => publisherIds.includes(channel.id));
-  const sharedViews = publishers.length && publishers.every((channel) => promotionChannelViews(channel) != null)
-    ? publishers.reduce((count, channel) => count + (promotionChannelViews(channel) ?? 0), 0)
-    : null;
   const available = channels.filter(
     (channel) => !publisherIds.includes(channel.id),
   );
@@ -101,7 +98,7 @@ export function CrossPromotionOwnTargets({
           <div key={channel.id} className="space-y-3">
           <CrossPromotionTargetEditor
             showPromo={mode === "PROMO"}
-            inviteLinkTitle={placementLinkName({ date, partner: publishers.map((item) => item.title).join(" + "), views: estimatedPlacementViews(sharedViews, targets.length, exits) })}
+            inviteLinkTitle={placementLinkName({ date, partner: publishers.map((item) => item.title).join(" + ") })}
             channel={channel}
             value={target}
             onChange={(next) =>
