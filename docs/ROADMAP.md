@@ -156,7 +156,7 @@
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
 | 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | на проде, идёт проверка агентом | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
 | 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | проверено на проде | — | 33 |
-| 251 | Nexeloq | 1 | ВП — убрать поле «Promotion title», название только автоматическое | на проде, идёт проверка агентом | — | 249 |
+| 251 | Nexeloq | 1 | ВП — убрать поле «Promotion title», название только автоматическое | проверено на проде | — | 249 |
 | 252 | Nexeloq | 1 | После очистки localStorage открывается тестовый workspace вместо рабочего | на проде, идёт проверка агентом | инцидент владельца 2026-12-17 | — |
 | 253 | Nexeloq | 1 | Срочно: ВП Edit promotion — ошибка Post text без видимого поля | на проде, идёт проверка агентом | — | 33 |
 | 254 | Nexeloq | 1 | Срочно: обновление (pull-to-refresh и кнопка) заново тянет все данные и показывает skeleton | проверено на проде | — | — |
