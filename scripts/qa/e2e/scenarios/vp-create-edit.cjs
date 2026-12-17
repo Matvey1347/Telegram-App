@@ -52,7 +52,7 @@ module.exports = {
     await titleInput(page).fill(title + ' edited');
     await postInput(page).fill('');
     await page.getByRole('button', { name: 'Update', exact: true }).click();
-    await page.getByText('Fix the highlighted fields before saving.', { exact: true }).waitFor();
+    await page.getByText(/Fix the highlighted fields before saving/).waitFor();
 
     await reloadDraft(page, title);
     assert.equal(await postInput(page).inputValue(), text);
