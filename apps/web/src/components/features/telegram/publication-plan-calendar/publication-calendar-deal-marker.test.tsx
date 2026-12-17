@@ -28,6 +28,16 @@ describe("DealGroupMarker advertiser avatar", () => {
   });
 });
 
+describe("DealGroupMarker fallback", () => {
+  it("falls back to the icon avatar without channel photos when the buyer has no photo", () => {
+    const { container } = render(
+      <DealGroupMarker group={[adEvent("a", { avatarUrl: null }), adEvent("b", { avatarUrl: null })]} />,
+    );
+    expect([...container.querySelectorAll("img")].some((img) => (img.getAttribute("src") ?? "").includes("channel-"))).toBe(false);
+    expect(container.textContent).toContain("Ad");
+  });
+});
+
 describe("publication calendar day width", () => {
   it("uses a grid at least 10% wider than the old 700px", () => {
     const px = Number(/min-w-\[(\d+)px\]/.exec(CALENDAR_GRID_MIN_WIDTH_CLASS)?.[1]);

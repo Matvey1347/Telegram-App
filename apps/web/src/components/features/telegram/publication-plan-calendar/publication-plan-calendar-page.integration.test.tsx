@@ -90,6 +90,30 @@ describe("PublicationPlanCalendarPage loading", () => {
   });
 });
 
+describe("PublicationPlanCalendarPage grid width", () => {
+  it("applies the widened min-width class to the rendered grid", async () => {
+    listMock.mockResolvedValue([
+      { id: "plan-1", isDefault: true, assignedChannelsCount: 1, name: "Plan" },
+    ] as Awaited<ReturnType<typeof listMock>>);
+    calendarMock.mockResolvedValue({
+      scheduleId: "plan-1",
+      channelIds: ["channel-a"],
+      occurrencesByChannel: {},
+      events: [],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container, unmount } = render(
+      <QueryClientProvider client={client}>
+        <PublicationPlanCalendarPage />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(container.querySelector(".min-w-\\[790px\\]")).not.toBeNull());
+    expect(container.querySelector(".min-w-\\[700px\\]")).toBeNull();
+    unmount();
+    client.clear();
+  });
+});
+
 describe("PublicationPlanCalendarPage slot events", () => {
   const date = new Date().toISOString().slice(0, 10);
   const scheduledAt = `${date}T18:10:00.000Z`;
