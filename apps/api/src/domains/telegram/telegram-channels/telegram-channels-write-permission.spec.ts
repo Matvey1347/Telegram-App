@@ -21,6 +21,7 @@ describe('TelegramChannelsController channel and post write authorization', () =
       returnManagedPostToDraft: jest.fn().mockResolvedValue({}),
       setManagedPostTelegramUrl: jest.fn().mockResolvedValue({}),
       deleteManagedPostsBatch: jest.fn().mockResolvedValue({}),
+      syncManagedPosts: jest.fn().mockResolvedValue({}),
     };
     const authorization = {
       require: jest.fn(async (_u: string, key: string) => {
@@ -54,6 +55,8 @@ describe('TelegramChannelsController channel and post write authorization', () =
     await denied(controller.returnManagedPostToDraft(user, 'c1', 'p1', d));
     await denied(controller.setManagedPostTelegramUrl(user, 'c1', 'p1', d));
     await denied(controller.deleteManagedPostsBatch(user, 'c1', d));
+    await denied(controller.syncManagedPosts(user, 'c1'));
+    await denied(controller.syncManagedPostsStream(user, 'c1', {} as never));
     expect(Object.values(service).every((f) => f.mock.calls.length === 0)).toBe(true);
   });
 

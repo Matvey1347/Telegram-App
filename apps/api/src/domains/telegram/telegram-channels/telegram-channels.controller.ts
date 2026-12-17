@@ -147,7 +147,11 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/sync')
-  syncManagedPosts(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async syncManagedPosts(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+  ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.syncManagedPosts(user.sub, id);
   }
 
@@ -169,11 +173,12 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/sync-stream')
-  syncManagedPostsStream(
+  async syncManagedPostsStream(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.streamBulkAction(
       res,
       (onProgress) => this.service.syncManagedPosts(user.sub, id, onProgress),
