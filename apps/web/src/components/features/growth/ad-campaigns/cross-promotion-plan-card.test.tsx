@@ -131,10 +131,15 @@ describe("CrossPromotionPlanCard", () => {
     "keeps the date beside the title and the channel, metrics and promo in one row for %s",
     (kind) => {
       render(<CrossPromotionPlanCard plan={{ ...plan, kind }} onEdit={vi.fn()} onDelete={vi.fn()} />);
-      const heading = screen.getByRole("heading", { name: plan.title });
-      const date = screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"));
-      expect(heading.parentElement?.nextElementSibling).toBe(date);
-      expect(date).toHaveAttribute("datetime", plan.scheduledAt);
+      if (kind === "OWN_CHANNELS") {
+        const heading = screen.getByRole("heading", { name: plan.title });
+        const date = screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"));
+        expect(heading.parentElement?.nextElementSibling).toBe(date);
+        expect(date).toHaveAttribute("datetime", plan.scheduledAt);
+      } else {
+        expect(screen.getByRole("heading", { name: "15/9//partner" })).toBeInTheDocument();
+        expect(screen.queryByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).not.toBeInTheDocument();
+      }
       const channel = screen.getByText("Mentor");
       const row = channel.parentElement?.parentElement;
       expect(screen.getByRole("img", { name: "Joined via link: 20" }).parentElement).toBe(row);
@@ -156,10 +161,7 @@ describe("CrossPromotionPlanCard", () => {
       />,
     );
 
-    expect(screen.getByAltText("Partner Client")).toHaveAttribute(
-      "src",
-      "https://cdn.example/client.jpg",
-    );
+    expect(document.querySelector('img[src="https://cdn.example/client.jpg"]')).not.toBeNull();
     expect(screen.queryByText("🤝")).not.toBeInTheDocument();
     expect(screen.getByText("Scheduled")).toBeInTheDocument();
     expect(screen.queryByText("My channels")).not.toBeInTheDocument();
@@ -291,12 +293,9 @@ describe("CrossPromotionPlanCard", () => {
       />,
     );
 
-    expect(screen.getByText("@A20_admin")).toBeInTheDocument();
-    expect(screen.queryByText(/· @?a20_admin/i)).not.toBeInTheDocument();
-    expect(screen.getByAltText("@A20_admin")).toHaveAttribute(
-      "src",
-      "https://t.me/i/userpic/320/a20_admin.jpg",
-    );
+    expect(screen.getByRole("heading", { name: "15/9//a20_admin" })).toBeInTheDocument();
+    expect(screen.queryByText("@A20_admin")).not.toBeInTheDocument();
+    expect(document.querySelector('img[src="https://t.me/i/userpic/320/a20_admin.jpg"]')).not.toBeNull();
   });
 
   it("shows only the placement result after tracking is completed", () => {
@@ -387,14 +386,8 @@ describe("CrossPromotionPlanCard", () => {
       />,
     );
 
-    expect(
-      screen.getByText(
-        formatDateTime("2026-10-02T15:10:00.000Z", undefined, "Europe/Kyiv"),
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(formatDateTime("2026-10-02T15:10:00.000Z")),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "2/10//partner" })).toBeInTheDocument();
+    expect(screen.queryByText(formatDateTime("2026-10-02T15:10:00.000Z", undefined, "Europe/Kyiv"))).not.toBeInTheDocument();
   });
 
   it("shows the progress of the job creating a plan instead of offering to continue it", () => {
@@ -470,23 +463,37 @@ describe("CrossPromotionPlanCard", () => {
     expect(screen.queryByText("Refresh invite-link data")).not.toBeInTheDocument();
   });
 
-  describe("R258 auto-titled partner card", () => {
+  describe("R258 partner card", () => {
     const auto: CrossPromotionPlan = { ...plan, title: "Partner · 15/9" };
 
-    it("shows the partner avatar and «d/m//partner» without a separate nick or date row", () => {
-      render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
-      expect(screen.getByRole("heading", { name: "15/9//Partner" })).toBeInTheDocument();
-      const heading = screen.getByRole("heading", { name: "15/9//Partner" });
-      expect(heading.parentElement?.querySelector('img[src="https://cdn.example/client.jpg"]')).not.toBeNull();
-      expect(screen.queryByText("🤝")).not.toBeInTheDocument();
-      expect(screen.queryByText("Partner Client · @partner")).not.toBeInTheDocument();
-      expect(screen.queryByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).not.toBeInTheDocument();
+    it.each([["auto title", auto], ["legacy title", plan]] as const)(
+      "shows the partner avatar and «d/m//nick» without nick or date rows for a %s",
+      (_name, value) => {
+        render(<CrossPromotionPlanCard plan={value} onEdit={vi.fn()} onDelete={vi.fn()} />);
+        const heading = screen.getByRole("heading", { name: "15/9//partner" });
+        expect(heading.parentElement?.querySelector('img[src="https://cdn.example/client.jpg"]')).not.toBeNull();
+        expect(screen.queryByText("🤝")).not.toBeInTheDocument();
+        expect(screen.queryByText("Partner Client · @partner")).not.toBeInTheDocument();
+        expect(screen.queryByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).not.toBeInTheDocument();
+      },
+    );
+
+    it("falls back to the nick initial when the partner has no photo URL", () => {
+      const noPhoto = { ...plan, advertiser: { ...plan.advertiser!, photoUrl: null, telegramUsername: null }, partnerTelegramUsername: null };
+      render(<CrossPromotionPlanCard plan={noPhoto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      const heading = screen.getByRole("heading", { name: "15/9//Partner Client" });
+      expect(heading.parentElement?.querySelector("img")).toBeNull();
+      expect(heading.parentElement).toHaveTextContent("P");
+      expect(heading.parentElement).not.toHaveTextContent("USER");
     });
 
-    it("keeps legacy titles with the date and nick rows", () => {
-      render(<CrossPromotionPlanCard plan={plan} onEdit={vi.fn()} onDelete={vi.fn()} />);
-      expect(screen.getByRole("heading", { name: plan.title })).toBeInTheDocument();
-      expect(screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).toBeInTheDocument();
+    it("falls back to the nick initial when the photo fails to load", () => {
+      render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      const heading = screen.getByRole("heading", { name: "15/9//partner" });
+      fireEvent.error(heading.parentElement!.querySelector("img")!);
+      expect(heading.parentElement?.querySelector("img")).toBeNull();
+      expect(heading.parentElement).toHaveTextContent("P");
+      expect(heading.parentElement).not.toHaveTextContent("USER");
     });
 
     it("keeps the stored title and the date for own-channel promotions", () => {

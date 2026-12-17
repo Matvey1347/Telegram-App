@@ -11,7 +11,7 @@ import { formatDateTime } from "@/lib/date-format";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { PromotionTypeBadge } from "./cross-promotion-create-steps";
-import { placementDisplayTitle } from "./placement-link-name";
+import { placementDayMonth, placementDisplayTitle } from "./placement-link-name";
 import { MutualPromotionFolderStatusBadge } from "./mutual-promotion/mutual-promotion-folder-status-badge";
 
 export function CrossPromotionPlanCard({
@@ -41,10 +41,14 @@ export function CrossPromotionPlanCard({
   }));
   const canEdit = plan.status !== "CANCELLED";
   const advertiser = advertiserPresentation(plan.advertiser);
-  const displayTitle = ownPromotion ? null : placementDisplayTitle(plan.title);
-  const partnerUsername = (plan.advertiser?.telegramUsername ?? plan.partnerTelegramUsername)?.replace(/^@+/, "").trim();
+    const partnerUsername = (plan.advertiser?.telegramUsername ?? plan.partnerTelegramUsername)?.replace(/^@+/, "").trim();
   const partnerPhotoUrl =
     advertiser.photoUrl || (partnerUsername ? `https://t.me/i/userpic/320/${partnerUsername}.jpg` : null);
+  const partnerNick =
+    partnerUsername ||
+    plan.advertiser?.displayName?.trim() ||
+    placementDisplayTitle(plan.title)?.split("//")[1] ||
+    plan.title;
   const showPartnerAvatar = !ownPromotion && Boolean(plan.advertiser || partnerUsername);
   const publisherPlacements = plan.publicationPost.publisherPublications?.length
     ? plan.publicationPost.publisherPublications.flatMap((publication) => publication.placements)
@@ -60,6 +64,7 @@ export function CrossPromotionPlanCard({
         Date.parse(current) < Date.parse(earliest) ? current : earliest,
       )
     : plan.scheduledAt;
+  const displayTitle = ownPromotion ? null : `${placementDayMonth(cardScheduledAt)}//${partnerNick}`;
   const publisherViews = sumKnown(plan.publisherResults.map((channel) => channel.postViews));
   const targetViews = ownPromotion
     ? plan.targetResults.map((target) => target.publisherChannelId
@@ -89,7 +94,13 @@ export function CrossPromotionPlanCard({
           <div className={ownPromotion ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"}>
             <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
               {showPartnerAvatar ? (
-                <TelegramEntityAvatar imageUrl={partnerPhotoUrl} kind="person" alt="" size="xs" />
+                <TelegramEntityAvatar
+                  imageUrl={partnerPhotoUrl}
+                  kind="person"
+                  alt=""
+                  size="xs"
+                  fallback={<span className="text-[10px] font-semibold uppercase leading-none">{Array.from(partnerNick.replace(/^@+/, ""))[0] ?? "?"}</span>}
+                />
               ) : (
                 <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
               )}

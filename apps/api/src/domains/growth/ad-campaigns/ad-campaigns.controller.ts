@@ -21,6 +21,7 @@ import { StreamResponseService } from '../../../common/stream/stream-response.se
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { ForbiddenException } from '@nestjs/common';
 import { AdCampaignInviteWindowsService } from './ad-campaign-invite-windows.service';
+import { AdCampaignRetentionService } from './ad-campaign-retention.service';
 import { SetAdCampaignInviteWindowsDto } from './ad-campaign-invite-windows.dto';
 import {
   AdCampaignAnalyticsInputDto,
@@ -39,6 +40,7 @@ export class AdCampaignsController {
     private readonly streamResponse: StreamResponseService,
     private readonly inviteWindows: AdCampaignInviteWindowsService,
     private readonly authorization: WorkspaceAuthorizationService,
+    private readonly retention: AdCampaignRetentionService,
   ) {}
 
   /** Own-scoped grants are not honored on edit/delete until campaign ownership (assignedMemberId) is enforced per record: only the Any grants allow it. */
@@ -85,6 +87,11 @@ export class AdCampaignsController {
     @Query('limit') limit?: string,
   ) {
     return this.service.inviteLinkHistory(user.sub, id, Number(limit || 120));
+  }
+
+  @Get(':id/retention')
+  campaignRetention(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.retention.get(user.sub, id);
   }
 
   @Get(':id/invite-link-windows')
