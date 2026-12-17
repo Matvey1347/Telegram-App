@@ -95,4 +95,16 @@ describe("post deletion modal UX", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.queryByText("closed")).not.toBeInTheDocument();
   });
+
+  it("keeps the modal open when the API reports every post as failed", async () => {
+    api.deleteManagedPosts.mockResolvedValue({
+      total: 2, successCount: 0, failedCount: 2, skippedCount: 0,
+      results: [{ postId: "p1", success: false, message: "Not allowed" }],
+    });
+    renderWithProviders(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Not allowed")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByText("closed")).not.toBeInTheDocument();
+  });
 });

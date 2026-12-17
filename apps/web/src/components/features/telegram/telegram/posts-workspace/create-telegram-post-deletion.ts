@@ -58,6 +58,13 @@ export function createTelegramPostDeletion(input: Input) {
           channelId,
           targetPosts.map((post) => post.id),
         );
+        if (result.successCount === 0 && result.failedCount > 0) {
+          // Nothing was deleted: keep the modal open so it can be retried.
+          throw new Error(
+            result.results.find((item) => !item.success && item.message)
+              ?.message || t("telegram.posts.editor.deleteError"),
+          );
+        }
         const deletedPostIds = new Set(
           result.results
             .filter((item) => item.success)
