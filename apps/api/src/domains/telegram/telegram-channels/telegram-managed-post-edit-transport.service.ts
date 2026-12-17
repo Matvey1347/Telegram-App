@@ -117,8 +117,27 @@ export class TelegramManagedPostEditTransportService {
     // A published message must be edited by its recorded transport. Falling
     // back from its Bot API identity to MTProto loses its inline keyboard and
     // incorrectly reports that a bot-owned post was published by MTProto.
+    // The bot that sent the message lost its rights or left the channel: another
+    // bot with the right to edit messages may still edit it (plan 5.2). Whether
+    // Telegram accepts that for a message of another bot is checked by the call;
+    // a refusal is shown to the user instead of silently losing the buttons.
+    const rank = (item: { publishingOrder?: number | null }) =>
+      item.publishingOrder ?? Number.POSITIVE_INFINITY;
+    const otherBot =
+      post.sourceId &&
+      post.sourceType === TelegramSourceType.BOT &&
+      !recordedSource
+        ? sources
+            .filter(
+              (item) =>
+                item.sourceType === TelegramSourceType.BOT &&
+                item.sourceId !== post.sourceId &&
+                item.permissions.canEditMessages,
+            )
+            .sort((left, right) => rank(left) - rank(right))[0]
+        : undefined;
     const source = post.sourceId
-      ? recordedSource
+      ? (recordedSource ?? otherBot)
       : (sources.find(
           (item) =>
             item.sourceType === TelegramSourceType.MTPROTO &&
@@ -376,6 +395,13 @@ export class TelegramManagedPostEditTransportService {
       } catch (error) {
         const description = error instanceof Error ? error.message : '';
         if (
+          otherBot &&
+          !this.telegramChannelsSupportService.isBotMessageNotModified(
+            description,
+          )
+        )
+          throw this.otherBotRefusal(description);
+        if (
           this.telegramChannelsSupportService.isBotMessageNotModified(
             description,
           )
@@ -454,11 +480,22 @@ export class TelegramManagedPostEditTransportService {
         });
       }
     }
-    await this.botApiClient.editMessageReplyMarkup(token, {
-      chat_id: chatId,
-      message_id: Number(effectiveMessageIds.at(-1)),
-      reply_markup: toTelegramBotInlineKeyboard(buttonRows),
-    });
+    try {
+      await this.botApiClient.editMessageReplyMarkup(token, {
+        chat_id: chatId,
+        message_id: Number(effectiveMessageIds.at(-1)),
+        reply_markup: toTelegramBotInlineKeyboard(buttonRows),
+      });
+    } catch (error) {
+      if (!otherBot) throw error;
+      const description = error instanceof Error ? error.message : '';
+      if (
+        !this.telegramChannelsSupportService.isBotMessageNotModified(
+          description,
+        )
+      )
+        throw this.otherBotRefusal(description);
+    }
     // The Bot API can accept the fallback character yet drop its custom-emoji
     // document entity while editing a bot-owned message.  Restore entities via
     // an eligible Premium editor after the keyboard update, just as delivery
@@ -481,8 +518,9 @@ export class TelegramManagedPostEditTransportService {
     );
 
     return {
-      sourceId: source.sourceId,
-      sourceType: source.sourceType,
+      // The message stays authored by the bot that sent it.
+      sourceId: otherBot ? post.sourceId! : source.sourceId,
+      sourceType: otherBot ? TelegramSourceType.BOT : source.sourceType,
       ...(post.status === TelegramManagedPostStatus.SCHEDULED
         ? { telegramScheduledMessageIds: effectiveMessageIds }
         : { telegramMessageIds: effectiveMessageIds }),
@@ -494,5 +532,12 @@ export class TelegramManagedPostEditTransportService {
           unchangedCount,
         }),
     };
+  }
+
+  private otherBotRefusal(description: string) {
+    return telegramPostsBadRequest(
+      'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
+      `The bot that sent this post is no longer available, and Telegram did not let another bot edit it (${description.slice(0, 200)}). The post keeps its previous text and buttons; restore the sending bot's rights or republish the post.`,
+    );
   }
 }
