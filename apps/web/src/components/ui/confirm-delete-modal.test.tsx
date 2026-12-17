@@ -2,7 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ConfirmDeleteModal } from "./confirm-delete-modal";
 
-vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+const pushToast = vi.hoisted(() => vi.fn());
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast }) }));
 
 describe("ConfirmDeleteModal (one-click delete)", () => {
   it("runs the delete at once with no dialog, then closes", async () => {
@@ -28,5 +29,19 @@ describe("ConfirmDeleteModal (one-click delete)", () => {
     const onClose = vi.fn();
     render(<ConfirmDeleteModal open onClose={onClose} onConfirm={() => Promise.reject(new Error("no"))} entityName="x" />);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it.each([
+    ["a resolved success", undefined, true],
+    ["a handled failure result (false)", false, false],
+    ["a useModalAction error result", { status: "error", error: new Error("boom") }, false],
+  ])("announces success only for %s", async (_name, outcome, announced) => {
+    pushToast.mockClear();
+    const onClose = vi.fn();
+    render(<ConfirmDeleteModal open onClose={onClose} onConfirm={() => Promise.resolve(outcome)} entityName="x" />);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (announced) expect(pushToast).toHaveBeenCalledWith(expect.any(String), "success");
+    else expect(pushToast).not.toHaveBeenCalled();
   });
 });

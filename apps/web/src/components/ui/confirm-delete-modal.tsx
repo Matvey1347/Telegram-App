@@ -4,6 +4,12 @@ import { useEffect, useRef } from "react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
 
+function isFailedOutcome(outcome: unknown) {
+  if (outcome === false) return true;
+  const status = (outcome as { status?: unknown } | null | undefined)?.status;
+  return status === "error" || status === "busy";
+}
+
 /**
  * One-click delete (R268). There is no "are you sure" dialog any more: when
  * `open` turns true the delete runs immediately, then `onClose` resets the
@@ -47,8 +53,10 @@ export function ConfirmDeleteModal({
         const result = run();
         close();
         if (result && typeof (result as Promise<unknown>).then === "function") {
-          await result;
-          push.pushToast(deleted ?? "Deleted", "success");
+          const outcome = await result;
+          // Callers that handle their own failure resolve with `false` or a
+          // `{ status: "error" | "busy" }` result (runPlannerMutation, useModalAction).
+          if (!isFailedOutcome(outcome)) push.pushToast(deleted ?? "Deleted", "success");
         }
       } catch {
         // The API layer already announced the failure.

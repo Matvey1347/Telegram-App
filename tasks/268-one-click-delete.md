@@ -4,7 +4,7 @@ title: Удаление одной кнопкой: убрать модалки �
 project: nexeloq
 stage: 1
 origin: owner
-status: in-progress
+status: in_progress
 order: 10040
 estimate: 3
 ---
