@@ -13,6 +13,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
+}));
 vi.mock("@/providers/i18n-provider", () => ({
   useI18n: () => ({ t: (key: string) => key, locale: "en" }),
   useOptionalI18n: () => null,
