@@ -3,7 +3,7 @@ id: 9165
 title: CRM All deals: время в колонке Placement в часовом поясе сделки
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9165
 depends: [1]
 links: R264; запрос владельца 2026-12-17

@@ -139,11 +139,35 @@ describe('editing a message sent by another bot', () => {
     });
   });
 
-  it('shows the refusal when only the buttons are refused', async () => {
+  it('says the text changed when only the buttons are refused', async () => {
     const t = setup([
       lostSender,
       bot('other', { canEditMessages: true, canPostMessages: true }, 1),
     ]);
+    t.editReplyMarkup.mockRejectedValue(
+      new Error("Bad Request: message can't be edited"),
+    );
+    await expect(t.edit()).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'TELEGRAM_POST_OTHER_BOT_BUTTONS_REFUSED',
+      }),
+    });
+    // The text edit was accepted: the refusal must not claim it is unchanged.
+    expect(t.botCall).toHaveBeenCalledWith(
+      'token-other',
+      'editMessageText',
+      expect.anything(),
+    );
+  });
+
+  it('keeps the unchanged-message wording when nothing was updated', async () => {
+    const t = setup([
+      lostSender,
+      bot('other', { canEditMessages: true, canPostMessages: true }, 1),
+    ]);
+    t.botCall.mockRejectedValue(
+      new Error('Bad Request: message is not modified'),
+    );
     t.editReplyMarkup.mockRejectedValue(
       new Error("Bad Request: message can't be edited"),
     );

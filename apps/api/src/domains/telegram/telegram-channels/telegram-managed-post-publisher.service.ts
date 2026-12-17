@@ -91,7 +91,11 @@ export class TelegramManagedPostPublisherService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-  ): Promise<Prisma.TelegramManagedPostGetPayload<{ include: typeof managedPostPublisherInclude }>> {
+  ): Promise<
+    Prisma.TelegramManagedPostGetPayload<{
+      include: typeof managedPostPublisherInclude;
+    }>
+  > {
     const [foundPost, channel, initialSources] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
         where: { id: postId, workspaceId, telegramChannelId: channelId },
@@ -109,21 +113,50 @@ export class TelegramManagedPostPublisherService {
           : 'TELEGRAM_CHANNEL_NOT_FOUND',
         'Post or channel not found',
       );
-    if (foundPost.deliveryClaimOwner?.startsWith('operator:') && managedPostDeliveryContext.getStore()?.owner !== foundPost.deliveryClaimOwner)
-      throw telegramPostsBadRequest('TELEGRAM_POST_PUBLISH_FAILED', 'This publication is owned by a production operator operation.');
-    if (foundPost.status === TelegramManagedPostStatus.PUBLISHED || foundPost.deliveryClaimOwner?.startsWith('native-cancel'))
-      throw telegramPostsBadRequest('TELEGRAM_POST_PUBLISH_FAILED',
+    if (
+      foundPost.deliveryClaimOwner?.startsWith('operator:') &&
+      managedPostDeliveryContext.getStore()?.owner !==
+        foundPost.deliveryClaimOwner
+    )
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_PUBLISH_FAILED',
+        'This publication is owned by a production operator operation.',
+      );
+    if (
+      foundPost.status === TelegramManagedPostStatus.PUBLISHED ||
+      foundPost.deliveryClaimOwner?.startsWith('native-cancel')
+    )
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_PUBLISH_FAILED',
         foundPost.status === TelegramManagedPostStatus.PUBLISHED
           ? 'This post is already published; create a new post for another publication'
-          : 'Reconcile the pending Telegram cancellation before publishing.');
-    if (!rescheduleContext.getStore() && foundPost.status === 'SCHEDULED' &&
-        (foundPost.scheduleMode === 'TELEGRAM_NATIVE' || foundPost.telegramScheduledMessageIds.length)) {
+          : 'Reconcile the pending Telegram cancellation before publishing.',
+      );
+    if (
+      !rescheduleContext.getStore() &&
+      foundPost.status === 'SCHEDULED' &&
+      (foundPost.scheduleMode === 'TELEGRAM_NATIVE' ||
+        foundPost.telegramScheduledMessageIds.length)
+    ) {
       return withOrdinaryNativeReplacement({
-        prisma: this.prisma, post: foundPost, scheduleAt,
-        access: this.telegramChannelAccessService, mtprotoClient: this.mtprotoClient,
-        channelReference: this.telegramChannelAccessService.mtprotoChannelReference(channel),
-        publish: (next) => this.publishManagedPost(workspaceId, channelId, postId, next,
-          longTextMode, actorUserId, true, onRescheduleProgress),
+        prisma: this.prisma,
+        post: foundPost,
+        scheduleAt,
+        access: this.telegramChannelAccessService,
+        mtprotoClient: this.mtprotoClient,
+        channelReference:
+          this.telegramChannelAccessService.mtprotoChannelReference(channel),
+        publish: (next) =>
+          this.publishManagedPost(
+            workspaceId,
+            channelId,
+            postId,
+            next,
+            longTextMode,
+            actorUserId,
+            true,
+            onRescheduleProgress,
+          ),
       });
     }
     let { _count, ...post } = foundPost;
@@ -135,7 +168,8 @@ export class TelegramManagedPostPublisherService {
     const actor = operator?.acknowledgedActor;
     const eligibleInitialSources = actor
       ? initialSources.filter(
-          (item) => item.sourceId === actor.id && item.sourceType === actor.type,
+          (item) =>
+            item.sourceId === actor.id && item.sourceType === actor.type,
         )
       : initialSources;
     if (!post.text?.trim() && !mediaItems.length)
@@ -152,7 +186,8 @@ export class TelegramManagedPostPublisherService {
     const buttonRows = normalizeTelegramPostButtonRows(post.buttonRows);
     const delivery = managedPostDeliveryContext.getStore();
     const { source, sources } = await resolveManagedPostPublisherSource({
-      refusedSenders: delivery?.postId === postId ? delivery.refusedSenders : undefined,
+      refusedSenders:
+        delivery?.postId === postId ? delivery.refusedSenders : undefined,
       sourceAccess: this.sourceAccessService,
       channelAccess: this.telegramChannelAccessService,
       workspaceId,
@@ -179,7 +214,10 @@ export class TelegramManagedPostPublisherService {
         );
       }
       const scheduled = await persistLocalManagedPostSchedule(
-        this.prisma, post, scheduleAt, source,
+        this.prisma,
+        post,
+        scheduleAt,
+        source,
       );
       return notifyManagedPostSchedulePersisted(scheduled, scheduleAt);
     }
@@ -228,7 +266,9 @@ export class TelegramManagedPostPublisherService {
         post = await this.prisma.telegramManagedPost.update({
           where: {
             id: post.id,
-            ...(scheduleAt ? { updatedAt: post.updatedAt, status: post.status } : {}),
+            ...(scheduleAt
+              ? { updatedAt: post.updatedAt, status: post.status }
+              : {}),
           },
           data: {
             imageUrls: storedMedia.imageUrls,
@@ -435,7 +475,10 @@ export class TelegramManagedPostPublisherService {
             : 'Telegram did not confirm the published post.',
         );
       }
-      if (operator?.remainingAckOrdinals?.size) throw new Error('The current render does not cover all acknowledged operations');
+      if (operator?.remainingAckOrdinals?.size)
+        throw new Error(
+          'The current render does not cover all acknowledged operations',
+        );
       const publishedUrls = scheduleAt
         ? []
         : this.telegramChannelAccessService.telegramMessageUrlsForPost(
@@ -496,7 +539,8 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
-        if (heldScheduleAdmission) await releaseManagedPostSchedule(tx, post.id);
+        if (heldScheduleAdmission)
+          await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
@@ -522,7 +566,10 @@ export class TelegramManagedPostPublisherService {
         Boolean(post.deleteAfterHours),
       );
     } catch (error) {
-      const admissionError = managedPostScheduleAdmissionHttpError(error, Boolean(scheduleAt) && !heldScheduleAdmission);
+      const admissionError = managedPostScheduleAdmissionHttpError(
+        error,
+        Boolean(scheduleAt) && !heldScheduleAdmission,
+      );
       if (admissionError) throw admissionError;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       await rethrowNativeReplacementFailure({
@@ -560,7 +607,9 @@ export class TelegramManagedPostPublisherService {
         const failure = {
           where: {
             ...managedPostPublicationProjectionWhere(post),
-            ...(scheduleAt ? { updatedAt: post.updatedAt, status: post.status } : {}),
+            ...(scheduleAt
+              ? { updatedAt: post.updatedAt, status: post.status }
+              : {}),
           },
           data: {
             status: 'FAILED',

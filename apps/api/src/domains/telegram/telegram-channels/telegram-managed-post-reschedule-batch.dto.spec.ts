@@ -11,8 +11,13 @@ describe('channel recovery batch admission', () => {
     }
   });
   it('rejects oversized batches and non-string identifiers', async () => {
-    for (const postIds of [Array.from({ length: 101 }, (_, index) => `post-${index}`), [42]]) {
-      const dto = Object.assign(new TelegramManagedPostRescheduleBatchDto(), { postIds });
+    for (const postIds of [
+      Array.from({ length: 101 }, (_, index) => `post-${index}`),
+      [42],
+    ]) {
+      const dto = Object.assign(new TelegramManagedPostRescheduleBatchDto(), {
+        postIds,
+      });
       expect(await validate(dto)).not.toHaveLength(0);
     }
   });

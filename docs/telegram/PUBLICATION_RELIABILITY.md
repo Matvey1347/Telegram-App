@@ -530,3 +530,8 @@ task once per pass that settles any missed slots. At 100 channels, each proven
 miss adds one conditional post update and ends that post's recurring identity
 checks. Idle scheduling, Telegram requests, retention and process count are
 unchanged.
+
+## Reserve bot after a confirmed 429 (task 9163)
+
+Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).
+

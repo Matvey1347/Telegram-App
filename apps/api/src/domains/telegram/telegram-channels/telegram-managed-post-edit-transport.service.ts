@@ -400,7 +400,7 @@ export class TelegramManagedPostEditTransportService {
             description,
           )
         )
-          throw this.otherBotRefusal(description);
+          throw this.otherBotRefusal(description, updatedCount > 0);
         if (
           this.telegramChannelsSupportService.isBotMessageNotModified(
             description,
@@ -494,7 +494,7 @@ export class TelegramManagedPostEditTransportService {
           description,
         )
       )
-        throw this.otherBotRefusal(description);
+        throw this.otherBotRefusal(description, updatedCount > 0);
     }
     // The Bot API can accept the fallback character yet drop its custom-emoji
     // document entity while editing a bot-owned message.  Restore entities via
@@ -534,10 +534,17 @@ export class TelegramManagedPostEditTransportService {
     };
   }
 
-  private otherBotRefusal(description: string) {
-    return telegramPostsBadRequest(
-      'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
-      `The bot that sent this post is no longer available, and Telegram did not let another bot edit it (${description.slice(0, 200)}). The post keeps its previous text and buttons; restore the sending bot's rights or republish the post.`,
-    );
+  /** Text may already be changed in Telegram when only the buttons are refused. */
+  private otherBotRefusal(description: string, textChanged: boolean) {
+    const detail = description.slice(0, 200);
+    return textChanged
+      ? telegramPostsBadRequest(
+          'TELEGRAM_POST_OTHER_BOT_BUTTONS_REFUSED',
+          `Telegram updated the text of this post through another bot but refused to change its buttons (${detail}). The post in Telegram now differs from this app; restore the sending bot's rights or republish the post.`,
+        )
+      : telegramPostsBadRequest(
+          'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
+          `The bot that sent this post is no longer available, and Telegram did not let another bot edit it (${detail}). The post keeps its previous text and buttons; restore the sending bot's rights or republish the post.`,
+        );
   }
 }

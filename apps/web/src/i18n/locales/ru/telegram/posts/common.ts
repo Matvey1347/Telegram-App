@@ -154,6 +154,8 @@ const messages = {
     "Подключите аккаунт или бота с правом публикации в этом канале.",
   "telegramPosts.errors.otherBotEditRefused":
     "Бот, отправивший этот пост, недоступен, а другой бот не смог его изменить. Текст и кнопки остались прежними: верните права отправившему боту или опубликуйте пост заново.",
+  "telegramPosts.errors.otherBotButtonsRefused":
+    "Telegram обновил текст поста через другого бота, но отклонил кнопки. Пост в Telegram теперь отличается от приложения: верните права отправившему боту или опубликуйте пост заново.",
   "telegramPosts.errors.telegramReferenceMissing":
     "Не найдена ссылка на сообщение Telegram.",
   "telegramPosts.errors.plannerRangeInvalid":
