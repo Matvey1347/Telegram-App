@@ -13,6 +13,7 @@ import {
   workspacesApi,
 } from "@/lib/api";
 import { runProgressSequence } from "@/lib/progress";
+import { clearRefreshableCache, reloadWorkspaceData } from "@/lib/refresh-app-data";
 import {
   clearPersistedQueryCache,
   isWorkspaceScopedQuery,
@@ -154,14 +155,6 @@ export function AppShell({ children }: {
 
   const handleGlobalRefresh = async () => {
     setRefreshing(true);
-    const shouldRefreshQuery = (queryKey: readonly unknown[]) => {
-      const [root] = queryKey;
-      return (
-        root === "auth" ||
-        root === "workspaces" ||
-        isWorkspaceScopedQuery(queryKey)
-      );
-    };
     try {
       await withFreshApiReads(async () =>
         runProgressSequence({
@@ -171,35 +164,11 @@ export function AppShell({ children }: {
           steps: [
             {
               message: t("navigation.clearCache"),
-              run: async () => {
-                clearPersistedQueryCache();
-                qc.removeQueries({
-                  predicate: (query) =>
-                    shouldRefreshQuery(query.queryKey) &&
-                    query.getObserversCount() === 0,
-                });
-              },
-            },
-            {
-              message: t("navigation.markStale"),
-              run: async () => {
-                await qc.invalidateQueries({
-                  predicate: (query) => shouldRefreshQuery(query.queryKey),
-                  refetchType: "none",
-                });
-              },
+              run: async () => clearRefreshableCache(qc),
             },
             {
               message: t("navigation.refetch"),
-              run: async () => {
-                await qc.refetchQueries(
-                  {
-                    predicate: (query) => shouldRefreshQuery(query.queryKey),
-                    type: "active",
-                  },
-                  { throwOnError: true },
-                );
-              },
+              run: () => reloadWorkspaceData(qc),
             },
             {
               message: t("navigation.finalize"),
