@@ -102,6 +102,8 @@ export function PromoQuickSendModal({
     currentPromo &&
     connection.data?.connected &&
     hasPromoPostContent(post) &&
+    // A chosen link must be resolved to its URL before the post can go out.
+    (!inviteLinkId || selectedUrl) &&
     flow.sendStatus !== "working",
   );
 

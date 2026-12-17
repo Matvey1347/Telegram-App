@@ -12,6 +12,8 @@ const flowState = vi.hoisted(() => ({
   },
 }));
 
+const linkState = vi.hoisted(() => ({ hideL1: false }));
+
 vi.mock("@/hooks/use-telegram-system-bot-post-flow", () => ({
   useTelegramSystemBotPostFlow: (options: { previewDraft: never }) => {
     flowState.lastPreview = options.previewDraft;
@@ -20,7 +22,10 @@ vi.mock("@/hooks/use-telegram-system-bot-post-flow", () => ({
 }));
 vi.mock("@/lib/features/telegram/use-telegram-invite-link-options", () => ({
   useTelegramInviteLinkOptions: ({ seedLinks }: { seedLinks: unknown[] }) => ({
-    links: [{ id: "l1", url: "https://t.me/+new" }, ...seedLinks],
+    links: [
+      ...(linkState.hideL1 ? [] : [{ id: "l1", url: "https://t.me/+new" }]),
+      ...seedLinks,
+    ],
     loading: false,
     requestAll: vi.fn(),
   }),
@@ -114,5 +119,13 @@ describe("PromoQuickSendModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create a new invite link" }));
     fireEvent.click(screen.getByText("made link"));
     expect(flowState.lastPreview?.text).toBe("Join https://t.me/+made now");
+  });
+
+  it("blocks sending while the chosen link URL is not loaded yet", () => {
+    linkState.hideL1 = true;
+    renderModal();
+    fireEvent.click(screen.getByText("pick link"));
+    expect(screen.getByRole("button", { name: "Send to bot" })).toBeDisabled();
+    linkState.hideL1 = false;
   });
 });
