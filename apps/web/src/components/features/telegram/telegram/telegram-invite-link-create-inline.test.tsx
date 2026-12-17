@@ -9,11 +9,17 @@ const mocks = vi.hoisted(() => ({
   createInviteLink: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   telegramChannelsApi: {
     inviteLinkAccounts: mocks.sources,
     createInviteLink: mocks.createInviteLink,
   },
+}));
+
+const pushToast = vi.hoisted(() => vi.fn());
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast, startOperation: vi.fn() }),
 }));
 
 beforeAll(() => {
@@ -127,6 +133,7 @@ describe("TelegramInviteLinkCreateInline", () => {
     await act(async () => { fail(new Error("denied")); });
 
     await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(false));
+    expect(pushToast).toHaveBeenCalledWith("denied", "error");
     expect(onCreated).not.toHaveBeenCalled();
     expect(screen.getByPlaceholderText("e.g. Mutual promotion October")).toHaveValue("October VP");
     expect(screen.getByRole("button", { name: "Create and select" })).toBeEnabled();

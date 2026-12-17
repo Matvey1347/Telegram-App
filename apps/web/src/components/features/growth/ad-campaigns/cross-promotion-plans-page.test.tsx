@@ -16,8 +16,9 @@ vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 const pushToast = vi.hoisted(() => vi.fn());
+const startOperation = vi.hoisted(() => vi.fn());
 vi.mock("@/providers/toast-provider", () => ({
-  useAppToast: () => ({ startOperation: vi.fn(), pushToast }),
+  useAppToast: () => ({ startOperation, pushToast }),
 }));
 const scheduleJob = vi.hoisted(() => vi.fn());
 const resumeJob = vi.hoisted(() => vi.fn());
@@ -33,16 +34,22 @@ vi.mock("./cross-promotion-plan-modal", () => ({
     initialDraftId,
     onBack,
     onSubmit,
+    onReplaceAndPublishNow,
+    onUpdatePublicationInTelegram,
   }: {
     open: boolean;
     kind: string;
     initialDraftId?: string | null;
     onBack?: () => void;
     onSubmit: (payload: unknown) => Promise<unknown>;
+    onReplaceAndPublishNow: (payload: unknown) => Promise<unknown>;
+    onUpdatePublicationInTelegram: (id: string, payload: unknown) => Promise<unknown>;
   }) => (
     <div data-testid="plan-modal" data-open={open} data-kind={kind} data-draft-id={initialDraftId ?? ""}>
       {open && onBack ? <button onClick={onBack}>Back to promotion types</button> : null}
       {open ? <button onClick={() => void onSubmit(submitted).catch(() => undefined)}>Schedule</button> : null}
+      {open ? <button onClick={() => void onReplaceAndPublishNow(submitted).catch(() => undefined)}>Replace now</button> : null}
+      {open ? <button onClick={() => void onUpdatePublicationInTelegram("pub-1", submitted).catch(() => undefined)}>Update post</button> : null}
     </div>
   ),
 }));
@@ -154,6 +161,30 @@ describe("CrossPromotionPlansPage query loading", () => {
     expect(screen.getByRole("button", { name: "Confirm deletion" })).toBeDisabled();
     finish({ id: plan.id });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Confirm deletion" })).toBeNull());
+  });
+
+  it.each([
+    ["Replace now", "replaceAndPublishNow"],
+    ["Update post", "updatePublicationInTelegram"],
+    ["Schedule", "replaceAndSchedule"],
+  ] as const)("%s reports success and failure by alerts, never a loading toast", async (button, method) => {
+    const plan = { id: "p-1", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+    const call = vi.spyOn(crossPromotionPlansApi, method).mockRejectedValueOnce(new Error("Telegram refused")).mockResolvedValue(plan);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("tab", { name: /Scheduled/i }));
+    await user.click(await screen.findByRole("button", { name: "Edit p-1" }));
+    await user.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Telegram refused", "error"));
+    expect(screen.getByTestId("plan-modal")).toHaveAttribute("data-open", "true");
+    await user.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2));
+    expect(startOperation).not.toHaveBeenCalled();
   });
 
   it("hands a new placement to a server job and keeps a saved one on its stream", async () => {
