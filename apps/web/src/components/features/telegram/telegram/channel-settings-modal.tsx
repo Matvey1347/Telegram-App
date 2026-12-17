@@ -101,6 +101,7 @@ export function ChannelSettingsModal({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
   const [registerPending, setRegisterPending] = useState(false);
+  const [botCheckPending, setBotCheckPending] = useState(false);
   const [publicationScheduleDraft, setPublicationScheduleDraft] =
     useState<ChannelPublicationScheduleDraft | null>(null);
   const queryClient = useQueryClient();
@@ -185,7 +186,7 @@ export function ChannelSettingsModal({
       title="Channel settings"
       titleIcon={featureModalIcon("channel-settings")}
       size="xl"
-      loading={modalAction.pending}
+      loading={modalAction.pending || registerPending || botCheckPending}
       footer={(
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -303,6 +304,7 @@ export function ChannelSettingsModal({
         <ChannelSystemBotAccessModal
           channel={channel}
           onClose={onClose}
+          onPendingChange={setBotCheckPending}
           embedded
         />
       ) : null}

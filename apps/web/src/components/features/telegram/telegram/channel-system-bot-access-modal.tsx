@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
@@ -108,10 +108,12 @@ export function ChannelSystemBotAccessModal({
   channel,
   onClose,
   embedded = false,
+  onPendingChange,
 }: {
   channel: TelegramChannel;
   onClose: () => void;
   embedded?: boolean;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
@@ -137,6 +139,12 @@ export function ChannelSystemBotAccessModal({
     onError: () =>
       pushToast("Telegram could not be reached. Please try the check again.", "error"),
   });
+
+  const checking = verify.isPending;
+  useEffect(() => {
+    onPendingChange?.(checking);
+    return () => onPendingChange?.(false);
+  }, [checking, onPendingChange]);
 
   const footer = (
     <div className="flex flex-wrap justify-end gap-2">
