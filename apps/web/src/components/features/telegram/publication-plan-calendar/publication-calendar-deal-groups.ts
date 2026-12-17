@@ -28,24 +28,28 @@ function cents(amount: string) {
 /**
  * The tile amount: the whole deal when the tile's placements add up to it,
  * otherwise the sum of the tile's placements marked as a part of the deal.
+ * Money is never dropped: with mixed currencies the deal total is shown.
  */
 export function dealGroupAmount(
   group: CalendarEvent[],
 ): { money: DisplayMoney; partial: boolean } | undefined {
   const [first] = group;
+  const deal = first?.dealAmount;
   const placements = group.map((event) => event.placementAmount);
-  const comparable =
-    placements.every((money): money is DisplayMoney => Boolean(money) && !money?.rateUnavailable) &&
+  const sameCurrency =
+    placements.every((money): money is DisplayMoney => Boolean(money)) &&
     placements.every((money) => money.currency === placements[0]?.currency);
-  if (!comparable) {
-    const single = first?.placementAmount ?? first?.dealAmount;
+  if (!sameCurrency) {
+    if (deal) return { money: deal, partial: false };
+    const single = first?.placementAmount;
     return group.length === 1 && single ? { money: single, partial: false } : undefined;
   }
+  const { currency } = placements[0]!;
   const sum = placements.reduce((total, money) => total + cents(money!.amount), 0);
-  const deal = first.dealAmount;
-  if (deal && !deal.rateUnavailable && deal.currency === placements[0]!.currency && cents(deal.amount) === sum) {
+  const unavailable = placements.some((money) => money!.rateUnavailable);
+  if (deal && deal.currency === currency && cents(deal.amount) === sum) {
     return { money: deal, partial: false };
   }
-  const money = { amount: String(sum / 100), currency: placements[0]!.currency };
-  return { money, partial: Boolean(deal) && group.length > 0 && cents(deal!.amount) !== sum };
+  const money: DisplayMoney = { amount: String(sum / 100), currency, ...(unavailable ? { rateUnavailable: true } : {}) };
+  return { money, partial: Boolean(deal) && cents(deal!.amount) !== sum };
 }

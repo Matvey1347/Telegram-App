@@ -175,7 +175,7 @@ export async function readTelegramPublicationCalendar(
         scheduledAt: true,
         agreedPrice: true,
         currency: true,
-        telegramChannel: { select: { photoUrl: true } },
+        telegramChannel: { select: { photoUrl: true, title: true } },
         sale: {
           select: {
             title: true,
@@ -467,6 +467,7 @@ export async function readTelegramPublicationCalendar(
         dealAmount,
         placementAmount: placementAmounts?.get(placement.id),
         channelAvatarUrl: placement.telegramChannel?.photoUrl ?? null,
+        channelTitle: placement.telegramChannel?.title ?? null,
         avatarPresentation: iconToResolvedEmoji(
           placement.sale.advertiser?.avatarIcon,
         ),

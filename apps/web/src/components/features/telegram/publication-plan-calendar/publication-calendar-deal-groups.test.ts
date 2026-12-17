@@ -55,4 +55,46 @@ describe("groupDealEvents", () => {
     ]);
     expect(groups).toHaveLength(3);
   });
+
+  const withMoney = (event: TelegramPublicationPlanCalendarEvent, placement: unknown, deal?: unknown) =>
+    ({ ...event, placementAmount: placement, dealAmount: deal }) as TelegramPublicationPlanCalendarEvent;
+  const at = "2026-12-16T16:30:00.000Z";
+
+  it("sums kopecks exactly without float drift", () => {
+    const group = [
+      withMoney(ad("a", "s", at, "0"), { amount: "0.1", currency: "UAH" }, { amount: "0.3", currency: "UAH" }),
+      withMoney(ad("b", "s", at, "0"), { amount: "0.2", currency: "UAH" }, { amount: "0.3", currency: "UAH" }),
+    ];
+    expect(dealGroupAmount(group)).toEqual({ money: { amount: "0.3", currency: "UAH" }, partial: false });
+  });
+
+  it("shows the deal total, not nothing, for mixed currencies", () => {
+    const group = [
+      withMoney(ad("a", "s", at, "0"), { amount: "10", currency: "UAH" }, { amount: "30", currency: "UAH" }),
+      withMoney(ad("b", "s", at, "0"), { amount: "5", currency: "USD" }, { amount: "30", currency: "UAH" }),
+    ];
+    expect(dealGroupAmount(group)).toEqual({ money: { amount: "30", currency: "UAH" }, partial: false });
+  });
+
+  it("keeps the native sum and the missing-rate flag when the rate is unavailable", () => {
+    const rate = { currency: "USD", rateUnavailable: true };
+    const group = [
+      withMoney(ad("a", "s", at, "0"), { amount: "10", ...rate }, { amount: "30", ...rate }),
+      withMoney(ad("b", "s", at, "0"), { amount: "5", ...rate }, { amount: "30", ...rate }),
+    ];
+    expect(dealGroupAmount(group)).toEqual({
+      money: { amount: "15", ...rate }, partial: true,
+    });
+  });
+
+  it("returns nothing only when no amount is known at all", () => {
+    const bare = [ad("a", "s", at, "1"), ad("b", "s", at, "1")].map((e) =>
+      withMoney(e, undefined, undefined));
+    expect(dealGroupAmount(bare)).toBeUndefined();
+  });
+
+  it("keeps a zero amount", () => {
+    const zero = withMoney(ad("a", "s", at, "0"), { amount: "0", currency: "UAH" }, { amount: "0", currency: "UAH" });
+    expect(dealGroupAmount([zero])).toEqual({ money: { amount: "0", currency: "UAH" }, partial: false });
+  });
 });

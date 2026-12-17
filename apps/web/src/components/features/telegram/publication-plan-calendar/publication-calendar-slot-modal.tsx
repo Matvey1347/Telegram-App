@@ -88,8 +88,9 @@ export function PublicationCalendarSlotModal({
             onClick={() => onOpenEvent(event)}
           >
             <span className="flex min-w-0 items-center gap-2">
+              <TelegramEntityAvatar imageUrl={event.channelAvatarUrl} kind="channel" alt="Channel" size="xs" />
+              <span className="truncate">{event.channelTitle ?? event.title}</span>
               <EventMarker event={event} />
-              <span className="truncate">{event.title}</span>
             </span>
             <span className="shrink-0 text-xs text-neutral-400">
               {calendarDisplayTime(event.scheduledAt, timezone)}

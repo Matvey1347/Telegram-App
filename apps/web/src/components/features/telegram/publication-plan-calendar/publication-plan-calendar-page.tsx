@@ -426,6 +426,28 @@ function PublicationPlanCalendar() {
                               );
                             }
                             const { slot, events } = entry;
+                            const slotDeals = groupDealEvents(events);
+                            if (slotDeals.length > 1) {
+                              return slotDeals.map((group) => {
+                                const event = group[0];
+                                const sameChannel = conflictingSlotEvents(group).length > 0;
+                                return (
+                                  <button
+                                    key={`${slot.slotId}:${slot.scheduledAt}:${event.id}`}
+                                    type="button"
+                                    onClick={() => {
+                                      if (group.length > 1) setConflictEvents(group);
+                                      else openEvent(event);
+                                    }}
+                                    className={`grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-medium ${sameChannel ? "border-rose-700 bg-rose-950/30 text-rose-100" : eventTone(event)}`}
+                                  >
+                                    <span className="shrink-0">{slot.time}</span>
+                                    <span className="min-w-0 flex-1 truncate">{event.title}</span>
+                                    <span className="col-span-2"><DealGroupMarker group={group} /></span>
+                                  </button>
+                                );
+                              });
+                            }
                             const conflicting = conflictingSlotEvents(events);
                             const conflict = conflicting.length > 0;
                             const dealGroups = groupDealEvents(events);
