@@ -615,3 +615,8 @@ button:disabled,
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
+
+/* R270: no default-dashboard frame while a remembered page is about to open. */
+html[data-nexeloq-launch-pending] body {
+  visibility: hidden;
+}
