@@ -493,12 +493,20 @@ describe("CrossPromotionPlanCard", () => {
       expect(screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).toBeInTheDocument();
     });
 
+    it("keeps the stored title and the date for own-channel promotions", () => {
+      render(<CrossPromotionPlanCard plan={{ ...auto, kind: "OWN_CHANNELS" }} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      expect(screen.getByRole("heading", { name: "Partner · 15/9" })).toBeInTheDocument();
+      expect(screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).toBeInTheDocument();
+    });
+
     it("wraps on narrow screens: no nowrap, card and rows can shrink", () => {
       const { container } = render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
       expect(container.querySelector("article")).toHaveClass("min-w-0", "max-w-full");
       const stat = screen.getByRole("img", { name: "Peak requests: 15" });
       expect(stat).toHaveClass("max-w-full");
       expect(stat).not.toHaveClass("whitespace-nowrap");
+      expect(stat.querySelector("span.break-words")).not.toBeNull();
+      expect(stat.querySelector(".truncate")).toBeNull();
       expect(container.querySelector(".overflow-x-auto, .overflow-x-scroll")).toBeNull();
     });
   });

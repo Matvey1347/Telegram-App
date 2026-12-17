@@ -50,7 +50,7 @@ export function CrossPromotionPlanCard({
   }));
   const canEdit = plan.status !== "CANCELLED";
   const advertiser = advertiserPresentation(plan.advertiser);
-  const displayTitle = placementDisplayTitle(plan.title);
+  const displayTitle = ownPromotion ? null : placementDisplayTitle(plan.title);
   const partnerUsername = (plan.advertiser?.telegramUsername ?? plan.partnerTelegramUsername)?.replace(/^@+/, "").trim();
   const partnerPhotoUrl =
     advertiser.photoUrl || (partnerUsername ? `https://t.me/i/userpic/320/${partnerUsername}.jpg` : null);
@@ -349,7 +349,7 @@ function Stat({
       className={`inline-flex min-w-0 max-w-full items-center gap-1 font-medium tabular-nums ${tone}`}
     >
       <Icon size={13} aria-hidden="true" className="shrink-0" />
-      <span aria-hidden="true" className="min-w-0 truncate">{showLabel ? <span className="mr-1 text-neutral-400">{label}</span> : null}{value}</span>
+      <span aria-hidden="true" className="min-w-0 break-words">{showLabel ? <span className="mr-1 text-neutral-400">{label}</span> : null}{value}</span>
     </span>
   );
 }
