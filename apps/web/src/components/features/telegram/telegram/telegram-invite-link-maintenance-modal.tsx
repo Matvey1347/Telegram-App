@@ -76,6 +76,7 @@ export function TelegramInviteLinkMaintenanceModal({
       onClose={onClose}
       title="Refresh inactive invite links"
       size="sm"
+      loading={refresh.isPending}
       footer={
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -83,15 +84,11 @@ export function TelegramInviteLinkMaintenanceModal({
           </Button>
           <Button
             type="button"
-            disabled={
-              !accountId ||
-              !accounts.length ||
-              refresh.isPending ||
-              sources.isLoading
-            }
+            loading={refresh.isPending}
+            disabled={!accountId || !accounts.length || sources.isLoading}
             onClick={() => refresh.mutate()}
           >
-            {refresh.isPending ? "Checking links…" : "Check and refresh"}
+            Check and refresh
           </Button>
         </div>
       }
@@ -125,12 +122,6 @@ export function TelegramInviteLinkMaintenanceModal({
               ))}
             </Select>
           </FormField>
-        ) : null}
-        {refresh.isError ? (
-          <p role="alert" className="text-sm text-rose-300">
-            Could not refresh the links. Check the account permissions and try
-            again.
-          </p>
         ) : null}
         {result ? (
           <div
