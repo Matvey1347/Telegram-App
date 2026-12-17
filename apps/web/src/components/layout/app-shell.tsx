@@ -1,5 +1,6 @@
 "use client";
 
+import { pickDefaultWorkspaceId } from "./default-workspace";
 import Link from "next/link";
 import { publicWebEnvironment } from "@/config/public-env";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -114,7 +115,7 @@ export function AppShell({ children }: {
       workspaces.some((workspace) => workspace.id === selectedWorkspaceId)
     )
       return;
-    const nextWorkspaceId = workspaces[0].id;
+    const nextWorkspaceId = pickDefaultWorkspaceId(workspaces);
     localStorage.setItem("selected-workspace-id", nextWorkspaceId);
     // Workspace list supplies the initial selected workspace fallback.
     // eslint-disable-next-line react-hooks/set-state-in-effect
