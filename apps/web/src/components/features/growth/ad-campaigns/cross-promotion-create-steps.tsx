@@ -63,6 +63,7 @@ export function CrossPromotionKindChoice({ kind, onSelect }: {
 
 export function CrossPromotionIdentityStep({
   title,
+  titlePlaceholder,
   partnerContact,
   partnerTelegram,
   partnerAdvertiserId,
@@ -75,6 +76,7 @@ export function CrossPromotionIdentityStep({
   onSearchAdvertisers,
 }: {
   title: string;
+  titlePlaceholder?: string;
   partnerContact: string;
   partnerTelegram: string;
   partnerAdvertiserId: string | null;
@@ -97,7 +99,7 @@ export function CrossPromotionIdentityStep({
         <Input
           value={title}
           onChange={(event) => onTitleChange(event.target.value)}
-          placeholder="Generated from partner and date"
+          placeholder={titlePlaceholder || "Generated from partner and date"}
         />
       </FormField>
       {kind === "DIRECT_MUTUAL" ? (

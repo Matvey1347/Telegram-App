@@ -27,7 +27,7 @@ import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-que
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
 import { ensureCrossPromotionPartnerClient } from "./cross-promotion-partner-client";
 import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
-import { placementAutoTitle } from "./placement-link-name";
+import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
@@ -655,6 +655,8 @@ export function CrossPromotionPlanModal({
         showValidationErrors={showValidationErrors}
         publicationChanges={publicationChanges}
         publicationHasTelegramMessage={publicationHasTelegramMessage}
+        autoTitle={effectiveTitle}
+        partnerLinkTitle={placementLinkName({ date: partnerDate, partner: autoPartner })}
         searchAdvertisers={searchAdvertisers}
         resolveOutboundPreview={(targetIndex = 0) => {
           if (outboundMode === "CUSTOM") return outboundPost;

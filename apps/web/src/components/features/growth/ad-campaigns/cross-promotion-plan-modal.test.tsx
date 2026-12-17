@@ -146,3 +146,27 @@ it.each<[string, Partial<CrossPromotionPlan>]>([
   expect(onSaveDraft).not.toHaveBeenCalled();
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+it("has no emoji picker, leaves the title empty and shows the generated name as placeholder", async () => {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <CrossPromotionPlanModal
+        open
+        kind="DIRECT_MUTUAL"
+        initial={null}
+        channels={[]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onBack={vi.fn()}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+        onSaveDraft={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const title = await screen.findByPlaceholderText("Generated from partner and date");
+  expect(title).toHaveValue("");
+  expect(screen.queryByText("Emoji")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add emoji" })).toBeNull();
+});
