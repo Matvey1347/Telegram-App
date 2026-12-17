@@ -186,9 +186,11 @@ it("keeps the generated title (not the link name) when a tracking link is select
   } as never);
   await screen.findByText("Telegram: @acme");
   expect(screen.queryByLabelText("Promotion title")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-  await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
-  expect(onSaveDraft).toHaveBeenCalledWith(
+  await waitFor(() => {
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(onSaveDraft).toHaveBeenCalled();
+  });
+  expect(onSaveDraft).toHaveBeenLastCalledWith(
     expect.objectContaining({ title: expect.stringContaining("@acme") }),
     savedPlan.id,
   );
@@ -222,7 +224,11 @@ it.each(["", "Другое"])("Update keeps the stored title when formDraft.titl
     status: "SCHEDULED",
     publicationPost: { ...post, formDraft: { ...formDraft, title: formTitle } },
   } as never, onUpdateDetails);
-  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
-  await waitFor(() => expect(onUpdateDetails).toHaveBeenCalled());
+  await screen.findByRole("button", { name: "Update" });
+  // The form hydrates from the saved draft asynchronously; retry until it has.
+  await waitFor(() => {
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    expect(onUpdateDetails).toHaveBeenCalled();
+  });
   expect(onUpdateDetails).toHaveBeenCalledWith(expect.objectContaining({ title: "Старое" }));
 });
