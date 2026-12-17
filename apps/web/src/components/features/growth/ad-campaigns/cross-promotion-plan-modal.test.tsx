@@ -233,4 +233,7 @@ it("reopens collapsed My side and names the empty post field after a failed subm
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   expect(screen.getByText(/My side → Post text/)).toBeVisible();
   await waitFor(() => expect(mySide).toHaveAttribute("aria-expanded", "true"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Post text is required.");
+  expect(screen.getByRole("button", { name: /Write manually/ })).toBeVisible();
+  expect(screen.getByRole("alert").closest("section")).toHaveClass("border-red-500/70");
 });
