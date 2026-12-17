@@ -84,10 +84,22 @@ describe("ScheduledTasksPage dialogs", () => {
     fireEvent.click(screen.getByLabelText("Deliver success notifications"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(dialog).toHaveAttribute("aria-busy", "true"));
+    expect(screen.getByRole("button", { name: "Cancel" }).closest("fieldset")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" }).closest("fieldset")).toBeDisabled();
     expect(screen.queryByText(/Processing/)).toBeNull();
     reject(new Error("fail"));
     await waitFor(() => expect(dialog).not.toHaveAttribute("aria-busy"));
     expect(screen.getByRole("dialog", { name: "Telegram sync" })).toBeInTheDocument();
     expect(screen.getByLabelText("Deliver success notifications")).toBeChecked();
+  });
+
+  it("closes the editor after a successful save", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(scheduledTaskKeys.list(), { items: [task] });
+    vi.mocked(scheduledTasksApi.update).mockResolvedValueOnce(task);
+    render(<QueryClientProvider client={client}><ScheduledTasksPage /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Telegram sync" })).toBeNull());
   });
 });

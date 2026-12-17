@@ -52,6 +52,7 @@ describe("AI Posting channel analysis", () => {
     fireEvent.click(screen.getByRole("button", { name: "Детальный анализ канала" }));
     fireEvent.click(screen.getByRole("button", { name: "Запустить анализ" }));
     expect(await screen.findByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(post).toHaveBeenCalledWith(expect.any(String), undefined, expect.objectContaining({ feedback: { mode: "silent" } }));
     expect(screen.queryByText("Анализируем…")).toBeNull();
     reject({ response: { data: { message: "BOOM" } } });
     expect(await screen.findByRole("alert")).toBeVisible();

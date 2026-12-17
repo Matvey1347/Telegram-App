@@ -6,6 +6,7 @@ import { Download, ScanSearch } from "lucide-react";
 import type { TelegramAiPostingChannelAnalysis } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
+import { silentFeedbackConfig } from "@/lib/http/api-client";
 
 export function AiPostingChannelAnalysis({
   channelId,
@@ -22,6 +23,8 @@ export function AiPostingChannelAnalysis({
   const analysis = useMutation({
     mutationFn: async () => (await api.post<TelegramAiPostingChannelAnalysis>(
       `/telegram-channels/${channelId}/ai-posting/channel-analysis`,
+      undefined,
+      silentFeedbackConfig,
     )).data,
   });
   const proposal = analysis.data;

@@ -46,13 +46,15 @@ export function EditTaskModal({
       onClose={onClose}
       title={task?.name ?? "Edit task"}
       loading={saving}
+      footer={<div className="flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="scheduled-task-edit-form" loading={saving}>Save</Button>
+      </div>}
     >
       {task ? (
         <EditTaskForm
           key={task.key}
           task={task}
-          saving={saving}
-          onClose={onClose}
           onSave={onSave}
         />
       ) : null}
@@ -62,13 +64,9 @@ export function EditTaskModal({
 
 function EditTaskForm({
   task,
-  saving,
-  onClose,
   onSave,
 }: {
   task: ScheduledTaskView;
-  saving: boolean;
-  onClose: () => void;
   onSave: (payload: UpdateScheduledTaskPayload) => void;
 }) {
   const [enabled, setEnabled] = useState(task.enabled);
@@ -84,6 +82,7 @@ function EditTaskForm({
 
   return (
     <form
+      id="scheduled-task-edit-form"
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -196,14 +195,6 @@ function EditTaskForm({
           </label>
         </div>
       </fieldset>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" loading={saving}>
-          Save
-        </Button>
-      </div>
     </form>
   );
 }
