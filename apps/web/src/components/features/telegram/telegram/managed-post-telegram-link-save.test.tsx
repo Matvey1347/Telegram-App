@@ -1,0 +1,60 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithI18n as render } from "@/test/render-with-i18n";
+import type { TelegramManagedPost } from "@/lib/api";
+import { ManagedPostTelegramLink } from "./managed-post-telegram-link";
+
+const mocks = vi.hoisted(() => ({
+  pushToast: vi.fn(),
+  setUrl: vi.fn(),
+}));
+
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast: mocks.pushToast }),
+}));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  telegramChannelsApi: { setManagedPostTelegramUrl: mocks.setUrl },
+  withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
+}));
+vi.mock("./managed-post-cache", () => ({
+  reconcileManagedPost: vi.fn(),
+  invalidateManagedPostScheduleReads: vi.fn().mockResolvedValue(undefined),
+}));
+
+const post = {
+  id: "p1",
+  status: "PUBLISHED",
+  telegramMessageUrls: [],
+  telegramIdVerificationStatus: "UNVERIFIED",
+  telegramLinkSource: "AUTO",
+  telegramRemoteStatus: "NONE",
+  lastError: null,
+} as unknown as TelegramManagedPost;
+
+function setup() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ManagedPostTelegramLink channelId="c1" post={post} canManage />
+    </QueryClientProvider>,
+  );
+}
+
+describe("ManagedPostTelegramLink save UX", () => {
+  beforeEach(() => mocks.pushToast.mockReset());
+
+  it("keeps the window open and shows one error alert when saving fails", async () => {
+    mocks.setUrl.mockRejectedValue(new Error("boom"));
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    await userEvent.type(screen.getByRole("textbox"), "https://t.me/c/1/2");
+    await userEvent.click(screen.getByRole("button", { name: "Save link" }));
+
+    await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledTimes(1));
+    expect(mocks.pushToast.mock.calls[0][1]).toBe("error");
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    expect(document.querySelector(".bg-red-950\\/20.text-red-100")).toBeNull();
+  });
+});
