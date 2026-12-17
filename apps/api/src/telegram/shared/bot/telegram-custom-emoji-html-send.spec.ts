@@ -33,6 +33,24 @@ describe('Telegram custom emoji HTML send', () => {
     ]);
   });
 
+  it('retries a rejected expandable quote with only its custom emoji replaced', async () => {
+    const html =
+      '<tg-emoji emoji-id="1">✔️</tg-emoji> <blockquote expandable><tg-emoji emoji-id="42">📢</tg-emoji> News</blockquote>';
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(rejection("Bad Request: can't parse entities"))
+      .mockResolvedValue({ message_id: 3 });
+    await expect(sendTelegramCustomEmojiHtml(html, send)).resolves.toEqual({
+      message_id: 3,
+    });
+    expect(send.mock.calls).toEqual([
+      [html],
+      [
+        '<tg-emoji emoji-id="1">✔️</tg-emoji> <blockquote expandable>📢 News</blockquote>',
+      ],
+    ]);
+  });
+
   it.each([
     new Error('network timeout'),
     rejection('CUSTOM_EMOJI_NOT_ALLOWED', 400, false),
