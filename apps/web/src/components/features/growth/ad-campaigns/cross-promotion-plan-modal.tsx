@@ -192,7 +192,7 @@ export function CrossPromotionPlanModal({
   const autoPartner = kind === "DIRECT_MUTUAL"
     ? partnerTelegram.trim() || partnerContact.trim() || initial?.advertiser?.displayName?.trim() || partnerChannelNames
     : partnerChannelNames;
-  const effectiveTitle = title.trim() || placementAutoTitle({ date, partner: autoPartner });
+  const effectiveTitle = initial?.title?.trim() || title.trim() || placementAutoTitle({ date, partner: autoPartner });
   const ownNetworks = useMemo(
     () =>
       networks.filter((network) =>
@@ -599,7 +599,7 @@ export function CrossPromotionPlanModal({
       // draft. Saving an active/scheduled plan creates a separate editable
       // draft instead of attempting an invalid draft update.
       await onSaveDraft(
-        draftValue as unknown as Record<string, unknown>,
+        { ...draftValue, title: effectiveTitle } as unknown as Record<string, unknown>,
         initial?.status === "DRAFT" ? initial.id : undefined,
       );
       drafts.clearCurrentDraft();
@@ -662,7 +662,6 @@ export function CrossPromotionPlanModal({
         validationReveal={validationReveal}
         publicationChanges={publicationChanges}
         publicationHasTelegramMessage={publicationHasTelegramMessage}
-        autoTitle={effectiveTitle}
         partnerLinkTitle={placementLinkName({ date: partnerDate, partner: autoPartner })}
         searchAdvertisers={searchAdvertisers}
         resolveOutboundPreview={(targetIndex = 0) => {

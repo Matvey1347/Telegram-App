@@ -73,7 +73,6 @@ export function CrossPromotionPlanView({
   validationReveal,
   publicationChanges,
   publicationHasTelegramMessage,
-  autoTitle,
   partnerLinkTitle,
 }: {
   open: boolean;
@@ -113,7 +112,6 @@ export function CrossPromotionPlanView({
   validationReveal: { token: number; fields: string[] };
   publicationChanges: Record<string, boolean>;
   publicationHasTelegramMessage: Record<string, boolean>;
-  autoTitle: string;
   partnerLinkTitle: string;
 }) {
   const [mySideOpen, setMySideOpen] = useState(true);
@@ -130,8 +128,6 @@ export function CrossPromotionPlanView({
   }, [validationReveal]);
   const [clearedPublisherPosts, setClearedPublisherPosts] = useState<Record<string, boolean>>({});
   const {
-    title,
-    setTitle,
     publisherMode,
     setPublisherMode,
     publisherNetworkId,
@@ -258,7 +254,6 @@ export function CrossPromotionPlanView({
         mode={mode}
         saving={saving}
         savingDraft={savingDraft}
-        hasTitle={Boolean(title.trim())}
         onSaveDraft={onSaveDraft}
         onSubmit={onSubmit}
       />
@@ -294,15 +289,10 @@ export function CrossPromotionPlanView({
             <h3 className="flex items-center gap-3 font-semibold text-white"><FormSectionNumber>1</FormSectionNumber>Promotion details</h3>
             <CrossPromotionIdentityStep
               kind={kind}
-              title={title}
-              titlePlaceholder={autoTitle}
               partnerContact={partnerContact}
               partnerTelegram={partnerTelegram}
               partnerAdvertiserId={partnerAdvertiserId}
               selectedClient={initial?.advertiser ?? null}
-              onTitleChange={(value) => {
-                setTitle(value);
-              }}
               onContactChange={setPartnerContact}
               onTelegramChange={setPartnerTelegram}
               onAdvertiserChange={(advertiser) => setPartnerAdvertiserId(advertiser?.id ?? null)}

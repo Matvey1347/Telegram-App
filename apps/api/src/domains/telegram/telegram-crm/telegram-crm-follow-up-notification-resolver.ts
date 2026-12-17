@@ -31,7 +31,9 @@ export async function resolveCrmFollowUpNotifications(
       const assignment = eligible.get(fact.id);
       return assignment &&
         (fact.recipientMemberId !== assignment.recipientMemberId ||
-          fact.visibilityMemberId !== assignment.visibilityMemberId)
+          fact.visibilityMemberId !== assignment.visibilityMemberId ||
+          (fact.priority !== undefined &&
+            fact.priority !== assignment.priority))
         ? [{ id: fact.id, ...assignment }]
         : [];
     });
@@ -44,9 +46,9 @@ export async function resolveCrmFollowUpNotifications(
     if (assignments.length) {
       await tx.$executeRaw(Prisma.sql`
         UPDATE "OperationsNotification" AS notification
-        SET "recipientMemberId" = incoming."recipientMemberId", "visibilityMemberId" = incoming."visibilityMemberId"
-        FROM (VALUES ${Prisma.join(assignments.map((item) => Prisma.sql`(${item.id}::text, ${item.recipientMemberId}::text, ${item.visibilityMemberId}::text)`))})
-          AS incoming("id", "recipientMemberId", "visibilityMemberId")
+        SET "recipientMemberId" = incoming."recipientMemberId", "visibilityMemberId" = incoming."visibilityMemberId", "priority" = incoming."priority"::"OperationsNotificationPriority"
+        FROM (VALUES ${Prisma.join(assignments.map((item) => Prisma.sql`(${item.id}::text, ${item.recipientMemberId}::text, ${item.visibilityMemberId}::text, ${item.priority}::text)`))})
+          AS incoming("id", "recipientMemberId", "visibilityMemberId", "priority")
         WHERE notification."workspaceId" = ${workspaceId} AND notification."id" = incoming."id"
       `);
       changed = true;
