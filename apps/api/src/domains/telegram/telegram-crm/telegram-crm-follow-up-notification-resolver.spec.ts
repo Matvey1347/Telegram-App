@@ -122,32 +122,61 @@ describe('due follow-up occurrence validation', () => {
 });
 
 describe('follow-up priority at delivery time', () => {
-  it('raises a NORMAL reminder to HIGH when its task is overdue at delivery', async () => {
-    const { tx, resolve } = setup();
-    tx.operationsNotification.updateMany.mockResolvedValue({ count: 1 });
-    await expect(resolve([fact()])).resolves.toBe(true);
-    expect(tx.operationsNotification.updateMany).toHaveBeenCalledWith({
-      where: {
-        workspaceId: 'workspace-a',
-        id: { in: ['n-a'] },
-        priority: { not: 'HIGH' },
-      },
-      data: { priority: 'HIGH' },
-    });
+  const now = new Date('2026-12-01T00:00:00.000Z');
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(now);
   });
-  it('leaves priority alone when the task is not overdue yet (remind before due)', async () => {
-    const { tx, resolve } = setup();
-    const future = new Date(Date.now() + 86_400_000);
+  afterEach(() => jest.useRealTimers());
+
+  // Stateful row so the published priority is asserted, not the mock call.
+  function withRow(priority: 'NORMAL' | 'HIGH') {
+    const ctx = setup();
+    const row = { id: 'n-a', workspaceId: 'workspace-a', priority };
+    ctx.tx.operationsNotification.updateMany.mockImplementation(
+      ({
+        where,
+        data,
+      }: {
+        where: {
+          workspaceId: string;
+          id: { in: string[] };
+          priority: { not: string };
+        };
+        data: { priority: 'NORMAL' | 'HIGH' };
+      }) => {
+        const match =
+          where.workspaceId === row.workspaceId &&
+          where.id.in.includes(row.id) &&
+          row.priority !== where.priority.not;
+        if (match) row.priority = data.priority;
+        return Promise.resolve({ count: match ? 1 : 0 });
+      },
+    );
+    return { ...ctx, row };
+  }
+
+  it('publishes an overdue reminder created as NORMAL with HIGH priority', async () => {
+    const { resolve, row } = withRow('NORMAL');
+    await expect(resolve([fact()])).resolves.toBe(true);
+    expect(row.priority).toBe('HIGH');
+  });
+  it('keeps NORMAL when the task is not overdue yet (remind before due)', async () => {
+    const { tx, resolve, row } = withRow('NORMAL');
     tx.telegramAdvertiserTask.findMany.mockResolvedValue([
       {
         id: 'task-a',
         advertiserId: 'client-a',
-        dueAt: future,
+        dueAt: new Date(now.getTime() + 86_400_000),
         remindAt: dueAt,
         snoozedUntil: null,
       },
     ]);
     await resolve([fact()]);
-    expect(tx.operationsNotification.updateMany).not.toHaveBeenCalled();
+    expect(row.priority).toBe('NORMAL');
+  });
+  it('reports no change when the reminder is already HIGH', async () => {
+    const { resolve, row } = withRow('HIGH');
+    await expect(resolve([fact()])).resolves.toBe(false);
+    expect(row.priority).toBe('HIGH');
   });
 });
