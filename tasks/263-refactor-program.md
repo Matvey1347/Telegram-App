@@ -4,7 +4,7 @@ title: Глобальный рефакторинг — аудит и прогр�
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 10000
 depends: []
 links: Issue #811
