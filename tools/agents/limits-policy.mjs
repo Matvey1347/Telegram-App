@@ -83,7 +83,7 @@ export function currentWeeklyReading(readings, now = new Date()) {
 }
 
 export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {} }) {
-  return family === "claude" ? 0 : instance === config.temporaryCodexPlus?.proInstance ? 10
+  return family === "claude" ? 0 : (instance && instance === config.temporaryCodexPlus?.proInstance) ? 10
     : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
 }
 

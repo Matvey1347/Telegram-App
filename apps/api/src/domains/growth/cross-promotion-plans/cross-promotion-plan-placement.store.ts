@@ -252,6 +252,73 @@ export class CrossPromotionPlanPlacementStore {
     return claimed.revision;
   }
 
+  /**
+   * What a rescheduling job must remove: the plan's linked posts that still
+   * exist and which of them Telegram holds. Null when the plan is gone.
+   */
+  async cleanupState(workspaceId: string, id: string) {
+    const row = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id, workspaceId },
+      select: { status: true, revision: true, placementPostIds: true },
+    });
+    if (!row) return null;
+    const linked = json<ScheduledPlacement[]>(row.placementPostIds, []);
+    const posts = linked.length
+      ? await this.prisma.telegramManagedPost.findMany({
+          where: {
+            workspaceId,
+            id: { in: linked.map(({ managedPostId }) => managedPostId) },
+          },
+          select: {
+            id: true,
+            status: true,
+            telegramMessageIds: true,
+            telegramScheduledMessageIds: true,
+            telegramRemoteStatus: true,
+          },
+        })
+      : [];
+    const existing = new Set(posts.map(({ id: postId }) => postId));
+    const remote = posts
+      .filter(
+        (post) =>
+          post.status === 'PUBLISHED' ||
+          post.telegramMessageIds.length > 0 ||
+          post.telegramScheduledMessageIds.length > 0 ||
+          post.telegramRemoteStatus === 'AUTO_DELETED',
+      )
+      .map(({ id: postId }) => postId);
+    return {
+      status: row.status,
+      revision: row.revision,
+      placements: linked.filter(({ managedPostId }) =>
+        existing.has(managedPostId),
+      ),
+      remotePostIds: remote,
+      /** Posts being sent right now: their outcome is not known yet. */
+      inFlightPostIds: posts
+        .filter((post) => post.status === 'PUBLISHING')
+        .map(({ id: postId }) => postId),
+    };
+  }
+
+  /**
+   * The old posts are gone: the plan becomes a draft without placements and
+   * keeps the new intent saved when it was taken. False when the plan was
+   * changed since (another revision or status).
+   */
+  async finishCleanup(workspaceId: string, id: string, revision: number) {
+    const { count } = await this.prisma.crossPromotionPlan.updateMany({
+      where: { id, workspaceId, status: 'RESCHEDULING', revision },
+      data: {
+        placementPostIds: [] as unknown as Prisma.InputJsonValue,
+        status: 'DRAFT',
+        lastError: null,
+      },
+    });
+    return count === 1;
+  }
+
   async markRescheduling(
     workspaceId: string,
     id: string,

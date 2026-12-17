@@ -20,6 +20,7 @@ import { CreateTelegramChannelNetworkDto } from './dto/create-telegram-channel-n
 import { UpdateTelegramChannelNetworkDto } from './dto/update-telegram-channel-network.dto';
 import { TelegramChannelNetworksService } from './telegram-channel-networks.service';
 import { TelegramChannelNetworkOptionsService } from './telegram-channel-network-options.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 class TelegramChannelNetworkListQueryDto extends PaginationQueryDto {
   @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
@@ -31,6 +32,7 @@ export class TelegramChannelNetworksController {
   constructor(
     private service: TelegramChannelNetworksService,
     private networkOptions: TelegramChannelNetworkOptionsService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get('options')
@@ -68,24 +70,27 @@ export class TelegramChannelNetworksController {
   }
 
   @Post()
-  create(
+  async create(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramChannelNetworkDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.create');
     return this.service.create(user.sub, dto);
   }
 
   @Patch(':id')
-  update(
+  async update(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateTelegramChannelNetworkDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.update(user.sub, id, dto);
   }
 
   @Delete(':id')
-  remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.require(user.sub, 'channels.deleteAny');
     return this.service.remove(user.sub, id);
   }
 }

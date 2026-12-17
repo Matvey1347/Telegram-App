@@ -8,7 +8,6 @@
 // delegate.mjs reports a started thread; repeated attempts back off
 // exponentially.
 // Usage: dispatch.mjs [--once|--watch] [--dry-run]
-import { ensureOptimizerService } from "./optimizer-service.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
@@ -18,7 +17,7 @@ import { join } from "node:path";
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
-export const LIMITS = { total: 16, verify: 8, finish: 5, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
+export const LIMITS = { total: 16, verify: 8, finish: 5, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
 // Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
 // non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
 // critical work keep the Codex-first routing.
@@ -63,7 +62,10 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   const prIds = new Set(prs.map(prTaskId).filter(Boolean));
   const last = (id) => Math.max(...["build", "finish", "verify"].map((l) => state[`${l}:${id}`] ?? 0));
   const tries = (id) => Math.max(last(id) ? 1 : 0, ["build", "finish", "verify"].reduce((n, l) => n + (state[`n:${l}:${id}`] ?? 0), 0));
-  const cool = (id) => now - last(id) < backoffMs(tries(id), limits) || tries(id) >= limits.maxAttempts;
+  // A task out of attempts rests for exhaustedRetryMs and then gets a fresh try, so one bad
+  // stretch (broken executor, blocked preflight) cannot freeze it forever.
+  const cool = (id) => now - last(id) < backoffMs(tries(id), limits) ||
+    (tries(id) >= limits.maxAttempts && now - last(id) < limits.exhaustedRetryMs);
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
   const free = (t) => !liveIds.has(t.id) && !cool(t.id);
   const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
@@ -237,9 +239,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     if (outcome.reason === "limits") { reason = "limits"; break; }
   }
   if (!dryRun) writeFileSync(STATE, JSON.stringify(state));
-  const optimizer = dryRun ? "skipped" : ensureOptimizerService();
-  if (optimizer === "down" || optimizer === "missing") console.error(`optimizer service: ${optimizer}`);
-  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, planned: log, launched: dryRun ? log : started, optimizer }));
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, planned: log, launched: dryRun ? log : started }));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
