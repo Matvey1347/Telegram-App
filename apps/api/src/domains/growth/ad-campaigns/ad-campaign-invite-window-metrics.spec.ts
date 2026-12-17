@@ -16,6 +16,12 @@ describe('campaignInviteWindowMetrics', () => {
     ])).toEqual({ joined: 0, pending: 90 });
   });
 
+  it('keeps link joins when only the current request queue is selected', () => {
+    expect(campaignInviteWindowMetrics([links[0]], [
+      { inviteLinkId: 'one', fromDate: null, currentRequests: true, joinedCount: 0, pendingCount: 5 },
+    ])).toEqual({ joined: 700, pending: 90 });
+  });
+
   it('does not fall back to lifetime counts when Telegram did not return complete data', () => {
     expect(campaignInviteWindowMetrics(links, [{ inviteLinkId: 'one', joinedCount: null, pendingCount: 5 }])).toEqual({ joined: null, pending: 8 });
   });

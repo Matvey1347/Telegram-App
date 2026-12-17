@@ -34,7 +34,7 @@ export function campaignInviteWindowMetrics(
       joined = null;
       if (!window.currentRequests) { pending = null; continue; }
     }
-    const joinedValue = window ? window.joinedCount :
+    const joinedValue = window && window.fromDate !== null ? window.joinedCount :
       link.joinedObserved === false && !link.joinedObservedAt || link.joinedObserved === null && !link.joinedObservedAt && !link.lastSyncedAt ? null : link.joinedCount;
     const pendingValue = window && !window.currentRequests ? window.pendingCount :
       link.requestedObserved === false && !link.requestedObservedAt || link.requestedObserved === null && !link.requestedObservedAt && !link.lastSyncedAt ? null : link.requestedCount;
