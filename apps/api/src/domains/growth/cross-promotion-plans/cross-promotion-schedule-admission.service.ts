@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ConflictException, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type { WorkspaceJobAdmission } from '@telegram-system/shared';
 import { badRequest } from '../../../common/http/structured-http-error';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -152,7 +153,9 @@ export class CrossPromotionScheduleAdmissionService {
     const subject = { type: SUBJECT, id } as const;
     await this.jobs.assertSubjectIdle(userId, subject);
     await this.plans.validateForScheduling(userId, dto);
-    const revision = await this.plans.claimRescheduling(userId, id, dto);
+    // The plan is taken in the transaction that creates the job: a refused
+    // job leaves the plan as it was, and a stop between the two cannot leave
+    // a plan without a job.
     try {
       return await this.jobs.admit({
         ...request,
@@ -160,15 +163,19 @@ export class CrossPromotionScheduleAdmissionService {
         total: steps.length,
         phase: 'VALIDATING',
         deadlineAt: this.nearest(steps),
+        prepare: async (db) => {
+          await this.plans.claimRescheduling(
+            userId,
+            id,
+            dto,
+            db as Prisma.TransactionClient,
+          );
+        },
       });
     } catch (error) {
-      // No job owns the plan: mark it so the next request can take it again.
-      await this.plans
-        .markRescheduling(userId, id, 'RESCHEDULE_JOB_NOT_STARTED', {
-          revision,
-          cleanupPending: true,
-        })
-        .catch(() => undefined);
+      // A concurrent copy of this request took the plan first.
+      const raced = await this.jobs.findReplay(request);
+      if (raced) return raced;
       throw error;
     }
   }

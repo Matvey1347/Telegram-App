@@ -24,12 +24,20 @@ const dto = (second = EARLIER) =>
     scheduledAt: FUTURE,
   }) as unknown as CreateCrossPromotionPlanDto;
 
+const DB = { tx: true };
+
 function setup() {
   const admitted = { job: { id: 'job-1' }, replayed: false };
   const jobs = {
     findReplay: jest.fn().mockResolvedValue(null),
     assertSubjectIdle: jest.fn().mockResolvedValue(undefined),
-    admit: jest.fn().mockResolvedValue(admitted),
+    // Like the job layer: the item's own write runs with the job's client.
+    admit: jest.fn(
+      async (input: { prepare?: (db: unknown) => Promise<void> }) => {
+        await input.prepare?.(DB);
+        return admitted;
+      },
+    ),
   };
   const plans = {
     validateForScheduling: jest.fn().mockResolvedValue(undefined),
@@ -57,7 +65,13 @@ describe('CrossPromotionScheduleAdmissionService.reschedule', () => {
       service.reschedule('u1', 'plan-1', body, 'key-00000001'),
     ).resolves.toBe(admitted);
 
-    expect(plans.claimRescheduling).toHaveBeenCalledWith('u1', 'plan-1', body);
+    // The plan is taken with the job's client, in the job's transaction.
+    expect(plans.claimRescheduling).toHaveBeenCalledWith(
+      'u1',
+      'plan-1',
+      body,
+      DB,
+    );
     expect(jobs.admit).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceId: 'w1',
@@ -111,7 +125,7 @@ describe('CrossPromotionScheduleAdmissionService.reschedule', () => {
     expect(plans.claimRescheduling).not.toHaveBeenCalled();
   });
 
-  it('frees the plan for a retry when the job could not be created', async () => {
+  it('leaves the plan untouched when the job is refused', async () => {
     const { service, plans, jobs } = setup();
     jobs.admit.mockRejectedValue(new Error('db down'));
 
@@ -119,15 +133,20 @@ describe('CrossPromotionScheduleAdmissionService.reschedule', () => {
       service.reschedule('u1', 'plan-1', dto(), 'key-00000001'),
     ).rejects.toThrow('db down');
 
-    // Old posts stay linked: the plan only gets an error so it can be taken again.
-    expect(plans.markRescheduling).toHaveBeenCalledWith(
-      'u1',
-      'plan-1',
-      expect.any(String),
-      {
-        revision: 7,
-        cleanupPending: true,
-      },
+    // The claim is a write of the job's transaction: nothing to undo here.
+    expect(plans.markRescheduling).not.toHaveBeenCalled();
+  });
+
+  it('answers a concurrent copy of the request with the job it started', async () => {
+    const { service, plans, jobs } = setup();
+    const replay = { job: { id: 'job-1' }, replayed: true };
+    jobs.findReplay.mockResolvedValueOnce(null).mockResolvedValueOnce(replay);
+    plans.claimRescheduling.mockRejectedValue(
+      new BadRequestException('already being changed'),
     );
+
+    await expect(
+      service.reschedule('u1', 'plan-1', dto(), 'key-00000001'),
+    ).resolves.toBe(replay);
   });
 });
