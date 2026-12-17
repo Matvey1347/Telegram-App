@@ -129,7 +129,7 @@ describe('TelegramCrmInternalNotificationProjector', () => {
       },
       $executeRaw: jest.fn(),
       operationsNotification: {
-        updateMany: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         deleteMany: jest.fn(),
       },
     };
