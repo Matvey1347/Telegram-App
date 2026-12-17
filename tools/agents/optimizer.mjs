@@ -41,12 +41,43 @@ export function launchThread(_text, run) {
   try { return run("codex"); } catch { return run("claude"); }
 }
 
+// A task is duplicated only when two of its open PRs share more than half of the changed files
+// (of the smaller one); a PR whose base is another PR's head is a stack, not a duplicate.
+export function duplicatePrGroups(prs) {
+  const groups = {};
+  for (const p of prs) { const id = prTaskId(p); if (id) (groups[id] ??= []).push(p); }
+  const overlaps = (a, b) => {
+    if (a.base === b.head || b.base === a.head) return false;
+    const fa = new Set(a.files ?? []), fb = b.files ?? [];
+    const size = Math.min(fa.size, new Set(fb).size);
+    return size > 0 && fb.filter((f) => fa.has(f)).length / size > 0.5;
+  };
+  return Object.entries(groups).map(([id, g]) => [id, g.filter((a) => g.some((b) => b !== a && overlaps(a, b))).map((p) => p.number)]).filter(([, n]) => n.length > 1);
+}
+
+// Changed files only for tasks with several open PRs (saves API calls), all pages;
+// a failed request leaves that PR without files (never a duplicate) and does not stop the report.
+export const PR_FILES_CAP = 3000; // GitHub returns at most 3000 files per PR
+export async function loadPrFiles(prs, get) {
+  const perTask = {};
+  for (const p of prs) { const id = prTaskId(p); if (id) (perTask[id] ??= []).push(p); }
+  for (const p of Object.values(perTask).filter((g) => g.length > 1).flat()) {
+    try {
+      const files = [];
+      for (let page = 1; ; page++) {
+        const batch = await get(`/pulls/${p.number}/files?per_page=100&page=${page}`);
+        files.push(...batch.map((f) => f.filename));
+        if (batch.length < 100 || files.length >= PR_FILES_CAP) break;
+      }
+      if (files.length < PR_FILES_CAP) p.files = files; // at the cap the list is truncated: unknown, not a duplicate
+    } catch { /* skipped: no files, no duplicate verdict */ }
+  }
+}
+
 // Compact, model-free report: only numbers and short lines.
 export function buildReport({ usage = {}, prs = [], ciQueued = 0, ciSuperseded = 0, dispatchLines = [], exhausted = {}, now = Date.now() }) {
   const ratio = costRatio(usage);
-  const groups = {};
-  for (const p of prs) { const id = prTaskId(p); if (id) (groups[id] ??= []).push(p.number); }
-  const dupes = Object.entries(groups).filter(([, n]) => n.length > 1).map(([id, n]) => `#${id}: ${n.map((x) => `PR ${x}`).join(", ")}`);
+  const dupes = duplicatePrGroups(prs).map(([id, n]) => `#${id}: ${n.map((x) => `PR ${x}`).join(", ")}`);
   const ticks = dispatchLines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   const stopped = ticks.flatMap((t) => t.stopped ?? []);
   const limitTicks = ticks.filter((t) => t.reason === "limits").length;
@@ -56,7 +87,7 @@ export function buildReport({ usage = {}, prs = [], ciQueued = 0, ciSuperseded =
   const lines = [ratio.line];
   if (ratio.exceeded) lines.push(coordinationSteps(usage, ratio));
   if (usage.optimizer?.usd) lines.push(`Сам оптимизатор: $${Math.round(usage.optimizer.usd)}.`);
-  if (dupes.length) lines.push(`Несколько открытых PR на задачу (дубль или срезы): ${dupes.join("; ")}.`);
+  if (dupes.length) lines.push(`Дубли PR на задачу (больше половины файлов совпадает): ${dupes.join("; ")}.`);
   if (stopped.length) lines.push(`Диспетчер остановил треды без прогресса: ${stopped.join(", ")}.`);
   if (ciQueued > 10 || ciSuperseded) lines.push(`CI: в очереди ${ciQueued}, устаревших прогонов ${ciSuperseded}.`);
   if (serviceDown) lines.push("Служба оптимизатора не загружена (диспетчер не смог поднять).");
@@ -97,7 +128,8 @@ const read = (f, d) => { try { return JSON.parse(readFileSync(join(DIR, f), "utf
 
 async function main(dryRun) {
   const usage = read("usage-state.json", {});
-  const prs = (await github("/pulls?state=open&per_page=100")).map((p) => ({ number: p.number, head: p.head.ref, title: p.title }));
+  const prs = (await github("/pulls?state=open&per_page=100")).map((p) => ({ number: p.number, head: p.head.ref, base: p.base.ref, title: p.title }));
+  await loadPrFiles(prs, github);
   const queued = (await github("/actions/runs?status=queued&per_page=100")).workflow_runs ?? [];
   const seen = new Set();
   let superseded = 0;
