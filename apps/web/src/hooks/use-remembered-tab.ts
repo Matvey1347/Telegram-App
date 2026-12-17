@@ -41,7 +41,7 @@ export function useRememberedTab<T extends string>({
     () => null,
   );
   const [pickedState, setPicked] = useState<{ workspaceId: string | null | undefined; tab: T } | null>(null);
-  const picked = pickedState?.workspaceId === workspaceId ? pickedState.tab : null;
+  const picked = pickedState && pickedState.workspaceId === workspaceId ? pickedState.tab : null;
   const explicit = pick(explicitValue, allowedValues);
   const tab = explicit ?? picked ?? stored ?? defaultValue;
 
