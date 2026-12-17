@@ -1,21 +1,16 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useAdsFilterVisibility } from "@/components/features/growth/ad-campaigns/use-ads-filter-visibility";
 import { AdsFilterButton, useAdsFilterPresentation } from "@/components/features/growth/ad-campaigns/ads-filter-presentation";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageHeader } from "@/components/ui/primitives";
-import { AdsSectionTabs, resolveAdsSection, type AdsSection } from "@/components/features/growth/ad-campaigns/ads-section-tabs";
+import { AdsSectionTabs, useAdsSection, type AdsSection } from "@/components/features/growth/ad-campaigns/ads-section-tabs";
 import { adsSectionHeader } from "@/components/features/growth/ad-campaigns/ads-section-header";
 import { AdCampaignsPage } from "@/components/features/growth/ad-campaigns/ads-workspace";
 
 function AdCampaignSectionSkeleton() {
-  const searchParams = useSearchParams();
-  const section = resolveAdsSection(
-    searchParams.get("section"),
-    searchParams.get("view"),
-  );
+  const section = useAdsSection();
   const header = adsSectionHeader(section);
 
   return (
@@ -51,10 +46,7 @@ const LazyCrossPromotionPlansPage = dynamic(
 );
 
 export default function AdsPage() {
-  const searchParams = useSearchParams();
-  const requestedSection = searchParams.get("section");
-  const legacyView = searchParams.get("view");
-  const section: AdsSection = resolveAdsSection(requestedSection, legacyView);
+  const section: AdsSection = useAdsSection();
   const [filtersOpen, toggleFilters] = useAdsFilterVisibility();
   const filterPresentation = useAdsFilterPresentation();
   const showFilterToggle = ["campaigns", "hypotheses", "promo"].includes(section);

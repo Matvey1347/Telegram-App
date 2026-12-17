@@ -102,11 +102,20 @@ describe('TelegramManagedPostQueryService unified read model', () => {
     const { service } = setup([
       { ...common, id: 'generated', aiPostingGeneration: { id: 'run' } },
       { ...common, id: 'legacy-edited', aiPostingApprovedWithoutEdits: false },
-      { ...common, id: 'classified-manual', aiPostingSphereId: 'topic', aiPostingRubricId: 'rubric' },
+      {
+        ...common,
+        id: 'classified-manual',
+        aiPostingSphereId: 'topic',
+        aiPostingRubricId: 'rubric',
+      },
     ]);
-    const { items } = await service.managedPosts('user-1', 'channel-1', { all: true });
+    const { items } = await service.managedPosts('user-1', 'channel-1', {
+      all: true,
+    });
     expect(items.map(({ id, aiGenerated }) => [id, aiGenerated])).toEqual([
-      ['generated', true], ['legacy-edited', true], ['classified-manual', false],
+      ['generated', true],
+      ['legacy-edited', true],
+      ['classified-manual', false],
     ]);
     expect(items.every((item) => !('aiPostingGeneration' in item))).toBe(true);
   });
@@ -270,17 +279,22 @@ describe('TelegramManagedPostQueryService unified read model', () => {
   });
 
   it('returns editorial labels with the existing list only when assigned drafts are present', async () => {
-    const { service, prisma } = setup([{
-      id: 'editorial-draft',
-      workspaceId: 'workspace-1',
-      telegramChannelId: 'channel-1',
-      telegramMessageIds: [],
-      telegramMessageUrls: [],
-      status: 'DRAFT',
-      aiPostingSphereId: 'sphere',
-      aiPostingRubricId: 'rubric',
-      assignedMember: null,
-    }], []);
+    const { service, prisma } = setup(
+      [
+        {
+          id: 'editorial-draft',
+          workspaceId: 'workspace-1',
+          telegramChannelId: 'channel-1',
+          telegramMessageIds: [],
+          telegramMessageUrls: [],
+          status: 'DRAFT',
+          aiPostingSphereId: 'sphere',
+          aiPostingRubricId: 'rubric',
+          assignedMember: null,
+        },
+      ],
+      [],
+    );
     const pair = {
       postId: 'editorial-draft',
       sphereId: 'sphere',
@@ -289,11 +303,15 @@ describe('TelegramManagedPostQueryService unified read model', () => {
       rubricName: 'A rubric',
     };
     prisma.$queryRaw.mockResolvedValue([pair]);
-    const result = await service.managedPosts('user-1', 'channel-1', { all: true });
+    const result = await service.managedPosts('user-1', 'channel-1', {
+      all: true,
+    });
     expect(result.editorialPairs).toMatchObject([pair]);
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.$queryRaw.mock.calls[0].slice(1)).toEqual([
-      'workspace-1', 'channel-1', ['editorial-draft'],
+      'workspace-1',
+      'channel-1',
+      ['editorial-draft'],
     ]);
     await service.managedPosts('user-1', 'channel-1');
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
