@@ -20,3 +20,12 @@ export function placementAutoTitle(input: { date: string; partner: string }): st
   const day = placementDayMonth(input.date);
   return [partner, day === "—" ? "" : day].filter(Boolean).join(" · ");
 }
+
+/**
+ * Display form of a stored auto title «partner · d/m» -> «d/m//partner».
+ * Titles in any other form (legacy or renamed) return null and are shown as stored.
+ */
+export function placementDisplayTitle(title: string): string | null {
+  const match = /^(.+?) · (\d{1,2}\/\d{1,2})$/.exec(title.trim());
+  return match ? `${match[2]}//${match[1]}` : null;
+}

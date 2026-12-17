@@ -22,3 +22,14 @@ describe("placementAutoTitle", () => {
     expect(placementAutoTitle({ date: "", partner: "" })).toBe("");
   });
 });
+
+import { placementDisplayTitle } from "./placement-link-name";
+
+describe("placementDisplayTitle", () => {
+  it("turns «partner · d/m» into «d/m//partner»", () => {
+    expect(placementDisplayTitle("Acme · 5/12")).toBe("5/12//Acme");
+  });
+  it("leaves legacy titles alone", () => {
+    expect(placementDisplayTitle("Mentor ↔ Business")).toBeNull();
+  });
+});
