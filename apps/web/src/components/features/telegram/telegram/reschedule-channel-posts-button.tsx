@@ -161,12 +161,20 @@ export function RescheduleChannelPostsButton({
 
   const start = async () => {
     setErrorText("");
-    const outcome = await action.run(execute, {
-      // A partial failure keeps the window, so only a clean run shows the success alert.
-      successMessage: (result) =>
-        result.failedCount ? "" : resultMessage(result),
-      errorMessage: t("telegram.posts.support.rescheduleError"),
-    });
+    const outcome = await action.run(
+      async () => {
+        const result = await execute();
+        // Still pending while the lists refresh, so a second run cannot start mid-way.
+        await invalidateReads();
+        return result;
+      },
+      {
+        // A partial failure keeps the window, so only a clean run shows the success alert.
+        successMessage: (result) =>
+          result.failedCount ? "" : resultMessage(result),
+        errorMessage: t("telegram.posts.support.rescheduleError"),
+      },
+    );
     if (outcome.status === "error") {
       setErrorText(
         outcome.error instanceof Error
@@ -176,7 +184,6 @@ export function RescheduleChannelPostsButton({
       return;
     }
     if (outcome.status !== "success") return;
-    await invalidateReads();
     if (outcome.value.failedCount) {
       pushToast(resultMessage(outcome.value), "error");
       return;

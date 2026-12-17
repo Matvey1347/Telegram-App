@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RescheduleChannelScheduledPostProgress } from "@telegram-system/shared";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { RescheduleChannelPostsButton } from "./reschedule-channel-posts-button";
+import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
 const mocks = vi.hoisted(() => ({
   plan: vi.fn(),
   execute: vi.fn(),
@@ -192,6 +193,28 @@ describe("reschedule results", () => {
     expect(screen.getByRole("button", { name: "Close dialog" })).toBeDisabled();
     expect(mocks.toast).not.toHaveBeenCalled();
     await act(async () => finish({ ...success, rescheduledCount: 1 }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the loader and the disabled footer until the lists are refreshed", async () => {
+    mocks.plan.mockResolvedValue({ postIds: ["one"] });
+    mocks.execute.mockResolvedValue({ ...success, rescheduledCount: 1 });
+    let refreshed!: () => void;
+    vi.mocked(invalidateManagedPostScheduleReads).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          refreshed = resolve;
+        }),
+    );
+    mountAndStart();
+    await waitFor(() => expect(refreshed).toBeDefined());
+    expect(screen.getByRole("status", { name: /processing/i })).toBeVisible();
+    expect(screen.getAllByRole("button").at(-1)).toBeDisabled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await act(async () => refreshed());
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
