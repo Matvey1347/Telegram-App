@@ -70,6 +70,5 @@ describe("channel modals save UX", () => {
       />,
     );
     expect(busy()).not.toBeNull();
-    expect(screen.queryByText("Adding...")).toBeNull();
   });
 });
