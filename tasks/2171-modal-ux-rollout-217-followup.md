@@ -3,7 +3,7 @@ id: 2171
 title: Единый UX сохранения в модалках: остаток задачи 217 (импорт постов и групп, перенос расписания, календарь, удаление постов)
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 2171
 depends: [217]
 links: задача 217 (PR этой серии), задача 210
