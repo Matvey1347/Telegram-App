@@ -8,6 +8,21 @@ import { Button, Modal } from "@/components/ui/primitives";
 import { formatObservedCount, formatViewsInThousands } from "./publication-calendar-metrics";
 import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calendar-index";
 
+/** Buyer (AD) or partner (VP) avatar of a calendar tile; falls back to the icon avatar. */
+export function AdvertiserAvatar({
+  event,
+  label,
+}: {
+  event: TelegramPublicationPlanCalendarEvent;
+  label: string;
+}) {
+  return event.avatarUrl ? (
+    <TelegramEntityAvatar imageUrl={event.avatarUrl} kind="person" alt={label} size="xs" />
+  ) : (
+    <IconAvatar icon={event.avatarPresentation} label={label} size="xs" />
+  );
+}
+
 export function EventMarker({
   event,
   showDealAmount = true,
@@ -19,16 +34,7 @@ export function EventMarker({
   const label = event.kind === "AD" ? "Advertising" : "VP";
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-semibold text-neutral-200">
-      {event.avatarUrl ? (
-        <TelegramEntityAvatar
-          imageUrl={event.avatarUrl}
-          kind="person"
-          alt={label}
-          size="xs"
-        />
-      ) : (
-        <IconAvatar icon={event.avatarPresentation} label={label} size="xs" />
-      )}
+      <AdvertiserAvatar event={event} label={label} />
       <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
       {dealAmount ? (
         <span className="whitespace-nowrap tabular-nums">

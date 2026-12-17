@@ -302,3 +302,71 @@ it.each(["", "Другое"])("Update keeps the stored title when formDraft.titl
   });
   expect(onUpdateDetails).toHaveBeenCalledWith(expect.objectContaining({ title: "Старое" }));
 });
+
+// R257: the plan window stays mounted between openings, so the submit lock must
+// be released when the request settles, and must not be released while it runs.
+function renderDraftPlan(onSubmit: () => Promise<void>) {
+  const client = createQueryClient();
+  const props = {
+    kind: savedPlan.kind,
+    initial: {
+      ...savedPlan,
+      publicationPost: { ...post, text: "Hello", formDraft: { ...formDraft, publisherIds: ["own-1"], post: { ...post, text: "Hello" } } },
+    } as never,
+    channels: [{ id: "own-1", title: "Own channel" } as never],
+    networks: [],
+    loading: false,
+    saving: false,
+    onClose: vi.fn(),
+    onSubmit,
+    onSaveDraft: vi.fn(),
+  };
+  const tree = (open: boolean) => (
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal open={open} {...props} />
+    </QueryClientProvider>
+  );
+  const view = render(tree(true));
+  const reopen = async () => {
+    view.rerender(tree(false));
+    view.rerender(tree(true));
+    await act(async () => {});
+  };
+  return { reopen };
+}
+const submitButton = () => screen.getByRole("button", { name: /^(Activate and schedule|Create|Scheduling…)$/ });
+
+it.each([["success", () => vi.fn().mockResolvedValue(undefined)], ["request error", () => vi.fn().mockRejectedValue(new Error("boom"))]])(
+  "R257: submit (%s) leaves the window usable, also after reopening",
+  async (_name, makeSubmit) => {
+    const onSubmit = makeSubmit();
+    const { reopen } = renderDraftPlan(onSubmit);
+    await act(async () => {});
+    await waitFor(() => {
+      fireEvent.click(submitButton());
+      expect(onSubmit, screen.queryByRole("alert")?.textContent ?? "").toHaveBeenCalled();
+    });
+    await act(async () => {});
+    expect(submitButton()).toBeEnabled();
+    expect(screen.queryByText("Scheduling…")).toBeNull();
+    await reopen();
+    expect(submitButton()).toBeEnabled();
+  },
+);
+
+it("R257: reopening while a submit is still running does not allow a duplicate", async () => {
+  let finish!: () => void;
+  const onSubmit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const { reopen } = renderDraftPlan(onSubmit);
+  await act(async () => {});
+  await waitFor(() => {
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+  await reopen();
+  fireEvent.click(submitButton());
+  await act(async () => {});
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  expect(submitButton()).toBeEnabled();
+});
