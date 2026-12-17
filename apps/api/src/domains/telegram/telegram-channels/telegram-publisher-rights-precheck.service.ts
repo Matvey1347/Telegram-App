@@ -16,7 +16,7 @@ export const RIGHTS_PRECHECK_HORIZON_MS = 60 * 60_000;
 export const RIGHTS_PRECHECK_TTL_MS = 30 * 60_000;
 /** A check that could not reach Telegram is retried after this. */
 export const RIGHTS_PRECHECK_RETRY_MS = 5 * 60_000;
-const HORIZON_POST_LIMIT = 500;
+const HORIZON_POST_LIMIT = 1000;
 const WARN_POST_LIMIT = 20;
 const PASS_BUDGET_MS = 20_000;
 
@@ -50,8 +50,8 @@ export class TelegramPublisherRightsPrecheckService {
   );
   /** Process-local back-off after a check that could not reach Telegram. */
   private readonly retryAt = new Map<string, number>();
-  /** When a channel's horizon was last fully evaluated, in process memory. */
-  private readonly handledAt = new Map<string, number>();
+  /** Posts evaluated against current rights, with the time they were seen at. */
+  private readonly handledPosts = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -91,7 +91,6 @@ export class TelegramPublisherRightsPrecheckService {
           );
         } else {
           this.retryAt.delete(entry.channelId);
-          this.handledAt.set(entry.channelId, now.getTime());
         }
       } catch (error) {
         // Best effort: a failed check never reaches the publication lane.
@@ -144,6 +143,12 @@ export class TelegramPublisherRightsPrecheckService {
     const entersAt = next?.scheduledAt
       ? new Date(next.scheduledAt.getTime() - RIGHTS_PRECHECK_HORIZON_MS)
       : null;
+    if (posts.length >= HORIZON_POST_LIMIT)
+      this.logger.warn(
+        `Publisher rights pre-check saw ${HORIZON_POST_LIMIT} posts in the horizon; later ones wait for earlier posts to leave it`,
+      );
+    for (const [id, at] of this.handledPosts)
+      if (at <= now.getTime()) this.handledPosts.delete(id);
     const byChannel = new Map<string, Post[]>();
     for (const post of posts) {
       if (!post.scheduledAt) continue;
@@ -175,11 +180,7 @@ export class TelegramPublisherRightsPrecheckService {
             : 0,
         ),
       );
-      const evaluated = this.handledAt.get(channelId) ?? -Infinity;
-      const unhandled = channelPosts.some(
-        (post) =>
-          post.scheduledAt.getTime() > evaluated + RIGHTS_PRECHECK_HORIZON_MS,
-      );
+      const unhandled = channelPosts.some((post) => this.isUnhandled(post));
       const dueAt = Math.max(
         unhandled ? 0 : refreshAt,
         this.retryAt.get(channelId) ?? 0,
@@ -187,6 +188,11 @@ export class TelegramPublisherRightsPrecheckService {
       return [{ channelId, bots, posts: channelPosts, dueAt: new Date(dueAt) }];
     });
     return { channels, entersAt };
+  }
+
+  /** New, moved or not yet evaluated: a post is seen by id and stored time. */
+  private isUnhandled(post: Post) {
+    return this.handledPosts.get(post.id) !== post.scheduledAt.getTime();
   }
 
   private async checkChannel(
@@ -208,6 +214,7 @@ export class TelegramPublisherRightsPrecheckService {
       return { unknown: 0, warned: 0, failed: false, skipped: true };
     const botIds = new Map<string, number>();
     let unknown = 0;
+    let refreshed = false;
     const usable = new Map<string, boolean>();
     for (const bot of entry.bots) {
       const fresh =
@@ -217,6 +224,7 @@ export class TelegramPublisherRightsPrecheckService {
         usable.set(bot.sourceId, bot.canPostMessages);
         continue;
       }
+      refreshed = true;
       try {
         const token = await this.access.botTokenForSource(
           channel.workspaceId,
@@ -266,11 +274,16 @@ export class TelegramPublisherRightsPrecheckService {
       }
     }
     const state = rightsState(entry.bots, usable);
+    // New rights verdicts apply to every post of the window; otherwise only
+    // posts not evaluated yet (new, moved, or left over by the per-pass cap).
+    if (refreshed)
+      for (const post of entry.posts) this.handledPosts.delete(post.id);
+    const targets = entry.posts.filter((post) => this.isUnhandled(post));
     let warned = 0;
     let failed = false;
-    if (state) {
-      for (const post of entry.posts.slice(0, WARN_POST_LIMIT)) {
-        try {
+    for (const post of state ? targets.slice(0, WARN_POST_LIMIT) : targets) {
+      try {
+        if (state)
           await this.alerts.notify(
             {
               id: post.id,
@@ -279,13 +292,13 @@ export class TelegramPublisherRightsPrecheckService {
             },
             state,
           );
-          warned += 1;
-        } catch (error) {
-          failed = true;
-          this.logger.warn(
-            `Publisher rights warning not stored: ${sanitizeOperationalError(error)}`,
-          );
-        }
+        if (state) warned += 1;
+        this.handledPosts.set(post.id, post.scheduledAt.getTime());
+      } catch (error) {
+        failed = true;
+        this.logger.warn(
+          `Publisher rights warning not stored: ${sanitizeOperationalError(error)}`,
+        );
       }
     }
     return { unknown, warned, failed, skipped: false };

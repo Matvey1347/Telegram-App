@@ -281,6 +281,71 @@ describe('publisher rights pre-check before the deadline', () => {
     );
   });
 
+  it('warns about a post created or moved into an already evaluated window', async () => {
+    const rows = [
+      row('b1', {
+        publishingOrder: 1,
+        canPostMessages: false,
+        lastCheckedAt: minutes(-1),
+      }),
+      row('b2', { publishingOrder: 2, lastCheckedAt: minutes(-1) }),
+    ];
+    const t = setup({ rows, posts: [{ id: 'p1', at: minutes(30) }] });
+    await t.service.processUpcoming(now);
+    expect(t.alerts.notify).toHaveBeenCalledTimes(1);
+    // p1 is moved and p2 is created, both inside the window just evaluated.
+    t.prisma.telegramManagedPost.findMany.mockResolvedValue([
+      {
+        id: 'p1',
+        workspaceId: 'w1',
+        telegramChannelId: 'c1',
+        scheduledAt: minutes(40),
+      },
+      {
+        id: 'p2',
+        workspaceId: 'w1',
+        telegramChannelId: 'c1',
+        scheduledAt: minutes(35),
+      },
+    ]);
+    t.prisma.telegramManagedPost.findFirst.mockResolvedValue(null);
+    const later = minutes(5);
+    expect((await t.service.nextDueAt(later))!.getTime()).toBeLessThanOrEqual(
+      later.getTime(),
+    );
+    await t.service.processUpcoming(later);
+    expect(t.alerts.notify.mock.calls.map(([post]) => post.id)).toEqual([
+      'p1',
+      'p1',
+      'p2',
+    ]);
+    expect(t.botApi.getChatMember).not.toHaveBeenCalled();
+  });
+
+  it('carries on with the posts left over by the per-pass warning cap', async () => {
+    const rows = [
+      row('b1', {
+        publishingOrder: 1,
+        canPostMessages: false,
+        lastCheckedAt: minutes(-1),
+      }),
+      row('b2', { publishingOrder: 2, lastCheckedAt: minutes(-1) }),
+    ];
+    const posts = Array.from({ length: 25 }, (_, index) => ({
+      id: `p${index}`,
+      at: minutes(10 + index),
+    }));
+    const t = setup({ rows, posts });
+    await t.service.processUpcoming(now);
+    expect(t.alerts.notify).toHaveBeenCalledTimes(20);
+    expect(await t.service.nextDueAt(now)).toEqual(new Date(0));
+    await t.service.processUpcoming(now);
+    expect(t.alerts.notify).toHaveBeenCalledTimes(25);
+    expect(
+      new Set(t.alerts.notify.mock.calls.map(([post]) => post.id)).size,
+    ).toBe(25);
+  });
+
   it('does not wake the lane in a loop when the channel has no chat id', async () => {
     const t = setup({ rows: [row('b1')], chatId: null });
     await t.service.processUpcoming(now);
