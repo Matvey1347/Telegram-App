@@ -3,7 +3,7 @@ id: 270
 title: PWA и сайт запоминают последнюю открытую страницу и открывают её при запуске
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 270
 depends: [261]
 origin: owner
