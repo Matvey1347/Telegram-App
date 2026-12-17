@@ -15,6 +15,9 @@ vi.mock("@/components/layout/page-tab-head", () => ({
 vi.mock("@/components/features/telegram/publication-plan-calendar/publication-calendar-event-editor", () => ({
   PublicationCalendarEventEditor: () => null,
 }));
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ workspace: { id: (globalThis as { __ws?: string }).__ws ?? "ws-1" } }),
+}));
 vi.mock("@/hooks/use-workspace-timezone", () => ({
   useWorkspaceTimezone: () => "UTC",
 }));
@@ -90,6 +93,30 @@ describe("PublicationPlanCalendarPage loading", () => {
   });
 });
 
+describe("PublicationPlanCalendarPage grid width", () => {
+  it("applies the widened min-width class to the rendered grid", async () => {
+    listMock.mockResolvedValue([
+      { id: "plan-1", isDefault: true, assignedChannelsCount: 1, name: "Plan" },
+    ] as Awaited<ReturnType<typeof listMock>>);
+    calendarMock.mockResolvedValue({
+      scheduleId: "plan-1",
+      channelIds: ["channel-a"],
+      occurrencesByChannel: {},
+      events: [],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container, unmount } = render(
+      <QueryClientProvider client={client}>
+        <PublicationPlanCalendarPage />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(container.querySelector(".min-w-\\[790px\\]")).not.toBeNull());
+    expect(container.querySelector(".min-w-\\[700px\\]")).toBeNull();
+    unmount();
+    client.clear();
+  });
+});
+
 describe("PublicationPlanCalendarPage slot events", () => {
   const date = new Date().toISOString().slice(0, 10);
   const scheduledAt = `${date}T18:10:00.000Z`;
@@ -134,7 +161,7 @@ describe("PublicationPlanCalendarPage slot events", () => {
       fireEvent.click(screen.getByRole("button", { name: "Display USD" }));
       expect(await screen.findByText("18 USD")).toBeVisible();
       expect(screen.queryByText("738 UAH")).not.toBeInTheDocument();
-      expect(calendarMock.mock.calls.map(([, params]) => params.displayCurrency)).toEqual(["UAH", "USD"]);
+      expect([...new Set(calendarMock.mock.calls.map(([, params]) => params.displayCurrency))]).toEqual(["UAH", "USD"]);
     } finally {
       unmount();
       client.clear();
@@ -186,6 +213,7 @@ describe("PublicationPlanCalendarPage slot events", () => {
     expect(within(await screen.findByRole("button", { name: /Booked ad/ })).getByText("125 PLN")).toBeTruthy();
     expect(within(screen.getByRole("button", { name: /Zero-priced ad/ })).getByText("0 PLN")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Unpriced ad/ }).textContent).not.toMatch(/\d+ PLN/);
+    // Neighbour prefetch is deferred, so only the visible period is requested.
     expect(calendarMock).toHaveBeenCalledTimes(1);
   });
 

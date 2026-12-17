@@ -91,9 +91,13 @@ export class TelegramManagedPostMoveService {
     if (!post) throw managedPostNotFound();
     const previousStatus = post.status;
     const transition = movedPostState(previousStatus);
-    const cancellation = previousStatus === TelegramManagedPostStatus.SCHEDULED
-      ? await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(workspaceId, post)
-      : undefined;
+    const cancellation =
+      previousStatus === TelegramManagedPostStatus.SCHEDULED
+        ? await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+            workspaceId,
+            post,
+          )
+        : undefined;
 
     await this.prisma.$transaction(async (tx) => {
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
@@ -103,12 +107,22 @@ export class TelegramManagedPostMoveService {
         actorUserId,
       );
       await tx.telegramManagedPost.update({
-        where: { id: post.id, workspaceId, status: previousStatus, deliveryClaimOwner: cancellation ?? null },
+        where: {
+          id: post.id,
+          workspaceId,
+          status: previousStatus,
+          deliveryClaimOwner: cancellation ?? null,
+        },
         data: {
           telegramChannelId: targetTelegramChannelId,
           deliveryClaimOwner: null,
           deliveryClaimExpiresAt: null,
-          ...movedPostDatabaseState(previousStatus, post.scheduledAt, keepGroup, null),
+          ...movedPostDatabaseState(
+            previousStatus,
+            post.scheduledAt,
+            keepGroup,
+            null,
+          ),
           telegramScheduledMessageIds: [],
         },
       });
