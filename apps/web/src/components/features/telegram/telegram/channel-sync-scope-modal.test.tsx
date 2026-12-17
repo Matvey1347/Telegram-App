@@ -198,25 +198,10 @@ describe("ChannelSyncScopeModal", () => {
     await user.click(screen.getByRole("button", { name: "Sync all channels" }));
 
     await waitFor(() => expect(syncWorkspaceChannels).toHaveBeenCalledOnce());
-    expect(setProgress).toHaveBeenCalledWith({
-      id: "workspace-channel-sync",
-      title: "Sync all channels",
-      message: "Synchronizing active channels your workspace can administer…",
-    });
     expect(syncWorkspaceChannels).toHaveBeenCalledWith(
       DEFAULT_CHANNEL_SYNC_SELECTION,
       expect.any(Function),
     );
-    expect(setProgress).toHaveBeenCalledWith({
-      id: "workspace-channel-sync",
-      title: "Sync all channels",
-      current: 2,
-      total: 100,
-      message: "Channel Two: Saving invite links… (3/8)",
-      successCount: 1,
-      failedCount: 0,
-      skippedCount: 0,
-    });
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(invalidateQueries).toHaveBeenCalledTimes(3);
     expect(invalidateQueries).toHaveBeenCalledWith({
@@ -233,15 +218,29 @@ describe("ChannelSyncScopeModal", () => {
       "info",
       8000,
     );
-    expect(setProgress).toHaveBeenLastCalledWith({
-      id: "workspace-channel-sync",
-      title: "Sync all channels",
-      message: "Synced 99/100 channels, 1 failed.",
-      completed: true,
-      successCount: 99,
-      failedCount: 1,
-      skippedCount: 0,
-    });
+    expect(setProgress).not.toHaveBeenCalled();
+    expect(pushToast).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the body loader and disables the footer while the sync runs", async () => {
+    const user = userEvent.setup();
+    let resolve!: (value: unknown) => void;
+    syncWorkspaceChannels.mockReturnValue(new Promise((r) => (resolve = r)));
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <WorkspaceChannelSyncModal open onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Sync all channels" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Close" })).toBeDisabled(),
+    );
+    expect(screen.getByRole("button", { name: /Sync all channels/ })).toBeDisabled();
+    expect(pushToast).not.toHaveBeenCalled();
+    expect(setProgress).not.toHaveBeenCalled();
+    resolve({ total: 1, successful: 1, failed: 0, skipped: 0, summary: "ok" });
+    await waitFor(() => expect(pushToast).toHaveBeenCalledTimes(1));
   });
 
   it("restores the previously selected workspace synchronization scope", async () => {
@@ -292,7 +291,9 @@ describe("ChannelSyncScopeModal", () => {
     await waitFor(() =>
       expect(pushToast).toHaveBeenCalledWith("No eligible channels", "error"),
     );
-    expect(clearProgress).toHaveBeenCalledWith("workspace-channel-sync");
+    expect(setProgress).not.toHaveBeenCalled();
+    expect(pushToast).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Sync all channels" })).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
     expect(
       screen.getByRole("dialog", { name: "Sync all channels" }),
