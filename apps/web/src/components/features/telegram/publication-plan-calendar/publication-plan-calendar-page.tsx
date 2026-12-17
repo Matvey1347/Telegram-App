@@ -31,6 +31,7 @@ import { DealGroupMarker } from "./publication-calendar-deal-marker";
 import { groupDealEvents } from "./publication-calendar-deal-groups";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 import {
+  CALENDAR_GRID_MIN_WIDTH_CLASS,
   calendarDateKey,
   calendarDisplayTime,
   conflictingSlotEvents,
@@ -325,7 +326,7 @@ function PublicationPlanCalendar() {
       {selected && !calendarLoading ? (
         <section className="rounded-[22px] border border-neutral-800 bg-[#171717]">
           <div className="overflow-x-auto rounded-xl border border-slate-800/80">
-            <div className="min-w-[700px]">
+            <div className={CALENDAR_GRID_MIN_WIDTH_CLASS}>
               <div className="grid grid-cols-7 border-b border-slate-800/80 bg-[#09111e]">
                 {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(
                   (label) => (

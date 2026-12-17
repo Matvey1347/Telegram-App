@@ -160,6 +160,7 @@
 | 253 | Nexeloq | 1 | Срочно: ВП Edit promotion — ошибка Post text без видимого поля | в работе | — | 33 |
 | 254 | Nexeloq | 1 | Срочно: обновление (pull-to-refresh и кнопка) заново тянет все данные и показывает skeleton | на проде, идёт проверка агентом | — | — |
 | 257 | Nexeloq | 1 | Окно New Direct VP крутит «Scheduling…» бесконечно после создания ВП | в работе | R257 | — |
+| 259 | Nexeloq | 1 | Календарь публикаций: аватар покупателя рекламы в плитке сделки и чуть шире блок дня | в работе | publication-plan-calendar (publication-calendar-deal-marker.tsx, publication-calendar-slot-modal.tsx) | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | в работе | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | в работе | R264; запрос владельца 2026-12-17 | 1 |
