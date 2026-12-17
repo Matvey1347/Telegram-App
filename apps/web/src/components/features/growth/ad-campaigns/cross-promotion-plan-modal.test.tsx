@@ -110,14 +110,12 @@ function renderSavedPlan(initial: CrossPromotionPlan) {
 it("saves edits to the same server draft without scheduling", async () => {
   const { onSaveDraft, onSubmit, onClose } = renderSavedPlan(savedPlan);
 
-  fireEvent.change(await screen.findByDisplayValue(draftTitle), {
-    target: { value: "Edited mutual promotion" },
-  });
+  await screen.findByRole("button", { name: "Save draft" });
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(onSaveDraft).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ title: "Edited mutual promotion", post }),
+    expect.objectContaining({ title: draftTitle, post }),
     savedPlan.id,
   );
   expect(onSubmit).not.toHaveBeenCalled();
@@ -140,14 +138,15 @@ it.each<[string, Partial<CrossPromotionPlan>]>([
 ])("hides Save draft when the plan %s", async (_reason, overrides) => {
   const { onSaveDraft, onSubmit } = renderSavedPlan({ ...savedPlan, ...overrides });
 
-  expect(await screen.findByDisplayValue(draftTitle)).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Update" })).toBeVisible();
+  expect(screen.queryByLabelText("Promotion title")).toBeNull();
   expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Update" })).toBeVisible();
   expect(onSaveDraft).not.toHaveBeenCalled();
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
-it("has no emoji picker, leaves the title empty and shows the generated name as placeholder", async () => {
+it("has no emoji picker and no promotion title field", async () => {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <CrossPromotionPlanModal
@@ -165,8 +164,8 @@ it("has no emoji picker, leaves the title empty and shows the generated name as 
       />
     </QueryClientProvider>,
   );
-  const title = await screen.findByLabelText("Promotion title");
-  expect(title).toHaveValue("");
+  await screen.findByLabelText("Telegram username");
+  expect(screen.queryByLabelText("Promotion title")).toBeNull();
   expect(screen.queryByText("Emoji")).toBeNull();
   expect(screen.queryByRole("button", { name: "Add emoji" })).toBeNull();
 });
@@ -184,8 +183,8 @@ it("keeps the generated title (not the link name) when a tracking link is select
     title: "x",
     publicationPost: { ...post, formDraft: draft },
   } as never);
-  await screen.findByLabelText("Promotion title");
-  expect(screen.getByLabelText("Promotion title")).toHaveValue("");
+  await screen.findByRole("button", { name: "Save draft" });
+  expect(screen.queryByLabelText("Promotion title")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
   expect(onSaveDraft).toHaveBeenCalledWith(
@@ -199,11 +198,11 @@ it("keeps the legacy icon of an edited promotion", async () => {
     ...savedPlan,
     publicationPost: { ...post, formDraft: { ...formDraft, iconId: "legacy-icon" } },
   } as never);
-  fireEvent.change(await screen.findByDisplayValue(draftTitle), { target: { value: "Edited" } });
+  await screen.findByRole("button", { name: "Save draft" });
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
   expect(onSaveDraft).toHaveBeenCalledWith(
-    expect.objectContaining({ iconId: "legacy-icon", title: "Edited" }),
+    expect.objectContaining({ iconId: "legacy-icon", title: draftTitle }),
     savedPlan.id,
   );
 });

@@ -659,7 +659,6 @@ export function CrossPromotionPlanModal({
         showValidationErrors={showValidationErrors}
         publicationChanges={publicationChanges}
         publicationHasTelegramMessage={publicationHasTelegramMessage}
-        autoTitle={effectiveTitle}
         partnerLinkTitle={placementLinkName({ date: partnerDate, partner: autoPartner })}
         searchAdvertisers={searchAdvertisers}
         resolveOutboundPreview={(targetIndex = 0) => {
