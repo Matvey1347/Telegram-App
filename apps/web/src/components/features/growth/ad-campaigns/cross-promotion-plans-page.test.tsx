@@ -67,16 +67,18 @@ vi.mock("./promo-form-modal", () => ({
   PromoFormModal: () => null,
 }));
 vi.mock("./cross-promotion-plan-card", () => ({
-  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume }: {
+  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume, onDelete }: {
     plan: CrossPromotionPlan;
     onSendToBot: (plan: CrossPromotionPlan) => void;
     onEdit: (plan: CrossPromotionPlan) => void;
     onResume?: (plan: CrossPromotionPlan) => void;
+    onDelete?: () => void;
   }) => (
     <>
       <button onClick={() => onSendToBot(plan)} aria-label="Send confirmation to bot">{plan.title}</button>
       <button onClick={() => onEdit(plan)}>Edit {plan.id}</button>
       <button onClick={() => onResume?.(plan)}>Continue {plan.id}</button>
+      <button onClick={() => onDelete?.()}>Delete {plan.id}</button>
     </>
   ),
 }));
@@ -115,6 +117,43 @@ describe("CrossPromotionPlansPage query loading", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Send confirmation to bot" }));
     await waitFor(() => expect(send).toHaveBeenCalledWith(plan.id, expect.anything()));
     expect(screen.queryByRole("dialog", { name: "Preview bot confirmation" })).toBeNull();
+  });
+
+  async function openDeleteDialog(plan: CrossPromotionPlan) {
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("tab", { name: /Scheduled/i }));
+    await user.click(await screen.findByRole("button", { name: `Delete ${plan.id}` }));
+    return user;
+  }
+
+  it("keeps the delete window open without a loader when deletion fails", async () => {
+    const plan = { id: "p-del", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
+    vi.spyOn(crossPromotionPlansApi, "remove").mockRejectedValue(new Error("Telegram refused"));
+    const user = await openDeleteDialog(plan);
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Telegram refused", "error"));
+    expect(screen.getByRole("dialog", { name: "Confirm deletion" })).toBeVisible();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Confirm deletion" })).toBeEnabled();
+  });
+
+  it("shows the loader with a disabled footer while deleting, then closes", async () => {
+    const plan = { id: "p-del", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
+    let finish: (value: { id: string }) => void = () => undefined;
+    vi.spyOn(crossPromotionPlansApi, "remove").mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const user = await openDeleteDialog(plan);
+    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Confirm deletion" })).toBeDisabled();
+    finish({ id: plan.id });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Confirm deletion" })).toBeNull());
   });
 
   it("hands a new placement to a server job and keeps a saved one on its stream", async () => {

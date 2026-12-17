@@ -268,6 +268,7 @@ export function CrossPromotionPlanView({
       }
       size="xl"
       compactTitle
+      loading={saving || savingDraft}
       footer={!loading && (mode === "edit" || initial || !drafts.pendingDrafts.length) ? actions : undefined}
     >
       {loading ? (
