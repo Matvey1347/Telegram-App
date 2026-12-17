@@ -41,3 +41,26 @@ it.each([false, true])('values detail amounts on the placement date (invite wind
   expect(prepareHistoricalRateSources).toHaveBeenCalledWith('workspace', [placementDate]);
   expect(queryRaw).toHaveBeenCalledTimes(windowed ? 0 : 1);
 });
+
+it('applies the invite link limit when reading campaign details', async () => {
+  const row = {
+    id: 'campaign', workspaceId: 'workspace', currency: 'USD', price: 0,
+    inviteLinks: [{ id: 'invite', joinedCount: 627, requestedCount: 0, memberLimit: 500 }],
+    advertisingChannels: [], advertisingTelegramChannels: [],
+  };
+  const findFirst = jest.fn(async ({ include }: any) => ({
+    ...row,
+    inviteLinks: row.inviteLinks.map((link) => Object.fromEntries(
+      Object.entries(link).filter(([key]) => include.inviteLinks.select[key]),
+    )),
+  }));
+  const service = new AdCampaignDetailRead(
+    { adCampaign: { findFirst }, adCampaignInviteLinkWindow: { findMany: async () => [] }, $queryRaw: async () => [] } as never,
+    { hasCampaignPromoStorage: async () => true } as never,
+    { preloadAdmissionViewAnalytics: async () => new Map() } as never,
+    { prepareHistoricalRateSources: async () => new Map() } as never,
+  );
+
+  const detail = await service.findOne('workspace', 'campaign', 'USD');
+  expect(detail.analytics.joinedCount).toBe(500);
+});
