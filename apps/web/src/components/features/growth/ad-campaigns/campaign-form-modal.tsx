@@ -304,6 +304,16 @@ export function CampaignModal({
       title={title}
       titleIcon={featureModalIcon("campaign")}
       loading={submitting}
+      footer={
+        !loading && (initial || !campaignDrafts.pendingDrafts.length) ? (
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" type="button" disabled={submitting} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" form="campaign-form" loading={submitting} disabled={Boolean(initial?.id && (windowsQuery.isLoading || windowsQuery.isError))}>Save</Button>
+          </div>
+        ) : undefined
+      }
     >
       {loading ? <AdFormSkeleton /> : null}
       {!loading && !initial && campaignDrafts.pendingDrafts.length ? (
@@ -319,6 +329,7 @@ export function CampaignModal({
       ) : null}
       {!loading && (initial || !campaignDrafts.pendingDrafts.length) ? (
         <form
+          id="campaign-form"
           className="space-y-3"
           onSubmit={handleSubmit(async (value) => {
             if (initial?.id && (windowsQuery.isLoading || windowsQuery.isError)) return;
@@ -478,12 +489,6 @@ export function CampaignModal({
           />
           <input type="hidden" {...register("accountId")} />
           {windowsQuery.isError && <p role="alert" className="text-sm text-red-400">Не удалось загрузить даты ссылок. Закройте окно и попробуйте снова.</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" type="button" disabled={submitting} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={submitting} disabled={Boolean(initial?.id && (windowsQuery.isLoading || windowsQuery.isError))}>Save</Button>
-          </div>
         </form>
       ) : null}
     </Modal>

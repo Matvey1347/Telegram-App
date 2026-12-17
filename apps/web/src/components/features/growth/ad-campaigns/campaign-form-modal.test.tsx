@@ -52,6 +52,15 @@ describe("CampaignModal saving state", () => {
     expect(screen.queryByText(/Processing/)).toBeNull();
   });
 
+  it("keeps Save/Cancel in the modal footer, outside the inert body, and Save still submits the form", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderModal({ onSubmit, submitting: true });
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save.closest("footer")).not.toBeNull();
+    expect(save.closest("[inert]")).toBeNull();
+    expect(save.getAttribute("form")).toBe(document.querySelector("form")?.id);
+  });
+
   it("keeps the form values when the save fails", async () => {
     const onSubmit = vi.fn().mockRejectedValue(new Error("boom"));
     renderModal({ onSubmit });

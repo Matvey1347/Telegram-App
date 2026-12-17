@@ -19,3 +19,4 @@ estimate: 3
 - `cross-promotion-plan-view.tsx`: `Modal loading` при `saving || savingDraft`.
 
 Регрессионные тесты: ошибка оставляет окно открытым с данными и без лоадера, успех закрывает окно, во время действия лоадер и футер disabled, нет `Processing`.
+- `cross-promotion-target-editor.tsx`: окно «Create tracking invite link» (действие создания) — тот же шаблон.
