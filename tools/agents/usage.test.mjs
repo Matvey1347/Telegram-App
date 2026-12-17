@@ -495,3 +495,19 @@ test("anonymous t3-* threads whose first prompt is an executor task count as dev
   assert.equal(out.unassignedDev.usd, 7);
   assert.equal(out.coordination.usd, 0);
 });
+
+test("codex sessions keep the first real user prompt so executor t3-* threads are not coordinators", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-prompt-"));
+  const day = join(home, "2026", "12", "17");
+  mkdirSync(day, { recursive: true });
+  const msg = (text) => ({ timestamp: "2026-12-17T10:00:01Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
+  const lines = [
+    { timestamp: "2026-12-17T10:00:00Z", type: "session_meta", payload: { cwd: "/Users/x/.t3/worktrees/Telegram-App/t3-aaaa-0123456789abcdef", timestamp: "2026-12-17T10:00:00Z" } },
+    msg("# AGENTS.md instructions for /x"), msg("<environment_context>"), msg("Ты исполнитель. ЗАДАЧА:\n#5 x"),
+    { timestamp: "2026-12-17T10:00:02Z", type: "event_msg", payload: { info: { total_token_usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 1, total_tokens: 11 } } } },
+  ];
+  writeFileSync(join(day, "rollout-a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+  const [s] = codexSessions(home, 0).spend;
+  assert.match(s.prompt, /^Ты исполнитель/);
+  assert.deepEqual(classifyCwd(s.cwd, { prompt: s.prompt }), { task: 5, role: "impl" });
+});

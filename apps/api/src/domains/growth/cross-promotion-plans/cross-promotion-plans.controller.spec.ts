@@ -84,6 +84,7 @@ describe('CrossPromotionPlansController', () => {
       'PATCH :id/title',
       'POST :id/refresh-invite-links',
       // Admission of a job: refused by the job layer while the plan is held.
+      'POST :id/reschedule-jobs',
       'POST :id/resume-jobs',
       // Retired: answers 410 and touches nothing.
       'POST :id/resume-stream',
