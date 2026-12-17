@@ -149,4 +149,15 @@ describe('CrossPromotionScheduleAdmissionService.reschedule', () => {
       service.reschedule('u1', 'plan-1', dto(), 'key-00000001'),
     ).resolves.toBe(replay);
   });
+
+  it('answers a copy that meets the job of its twin at the idle check with that job', async () => {
+    const { service, jobs } = setup();
+    const replay = { job: { id: 'job-1' }, replayed: true };
+    jobs.findReplay.mockResolvedValueOnce(null).mockResolvedValueOnce(replay);
+    jobs.assertSubjectIdle.mockRejectedValue(new ConflictException('busy'));
+
+    await expect(
+      service.reschedule('u1', 'plan-1', dto(), 'key-00000001'),
+    ).resolves.toBe(replay);
+  });
 });

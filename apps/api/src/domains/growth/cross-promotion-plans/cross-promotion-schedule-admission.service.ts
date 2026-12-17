@@ -151,12 +151,13 @@ export class CrossPromotionScheduleAdmissionService {
     // A past placement is never recreated: the metadata flow edits it.
     this.assertFuture(steps);
     const subject = { type: SUBJECT, id } as const;
-    await this.jobs.assertSubjectIdle(userId, subject);
-    await this.plans.validateForScheduling(userId, dto);
     // The plan is taken in the transaction that creates the job: a refused
     // job leaves the plan as it was, and a stop between the two cannot leave
-    // a plan without a job.
+    // a plan without a job. Every refusal below may come from a concurrent
+    // copy of this request that already started the job: answer with it.
     try {
+      await this.jobs.assertSubjectIdle(userId, subject);
+      await this.plans.validateForScheduling(userId, dto);
       return await this.jobs.admit({
         ...request,
         subject: { ...subject, title: dto.title },
