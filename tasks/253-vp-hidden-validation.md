@@ -3,7 +3,7 @@ id: 253
 title: Срочно: ВП Edit promotion — ошибка Post text без видимого поля
 project: nexeloq
 stage: 1
-status: done
+status: accepting
 order: 253
 depends: [33]
 origin: owner
