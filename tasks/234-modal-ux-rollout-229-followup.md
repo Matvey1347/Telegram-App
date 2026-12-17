@@ -3,7 +3,7 @@ id: 234
 title: "Единый UX сохранения в модалках: sync review и startLogin в telegram-account-panels (остаток 229)"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 234
 depends: [229]
 links: задача 229, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
