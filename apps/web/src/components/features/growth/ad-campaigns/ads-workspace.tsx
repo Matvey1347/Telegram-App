@@ -19,6 +19,8 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
 import { useCampaignInviteLinkRefresh } from "@/components/features/growth/ad-campaigns/use-campaign-invite-link-refresh";
 import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { useAuth } from "@/hooks/use-auth";
+import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
@@ -52,6 +54,10 @@ export function AdCampaignsPage({
   const searchParams = useSearchParams();
   const { pushToast, startOperation } = useAppToast();
   const [createOpen, setCreateOpen] = useState(false);
+  const { workspace: authWorkspace } = useAuth();
+  const canCreateCampaign = workspaceCan(authWorkspace?.access, "advertising.create");
+  const canEditCampaign = workspaceCan(authWorkspace?.access, "advertising.editAny");
+  const canDeleteCampaign = workspaceCan(authWorkspace?.access, "advertising.deleteAny");
   const [editing, setEditing] = useState<any | null>(null);
   const [editingCampaignLoading, setEditingCampaignLoading] = useState(false);
   const editingCampaignRequest = useRef(0);
@@ -248,9 +254,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
         subtitle={sectionHeader.subtitle}
         action={
           <AdsHeaderActions>
-            <Button onClick={openCreateForCurrentView}>
-              {sectionHeader.actionLabel}
-            </Button>
+            {viewMode !== "campaigns" || canCreateCampaign ? (
+              <Button onClick={openCreateForCurrentView}>
+                {sectionHeader.actionLabel}
+              </Button>
+            ) : null}
           </AdsHeaderActions>
         }
       />
@@ -290,7 +298,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
           showHypotheses={false}
           moneySettings={moneySettings}
           rates={rates}
-          onEdit={async (campaign) => {
+          onEdit={!canEditCampaign ? undefined : async (campaign) => {
             const requestId = ++editingCampaignRequest.current;
             setEditing(campaign);
             setEditingCampaignLoading(true);
@@ -313,11 +321,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
               }
             }
           }}
-          onDelete={setDeleting}
-          onToggleExclude={(campaign, excludeFromAnalytics) =>
+          onDelete={canDeleteCampaign ? setDeleting : undefined}
+          onToggleExclude={!canEditCampaign ? undefined : (campaign, excludeFromAnalytics) =>
             excludeMutation.mutate({ id: campaign.id, excludeFromAnalytics })
           }
-          onRefreshInviteLinks={(campaign) =>
+          onRefreshInviteLinks={!canEditCampaign ? undefined : (campaign) =>
             campaignInviteLinkRefresh.refreshInviteLinks(campaign)
           }
           refreshingInviteLinkCampaignId={
