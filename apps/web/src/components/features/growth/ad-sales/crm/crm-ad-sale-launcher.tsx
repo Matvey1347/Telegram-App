@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ComponentProps } from "react";
+import { type ComponentProps } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   accountsApi,
@@ -17,6 +17,7 @@ import {
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
@@ -33,7 +34,6 @@ export function CrmAdSaleLauncher({
 }) {
   const queryClient = useQueryClient();
   const saleAction = useModalAction();
-  const idempotencyKey = useRef<string | null>(null);
   const { channels } = useAdSalesChannels(open);
   const accountsQuery = useQuery({
     queryKey: accountKeys.accounts(),
@@ -61,8 +61,7 @@ export function CrmAdSaleLauncher({
   });
   const checkout = useMutation({
     mutationFn: async (payload: SubmitPayload) => {
-      const key = idempotencyKey.current ?? crypto.randomUUID();
-      idempotencyKey.current = key;
+      const key = getAdSaleCheckoutAttempt();
       try {
         const result = await telegramAdSalesApi.checkoutSaleWorkflow(
           {
@@ -110,7 +109,7 @@ export function CrmAdSaleLauncher({
           void invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
           throw new Error(result.failures[0]?.message);
         }
-        idempotencyKey.current = null;
+        clearAdSaleCheckoutAttempt(key);
         void Promise.all([
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),

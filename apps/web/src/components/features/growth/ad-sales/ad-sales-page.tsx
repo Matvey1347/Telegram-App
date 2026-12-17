@@ -22,6 +22,7 @@ import { routeTabFromPathname, sameStringArray, tabRouteMap } from "@/components
 import { accountsApi, authApi, currenciesApi, getTelegramChannelPosts, telegramAdSalesApi, telegramSystemBotApi, telegramChannelNetworksApi, type Account, type TelegramChannelNetwork } from "@/lib/api";
 import { buildAdCalendarSlots, channelLocalDateKey, expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales";
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useAppToast } from "@/providers/toast-provider";
@@ -77,7 +78,6 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
     searchParams,
     setAdSaleModalOpen,
   );
-  const adSaleCheckoutIdempotencyKeyRef = useRef<string | null>(null);
   const [adSaleSeedSlot, setAdSaleSeedSlot] =
     useState<TelegramAdAvailabilitySlot | null>(null);
   const [postEditorPlacement, setPostEditorPlacement] = useState<{
@@ -343,9 +343,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     ) => void,
   ) {
     const seedSlot = adSaleSeedSlot;
-    const idempotencyKey =
-      adSaleCheckoutIdempotencyKeyRef.current ?? crypto.randomUUID();
-    adSaleCheckoutIdempotencyKeyRef.current = idempotencyKey;
+    const idempotencyKey = getAdSaleCheckoutAttempt();
     const workflow = await telegramAdSalesApi.checkoutSaleWorkflow(
       {
         externalChannelOwner: payload.externalChannelOwner,
@@ -396,7 +394,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           `${workflow.summary.successful} successful · ${workflow.summary.failed} failed · ${workflow.summary.skipped} skipped. ${firstFailure.operation}: ${firstFailure.message}. Retry to continue the unfinished operations.`,
         );
       }
-      adSaleCheckoutIdempotencyKeyRef.current = null;
+      clearAdSaleCheckoutAttempt(idempotencyKey);
       reconcileTelegramAdSaleCache(queryClient, {
         type: "create",
         sale: reserved,

@@ -34,14 +34,14 @@ vi.mock("../ad-sales-checkout-dialogs", () => ({
   },
 }));
 
-beforeEach(() => { checkout.mockReset(); });
+beforeEach(() => { checkout.mockReset(); sessionStorage.clear(); localStorage.removeItem("selected-workspace-id"); });
 
 function renderLauncher() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(client, "invalidateQueries").mockImplementation(() => new Promise(() => {}));
   const onClose = vi.fn();
-  render(<QueryClientProvider client={client}><CrmAdSaleLauncher open onClose={onClose} /></QueryClientProvider>);
-  return { client, onClose };
+  const view = render(<QueryClientProvider client={client}><CrmAdSaleLauncher open onClose={onClose} /></QueryClientProvider>);
+  return { client, onClose, unmount: view.unmount };
 }
 
 it("closes after success without waiting for stalled refreshes", async () => {
@@ -66,4 +66,19 @@ it("shows checkout errors and releases the loader even when refreshes stall", as
   expect(await screen.findByText("Request timed out")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Create sale" })).toBeEnabled();
   expect(screen.queryByText("Loading")).not.toBeInTheDocument();
+});
+
+it("reuses the uncertain attempt after remount and clears it on success", async () => {
+  checkout.mockRejectedValueOnce(new Error("Request timed out"))
+    .mockResolvedValueOnce({ sale: { id: "sale-1", placements: [] }, failures: [] });
+  const first = renderLauncher();
+  fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+  await screen.findByText("Request timed out");
+  const key = checkout.mock.calls[0][0].payment.idempotencyKey;
+  first.unmount();
+  const second = renderLauncher();
+  fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+  await waitFor(() => expect(second.onClose).toHaveBeenCalledOnce());
+  expect(checkout.mock.calls[1][0].payment.idempotencyKey).toBe(key);
+  expect(sessionStorage.getItem("telegram-ad-sale:checkout-attempt:default")).toBeNull();
 });
