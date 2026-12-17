@@ -1,0 +1,62 @@
+import { ForbiddenException } from '@nestjs/common';
+import { TelegramChannelsController } from './telegram-channels.controller';
+
+describe('TelegramChannelsController channel and post write authorization', () => {
+  const user = { sub: 'user-1' } as never;
+  const d = {} as never;
+  const setup = (granted: string[]) => {
+    const service = {
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+      archive: jest.fn().mockResolvedValue({}),
+      restore: jest.fn().mockResolvedValue({}),
+      remove: jest.fn().mockResolvedValue({}),
+      createManagedPost: jest.fn().mockResolvedValue({}),
+      updateManagedPost: jest.fn().mockResolvedValue({}),
+      deleteManagedPost: jest.fn().mockResolvedValue({}),
+    };
+    const authorization = {
+      require: jest.fn(async (_u: string, key: string) => {
+        if (!granted.includes(key)) throw new ForbiddenException(key);
+      }),
+    };
+    const controller = new TelegramChannelsController(
+      service as never,
+      {} as never,
+      {} as never,
+      authorization as never,
+    );
+    return { controller, service };
+  };
+
+  it('investor (view only) cannot change channels or posts', async () => {
+    const { controller, service } = setup(['channels.view', 'posts.view']);
+    const denied = (p: Promise<unknown>) => expect(p).rejects.toBeInstanceOf(ForbiddenException);
+    await denied(controller.create(user, d));
+    await denied(controller.update(user, 'c1', d));
+    await denied(controller.archive(user, 'c1'));
+    await denied(controller.restore(user, 'c1'));
+    await denied(controller.remove(user, 'c1'));
+    await denied(controller.createManagedPost(user, 'c1', d));
+    await denied(controller.updateManagedPost(user, 'c1', 'p1', d));
+    await denied(controller.deleteManagedPost(user, 'c1', 'p1'));
+    expect(Object.values(service).every((f) => f.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('content manager grants allow post and channel writes', async () => {
+    const { controller, service } = setup([
+      'channels.create', 'channels.editAny', 'channels.deleteAny',
+      'posts.create', 'posts.editAny', 'posts.deleteAny',
+    ]);
+    await controller.create(user, d);
+    await controller.update(user, 'c1', d);
+    await controller.archive(user, 'c1');
+    await controller.restore(user, 'c1');
+    await controller.remove(user, 'c1');
+    await controller.createManagedPost(user, 'c1', d);
+    await controller.updateManagedPost(user, 'c1', 'p1', d);
+    await controller.deleteManagedPost(user, 'c1', 'p1');
+    expect(service.remove).toHaveBeenCalled();
+    expect(service.deleteManagedPost).toHaveBeenCalled();
+  });
+});

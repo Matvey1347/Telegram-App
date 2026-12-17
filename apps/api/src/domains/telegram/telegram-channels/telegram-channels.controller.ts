@@ -102,10 +102,11 @@ export class TelegramChannelsController {
     return this.service.checkProductionSystemBotPublishingAccess(user.sub, id);
   }
 
-  @Post() create(
+  @Post() async create(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramChannelDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.create');
     return this.service.create(user.sub, dto);
   }
 
@@ -229,11 +230,12 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts')
-  createManagedPost(
+  async createManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: CreateTelegramManagedPostDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.service.createManagedPost(user.sub, id, dto);
   }
 
@@ -262,12 +264,13 @@ export class TelegramChannelsController {
   }
 
   @Patch(':id/managed-posts/:postId')
-  updateManagedPost(
+  async updateManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto: UpdateTelegramManagedPostDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.updateManagedPost(user.sub, id, postId, dto);
   }
 
@@ -409,11 +412,12 @@ export class TelegramChannelsController {
   }
 
   @Delete(':id/managed-posts/:postId')
-  deleteManagedPost(
+  async deleteManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.deleteAny');
     return this.service.deleteManagedPost(user.sub, id, postId);
   }
 
@@ -454,25 +458,28 @@ export class TelegramChannelsController {
     return this.service.findOne(user.sub, id);
   }
 
-  @Patch(':id') update(
+  @Patch(':id') async update(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateTelegramChannelDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.update(user.sub, id, dto);
   }
 
-  @Post(':id/archive') archive(
+  @Post(':id/archive') async archive(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.archive(user.sub, id);
   }
 
-  @Post(':id/restore') restore(
+  @Post(':id/restore') async restore(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.restore(user.sub, id);
   }
 
@@ -563,7 +570,8 @@ export class TelegramChannelsController {
     response.send(buffer);
   }
 
-  @Delete(':id') remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  @Delete(':id') async remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.require(user.sub, 'channels.deleteAny');
     return this.service.remove(user.sub, id);
   }
 
