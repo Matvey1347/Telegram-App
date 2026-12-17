@@ -91,7 +91,11 @@ export async function eligibleCrmFollowUpNotifications(
     : null;
   const eligible = new Map<
     string,
-    { recipientMemberId: string; visibilityMemberId: string | null }
+    {
+      recipientMemberId: string;
+      visibilityMemberId: string | null;
+      priority: 'HIGH' | 'NORMAL';
+    }
   >();
   const now = new Date();
   for (const fact of rows) {
@@ -122,6 +126,7 @@ export async function eligibleCrmFollowUpNotifications(
     eligible.set(fact.id, {
       recipientMemberId: recipient.id,
       visibilityMemberId: contact.ownerMemberId,
+      priority: task.dueAt && task.dueAt <= now ? 'HIGH' : 'NORMAL',
     });
   }
   return eligible;

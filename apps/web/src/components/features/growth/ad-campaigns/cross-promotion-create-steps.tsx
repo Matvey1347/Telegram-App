@@ -1,5 +1,4 @@
 import type { CrossPromotionPlanKind, TelegramAdvertiser } from "@telegram-system/shared";
-import { FormField, Input } from "@/components/ui/primitives";
 import { CrmClientField } from "../crm/crm-client-field";
 import { Folder, Network, Repeat2 } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -62,21 +61,16 @@ export function CrossPromotionKindChoice({ kind, onSelect }: {
 }
 
 export function CrossPromotionIdentityStep({
-  title,
-  titlePlaceholder,
   partnerContact,
   partnerTelegram,
   partnerAdvertiserId,
   selectedClient,
   kind,
-  onTitleChange,
   onContactChange,
   onTelegramChange,
   onAdvertiserChange,
   onSearchAdvertisers,
 }: {
-  title: string;
-  titlePlaceholder?: string;
   partnerContact: string;
   partnerTelegram: string;
   partnerAdvertiserId: string | null;
@@ -87,7 +81,6 @@ export function CrossPromotionIdentityStep({
     photoUrl?: string | null;
   } | null;
   kind: CrossPromotionPlanKind;
-  onTitleChange: (title: string) => void;
   onContactChange: (value: string) => void;
   onTelegramChange: (value: string) => void;
   onAdvertiserChange: (advertiser: TelegramAdvertiser | null) => void;
@@ -95,14 +88,6 @@ export function CrossPromotionIdentityStep({
 }) {
   return (
     <section className="space-y-4">
-      <FormField label="Promotion title">
-        <Input
-          value={title}
-          onChange={(event) => onTitleChange(event.target.value)}
-          aria-label="Promotion title"
-          placeholder={titlePlaceholder || "Generated from partner and date"}
-        />
-      </FormField>
       {kind === "DIRECT_MUTUAL" ? (
         <>
           <CrmClientField

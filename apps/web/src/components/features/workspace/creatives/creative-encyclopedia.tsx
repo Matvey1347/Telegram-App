@@ -1,7 +1,7 @@
 "use client";
 
 import { BookOpen, Lightbulb, Plus, SquarePen, ThumbsDown, ThumbsUp } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   creativeSections,
   type CreativeSection,
@@ -38,6 +38,7 @@ export function CreativeEncyclopedia({
 }) {
   const [switching, setSwitching] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   async function openWorkspace() {
     setSwitching(true);
@@ -58,12 +59,14 @@ export function CreativeEncyclopedia({
       size="xl"
       titleIcon={<BookOpen size={19} aria-hidden="true" />}
       onClose={onClose}
+      loading={busy || switching}
     >
       {workspaceId ? (
         <CreativeLibrary
           key={workspaceId}
           workspaceId={workspaceId}
           {...{ linkedId, labels, onBack }}
+          onBusyChange={setBusy}
         />
       ) : (
         <div className="space-y-3">
@@ -71,10 +74,10 @@ export function CreativeEncyclopedia({
           {onOpenWorkspace ? (
             <Button
               type="button"
-              disabled={switching}
+              loading={switching}
               onClick={() => void openWorkspace()}
             >
-              {switching ? labels.loading : labels.switchWorkspace}
+              {labels.switchWorkspace}
             </Button>
           ) : null}
           {switchFailed ? (
@@ -97,11 +100,13 @@ function CreativeLibrary({
   linkedId,
   labels,
   onBack,
+  onBusyChange,
 }: {
   workspaceId: string;
   linkedId: string | null;
   labels: CreativeLabels;
   onBack: () => void;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const [section, setSection] = useState<CreativeSection>("good");
   const [adding, setAdding] = useState(false);
@@ -110,6 +115,11 @@ function CreativeLibrary({
     section,
     linkedId,
   );
+  const busy = create.isPending || comment.isPending || remove.isPending;
+  useEffect(() => {
+    onBusyChange(busy);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
   const query = linkedId ? detail : list;
   const entries = linkedId
     ? detail.data
