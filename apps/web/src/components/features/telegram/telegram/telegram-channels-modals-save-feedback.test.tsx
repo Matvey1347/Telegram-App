@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -181,5 +181,73 @@ describe("Telegram channels modals: one save UX", () => {
     await waitFor(() => expect(loader()).toBeNull());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /check and refresh/i })).toBeEnabled();
+  });
+
+  it("import with a real mutation: failure keeps the input and clears the loader, success closes", async () => {
+    const results: Array<"fail" | "ok"> = ["fail", "ok"];
+    function Host() {
+      const [open, setOpen] = useState(true);
+      const m = useMutation({
+        mutationFn: async (_input: string) => {
+          if (results.shift() === "fail") throw new Error("nope");
+        },
+        onSuccess: () => setOpen(false),
+      });
+      return (
+        <ImportChannelModal
+          open={open}
+          onClose={() => setOpen(false)}
+          onSubmit={(input) => m.mutate(input)}
+          isSubmitting={m.isPending}
+        />
+      );
+    }
+    view(<Host />);
+    const input = screen.getByPlaceholderText(/@channel/);
+    fireEvent.change(input, { target: { value: "@keep_me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(results).toHaveLength(1));
+    await waitFor(() => expect(loader()).toBeNull());
+    expect(screen.getByPlaceholderText(/@channel/)).toHaveValue("@keep_me");
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/@channel/)).toBeNull(),
+    );
+  });
+
+  it("network form with a real mutation: failure keeps the typed name, success closes", async () => {
+    const results: Array<"fail" | "ok"> = ["fail", "ok"];
+    function Host() {
+      const [open, setOpen] = useState(true);
+      const m = useMutation({
+        mutationFn: async () => {
+          if (results.shift() === "fail") throw new Error("nope");
+        },
+        onSuccess: () => setOpen(false),
+      });
+      return (
+        <NetworkFormModal
+          open={open}
+          network={null}
+          channels={channels}
+          isSubmitting={m.isPending}
+          onClose={() => setOpen(false)}
+          onSubmit={() => m.mutate()}
+        />
+      );
+    }
+    view(<Host />);
+    fireEvent.change(screen.getAllByRole("textbox")[0], {
+      target: { value: "My network" },
+    });
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() => expect(results).toHaveLength(1));
+    await waitFor(() => expect(loader()).toBeNull());
+    expect(screen.getByDisplayValue("My network")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue("My network")).toBeNull(),
+    );
   });
 });
