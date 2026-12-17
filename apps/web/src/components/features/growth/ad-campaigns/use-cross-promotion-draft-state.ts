@@ -313,7 +313,6 @@ export function useCrossPromotionDraftState({
     iconPresentation,
     setIconPresentation,
     title,
-    setTitle,
     publisherMode,
     setPublisherMode,
     publisherNetworkId,
