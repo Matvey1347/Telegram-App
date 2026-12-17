@@ -3,7 +3,7 @@ id: 223
 title: Единый UX сохранения в модалках: Nexeloq: AI Posting, уведомления, запланированные задачи, рабочее пространство и роли (часть 2)
 project: nexeloq
 stage: 2
-status: queued
+status: done
 order: 223
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -23,3 +23,7 @@ estimate: 3
 - `apps/web/src/components/features/workspace/workspace-settings-page.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
+
+## Приёмка
+
+Код в main (PR #636). Затронутые vitest в `features/workspace` зелёные (53 теста): ошибка оставляет окно открытым, успех закрывает, `loading` и disabled футера, без loading-тоста. Тестовые данные на проде не создавались.
