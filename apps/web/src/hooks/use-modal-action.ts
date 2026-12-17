@@ -75,6 +75,7 @@ export function useModalAction() {
         return { status: "error", error };
       } finally {
         inFlight.current = false;
+        setState((current) => current === "pending" ? "idle" : current);
       }
     },
     [pushToast],
