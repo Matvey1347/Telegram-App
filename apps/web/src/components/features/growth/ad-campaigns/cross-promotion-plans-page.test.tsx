@@ -188,6 +188,29 @@ describe("CrossPromotionPlansPage query loading", () => {
     expect(startOperation).not.toHaveBeenCalled();
   });
 
+  it("Schedule of a saved plan shows the refusal, keeps the form open and sends it again as a job", async () => {
+    const plan = { id: "p-1", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+    rescheduleJob.mockRejectedValueOnce(new Error("Telegram refused")).mockResolvedValue({ id: "job-4" });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("tab", { name: /Scheduled/i }));
+    await user.click(await screen.findByRole("button", { name: "Edit p-1" }));
+    await user.click(screen.getByRole("button", { name: "Schedule" }));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Telegram refused", "error"));
+    expect(screen.getByTestId("plan-modal")).toHaveAttribute("data-open", "true");
+
+    await user.click(screen.getByRole("button", { name: "Schedule" }));
+
+    await waitFor(() => expect(screen.getByTestId("plan-modal")).toHaveAttribute("data-open", "false"));
+    expect(rescheduleJob).toHaveBeenCalledTimes(2);
+    expect(rescheduleJob).toHaveBeenLastCalledWith("p-1", submitted);
+  });
+
   it("hands a new placement to a server job and hands a saved one to the reschedule job", async () => {
     const draft = { id: "saved-draft", kind: "DIRECT_MUTUAL", status: "DRAFT", title: "Draft" } as CrossPromotionPlan;
     vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([draft]);
