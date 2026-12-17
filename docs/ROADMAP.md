@@ -151,7 +151,7 @@
 | 199 | Nexeloq | 1 | Промо: убрать подстановку invite link из формы и отправки в бота | проверено на проде | PR задачи 197, задача 200 (замена ссылки) | 197 |
 | 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
-| 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | в очереди | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
+| 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | на проде, идёт проверка агентом | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | проверено на проде | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
 | 90 | Nexeloq | 2 | Публикация обычных постов через бота (вместо MTProto): план, запасные боты, безопасность | проверено на проде | PR #96, PR #267, docs/telegram/BOT_PUBLISHING_PLAN.md | — |
