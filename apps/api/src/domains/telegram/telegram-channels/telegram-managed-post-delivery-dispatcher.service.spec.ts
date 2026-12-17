@@ -254,6 +254,29 @@ describe('durable publication dispatch', () => {
     expect(test.alerts.notify).toHaveBeenCalledWith(post, 'SENDERS_EXHAUSTED');
   });
 
+  it('does not call the senders exhausted when the deadline cut the switching short', async () => {
+    const test = setup();
+    test.journal.summarise
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null })
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null })
+      .mockResolvedValue({
+        state: 'BLOCKED',
+        retryAt: null,
+        senderRefused: true,
+      });
+    test.publication.publishManagedPost.mockReturnValue(new Promise(() => {}));
+
+    await test.service.dispatch(post);
+    await jest.advanceTimersByTimeAsync(10 * 60_000);
+    await flush();
+
+    expect(test.alerts.notify).toHaveBeenCalledWith(post, 'RETRY');
+    expect(test.alerts.notify).not.toHaveBeenCalledWith(
+      post,
+      'SENDERS_EXHAUSTED',
+    );
+  });
+
   it('continues with the next sender when an earlier claim ended on a sender refusal', async () => {
     const test = setup();
     test.journal.summarise.mockResolvedValue({

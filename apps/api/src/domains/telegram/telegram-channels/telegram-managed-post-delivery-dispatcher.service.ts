@@ -115,6 +115,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
 
   private async run(post: Post, owner: string) {
     const controller = new AbortController();
+    let sendersExhausted = false;
     const execute = async () => {
       const outcome = await this.journal.summarise(
         post.id,
@@ -176,12 +177,16 @@ export class TelegramManagedPostDeliveryDispatcherService {
             post.workspaceId,
             post.telegramChannelId,
           );
-          if (
-            attempt >= MAX_SENDER_ATTEMPTS ||
-            after.state !== 'BLOCKED' ||
-            !('senderRefused' in after && after.senderRefused)
-          )
+          const refused =
+            after.state === 'BLOCKED' &&
+            'senderRefused' in after &&
+            after.senderRefused;
+          // Only the end of this loop means that the senders ran out; a
+          // deadline or an abort leaves the post to the ordinary retry.
+          if (attempt >= MAX_SENDER_ATTEMPTS || !refused) {
+            sendersExhausted = refused;
             throw error;
+          }
           // Only this claim's refusals are excluded: after a retry delay the
           // same sender may have its rights back.
           for (const sender of await this.journal.refusedSenders(
@@ -248,7 +253,9 @@ export class TelegramManagedPostDeliveryDispatcherService {
       });
       const alertState =
         outcome.state === 'BLOCKED' && outcome.senderRefused
-          ? 'SENDERS_EXHAUSTED'
+          ? sendersExhausted
+            ? 'SENDERS_EXHAUSTED'
+            : 'RETRY'
           : outcome.state === 'UNKNOWN' || outcome.state === 'BLOCKED'
             ? outcome.state
             : 'RETRY';
