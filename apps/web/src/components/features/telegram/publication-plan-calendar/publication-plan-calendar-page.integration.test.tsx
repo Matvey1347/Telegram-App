@@ -225,4 +225,24 @@ describe("PublicationPlanCalendarPage slot events", () => {
     expect(await screen.findByText("Slot conflict")).toBeTruthy();
     expect(screen.getAllByText("Channel B").length).toBeGreaterThan(0);
   });
+
+  it("shows 7 placements of one deal as one tile worth the whole deal and lists channels on click", async () => {
+    const shares = ["12.01", "8.16", "16.89", "17.96", "35.89", "11.35", "23.74"];
+    await renderWith(shares.map((share, index) => ({
+      ...ad(`p${index}`, `channel-${index}`, "@Dimaa0022"),
+      slotId: null,
+      scheduledAt: `${date}T18:30:00.000Z`,
+      adSaleId: "sale-1",
+      dealAmount: { amount: "126", currency: "UAH" },
+      placementAmount: { amount: share, currency: "UAH" },
+    })));
+
+    const tiles = await screen.findAllByRole("button", { name: /@Dimaa0022/ });
+    expect(tiles).toHaveLength(1);
+    expect(within(tiles[0]).getByText("7 кан.")).toBeTruthy();
+    expect(within(tiles[0]).getByText("126 UAH")).toBeTruthy();
+    fireEvent.click(tiles[0]);
+    expect(await screen.findByText("Publications in this slot")).toBeTruthy();
+    expect(screen.getByText(/16[.,]89/)).toBeTruthy();
+  });
 });

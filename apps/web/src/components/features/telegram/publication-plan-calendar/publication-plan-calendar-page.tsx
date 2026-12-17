@@ -27,6 +27,8 @@ import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { EventMarker, PublicationCalendarSlotModal } from "./publication-calendar-slot-modal";
+import { DealGroupMarker } from "./publication-calendar-deal-marker";
+import { groupDealEvents } from "./publication-calendar-deal-groups";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 import {
   calendarDateKey,
@@ -390,10 +392,10 @@ function PublicationPlanCalendar() {
                               events,
                             }];
                           }),
-                          ...outside.map((event) => ({
+                          ...groupDealEvents(outside).map((group) => ({
                             type: "outside" as const,
-                            scheduledAt: event.scheduledAt,
-                            event,
+                            scheduledAt: group[0].scheduledAt,
+                            group,
                           })),
                         ]
                           .sort((left, right) =>
@@ -401,12 +403,16 @@ function PublicationPlanCalendar() {
                           )
                           .map((entry) => {
                             if (entry.type === "outside") {
-                              const { event } = entry;
+                              const { group } = entry;
+                              const event = group[0];
                               return (
                                 <button
                                   key={event.id}
                                   type="button"
-                                  onClick={() => openEvent(event)}
+                                  onClick={() => {
+                                    if (group.length > 1) setConflictEvents(group);
+                                    else openEvent(event);
+                                  }}
                                   className={`grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5 rounded-md border border-dashed px-1.5 py-1 text-left text-[10px] font-medium ${vpConflicts.includes(event) ? "border-rose-700 bg-rose-950/30 text-rose-100" : eventTone(event)}`}
                                 >
                                   <span className="shrink-0">
@@ -415,13 +421,15 @@ function PublicationPlanCalendar() {
                                   <span className="min-w-0 flex-1 truncate">
                                     {event.title}
                                   </span>
-                                  <span className="col-span-2"><EventMarker event={event} /></span>
+                                  <span className="col-span-2"><DealGroupMarker group={group} /></span>
                                 </button>
                               );
                             }
                             const { slot, events } = entry;
                             const conflicting = conflictingSlotEvents(events);
                             const conflict = conflicting.length > 0;
+                            const dealGroups = groupDealEvents(events);
+                            const singleDeal = dealGroups.length === 1 && !conflict ? dealGroups[0] : null;
                             return (
                               <button
                                 key={`${slot.slotId}:${slot.scheduledAt}`}
@@ -435,13 +443,17 @@ function PublicationPlanCalendar() {
                               >
                                 <span className="shrink-0">{slot.time}</span>
                                 <span className="min-w-0 flex-1 truncate">
-                                  {events.length === 1
+                                  {events.length === 1 || singleDeal
                                     ? events[0].title
                                     : "Ad slot"}
                                 </span>
                                 {events.length ? (
                                   <span className="col-span-2 flex min-w-0 items-center gap-1">
-                                    <EventMarker event={events[0]} showDealAmount={events.length === 1} />
+                                    {singleDeal ? (
+                                      <DealGroupMarker group={singleDeal} />
+                                    ) : (
+                                      <EventMarker event={events[0]} showDealAmount={events.length === 1} />
+                                    )}
                                     {conflict ? <TriangleAlert className="shrink-0" size={11} /> : null}
                                   </span>
                                 ) : null}
