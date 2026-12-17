@@ -266,52 +266,11 @@ describe("SaleDetailsModal", () => {
     );
   });
 
-  describe("save feedback", () => {
-    const baseProps = {
-      open: true,
-      sale,
-      accounts: [],
-      channels: [{ id: "channel-1", title: "Psychology" }] as never[],
-      productsByChannelId: {},
-      settings: undefined,
-      rates: undefined,
-      onAction: vi.fn(),
-    };
-    const loader = () => document.querySelector("[data-modal-loader]");
-
-    it("shows the body loader while saving, then closes on success without a Processing toast", async () => {
-      const user = userEvent.setup();
-      let release: () => void = () => undefined;
-      const onSave = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
-      const onClose = vi.fn();
-      render(<SaleDetailsModal {...baseProps} onSave={onSave} onClose={onClose} />);
-      await user.click(screen.getByRole("button", { name: "Edit placement Psychology" }));
-      await user.click(screen.getByRole("button", { name: "Save changes" }));
-      await waitFor(() => expect(loader()).not.toBeNull());
-      expect(onClose).not.toHaveBeenCalled();
-      expect(screen.queryByText(/Saving deal changes/i)).toBeNull();
-      release();
-      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-      expect(loader()).toBeNull();
-    });
-
-    it("keeps the deal open with its draft and no loader when saving fails", async () => {
-      const user = userEvent.setup();
-      const onSave = vi.fn().mockRejectedValue(new Error("Server rejected the save"));
-      const onClose = vi.fn();
-      render(<SaleDetailsModal {...baseProps} onSave={onSave} onClose={onClose} />);
-      await user.click(screen.getByRole("button", { name: "Edit placement Psychology" }));
-      await user.click(screen.getByRole("button", { name: "Save changes" }));
-      await waitFor(() => expect(screen.getByText("Server rejected the save")).toBeInTheDocument());
-      expect(loader()).toBeNull();
-      expect(onClose).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
-    });
-  });
-
   it("saves the selected publication date after finance accounts refresh", async () => {
     const user = userEvent.setup();
-    const onSave = vi.fn().mockResolvedValue(undefined);
+    let finish!: () => void;
+    const onSave = vi.fn().mockRejectedValueOnce(new Error("Server rejected changes"))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     const props = {
       open: true,
       onClose: vi.fn(),
@@ -329,8 +288,19 @@ describe("SaleDetailsModal", () => {
     await user.click(screen.getAllByRole("button", { name: /^26$/ })[0]);
 
     rerender(<SaleDetailsModal {...props} accounts={[{ id: "finance-account" } as never]} />);
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
+    const save = screen.getByRole("button", { name: "Save changes" });
+    await user.click(save);
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Server rejected changes")).toBeInTheDocument();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    await user.click(save);
+    expect(save).toHaveAttribute("aria-busy", "true");
+    expect(save).toBeDisabled();
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.queryByText(/Processing|Saving deal changes/i)).toBeNull();
+    finish();
+    expect(await screen.findByText("Deal changes saved.")).toBeInTheDocument();
+    expect(props.onClose).toHaveBeenCalledOnce();
     expect(onSave).toHaveBeenCalledWith(
       sale,
       expect.objectContaining({
@@ -817,7 +787,9 @@ describe("SaleDetailsModal", () => {
 
   it("edits one shared post and saves it for every linked placement", async () => {
     const user = userEvent.setup();
-    const onUpdateSharedPost = vi.fn().mockResolvedValue(undefined);
+    let finish!: () => void;
+    const onUpdateSharedPost = vi.fn().mockRejectedValueOnce(new Error("Server rejected changes"))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     const onClose = vi.fn();
     const source = sale as unknown as Record<string, unknown> & {
       placements: Array<Record<string, unknown>>;
@@ -863,11 +835,19 @@ describe("SaleDetailsModal", () => {
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "Updated campaign");
-    await user.click(
-      screen.getByRole("button", { name: "Update in all channels" }),
-    );
-
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const save = screen.getByRole("button", { name: "Update in all channels" });
+    await user.click(save);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Server rejected changes")).toBeInTheDocument();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    await user.click(save);
+    expect(save).toHaveAttribute("aria-busy", "true");
+    expect(save).toBeDisabled();
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.queryByText(/Processing|Saving deal changes/i)).toBeNull();
+    finish();
+    expect(await screen.findByText("Shared post updated.")).toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledOnce();
     await waitFor(() =>
       expect(onUpdateSharedPost).toHaveBeenCalledWith(
         sharedSale,

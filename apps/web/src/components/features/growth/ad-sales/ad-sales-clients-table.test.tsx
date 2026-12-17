@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render-with-providers";
@@ -158,7 +158,9 @@ describe("AdSalesClientsTable", () => {
 
   it("shows one Telegram username, profile link, description, and saves client details", async () => {
     const user = userEvent.setup();
-    const onUpdateClient = vi.fn().mockResolvedValue({});
+    let finish!: () => void;
+    const onUpdateClient = vi.fn().mockRejectedValueOnce(new Error("Client unavailable"))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     renderWithProviders(
       <AdSalesClientsTable
         clients={[
@@ -222,7 +224,16 @@ describe("AdSalesClientsTable", () => {
     await user.type(description, "Important recurring client");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(screen.queryByLabelText("Description")).toBeNull();
+    expect(await screen.findByText("Client unavailable")).toBeInTheDocument();
+    expect(description).toHaveValue("Important recurring client");
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.queryByText(/Processing|Saving/i)).toBeNull();
+    finish();
+    await waitFor(() => expect(screen.queryByLabelText("Description")).toBeNull());
+    expect(screen.getByText("Client saved.")).toBeInTheDocument();
 
     expect(onUpdateClient).toHaveBeenCalledWith(
       "client-1",

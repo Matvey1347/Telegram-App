@@ -81,60 +81,39 @@ function dialogs(overrides: Partial<Parameters<typeof AdSalesPostLinkDialogs>[0]
   return setters;
 }
 
-const loader = () => document.querySelector("[data-modal-loader]");
-
-it("create post: loader and disabled footer while saving, then closes with one alert", async () => {
-  let release: (value: unknown) => void = () => undefined;
-  vi.mocked(telegramAdSalesApi.createManagedPostFromPlacement).mockReturnValue(
-    new Promise((resolve) => { release = resolve; }) as never,
-  );
-  const setters = dialogs({ postEditorPlacement: { saleId: "s", placementId: "p" } });
-  fireEvent.click(screen.getByRole("button", { name: "Create post" }));
-  await waitFor(() => expect(loader()).not.toBeNull());
-  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-  expect(setters.setPostEditorPlacement).not.toHaveBeenCalled();
-  release({ telegramChannelId: "c" });
-  await waitFor(() => expect(setters.setPostEditorPlacement).toHaveBeenCalledWith(null));
-  expect(screen.getByText("Post created.")).toBeInTheDocument();
-});
-
-it("create post: failure keeps the modal open with an error alert and no loader", async () => {
-  vi.mocked(telegramAdSalesApi.createManagedPostFromPlacement).mockRejectedValue(new Error("Channel offline"));
-  const setters = dialogs({ postEditorPlacement: { saleId: "s", placementId: "p" } });
-  fireEvent.click(screen.getByRole("button", { name: "Create post" }));
-  await waitFor(() => expect(screen.getByText("Channel offline")).toBeInTheDocument());
-  expect(loader()).toBeNull();
-  expect(setters.setPostEditorPlacement).not.toHaveBeenCalled();
-  expect(screen.getByDisplayValue("Ad post")).toBeInTheDocument();
-});
-
 const assignment = {
   saleId: "s", placementId: "p", channelTitle: "Chan", slotDateLabel: "Mon",
   posts: [{ id: "post-1", title: "Post one", kind: "managed" as const, status: "PUBLISHED", dateValue: "" }],
 };
 
-it("link post: loader while saving, closes after success", async () => {
-  let release: (value: unknown) => void = () => undefined;
+it.each([
+  ["Create post", "Cancel", "Post created."],
+  ["Save", "Skip for now", "Post linked."],
+])("%s preserves the draft after failure and closes after retry", async (label, cancel, message) => {
+  const create = label === "Create post";
+  const setters = dialogs(create
+    ? { postEditorPlacement: { saleId: "s", placementId: "p" } }
+    : { pastSlotAssignment: assignment, selectedPastPostId: "post-1" });
+  const close = create ? setters.setPostEditorPlacement : setters.setPastSlotAssignment;
+  const request = create ? telegramAdSalesApi.createManagedPostFromPlacement : telegramAdSalesApi.reconcileSale;
   vi.mocked(telegramAdSalesApi.attachManagedPost).mockResolvedValue({} as never);
-  vi.mocked(telegramAdSalesApi.reconcileSale).mockReturnValue(
-    new Promise((resolve) => { release = resolve; }) as never,
+  let finish!: () => void;
+  vi.mocked(request).mockRejectedValueOnce(new Error("Channel offline")).mockReturnValueOnce(
+    new Promise(resolve => { finish = () => resolve({ telegramChannelId: "c", placements: [] }); }) as never,
   );
-  const setters = dialogs({ pastSlotAssignment: assignment, selectedPastPostId: "post-1" });
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(loader()).not.toBeNull());
-  expect(screen.getByRole("button", { name: "Skip for now" })).toBeDisabled();
-  expect(setters.setPastSlotAssignment).not.toHaveBeenCalled();
-  release({ placements: [] });
-  await waitFor(() => expect(setters.setPastSlotAssignment).toHaveBeenCalledWith(null));
-  expect(screen.getByText("Post linked.")).toBeInTheDocument();
-});
-
-it("link post: failure keeps the modal open and the chosen post", async () => {
-  vi.mocked(telegramAdSalesApi.attachManagedPost).mockRejectedValue(new Error("Already linked"));
-  const setters = dialogs({ pastSlotAssignment: assignment, selectedPastPostId: "post-1" });
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(screen.getByText("Already linked")).toBeInTheDocument());
-  expect(loader()).toBeNull();
-  expect(setters.setPastSlotAssignment).not.toHaveBeenCalled();
-  expect(setters.setSelectedPastPostId).not.toHaveBeenCalled();
+  const submit = screen.getByRole("button", { name: label });
+  fireEvent.click(submit);
+  expect(await screen.findByText("Channel offline")).toBeInTheDocument();
+  expect(document.querySelector("[data-modal-loader]")).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  if (create) expect(screen.getByDisplayValue("Ad post")).toBeInTheDocument();
+  else expect(setters.setSelectedPastPostId).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+  expect(screen.getByRole("button", { name: cancel })).toBeDisabled();
+  expect(screen.queryByText(/Processing|Saving/i)).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  finish();
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(close).toHaveBeenCalledWith(null);
 });
