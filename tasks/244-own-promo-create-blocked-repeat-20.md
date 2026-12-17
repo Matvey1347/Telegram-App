@@ -3,7 +3,7 @@ id: 244
 title: Повтор задачи 20: own channels promoted не создаётся на проде (Create молча отказывает)
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 36
 depends: [20]
 links: apps/web/src/components/features/growth/ad-campaigns/cross-promotion-plan-modal.tsx, apps/web/src/components/features/growth/ad-campaigns/cross-promotion-submit-validation.ts, apps/web/src/components/features/growth/ad-campaigns/own-promotion-publications.ts
