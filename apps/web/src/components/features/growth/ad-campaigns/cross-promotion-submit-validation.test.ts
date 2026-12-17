@@ -59,4 +59,9 @@ describe("cross-promotion submit validation", () => {
     const form = argumentsFor({ publisherSettings: { ...noFormat, formatIds: { publisher: "format" } } });
     expect(canSubmitCrossPromotion({ ...form, productsByChannelId })).toBe(true);
   });
+
+  it("does not require a format for own-channel promotions, which have no format selector", () => {
+    const productsByChannelId = { publisher: [{ id: "format" }] };
+    expect(canSubmitCrossPromotion({ ...argumentsFor(), kind: "OWN_CHANNELS", productsByChannelId, ownPosts: [post] })).toBe(true);
+  });
 });

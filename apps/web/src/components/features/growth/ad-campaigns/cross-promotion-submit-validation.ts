@@ -45,7 +45,9 @@ export function canSubmitCrossPromotion({
   publicationPost: TelegramSystemBotPostDraft | undefined | null;
   ownPosts: ReadonlyArray<TelegramSystemBotPostDraft | undefined | null>;
 }): boolean {
+  // "Own channels" has no format selector in the UI, so a format is never required there.
   const hasFormats = (ids: string[], settings: CrossPromotionPlacementSettingsValue) =>
+    kind === "OWN_CHANNELS" ||
     ids.every((id) => !productsByChannelId[id]?.length || Boolean(settings.formatIds[id]));
 
   if (
