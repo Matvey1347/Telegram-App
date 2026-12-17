@@ -252,6 +252,29 @@ export function UserSupportModal({
       onClose={onClose}
       loading={grant.isPending || repair.isPending}
       title={`Support · ${displayName}`}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+          <Button disabled={!planId} onClick={() => grant.mutate()}>
+            Gift access
+          </Button>
+          {user?.profile ? (
+            <>
+              <Button onClick={() => repair.mutate({ resetOnboarding: false })}>
+                Save profile
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => repair.mutate({ resetOnboarding: true })}
+              >
+                Reset onboarding
+              </Button>
+            </>
+          ) : null}
+        </div>
+      }
     >
       <div className="space-y-5">
         <section>
@@ -287,14 +310,6 @@ export function UserSupportModal({
               </Select>
             </FormField>
           </div>
-          <Button
-            className="mt-2"
-            loading={grant.isPending}
-            disabled={!planId}
-            onClick={() => grant.mutate()}
-          >
-            Gift access
-          </Button>
           {grant.isError ? (
             <p className="mt-2 text-sm text-rose-300">
               Could not grant access.
@@ -338,23 +353,6 @@ export function UserSupportModal({
                     ))}
                   </Select>
                 </FormField>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  loading={repair.isPending && repair.variables?.resetOnboarding === false}
-                  disabled={repair.isPending}
-                  onClick={() => repair.mutate({ resetOnboarding: false })}
-                >
-                  Save profile
-                </Button>
-                <Button
-                  variant="secondary"
-                  loading={repair.isPending && repair.variables?.resetOnboarding === true}
-                  disabled={repair.isPending}
-                  onClick={() => repair.mutate({ resetOnboarding: true })}
-                >
-                  Reset onboarding
-                </Button>
               </div>
               {repair.isError ? (
                 <p className="mt-2 text-sm text-rose-300">

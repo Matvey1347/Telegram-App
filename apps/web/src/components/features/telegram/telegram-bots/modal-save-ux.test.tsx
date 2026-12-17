@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ConfiguredSystemBotProfileModal } from "./configured-system-bot-profile-modal";
 import { RuntimeProfileModal } from "./runtime-profile-modal";
@@ -109,5 +110,43 @@ describe("Telegram bot modals save UX", () => {
     rerender(<TelegramBotActionModals {...base} runtimeSaving={false} />);
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByDisplayValue("1:tok")).toBeInTheDocument();
+  });
+});
+
+describe("Telegram bot modals: real save flows", () => {
+  function Harness({ run }: { run: () => Promise<void> }) {
+    const [config, setConfig] = useState<{ bot: never; environment: "LOCAL" } | null>({ bot, environment: "LOCAL" });
+    const [saving, setSaving] = useState(false);
+    return (
+      <RuntimeProfileModal
+        config={config as never}
+        saving={saving}
+        onClose={() => setConfig(null)}
+        onSubmit={() => {
+          setSaving(true);
+          run().then(() => setConfig(null)).catch(() => undefined).finally(() => setSaving(false));
+        }}
+      />
+    );
+  }
+  const submit = () => {
+    fireEvent.change(screen.getByPlaceholderText("Finance Bot"), { target: { value: "Kept" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Update bot name/ }));
+  };
+
+  it("success closes the window", async () => {
+    render(<Harness run={() => Promise.resolve()} />);
+    submit();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Update bot name/ })).toBeNull());
+  });
+
+  it("failure keeps the window, the typed data and shows no loader", async () => {
+    render(<Harness run={() => Promise.reject(new Error("x"))} />);
+    submit();
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.getByDisplayValue("Kept")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Update bot name/ })).toBeInTheDocument();
   });
 });
