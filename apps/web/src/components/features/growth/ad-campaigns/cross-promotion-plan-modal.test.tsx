@@ -237,3 +237,40 @@ it("reopens collapsed My side and names the empty post field after a failed subm
   expect(screen.getByRole("button", { name: /Write manually/ })).toBeVisible();
   expect(screen.getByRole("alert").closest("section")).toHaveClass("border-red-500/70");
 });
+
+it("with a selected channel, reopens My side and the collapsed Partner post 1 to show the empty post error", async () => {
+  const emptyPost = { ...post, text: "" };
+  const initial = {
+    ...savedPlan,
+    publicationPost: { ...emptyPost, formDraft: { ...formDraft, publisherIds: ["own-1"], post: emptyPost } },
+  } as unknown as CrossPromotionPlan;
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal
+        open
+        kind="DIRECT_MUTUAL"
+        initial={initial}
+        mode="edit"
+        channels={[{ id: "own-1", title: "Own channel" } as never]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+        onSaveDraft={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const mySide = await screen.findByRole("button", { name: /My side/ });
+  const partnerPost = await screen.findByRole("button", { name: "Toggle partner post 1" });
+  fireEvent.click(partnerPost);
+  fireEvent.click(mySide);
+  expect(mySide).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(screen.getByRole("button", { name: /^(Update|Create)$/ }));
+  await waitFor(() => expect(mySide).toHaveAttribute("aria-expanded", "true"));
+  expect(screen.getByText(/My side → Post text/)).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Toggle partner post 1" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("alert")).toHaveTextContent("Post text is required.");
+  expect(screen.getByRole("button", { name: /Write manually/ })).toBeVisible();
+});
