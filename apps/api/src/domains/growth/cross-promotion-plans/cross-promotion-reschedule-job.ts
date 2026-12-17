@@ -128,17 +128,28 @@ export class CrossPromotionRescheduleJob implements OnModuleInit {
           }
           continue;
         }
-        await posts
+        const outcome = await posts
           .deleteManagedPost(
             userId,
             placement.telegramChannelId,
             placement.managedPostId,
+            { onlyUnpublished: true },
           )
+          .then(() => 'DELETED' as const)
           .catch((error: unknown) => {
             if (error instanceof HttpException && error.getStatus() === 404)
-              return;
+              return 'DELETED' as const;
+            // 409: it went live after the read; a retry removes it remotely.
+            if (error instanceof HttpException && error.getStatus() === 409)
+              return 'WENT_LIVE' as const;
             throw error;
           });
+        if (outcome === 'WENT_LIVE') {
+          return {
+            status: 'FAILED',
+            errorCode: 'CROSS_PROMOTION_CLEANUP_FAILED',
+          };
+        }
       }
       const freed = await store.finishCleanup(
         workspaceId,
