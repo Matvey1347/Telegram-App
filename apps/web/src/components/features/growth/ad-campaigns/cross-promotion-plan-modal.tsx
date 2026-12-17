@@ -597,7 +597,7 @@ export function CrossPromotionPlanModal({
       // draft. Saving an active/scheduled plan creates a separate editable
       // draft instead of attempting an invalid draft update.
       await onSaveDraft(
-        draftValue as unknown as Record<string, unknown>,
+        { ...draftValue, title: effectiveTitle } as unknown as Record<string, unknown>,
         initial?.status === "DRAFT" ? initial.id : undefined,
       );
       drafts.clearCurrentDraft();

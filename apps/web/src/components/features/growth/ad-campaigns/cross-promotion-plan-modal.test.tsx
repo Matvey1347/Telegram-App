@@ -188,7 +188,7 @@ it("keeps the generated title (not the link name) when a tracking link is select
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
   expect(onSaveDraft).toHaveBeenCalledWith(
-    expect.objectContaining({ title: "" }),
+    expect.objectContaining({ title: expect.stringContaining("@acme") }),
     savedPlan.id,
   );
 });
