@@ -67,7 +67,7 @@
 | 85 | Nexeloq | 1 | Railway: окно остановки при деплое около 0 с и расхождение живого конфига с railway.json | на проде, идёт проверка агентом | PR #90, PR #337, продолжение — задача 97 | — |
 | 94 | Nexeloq | 1 | Пропавшие из очереди Telegram нативные отложенные посты: причина, конечный статус, восстановление | проверено на проде | issue #103, PR #95, PR #104, PR #205, PR #211 | — |
 | 86 | Nexeloq | 1 | Просроченные посты SCHEDULED с удалённым из Telegram отложенным сообщением (статус MISSING) | проверено на проде | PR #95 (e37c4841), issue #94 (GitHub), приёмка 2026-12-13, продолжение в задачах 94, 95 и 96 | — |
-| 1 | Nexeloq | 1 | Перенос времени ВП | на проде, идёт проверка агентом | PR #27, #29, #30, #34, #47, #59, #60, #65, #74, #82; R1c фронт: пункт меню «Move publication time» (PR ниже); R1b3b: allowlist снят (PR ниже), ожидает приёмки на проде | 0 |
+| 1 | Nexeloq | 1 | Перенос времени ВП | проверено на проде | PR #27, #29, #30, #34, #47, #59, #60, #65, #74, #82; R1c фронт: пункт меню «Move publication time» (PR ниже); R1b3b: allowlist снят (PR ниже), ожидает приёмки на проде | 0 |
 | 81 | Nexeloq | 1 | Общий шаг «удалить старое, создать, откатить» в cross-promotion-plan-scheduling до перевода в задания | проверено на проде | PR #77 | — |
 | 97 | Nexeloq | 1 | Claim системной задачи держится 10 минут после остановки контейнера при деплое (lifecycle ВП и метрики встают) | проверено на проде | PR #99, PR #209 | — |
 | 78 | Nexeloq | 1 | ВП: откат неудачного «Опубликовать сейчас» оставляет сообщения в каналах | на проде, идёт проверка агентом | PR #101, PR #327 | — |
@@ -150,7 +150,7 @@
 | 197 | Nexeloq | 1 | Промо: канал необязателен, иконки категорий, выровнять иконку и название в карточках | проверено на проде | задачи 199 (убрать invite link из промо), 200 (замена ссылки), 198 (создание промо из бота) | — |
 | 199 | Nexeloq | 1 | Промо: убрать подстановку invite link из формы и отправки в бота | проверено на проде | PR задачи 197, задача 200 (замена ссылки) | 197 |
 | 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
-| 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | в работе | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
+| 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
 | 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | в очереди | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | проверено на проде | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
@@ -194,13 +194,14 @@
 | 226 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: операции, переводы, категории, бюджет, импорт, подтверждения | на проде, идёт проверка агентом | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
 | 227 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: долги, регулярные платежи, инвестиции, история накоплений | на проде, идёт проверка агентом | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210 |
 | 228 | Nexeloq | 2 | Единый UX сохранения в модалках: финальная проверка и защита от возврата | в очереди | задача 210, задачи 211-227 | 211, 227 |
-| 229 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: аккаунты, боты, эмодзи, шаблоны, редакторы, импорт (часть 3) | на проде, идёт проверка агентом | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210, 221 |
+| 229 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: аккаунты, боты, эмодзи, шаблоны, редакторы, импорт (часть 3) | проверено на проде | задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 210, 221 |
 | 232 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: окно импорта (остаток задачи 226: операция, перевод, импорт) | на проде, идёт проверка агентом | задача 226, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 226 |
 | 233 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 225 (встроенное создание ссылки, промо отправка боту) | в очереди | задача 225 (PR 638), задача 210 | 225 |
 | 234 | Nexeloq | 2 | "Единый UX сохранения в модалках: sync review и startLogin в telegram-account-panels (остаток 229)" | в работе | задача 229, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 229 |
 | 235 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: остаток 227 (долги: создание/погашение; регулярные платежи) | на проде, идёт проверка агентом | задача 227, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 227 |
 | 240 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 216 (ссылка на пост Telegram, ручная коррекция аналитики, восстановление из истории) | в очереди | задача 216 (срез 1: перенос, группы, публикация, расписание, сброс в черновики), задача 210 | 216 |
 | 245 | Nexeloq | 2 | "Единый UX модалок: медиа AI Posting и энциклопедия креативов (остаток 222)" | в очереди | задача 222, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 222 |
+| 9161 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: каналы (часть 2: sync-scope, economics, reimport-delete, system-bot, traffic-attribution, hypotheses, export) | в очереди | — | 218 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | в очереди | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | в очереди | — | 9 |
 | 57 | Nexeloq | 3 | Защита агентов от prompt injection и подтверждения | в очереди | — | 9 |
