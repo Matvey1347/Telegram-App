@@ -55,14 +55,13 @@ function CrmTagDeletion({ tag, onDeleted, onClose }: { tag: EditableTag; onDelet
         telegramCrmKeys.contactDetails(), telegramCrmKeys.inboxConversations(), telegramCrmKeys.inboxLists(), telegramCrmKeys.settings()]) {
         void client.invalidateQueries({ queryKey: key });
       }
+      // No onClose here: the one-click delete already closed itself, and a late
+      // close would dismiss a form the user opened meanwhile.
       onDeleted?.();
-      onClose();
     },
   });
   return <ConfirmDeleteModal open entityName={crmTagDisplayName(tag)}
-    label="Удалить тег" description="Тег будет удалён у всех клиентов рабочего пространства."
-    onConfirm={() => deletion.mutate()} onClose={onClose} autoCloseOnConfirm={false}
-    pending={deletion.isPending} error={deletion.isError ? "Не удалось удалить тег. Попробуйте ещё раз." : undefined} />;
+    onConfirm={() => deletion.mutateAsync()} onClose={onClose} />;
 }
 
 function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () => void }) {

@@ -77,7 +77,7 @@ describe("PublicationSchedulesModal", () => {
     expect(screen.getByLabelText("Slot 3 title")).toHaveValue("Third ad");
   });
 
-  it("requires confirmation before deleting a schedule from its card", async () => {
+  it("deletes a schedule from its card in one click", async () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([
       {
@@ -118,10 +118,7 @@ describe("PublicationSchedulesModal", () => {
     expect(screen.getByText(/🇺🇦 Europe\/Kyiv · 09:00/)).toBeInTheDocument();
     expect(removeButton).toHaveClass("bg-red-600");
     await user.click(removeButton);
-    expect(mocks.remove).not.toHaveBeenCalled();
-
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
 
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce());
     expect(mocks.remove.mock.calls[0]?.[0]).toBe("schedule-1");
@@ -272,34 +269,26 @@ describe("PublicationSchedulesModal", () => {
       expect(screen.getByRole("button", { name: "Save schedule" })).toBeEnabled();
     });
 
-    it("shows the loader and disabled footer while deleting, with no loading toast", async () => {
+    it("deletes at once with no dialog and reports success by alert", async () => {
       const user = userEvent.setup();
-      let release: (value: unknown) => void = () => undefined;
       mocks.list.mockResolvedValue([schedule]);
-      mocks.remove.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+      mocks.remove.mockResolvedValue({ success: true });
       renderModal();
       await user.click(await screen.findByRole("button", { name: "Delete Main plan" }));
-      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
-      await waitFor(() => expect(loader()).not.toBeNull());
-      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      await waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce());
+      expect(screen.queryByRole("button", { name: "Confirm deletion" })).toBeNull();
       expect(mocks.pushToast).not.toHaveBeenCalledWith(expect.anything(), "loading");
-      release({ success: true });
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Confirm deletion" })).toBeNull());
-      expect(mocks.pushToast).toHaveBeenCalledWith("Schedule deleted", "success");
+      await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledWith("Schedule deleted", "success"));
     });
 
-    it("keeps the delete confirmation open when deleting fails, closes it on success", async () => {
+    it("reports a failed delete by an error alert", async () => {
       const user = userEvent.setup();
       mocks.list.mockResolvedValue([schedule]);
-      mocks.remove.mockRejectedValueOnce(new Error("nope")).mockResolvedValueOnce({ success: true });
+      mocks.remove.mockRejectedValueOnce(new Error("nope"));
       renderModal();
       await user.click(await screen.findByRole("button", { name: "Delete Main plan" }));
-      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
       await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledWith("Could not delete schedule", "error"));
-      await waitFor(() => expect(loader()).toBeNull());
-      expect(screen.getByRole("button", { name: "Confirm deletion" })).toBeEnabled();
-      await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Confirm deletion" })).toBeNull());
+      expect(screen.queryByRole("button", { name: "Confirm deletion" })).toBeNull();
     });
   });
 });

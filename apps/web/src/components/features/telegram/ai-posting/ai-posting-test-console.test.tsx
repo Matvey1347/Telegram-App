@@ -359,8 +359,7 @@ describe("AiPostingTestConsole", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Очистить/ }),
     );
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Очистить историю" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() =>
       expect(api.delete).toHaveBeenCalledWith(
         "/telegram-channels/channel-1/ai-posting/test-runs",

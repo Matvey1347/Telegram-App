@@ -115,7 +115,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
         pending={autoPlannerBusy}
         onConfirm={async () => {
           if (!deletingPlannerFormat) return;
-          const ok = await runPlannerMutation(
+          return await runPlannerMutation(
             () =>
               telegramChannelsApi.deletePostPlannerFormat(
                 channelId,
@@ -123,7 +123,6 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
               ),
             t("telegram.posts.calendar.formatDeleted"),
           );
-          if (ok) setDeletingPlannerFormat(null);
         }}
       />
       {customEmojiPacksOpen ? (
@@ -173,7 +172,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
         pending={autoPlannerBusy}
         onConfirm={async () => {
           if (!deletingPlannerSlotGroup) return;
-          const ok = await runPlannerMutation(
+          return await runPlannerMutation(
             async () => {
               const result =
                 await telegramChannelsApi.mutatePostPlannerSlotsWithProgress(
@@ -184,23 +183,10 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
                   })),
                   () => undefined,
                 );
-              // A partially failed batch keeps the confirmation open with an error,
-              // but drops the already deleted slots so a retry only sends the rest.
+              // A partially failed batch refreshes the calendar so the already
+              // deleted slots disappear, then reports the error (no retry dialog).
               if (result.failedCount) {
-                const deletedIds = new Set(
-                  (result.results ?? [])
-                    .filter((item) => item.success && item.slotId)
-                    .map((item) => item.slotId),
-                );
-                if (deletedIds.size) {
-                  setDeletingPlannerSlotGroup({
-                    ...deletingPlannerSlotGroup,
-                    slots: deletingPlannerSlotGroup.slots.filter(
-                      (slot) => !deletedIds.has(slot.id),
-                    ),
-                  });
-                  await invalidatePlannerCalendar();
-                }
+                if (result.successCount) await invalidatePlannerCalendar();
                 throw new Error(t("telegram.posts.calendar.error.updatePlanner"));
               }
             },
@@ -210,7 +196,6 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
                   count: deletingPlannerSlotGroup.slots.length,
                 }),
           );
-          if (ok) setDeletingPlannerSlotGroup(null);
         }}
       />
       {postView === "ai-posting" ? (
@@ -237,12 +222,9 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
             ? t("telegram.posts.editor.deleteScheduledDescription")
             : t("telegram.posts.editor.deleteDescription")
         }
-        onConfirm={() => {
-          if (!deletingPost) return;
-          const postToDelete = deletingPost;
-          setDeletingPost(null);
-          void deletePosts([postToDelete]);
-        }}
+        onConfirm={() =>
+          deletingPost ? deletePosts([deletingPost]) : undefined
+        }
       />
       {movingPost ? (
         <MovePostModal
@@ -385,11 +367,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
             ? t("telegram.posts.editor.deleteSelectedScheduledDescription")
             : t("telegram.posts.editor.deleteSelectedDescription")
         }
-        onConfirm={() => {
-          const postsToDelete = [...selectedPosts];
-          setBulkDeleteOpen(false);
-          void deletePosts(postsToDelete);
-        }}
+        onConfirm={() => deletePosts([...selectedPosts])}
       />
     </>
   );
