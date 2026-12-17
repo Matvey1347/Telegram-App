@@ -10,6 +10,7 @@ describe('TelegramAdSalesCatalogController write authorization', () => {
       deactivateProduct: jest.fn().mockResolvedValue({}),
       updateChannelPricing: jest.fn().mockResolvedValue({}),
       upsertPolicy: jest.fn().mockResolvedValue({}),
+      recommendPolicy: jest.fn().mockResolvedValue({}),
     };
     const settings = { update: jest.fn().mockResolvedValue({}) };
     const authorization = {
@@ -33,6 +34,7 @@ describe('TelegramAdSalesCatalogController write authorization', () => {
     await expect(controller.deactivateProduct(user, 'p1')).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.updateChannelPricing(user, 'c1', d)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.upsertPolicy(user, 'c1', d)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.recommendPolicy(user, 'c1', d)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.updateWorkspaceSettings(user, d)).rejects.toBeInstanceOf(ForbiddenException);
     expect(Object.values(service).every((f) => f.mock.calls.length === 0)).toBe(true);
     expect(settings.update).not.toHaveBeenCalled();
@@ -43,6 +45,8 @@ describe('TelegramAdSalesCatalogController write authorization', () => {
     await controller.createProduct(user, 'c1', {} as never);
     await controller.upsertPolicy(user, 'c1', {} as never);
     expect(service.createProduct).toHaveBeenCalled();
+    await controller.recommendPolicy(user, 'c1', {} as never);
     expect(service.upsertPolicy).toHaveBeenCalled();
+    expect(service.recommendPolicy).toHaveBeenCalled();
   });
 });
