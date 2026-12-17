@@ -1,6 +1,10 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const common = {
+  "adSale.uncertain": "The sale may have been created. Check the sales list.",
+  "adSale.viewSales": "View sales",
+  "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",
+  "adSale.differentSale": "Start a different sale",
   "aiUsage.candidate_offers_only": "Candidate first-offer operations only",
   "aiUsage.candidate_history_scope": "History filter only. Financial totals above retain the selected category scope.",
   "aiUsage.candidate_preparation": "Candidate preparation",
@@ -434,10 +438,9 @@ const common = {
   "common.operation.info": "Operation completed.",
   "common.loadingTranslations": "Loading translations…",
   "common.closeDialog": "Close dialog",
-  "common.confirmDeletion": "Confirm deletion",
-  "common.typeToConfirm": "Type {name} to confirm deletion.",
-  "common.deleteConfirmationQuestion":
-    "Are you sure you want to delete {name}?",
+  "common.deleted": "Deleted.",
+  "common.confirmAction": "Confirm",
+  "common.confirmActionQuestion": "Are you sure: {name}?",
   "common.error.short": "Something went wrong.",
   "common.empty": "No data yet.",
   "common.success": "Success",

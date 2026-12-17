@@ -22,9 +22,10 @@ import { useAppToast } from "@/providers/toast-provider";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { SystemBrandLogo } from "@/components/layout/system-brand-logo";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
-import { AppNavigation } from "@/components/layout/app-navigation";
+import { AppNavigation, canOpenNavigationPath } from "@/components/layout/app-navigation";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
 import { GlobalRefreshButton } from "@/components/layout/global-refresh-button";
+import { useLastPageMemory } from "@/hooks/use-last-page-memory";
 import { useSystemBotWorkspaceSync } from "@/components/layout/use-system-bot-workspace-sync";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
@@ -201,6 +202,16 @@ export function AppShell({ children }: {
       "operations.viewSystemLogs",
     ) ??
     (activeWorkspace?.role === "owner" || activeWorkspace?.role === "admin");
+  // Only a workspace confirmed by the loaded list may drive the last-page memory (no stale localStorage id).
+  useLastPageMemory(
+    activeWorkspace && selectedWorkspaceId === activeWorkspace.id ? activeWorkspace.id : null,
+    (path) =>
+      canOpenNavigationPath(path, {
+        canViewAdmin: canViewSystemLogs,
+        effectiveFeatureIds: activeWorkspace?.access?.featureIds,
+        effectivePermissionKeys: activeWorkspace?.access?.permissionKeys,
+      }),
+  );
   const canViewNotifications =
     activeWorkspace?.role === "owner" ||
     Boolean(

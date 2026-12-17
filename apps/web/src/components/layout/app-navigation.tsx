@@ -157,6 +157,35 @@ function ItemLink({
   );
 }
 
+type NavigationAccess = {
+  canViewAdmin: boolean;
+  effectiveFeatureIds?: readonly string[];
+  effectivePermissionKeys?: readonly string[];
+};
+
+function itemAllowed(item: NavigationItem, access: NavigationAccess) {
+  const { effectiveFeatureIds, effectivePermissionKeys, canViewAdmin } = access;
+  const featureOk =
+    !effectiveFeatureIds ||
+    ((!item.featureId || effectiveFeatureIds.includes(item.featureId)) &&
+      (!item.featureIds || item.featureIds.some((id) => effectiveFeatureIds.includes(id))));
+  const permissionOk =
+    !item.permissionIds ||
+    (effectivePermissionKeys ? item.permissionIds.some((id) => effectivePermissionKeys.includes(id)) : canViewAdmin);
+  return featureOk && permissionOk && (!item.adminOnly || canViewAdmin);
+}
+
+/** True when the sidebar section owning `path` is visible for this workspace access (used to validate a restored page). */
+export function canOpenNavigationPath(path: string, access: NavigationAccess) {
+  const items = [...primaryItems, ...groups.flatMap((group) => group.children)];
+  const owner = items
+    .filter((item) => item.href !== "/" && routeIsActive(path, item.href))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+  // Sections without a sidebar entry (e.g. channel networks) follow the Telegram resources feature.
+  const fallback = owner ?? items.find((item) => item.href === "/telegram-channels");
+  return Boolean(fallback && itemAllowed(fallback, access));
+}
+
 export function AppNavigation({
   pathname,
   canViewAdmin,

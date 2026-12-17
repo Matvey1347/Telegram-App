@@ -1,127 +1,73 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
-import { Modal } from "./modal";
+import { useEffect, useRef } from "react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { Button } from "./buttons";
+import { useAppToast } from "@/providers/toast-provider";
 
+// A caller that reports its own outcome resolves with `false` or a
+// useModalAction result ({ status }); it already showed its own alert.
+function isFailedOutcome(outcome: unknown) {
+  if (outcome === false) return true;
+  return typeof (outcome as { status?: unknown } | null | undefined)?.status === "string";
+}
+
+/**
+ * One-click delete (R268). There is no "are you sure" dialog any more: when
+ * `open` turns true the delete runs immediately, then `onClose` resets the
+ * caller's state. A success alert is shown for async deletes; failures are
+ * announced by the API layer (or by `error` for callers that mutate without
+ * awaiting). Kept under the old name so every caller keeps one seam; the
+ * `entityName`/`label`/`description` props are accepted but no longer shown.
+ */
 export function ConfirmDeleteModal({
   open,
   onClose,
   onConfirm,
-  entityName,
-  label,
-  description,
-  autoCloseOnConfirm = true,
-  pending = false,
   error,
 }: {
   open: boolean;
   onClose: () => void;
   onConfirm: () => void | Promise<unknown>;
-  entityName: string;
+  entityName?: string;
   label?: string;
   description?: string;
   autoCloseOnConfirm?: boolean;
   pending?: boolean;
   error?: string;
 }) {
-  if (!open) return null;
-  return (
-    <ConfirmDeleteModalContent
-      onClose={onClose}
-      onConfirm={onConfirm}
-      entityName={entityName}
-      label={label}
-      description={description}
-      autoCloseOnConfirm={autoCloseOnConfirm}
-      pending={pending}
-      error={error}
-    />
-  );
-}
-
-function ConfirmDeleteModalContent({
-  onClose,
-  onConfirm,
-  entityName,
-  label,
-  description,
-  autoCloseOnConfirm,
-  pending,
-  error,
-}: {
-  onClose: () => void;
-  onConfirm: () => void | Promise<unknown>;
-  entityName: string;
-  label?: string;
-  description?: string;
-  autoCloseOnConfirm: boolean;
-  pending: boolean;
-  error?: string;
-}) {
   const t = useOptionalI18n()?.t;
-  const resolvedLabel =
-    label ?? t?.("common.confirmDeletion") ?? "Confirm deletion";
-  // Default flow: the modal owns the wait. The body shows the loader, success
-  // closes it, a failure leaves it open (the API layer announces the error).
-  const [running, setRunning] = useState(false);
-  const inFlight = useRef(false);
-  const busy = pending || running;
-  const confirm = () => {
-    if (!autoCloseOnConfirm) {
-      void Promise.resolve(onConfirm()).catch(() => undefined);
+  const toast = useAppToast();
+  const started = useRef(false);
+  const latest = useRef({ onConfirm, onClose, toast, deleted: t?.("common.deleted") });
+  latest.current = { onConfirm, onClose, toast, deleted: t?.("common.deleted") };
+
+  useEffect(() => {
+    if (!open) {
+      started.current = false;
       return;
     }
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setRunning(true);
+    if (started.current) return;
+    started.current = true;
     void (async () => {
+      const { onConfirm: run, onClose: close, toast: push, deleted } = latest.current;
       try {
-        await onConfirm();
-        onClose();
+        const result = run();
+        close();
+        if (result && typeof (result as Promise<unknown>).then === "function") {
+          const outcome = await result;
+          // Callers that handle their own failure resolve with `false` or a
+          // `{ status: "error" | "busy" }` result (runPlannerMutation, useModalAction).
+          if (!isFailedOutcome(outcome)) push.pushToast(deleted ?? "Deleted", "success");
+        }
       } catch {
-        // The modal stays open so the action can be retried.
-      } finally {
-        inFlight.current = false;
-        setRunning(false);
+        // The API layer already announced the failure.
       }
     })();
-  };
-  return (
-    <Modal
-      open
-      loading={busy}
-      onClose={() => { if (!busy) onClose(); }}
-      title={t?.("common.confirmDeletion") ?? "Confirm deletion"}
-      titleIcon={<Trash2 size={18} aria-hidden="true" />}
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
-            {t?.("common.cancel") ?? "Cancel"}
-          </Button>
-          <Button
-            variant="danger"
-            loading={busy}
-            aria-busy={busy}
-            onClick={confirm}
-          >
-            <span className="inline-flex items-center gap-2">
-              {resolvedLabel}
-            </span>
-          </Button>
-        </div>
-      }
-    >
-      <p className="mb-3 text-sm text-neutral-300">
-        {t?.("common.deleteConfirmationQuestion", { name: entityName }) ??
-          `Are you sure you want to delete ${entityName}?`}
-      </p>
-      {description ? (
-        <p className="mb-3 text-sm text-amber-300">{description}</p>
-      ) : null}
-      {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
-    </Modal>
-  );
+  }, [open]);
+
+  useEffect(() => {
+    if (error) latest.current.toast.pushToast(error, "error");
+  }, [error]);
+
+  return null;
 }

@@ -11,65 +11,24 @@ import {
 import { PrismaService } from '@api/prisma/prisma.service';
 import type { TelegramPublishingCapabilities } from '@telegram-system/shared';
 
-export type TelegramSourcePermissions = {
-  canPostMessages: boolean;
-  canEditMessages: boolean;
-  canDeleteMessages: boolean;
-  canInviteUsers: boolean;
-  canManageInviteLinks: boolean;
-  canViewStats: boolean;
+import {
+  BOT_API_CAPTION_LIMIT,
+  BOT_API_MESSAGE_LIMIT,
+  TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS,
+  TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
+  TELEGRAM_SYSTEM_BOT_SOURCE_ID,
+  builtInSystemBotDisplayName,
+  dataTypeLabels,
+  isBuiltInSystemBotSource,
+  type AccessInput,
+  type AttributionInput,
+  type TelegramSourcePermissions,
+} from './telegram-source-access.types';
+export {
+  TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
+  TELEGRAM_SYSTEM_BOT_SOURCE_ID,
+  type TelegramSourcePermissions,
 };
-
-type AccessInput = {
-  workspaceId: string;
-  channelId: string;
-  sourceId: string;
-  sourceType: TelegramSourceType;
-  role: TelegramChannelSourceRole;
-  permissions: TelegramSourcePermissions;
-  rawPermissions?: unknown;
-};
-
-type AttributionInput = {
-  workspaceId: string;
-  channelId: string;
-  sourceId: string;
-  sourceType: TelegramSourceType;
-  dataType: TelegramChannelDataType;
-  status?: TelegramDataSourceStatus;
-  sourceDisplayName?: string | null;
-  errorMessage?: string | null;
-  metadata?: unknown;
-};
-
-const dataTypeLabels: Record<TelegramChannelDataType, string> = {
-  CHANNEL_INFO: 'Channel info',
-  POSTS: 'Posts',
-  INVITE_LINKS: 'Invite links',
-  STATS: 'Stats',
-  MEMBERS: 'Members',
-  REACTIONS: 'Reactions',
-  VIEWS: 'Views',
-  OTHER: 'Other',
-};
-const TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS = 50;
-const BOT_API_CAPTION_LIMIT = 1024;
-const BOT_API_MESSAGE_LIMIT = 4096;
-export const TELEGRAM_SYSTEM_BOT_SOURCE_ID = 'system-bot';
-export const TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID = 'system-bot-production';
-
-function isBuiltInSystemBotSource(sourceId: string) {
-  return (
-    sourceId === TELEGRAM_SYSTEM_BOT_SOURCE_ID ||
-    sourceId === TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID
-  );
-}
-
-function builtInSystemBotDisplayName(sourceId: string) {
-  return sourceId === TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID
-    ? 'Production system bot'
-    : 'System bot';
-}
 
 @Injectable()
 export class TelegramSourceAccessService {

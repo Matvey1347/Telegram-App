@@ -3,7 +3,7 @@ id: 9164
 title: ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9164
 depends: [1]
 links: R255; запрос владельца 2026-12-17

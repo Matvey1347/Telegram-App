@@ -1,18 +1,8 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render-with-providers";
 import { DealFinanceTransactionDeleteModal } from "./deal-finance-transaction-delete-modal";
-
-function deferred() {
-  let resolve!: () => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function Harness({ onConfirm }: { onConfirm: (clear: boolean) => Promise<void> }) {
   const [open, setOpen] = useState(true);
@@ -23,32 +13,29 @@ function Harness({ onConfirm }: { onConfirm: (clear: boolean) => Promise<void> }
   );
 }
 
-function confirmDelete() {
-  fireEvent.change(screen.getByPlaceholderText("finance transaction"), { target: { value: "finance transaction" } });
-  fireEvent.click(screen.getByRole("button", { name: "Delete transaction" }));
-}
-
 describe("DealFinanceTransactionDeleteModal", () => {
-  it("shows the body loader with a disabled footer while deleting and closes on success", async () => {
-    const gate = deferred();
-    renderWithProviders(<Harness onConfirm={() => gate.promise} />);
-    confirmDelete();
-    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    expect(screen.queryByText("Deleting…")).toBeNull();
-    gate.resolve();
+  it("has no typed confirmation: one Delete button, the option defaults to keeping the deal value", async () => {
+    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    renderWithProviders(<Harness onConfirm={onConfirm} />);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await screen.findByText("closed");
+    expect(onConfirm).toHaveBeenCalledWith(false);
   });
 
-  it("stays open with the typed confirmation and no loader when deleting fails", async () => {
-    const gate = deferred();
-    renderWithProviders(<Harness onConfirm={() => gate.promise} />);
-    confirmDelete();
-    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
-    gate.reject(new Error("Server said no"));
-    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+  it("passes the checked option", async () => {
+    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    renderWithProviders(<Harness onConfirm={onConfirm} />);
+    fireEvent.click(screen.getByLabelText("Also clear the deal value"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(true));
+  });
+
+  it("stays open and shows an error alert when deleting fails", async () => {
+    renderWithProviders(<Harness onConfirm={() => Promise.reject(new Error("Server said no"))} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await screen.findByText("Server said no");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("finance transaction")).toHaveValue("finance transaction");
-    expect(screen.getByRole("button", { name: "Delete transaction" })).toBeEnabled();
   });
 });

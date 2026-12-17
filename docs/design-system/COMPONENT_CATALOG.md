@@ -63,7 +63,7 @@ input preserves focus, keyboard interaction, disabled state and form behavior.
 ### `Modal`, `ConfirmDeleteModal`
 
 - Import: `@/components/ui/primitives`
-- Use for task modals and destructive confirmation.
+- Use `Modal` for task modals. `ConfirmDeleteModal` is a renderless one-click delete (no confirmation dialog); `ConfirmActionModal` is the confirmation dialog for non-delete actions.
 - Do not hand-roll overlay/focus behavior in feature pages.
 - `loading` shows the body loader (centered over the visible body, header and footer stay uncovered), disables footer buttons and blocks dismissal; see `FORM_PATTERNS.md` "Create, save and delete feedback". `Button` takes `loading` for the in-button spinner.
 - The dialog is capped at 80% of the viewport height (`max-h-[80dvh]`); the body scrolls inside. Put save/cancel actions in the `footer` prop so they stay visible. Never add per-feature height limits or a custom full-screen overlay (`modal-height.test.tsx` enforces the 80dvh cap and the no-custom-overlay rule).
