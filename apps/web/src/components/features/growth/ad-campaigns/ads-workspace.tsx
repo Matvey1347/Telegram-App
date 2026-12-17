@@ -605,11 +605,10 @@ const requestedPromoId = searchParams.get("promoId") || "";
         onConfirm={async () => {
           if (!deleting) return;
           const deletingId = deleting.id;
-          const result = await deleteAction.run(() => deleteMutation.mutateAsync(deletingId), {
+          return deleteAction.run(() => deleteMutation.mutateAsync(deletingId), {
             successMessage: "Campaign deleted.",
             errorMessage: (error) => getErrorMessage(error, "Failed to delete campaign."),
           });
-          if (result.status === "success") setDeleting(null);
         }}
         label="Delete"
       />
@@ -623,11 +622,10 @@ const requestedPromoId = searchParams.get("promoId") || "";
         onConfirm={async () => {
           if (!deletingHypothesis) return;
           const hypothesisId = deletingHypothesis.id;
-          const result = await deleteAction.run(() => deleteHypothesisMutation.mutateAsync(hypothesisId), {
+          return deleteAction.run(() => deleteHypothesisMutation.mutateAsync(hypothesisId), {
             successMessage: "Hypothesis deleted.",
             errorMessage: (error) => getErrorMessage(error, "Failed to delete hypothesis."),
           });
-          if (result.status === "success") setDeletingHypothesis(null);
         }}
         label="Delete"
       />
@@ -640,11 +638,10 @@ const requestedPromoId = searchParams.get("promoId") || "";
         onConfirm={async () => {
           if (!deletingPromo) return;
           const promoId = deletingPromo.id;
-          const result = await deleteAction.run(() => deletePromoMutation.mutateAsync(promoId), {
+          return deleteAction.run(() => deletePromoMutation.mutateAsync(promoId), {
             successMessage: "Promo deleted.",
             errorMessage: (error) => getErrorMessage(error, "Failed to delete promo."),
           });
-          if (result.status === "success") setDeletingPromo(null);
         }}
         label="Delete"
       />

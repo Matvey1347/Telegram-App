@@ -74,4 +74,7 @@ it("shows no dialog or loading toast when deleting fails", async () => {
   await waitFor(() => expect(adCampaignsApi.remove).toHaveBeenCalledWith("campaign"));
   expect(screen.queryByText("Processing")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.getByText("Failed to delete campaign.")).toBeInTheDocument());
+  expect(screen.queryByText("Удалено.")).toBeNull();
+  expect(screen.queryByText("Deleted.")).toBeNull();
 });

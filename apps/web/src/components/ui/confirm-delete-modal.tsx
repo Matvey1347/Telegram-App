@@ -4,10 +4,11 @@ import { useEffect, useRef } from "react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
 
+// A caller that reports its own outcome resolves with `false` or a
+// useModalAction result ({ status }); it already showed its own alert.
 function isFailedOutcome(outcome: unknown) {
   if (outcome === false) return true;
-  const status = (outcome as { status?: unknown } | null | undefined)?.status;
-  return status === "error" || status === "busy";
+  return typeof (outcome as { status?: unknown } | null | undefined)?.status === "string";
 }
 
 /**

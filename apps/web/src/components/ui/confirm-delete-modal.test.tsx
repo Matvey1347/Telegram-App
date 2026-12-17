@@ -35,6 +35,7 @@ describe("ConfirmDeleteModal (one-click delete)", () => {
     ["a resolved success", undefined, true],
     ["a handled failure result (false)", false, false],
     ["a useModalAction error result", { status: "error", error: new Error("boom") }, false],
+    ["a useModalAction success result (it announced itself)", { status: "success", value: 1 }, false],
   ])("announces success only for %s", async (_name, outcome, announced) => {
     pushToast.mockClear();
     const onClose = vi.fn();
