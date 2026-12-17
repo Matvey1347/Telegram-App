@@ -200,6 +200,7 @@
 | 234 | Nexeloq | 2 | "Единый UX сохранения в модалках: sync review и startLogin в telegram-account-panels (остаток 229)" | в работе | задача 229, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 229 |
 | 235 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: остаток 227 (долги: создание/погашение; регулярные платежи) | на проде, идёт проверка агентом | задача 227, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 227 |
 | 240 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 216 (ссылка на пост Telegram, ручная коррекция аналитики, восстановление из истории) | в очереди | задача 216 (срез 1: перенос, группы, публикация, расписание, сброс в черновики), задача 210 | 216 |
+| 245 | Nexeloq | 2 | "Единый UX модалок: медиа AI Posting и энциклопедия креативов (остаток 222)" | в очереди | задача 222, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 222 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | в очереди | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | в очереди | — | 9 |
 | 57 | Nexeloq | 3 | Защита агентов от prompt injection и подтверждения | в очереди | — | 9 |
