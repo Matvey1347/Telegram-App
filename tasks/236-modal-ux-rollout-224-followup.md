@@ -3,7 +3,7 @@ id: 236
 title: Единый UX сохранения в модалках: Nexeloq перекрёстное продвижение (часть 1б, остаток задачи 224)
 project: nexeloq
 stage: 2
-status: in_review
+status: in_progress
 order: 236
 depends: [224]
 links: задача 224, задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
