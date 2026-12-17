@@ -48,7 +48,10 @@ function harness() {
     access,
     recoveryPublisherIds,
     mtprotoClient,
-    deps: { access: { ...access, recoveryPublisherIds }, mtprotoClient } as unknown as Dependencies,
+    deps: {
+      access: { ...access, recoveryPublisherIds },
+      mtprotoClient,
+    } as unknown as Dependencies,
   };
 }
 const queueInput = (
@@ -180,7 +183,10 @@ describe('rescheduler request-scoped Telegram snapshots', () => {
 
   it('confirms all future native posts through one linked reader without opening an inaccessible original sender', async () => {
     const h = harness();
-    h.recoveryPublisherIds.mockResolvedValue(['priority-reader', 'fallback-reader']);
+    h.recoveryPublisherIds.mockResolvedValue([
+      'priority-reader',
+      'fallback-reader',
+    ]);
     h.access.connectedAccount.mockImplementation(
       (_workspace: string, _channel: string, accountId?: string) => {
         if (accountId !== 'priority-reader')
@@ -215,19 +221,37 @@ describe('rescheduler request-scoped Telegram snapshots', () => {
     'moves an overdue queue entry only with exact evidence (%s)',
     async (evidence) => {
       const h = harness();
-      const item = { ...post(0, 'old-sender'), workspaceId: 'workspace', telegramChannelId: 'channel' };
+      const item = {
+        ...post(0, 'old-sender'),
+        workspaceId: 'workspace',
+        telegramChannelId: 'channel',
+      };
       h.recoveryPublisherIds.mockResolvedValue(['priority']);
-      h.mtprotoClient.getScheduledHistory.mockResolvedValue([{
-        id: item.telegramScheduledMessageIds[0], text: item.text, hasMedia: false,
-        date: new Date(item.scheduledAt.getTime() + (evidence === 'wrong-time' ? 1000 : 0)).toISOString(),
-      }]);
+      h.mtprotoClient.getScheduledHistory.mockResolvedValue([
+        {
+          id: item.telegramScheduledMessageIds[0],
+          text: item.text,
+          hasMedia: false,
+          date: new Date(
+            item.scheduledAt.getTime() + (evidence === 'wrong-time' ? 1000 : 0),
+          ).toISOString(),
+        },
+      ]);
       h.mtprotoClient.getManagedPostMessages.mockResolvedValue({
         ...history,
-        recentPublished: evidence === 'published' ? [{ text: item.text, hasMedia: false }] : [],
+        recentPublished:
+          evidence === 'published'
+            ? [{ text: item.text, hasMedia: false }]
+            : [],
         recentPublishedComplete: evidence !== 'incomplete',
       } as never);
-      const verify = verifyOverdueNativeReplacement(h.deps, item as never, channelReference);
-      if (evidence === 'verified') await expect(verify).resolves.toBe('priority');
+      const verify = verifyOverdueNativeReplacement(
+        h.deps,
+        item as never,
+        channelReference,
+      );
+      if (evidence === 'verified')
+        await expect(verify).resolves.toBe('priority');
       else await expect(verify).rejects.toThrow();
     },
   );
@@ -236,22 +260,39 @@ describe('rescheduler request-scoped Telegram snapshots', () => {
     const h = harness();
     h.recoveryPublisherIds.mockResolvedValue(['priority', 'fallback']);
     h.access.connectedAccount.mockImplementation(
-      (_workspace: string, _channel: string, accountId: string) => Promise.resolve({ id: accountId }),
+      (_workspace: string, _channel: string, accountId: string) =>
+        Promise.resolve({ id: accountId }),
     );
-    h.access.accountCredentials.mockImplementation((account: { id: string }) => ({
-      ...credentials, session: account.id,
-    }));
-    const item = { ...post(0, 'old'), scheduledAt: new Date(Date.now() + 120_000) };
+    h.access.accountCredentials.mockImplementation(
+      (account: { id: string }) => ({
+        ...credentials,
+        session: account.id,
+      }),
+    );
+    const item = {
+      ...post(0, 'old'),
+      scheduledAt: new Date(Date.now() + 120_000),
+    };
     h.mtprotoClient.getScheduledHistory
       .mockRejectedValueOnce(new Error('Priority queue unavailable'))
-      .mockResolvedValueOnce([{
-        id: item.telegramScheduledMessageIds[0], text: item.text,
-        date: item.scheduledAt.toISOString(), hasMedia: false,
-      }]);
-    const result = await loadTelegramScheduledQueues(h.deps, queueInput([item]));
+      .mockResolvedValueOnce([
+        {
+          id: item.telegramScheduledMessageIds[0],
+          text: item.text,
+          date: item.scheduledAt.toISOString(),
+          hasMedia: false,
+        },
+      ]);
+    const result = await loadTelegramScheduledQueues(
+      h.deps,
+      queueInput([item]),
+    );
     expect(result.verifiedPublishers.get(item)).toBe('fallback');
-    expect(h.mtprotoClient.getScheduledHistory.mock.calls.map(([params]) => params.session))
-      .toEqual(['priority', 'fallback']);
+    expect(
+      h.mtprotoClient.getScheduledHistory.mock.calls.map(
+        ([params]) => params.session,
+      ),
+    ).toEqual(['priority', 'fallback']);
   });
 
   it.each(['missing', 'wrong-text'])(
@@ -407,20 +448,37 @@ describe('native reschedule deadline admission', () => {
       return ['42'];
     });
     const result = await rescheduleContext.run(
-      { owner: 'owner', signal: new AbortController().signal, confirmedMissingScheduleFor: 'post', scheduledAt },
-      () => publishNativeManagedPost({
-        prisma: { telegramManagedPost: { count: jest.fn().mockResolvedValue(1) } } as never,
-        mtproto: { publishPost } as never,
-        store: { prepare: jest.fn(), start, acknowledged } as never,
-        post: { id: 'post', workspaceId: 'workspace', telegramChannelId: 'channel', telegramScheduledMessageIds: ['17'] } as never,
-        sourceId: 'sender',
-        params: { scheduleAt: scheduledAt } as never,
-        onCancel: jest.fn(),
-      }),
+      {
+        owner: 'owner',
+        signal: new AbortController().signal,
+        confirmedMissingScheduleFor: 'post',
+        scheduledAt,
+      },
+      () =>
+        publishNativeManagedPost({
+          prisma: {
+            telegramManagedPost: { count: jest.fn().mockResolvedValue(1) },
+          } as never,
+          mtproto: { publishPost } as never,
+          store: { prepare: jest.fn(), start, acknowledged } as never,
+          post: {
+            id: 'post',
+            workspaceId: 'workspace',
+            telegramChannelId: 'channel',
+            telegramScheduledMessageIds: ['17'],
+          } as never,
+          sourceId: 'sender',
+          params: { scheduleAt: scheduledAt } as never,
+          onCancel: jest.fn(),
+        }),
     );
     expect(result).toEqual(['42']);
-    expect(start).toHaveBeenCalledWith(expect.objectContaining({ postId: 'post', owner: 'owner' }));
-    expect(acknowledged).toHaveBeenCalledWith(expect.objectContaining({ newMessageIds: ['42'] }));
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ postId: 'post', owner: 'owner' }),
+    );
+    expect(acknowledged).toHaveBeenCalledWith(
+      expect.objectContaining({ newMessageIds: ['42'] }),
+    );
   });
 
   it('rejects an elapsed target before reading ownership', async () => {

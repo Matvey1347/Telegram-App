@@ -154,18 +154,19 @@
 | 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
 | 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | на проде, идёт проверка агентом | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
-| 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | на проде, идёт проверка агентом | — | 33 |
+| 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | проверено на проде | — | 33 |
 | 251 | Nexeloq | 1 | ВП — убрать поле «Promotion title», название только автоматическое | на проде, идёт проверка агентом | — | 249 |
 | 252 | Nexeloq | 1 | После очистки localStorage открывается тестовый workspace вместо рабочего | на проде, идёт проверка агентом | инцидент владельца 2026-12-17 | — |
-| 253 | Nexeloq | 1 | Срочно: ВП Edit promotion — ошибка Post text без видимого поля | в работе | — | 33 |
+| 253 | Nexeloq | 1 | Срочно: ВП Edit promotion — ошибка Post text без видимого поля | на проде, идёт проверка агентом | — | 33 |
 | 254 | Nexeloq | 1 | Срочно: обновление (pull-to-refresh и кнопка) заново тянет все данные и показывает skeleton | на проде, идёт проверка агентом | — | — |
-| 257 | Nexeloq | 1 | Окно New Direct VP крутит «Scheduling…» бесконечно после создания ВП | в работе | R257 | — |
+| 257 | Nexeloq | 1 | Окно New Direct VP крутит «Scheduling…» бесконечно после создания ВП | на проде, идёт проверка агентом | R257 | — |
 | 259 | Nexeloq | 1 | Календарь публикаций: аватар покупателя рекламы в плитке сделки и чуть шире блок дня | в работе | publication-plan-calendar (publication-calendar-deal-marker.tsx, publication-calendar-slot-modal.tsx) | — |
+| 260 | Nexeloq | 1 | R260 Календарь грузится из кеша и гораздо быстрее | в работе | запрос владельца 2026-12-17 | — |
 | 261 | Nexeloq | 1 | Запоминать выбранную вкладку (CRM, Реклама) в cookie на устройстве | в работе | — | — |
 | 270 | Nexeloq | 1 | PWA и сайт запоминают последнюю открытую страницу и открывают её при запуске | в работе | — | 261 |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | в работе | R255; запрос владельца 2026-12-17 | 1 |
-| 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | в работе | R264; запрос владельца 2026-12-17 | 1 |
+| 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | на проде, идёт проверка агентом | R264; запрос владельца 2026-12-17 | 1 |
 | 263 | Nexeloq | 1 | Глобальный рефакторинг — аудит и программа без big-bang | в работе | Issue #811 | — |
 | 264 | Nexeloq | 1 | Убрать повтор группировки инвестиций участников workspace | в очереди | docs/agents/REFACTOR_PROGRAM.md | 263 |
 | 265 | Nexeloq | 1 | Вынести редактор длин из AI Posting taxonomy editor | в очереди | docs/agents/REFACTOR_PROGRAM.md | 263 |

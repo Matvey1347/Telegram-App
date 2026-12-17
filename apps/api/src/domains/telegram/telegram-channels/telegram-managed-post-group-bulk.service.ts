@@ -91,15 +91,23 @@ export class TelegramManagedPostGroupBulkService {
       const previousStatus = post.status;
       try {
         if (previousStatus === TelegramManagedPostStatus.SCHEDULED) {
-          const cancellation = await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
-            workspaceId,
-            post,
-          );
+          const cancellation =
+            await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+              workspaceId,
+              post,
+            );
           await this.prisma.telegramManagedPost.update({
             where: {
-              id: post.id, workspaceId, telegramChannelId: group.telegramChannelId, groupId,
-              status: previousStatus, scheduledAt: post.scheduledAt, sourceId: post.sourceId,
-              telegramScheduledMessageIds: { equals: post.telegramScheduledMessageIds },
+              id: post.id,
+              workspaceId,
+              telegramChannelId: group.telegramChannelId,
+              groupId,
+              status: previousStatus,
+              scheduledAt: post.scheduledAt,
+              sourceId: post.sourceId,
+              telegramScheduledMessageIds: {
+                equals: post.telegramScheduledMessageIds,
+              },
               ...(cancellation ? {} : { updatedAt: post.updatedAt }),
               deliveryClaimOwner: cancellation ?? null,
             },
@@ -149,7 +157,11 @@ export class TelegramManagedPostGroupBulkService {
         const message =
           error instanceof Error ? error.message : 'Could not publish post';
         const current = await this.prisma.telegramManagedPost.findFirst({
-          where: { id: post.id, workspaceId, telegramChannelId: group.telegramChannelId },
+          where: {
+            id: post.id,
+            workspaceId,
+            telegramChannelId: group.telegramChannelId,
+          },
           select: { status: true, scheduledAt: true },
         });
         await this.appendBulkResult(
@@ -227,19 +239,27 @@ export class TelegramManagedPostGroupBulkService {
       try {
         let cancellation: string | undefined;
         if (previousStatus === TelegramManagedPostStatus.SCHEDULED) {
-          cancellation = await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
-            workspaceId,
-            post,
-          );
+          cancellation =
+            await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+              workspaceId,
+              post,
+            );
         }
         await this.prisma.telegramManagedPost.update({
           where: {
-              id: post.id, workspaceId, telegramChannelId: group.telegramChannelId, groupId,
-              status: previousStatus, scheduledAt: post.scheduledAt, sourceId: post.sourceId,
-              telegramScheduledMessageIds: { equals: post.telegramScheduledMessageIds },
-              ...(cancellation ? {} : { updatedAt: post.updatedAt }),
-              deliveryClaimOwner: cancellation ?? null,
+            id: post.id,
+            workspaceId,
+            telegramChannelId: group.telegramChannelId,
+            groupId,
+            status: previousStatus,
+            scheduledAt: post.scheduledAt,
+            sourceId: post.sourceId,
+            telegramScheduledMessageIds: {
+              equals: post.telegramScheduledMessageIds,
             },
+            ...(cancellation ? {} : { updatedAt: post.updatedAt }),
+            deliveryClaimOwner: cancellation ?? null,
+          },
           data: {
             status: TelegramManagedPostStatus.DRAFT,
             deliveryClaimOwner: null,

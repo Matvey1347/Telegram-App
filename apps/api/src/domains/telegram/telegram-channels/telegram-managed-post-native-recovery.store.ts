@@ -62,10 +62,13 @@ export class TelegramManagedPostNativeRecoveryStore {
         });
         if (
           !post?.scheduledAt ||
-          post.scheduledAt.getTime() !== (input.previousScheduledAt ?? input.scheduledAt).getTime() ||
+          post.scheduledAt.getTime() !==
+            (input.previousScheduledAt ?? input.scheduledAt).getTime() ||
           (input.previousSourceId !== undefined &&
             (post.sourceId !== input.previousSourceId ||
-              input.sourceId !== (input.verifiedReplacementSourceId ?? input.previousSourceId))) ||
+              input.sourceId !==
+                (input.verifiedReplacementSourceId ??
+                  input.previousSourceId))) ||
           !sameIds(post.telegramScheduledMessageIds, input.oldMessageIds)
         )
           throw conflict();
@@ -137,18 +140,28 @@ export class TelegramManagedPostNativeRecoveryStore {
     }
   }
 
-  async start(input: NativeRecoveryIdentity, previous?: {
-    scheduledAt: Date;
-    updatedAt: Date;
-    sourceId: string | null;
-    verifiedOverdueReplacement?: boolean;
-  }) {
+  async start(
+    input: NativeRecoveryIdentity,
+    previous?: {
+      scheduledAt: Date;
+      updatedAt: Date;
+      sourceId: string | null;
+      verifiedOverdueReplacement?: boolean;
+    },
+  ) {
     try {
       const row = await this.prisma.telegramManagedPostNativeRecovery.findFirst(
         { where: { ...this.scope(input), status: 'PREPARED' } },
       );
       const now = new Date();
-      if (!row || row.scheduledAt <= now || (previous && !previous.verifiedOverdueReplacement && previous.scheduledAt <= now)) throw conflict();
+      if (
+        !row ||
+        row.scheduledAt <= now ||
+        (previous &&
+          !previous.verifiedOverdueReplacement &&
+          previous.scheduledAt <= now)
+      )
+        throw conflict();
       const updated =
         await this.prisma.telegramManagedPostNativeRecovery.updateMany({
           where: {
@@ -159,7 +172,12 @@ export class TelegramManagedPostNativeRecoveryStore {
               is: {
                 ...this.livePost(input, now),
                 scheduledAt: previous?.scheduledAt ?? row.scheduledAt,
-                ...(previous ? { updatedAt: previous.updatedAt, sourceId: previous.sourceId } : {}),
+                ...(previous
+                  ? {
+                      updatedAt: previous.updatedAt,
+                      sourceId: previous.sourceId,
+                    }
+                  : {}),
                 telegramScheduledMessageIds: { equals: row.oldMessageIds },
               },
             },
