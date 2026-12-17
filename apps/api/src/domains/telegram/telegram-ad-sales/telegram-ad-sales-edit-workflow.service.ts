@@ -96,9 +96,13 @@ export class TelegramAdSalesEditWorkflowService {
     // A price cut to 0 is refused while payment shares still cover the placement, so payments (which clear
     // the shares) are saved first; a raise needs the old order, so any raise keeps placements first.
     // Money must change together or not at all: validate every payment account before the first write.
+    if (dto.payments.some((payment) => payment.accountId !== undefined && !payment.accountId.trim())) {
+      throw new BadRequestException('Choose an account for every payment');
+    }
     await this.sales.assertActiveAccounts(
       userId,
-      dto.payments.flatMap((payment) => (payment.accountId ? [payment.accountId] : [])),
+      // The account the update will use: the one in the draft, else the stored one.
+      dto.payments.map((payment) => payment.accountId ?? originalPayments.get(payment.id)!.accountId),
     );
     const paymentsFirst =
       dto.placements.some((item) => decimal(item.agreedPrice).lt(originalPlacements.get(item.id)!.agreedPrice)) &&

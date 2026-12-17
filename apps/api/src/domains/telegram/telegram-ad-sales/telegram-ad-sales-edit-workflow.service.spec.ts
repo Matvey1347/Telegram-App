@@ -91,6 +91,36 @@ describe('TelegramAdSalesEditWorkflowService', () => {
     expect(sales.updatePlacement).not.toHaveBeenCalled();
   });
 
+  it('checks the stored account of a payment whose draft omits accountId before writing anything', async () => {
+    const { sales, service, sale } = setup();
+    (sale.payments as unknown[]).push({ id: 'payment-b', accountId: 'inactive-stored', updatedAt: '2026-11-01T00:00:00.000Z' });
+    (sale.payments[0] as { accountId?: string }).accountId = 'active';
+    sales.assertActiveAccounts.mockImplementation((_u: string, ids: string[]) =>
+      ids.includes('inactive-stored') ? Promise.reject(new Error('Account not found')) : Promise.resolve());
+    await expect(service.save('user-a', 'sale-a', {
+      placements: [],
+      payments: [
+        { id: 'payment-a', accountId: 'active', amount: 0, allocations: [] },
+        { id: 'payment-b', amount: 0, allocations: [] },
+      ],
+    } as never, () => undefined)).rejects.toThrow('Account not found');
+    expect(sales.assertActiveAccounts).toHaveBeenCalledWith('user-a', ['active', 'inactive-stored']);
+    expect(sales.updatePayment).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty payment accountId before writing anything', async () => {
+    const { sales, service } = setup();
+    await expect(service.save('user-a', 'sale-a', {
+      placements: [],
+      payments: [
+        { id: 'payment-a', accountId: 'active', amount: 0, allocations: [] },
+        { id: 'payment-a', accountId: '', amount: 0, allocations: [] },
+      ],
+    } as never, () => undefined)).rejects.toThrow('Choose an account');
+    expect(sales.updatePayment).not.toHaveBeenCalled();
+    expect(sales.updateSale).not.toHaveBeenCalled();
+  });
+
   it('keeps placements before payments when a price is raised', async () => {
     const { sales, service } = setup();
     const order: string[] = [];
