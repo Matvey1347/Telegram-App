@@ -3,7 +3,7 @@ id: 9161
 title: Единый UX сохранения в модалках: Nexeloq Telegram: каналы (часть 2: sync-scope, economics, reimport-delete, system-bot, traffic-attribution, hypotheses, export)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 9161
 depends: [218]
 origin: owner
