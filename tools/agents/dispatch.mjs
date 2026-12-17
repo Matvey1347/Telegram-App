@@ -8,7 +8,6 @@
 // delegate.mjs reports a started thread; repeated attempts back off
 // exponentially.
 // Usage: dispatch.mjs [--once|--watch] [--dry-run]
-import { ensureOptimizerService } from "./optimizer-service.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
@@ -240,9 +239,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     if (outcome.reason === "limits") { reason = "limits"; break; }
   }
   if (!dryRun) writeFileSync(STATE, JSON.stringify(state));
-  const optimizer = dryRun ? "skipped" : ensureOptimizerService();
-  if (optimizer === "down" || optimizer === "missing") console.error(`optimizer service: ${optimizer}`);
-  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, planned: log, launched: dryRun ? log : started, optimizer }));
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, planned: log, launched: dryRun ? log : started }));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {

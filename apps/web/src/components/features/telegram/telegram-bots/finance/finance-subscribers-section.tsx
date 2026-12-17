@@ -180,7 +180,7 @@ function UserCard({
   );
 }
 
-function UserSupportModal({
+export function UserSupportModal({
   botId,
   user,
   onClose,
@@ -223,7 +223,10 @@ function UserSupportModal({
         expiresAt,
       });
     },
-    onSuccess: refresh,
+    onSuccess: async () => {
+      await refresh();
+      onClose();
+    },
   });
   const repair = useMutation({
     mutationFn: ({ resetOnboarding }: { resetOnboarding: boolean }) => {
@@ -235,7 +238,10 @@ function UserSupportModal({
         resetOnboarding,
       });
     },
-    onSuccess: refresh,
+    onSuccess: async () => {
+      await refresh();
+      onClose();
+    },
   });
   const displayName = user?.username
     ? `@${user.username}`
@@ -244,7 +250,35 @@ function UserSupportModal({
     <Modal
       open={Boolean(user)}
       onClose={onClose}
+      loading={grant.isPending || repair.isPending}
       title={`Support · ${displayName}`}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+          <Button loading={grant.isPending} disabled={!planId} onClick={() => grant.mutate()}>
+            Gift access
+          </Button>
+          {user?.profile ? (
+            <>
+              <Button
+                loading={repair.isPending && repair.variables?.resetOnboarding === false}
+                onClick={() => repair.mutate({ resetOnboarding: false })}
+              >
+                Save profile
+              </Button>
+              <Button
+                variant="secondary"
+                loading={repair.isPending && repair.variables?.resetOnboarding === true}
+                onClick={() => repair.mutate({ resetOnboarding: true })}
+              >
+                Reset onboarding
+              </Button>
+            </>
+          ) : null}
+        </div>
+      }
     >
       <div className="space-y-5">
         <section>
@@ -280,13 +314,6 @@ function UserSupportModal({
               </Select>
             </FormField>
           </div>
-          <Button
-            className="mt-2"
-            disabled={!planId || grant.isPending}
-            onClick={() => grant.mutate()}
-          >
-            {grant.isPending ? "Granting…" : "Gift access"}
-          </Button>
           {grant.isError ? (
             <p className="mt-2 text-sm text-rose-300">
               Could not grant access.
@@ -330,21 +357,6 @@ function UserSupportModal({
                     ))}
                   </Select>
                 </FormField>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  disabled={repair.isPending}
-                  onClick={() => repair.mutate({ resetOnboarding: false })}
-                >
-                  Save profile
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={repair.isPending}
-                  onClick={() => repair.mutate({ resetOnboarding: true })}
-                >
-                  Reset onboarding
-                </Button>
               </div>
               {repair.isError ? (
                 <p className="mt-2 text-sm text-rose-300">

@@ -15,6 +15,8 @@ const FALLBACK = {
   "claude-haiku-5-5": [1e-7, 5e-7, 1e-8, 1.25e-7],
   "gpt-6.2-sol": [2e-6, 1e-5, 1e-7, 2.5e-6],
   "gpt-6.2-astra": [8e-6, 4e-5, 4e-7, 1e-5],
+  // No published API rate for this model was found; do not infer one.
+  "gpt-6.3-astra": null,
 };
 
 let table = null;
@@ -44,6 +46,8 @@ export function loadRates(file = join(homedir(), ".t3", "userdata", "usage-model
   } catch {}
   return table;
 }
+
+export const priceStatus = (model) => loadRates()[normalizeModel(model)] ? "known" : "unknown";
 
 export const normalizeModel = (m) => String(m ?? "unknown").replace(/\[.*\]$/, "").replace(/-\d{8}$/, "");
 
