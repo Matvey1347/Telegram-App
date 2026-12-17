@@ -51,12 +51,33 @@ describe('AdCampaignRetentionService', () => {
   });
 
   it('reads members only of the campaign links', async () => {
-    const { prisma, service } = make({ id: 'c', inviteLinks: [{ id: 'l1' }] }, [{ joinedAt: at(40), leftAt: null }]);
+    const { prisma, service } = make({ id: 'c', inviteLinks: [{ id: 'l1' }], inviteLinkWindows: [] }, [{ inviteLinkId: 'l1', joinedAt: at(40), leftAt: null }]);
     const result = await service.get('u', 'c', now);
     expect(prisma.telegramInviteLinkMember.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { workspaceId: 'w', inviteLinkId: { in: ['l1'] } } }),
     );
     expect(result.joined).toBe(1);
     expect(result.retention[2]).toMatchObject({ days: 30, retained: 1 });
+  });
+
+  it('ignores joins before the campaign start, before the link window and after the end', async () => {
+    const campaign = {
+      id: 'c',
+      startedAt: at(40),
+      placementDate: null,
+      endedAt: at(20),
+      inviteLinks: [{ id: 'l1' }, { id: 'l2' }],
+      inviteLinkWindows: [{ inviteLinkId: 'l2', fromDate: '2026-12-01', timezone: 'UTC' }],
+    };
+    const member = (inviteLinkId: string, joinedAt: Date) => ({ inviteLinkId, joinedAt, leftAt: null });
+    const { service } = make(campaign, [
+      member('l1', at(60)), // inherited from the link's previous campaign
+      member('l1', at(30)), // inside the window
+      member('l1', at(10)), // after the campaign ended
+      member('l2', at(35)), // after the campaign start but before l2's fromDate
+      member('l2', at(30)), // inside
+    ]);
+    const result = await service.get('u', 'c', now);
+    expect(result.joined).toBe(2);
   });
 });
