@@ -452,6 +452,7 @@ describe('rescheduling cleanup records', () => {
         { telegramChannelId: 'c2', managedPostId: 'draft' },
       ],
       remotePostIds: ['sent'],
+      inFlightPostIds: [],
     });
   });
 
