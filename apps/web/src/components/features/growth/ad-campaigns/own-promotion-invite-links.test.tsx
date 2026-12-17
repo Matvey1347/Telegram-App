@@ -15,6 +15,10 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }),
+}));
+
 beforeAll(() => {
   class ResizeObserverMock {
     observe() {}
