@@ -115,7 +115,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
         pending={autoPlannerBusy}
         onConfirm={async () => {
           if (!deletingPlannerFormat) return;
-          const ok = await runPlannerMutation(
+          return await runPlannerMutation(
             () =>
               telegramChannelsApi.deletePostPlannerFormat(
                 channelId,
@@ -123,7 +123,6 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
               ),
             t("telegram.posts.calendar.formatDeleted"),
           );
-          if (ok) setDeletingPlannerFormat(null);
         }}
       />
       {customEmojiPacksOpen ? (
@@ -173,7 +172,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
         pending={autoPlannerBusy}
         onConfirm={async () => {
           if (!deletingPlannerSlotGroup) return;
-          const ok = await runPlannerMutation(
+          return await runPlannerMutation(
             async () => {
               const result =
                 await telegramChannelsApi.mutatePostPlannerSlotsWithProgress(
@@ -197,7 +196,6 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
                   count: deletingPlannerSlotGroup.slots.length,
                 }),
           );
-          if (ok) setDeletingPlannerSlotGroup(null);
         }}
       />
       {postView === "ai-posting" ? (

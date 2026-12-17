@@ -55,8 +55,9 @@ function CrmTagDeletion({ tag, onDeleted, onClose }: { tag: EditableTag; onDelet
         telegramCrmKeys.contactDetails(), telegramCrmKeys.inboxConversations(), telegramCrmKeys.inboxLists(), telegramCrmKeys.settings()]) {
         void client.invalidateQueries({ queryKey: key });
       }
+      // No onClose here: the one-click delete already closed itself, and a late
+      // close would dismiss a form the user opened meanwhile.
       onDeleted?.();
-      onClose();
     },
   });
   return <ConfirmDeleteModal open entityName={crmTagDisplayName(tag)}

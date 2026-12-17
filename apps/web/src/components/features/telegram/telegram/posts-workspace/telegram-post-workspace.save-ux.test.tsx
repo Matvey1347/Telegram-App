@@ -159,5 +159,14 @@ describe("TelegramPostWorkspace modal save UX", () => {
     await waitFor(() => expect(state.invalidate).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("button", { name: "telegram.posts.calendar.deleteSlot" })).toBeNull();
     expect(state.batch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Deleted.")).toBeNull();
+  });
+
+  it("announces no success when the planner reports a failed delete", async () => {
+    state.runPlannerMutation.mockResolvedValue(false);
+    renderWorkspace();
+    await waitFor(() => expect(state.runPlannerMutation).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText("Deleted.")).toBeNull();
   });
 });

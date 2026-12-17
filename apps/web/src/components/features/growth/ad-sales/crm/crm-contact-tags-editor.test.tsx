@@ -113,6 +113,29 @@ it("shows a red delete action and deletes a tag in one click without a confirmat
   remove.mockRestore();
 });
 
+it("a finishing tag delete does not close a tag form opened meanwhile", async () => {
+  const { CustomSelect } = await import("@/components/ui/custom-select");
+  let finish!: () => void;
+  const remove = vi.spyOn(telegramCrmApi, "deleteTag").mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+  function Filter() {
+    const manage = useCrmTagCreation();
+    return <CustomSelect value="" onChange={vi.fn()} ariaLabel="Tag filter"
+      options={[{ label: "External", value: audience.id, editLabel: "Edit external", deleteLabel: "Delete external" }]}
+      onEditOption={() => manage?.({ edit: audience })} onDeleteOption={() => manage?.({ remove: audience })} />;
+  }
+  render(<QueryClientProvider client={new QueryClient()}><ToastProvider><CrmTagCreationProvider><Filter /></CrmTagCreationProvider></ToastProvider></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Tag filter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete external" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Tag filter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit external" }));
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  finish();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  remove.mockRestore();
+});
+
 it("mirrors a tag change into the inbox list at once and restores it when saving fails", async () => {
   const { findInboxConversation } = await import("@/lib/features/growth/crm-inbox-cache");
   const { telegramCrmKeys } = await import("@/lib/features/growth/telegram-crm-query");
