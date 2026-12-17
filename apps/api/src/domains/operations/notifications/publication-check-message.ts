@@ -21,8 +21,8 @@ type CheckMessage = {
 
 /**
  * Daily "published X of Y" report. Channels that missed posts come first, each
- * on its own line with the counts. Complete channels are listed once, in one
- * in an expandable quote with their avatars and counts.
+ * on its own line with the counts. Complete channels are listed in an
+ * expandable quote with their avatars and counts.
  */
 export function publicationCheckMessages(
   date: string,
@@ -57,7 +57,8 @@ export function publicationCheckMessages(
     group.channelIds.push(row.id);
     size += length;
   }
-  const collapseMissed = rows.filter(missed).length >= 3;
+  const missedCount = rows.filter(missed).length;
+  const collapseMissed = missedCount >= 3;
   return groups.map(({ channelIds, red, ok }): CheckMessage => {
     const section = (
       icon: 'alert' | 'ok',
@@ -69,7 +70,7 @@ export function publicationCheckMessages(
         icon: autopilotReportIcon(icon),
         text:
           icon === 'ok'
-            ? `${title} · ${count} из ${channelIds.length} каналов`
+            ? `${title} · ${count} из ${rows.length} каналов`
             : `${title} · ${count}`,
         strong: true,
       },
@@ -96,7 +97,9 @@ export function publicationCheckMessages(
             ],
           };
         }),
-        ...(ok.length ? section('ok', 'Всё вышло', ok.length) : []),
+        ...(ok.length
+          ? section('ok', 'Всё вышло', rows.length - missedCount)
+          : []),
         ...ok.map((row) => ({
           icon: row.iconPresentation,
           text: `${row.title.slice(0, 1000)} · вышло ${row.published} из ${row.planned}`,

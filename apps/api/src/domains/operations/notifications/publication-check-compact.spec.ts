@@ -167,6 +167,17 @@ describe('compact publication check', () => {
     expect(quote.offset + quote.length).toBe(text.length);
   });
 
+  it('reports the total channel count consistently across split messages', () => {
+    const rows = Array.from({ length: 60 }, (_, index) => row(index, 1, 1));
+    const messages = publicationCheckMessages('2026-12-16', rows);
+    expect(messages.length).toBeGreaterThan(1);
+    for (const { lines } of messages) {
+      expect(lines.find(({ text }) => text.startsWith('Всё вышло'))?.text).toBe(
+        'Всё вышло · 60 из 60 каналов',
+      );
+    }
+  });
+
   it('keeps a message under Telegram limits for a very long channel list', () => {
     const many = Array.from({ length: 200 }, (_, index) => row(index, 1, 1));
     const messages = publicationCheckMessages('2026-12-16', many);

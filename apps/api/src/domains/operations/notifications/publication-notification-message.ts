@@ -1,25 +1,11 @@
-import type {
-  PublicationNotificationChannel,
-  PublicationNotificationLine,
-  PublicationNotificationPart,
-  ResolvedEmoji,
-} from '@telegram-system/shared';
-import {
-  iconToResolvedEmoji,
-  type ResolvedEmojiIconSource,
-} from '../../../common/icons/resolved-emoji';
+import type { PublicationNotificationChannel, PublicationNotificationLine, PublicationNotificationPart, ResolvedEmoji } from '@telegram-system/shared';
+import { iconToResolvedEmoji, type ResolvedEmojiIconSource } from '../../../common/icons/resolved-emoji';
 import {
   autopilotReportIcon,
   type AutopilotReportIcon,
 } from './autopilot-report-icons';
 
-const iconSelect = {
-  id: true,
-  type: true,
-  name: true,
-  emoji: true,
-  imageUrl: true,
-} as const;
+const iconSelect = { id: true, type: true, name: true, emoji: true, imageUrl: true } as const;
 
 export const publicationNotificationChannelSelect = {
   id: true,
@@ -41,44 +27,26 @@ type ChannelSource = {
   defaultInviteLink?: { url: string; isRevoked?: boolean } | null;
 };
 
-export function publicationNotificationChannel(
-  channel: ChannelSource,
-  includeOtherIcons = false,
-) {
-  const icons = [channel.presentationIcon, channel.avatarEmojiIcon].map(
-    (icon) => iconToResolvedEmoji(icon),
-  );
-  const iconPresentation =
-    icons.find(
-      (icon) => icon?.type === 'unicode' && icon.telegramCustomEmojiId,
-    ) ??
-    (includeOtherIcons ? icons.find((icon) => icon !== null) : null) ??
-    null;
-  const title =
-    channel.title
-      .replace(
-        /[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0F\u{E0020}-\u{E007F}]|\u200D/gu,
-        '',
-      )
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 160) || 'Канал';
+
+export function publicationNotificationChannel(channel: ChannelSource, includeOtherIcons = false) {
+  const icons = [channel.presentationIcon, channel.avatarEmojiIcon]
+    .map((icon) => iconToResolvedEmoji(icon));
+  const iconPresentation = icons.find((icon) => icon?.type === 'unicode' && icon.telegramCustomEmojiId)
+    ?? (includeOtherIcons ? icons.find((icon) => icon !== null) : null)
+    ?? null;
+  const title = channel.title
+    .replace(/[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0F\u200D\u{E0020}-\u{E007F}]/gu, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 160) || 'Канал';
   const username = channel.username?.replace(/^@/, '');
   const href = [
     username && `https://t.me/${username}`,
     !channel.publicInviteLink?.isRevoked && channel.publicInviteLink?.url,
     !channel.defaultInviteLink?.isRevoked && channel.defaultInviteLink?.url,
-  ].find(
-    (url): url is string =>
-      typeof url === 'string' &&
-      /^https:\/\/t\.me\/(?:\+|joinchat\/)?[A-Za-z0-9_-]+$/u.test(url),
-  );
+  ].find((url): url is string => typeof url === 'string' && /^https:\/\/t\.me\/(?:\+|joinchat\/)?[A-Za-z0-9_-]+$/u.test(url));
   return {
     id: channel.id,
     title,
-    iconPresentation: iconPresentation
-      ? { ...iconPresentation, name: title }
-      : null,
+    iconPresentation: iconPresentation ? { ...iconPresentation, name: title } : null,
     href,
   };
 }
@@ -138,24 +106,14 @@ export function autopilotReportLines(
   return [
     heading,
     // Top line: the total only. Everything else is hidden in one expandable quote.
-    {
-      ...quoted(
-        'costs',
-        costText('Расходы', metrics.totalCost, metrics.unknownCosts),
-        true,
-      ),
-      quote: false,
-    },
+    { ...quoted('costs', costText('Расходы', metrics.totalCost, metrics.unknownCosts), true), quote: false },
     ...(metrics.coverageDays === null
       ? [{ ...failure, quote: true }]
       : [
           quoted('draft', `Черновики · +${metrics.generated}`),
           quoted('schedule', `В расписании · +${metrics.scheduled}`),
           {
-            ...quoted(
-              'stock',
-              `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`,
-            ),
+            ...quoted('stock', `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`),
             parts: [
               { text: `Запас · ${metrics.readyDrafts} ` },
               { text: '', icon: autopilotReportIcon('draft') },
@@ -165,65 +123,34 @@ export function autopilotReportLines(
         ]),
     quoted(
       'error',
-      costText(
-        'Ошибки',
-        costs?.failed,
-        costs?.unknownByBucket.failed,
-        metrics.errorCount,
-      ),
+      costText('Ошибки', costs?.failed, costs?.unknownByBucket.failed, metrics.errorCount),
     ),
     quoted(
       'planning',
-      costText(
-        'Общее планирование',
-        costs?.shared,
-        costs?.unknownByBucket.shared,
-      ),
+      costText('Общее планирование', costs?.shared, costs?.unknownByBucket.shared),
     ),
   ];
 }
 
 /** One report for several channels: totals on top, per-channel detail in one expandable quote. */
 export function autopilotCombinedReportLines(
-  items: {
-    channel: PublicationNotificationChannel;
-    metrics: AutopilotReportMetrics;
-  }[],
+  items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics }[],
 ): PublicationNotificationLine[] {
   const sum = (pick: (m: AutopilotReportMetrics) => number) =>
     items.reduce((total, { metrics }) => total + pick(metrics), 0);
-  const money = (
-    pick: (m: AutopilotReportMetrics) => string | null | undefined,
-  ) =>
+  const money = (pick: (m: AutopilotReportMetrics) => string | null | undefined) =>
     items.some(({ metrics }) => pick(metrics) == null)
       ? null
-      : String(
-          items.reduce(
-            (total, { metrics }) => total + Number(pick(metrics)),
-            0,
-          ),
-        );
-  const quoted = (
-    text: string,
-    icon?: AutopilotReportIcon,
-    strong?: boolean,
-  ): PublicationNotificationLine => ({
-    text,
-    strong,
-    quote: true,
-    icon: icon ? autopilotReportIcon(icon) : undefined,
+      : String(items.reduce((total, { metrics }) => total + Number(pick(metrics)), 0));
+  const quoted = (text: string, icon?: AutopilotReportIcon, strong?: boolean): PublicationNotificationLine => ({
+    text, strong, quote: true, icon: icon ? autopilotReportIcon(icon) : undefined,
   });
   return [
-    {
-      text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`,
-      strong: true,
-    },
+    { text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`, strong: true },
     {
       icon: autopilotReportIcon('costs'),
       text: `Расходы · ${formatReportMoney(money((m) => m.totalCost))}${
-        sum((m) => m.unknownCosts ?? 0)
-          ? ' · есть неподтверждённые расходы'
-          : ''
+        sum((m) => m.unknownCosts ?? 0) ? ' · есть неподтверждённые расходы' : ''
       }`,
       strong: true,
     },
@@ -233,10 +160,7 @@ export function autopilotCombinedReportLines(
       ? [quoted(`Ошибки · ${sum((m) => m.errorCount)}`, 'error')]
       : []),
     ...items.flatMap(({ channel, metrics }) => [
-      {
-        ...quoted(channel.title, undefined, true),
-        icon: channel.iconPresentation,
-      },
+      { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
       {
         ...quoted(''),
         text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays ?? '?'} дн.`,
@@ -255,12 +179,8 @@ export function autopilotCombinedReportLines(
     ]),
     ...(items.every(({ metrics }) => metrics.costBreakdown)
       ? [
-          quoted(
-            `Ошибки · ${formatReportMoney(money((m) => m.costBreakdown?.failed))}`,
-          ),
-          quoted(
-            `Общее планирование · ${formatReportMoney(money((m) => m.costBreakdown?.shared))}`,
-          ),
+          quoted(`Ошибки · ${formatReportMoney(money((m) => m.costBreakdown?.failed))}`),
+          quoted(`Общее планирование · ${formatReportMoney(money((m) => m.costBreakdown?.shared))}`),
         ]
       : []),
   ];
@@ -280,79 +200,43 @@ export function coverageNotificationLines(
   channels: (PublicationNotificationChannel & { href?: string })[],
 ): PublicationNotificationLine[] {
   return [
-    {
-      icon: autopilotReportIcon(days === 0 ? 'error' : 'days'),
-      text:
-        days === 0
-          ? 'Сегодня нет публикаций'
-          : `Запас публикаций · ${days} дн.`,
-      strong: true,
-    },
+    { icon: autopilotReportIcon(days === 0 ? 'error' : 'days'), text: days === 0 ? 'Сегодня нет публикаций' : `Запас публикаций · ${days} дн.`, strong: true },
     ...(days === 0
-      ? channels.map(({ title, href, iconPresentation }) => ({
-          text: title,
-          href,
-          icon: iconPresentation,
-          quote: true,
-        }))
+      ? channels.map(({ title, href, iconPresentation }) => ({ text: title, href, icon: iconPresentation, quote: true }))
       : channels.length
-        ? [
-            {
-              text: channels.map(({ title }) => title).join(' · '),
-              parts: channels.flatMap(
-                ({ title, href, iconPresentation }, index) => [
-                  ...(index ? [{ text: ' · ' }] : []),
-                  { text: title, href, icon: iconPresentation },
-                ],
-              ),
-            },
-          ]
-        : []),
+      ? [
+          {
+            text: channels.map(({ title }) => title).join(' · '),
+            parts: channels.flatMap(({ title, href, iconPresentation }, index) => [
+              ...(index ? [{ text: ' · ' }] : []),
+              { text: title, href, icon: iconPresentation },
+            ]),
+          },
+        ]
+      : []),
   ];
 }
 
 function escape(value: string) {
-  return value.replace(
-    /[&<>"]/g,
-    (character) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]!,
-  );
+  return value.replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]!);
 }
 
 function iconPrefix(icon?: ResolvedEmoji | null, iconFallback?: string) {
-  const alt = escape(
-    icon?.type === 'unicode' ? icon.value : (iconFallback ?? ''),
-  );
+  const alt = escape(icon?.type === 'unicode' ? icon.value : iconFallback ?? '');
   const custom = icon?.type === 'unicode' && icon.telegramCustomEmojiId;
-  return custom && /^\d+$/u.test(custom)
-    ? `<tg-emoji emoji-id="${custom}">${alt}</tg-emoji>`
-    : alt;
+  return custom && /^\d+$/u.test(custom) ? `<tg-emoji emoji-id="${custom}">${alt}</tg-emoji>` : alt;
 }
 
-export function publicationNotificationHtml(
-  lines: PublicationNotificationLine[],
-) {
+export function publicationNotificationHtml(lines: PublicationNotificationLine[]) {
   const rendered: string[] = [];
   let quoted: string[] = [];
   const flush = () => {
-    if (quoted.length)
-      rendered.push(`<blockquote expandable>${quoted.join('\n')}</blockquote>`);
+    if (quoted.length) rendered.push(`<blockquote expandable>${quoted.join('\n')}</blockquote>`);
     quoted = [];
   };
-  for (const {
-    text,
-    icon,
-    iconFallback,
-    href,
-    strong,
-    parts,
-    indent,
-    quote,
-  } of lines) {
+  for (const { text, icon, iconFallback, href, strong, parts, indent, quote } of lines) {
     const prefix = iconPrefix(icon, iconFallback);
-    const content = parts
-      ? parts.map(partHtml).join('')
-      : lineContent(text, href, strong);
+    const content = parts ? parts.map(partHtml).join('') : lineContent(text, href, strong);
     const html = `${indent ? '   ' : ''}${prefix ? prefix + ' ' : ''}${content}`;
     if (quote) quoted.push(html);
     else {

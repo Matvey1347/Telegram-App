@@ -14,9 +14,13 @@ export async function sendTelegramCustomEmojiHtml<TResult>(
       /<blockquote expandable>[\s\S]*?<\/blockquote>/g,
       (quote) => telegramCustomEmojiHtmlFallback(quote),
     );
+    const customEmojiRejected = /custom[_ ]emoji|tg-emoji/i.test(
+      error instanceof Error ? error.message : '',
+    );
     const quoteRejected =
+      !customEmojiRejected &&
       quoteFallback !== html &&
-      /parse entities|entity|entities|custom[_ ]emoji|tg-emoji/i.test(
+      /parse entities|entity|entities/i.test(
         error instanceof Error ? error.message : '',
       );
     const fallback = quoteRejected
@@ -28,10 +32,10 @@ export async function sendTelegramCustomEmojiHtml<TResult>(
       !(error instanceof TelegramBotApiError) ||
       !error.explicitRejected ||
       error.errorCode !== 400 ||
-      (!quoteRejected && !/custom[_ ]emoji|tg-emoji/i.test(error.message))
+      (!quoteRejected && !customEmojiRejected)
     )
       throw error;
-    if (quoteRejected)
+    if (quoteFallback !== html)
       Logger.warn(
         'Telegram expandable quote custom emoji fallback',
         'TelegramCustomEmojiHtml',
