@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyCrossPromotionPost } from "./cross-promotion-plan-draft";
-import { canSubmitCrossPromotion, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
+import { canSubmitCrossPromotion, formatInvalidCrossPromotionFields, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 
 const post = { ...emptyCrossPromotionPost(), text: "A partner publication" };
 const noFormat = { formatIds: {}, times: {} };
@@ -63,6 +63,12 @@ describe("cross-promotion submit validation", () => {
   it("does not require a format for own-channel promotions, which have no format selector", () => {
     const productsByChannelId = { publisher: [{ id: "format" }] };
     expect(canSubmitCrossPromotion({ ...argumentsFor(), kind: "OWN_CHANNELS", productsByChannelId, ownPosts: [post] })).toBe(true);
+  });
+
+  it("names the section that holds each invalid field", () => {
+    expect(formatInvalidCrossPromotionFields(["Post text", "Outbound post"])).toBe(
+      "My side → Post text, Partner side → Outbound post",
+    );
   });
 
   it("names the fields that block submitting", () => {

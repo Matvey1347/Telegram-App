@@ -6,6 +6,7 @@ import type {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import {
+  useCrossPromotionRescheduleJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -232,5 +233,46 @@ describe("useCrossPromotionResumeJob", () => {
     const [refusedKey, nextKey] = keys(resumeJob);
     expect(nextKey).not.toBe(refusedKey);
     expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-2" });
+  });
+});
+
+describe("useCrossPromotionRescheduleJob", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    track.mockReset();
+  });
+
+  it("starts the reschedule job of a plan and hands it to the shared job layer", async () => {
+    const rescheduleJob = vi
+      .spyOn(crossPromotionPlansApi, "rescheduleJob")
+      .mockResolvedValue(admitted("job-1"));
+    const { result } = renderHook(() => useCrossPromotionRescheduleJob());
+
+    await expect(result.current("plan-1", form("Spring"))).resolves.toEqual({
+      id: "job-1",
+    });
+
+    expect(rescheduleJob).toHaveBeenCalledExactlyOnceWith(
+      "plan-1",
+      form("Spring"),
+      expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
+    );
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-1" });
+  });
+
+  it("repeats a lost answer under the same key and a changed form under another", async () => {
+    const rescheduleJob = vi
+      .spyOn(crossPromotionPlansApi, "rescheduleJob")
+      .mockRejectedValueOnce(failure())
+      .mockResolvedValue(admitted("job-1"));
+    const { result } = renderHook(() => useCrossPromotionRescheduleJob());
+
+    await expect(result.current("plan-1", form("Spring"))).rejects.toThrow();
+    await result.current("plan-1", form("Spring"));
+    await result.current("plan-1", form("Summer"));
+
+    const calls = rescheduleJob.mock.calls.map(([, , key]) => key);
+    expect(calls[1]).toBe(calls[0]);
+    expect(calls[2]).not.toBe(calls[0]);
   });
 });
