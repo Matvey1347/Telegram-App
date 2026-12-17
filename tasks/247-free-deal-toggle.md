@@ -3,7 +3,7 @@ id: 247
 title: Срочно: сделка с оплатой 0 после возврата денег; переключатель «Бесплатное размещение»
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 0
 depends: []
 links: слова владельца 2026-12-17 (срочно, нужно на прод сегодня)
