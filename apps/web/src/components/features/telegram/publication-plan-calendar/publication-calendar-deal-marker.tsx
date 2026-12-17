@@ -2,7 +2,7 @@
 
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
-import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { dealGroupAmount } from "./publication-calendar-deal-groups";
 import { EventMarker } from "./publication-calendar-slot-modal";
 
@@ -31,7 +31,7 @@ export function DealGroupMarker({ group }: { group: TelegramPublicationPlanCalen
       </span>
       {amount ? (
         <span className="whitespace-nowrap tabular-nums">
-          <DisplayMoneyAmount money={amount.money} />
+          <DisplayMoneyAmounts amounts={amount.amounts} />
           {amount.partial ? <span className="ml-0.5 font-normal text-neutral-400" title="Part of the deal in this slot">(часть)</span> : null}
         </span>
       ) : null}

@@ -24,7 +24,7 @@ describe("groupDealEvents", () => {
     const groups = groupDealEvents(events);
     expect(groups).toHaveLength(1);
     expect(groups[0]).toHaveLength(7);
-    expect(dealGroupAmount(groups[0])).toEqual({ money: { amount: "126", currency: "UAH" }, partial: false });
+    expect(dealGroupAmount(groups[0])).toEqual({ amounts: [{ amount: "126", currency: "UAH" }], partial: false });
   });
 
   it("keeps one tile per slot when a deal is placed at different times, marked as a part", () => {
@@ -34,14 +34,14 @@ describe("groupDealEvents", () => {
       ad("c", "sale-1", "2026-12-17T10:00:00.000Z", "50"),
     ]);
     expect(groups.map((group) => group.length)).toEqual([2, 1]);
-    expect(dealGroupAmount(groups[0])).toEqual({ money: { amount: "76", currency: "UAH" }, partial: true });
+    expect(dealGroupAmount(groups[0])).toEqual({ amounts: [{ amount: "76", currency: "UAH" }], partial: true });
   });
 
   it("leaves a single-channel deal unchanged", () => {
     const only = { ...ad("a", "sale-1", "2026-12-16T16:30:00.000Z", "126") };
     const [group] = groupDealEvents([only]);
     expect(group).toEqual([only]);
-    expect(dealGroupAmount(group)).toEqual({ money: { amount: "126", currency: "UAH" }, partial: false });
+    expect(dealGroupAmount(group)).toEqual({ amounts: [{ amount: "126", currency: "UAH" }], partial: false });
   });
 
   it("does not merge different deals of the same client or non-ad events", () => {
@@ -65,7 +65,7 @@ describe("groupDealEvents", () => {
       withMoney(ad("a", "s", at, "0"), { amount: "0.1", currency: "UAH" }, { amount: "0.3", currency: "UAH" }),
       withMoney(ad("b", "s", at, "0"), { amount: "0.2", currency: "UAH" }, { amount: "0.3", currency: "UAH" }),
     ];
-    expect(dealGroupAmount(group)).toEqual({ money: { amount: "0.3", currency: "UAH" }, partial: false });
+    expect(dealGroupAmount(group)).toEqual({ amounts: [{ amount: "0.3", currency: "UAH" }], partial: false });
   });
 
   it("shows the deal total, not nothing, for mixed currencies", () => {
@@ -73,7 +73,7 @@ describe("groupDealEvents", () => {
       withMoney(ad("a", "s", at, "0"), { amount: "10", currency: "UAH" }, { amount: "30", currency: "UAH" }),
       withMoney(ad("b", "s", at, "0"), { amount: "5", currency: "USD" }, { amount: "30", currency: "UAH" }),
     ];
-    expect(dealGroupAmount(group)).toEqual({ money: { amount: "30", currency: "UAH" }, partial: false });
+    expect(dealGroupAmount(group)).toEqual({ amounts: [{ amount: "30", currency: "UAH" }], partial: false });
   });
 
   it("keeps the native sum and the missing-rate flag when the rate is unavailable", () => {
@@ -83,7 +83,18 @@ describe("groupDealEvents", () => {
       withMoney(ad("b", "s", at, "0"), { amount: "5", ...rate }, { amount: "30", ...rate }),
     ];
     expect(dealGroupAmount(group)).toEqual({
-      money: { amount: "15", ...rate }, partial: true,
+      amounts: [{ amount: "15", ...rate }], partial: true,
+    });
+  });
+
+  it("shows one sum per currency when currencies are mixed and the deal total is unknown", () => {
+    const group = [
+      withMoney(ad("a", "s", at, "0"), { amount: "50", currency: "UAH" }),
+      withMoney(ad("b", "s", at, "0"), { amount: "3", currency: "USD" }),
+      withMoney(ad("c", "s", at, "0"), { amount: "20", currency: "UAH" }),
+    ];
+    expect(dealGroupAmount(group)).toEqual({
+      amounts: [{ amount: "70", currency: "UAH" }, { amount: "3", currency: "USD" }], partial: false,
     });
   });
 
@@ -95,6 +106,6 @@ describe("groupDealEvents", () => {
 
   it("keeps a zero amount", () => {
     const zero = withMoney(ad("a", "s", at, "0"), { amount: "0", currency: "UAH" }, { amount: "0", currency: "UAH" });
-    expect(dealGroupAmount([zero])).toEqual({ money: { amount: "0", currency: "UAH" }, partial: false });
+    expect(dealGroupAmount([zero])).toEqual({ amounts: [{ amount: "0", currency: "UAH" }], partial: false });
   });
 });

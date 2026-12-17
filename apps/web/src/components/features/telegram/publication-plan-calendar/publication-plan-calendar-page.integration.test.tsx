@@ -265,4 +265,15 @@ describe("PublicationPlanCalendarPage slot events", () => {
     expect(await screen.findByText("Chan a1")).toBeTruthy();
     expect(screen.getByText("Chan a2")).toBeTruthy();
   });
+
+  it("still flags a same-channel conflict between different deals", async () => {
+    await renderWith([
+      { ...ad("a", "channel-a", "Deal One"), adSaleId: "sale-1" },
+      { ...ad("b", "channel-a", "Deal Two"), adSaleId: "sale-2" },
+      { ...ad("c", "channel-b", "Deal Three"), adSaleId: "sale-3" },
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: /Deal One/ }));
+    expect(await screen.findByText("Slot conflict")).toBeTruthy();
+    expect(screen.getAllByText("Deal Two").length).toBeGreaterThan(0);
+  });
 });
