@@ -32,7 +32,7 @@ import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
-import { hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
+import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
 const searchAdvertisers = (query: string) =>
@@ -150,6 +150,7 @@ export function CrossPromotionPlanModal({
   } = state;
   const [botFlowTarget, setBotFlowTarget] = useState("post");
   const [showValidationErrors, setShowValidationErrors] = useState(false);
+  const [validationReveal, setValidationReveal] = useState<{ token: number; fields: string[] }>({ token: 0, fields: [] });
   const [savingDraft, setSavingDraft] = useState(false);
   const [submittingSchedule, setSubmittingSchedule] = useState(false);
   // React state is applied after this click handler returns. Keep an immediate
@@ -401,7 +402,8 @@ export function CrossPromotionPlanModal({
     });
     if (invalidFields.length) {
       setShowValidationErrors(true);
-      setError(`Fix the highlighted fields before saving: ${invalidFields.join(", ")}.`);
+      setValidationReveal((current) => ({ token: current.token + 1, fields: invalidFields }));
+      setError(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
       return;
     }
     if (!publicationPost) return;
@@ -657,6 +659,7 @@ export function CrossPromotionPlanModal({
         resolvedTargets={resolvedTargets}
         promoReady={promoReady}
         showValidationErrors={showValidationErrors}
+        validationReveal={validationReveal}
         publicationChanges={publicationChanges}
         publicationHasTelegramMessage={publicationHasTelegramMessage}
         partnerLinkTitle={placementLinkName({ date: partnerDate, partner: autoPartner })}

@@ -79,6 +79,18 @@ export function invalidCrossPromotionFields({
   return invalid;
 }
 
+const PARTNER_SIDE_FIELDS = new Set(["Partner channel, invite link or promo", "Outbound post"]);
+
+/** The collapsible form section that holds an invalid field. */
+export function crossPromotionFieldSection(field: string): "My side" | "Partner side" {
+  return PARTNER_SIDE_FIELDS.has(field) ? "Partner side" : "My side";
+}
+
+/** "My side → Post text", so the error says where the hidden field lives. */
+export function formatInvalidCrossPromotionFields(fields: readonly string[]): string {
+  return fields.map((field) => `${crossPromotionFieldSection(field)} → ${field}`).join(", ");
+}
+
 export function canSubmitCrossPromotion(args: SubmitArgs): boolean {
   return invalidCrossPromotionFields(args).length === 0;
 }
