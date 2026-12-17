@@ -244,3 +244,23 @@ test("applies local configuration and HTTP construction boundaries to standalone
   assert.match(invalid, /duplicate HTTP client/);
   assert.match(invalid, /imports domain API/);
 });
+
+test("forbids startOperation/setProgress for a modal save outside bulk-progress allowlist", () => {
+  const source = "const { startOperation } = useAppToast(); startOperation({ id: 'x' });";
+  assert.match(
+    inspectArchitectureSource("apps/web/src/components/features/foo/foo-modal.tsx", source).join("\n"),
+    /startOperation\/setProgress in a modal/,
+  );
+  assert.match(
+    inspectArchitectureSource("products/finance/web/components/bar-dialog.tsx", "setProgress({});").join("\n"),
+    /startOperation\/setProgress in a modal/,
+  );
+  assert.deepEqual(
+    inspectArchitectureSource("apps/web/src/components/features/telegram/telegram/unified-import-modal.tsx", source),
+    [],
+  );
+  assert.deepEqual(
+    inspectArchitectureSource("apps/web/src/components/features/foo/foo-hook.ts", source),
+    [],
+  );
+});

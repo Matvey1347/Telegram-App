@@ -27,7 +27,7 @@
 - Deletes are one click (R268): `ConfirmDeleteModal` renders no dialog, runs `onConfirm` at once, then calls `onClose`; success shows the `common.deleted` alert, failure is announced by the API layer. Only a delete with a meaningful option keeps a minimal modal (title, options, one Delete button, no typed text), e.g. `DealFinanceTransactionDeleteModal`. Non-delete confirmations use `ConfirmActionModal`.
 - Nexeloq: `useMutation` flows pass `loading={mutation.isPending}`; automatic API alerts already announce the result and never show "Processing". Multi-request flows use `useModalAction` (`@/hooks/use-modal-action`): `run(action, { successMessage, rethrow })` gives `pending`, one success/error alert, and silences per-request API alerts.
 - Groshly: `loading={mutation.isPending}`, `useFinanceFeedback().pushToast(copy.saved | copy.saveError, ...)` in `onSuccess`/`onError`.
-- Do not call `startOperation`/`setProgress` for a modal save. They stay only for background jobs (sync, AI generation, bulk imports).
+- Do not call `startOperation`/`setProgress` for a modal save. They stay only for background jobs (sync, AI generation, bulk imports). `pnpm architecture:check` enforces this: a `*modal.tsx`/`*dialog.tsx` file calling them fails unless it is in `MODAL_PROGRESS_ALLOWED` (`scripts/quality/architecture-policy.mjs`), reserved for streaming multi-item progress (imports, folder activation, bulk publication deletion).
 
 ## States
 
