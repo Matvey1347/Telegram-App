@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
 import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
-import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd } from "./pricing.mjs";
+import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd, priceStatus } from "./pricing.mjs";
 
 const HOME = homedir();
 export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
@@ -378,6 +378,7 @@ export function attribute({ accounts, spend, tasks }) {
     const details = (row.modelDetails ??= {});
     const modelRow = (details[model] ??= { tokens: 0, reviewUsd: 0 });
     modelRow.tokens += s.tokens;
+    if (priceStatus(model) === "unknown") modelRow.priceStatus = "unknown";
     row.sessions += 1;
     if (role === "review") {
       modelRow.reviewUsd += usd;
