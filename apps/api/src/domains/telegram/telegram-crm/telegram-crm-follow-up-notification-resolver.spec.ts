@@ -99,20 +99,45 @@ describe('due follow-up occurrence validation', () => {
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(tx.operationsNotification.deleteMany).not.toHaveBeenCalled();
   });
-  it('raises a stale NORMAL priority to HIGH once the task is overdue', async () => {
-    const { tx, resolve } = setup();
-    await expect(resolve([{ ...fact(), priority: 'NORMAL' }])).resolves.toBe(
-      true,
-    );
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(tx.operationsNotification.deleteMany).not.toHaveBeenCalled();
-  });
-  it('leaves an already correct HIGH priority untouched', async () => {
-    const { tx, resolve } = setup();
-    await expect(resolve([{ ...fact(), priority: 'HIGH' }])).resolves.toBe(
-      false,
-    );
-    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  describe('priority recompute', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date(dueAt.getTime() + 60_000) });
+    });
+    afterEach(() => jest.useRealTimers());
+    const writtenValues = (tx: { $executeRaw: jest.Mock }) =>
+      (tx.$executeRaw.mock.calls[0][0] as { values: unknown[] }).values;
+    it('raises a stale NORMAL priority to HIGH once the task is overdue', async () => {
+      const { tx, resolve } = setup();
+      await expect(resolve([{ ...fact(), priority: 'NORMAL' }])).resolves.toBe(
+        true,
+      );
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(writtenValues(tx)).toContain('HIGH');
+      expect(tx.operationsNotification.deleteMany).not.toHaveBeenCalled();
+    });
+    it('lowers HIGH to NORMAL when the task due date moved into the future', async () => {
+      const { tx, resolve } = setup();
+      tx.telegramAdvertiserTask.findMany.mockResolvedValue([
+        {
+          id: 'task-a',
+          advertiserId: 'client-a',
+          dueAt: new Date(dueAt.getTime() + 3_600_000),
+          remindAt: dueAt,
+          snoozedUntil: null,
+        },
+      ]);
+      await expect(resolve([{ ...fact(), priority: 'HIGH' }])).resolves.toBe(
+        true,
+      );
+      expect(writtenValues(tx)).toContain('NORMAL');
+    });
+    it('leaves an already correct HIGH priority untouched', async () => {
+      const { tx, resolve } = setup();
+      await expect(resolve([{ ...fact(), priority: 'HIGH' }])).resolves.toBe(
+        false,
+      );
+      expect(tx.$executeRaw).not.toHaveBeenCalled();
+    });
   });
   it('keeps workspace lookups isolated and ignores future unrelated projector facts', async () => {
     const { tx, recipients, resolve } = setup();
