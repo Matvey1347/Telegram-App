@@ -99,6 +99,21 @@ describe('due follow-up occurrence validation', () => {
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(tx.operationsNotification.deleteMany).not.toHaveBeenCalled();
   });
+  it('raises a stale NORMAL priority to HIGH once the task is overdue', async () => {
+    const { tx, resolve } = setup();
+    await expect(resolve([{ ...fact(), priority: 'NORMAL' }])).resolves.toBe(
+      true,
+    );
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.operationsNotification.deleteMany).not.toHaveBeenCalled();
+  });
+  it('leaves an already correct HIGH priority untouched', async () => {
+    const { tx, resolve } = setup();
+    await expect(resolve([{ ...fact(), priority: 'HIGH' }])).resolves.toBe(
+      false,
+    );
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
   it('keeps workspace lookups isolated and ignores future unrelated projector facts', async () => {
     const { tx, recipients, resolve } = setup();
     await resolve([
