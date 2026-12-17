@@ -154,7 +154,7 @@
 | 199 | Nexeloq | 1 | Промо: убрать подстановку invite link из формы и отправки в бота | проверено на проде | PR задачи 197, задача 200 (замена ссылки) | 197 |
 | 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
-| 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | на проде, идёт проверка агентом | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
+| 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | проверено на проде | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
 | 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | проверено на проде | — | 33 |
 | 251 | Nexeloq | 1 | ВП — убрать поле «Promotion title», название только автоматическое | проверено на проде | — | 249 |
 | 252 | Nexeloq | 1 | После очистки localStorage открывается тестовый workspace вместо рабочего | на проде, идёт проверка агентом | инцидент владельца 2026-12-17 | — |
