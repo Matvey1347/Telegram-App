@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   Prisma,
   TelegramAdCrmDealStage,
@@ -516,4 +517,12 @@ export async function cancelSale(
     metadata: { saleId },
   });
   return operations.mapSale(cancelledSale);
+}
+
+/** Fails with "Account not found" before any write when a payment points at an unknown or inactive account. */
+export async function assertActiveAccounts(prisma: PrismaService, workspaceId: string, accountIds: string[]) {
+  const ids = [...new Set(accountIds)];
+  if (!ids.length) return;
+  const found = await prisma.account.count({ where: { id: { in: ids }, workspaceId, isActive: true } });
+  if (found !== ids.length) throw new NotFoundException('Account not found');
 }
