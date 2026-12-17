@@ -3,7 +3,7 @@ id: 216
 title: Единый UX сохранения в модалках: Nexeloq Telegram: посты, группы постов, публикации, расписания, календарь (часть 1)
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 216
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -27,3 +27,7 @@ estimate: 3
 - `apps/web/src/components/features/telegram/telegram/managed-post-usage-modal.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
+
+## Итог
+
+Срез 1 влит в main (PR #654): перенос, группы, добавление постов, публикация, расписание, сброс в черновики. Read-only окна `publication-calendar-slot-modal.tsx` и `managed-post-usage-modal.tsx` проверены, правки не нужны. Остаток (ссылка на пост, ручная коррекция аналитики, восстановление из истории) оформлен задачей 240.
