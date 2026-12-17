@@ -31,9 +31,26 @@ export function RuntimeProfileModal({
     <Modal
       open={Boolean(config)}
       onClose={onClose}
+      loading={saving}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="runtime-profile-form"
+            loading={saving}
+            disabled={!confirmed || !name.trim()}
+          >
+            {financeBot ? "Update bot name" : "Update Telegram profile"}
+          </Button>
+        </div>
+      }
       title={`Edit ${config?.environment === "LOCAL" ? "local" : "production"} Telegram profile`}
     >
       <form
+        id="runtime-profile-form"
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
@@ -44,9 +61,13 @@ export function RuntimeProfileModal({
           {/* Telegram and bundled brand URLs are already small, square assets. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={financeBot
-              ? (config?.environment === "LOCAL" ? "/brand/groshly-dev-icon.png" : "/brand/groshly-icon.png")
-              : (runtime?.avatarUrl || fallbackAvatar)}
+            src={
+              financeBot
+                ? config?.environment === "LOCAL"
+                  ? "/brand/groshly-dev-icon.png"
+                  : "/brand/groshly-icon.png"
+                : runtime?.avatarUrl || fallbackAvatar
+            }
             alt="Current Telegram bot profile"
             className="h-14 w-14 rounded-full object-cover"
           />
@@ -67,7 +88,9 @@ export function RuntimeProfileModal({
             maxLength={64}
           />
         </FormField>
-        <p className="text-xs text-neutral-400">The bot logo is set automatically from the project assets at startup.</p>
+        <p className="text-xs text-neutral-400">
+          The bot logo is set automatically from the project assets at startup.
+        </p>
         <label className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
           <input
             type="checkbox"
@@ -76,26 +99,10 @@ export function RuntimeProfileModal({
             onChange={(event) => setConfirmed(event.target.checked)}
           />
           <span>
-            I understand that saving changes the bot name in Telegram for the selected token.
+            I understand that saving changes the bot name in Telegram for the
+            selected token.
           </span>
         </label>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={
-              saving || !confirmed || !name.trim()
-            }
-          >
-            {saving
-              ? "Updating Telegram"
-              : financeBot
-                ? "Update bot name"
-                : "Update Telegram profile"}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

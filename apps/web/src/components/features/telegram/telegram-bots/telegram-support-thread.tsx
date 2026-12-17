@@ -205,21 +205,24 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
         />
       </>}
     />
-    <Modal open={Boolean(action)} onClose={() => { if (!change.isPending) setAction(undefined); }}
-      title={action?.kind === "delete" ? "Delete message?" : "Edit message"} size="sm">
+    <Modal open={Boolean(action)} loading={change.isPending} onClose={() => setAction(undefined)}
+      title={action?.kind === "delete" ? "Delete message?" : "Edit message"} size="sm"
+      footer={
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" disabled={change.isPending} onClick={() => setAction(undefined)}>Cancel</Button>
+        <Button variant={action?.kind === "delete" ? "danger" : undefined}
+          loading={change.isPending}
+          disabled={!action || (action.kind === "edit" && !action.text.trim())}
+          onClick={() => { if (action) change.mutate(action); }}>
+          {action?.kind === "delete" ? "Delete message" : "Save changes"}
+        </Button>
+      </div>
+      }>
       {action?.kind === "delete"
         ? <p className="text-sm text-neutral-300">The message will be deleted from the Telegram conversation.</p>
         : <Textarea aria-label="Edit message text" value={action?.text ?? ""} maxLength={4096} rows={4} disabled={change.isPending}
             onChange={(event) => setAction((current) => current && { ...current, text: event.target.value })} />}
       {change.isError && <p role="alert" className="mt-2 text-sm text-rose-300">Telegram did not confirm the change. Try again.</p>}
-      <div className="mt-3 flex justify-end gap-2">
-        <Button variant="secondary" disabled={change.isPending} onClick={() => setAction(undefined)}>Cancel</Button>
-        <Button variant={action?.kind === "delete" ? "danger" : undefined}
-          disabled={!action || change.isPending || (action.kind === "edit" && !action.text.trim())}
-          onClick={() => { if (action) change.mutate(action); }}>
-          {action?.kind === "delete" ? "Delete message" : "Save changes"}
-        </Button>
-      </div>
     </Modal>
     </>
   );
