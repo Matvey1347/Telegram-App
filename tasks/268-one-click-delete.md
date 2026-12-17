@@ -10,4 +10,6 @@ estimate: 3
 ---
 Запрос владельца 2026-12-17: убрать модалку «точно удалить»/ввод слова. Срез 1: общий `ConfirmDeleteModal` стал удалением без диалога (запуск сразу, успех — alert «Удалено.», ошибка — alert API-слоя); `DealFinanceTransactionDeleteModal` без поля ввода, одна кнопка «Delete» и чекбокс «Also clear the deal value» (по умолчанию выключен). Возврат запланированных постов в черновики (не удаление) оставлен с подтверждением через `ConfirmActionModal`.
 
-Follow-up (срез 2): CRM message-action dialogs (`crm-message-action-dialog`), Groshly (`products/finance`: assistant chats, savings, privacy, investment detail), удаление бота/аккаунта в `telegram-bots`, `window.confirm`-подобные места, не использующие `ConfirmDeleteModal`.
+Срез CRM: удаление сообщений из меню без подтверждения, с выбором удаления только у себя или у всех (PR #839).
+
+Follow-up: Groshly (`products/finance`: assistant chats, savings, privacy, investment detail), удаление бота/аккаунта в `telegram-bots`, `window.confirm`-подобные места, не использующие `ConfirmDeleteModal`.
