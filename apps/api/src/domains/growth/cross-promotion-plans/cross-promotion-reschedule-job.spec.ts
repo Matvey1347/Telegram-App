@@ -134,6 +134,26 @@ describe('CrossPromotionRescheduleJob', () => {
     expect(calls).toEqual(['remote', 'finish', 'schedule']);
   });
 
+  it('removes a post from Telegram when it published after the first read', async () => {
+    const { run, ports, calls } = setup();
+    const first = await ports.store.cleanupState('ws-1', 'plan-1');
+    (ports.store.cleanupState as jest.Mock)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValue({
+        ...first,
+        remotePostIds: ['remote-post', 'local-post'],
+      });
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(calls).toEqual(['remote', 'remote', 'finish', 'schedule']);
+    expect(ports.posts.deleteManagedPost).not.toHaveBeenCalled();
+    expect(
+      ports.remoteDeletion.deletePublishedManagedPosts,
+    ).toHaveBeenLastCalledWith({
+      workspaceId: 'ws-1',
+      managedPostIds: ['local-post'],
+    });
+  });
+
   it('stops without scheduling when the plan changed under the job', async () => {
     const { run, ports, calls } = setup();
     (ports.store.finishCleanup as jest.Mock).mockResolvedValueOnce(false);
