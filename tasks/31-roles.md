@@ -21,4 +21,6 @@ estimate: 6
 - Срез 3b: `workspaceCan` в вебе; экран кампаний скрывает создать/правка/удалить без прав (инвестор видит только цифры).
 - Срез 4: CRUD каналов и создание/правка/удаление управляемых постов на API (`channels.*`, `posts.create/editAny/deleteAny`).
 - Срез 4 (PR #738): каналы и посты; импорт каналов (`channels.create`) и синхронизация постов (`posts.editAny`) тоже требуют прав.
-- Осталось: аудит остальных контроллеров без проверки (telegram-crm, ad-sales catalog, ad-campaigns, promos, bots), срез 3 — «Создать из пресета» в UI ролей и скрытие кнопок изменения для инвестора.
+- Срез 5: `/promos` (создание, правка, архив, удаление, загрузка картинки) требует advertising.create/editAny/deleteAny.
+- Срез 4 (PR #738) и срез 5 (PR #791) влиты: каналы, посты, импорт, синхронизация, промо.
+- Осталось (аудит 2026-12-17, контроллеры с записью без проверки прав; по одному срезу на группу, ad-sales/публикацию не блокировать): telegram-ad-sales (placement, crm, payments, drafts, основной), telegram-crm (+lead-discovery, inbox, sales-workflow, copilot), telegram-bots, telegram-system-bot, telegram-user-accounts, bot-billing, bot-ads, ai-posting, post-batches, publication-schedules, content-hypotheses, ad-hypotheses, workspace-creatives, support; затем UI: скрытие кнопок записи для инвестора на экранах каналов, постов, промо, CRM.
