@@ -3,8 +3,6 @@ import type {
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
   CrossPromotionPlanKind,
-  CrossPromotionPublicationTimesMoveRequest,
-  CrossPromotionPublicationTimesMoveResponse,
   CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
   WorkspaceJobAdmission,
@@ -177,25 +175,6 @@ export const crossPromotionPlansApi = {
   rename: async (id: string, title: string) =>
     (await api.patch<CrossPromotionPlan>(`${basePath}/${id}/title`, { title }))
       .data,
-  refreshInviteLinkData: async (id: string) =>
-    (
-      await api.post<CrossPromotionPlan>(
-        `${basePath}/${id}/refresh-invite-links`,
-      )
-    ).data,
-  /** Moves one scheduled publication in place; a 409 body still lists the channels. */
-  movePublicationTimes: async (
-    id: string,
-    publicationId: string,
-    payload: CrossPromotionPublicationTimesMoveRequest,
-  ) =>
-    (
-      await api.patch<CrossPromotionPublicationTimesMoveResponse>(
-        `${basePath}/${id}/publications/${publicationId}/times`,
-        payload,
-        silentFeedbackConfig,
-      )
-    ).data,
   remove: async (id: string, silent = false): Promise<{ id: string }> =>
     (
       await api.delete<{ id: string }>(`${basePath}/${id}`, {
