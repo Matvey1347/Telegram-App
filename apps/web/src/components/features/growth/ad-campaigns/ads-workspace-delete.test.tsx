@@ -5,6 +5,9 @@ import AdsPage from "@/app/(internal)/(growth)/ad-campaigns/page";
 import { adCampaignsApi, adHypothesesApi, promosApi } from "@/lib/api";
 import { renderWithProviders } from "@/test/render-with-providers";
 
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/ad-campaigns",
   useRouter: () => ({ replace: vi.fn() }),
