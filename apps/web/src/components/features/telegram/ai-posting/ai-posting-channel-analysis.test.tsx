@@ -53,7 +53,15 @@ describe("AI Posting channel analysis", () => {
     const loader = await screen.findByRole("status", { name: "Processing" });
     expect(loader).toHaveAttribute("data-modal-loader", "true");
     expect(screen.getByRole("button", { name: "Запустить анализ" })).toBeDisabled();
-    resolve({ data: null });
+    expect(screen.queryByText("Анализируем…")).toBeNull();
+    resolve({ data: {
+      schemaVersion: 2, configurationVersion: 1, configuration: {}, findings: "Готово",
+      performanceExamples: { high: [], low: [] },
+      coverage: { organicPosts: 1, excludedPosts: 0, scoredPosts: 0, sampledPosts: 1, visualExamples: 0, classifiedPosts: 0, firstPost: "2026-08-11", lastPost: "2026-09-05" },
+    } });
+    expect(await screen.findByText("Готово")).toBeVisible();
+    expect(document.querySelector("[data-modal-loader]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Обновить анализ" })).toBeEnabled();
   });
 
   it("keeps the dialog open without a loader when the analysis fails", async () => {
