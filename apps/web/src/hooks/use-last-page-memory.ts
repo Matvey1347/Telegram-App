@@ -2,63 +2,64 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { isRememberablePath, LAST_PAGE_SCOPE, resolveLaunchRedirect } from "@/lib/last-page";
+import {
+  LAST_PAGE_SCOPE,
+  LAUNCH_PENDING_ATTRIBUTE,
+  resolveLaunchRedirect,
+  toRestorablePath,
+} from "@/lib/last-page";
 import { readRememberedTab, writeRememberedTab } from "@/lib/remembered-tab-cookie";
 
-const LAUNCH_HANDLED_KEY = "nexeloq-last-page-launch-handled";
+/** One decision per page load: a cold start / reload decides once, in-app visits to "/" never redirect. */
+let launchDecided = false;
 
-function launchAlreadyHandled() {
-  try {
-    return window.sessionStorage.getItem(LAUNCH_HANDLED_KEY) === "1";
-  } catch {
-    return false;
-  }
+function revealPage() {
+  document.documentElement.removeAttribute(LAUNCH_PENDING_ATTRIBUTE);
 }
-
-function markLaunchHandled() {
-  try {
-    window.sessionStorage.setItem(LAUNCH_HANDLED_KEY, "1");
-  } catch {
-    // Without sessionStorage the in-memory guard below still prevents loops in this page load.
-  }
-}
-
-let handledInThisPageLoad = false;
 
 /**
- * Saves the current internal page per workspace and, on the first mount of a
- * fresh app launch ("/" without deep link), replaces the URL with the saved one.
- * The redirect runs once per launch (session + page-load guards), so it cannot loop.
+ * Saves the current page per workspace and, on a fresh launch of "/", replaces
+ * the URL with the saved one. `workspaceId` must be the verified selected
+ * workspace (null while the workspace list is still loading); `canOpen` checks
+ * route access for that workspace. Nothing is saved before the launch decision.
  */
-export function useLastPageMemory(workspaceId: string | null | undefined) {
+export function useLastPageMemory(
+  workspaceId: string | null | undefined,
+  canOpen?: (path: string) => boolean,
+) {
   const pathname = usePathname();
   const router = useRouter();
   const lastSeen = useRef<{ workspaceId: string; pathname: string } | null>(null);
+  const canOpenRef = useRef(canOpen);
+  useLayoutEffect(() => {
+    canOpenRef.current = canOpen;
+  });
 
   useLayoutEffect(() => {
     if (!workspaceId || !pathname) return;
-    if (!handledInThisPageLoad) {
-      handledInThisPageLoad = true;
-      if (!launchAlreadyHandled()) {
-        markLaunchHandled();
-        const target = resolveLaunchRedirect({
-          pathname,
-          search: window.location.search,
-          hash: window.location.hash,
-          saved: readRememberedTab(LAST_PAGE_SCOPE, workspaceId),
-        });
-        if (target && target !== pathname) {
-          router.replace(target);
-          return;
-        }
+    if (!launchDecided) {
+      launchDecided = true;
+      const target = resolveLaunchRedirect({
+        pathname,
+        search: window.location.search,
+        hash: window.location.hash,
+        saved: readRememberedTab(LAST_PAGE_SCOPE, workspaceId),
+        canOpen: canOpenRef.current,
+      });
+      if (target && target !== pathname) {
+        router.replace(target);
+        // The page stays hidden until the target route has rendered (pathname effect below).
+        return;
       }
     }
+    revealPage();
     // A workspace switch keeps the old URL for a moment: do not stamp it onto the new workspace.
     const switchedWorkspaceOnly =
       lastSeen.current && lastSeen.current.workspaceId !== workspaceId && lastSeen.current.pathname === pathname;
     lastSeen.current = { workspaceId, pathname };
     if (switchedWorkspaceOnly) return;
-    // The dashboard "/" is a valid last page too (it overrides an older remembered page).
-    if (pathname === "/" || isRememberablePath(pathname)) writeRememberedTab(LAST_PAGE_SCOPE, workspaceId, pathname);
+    // Detail pages store their static parent; service pages (login, errors) store nothing.
+    const restorable = toRestorablePath(pathname);
+    if (restorable) writeRememberedTab(LAST_PAGE_SCOPE, workspaceId, restorable);
   }, [pathname, workspaceId, router]);
 }
