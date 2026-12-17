@@ -166,15 +166,9 @@ export function CrossPromotionPlanModal({
   useEffect(() => {
     if (!open) return;
     resolvedTargets.current.clear();
-    // R257: a previous submit that succeeded leaves the modal mounted; never
-    // carry its "Scheduling…" lock into the next opening.
-    submittingScheduleRef.current = false;
     let cancelled = false;
     queueMicrotask(() => {
-      if (cancelled) return;
-      setShowValidationErrors(false);
-      setSubmittingSchedule(false);
-      setSavingDraft(false);
+      if (!cancelled) setShowValidationErrors(false);
     });
     return () => {
       cancelled = true;
