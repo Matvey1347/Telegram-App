@@ -32,9 +32,29 @@ export async function resolveCrmFollowUpNotifications(
       return assignment &&
         (fact.recipientMemberId !== assignment.recipientMemberId ||
           fact.visibilityMemberId !== assignment.visibilityMemberId)
-        ? [{ id: fact.id, ...assignment }]
+        ? [
+            {
+              id: fact.id,
+              recipientMemberId: assignment.recipientMemberId,
+              visibilityMemberId: assignment.visibilityMemberId,
+            },
+          ]
         : [];
     });
+    const overdueIds = rows
+      .filter((fact) => eligible.get(fact.id)?.overdue)
+      .map(({ id }) => id);
+    if (overdueIds.length) {
+      const raised = await tx.operationsNotification.updateMany({
+        where: {
+          workspaceId,
+          id: { in: overdueIds },
+          priority: { not: 'HIGH' },
+        },
+        data: { priority: 'HIGH' },
+      });
+      if (raised.count) changed = true;
+    }
     if (invalid.length) {
       await tx.operationsNotification.deleteMany({
         where: { workspaceId, id: { in: invalid } },

@@ -28,7 +28,10 @@ function setup() {
   ];
   const tx = {
     telegramAdvertiserTask: { findMany: jest.fn().mockResolvedValue(tasks) },
-    operationsNotification: { deleteMany: jest.fn() },
+    operationsNotification: {
+      deleteMany: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     $executeRaw: jest.fn(),
   };
   const snapshot = {
@@ -115,5 +118,36 @@ describe('due follow-up occurrence validation', () => {
     expect(
       recipients.load.mock.calls.map(([, workspace]) => workspace as string),
     ).toEqual(['workspace-a', 'workspace-b']);
+  });
+});
+
+describe('follow-up priority at delivery time', () => {
+  it('raises a NORMAL reminder to HIGH when its task is overdue at delivery', async () => {
+    const { tx, resolve } = setup();
+    tx.operationsNotification.updateMany.mockResolvedValue({ count: 1 });
+    await expect(resolve([fact()])).resolves.toBe(true);
+    expect(tx.operationsNotification.updateMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-a',
+        id: { in: ['n-a'] },
+        priority: { not: 'HIGH' },
+      },
+      data: { priority: 'HIGH' },
+    });
+  });
+  it('leaves priority alone when the task is not overdue yet (remind before due)', async () => {
+    const { tx, resolve } = setup();
+    const future = new Date(Date.now() + 86_400_000);
+    tx.telegramAdvertiserTask.findMany.mockResolvedValue([
+      {
+        id: 'task-a',
+        advertiserId: 'client-a',
+        dueAt: future,
+        remindAt: dueAt,
+        snoozedUntil: null,
+      },
+    ]);
+    await resolve([fact()]);
+    expect(tx.operationsNotification.updateMany).not.toHaveBeenCalled();
   });
 });
