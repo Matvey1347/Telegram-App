@@ -146,12 +146,36 @@ describe("CrmMessageThread header", () => {
     render(<QueryClientProvider client={new QueryClient()}><CrmMessageThread conversation={conversation} canSendManual /></QueryClientProvider>);
     fireEvent.contextMenu(await screen.findByRole("article", { name: "Outgoing message" }), { clientX: 200, clientY: 200 });
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-    const dialog = screen.getByRole("dialog", { name: "Delete message" });
-    const checkbox = within(dialog).queryByRole("checkbox", { name: "Delete for everyone" });
-    if (canDeleteForEveryone) expect(checkbox).toBeChecked();
-    else expect(checkbox).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm deletion" }));
-    expect(execute).toHaveBeenLastCalledWith(conversation.id, expect.objectContaining({ kind: "DELETE", revoke: canDeleteForEveryone }));
+    expect(screen.queryByRole("dialog", { name: "Delete message" })).not.toBeInTheDocument();
+    await waitFor(() => expect(execute).toHaveBeenLastCalledWith(conversation.id, expect.objectContaining({ kind: "DELETE", revoke: canDeleteForEveryone })));
+  });
+
+  it("shows a failure when deleting a message fails", async () => {
+    const sent = { ...onlyMessage, direction: "OUTBOUND" as const };
+    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [sent], nextCursor: null, hasMore: false });
+    vi.mocked(crmChatActionsApi.capabilities).mockResolvedValue({
+      ...await vi.mocked(crmChatActionsApi.capabilities)(conversation.id), canDelete: true,
+    });
+    vi.spyOn(crmChatActionsApi, "execute").mockResolvedValue({ operationId: "failed", conversationId: conversation.id, status: "FAILED" });
+    render(<QueryClientProvider client={new QueryClient()}><CrmMessageThread conversation={conversation} canSendManual /></QueryClientProvider>);
+    fireEvent.contextMenu(await screen.findByRole("article", { name: "Outgoing message" }), { clientX: 200, clientY: 200 });
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Operation failed");
+    expect(screen.getByText("Only saved message")).toBeInTheDocument();
+  });
+
+  it("can delete only for me when deletion for everyone is available", async () => {
+    const sent = { ...onlyMessage, direction: "OUTBOUND" as const };
+    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [sent], nextCursor: null, hasMore: false });
+    vi.mocked(crmChatActionsApi.capabilities).mockResolvedValue({
+      ...await vi.mocked(crmChatActionsApi.capabilities)(conversation.id), canDelete: true, canDeleteForEveryone: true,
+    });
+    const execute = vi.spyOn(crmChatActionsApi, "execute").mockResolvedValue({ operationId: "deleted", conversationId: conversation.id, status: "CONFIRMED" });
+    render(<QueryClientProvider client={new QueryClient()}><CrmMessageThread conversation={conversation} canSendManual /></QueryClientProvider>);
+    fireEvent.contextMenu(await screen.findByRole("article", { name: "Outgoing message" }), { clientX: 200, clientY: 200 });
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete for me" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(execute).toHaveBeenLastCalledWith(conversation.id, expect.objectContaining({ kind: "DELETE", revoke: false })));
   });
 
   it("does not repeat the MTProto account text above the messages", async () => {
