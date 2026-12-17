@@ -256,7 +256,7 @@ test("forbids startOperation/setProgress for a modal save outside bulk-progress 
     /startOperation\/setProgress in a modal/,
   );
   assert.deepEqual(
-    inspectArchitectureSource("apps/web/src/components/features/telegram/telegram/unified-import-modal.tsx", source),
+    inspectArchitectureSource("apps/web/src/components/features/growth/ad-sales/ad-sales-sale-details-dialog.tsx", source),
     [],
   );
   assert.deepEqual(

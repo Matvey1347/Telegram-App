@@ -263,8 +263,6 @@ function importRule(source, specifier, target) {
 export const MODAL_PROGRESS_ALLOWED = new Set([
   "apps/web/src/components/features/growth/ad-sales/ad-sales-sale-details-dialog.tsx",
   "apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-folder-modals.tsx",
-  "apps/web/src/components/features/telegram/telegram/unified-import-modal.tsx",
-  "apps/web/src/components/features/telegram/telegram/managed-posts-import-modal.tsx",
   "products/finance/web/components/shared/finance-import-modal.tsx",
 ]);
 
