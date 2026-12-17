@@ -40,7 +40,8 @@ export function useRememberedTab<T extends string>({
     () => (workspaceId ? pick(readRememberedTab(scope, workspaceId), allowedValues) : null),
     () => null,
   );
-  const [picked, setPicked] = useState<T | null>(null);
+  const [pickedState, setPicked] = useState<{ workspaceId: string | null | undefined; tab: T } | null>(null);
+  const picked = pickedState?.workspaceId === workspaceId ? pickedState.tab : null;
   const explicit = pick(explicitValue, allowedValues);
   const tab = explicit ?? picked ?? stored ?? defaultValue;
 
@@ -50,7 +51,7 @@ export function useRememberedTab<T extends string>({
 
   const setTab = useCallback(
     (next: T) => {
-      setPicked(next);
+      setPicked({ workspaceId, tab: next });
       if (workspaceId) writeRememberedTab(scope, workspaceId, next);
     },
     [scope, workspaceId],

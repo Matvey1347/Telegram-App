@@ -15,7 +15,12 @@ export function readRememberedTab(scope: string, workspaceId: string): string | 
   if (typeof document === "undefined") return null;
   const name = `${rememberedTabCookieName(scope, workspaceId)}=`;
   for (const part of document.cookie.split("; ")) {
-    if (part.startsWith(name)) return decodeURIComponent(part.slice(name.length));
+    if (!part.startsWith(name)) continue;
+    try {
+      return decodeURIComponent(part.slice(name.length));
+    } catch {
+      return null; // malformed cookie is ignored like an unknown tab
+    }
   }
   return null;
 }

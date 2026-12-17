@@ -74,4 +74,19 @@ describe("useRememberedTab", () => {
     render(<Fixture explicitValue="bogus" />);
     expect(screen.getByRole("button")).toHaveTextContent("second");
   });
+
+  it("does not carry a picked tab into another workspace", () => {
+    seed("ws2", "second");
+    const view = render(<Fixture workspaceId="ws1" />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByRole("button")).toHaveTextContent("third");
+    act(() => view.rerender(<Fixture workspaceId="ws2" />));
+    expect(screen.getByRole("button")).toHaveTextContent("second");
+  });
+
+  it("ignores a malformed cookie instead of throwing", () => {
+    document.cookie = `${cookie("ws1")}=%; Path=/`;
+    render(<Fixture />);
+    expect(screen.getByRole("button")).toHaveTextContent("first");
+  });
 });

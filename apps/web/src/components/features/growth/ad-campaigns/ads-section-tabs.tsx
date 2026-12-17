@@ -85,8 +85,10 @@ export function useAdsSection(): AdsSection {
     workspaceId: workspace?.id,
     allowedValues: ALL_ADS_SECTIONS,
     defaultValue: "campaigns",
-    explicitValue:
-      requested || legacyView ? resolveAdsSection(requested, legacyView) : null,
+    // Unknown ?section= values are ignored (cookie/default), not coerced to campaigns.
+    explicitValue: ALL_ADS_SECTIONS.includes(requested as AdsSection) || legacyView === "promos" || legacyView === "hypotheses"
+      ? resolveAdsSection(requested, legacyView)
+      : null,
   });
   return section;
 }
