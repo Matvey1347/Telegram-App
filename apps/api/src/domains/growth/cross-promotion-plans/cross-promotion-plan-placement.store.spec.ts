@@ -394,3 +394,80 @@ describe('CrossPromotionPlanPlacementStore', () => {
     );
   });
 });
+
+describe('rescheduling cleanup records', () => {
+  const rescheduling = (revision: number) => ({
+    id: 'plan-1',
+    workspaceId: 'workspace-1',
+    status: 'RESCHEDULING',
+    revision,
+    placementPostIds: [
+      { telegramChannelId: 'c1', managedPostId: 'sent' },
+      { telegramChannelId: 'c2', managedPostId: 'draft' },
+      { telegramChannelId: 'c3', managedPostId: 'gone' },
+    ],
+  });
+  const post = (id: string, over: object = {}) => ({
+    id,
+    status: 'DRAFT',
+    telegramMessageIds: [],
+    telegramScheduledMessageIds: [],
+    telegramRemoteStatus: null,
+    ...over,
+  });
+  const storeWith = (plan: ReturnType<typeof rescheduling> | null) => {
+    const updateMany = jest.fn(
+      ({ where }: { where: { revision: number } }) =>
+        Promise.resolve({ count: plan && where.revision === plan.revision ? 1 : 0 }),
+    );
+    const prisma = {
+      crossPromotionPlan: {
+        findFirst: jest.fn(() => Promise.resolve(plan)),
+        updateMany,
+      },
+      telegramManagedPost: {
+        findMany: jest.fn(() =>
+          Promise.resolve([
+            post('sent', { status: 'PUBLISHED' }),
+            post('draft'),
+          ]),
+        ),
+      },
+    };
+    const store = new CrossPromotionPlanPlacementStore(
+      prisma as never,
+      {} as never,
+      {} as never,
+    );
+    return { store, updateMany };
+  };
+
+  it('lists the linked posts that exist and the ones Telegram holds', async () => {
+    const { store } = storeWith(rescheduling(4));
+    await expect(store.cleanupState('workspace-1', 'plan-1')).resolves.toEqual({
+      status: 'RESCHEDULING',
+      revision: 4,
+      placements: [
+        { telegramChannelId: 'c1', managedPostId: 'sent' },
+        { telegramChannelId: 'c2', managedPostId: 'draft' },
+      ],
+      remotePostIds: ['sent'],
+      inFlightPostIds: [],
+    });
+  });
+
+  it('answers null for a plan that is gone', async () => {
+    const { store } = storeWith(null);
+    await expect(store.cleanupState('workspace-1', 'plan-1')).resolves.toBeNull();
+  });
+
+  it('frees the plan only for the revision that took it', async () => {
+    const { store, updateMany } = storeWith(rescheduling(4));
+    await expect(store.finishCleanup('workspace-1', 'plan-1', 3)).resolves.toBe(false);
+    await expect(store.finishCleanup('workspace-1', 'plan-1', 4)).resolves.toBe(true);
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'plan-1', workspaceId: 'workspace-1', status: 'RESCHEDULING', revision: 4 },
+      data: { placementPostIds: [], status: 'DRAFT', lastError: null },
+    });
+  });
+});

@@ -618,11 +618,13 @@ describe("UnifiedImportModal", () => {
         telegramChannelsApi.applyUnifiedImportWithProgress,
       ).toHaveBeenCalledOnce(),
     );
-    expect(startOperation).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "unified-import:channel-1" }),
-    );
-    expect(operation.update).toHaveBeenCalledWith(
-      expect.objectContaining({ current: 1, total: 7 }),
+    expect(startOperation).not.toHaveBeenCalled();
+    expect(operation.update).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(
+        expect.stringContaining("failed"),
+        "error",
+      ),
     );
     await waitFor(() =>
       expect(telegramChannelsApi.previewUnifiedImport).toHaveBeenLastCalledWith(

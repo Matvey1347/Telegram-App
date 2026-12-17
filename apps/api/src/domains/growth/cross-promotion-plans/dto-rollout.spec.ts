@@ -17,13 +17,14 @@ const payload = {
   scheduledAt: '2030-01-01T10:00:00.000Z',
 };
 
-describe('cross-promotion rollout compatibility', () => {
-  it.each([undefined, [], ['legacy-partner']])(
-    'accepts partner channels %s',
-    async (ids) => {
-      const body =
-        ids === undefined ? payload : { ...payload, partnerChannelIds: ids };
-      await expect(pipe.transform(body, meta)).resolves.toBeDefined();
-    },
-  );
+describe('cross-promotion partner channels removal', () => {
+  it('accepts a payload without partner channels', async () => {
+    await expect(pipe.transform(payload, meta)).resolves.toBeDefined();
+  });
+
+  it('rejects the removed partnerChannelIds field', async () => {
+    await expect(
+      pipe.transform({ ...payload, partnerChannelIds: ['legacy'] }, meta),
+    ).rejects.toBeDefined();
+  });
 });

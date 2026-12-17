@@ -118,23 +118,31 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
       authorize: () => Promise.resolve(true),
       exclusive: (item, activate) =>
         activatePlanJob(this.prisma, item, activate),
-      run: async (context) => {
-        const { workspaceId } = context.job;
-        return this.run(context, {
-          store: this.store,
-          validate: (dto) => validatePlanInput(this.prisma, workspaceId, dto),
-          groups: await resolveForWorkspace(
-            this.moduleRef,
-            TelegramSystemPostGroupsService,
-            workspaceId,
-          ),
-          posts: await resolveForWorkspace(
-            this.moduleRef,
-            TelegramChannelsService,
-            workspaceId,
-          ),
-        });
-      },
+      run: (context) => this.runFor(context),
+    });
+  }
+
+  /** The plan's placement records, for jobs that continue into this one. */
+  placementStore() {
+    return this.store;
+  }
+
+  /** Runs the job with the services of the job's workspace. */
+  async runFor(context: WorkspaceJobRunContext) {
+    const { workspaceId } = context.job;
+    return this.run(context, {
+      store: this.store,
+      validate: (dto) => validatePlanInput(this.prisma, workspaceId, dto),
+      groups: await resolveForWorkspace(
+        this.moduleRef,
+        TelegramSystemPostGroupsService,
+        workspaceId,
+      ),
+      posts: await resolveForWorkspace(
+        this.moduleRef,
+        TelegramChannelsService,
+        workspaceId,
+      ),
     });
   }
 

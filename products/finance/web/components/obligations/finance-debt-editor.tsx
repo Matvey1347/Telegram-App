@@ -1,7 +1,7 @@
 "use client";
 
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   ConsumerFinanceDebt,
@@ -18,6 +18,7 @@ import {
   Select,
   Textarea,
 } from "@consumer-finance/web/components/ui";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -41,6 +42,8 @@ export function FinanceDebtEditor({
   onSaved: (debt: ConsumerFinanceDebt) => void;
 }) {
   const t = financeDebtsCopy(locale);
+  const { pushToast } = useFinanceFeedback();
+  const formId = useId();
   const accounts = useQuery({
     queryKey: consumerFinanceKeys.accounts(botId),
     queryFn: () => consumerFinanceLedgerApi.accounts(botId),
@@ -82,7 +85,11 @@ export function FinanceDebtEditor({
         ? consumerFinanceObligationsApi.updateDebt(botId, editing.id, input)
         : consumerFinanceObligationsApi.createDebt(botId, input);
     },
-    onSuccess: (saved) => onSaved(saved),
+    onSuccess: (saved) => {
+      onSaved(saved);
+      pushToast(t.saved, "success");
+    },
+    onError: () => pushToast(t.debtSaveError, "error"),
   });
   if (accounts.isLoading) return <LoadingState text={t.loadingAccounts} />;
   if (accounts.isError)
@@ -101,9 +108,22 @@ export function FinanceDebtEditor({
       open
       onClose={onClose}
       closeLabel={t.close}
+      loading={save.isPending}
       title={editing ? t.editDebt : t.addDebt}
+      footer={
+        <Button
+          className="w-full"
+          type="submit"
+          form={formId}
+          disabled={!valid || !normalizedAmount || save.isPending}
+        >
+          {save.isPending ? t.saving : t.save}
+        </Button>
+      }
     >
-      <form className="space-y-3"
+      <form
+        id={formId}
+        className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
           if (!valid || !normalizedAmount || save.isPending) return;
@@ -186,24 +206,6 @@ export function FinanceDebtEditor({
             onChange={(event) => setNote(event.target.value)}
           />
         </FormField>
-        <Button
-          className="w-full sm:col-span-2"
-          type="submit"
-          disabled={!valid || !normalizedAmount || save.isPending}
-        >
-          {save.isPending ? t.saving : t.save}
-        </Button>
-        {save.isPending ? (
-          <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-xl border border-[#cbdcc7] bg-[#edf3eb] px-3 py-2 text-sm text-[#194d38]">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#194d38] border-r-transparent" aria-hidden="true" />
-            {t.saving}
-          </div>
-        ) : null}
-        {save.isError ? (
-          <div className="sm:col-span-2">
-            <ErrorState text={t.debtSaveError} />
-          </div>
-        ) : null}
       </form>
     </Modal>
   );

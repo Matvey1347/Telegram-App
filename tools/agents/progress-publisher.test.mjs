@@ -52,10 +52,11 @@ test("launchd PATH starts with the node directory and keeps the system directori
 test("deploy runs only from the publisher; unchanged SHA does not collect or deploy", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nexeloq-pubcli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const calls = join(dir, "vercel-calls");
-  writeFileSync(join(dir, "npx"), `#!/bin/sh\necho "$@" >> "${calls}"\necho https://fixture.vercel.app\n`, { mode: 0o700 });
+  const calls = join(dir, "host-calls");
+  const fakeHost = join(dir, "fake-host.mjs");
+  writeFileSync(fakeHost, `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");`);
   const sha = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const base = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  const base = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: fakeHost, PROGRESS_PUBLISH_SECRET: "fixture" };
   delete base.NEXELOQ_PUBLISHER_ROOT;
   const run = (args, extra = {}) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", env: { ...base, ...extra } });
   const worktree = execFileSync("git", ["-C", repo, "rev-parse", "--git-dir"], { encoding: "utf8" }).trim() !== execFileSync("git", ["-C", repo, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
@@ -66,7 +67,7 @@ test("deploy runs only from the publisher; unchanged SHA does not collect or dep
     assert.equal(existsSync(calls), false);
     assert.equal(existsSync(join(dir, "snapshots")), false);
   }
-  assert.match(run(["site"], { NEXELOQ_PUBLISHER_ROOT: repo }).stderr, /site deployed/);
+  assert.match(run(["site"], { NEXELOQ_PUBLISHER_ROOT: repo }).stderr, /site deployed: https:\/\/progress\.nexeloq\.com/);
   assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1);
   // Handled SHA and nothing pending: the watcher only checks the ref.
   writeFileSync(join(dir, "site-last-main-sha"), sha);
