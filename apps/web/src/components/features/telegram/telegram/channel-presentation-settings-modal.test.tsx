@@ -266,7 +266,7 @@ describe("ChannelPresentationSettingsModal", () => {
     );
   });
 
-  it("keeps a loading alert until invite-link registration succeeds", async () => {
+  it("shows no loading alert while registering and one success alert when it succeeds", async () => {
     let resolveRegistration!: (value: { id: string }) => void;
     mocks.registerInviteLink.mockReturnValue(
       new Promise((resolve) => {
@@ -280,22 +280,24 @@ describe("ChannelPresentationSettingsModal", () => {
       screen.getAllByRole("button", { name: "Register invite link" })[0],
     );
     expect(pending).toHaveBeenCalledWith(true);
-    expect(mocks.startOperation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Verifying and adding the invite link…",
-      }),
-    );
-    expect(mocks.succeed).not.toHaveBeenCalled();
+    expect(mocks.startOperation).not.toHaveBeenCalled();
+    expect(mocks.pushToast).not.toHaveBeenCalled();
 
     resolveRegistration({ id: "invite-1" });
-    await waitFor(() => expect(mocks.succeed).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith(
+        "Invite link added successfully.",
+        "success",
+      ),
+    );
+    expect(mocks.pushToast).toHaveBeenCalledTimes(1);
     expect(onDraftChange).toHaveBeenCalledWith({
       publicInviteLinkId: "invite-1",
     });
     expect(pending).toHaveBeenLastCalledWith(false);
   });
 
-  it("changes the loading alert to an error when registration fails", async () => {
+  it("shows one error alert when registration fails", async () => {
     mocks.registerInviteLink.mockRejectedValue(new Error("Telegram failed"));
     const pending = vi.fn();
     renderModal(pending);
@@ -304,10 +306,13 @@ describe("ChannelPresentationSettingsModal", () => {
       screen.getAllByRole("button", { name: "Register invite link" })[0],
     );
 
-    await waitFor(() => expect(mocks.fail).toHaveBeenCalledOnce());
-    expect(mocks.fail).toHaveBeenCalledWith({
-      message: "The invite link could not be verified with Telegram.",
-    });
+    await waitFor(() =>
+      expect(mocks.pushToast).toHaveBeenCalledWith(
+        "The invite link could not be verified with Telegram.",
+        "error",
+      ),
+    );
+    expect(mocks.startOperation).not.toHaveBeenCalled();
     expect(pending).toHaveBeenLastCalledWith(false);
   });
 

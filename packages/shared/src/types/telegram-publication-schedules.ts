@@ -95,6 +95,10 @@ export type TelegramPublicationPlanCalendarEvent = {
   dealAmount?: DisplayMoney;
   /** This placement's own agreed price in the workspace primary currency; a multi-channel deal has one per tile. */
   placementAmount?: DisplayMoney;
+  /** Channel photo, used to stack the channels of one deal on a single tile. */
+  channelAvatarUrl?: string | null;
+  /** Channel title, shown next to this placement's share in the deal list. */
+  channelTitle?: string | null;
   /** Sum of available observations for the displayed publication placements. */
   observedViews?: number;
   /** Join requests that arrived on the plan's tracked links; absent until observed. */

@@ -16,6 +16,7 @@ import {
 } from "react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { featureModalIconForTitle } from "./feature-modal-icons";
+import { useModalViewportHeight } from "./use-modal-viewport-height";
 
 const subscribeToClientRuntime = () => () => undefined;
 
@@ -53,6 +54,7 @@ export function Modal({
   const resolvedCloseLabel =
     closeLabel ?? i18n?.t("common.closeDialog") ?? "Close dialog";
   const dialogRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
   const nativeContainer = useContext(OverlayPortalContext);
@@ -124,10 +126,14 @@ export function Modal({
     };
   }, [open, portalTarget]);
 
+  useModalViewportHeight(overlayRef, open && Boolean(portalTarget));
+
   if (!open || !portalTarget) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pb-4 sm:pl-4 sm:pr-4 sm:pt-4"
+      ref={overlayRef}
+      data-modal-overlay="true"
+      className="fixed inset-x-0 top-[var(--modal-top,0px)] z-50 flex h-[var(--modal-vh,100dvh)] items-center justify-center bg-black/70 sm:inset-0 sm:h-auto pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pb-4 sm:pl-4 sm:pr-4 sm:pt-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !loading) onClose();
       }}
@@ -140,7 +146,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-busy={loading || undefined}
         tabIndex={-1}
-        className={`relative flex w-full min-w-0 max-w-[calc(100vw-1rem)] flex-col rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl sm:max-w-[calc(100vw-2rem)] max-h-[80dvh] ${stableHeight ? "h-[80dvh]" : ""} ${allowOverflow ? "overflow-visible" : "overflow-hidden"} ${size === "xs" ? "!max-w-[min(400px,calc(100vw-2rem))]" : size === "sm" ? "!max-w-[min(560px,calc(100vw-2rem))]" : size === "xl" ? "!max-w-[min(1280px,calc(100vw-2rem))]" : size === "2xl" ? "!max-w-[min(1540px,calc(100vw-2rem))]" : "!max-w-[min(660px,calc(100vw-2rem))]"}`}
+        className={`relative flex w-full min-w-0 max-w-[calc(100vw-1rem)] flex-col rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl sm:max-w-[calc(100vw-2rem)] max-h-full sm:max-h-[80dvh] ${stableHeight ? "h-full sm:h-[80dvh]" : ""} ${allowOverflow ? "overflow-visible" : "overflow-hidden"} ${size === "xs" ? "!max-w-[min(400px,calc(100vw-2rem))]" : size === "sm" ? "!max-w-[min(560px,calc(100vw-2rem))]" : size === "xl" ? "!max-w-[min(1280px,calc(100vw-2rem))]" : size === "2xl" ? "!max-w-[min(1540px,calc(100vw-2rem))]" : "!max-w-[min(660px,calc(100vw-2rem))]"}`}
       >
         <div className="mb-1 flex shrink-0 items-center justify-between gap-2 p-3 pb-2 sm:gap-3 sm:p-5 sm:pb-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">

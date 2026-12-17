@@ -44,7 +44,7 @@ it("numbers the mutual-promotion sections and keeps creation actions in the dial
   expect(save.closest("footer")).toContainElement(schedule);
   expect(save.parentElement).toBe(schedule.parentElement);
   fireEvent.click(schedule);
-  expect(screen.getByText("Fix the highlighted fields before saving.")).toBeVisible();
+  expect(screen.getByText(/Fix the highlighted fields before saving: /)).toBeVisible();
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
@@ -145,4 +145,65 @@ it.each<[string, Partial<CrossPromotionPlan>]>([
   expect(screen.getByRole("button", { name: "Update" })).toBeVisible();
   expect(onSaveDraft).not.toHaveBeenCalled();
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("has no emoji picker, leaves the title empty and shows the generated name as placeholder", async () => {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <CrossPromotionPlanModal
+        open
+        kind="DIRECT_MUTUAL"
+        initial={null}
+        channels={[]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onBack={vi.fn()}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+        onSaveDraft={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const title = await screen.findByLabelText("Promotion title");
+  expect(title).toHaveValue("");
+  expect(screen.queryByText("Emoji")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add emoji" })).toBeNull();
+});
+
+it("keeps the generated title (not the link name) when a tracking link is selected", async () => {
+  const draft = {
+    ...formDraft,
+    title: "",
+    partnerTelegram: "@acme",
+    partnerIds: [],
+    targets: [{ telegramChannelId: "c1", inviteLinkId: "link-1" }],
+  };
+  const { onSaveDraft } = renderSavedPlan({
+    ...savedPlan,
+    title: "x",
+    publicationPost: { ...post, formDraft: draft },
+  } as never);
+  await screen.findByLabelText("Promotion title");
+  expect(screen.getByLabelText("Promotion title")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
+  expect(onSaveDraft).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "" }),
+    savedPlan.id,
+  );
+});
+
+it("keeps the legacy icon of an edited promotion", async () => {
+  const { onSaveDraft } = renderSavedPlan({
+    ...savedPlan,
+    publicationPost: { ...post, formDraft: { ...formDraft, iconId: "legacy-icon" } },
+  } as never);
+  fireEvent.change(await screen.findByDisplayValue(draftTitle), { target: { value: "Edited" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
+  expect(onSaveDraft).toHaveBeenCalledWith(
+    expect.objectContaining({ iconId: "legacy-icon", title: "Edited" }),
+    savedPlan.id,
+  );
 });

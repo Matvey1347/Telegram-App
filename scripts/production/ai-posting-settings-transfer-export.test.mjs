@@ -20,6 +20,8 @@ test("export writes only transferable editorial fields and refuses non-local URL
   const io = {
     api: async (method, path, { workspace }) => {
       calls.push([method, path, workspace]);
+      if (path.endsWith("/autopilot"))
+        return { enabled: true, history: [{ summary: "не переносить" }] };
       return local;
     },
     writeJson: (file, value) => written.push([file, value]),
@@ -31,6 +33,7 @@ test("export writes only transferable editorial fields and refuses non-local URL
   );
   assert.deepEqual(calls, [
     ["GET", "/telegram-channels/lc-1/ai-posting", "lw"],
+    ["GET", "/telegram-channels/lc-1/ai-posting/autopilot", "lw"],
   ]);
   const [file, value] = written[0];
   assert.equal(file, "/o.json");
@@ -39,6 +42,8 @@ test("export writes only transferable editorial fields and refuses non-local URL
     "style",
   ]);
   assert.equal(value.sourceVersion, 7);
+  assert.deepEqual(value.autopilot, { enabled: true });
+  assert.equal(JSON.stringify(value).includes("не переносить"), false);
   assert.equal(JSON.stringify(value).includes("AAAA"), false);
   await assert.rejects(
     exportLocal({ workspaceId: "lw", channelId: "c" }, io),

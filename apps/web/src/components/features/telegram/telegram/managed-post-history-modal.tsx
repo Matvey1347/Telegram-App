@@ -79,6 +79,7 @@ export function ManagedPostHistoryModal({
       open={open}
       onClose={onClose}
       title={t("telegram.posts.support.history")}
+      loading={restorePending}
     >
       <p className="mb-4 text-xs text-neutral-400">
         {t("telegram.posts.support.historyDescription")}

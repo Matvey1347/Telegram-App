@@ -32,10 +32,19 @@ vi.mock("./channel-presentation-settings-modal", () => ({
   ChannelPresentationSettingsModal: ({
     draft,
     onDraftChange,
+    onRegisterPendingChange,
   }: {
     draft: { tgStatUrl: string };
     onDraftChange: (patch: { tgStatUrl: string }) => void;
+    onRegisterPendingChange?: (pending: boolean) => void;
   }) => (
+    <>
+    <button type="button" onClick={() => onRegisterPendingChange?.(true)}>
+      Start register
+    </button>
+    <button type="button" onClick={() => onRegisterPendingChange?.(false)}>
+      Finish register
+    </button>
     <label>
       Appearance URL
       <input
@@ -43,6 +52,7 @@ vi.mock("./channel-presentation-settings-modal", () => ({
         onChange={(event) => onDraftChange({ tgStatUrl: event.target.value })}
       />
     </label>
+    </>
   ),
 }));
 vi.mock("./channel-economics-editor", () => ({
@@ -77,7 +87,21 @@ vi.mock("./channel-economics-editor", () => ({
   ),
 }));
 vi.mock("./channel-system-bot-access-modal", () => ({
-  ChannelSystemBotAccessModal: () => <div>Bot settings content</div>,
+  ChannelSystemBotAccessModal: ({
+    onPendingChange,
+  }: {
+    onPendingChange?: (pending: boolean) => void;
+  }) => (
+    <div>
+      Bot settings content
+      <button type="button" onClick={() => onPendingChange?.(true)}>
+        Start check
+      </button>
+      <button type="button" onClick={() => onPendingChange?.(false)}>
+        Finish check
+      </button>
+    </div>
+  ),
 }));
 vi.mock("./channel-publication-schedule-settings", () => ({
   ChannelPublicationScheduleSettings: ({
@@ -415,6 +439,38 @@ describe("ChannelSettingsModal", () => {
     await waitFor(() =>
       expect(mocks.pushToast).toHaveBeenCalledWith("Boom", "error"),
     );
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it("blocks the parent modal while an embedded invite registration or bot check runs", async () => {
+    mocks.analyticsSources.mockReset().mockResolvedValue({ sources: [] });
+    mocks.getScheduleAssignment.mockReset().mockResolvedValue(null);
+    const onClose = vi.fn();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <ChannelSettingsModal
+          channel={{ id: "channel-1", title: "Business", tgStatUrl: "" } as never}
+          onClose={onClose}
+        />
+      </QueryClientProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Start register" }));
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Finish register" }));
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Bot" }));
+    await userEvent.click(screen.getByRole("button", { name: "Start check" }));
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Finish check" }));
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 
 const plans = (ctx) => ctx.db.crossPromotionPlan.findMany({ where: { workspaceId: ctx.workspaceId } });
-const titleInput = (page) => page.getByPlaceholder('Mentor ↔ Partner channel');
+const titleInput = (page) => page.getByLabel('Promotion title', { exact: true });
 const postInput = (page) => page.getByPlaceholder('Write or edit the Telegram post…');
 
 async function reloadDraft(page, title) {
@@ -52,7 +52,7 @@ module.exports = {
     await titleInput(page).fill(title + ' edited');
     await postInput(page).fill('');
     await page.getByRole('button', { name: 'Update', exact: true }).click();
-    await page.getByText('Fix the highlighted fields before saving.', { exact: true }).waitFor();
+    await page.getByText(/Fix the highlighted fields before saving/).waitFor();
 
     await reloadDraft(page, title);
     assert.equal(await postInput(page).inputValue(), text);

@@ -30,3 +30,11 @@ it("prevents confirming while publication is pending", () => {
   fireEvent.click(pending);
   expect(onConfirm).not.toHaveBeenCalled();
 });
+
+it("shows the modal loader and disables the footer while saving", () => {
+  render(<CrossPromotionPublishConfirmation open isDraft={false} saving onClose={vi.fn()} onConfirm={vi.fn()} />);
+
+  expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Replacing…" })).toBeDisabled();
+});

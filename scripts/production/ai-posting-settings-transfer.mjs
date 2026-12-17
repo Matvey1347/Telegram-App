@@ -253,9 +253,10 @@ export async function run(options, io) {
     return { code: 0 };
   }
 
-  const source = io.readJson(options.file).configuration;
+  const sourceFile = io.readJson(options.file);
+  const source = sourceFile.configuration;
   if (command === "diff") {
-    const { settings } = await identify(io.api, expected);
+    const { settings, workspaceId } = await identify(io.api, expected);
     const target = transferConfiguration(settings.configuration, source);
     const snapshotPath = join(
       options.out,
@@ -275,6 +276,15 @@ export async function run(options, io) {
     );
     const diff = settingsDiff(settings.configuration, target);
     io.log(diff.length ? diff.join("\n") : "отличий нет");
+    if (typeof sourceFile.autopilot?.enabled === "boolean") {
+      const prodAutopilot = await io.api("GET", `${path}/autopilot`, {
+        workspace: workspaceId,
+      });
+      const word = (flag) => (flag ? "включён" : "выключен");
+      io.log(
+        `автопилот: прод: ${word(prodAutopilot?.enabled === true)}, локально: ${word(sourceFile.autopilot.enabled)} (не переносится: включает владелец отдельно, это AI-расходы и публикации)`,
+      );
+    }
     return { code: 0, snapshotPath };
   }
 

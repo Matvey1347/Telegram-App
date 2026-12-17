@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { telegramChannelNetworksApi } from "@/lib/api";
+import { ToastProvider } from "@/providers/toast-provider";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 
 vi.mock(
@@ -25,7 +26,8 @@ vi.mock(
     }) => <div>VP editor: {initial?.id ?? "loading"}</div>,
   }),
 );
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   accountsApi: { list: vi.fn().mockResolvedValue([]) },
   currenciesApi: {
     getSettings: vi.fn().mockResolvedValue({}),
@@ -60,7 +62,9 @@ function renderEditor(event: TelegramPublicationPlanCalendarEvent) {
   });
   render(
     <QueryClientProvider client={client}>
-      <PublicationCalendarEventEditor event={event} onClose={vi.fn()} />
+      <ToastProvider>
+        <PublicationCalendarEventEditor event={event} onClose={vi.fn()} />
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
