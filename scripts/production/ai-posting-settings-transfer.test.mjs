@@ -627,3 +627,31 @@ test("rollback ignores defaults prod added for keys the channel never had", asyn
   assert.equal(rolled.code, 0);
   assert.equal(state.configuration.style, "old");
 });
+
+test("rollback after a failed read-back relies on the version when the receipt only holds the echo", async () => {
+  let putDone = false;
+  let armed = true;
+  const { state, io } = fakeProd({
+    echo: true,
+    normalize: (value) => ({ visualStyle: "", ...value }),
+    fail: (method) => (method === "GET" ? putDone : false),
+    afterPut: () => {
+      putDone = armed;
+    },
+  });
+  const before = structuredClone(state.configuration);
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  const options = { ...base, snapshot: snapshotPath, ownerApproved: true };
+  await assert.rejects(run({ command: "apply", ...options }, io), /HTTP 500/u);
+  const receiptPath = [...state.files.keys()].find((file) =>
+    file.includes("receipt-"),
+  );
+  putDone = false;
+  armed = false;
+  const rolled = await run(
+    { command: "rollback", ...base, receipt: receiptPath, ownerApproved: true },
+    io,
+  );
+  assert.equal(rolled.code, 0);
+  assert.equal(state.configuration.style, before.style);
+});

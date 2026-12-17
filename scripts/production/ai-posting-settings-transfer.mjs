@@ -246,7 +246,8 @@ export async function run(options, io) {
     const { settings, workspaceId } = await identify(io.api, expected);
     if (
       settings.configurationVersion !== receipt.writtenVersion ||
-      contentHash(settings.configuration) !== receipt.writtenHash
+      (receipt.stateVerified !== false &&
+        contentHash(settings.configuration) !== receipt.writtenHash)
     ) {
       io.log(
         settingsDiff(
@@ -363,6 +364,8 @@ export async function run(options, io) {
     writtenVersion: written.configurationVersion,
     writtenHash: contentHash(written.configuration),
     writtenConfiguration: written.configuration,
+    // false until the state is re-read after the write: the PUT response may only echo the request
+    stateVerified: false,
   };
   io.writeJson(receiptPath, receipt);
   // The receipt is saved before any further read: rollback must stay possible if that read fails.
@@ -375,12 +378,12 @@ export async function run(options, io) {
   }
   // The PUT response may echo the request (new row ids, default lengths are only assigned on save), so the
   // receipt must hold what prod really stores: rollback compares against this, not against the echo.
-  if (contentHash(after.configuration) !== receipt.writtenHash)
-    io.writeJson(receiptPath, {
-      ...receipt,
-      writtenHash: contentHash(after.configuration),
-      writtenConfiguration: after.configuration,
-    });
+  io.writeJson(receiptPath, {
+    ...receipt,
+    stateVerified: true,
+    writtenHash: contentHash(after.configuration),
+    writtenConfiguration: after.configuration,
+  });
   const pick = (value) =>
     Object.fromEntries(
       TRANSFER_FIELDS.filter((key) => Object.hasOwn(target, key)).map((key) => [
