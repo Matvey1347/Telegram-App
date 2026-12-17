@@ -28,6 +28,7 @@ export function OwnPromotionInviteLinks({
   onChange: (value: CrossPromotionTargetInput) => void;
 }) {
   const [publisher, setPublisher] = useState<TelegramChannel | null>(null);
+  const [creating, setCreating] = useState(false);
   const links = value.publisherInviteLinks ?? {};
   return (
     <div className="space-y-2">
@@ -52,10 +53,11 @@ export function OwnPromotionInviteLinks({
           </div>
         ))}
       </div>
-      <Modal open={Boolean(publisher)} size="sm" title="Create channel tracking link" onClose={() => setPublisher(null)}>
+      <Modal open={Boolean(publisher)} size="sm" title="Create channel tracking link" loading={creating} onClose={() => setPublisher(null)}>
         {publisher && (
           <TelegramInviteLinkCreateInline
             key={publisher.id}
+            onPendingChange={setCreating}
             channelId={value.telegramChannelId}
             initialTitle={placementLinkName({ date: placementDateFor(publisher.id), partner: publisher.title, views: estimatedPlacementViews(promotionChannelViews(publisher), promoCount, exits) })}
             open
