@@ -3,7 +3,7 @@ id: 215
 title: Единый UX сохранения в модалках: Nexeloq CRM: лиды (источники, кандидаты, импорт материалов)
 project: nexeloq
 stage: 2
-status: queued
+status: done
 order: 215
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»

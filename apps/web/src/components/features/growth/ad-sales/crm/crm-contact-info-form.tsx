@@ -100,8 +100,8 @@ export function CrmContactInfoForm({
       ) : null}
       {canEdit ? (
         <div className="flex justify-end">
-          <Button type="submit" disabled={pending}>
-            {pending ? "Saving…" : "Save changes"}
+          <Button type="submit" loading={pending}>
+            Save changes
           </Button>
         </div>
       ) : (

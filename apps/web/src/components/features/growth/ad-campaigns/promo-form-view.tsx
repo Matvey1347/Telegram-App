@@ -77,6 +77,7 @@ export function PromoFormView(props: {
       title={p.modalTitle}
       titleIcon={featureModalIcon("promo")}
       size="xl"
+      loading={Boolean(p.saving)}
     >
       {!p.initial && p.pendingDrafts.length ? (
         <ModalDraftPicker
@@ -233,7 +234,8 @@ export function PromoFormView(props: {
             </Button>
             <Button
               type="button"
-              disabled={p.saving || !p.titleValue.trim()}
+              loading={Boolean(p.saving)}
+              disabled={!p.titleValue.trim()}
               onClick={p.onSubmit}
             >
               {p.initial ? "Save promo" : "Create promo"}

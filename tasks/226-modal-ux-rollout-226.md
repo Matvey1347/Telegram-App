@@ -3,7 +3,7 @@ id: 226
 title: Единый UX сохранения в модалках: Groshly: операции, переводы, категории, бюджет, импорт, подтверждения
 project: groshly
 stage: 2
-status: queued
+status: accepting
 order: 226
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -25,3 +25,5 @@ estimate: 3
 - `products/finance/web/components/shared/finance-import-modal.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
+
+Срез 1 (PR): подтверждения, категории, бюджет. Операции, переводы и импорт вынесены в задачу 232; detail и filters read-only, правка не нужна.

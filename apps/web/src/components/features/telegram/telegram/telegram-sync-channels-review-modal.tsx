@@ -46,8 +46,8 @@ export function TelegramSyncChannelsReviewModal({
     <Modal
       open
       onClose={onClose}
-      title={`Sync channels: ${accountName}`}
       loading={isSaving}
+      title={`Sync channels: ${accountName}`}
       leadingHeaderAction={
         <TelegramEntityAvatar
           imageUrl={account.photoUrl}
@@ -153,11 +153,11 @@ export function TelegramSyncChannelsReviewModal({
           </Button>
           <Button
             type="button"
-            disabled={!selectedIds.length}
             loading={isSaving}
+            disabled={!selectedIds.length || isSaving}
             onClick={() => onSubmit(selectedIds)}
           >
-            {`Add ${selectedIds.length || ""}`.trim()}
+            {isSaving ? "Adding..." : `Add ${selectedIds.length || ""}`.trim()}
           </Button>
         </div>
       </div>

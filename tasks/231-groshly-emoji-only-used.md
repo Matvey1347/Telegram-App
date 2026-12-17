@@ -3,7 +3,7 @@ id: 231
 title: "Groshly: оставить в наборе эмодзи только используемые глифы"
 project: groshly
 stage: 1
-status: accepting
+status: done
 order: 6
 depends: [230]
 links: owner wish 2026-12-16; задача 132 (требовала 40+, владелец передумал); стиль docs/design-system/EMOJI_STYLE.md
@@ -17,3 +17,7 @@ estimate: 3
 Приёмка: тестовым админом Groshly из `.env.users` (не личный аккаунт владельца) получить сообщения бота с каждым оставшимся глифом: эмодзи видны, фолбэк работает; тестовые данные удалены; затем `deleteStickerSet` старого набора.
 
 Статус 2026-12-16: оставлено 13 глифов (дефолтные иконки счетов и категорий, единственное, что попадает в сообщения Groshly). Набор `groshly_emoji_v2_by_nexeloq_bot` опубликован; проверка в личном чате тестового аккаунта @tgManage770: 13 сущностей custom_emoji приняты, фолбэк читается, сообщения 1116/1117 удалены и проверены.
+
+Проверено 2026-12-16: #626 влит и на проде. 13/13 id `groshly_emoji_v2_by_nexeloq_bot` разрешаются через getCustomEmojiStickers. Перед удалением старого набора проверены все текстовые и JSON-колонки прод-БД (1874): ссылок на 58 id `groshly_emoji_v1_by_nexeloq_bot` нет. `groshly_emoji_v1_by_nexeloq_bot` удалён (deleteStickerSet ok, затем getStickerSet: STICKERSET_INVALID).
+
+Закрыто 2026-12-16: 13/13 id набора v2 разрешаются в проде, ссылок на v1 в БД нет, v1 удалён (deleteStickerSet ok, STICKERSET_INVALID).

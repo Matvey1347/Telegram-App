@@ -109,6 +109,7 @@ export function TelegramCrmAccountCapabilitiesModal({
       onClose={onClose}
       title={`Settings · ${accountDisplayName(account)}`}
       size="md"
+      loading={update.isPending || priorityUpdate.isPending}
     >
       {account.status !== "connected" ? (
         <p className="rounded-lg border border-amber-800 bg-amber-950/25 p-3 text-sm text-amber-200">

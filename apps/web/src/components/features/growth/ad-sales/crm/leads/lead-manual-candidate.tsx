@@ -1,7 +1,8 @@
 "use client";
 import { useLeadText } from "./lead-copy";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useModalAction } from "@/hooks/use-modal-action";
 import type { LeadContact } from "@telegram-system/shared";
 import {
   Button,
@@ -31,22 +32,46 @@ export function LeadManualCandidate({
     role: "UNKNOWN",
     evidence: "",
   });
-  const mutation = useMutation({
-    mutationFn: () =>
-      leadDiscoveryApi.createCandidate(observation, {
-        title: title.trim(),
-        contacts: contact.value.trim()
-          ? [{ ...contact, value: contact.value.trim() }]
-          : [],
-      }),
-    onSuccess: async () => {
-      await invalidateLeadResults(client, workspace);
-      onClose();
-    },
-    retry: false,
-  });
+  const action = useModalAction();
+  const submit = async () => {
+    const result = await action.run(
+      async () => {
+        await leadDiscoveryApi.createCandidate(observation, {
+          title: title.trim(),
+          contacts: contact.value.trim()
+            ? [{ ...contact, value: contact.value.trim() }]
+            : [],
+        });
+        await invalidateLeadResults(client, workspace);
+      },
+      {
+        successMessage: t("Candidate created."),
+        errorMessage: t(
+          "Candidate could not be created. Confirm source eligibility, evidence approval and contact syntax.",
+        ),
+      },
+    );
+    if (result.status === "success") onClose();
+  };
+  const canSubmit =
+    !!title.trim() && !(!!contact.value.trim() && !contact.evidence.trim());
   return (
-    <Modal open title={t("Create a candidate from evidence")} onClose={onClose}>
+    <Modal
+      open
+      title={t("Create a candidate from evidence")}
+      onClose={onClose}
+      loading={action.pending}
+      footer={
+        <Button
+          className="max-w-full !whitespace-normal"
+          disabled={!canSubmit}
+          loading={action.pending}
+          onClick={() => void submit()}
+        >
+          {t("Create review candidate")}
+        </Button>
+      }
+    >
       <div className="space-y-3">
         <p className="text-sm text-neutral-400">
           {t(
@@ -128,24 +153,6 @@ export function LeadManualCandidate({
             "A channel link is not automatically the advertiser or sales contact. Instagram is a manual business reference only.",
           )}
         </p>
-        <Button
-          className="max-w-full !whitespace-normal"
-          disabled={
-            mutation.isPending ||
-            !title.trim() ||
-            (!!contact.value.trim() && !contact.evidence.trim())
-          }
-          onClick={() => mutation.mutate()}
-        >
-          {t("Create review candidate")}
-        </Button>
-        {mutation.isError ? (
-          <p role="alert">
-            {t(
-              "Candidate could not be created. Confirm source eligibility, evidence approval and contact syntax.",
-            )}
-          </p>
-        ) : null}
       </div>
     </Modal>
   );

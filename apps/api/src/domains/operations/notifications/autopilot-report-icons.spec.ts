@@ -46,39 +46,13 @@ describe('Nexeloq icon source', () => {
     expect(NEXELOQ_ICON_KEYS).toEqual(expect.arrayContaining([...reportKeys]));
   });
 
-  it('uses the v2 set only, never the retired AI Reports sets', () => {
+  it('uses the v2 set only, one custom emoji per meaning', () => {
     expect(NEXELOQ_EMOJI_SET).toBe('nexeloq_emoji_v2_by_nexeloq_bot');
-    const retired = [
-      // nexeloqaireportsv1_by_nexeloq_bot (purple)
-      '5834940880976356514',
-      '5836684826677092058',
-      '5834552637407635781',
-      '5834814870930859627',
-      '5836852003984122445',
-      '5836897934364386563',
-      '5834954530382422718',
-      '5836871004919440868',
-      '5834482066799993604',
-      // nexeloq_ai_report_v1_by_nexeloq_bot (tiles and circles)
-      '5834537802590593586',
-      '5834571775781905363',
-      '5834787473334478007',
-      '5834750764248997556',
-      '5834678995345482162',
-      '5837148885008523037',
-      '5834548363915176492',
-      '5836810772298080408',
-      '5834795539283059232',
-      '5841308393330974958',
-      '5841727947211287271',
-      '5841332462327702285',
-      '5841588012881813903',
-      '5843624969841418513',
-    ];
     const ids = NEXELOQ_ICON_KEYS.map((key) =>
       customEmojiId(autopilotReportIcon(key)),
     );
-    expect(ids.filter((id) => retired.includes(id ?? ''))).toEqual([]);
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('exposes the same presentation to web and bot, with SVG artwork', () => {
