@@ -211,9 +211,10 @@ export class CrossPromotionPlanPlacementStore {
     workspaceId: string,
     id: string,
     replacement?: CreateCrossPromotionPlanDto,
+    db: Pick<Prisma.TransactionClient, 'crossPromotionPlan'> = this.prisma,
   ) {
     const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
-    const [claimed] = await this.prisma.crossPromotionPlan.updateManyAndReturn({
+    const [claimed] = await db.crossPromotionPlan.updateManyAndReturn({
       where: {
         id,
         workspaceId,
