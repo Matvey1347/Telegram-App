@@ -1,5 +1,5 @@
 ---
-id: 9165
+id: 9265
 title: «New ad sale» — «Create sale» бесконечно загружается
 project: nexeloq
 stage: 1
