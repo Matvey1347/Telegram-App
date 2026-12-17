@@ -3,7 +3,7 @@ id: 241
 title: Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 241
 depends: []
 links: tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs
@@ -21,3 +21,5 @@ estimate: 2
 - Документация: `docs/agents/PROGRESS_AND_USAGE.md` и другие упоминания Vercel для progress.
 
 Приёмка локально: `node tools/agents/progress.mjs watch --once` публикует на `progress.nexeloq.com` без обращения к Vercel, ссылка из письма ведёт на него. Прод не затрагивается (инструментарий агентов на Mac владельца).
+
+проверено: 2026-12-17 UTC, версия 680460166d60 (прод; публикатор на 54b89746), коммит 7baf39ac в деплое; упоминаний deploySite/vercel-limit/daily-cap в tools нет, 22 теста progress*.test.mjs зелёные (включая сбой хоста → deploy-failed), прогон публикатора (LaunchAgent-скрипт) на новом коде: `site: idle` без обращения к Vercel, progress.nexeloq.com отвечает 401 (приватный хост жив), ссылки писем ведут на progress.nexeloq.com.
