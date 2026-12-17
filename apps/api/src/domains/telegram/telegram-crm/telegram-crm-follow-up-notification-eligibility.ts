@@ -71,12 +71,6 @@ export async function eligibleCrmFollowUpNotifications(
           workspaceId,
           state: 'ACTIVE',
           OR: scopes,
-          mtprotoAccount: {
-            workspaceId,
-            isActive: true,
-            status: 'connected',
-            crmSyncEnabled: true,
-          },
         },
         select: { id: true, contactId: true },
       })

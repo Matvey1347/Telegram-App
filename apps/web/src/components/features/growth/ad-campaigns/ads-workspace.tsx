@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
 import { CampaignsTableSkeleton } from "@/components/features/growth/ad-campaigns/campaigns-table-skeleton";
 import { AdsFiltersPanel } from "@/components/features/growth/ad-campaigns/ads-filters-panel";
@@ -19,6 +20,8 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
 import { useCampaignInviteLinkRefresh } from "@/components/features/growth/ad-campaigns/use-campaign-invite-link-refresh";
 import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { useAuth } from "@/hooks/use-auth";
+import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
@@ -50,8 +53,16 @@ export function AdCampaignsPage({
   const displayCurrency = useFinanceValuationCurrency();
   const qc = useQueryClient();
   const searchParams = useSearchParams();
-  const { pushToast, startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
+  const campaignAction = useModalAction();
+  const promoAction = useModalAction();
+  const hypothesisAction = useModalAction();
+  const deleteAction = useModalAction();
   const [createOpen, setCreateOpen] = useState(false);
+  const { workspace: authWorkspace } = useAuth();
+  const canCreateCampaign = workspaceCan(authWorkspace?.access, "advertising.create");
+  const canEditCampaign = workspaceCan(authWorkspace?.access, "advertising.editAny");
+  const canDeleteCampaign = workspaceCan(authWorkspace?.access, "advertising.deleteAny");
   const [editing, setEditing] = useState<any | null>(null);
   const [editingCampaignLoading, setEditingCampaignLoading] = useState(false);
   const editingCampaignRequest = useRef(0);
@@ -248,9 +259,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
         subtitle={sectionHeader.subtitle}
         action={
           <AdsHeaderActions>
-            <Button onClick={openCreateForCurrentView}>
-              {sectionHeader.actionLabel}
-            </Button>
+            {viewMode !== "campaigns" || canCreateCampaign ? (
+              <Button onClick={openCreateForCurrentView}>
+                {sectionHeader.actionLabel}
+              </Button>
+            ) : null}
           </AdsHeaderActions>
         }
       />
@@ -290,7 +303,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
           showHypotheses={false}
           moneySettings={moneySettings}
           rates={rates}
-          onEdit={async (campaign) => {
+          onEdit={!canEditCampaign ? undefined : async (campaign) => {
             const requestId = ++editingCampaignRequest.current;
             setEditing(campaign);
             setEditingCampaignLoading(true);
@@ -313,11 +326,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
               }
             }
           }}
-          onDelete={setDeleting}
-          onToggleExclude={(campaign, excludeFromAnalytics) =>
+          onDelete={canDeleteCampaign ? setDeleting : undefined}
+          onToggleExclude={!canEditCampaign ? undefined : (campaign, excludeFromAnalytics) =>
             excludeMutation.mutate({ id: campaign.id, excludeFromAnalytics })
           }
-          onRefreshInviteLinks={(campaign) =>
+          onRefreshInviteLinks={!canEditCampaign ? undefined : (campaign) =>
             campaignInviteLinkRefresh.refreshInviteLinks(campaign)
           }
           refreshingInviteLinkCampaignId={
@@ -456,33 +469,22 @@ const requestedPromoId = searchParams.get("promoId") || "";
         open={createOpen}
         title="Create Campaign"
         channels={channels ?? []}
+        submitting={campaignAction.pending}
         onClose={() => setCreateOpen(false)}
         onSubmit={async (v: any) => {
-          const operation = startOperation({
-            id: `campaign-create:${Date.now()}`,
-            title: "Processing",
-            message: "Creating campaign...",
+          await campaignAction.run(() => createMutation.mutateAsync(v), {
+            successMessage: "Campaign created.",
+            errorMessage: (error) => getErrorMessage(error, "Failed to create campaign."),
+            rethrow: true,
           });
-          try {
-            await createMutation.mutateAsync(v);
-            operation.succeed({
-              title: "Success",
-              message: "Campaign created.",
-            });
-            setCreateOpen(false);
-          } catch (error) {
-            operation.fail({
-              title: "Error",
-              message: getErrorMessage(error, "Failed to create campaign."),
-            });
-            throw error;
-          }
+          setCreateOpen(false);
         }}
       />
       <CampaignModal
         open={!!editing}
         title="Edit Campaign"
         loading={editingCampaignLoading}
+        submitting={campaignAction.pending}
         channels={channels ?? []}
         initial={editing ?? undefined}
         onClose={() => {
@@ -493,24 +495,15 @@ const requestedPromoId = searchParams.get("promoId") || "";
         onSubmit={async (v: any) => {
           if (!editing) return;
           const campaignId = editing.id;
+          await campaignAction.run(
+            () => updateMutation.mutateAsync({ id: campaignId, payload: v }),
+            {
+              successMessage: "Campaign updated.",
+              errorMessage: (error) => getErrorMessage(error, "Failed to update campaign."),
+              rethrow: true,
+            },
+          );
           setEditing(null);
-          const operation = startOperation({
-            id: `campaign-update:${campaignId}:${Date.now()}`,
-            title: "Processing",
-            message: "Saving campaign...",
-          });
-          try {
-            await updateMutation.mutateAsync({ id: campaignId, payload: v });
-            operation.succeed({
-              title: "Success",
-              message: "Campaign updated.",
-            });
-          } catch (error) {
-            operation.fail({
-              title: "Error",
-              message: getErrorMessage(error, "Failed to update campaign."),
-            });
-          }
         }}
       />
       <PromoFormModal
@@ -518,48 +511,27 @@ const requestedPromoId = searchParams.get("promoId") || "";
         title={editingPromo ? "Edit Promo" : "Create Promo"}
         initial={editingPromo ?? undefined}
         defaultIsClient={promoTab === "client"}
+        saving={promoAction.pending}
         onClose={() => {
           setPromoFormOpen(false);
           setEditingPromo(null);
         }}
         onSubmit={async (payload) => {
           const currentPromo = editingPromo;
-          const operation = startOperation({
-            id: `promo-${currentPromo ? `update:${currentPromo.id}` : "create"}:${Date.now()}`,
-            title: "Processing",
-            message: currentPromo ? "Saving promo..." : "Creating promo...",
-          });
-          try {
-            if (currentPromo) {
-              await updatePromoMutation.mutateAsync({
-                id: currentPromo.id,
-                payload,
-              });
-              operation.succeed({
-                title: "Success",
-                message: "Promo updated.",
-              });
-            } else {
-              await createPromoMutation.mutateAsync(payload);
-              operation.succeed({
-                title: "Success",
-                message: "Promo created.",
-              });
-            }
-            setPromoFormOpen(false);
-            setEditingPromo(null);
-          } catch (error) {
-            operation.fail({
-              title: "Error",
-              message: getErrorMessage(
-                error,
-                currentPromo
-                  ? "Failed to update promo."
-                  : "Failed to create promo.",
-              ),
-            });
-            throw error;
-          }
+          await promoAction.run(
+            () =>
+              currentPromo
+                ? updatePromoMutation.mutateAsync({ id: currentPromo.id, payload })
+                : createPromoMutation.mutateAsync(payload),
+            {
+              successMessage: currentPromo ? "Promo updated." : "Promo created.",
+              errorMessage: (error) =>
+                getErrorMessage(error, currentPromo ? "Failed to update promo." : "Failed to create promo."),
+              rethrow: true,
+            },
+          );
+          setPromoFormOpen(false);
+          setEditingPromo(null);
         }}
         channels={ownTelegramChannels}
       />
@@ -580,10 +552,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             onToggle={onToggle}
           />
         )}
-        isSubmitting={
-          createHypothesisMutation.isPending ||
-          updateHypothesisMutation.isPending
-        }
+        isSubmitting={hypothesisAction.pending}
         onClose={() => {
           editingHypothesisRequest.current += 1;
           setEditingHypothesisLoading(false);
@@ -592,44 +561,23 @@ const requestedPromoId = searchParams.get("promoId") || "";
         }}
         onSubmit={async (payload) => {
           const currentHypothesis = editingHypothesis;
-          const operation = startOperation({
-            id: `hypothesis-${currentHypothesis ? `update:${currentHypothesis.id}` : "create"}:${Date.now()}`,
-            title: "Processing",
-            message: currentHypothesis
-              ? "Saving hypothesis..."
-              : "Creating hypothesis...",
-          });
-          try {
-            if (currentHypothesis) {
-              await updateHypothesisMutation.mutateAsync({
-                id: currentHypothesis.id,
-                payload,
-              });
-              operation.succeed({
-                title: "Success",
-                message: "Hypothesis updated.",
-              });
-            } else {
-              await createHypothesisMutation.mutateAsync(payload);
-              operation.succeed({
-                title: "Success",
-                message: "Hypothesis created.",
-              });
-            }
-            setHypothesisFormOpen(false);
-            setEditingHypothesis(null);
-          } catch (error) {
-            operation.fail({
-              title: "Error",
-              message: getErrorMessage(
-                error,
-                currentHypothesis
-                  ? "Failed to update hypothesis."
-                  : "Failed to create hypothesis.",
-              ),
-            });
-            throw error;
-          }
+          await hypothesisAction.run(
+            () =>
+              currentHypothesis
+                ? updateHypothesisMutation.mutateAsync({ id: currentHypothesis.id, payload })
+                : createHypothesisMutation.mutateAsync(payload),
+            {
+              successMessage: currentHypothesis ? "Hypothesis updated." : "Hypothesis created.",
+              errorMessage: (error) =>
+                getErrorMessage(
+                  error,
+                  currentHypothesis ? "Failed to update hypothesis." : "Failed to create hypothesis.",
+                ),
+              rethrow: true,
+            },
+          );
+          setHypothesisFormOpen(false);
+          setEditingHypothesis(null);
         }}
       />
       <HypothesisCampaignsModal
@@ -645,28 +593,17 @@ const requestedPromoId = searchParams.get("promoId") || "";
       <ConfirmDeleteModal
         open={!!deleting}
         entityName={deleting?.title ?? "campaign"}
+        autoCloseOnConfirm={false}
+        pending={deleteAction.pending}
         onClose={() => setDeleting(null)}
         onConfirm={async () => {
           if (!deleting) return;
           const deletingId = deleting.id;
-          setDeleting(null);
-          const operation = startOperation({
-            id: `campaign-delete:${deletingId}:${Date.now()}`,
-            title: "Processing",
-            message: "Deleting campaign...",
+          const result = await deleteAction.run(() => deleteMutation.mutateAsync(deletingId), {
+            successMessage: "Campaign deleted.",
+            errorMessage: (error) => getErrorMessage(error, "Failed to delete campaign."),
           });
-          try {
-            await deleteMutation.mutateAsync(deletingId);
-            operation.succeed({
-              title: "Success",
-              message: "Campaign deleted.",
-            });
-          } catch (error) {
-            operation.fail({
-              title: "Error",
-              message: getErrorMessage(error, "Failed to delete campaign."),
-            });
-          }
+          if (result.status === "success") setDeleting(null);
         }}
         label="Delete"
       />
@@ -674,53 +611,34 @@ const requestedPromoId = searchParams.get("promoId") || "";
         open={!!deletingHypothesis}
         entityName={deletingHypothesis?.name ?? "hypothesis"}
         description="This deletes only the hypothesis. Campaigns remain untouched."
+        autoCloseOnConfirm={false}
+        pending={deleteAction.pending}
         onClose={() => setDeletingHypothesis(null)}
         onConfirm={async () => {
           if (!deletingHypothesis) return;
           const hypothesisId = deletingHypothesis.id;
-          setDeletingHypothesis(null);
-          const operation = startOperation({
-            id: `hypothesis-delete:${hypothesisId}:${Date.now()}`,
-            title: "Processing",
-            message: "Deleting hypothesis...",
+          const result = await deleteAction.run(() => deleteHypothesisMutation.mutateAsync(hypothesisId), {
+            successMessage: "Hypothesis deleted.",
+            errorMessage: (error) => getErrorMessage(error, "Failed to delete hypothesis."),
           });
-          try {
-            await deleteHypothesisMutation.mutateAsync(hypothesisId);
-            operation.succeed({
-              title: "Success",
-              message: "Hypothesis deleted.",
-            });
-          } catch (error) {
-            operation.fail({
-              title: "Error",
-              message: getErrorMessage(error, "Failed to delete hypothesis."),
-            });
-          }
+          if (result.status === "success") setDeletingHypothesis(null);
         }}
         label="Delete"
       />
       <ConfirmDeleteModal
         open={!!deletingPromo}
         entityName={deletingPromo?.title ?? "promo"}
+        autoCloseOnConfirm={false}
+        pending={deleteAction.pending}
         onClose={() => setDeletingPromo(null)}
         onConfirm={async () => {
           if (!deletingPromo) return;
           const promoId = deletingPromo.id;
-          setDeletingPromo(null);
-          const operation = startOperation({
-            id: `promo-delete:${promoId}:${Date.now()}`,
-            title: "Processing",
-            message: "Deleting promo...",
+          const result = await deleteAction.run(() => deletePromoMutation.mutateAsync(promoId), {
+            successMessage: "Promo deleted.",
+            errorMessage: (error) => getErrorMessage(error, "Failed to delete promo."),
           });
-          try {
-            await deletePromoMutation.mutateAsync(promoId);
-            operation.succeed({ title: "Success", message: "Promo deleted." });
-          } catch (error) {
-            operation.fail({
-              title: "Error",
-              message: getErrorMessage(error, "Failed to delete promo."),
-            });
-          }
+          if (result.status === "success") setDeletingPromo(null);
         }}
         label="Delete"
       />

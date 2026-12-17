@@ -77,7 +77,7 @@ export function PromoFormView(props: {
       title={p.modalTitle}
       titleIcon={featureModalIcon("promo")}
       size="xl"
-      loading={Boolean(p.saving)}
+      loading={Boolean(p.saving) || p.sendStatus === "working"}
     >
       {!p.initial && p.pendingDrafts.length ? (
         <ModalDraftPicker
@@ -228,19 +228,21 @@ export function PromoFormView(props: {
             </div>
           </PromoPostEditorSection>
           {p.error ? <FormError message={p.error} /> : null}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" type="button" onClick={p.onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              loading={Boolean(p.saving)}
-              disabled={!p.titleValue.trim()}
-              onClick={p.onSubmit}
-            >
-              {p.initial ? "Save promo" : "Create promo"}
-            </Button>
-          </div>
+          <fieldset disabled={p.sendStatus === "working"} className="contents">
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" type="button" onClick={p.onClose}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                loading={Boolean(p.saving)}
+                disabled={!p.titleValue.trim()}
+                onClick={p.onSubmit}
+              >
+                {p.initial ? "Save promo" : "Create promo"}
+              </Button>
+            </div>
+          </fieldset>
         </Card>
       )}
     </Modal>

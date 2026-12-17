@@ -4,7 +4,7 @@
 // usage. It never runs in production and adds no runtime work to the app.
 // Rules and examples: docs/agents/MULTI_AGENT.md.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,6 +12,7 @@ import { loadMainTasks } from "./progress.mjs";
 import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
 import { checkPolicy, enabledProviderInstances, quotaObservationFresh } from "./limits-policy.mjs";
+import { CODEX_READ_SOURCE, isProPlan } from "./codex-quota-read.mjs";
 import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
@@ -50,7 +51,10 @@ const CODEX_FIRST_KINDS = new Set([
   // production verification; Sonnet stays the fallback when Codex is out.
   "verify",
 ]);
-export function routeCandidates({ tier, kind, author, prefer, critical }) {
+const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
+const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
+
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, starts = [], now = new Date() }) {
   // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
   // for planning/architecture, publication and finance risk (tier "critical"
   // or review with critical=true). docs/agents/MULTI_AGENT.md.
@@ -89,6 +93,19 @@ export function routeCandidates({ tier, kind, author, prefer, critical }) {
       ...list.filter((c) => c.family === prefer),
       ...list.filter((c) => c.family !== prefer),
     ];
+  const age = now.getTime() - Date.parse(reading?.observedAt);
+  const today = now.toISOString().slice(0, 10);
+  if (trial?.enabled === true && trial.model === "gpt-6.3-astra" &&
+      ["low", "medium", "high", "xhigh", "ultra"].includes(trial.effort) &&
+      trial.tiers?.includes(tier) && instance === ASTRA_INSTANCE &&
+      Number.isInteger(trial.maxStartsPerDay) && trial.maxStartsPerDay > 0 &&
+      Number.isFinite(trial.minFreeWeeklyPct) && trial.minFreeWeeklyPct >= 15 &&
+      starts.filter((start) => typeof start === "string" && start.startsWith(today)).length < trial.maxStartsPerDay &&
+      reading?.quotaSource === CODEX_READ_SOURCE && isProPlan(reading.plan) && !reading.error && !reading.denied &&
+      age >= 0 && age <= 60_000 && Number.isFinite(reading.weeklyPct) &&
+      reading.weeklyPct <= 100 - trial.minFreeWeeklyPct &&
+      (!reading.weeklyResetsAt || Date.parse(reading.weeklyResetsAt) > now.getTime()))
+    list.unshift({ ...CODEX(trial.effort, trial.model), trialInstance: instance });
   return list;
 }
 
@@ -289,7 +306,7 @@ export function attempt(candidate, instance, opts, config, run = t3) {
   ];
   for (const option of candidateOptions(candidate, instance, config)) args.push("--option", option);
   args.push("--json");
-  if (opts.title) args.push("--title", opts.title);
+  if (opts.title || candidate.trialInstance) args.push("--title", candidate.trialInstance ? `${opts.title ?? "Agent"} [${candidate.model}]` : opts.title);
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
@@ -431,9 +448,13 @@ async function main() {
   const config = readConfig(dirname(STATE_FILE));
   const instances = providerInstances(config);
   const usage = await currentUsage(config);
+  const trial = config.astraTrial;
+  const trialState = readJson(TRIAL_STATE, {});
+  const routing = { ...opts, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
-  for (const candidate of plannedCandidates(opts)) {
+  for (const candidate of plannedCandidates(routing)) {
     for (const instance of instances[candidate.family]) {
+      if (candidate.trialInstance && candidate.trialInstance !== instance) continue;
       if (isExhausted(state, instance)) continue;
       const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
       if (blocked) {
@@ -454,6 +475,22 @@ async function main() {
       if (!providerInstances(config)[candidate.family].includes(instance) ||
           checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
             usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config) : usage })) continue;
+      if (candidate.trialInstance) {
+        const live = await currentUsage(config);
+        const lock = `${TRIAL_STATE}.lock`;
+        try {
+          mkdirSync(dirname(TRIAL_STATE), { recursive: true });
+          mkdirSync(lock);
+        } catch { continue; }
+        try {
+          const latest = readJson(TRIAL_STATE, {});
+          const now = new Date();
+          const starts = Array.isArray(latest.starts) ? latest.starts : [];
+          const allowed = routeCandidates({ ...routing, now, starts, reading: live.codexQuotaReads?.[instance] })[0]?.trialInstance;
+          if (!allowed) continue;
+          writeFileSync(TRIAL_STATE, `${JSON.stringify({ ...latest, starts: [...starts.filter((s) => typeof s === "string" && s.startsWith(now.toISOString().slice(0, 10))), now.toISOString()] }, null, 2)}\n`, { mode: 0o600 });
+        } finally { rmSync(lock, { recursive: true, force: true }); }
+      }
       attempts += 1;
       const branch =
         opts.branch && attempts > 1

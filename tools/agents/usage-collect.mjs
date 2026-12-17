@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
 import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
-import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd } from "./pricing.mjs";
+import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd, priceStatus } from "./pricing.mjs";
 
 const HOME = homedir();
 export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
@@ -311,7 +311,7 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
   const wtMatch = /\/\.t3\/worktrees\/[^/]+\/([^/]+)/.exec(cwd);
   const folder = wtMatch ? wtMatch[1].replace(/-[0-9a-f]{16}$/, "") : "";
   if (!folder) return { task: null, role: inRepo ? "coordination" : "other" };
-  if (/^optimizer/.test(folder)) return { task: null, role: "optimizer" };
+  if (inRepo && /^(hotfix|fix)-/.test(folder) && !/(?:^|-)r\d/.test(folder)) return { task: null, role: "unassigned-dev" };
   const role = /review|^rv-|^ci-/.test(folder) ? "review" : "impl";
   const verify = /^v(\d+)-verify-/.exec(folder);
   if (verify && (!taskIds || taskIds.has(Number(verify[1])))) return { task: Number(verify[1]), role };
@@ -356,10 +356,10 @@ export function attribute({ accounts, spend, tasks }) {
   const perTask = {};
   const coordination = blank();
   const otherProjects = blank();
-  const optimizer = blank();
+  const unassignedDev = blank();
   for (const s of spend) {
     const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds });
-    const row = task === null ? (role === "other" ? otherProjects : role === "optimizer" ? optimizer : coordination) : (perTask[task] ??= blank());
+    const row = task === null ? (role === "other" ? otherProjects : role === "unassigned-dev" ? unassignedDev : coordination) : (perTask[task] ??= blank());
     const r = rate[s.account];
     const pct = r && Date.parse(s.at) >= r.start ? s.weighted * r.pctPerWeighted : 0;
     const usd = s.usd ?? 0;
@@ -376,6 +376,7 @@ export function attribute({ accounts, spend, tasks }) {
     const details = (row.modelDetails ??= {});
     const modelRow = (details[model] ??= { tokens: 0, reviewUsd: 0 });
     modelRow.tokens += s.tokens;
+    if (priceStatus(model) === "unknown") modelRow.priceStatus = "unknown";
     row.sessions += 1;
     if (role === "review") {
       modelRow.reviewUsd += usd;
@@ -393,7 +394,7 @@ export function attribute({ accounts, spend, tasks }) {
     perTask: Object.fromEntries(Object.entries(perTask).map(([k, v]) => [k, round(v)])),
     coordination: round(coordination),
     otherProjects: round(otherProjects),
-    optimizer: round(optimizer),
+    unassignedDev: round(unassignedDev),
   };
 }
 

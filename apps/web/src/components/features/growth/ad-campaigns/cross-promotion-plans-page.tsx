@@ -42,6 +42,7 @@ import {
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
 import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 import {
@@ -87,7 +88,9 @@ function CrossPromotionPlansContent({
     qc.invalidateQueries({
       queryKey: telegramPublicationScheduleKeys.calendarRoot(),
     });
-  const { pushToast, startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
+  const planAction = useModalAction();
+  const deleteAction = useModalAction();
   const scheduleJob = useCrossPromotionScheduleJob();
   const resumeJob = useCrossPromotionResumeJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
@@ -169,6 +172,10 @@ function CrossPromotionPlansContent({
     queryFn: () => promosApi.get(previewPromoId!),
     enabled: Boolean(previewPromoId),
   });
+  const runPlanAction = async <T,>(action: () => Promise<T>) => {
+    const result = await planAction.run(action, { rethrow: true });
+    return (result as { status: "success"; value: T }).value;
+  };
   const saveMutation = useMutation({
     mutationFn: async (payload: CreateCrossPromotionPlanPayload) => {
       // A new plan is created by a server job, which no closed page stops.
@@ -176,37 +183,11 @@ function CrossPromotionPlansContent({
       if (shouldUpdateHistoricalPromotion(editingPlan)) {
         return crossPromotionPlansApi.updateCompleted(editingPlan.id, payload);
       }
-      const operation = startOperation({
-        id: `cross-promotion-schedule-${Date.now()}`,
-        title: "Scheduling mutual promotion",
-        message: "Validating promotion placement…",
-        current: 0,
-        total: payload.publisherChannelIds.length + 2,
-      });
-      try {
-        const onProgress = (
-          progress: { message: string },
-          current: number,
-          total: number,
-        ) => operation.update({ message: progress.message, current, total });
-        const plan = await crossPromotionPlansApi.replaceAndSchedule(
-          editingPlan.id,
-          payload,
-          onProgress,
-        );
-        operation.succeed({
-          message: `${payload.publisherChannelIds.length} Telegram post(s) scheduled.`,
-        });
-        return plan;
-      } catch (error) {
-        operation.fail({
-          message:
-            error instanceof Error
-              ? error.message
-              : "The promotion could not be scheduled.",
-        });
-        throw error;
-      }
+      return crossPromotionPlansApi.replaceAndSchedule(
+        editingPlan.id,
+        payload,
+        () => undefined,
+      );
     },
     onSuccess: async () => {
       await Promise.all([
@@ -262,33 +243,11 @@ function CrossPromotionPlansContent({
   const replaceAndPublishNowMutation = useMutation({
     mutationFn: async (payload: CreateCrossPromotionPlanPayload) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      const operation = startOperation({
-        id: `cross-promotion-publish-now-${editingPlan.id}`,
-        title: "Replacing published mutual promotion",
-        message: "Removing old Telegram posts…",
-        current: 0,
-        total: payload.publisherChannelIds.length + 2,
-      });
-      try {
-        const plan = await crossPromotionPlansApi.replaceAndPublishNow(
-          editingPlan.id,
-          payload,
-          (progress, current, total) =>
-            operation.update({ message: progress.message, current, total }),
-        );
-        operation.succeed({
-          message: `${payload.publisherChannelIds.length} replacement post(s) published.`,
-        });
-        return plan;
-      } catch (error) {
-        operation.fail({
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not replace published posts.",
-        });
-        throw error;
-      }
+      return crossPromotionPlansApi.replaceAndPublishNow(
+        editingPlan.id,
+        payload,
+        () => undefined,
+      );
     },
     onSuccess: async () => {
       await Promise.all([
@@ -310,36 +269,12 @@ function CrossPromotionPlansContent({
       payload: CreateCrossPromotionPlanPayload;
     }) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      const operation = startOperation({
-        id: `cross-promotion-update-${editingPlan.id}-${publicationId}`,
-        title: "Updating partner post",
-        message: "Validating post update…",
-        current: 0,
-        total: payload.publisherChannelIds.length + 2,
-      });
-      try {
-        const plan = await crossPromotionPlansApi.updatePublicationInTelegram(
-          editingPlan.id,
-          publicationId,
-          payload,
-          (progress, current, total) =>
-            operation.update({
-              message: progress.message,
-              current,
-              total,
-            }),
-        );
-        operation.succeed({ message: "Partner post updated in all channels." });
-        return plan;
-      } catch (error) {
-        operation.fail({
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not update the partner post.",
-        });
-        throw error;
-      }
+      return crossPromotionPlansApi.updatePublicationInTelegram(
+        editingPlan.id,
+        publicationId,
+        payload,
+        () => undefined,
+      );
     },
     onSuccess: async (plan) => {
       // Keep the open editor aligned with the authoritative content returned
@@ -632,10 +567,10 @@ function CrossPromotionPlansContent({
           setOpen(false);
           setEditingPlan(null);
         }}
-        onSubmit={(payload) => saveMutation.mutateAsync(payload)}
-        onReplaceAndPublishNow={(payload) => replaceAndPublishNowMutation.mutateAsync(payload)}
+        onSubmit={(payload) => runPlanAction(() => saveMutation.mutateAsync(payload))}
+        onReplaceAndPublishNow={(payload) => runPlanAction(() => replaceAndPublishNowMutation.mutateAsync(payload))}
         onUpdatePublicationInTelegram={(publicationId, payload) =>
-          updatePublicationMutation.mutateAsync({ publicationId, payload })
+          runPlanAction(() => updatePublicationMutation.mutateAsync({ publicationId, payload }))
         }
         onReplacePublicationAndPublishNow={(publicationId, payload) =>
           replacePublicationMutation.mutateAsync({ publicationId, payload })
@@ -702,8 +637,7 @@ function CrossPromotionPlansContent({
         description="Linked scheduled or published Telegram posts will be removed before this promotion is deleted."
         onConfirm={async () => {
           if (!deletePlan) return;
-          await deleteMutation.mutateAsync(deletePlan.id);
-          setDeletePlan(null);
+          await deleteAction.run(() => deleteMutation.mutateAsync(deletePlan.id), { rethrow: true });
         }}
       />
     </>

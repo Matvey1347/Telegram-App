@@ -109,9 +109,8 @@ describe('daily publication check', () => {
       [
         `${nexeloqIconHtml('days')} <b>Сверка публикаций · 23.11.2026</b>`,
         '',
-        `${nexeloqIconHtml('ok')} <b>Всё вышло · 2</b>`,
-        '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · Channel 1',
-        '<blockquote expandable>Channel 0 · вышло 2 из 2',
+        `${nexeloqIconHtml('ok')} <b>Всё вышло · 2 из 2 каналов</b>`,
+        '<blockquote expandable><tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 2 из 2',
         'Channel 1 · вышло 1 из 1</blockquote>',
       ].join('\n'),
     ]);
@@ -139,9 +138,8 @@ describe('daily publication check', () => {
       '<b>Channel 1</b> · вышло 3 из 5',
       '<b>Channel 2</b> · вышло 0 из 2',
       '',
-      `${nexeloqIconHtml('ok')} <b>Всё вышло · 1</b>`,
-      '<tg-emoji emoji-id="42">📢</tg-emoji> Channel 0',
-      '<blockquote expandable>Channel 0 · вышло 4 из 4</blockquote>',
+      `${nexeloqIconHtml('ok')} <b>Всё вышло · 1 из 3 каналов</b>`,
+      '<blockquote expandable><tg-emoji emoji-id="42">📢</tg-emoji> Channel 0 · вышло 4 из 4</blockquote>',
     ]);
   });
 
@@ -226,7 +224,7 @@ describe('daily publication check', () => {
     const first = setup(counts, 100);
     expect(await first.service.processDueActions(now)).toEqual({
       processed: 1,
-      sent: 2,
+      sent: 4,
       rejected: 0,
     });
     expect(first.prisma.telegramManagedPost.groupBy).toHaveBeenCalledTimes(1);
@@ -240,7 +238,7 @@ describe('daily publication check', () => {
     ]);
     expect(await retry.service.processDueActions(now)).toEqual({
       processed: 1,
-      sent: 1,
+      sent: 3,
       rejected: 0,
     });
     expect(retry.messages()[0]).toBe(first.messages()[1]);
