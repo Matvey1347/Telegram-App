@@ -230,8 +230,10 @@ distort analytics and the calendar. Test on the working workspace only when the
 owner explicitly said, for that task, to do it right there.
 
 How to sign in (names only, never print values): `.env.users` holds the logins;
-the test workspace uses the same login as `Main Account Matvii` (the owner of
-workspace `Test`, no separate password). API base
+the test workspace uses the separate user `Test Agent (workspace Test only)`
+(role admin, member of `Test` only, created 2026-12-17 at the owner's request).
+Never sign in as `Main Account Matvii` for tests: the owner's own sessions and
+data stay untouched. API base
 `https://telegram-system-api.up.railway.app/api`; select the workspace with the
 `x-workspace-id` header (the id is noted in `.env.users`, comment «test workspace
 Nexeloq»). Read credentials inside the executing process, never in argv. The

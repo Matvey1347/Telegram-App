@@ -385,6 +385,33 @@ describe('WorkspaceJobsService', () => {
       expect(runner.wake).not.toHaveBeenCalled();
     });
 
+    it('runs the item write of an admission before the job row, in the same exclusion', async () => {
+      const { service, prisma, order } = exclusiveSetup();
+      const prepare = jest.fn(() => {
+        order.push('prepare');
+        return Promise.resolve();
+      });
+
+      await service.admit({ ...admission(), prepare });
+
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(order[0]).toBe('prepare');
+      expect(prisma.rows).toHaveLength(1);
+    });
+
+    it('creates no job when the item write of an admission fails', async () => {
+      const { service, prisma } = exclusiveSetup();
+
+      await expect(
+        service.admit({
+          ...admission(),
+          prepare: () => Promise.reject(new Error('plan taken')),
+        }),
+      ).rejects.toThrow('plan taken');
+
+      expect(prisma.rows).toHaveLength(0);
+    });
+
     it('asks no section about a job that has no item', async () => {
       const { service, exclusive } = exclusiveSetup();
 

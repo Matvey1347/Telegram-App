@@ -8,6 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
+import { useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
 import { CrossPromotionPlanModal } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-modal";
 import {
   accountsApi,
@@ -145,16 +146,17 @@ export function PublicationCalendarEventEditor({
       refreshCalendar(),
     ]);
   };
-  const savePlanMutation = useMutation({
+  const rescheduleJob = useCrossPromotionRescheduleJob();
+  const savePlanMutation = useMutation<
+    unknown,
+    Error,
+    CreateCrossPromotionPlanPayload
+  >({
     mutationFn: (payload: CreateCrossPromotionPlanPayload) => {
       if (!plan) throw new Error("Direct exchange is no longer available.");
       return new Date(plan.scheduledAt).getTime() <= Date.now()
         ? crossPromotionPlansApi.updateCompleted(plan.id, payload)
-        : crossPromotionPlansApi.replaceAndSchedule(
-            plan.id,
-            payload,
-            () => undefined,
-          );
+        : rescheduleJob(plan.id, payload);
     },
     onSuccess: async () => {
       await refreshPlan();

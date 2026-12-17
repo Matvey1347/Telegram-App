@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import type {
   CrossPromotionPlan,
@@ -22,6 +22,7 @@ import { crossPromotionBotFlowForTarget, type CrossPromotionBotFlow } from "./cr
 import { CrossPromotionPlacementSettings } from "./cross-promotion-placement-settings";
 import { CrossPromotionPartnerSide } from "./cross-promotion-partner-side";
 import { CrossPromotionOwnTargets } from "./cross-promotion-own-targets";
+import { crossPromotionFieldSection, hasCrossPromotionPostContent } from "./cross-promotion-submit-validation";
 import { CrossPromotionPublicationPostEditor } from "./cross-promotion-publication-post-editor";
 import type { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { crossPromotionModalTitle, type CrossPromotionModalMode } from "./cross-promotion-modal-title";
@@ -69,9 +70,9 @@ export function CrossPromotionPlanView({
   resolveOutboundPreview,
   onSendPublisherPost,
   showValidationErrors,
+  validationReveal,
   publicationChanges,
   publicationHasTelegramMessage,
-  autoTitle,
   partnerLinkTitle,
 }: {
   open: boolean;
@@ -107,18 +108,26 @@ export function CrossPromotionPlanView({
   resolveOutboundPreview: (targetIndex?: number) => TelegramSystemBotPostDraft | undefined;
   onSendPublisherPost: (id: string, post: TelegramSystemBotPostDraft) => void;
   showValidationErrors: boolean;
+  /** Bumps on every failed submit; opens the collapsed sections holding invalid fields. */
+  validationReveal: { token: number; fields: string[] };
   publicationChanges: Record<string, boolean>;
   publicationHasTelegramMessage: Record<string, boolean>;
-  autoTitle: string;
   partnerLinkTitle: string;
 }) {
   const [mySideOpen, setMySideOpen] = useState(true);
   const [partnerSideOpen, setPartnerSideOpen] = useState(true);
   const [publisherPostOpen, setPublisherPostOpen] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!validationReveal.token) return;
+    const sides = validationReveal.fields.map(crossPromotionFieldSection);
+    if (sides.includes("My side")) {
+      setMySideOpen(true);
+      setPublisherPostOpen((current) => ({ ...current, primary: true }));
+    }
+    if (sides.includes("Partner side")) setPartnerSideOpen(true);
+  }, [validationReveal]);
   const [clearedPublisherPosts, setClearedPublisherPosts] = useState<Record<string, boolean>>({});
   const {
-    title,
-    setTitle,
     publisherMode,
     setPublisherMode,
     publisherNetworkId,
@@ -130,7 +139,6 @@ export function CrossPromotionPlanView({
     setPartnerAdvertiserId,
     partnerContact,
     setPartnerContact,
-    partnerTelegram,
     setPartnerTelegram,
     targets,
     setTargets,
@@ -245,7 +253,6 @@ export function CrossPromotionPlanView({
         mode={mode}
         saving={saving}
         savingDraft={savingDraft}
-        hasTitle={Boolean(title.trim())}
         onSaveDraft={onSaveDraft}
         onSubmit={onSubmit}
       />
@@ -281,15 +288,9 @@ export function CrossPromotionPlanView({
             <h3 className="flex items-center gap-3 font-semibold text-white"><FormSectionNumber>1</FormSectionNumber>Promotion details</h3>
             <CrossPromotionIdentityStep
               kind={kind}
-              title={title}
-              titlePlaceholder={autoTitle}
               partnerContact={partnerContact}
-              partnerTelegram={partnerTelegram}
               partnerAdvertiserId={partnerAdvertiserId}
               selectedClient={initial?.advertiser ?? null}
-              onTitleChange={(value) => {
-                setTitle(value);
-              }}
               onContactChange={setPartnerContact}
               onTelegramChange={setPartnerTelegram}
               onAdvertiserChange={(advertiser) => setPartnerAdvertiserId(advertiser?.id ?? null)}
@@ -387,6 +388,8 @@ export function CrossPromotionPlanView({
                                 hideHeading
                                 directMutual
                                 post={post}
+                                revealToken={validationReveal.token}
+                                error={showValidationErrors && !hasCrossPromotionPostContent(post) ? "Post text is required." : undefined}
                                 publishingChannel={allChannels.find((channel) => channel.id === publisherIds[0])}
                                 botConnected={botConnected}
                                 importStatus={postStatus.importStatus}
@@ -569,6 +572,8 @@ export function CrossPromotionPlanView({
                   <CrossPromotionPublicationPostEditor
                     directMutual
                     post={post}
+                    revealToken={validationReveal.token}
+                    error={showValidationErrors && !hasCrossPromotionPostContent(post) ? "Post text is required." : undefined}
                     publishingChannel={undefined}
                     botConnected={botConnected}
                     importStatus={postStatus.importStatus}

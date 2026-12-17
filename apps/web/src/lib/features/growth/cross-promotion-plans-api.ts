@@ -55,20 +55,23 @@ export const crossPromotionPlansApi = {
         }),
       )
     ).data,
-  replaceAndSchedule: (
+  /** Takes a saved plan for rescheduling and starts the job that rebuilds it. */
+  rescheduleJob: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
+    idempotencyKey: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/schedule-stream`,
-      payload,
-      onProgress,
-    ),
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/reschedule-jobs`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   replaceAndPublishNow: (
     id: string,
     payload: CreateCrossPromotionPlanPayload,

@@ -27,6 +27,7 @@ function fakeProd({
     spheres: [{ id: "s1", name: "Ранок" }],
   },
   normalize = (value) => value,
+  echo,
   fail,
   afterPut,
 } = {}) {
@@ -80,7 +81,7 @@ function fakeProd({
       state.draftExpirationDays = body.draftExpirationDays;
     const written = {
       configurationVersion: state.version,
-      configuration: state.configuration,
+      configuration: echo ? body.configuration : state.configuration,
       mode: state.mode,
       draftExpirationDays: state.draftExpirationDays,
     };
@@ -561,4 +562,96 @@ test("draft expiry is transferred, diffed and rolled back; the mode is never sen
   assert.equal(rolled.code, 0);
   assert.equal(state.mode, "AUTOPILOT", "and rollback");
   assert.equal(state.draftExpirationDays, 30);
+});
+
+test("rollback works when the PUT response echoes the request but prod stores new ids and default rows", async () => {
+  const { state, io } = fakeProd({ echo: true });
+  const before = structuredClone(state.configuration);
+  state.normalize = null;
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  // prod stores rows under fresh ids; the response still shows the ids that were sent
+  const put = io.api;
+  io.api = async (method, path, options) => {
+    const result = await put(method, path, options);
+    if (method === "PUT")
+      state.configuration = {
+        ...state.configuration,
+        spheres: state.configuration.spheres.map((item) => ({
+          ...item,
+          id: `new-${item.id}`,
+        })),
+      };
+    return result;
+  };
+  const applied = await run(
+    { command: "apply", ...base, snapshot: snapshotPath, ownerApproved: true },
+    io,
+  );
+  assert.equal(applied.code, 0);
+  const rolled = await run(
+    {
+      command: "rollback",
+      ...base,
+      receipt: applied.receiptPath,
+      ownerApproved: true,
+    },
+    io,
+  );
+  assert.equal(rolled.code, 0);
+  assert.deepEqual(
+    state.configuration.spheres.map(({ name }) => name),
+    before.spheres.map(({ name }) => name),
+  );
+  assert.equal(state.configuration.style, before.style);
+});
+
+test("rollback ignores defaults prod added for keys the channel never had", async () => {
+  const { state, io } = fakeProd({
+    configuration: { style: "old" },
+    normalize: (value) => ({ visualStyle: "", ...value }),
+  });
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  const applied = await run(
+    { command: "apply", ...base, snapshot: snapshotPath, ownerApproved: true },
+    io,
+  );
+  const rolled = await run(
+    {
+      command: "rollback",
+      ...base,
+      receipt: applied.receiptPath,
+      ownerApproved: true,
+    },
+    io,
+  );
+  assert.equal(rolled.code, 0);
+  assert.equal(state.configuration.style, "old");
+});
+
+test("rollback after a failed read-back relies on the version when the receipt only holds the echo", async () => {
+  let putDone = false;
+  let armed = true;
+  const { state, io } = fakeProd({
+    echo: true,
+    normalize: (value) => ({ visualStyle: "", ...value }),
+    fail: (method) => (method === "GET" ? putDone : false),
+    afterPut: () => {
+      putDone = armed;
+    },
+  });
+  const before = structuredClone(state.configuration);
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  const options = { ...base, snapshot: snapshotPath, ownerApproved: true };
+  await assert.rejects(run({ command: "apply", ...options }, io), /HTTP 500/u);
+  const receiptPath = [...state.files.keys()].find((file) =>
+    file.includes("receipt-"),
+  );
+  putDone = false;
+  armed = false;
+  const rolled = await run(
+    { command: "rollback", ...base, receipt: receiptPath, ownerApproved: true },
+    io,
+  );
+  assert.equal(rolled.code, 0);
+  assert.equal(state.configuration.style, before.style);
 });

@@ -48,6 +48,7 @@ export type WorkspaceInfo = {
   name: string;
   timezone?: string;
   role: WorkspaceRole;
+  memberCount?: number;
   primaryCurrency?: Currency;
   secondaryCurrency?: Currency;
   tertiaryCurrency?: Currency;
