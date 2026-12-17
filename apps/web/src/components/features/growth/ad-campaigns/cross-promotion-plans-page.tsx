@@ -32,7 +32,6 @@ import {
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
-import { CrossPromotionPublicationTimeMoveModal } from "./cross-promotion-publication-time-move-modal";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
 import { PromoFormModal } from "./promo-form-modal";
@@ -128,7 +127,6 @@ function CrossPromotionPlansContent({
   };
   const [deletePlan, setDeletePlan] = useState<CrossPromotionPlan | null>(null);
   const [previewPromoId, setPreviewPromoId] = useState<string | null>(null);
-  const [moveTimePlan, setMoveTimePlan] = useState<CrossPromotionPlan | null>(null);
   const { workspace: authWorkspace } = useAuth();
   const [planTab, setPlanTab] = useRememberedTab({
     scope: `ads-plans-${kind}`,
@@ -403,20 +401,6 @@ function CrossPromotionPlansContent({
     mutationFn: (id: string) => mutualPromotionFoldersApi.refreshInviteLinkData(id),
     onSuccess: (folder) => reconcileMutualPromotionFolder(qc, folder),
   });
-  const refreshInviteLinksMutation = useMutation({
-    mutationFn: (id: string) =>
-      crossPromotionPlansApi.refreshInviteLinkData(id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
-        qc.invalidateQueries({
-          queryKey: telegramChannelKeys.trafficAttributions(),
-        }),
-      ]);
-    },
-  });
   const header = adsSectionHeader("mutual-promotion");
   // A promotion is its own scheduling and tracking record. Do not collapse
   // records that happen to share an advertiser or partner channels: doing so
@@ -512,11 +496,6 @@ function CrossPromotionPlansContent({
                     onSendToBot={(source) => sendToBotMutation.mutate(source.id)}
                     sendingToBot={sendToBotMutation.isPending}
                     onOpenPromo={setPreviewPromoId}
-                    onRefreshInviteLinks={(source) => refreshInviteLinksMutation.mutate(source.id)}
-                    onMoveTime={setMoveTimePlan}
-                    refreshingInviteLinks={
-                      refreshInviteLinksMutation.isPending && refreshInviteLinksMutation.variables === plan.id
-                    }
                   />
                 </div>
               );
@@ -637,7 +616,6 @@ function CrossPromotionPlansContent({
           setPreviewPromoId(null);
         }}
       />
-      <CrossPromotionPublicationTimeMoveModal plan={moveTimePlan} onClose={() => setMoveTimePlan(null)} />
       <ConfirmDeleteModal
         open={Boolean(deletePlan)}
         onClose={() => setDeletePlan(null)}
