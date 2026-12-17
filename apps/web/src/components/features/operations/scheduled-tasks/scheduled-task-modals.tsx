@@ -45,6 +45,7 @@ export function EditTaskModal({
       open={Boolean(task)}
       onClose={onClose}
       title={task?.name ?? "Edit task"}
+      loading={saving}
     >
       {task ? (
         <EditTaskForm
@@ -199,7 +200,7 @@ function EditTaskForm({
         <Button type="button" variant="secondary" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={saving}>
+        <Button type="submit" loading={saving}>
           Save
         </Button>
       </div>

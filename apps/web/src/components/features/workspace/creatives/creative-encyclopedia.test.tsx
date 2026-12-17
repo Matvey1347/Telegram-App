@@ -100,6 +100,34 @@ describe("creative encyclopedia", () => {
     expect(copied).toContain(advice.text);
   });
 
+  it("shows the modal body loader while saving advice and keeps the entered data after an error", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(telegramSystemBotApi, "connection");
+    vi.spyOn(workspaceCreativesApi, "list").mockResolvedValue({ items: [], nextCursor: null });
+    vi.spyOn(authApi, "me").mockResolvedValue({ user: {} } as never);
+    let reject!: (error: Error) => void;
+    vi.spyOn(workspaceCreativesApi, "create").mockReturnValue(
+      new Promise((_resolve, rej) => { reject = rej; }),
+    );
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+      <I18nProvider initialLocale="ru">
+        <CreativeEncyclopedia workspaceId={workspaceId} linkedId={null} labels={locale} onClose={vi.fn()} onBack={vi.fn()} />
+      </I18nProvider>
+    </QueryClientProvider>);
+    await user.click(screen.getByRole("button", { name: locale.sections.mentor }));
+    await user.click(screen.getByRole("button", { name: locale.addAdvice }));
+    await user.type(screen.getByLabelText(locale.entryTitle), "Заголовок");
+    await user.type(screen.getByLabelText(locale.adviceText), "Текст совета");
+    await user.click(screen.getByRole("button", { name: locale.saveAdvice }));
+
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+    reject(new Error("boom"));
+    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent(locale.saveError);
+    expect(screen.getByLabelText(locale.entryTitle)).toHaveValue("Заголовок");
+    expect(screen.getByLabelText(locale.adviceText)).toHaveValue("Текст совета");
+  });
+
   it("saves a creative in the selected section and appends mentor feedback", async () => {
     const attempt = createAttempt({
       comments: [{ id: "1", text: "Поменять заголовок" }],
