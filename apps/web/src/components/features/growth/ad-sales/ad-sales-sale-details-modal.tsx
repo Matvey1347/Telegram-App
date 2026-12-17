@@ -1,5 +1,6 @@
 "use client";
 
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useState } from "react";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { type SaleActionKey } from "./sale-status-actions";
@@ -138,7 +139,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [returnComment, setReturnComment] = useState("");
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { pending: saving, run } = useModalAction();
   const [error, setError] = useState("");
   const [initializedSaleId, setInitializedSaleId] = useState<string | null>(
     null,
@@ -304,7 +305,6 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         payment.paidTime !== channelLocalTime(original.paidAt, paymentTimezone) ||
         payment.notes !== (original.notes ?? "");
     });
-    setSaving(true);
     setError("");
     try {
       if (stale) throw new Error("This deal changed while you were editing. Reload the latest deal before saving.");
@@ -352,7 +352,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       })) {
         throw new Error("The agreed placement price cannot be reduced below allocated cash. Adjust the payment allocations first.");
       }
-      await props.onSave(sale, {
+      const result = await run(() => props.onSave(sale, {
         origin,
         sellerMemberId: sellerMemberId || null,
         buyerContact: buyerContact.trim(),
@@ -396,20 +396,19 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             allocations: normalizedPaymentAllocations(p),
           };
         }),
-      });
-      props.onClose();
+      }), { successMessage: "Deal changes saved." });
+      if (result.status === "success") props.onClose();
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Could not save changes.",
       );
-    } finally {
-      setSaving(false);
     }
   };
 
   return (
     <Modal
       open={props.open}
+      loading={saving}
       onClose={props.onClose}
       title={
         sharedPostOpen
@@ -441,11 +440,12 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         <AdSaleSharedPostEditor
           sale={sale}
           channelTitle="Advertising post"
-          onSave={(nextDraft) =>
-            props.onUpdateSharedPost
-              ? (props.onClose(), props.onUpdateSharedPost(sale, nextDraft))
-              : Promise.reject(new Error("Shared post editing is unavailable."))
-          }
+          onSave={async (nextDraft) => {
+            const update = props.onUpdateSharedPost;
+            if (!update) throw new Error("Shared post editing is unavailable.");
+            const result = await run(() => update(sale, nextDraft), { successMessage: "Shared post updated." });
+            if (result.status === "success") props.onClose();
+          }}
           onRecreateViaBot={() =>
             props.onRecreateSharedPostViaBot
               ? props.onRecreateSharedPostViaBot(sale)

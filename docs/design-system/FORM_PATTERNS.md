@@ -24,6 +24,7 @@
 
 - No "loading" alert and no progress bar for a create/save/delete. While it runs, the modal shows its body loader: pass `loading` to `Modal` (Nexeloq `components/ui/modal`, Groshly `finance-modal`). The loader covers only the visible modal body, centered regardless of scroll, never the header or footer; footer buttons are disabled (the shared `fieldset`), the primary `Button` gets `loading`, and the modal cannot be dismissed mid-save.
 - Result is one compact alert: success closes the modal; failure keeps the modal open with all typed data, removes the loader and shows an error alert (no duplicate inline error block).
+- `ConfirmDeleteModal` follows the same rule by default: an `onConfirm` that returns a promise keeps the dialog open with the body loader, closes on success and stays open on failure (pass `autoCloseOnConfirm={false}` only to control closing yourself).
 - Nexeloq: `useMutation` flows pass `loading={mutation.isPending}`; automatic API alerts already announce the result and never show "Processing". Multi-request flows use `useModalAction` (`@/hooks/use-modal-action`): `run(action, { successMessage, rethrow })` gives `pending`, one success/error alert, and silences per-request API alerts.
 - Groshly: `loading={mutation.isPending}`, `useFinanceFeedback().pushToast(copy.saved | copy.saveError, ...)` in `onSuccess`/`onError`.
 - Do not call `startOperation`/`setProgress` for a modal save. They stay only for background jobs (sync, AI generation, bulk imports).

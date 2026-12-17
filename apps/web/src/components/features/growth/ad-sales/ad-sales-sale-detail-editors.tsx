@@ -580,10 +580,11 @@ export function SaveFooter({
           type="button"
           className="w-full sm:w-auto"
           onClick={() => void onSave()}
-          disabled={saving || deletingPublications}
+          loading={saving}
+          disabled={deletingPublications}
         >
           <Save size={16} aria-hidden="true" />
-          {saving ? "Saving…" : "Save changes"}
+          Save changes
         </Button>
       </div>
     </div>

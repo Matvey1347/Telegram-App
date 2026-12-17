@@ -15,6 +15,7 @@ import {
   Textarea,
   Tooltip,
 } from "@/components/ui/primitives";
+import { useModalAction } from "@/hooks/use-modal-action";
 import type { TelegramAdCrmAdvertiserListItem } from "@/lib/api";
 import { formatDate as formatDisplayDate } from "@/lib/date-format";
 
@@ -265,7 +266,6 @@ function ClientCard({
           onClose={() => setEditing(false)}
           onSave={async (payload) => {
             await onUpdate(client.id, payload);
-            setEditing(false);
           }}
         />
       ) : null}
@@ -312,13 +312,30 @@ function ClientEditModal({
   const [phone, setPhone] = useState(client.phone ?? "");
   const [email, setEmail] = useState(client.email ?? "");
   const [website, setWebsite] = useState(client.website ?? "");
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const action = useModalAction();
   const telegramUsername = client.telegramUsername?.replace(/^@+/, "") || null;
+  const save = async () => {
+    const result = await action.run(
+      () => onSave({ description, companyName, phone, email, website }),
+      { successMessage: "Client saved." },
+    );
+    if (result.status === "success") onClose();
+  };
   return (
     <Modal
       open
+      loading={action.pending}
       onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button loading={action.pending} onClick={() => void save()}>
+            Save
+          </Button>
+        </div>
+      }
       title={
         <span className="inline-flex min-w-0 items-center gap-2.5">
           <TelegramEntityAvatar
@@ -375,41 +392,6 @@ function ClientEditModal({
             onChange={(event) => setWebsite(event.target.value)}
           />
         </FormField>
-        {saveError ? (
-          <p role="alert" className="text-sm text-rose-300">
-            {saveError}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            disabled={saving}
-            onClick={async () => {
-              setSaving(true);
-              setSaveError(null);
-              onClose();
-              try {
-                await onSave({
-                  description,
-                  companyName,
-                  phone,
-                  email,
-                  website,
-                });
-              } catch {
-                setSaveError(
-                  "Could not save client details. Please try again.",
-                );
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            {saving ? "Saving…" : "Save"}
-          </Button>
-        </div>
       </div>
     </Modal>
   );
