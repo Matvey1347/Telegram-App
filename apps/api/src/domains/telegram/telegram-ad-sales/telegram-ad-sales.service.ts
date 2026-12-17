@@ -587,6 +587,8 @@ export class TelegramAdSalesService {
     if (dto.returnType !== undefined) this.responseCache.clearWorkspacePath(sale.workspaceId, '/telegram-crm/contacts');
     return sale;
   }
+  assertActiveAccounts = async (userId: string, ids: string[]) =>
+    saleRecords.assertActiveAccounts(this.prisma, await this.operations.workspace(userId), ids);
   deleteSale(userId: string, id: string) {
     return saleRecords.deleteSale(this.operations, userId, id);
   }

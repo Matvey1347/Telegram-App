@@ -81,6 +81,9 @@ export class UpdateTelegramAdSaleDto {
   @MaxLength(2000)
   returnComment?: string | null;
 
+  // Free deal switch: the only accepted value is 0, and it only applies to an external deal that has an agreed amount.
+  @IsOptional() @IsIn([0]) externalAgreedAmount?: 0;
+
   @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() advertiserName?: string;
   @IsOptional() @IsString() advertiserTelegram?: string | null;

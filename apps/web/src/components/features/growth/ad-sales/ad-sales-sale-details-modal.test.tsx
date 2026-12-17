@@ -1434,6 +1434,34 @@ describe("SaleDetailsModal", () => {
     ]);
   });
 
+  it("saves a zero payment and zero prices when the free placement switch is on", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Free placement" }));
+    expect(screen.getByText(/Payments will be set to 0/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
+      placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
+      payments: [expect.objectContaining({ amount: 0, allocations: [] })],
+      freeDeal: true,
+    })));
+    expect(screen.queryByText(/greater than zero/)).toBeNull();
+  });
+
+  it("still rejects zeroing a recorded payment when the free switch is off", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(amount);
+    await user.type(amount, "0");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/Enter a payment amount greater than zero/)).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("keeps a historical zero-amount payment editable", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
