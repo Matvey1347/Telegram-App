@@ -10,7 +10,7 @@ const pct = (n) => Math.round(n);
 // perTask rows are executors by task; `coordination` is the coordinator threads.
 export function costRatio(state, { limitPct = COORDINATION_LIMIT_PCT } = {}) {
   const coordUsd = state?.coordination?.usd ?? 0;
-  const devUsd = Object.values(state?.perTask ?? {}).reduce((s, r) => s + (r.usd ?? 0), 0);
+  const devUsd = Object.values(state?.perTask ?? {}).reduce((s, r) => s + (r.usd ?? 0), 0) + (state?.unassignedDev?.usd ?? 0);
   const ratioPct = devUsd > 0 ? (coordUsd / devUsd) * 100 : null;
   const exceeded = ratioPct !== null && ratioPct > limitPct;
   const line = ratioPct === null
@@ -68,28 +68,7 @@ export function proposeSavingTask(tasks, state, opts) {
   if (!breached || open) return null;
   const id = Math.max(0, ...tasks.map((t) => t.id)) + 1;
   const title = `${SAVING_PREFIX} снизить расход ${ratio.exceeded ? "на координацию" : "сверх бюджета задач"}`;
-  const body = `Порог оптимизатора превышен (R103).\n${flags.join("\n")}\nПлан: docs/agents/COST_OPTIMIZER_PLAN.md. Задача с пометкой «экономия» запускается без согласования и идёт перед остальными.`;
-  const text = `---\nid: ${id}\ntitle: ${title}\nproject: nexeloq\nstage: 1\nstatus: queued\norder: 0\ndepends: []\nlinks: R103 оптимизатор расходов\nestimate: 2\n---\n${body}\n`;
+  const body = `Превышен порог расходов.\n${flags.join("\n")}\nЗадача с пометкой «экономия» запускается без согласования и идёт перед остальными.`;
+  const text = `---\nid: ${id}\ntitle: ${title}\nproject: nexeloq\nstage: 1\nstatus: queued\norder: 0\ndepends: []\nlinks: R103\nestimate: 2\n---\n${body}\n`;
   return { id, title, file: `${id}-saving-cost.md`, text };
-}
-
-// Optimizer report (R103 PR4): top-5 spend sources, ratio line and proposals.
-// Sources are coordinator models and queue tasks, in API-equivalent dollars.
-export function optimizerReport(tasks, state, { now = new Date() } = {}) {
-  const sources = [
-    ...Object.entries(state?.coordination?.models ?? {}).map(([name, amount]) => ({ name: `координация · ${name}`, usd: amount })),
-    ...tasks.map((t) => ({ name: `#${t.id} ${t.title}`, usd: state?.perTask?.[t.id]?.usd ?? 0 })),
-  ].filter((s) => s.usd > 0).sort((a, b) => b.usd - a.usd).slice(0, 5);
-  const { ratio, flags } = costFlags(tasks, state);
-  const lines = [
-    `# Отчёт оптимизатора ${now.toISOString().slice(0, 10)}`,
-    ratio.line,
-    "",
-    "Топ-5 источников расхода (API-эквивалент):",
-    ...(sources.length ? sources.map((s, i) => `${i + 1}. ${s.name} — ${usd(s.usd)}`) : ["Нет данных о расходах."]),
-    "",
-    "Предложения:",
-    ...[...flags.slice(1), ...costActions(tasks, state)].map((l) => `- ${l}`),
-  ];
-  return { sources, text: `${lines.join("\n")}\n` };
 }

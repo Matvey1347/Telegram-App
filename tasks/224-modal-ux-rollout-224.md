@@ -3,7 +3,7 @@ id: 224
 title: Единый UX сохранения в модалках: Nexeloq: рекламные кампании, гипотезы, перекрёстное и взаимное продвижение, промо (часть 1)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 224
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»

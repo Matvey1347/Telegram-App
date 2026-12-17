@@ -4,6 +4,7 @@ import { formatDateTime } from "@/lib/date-format";
 
 import { useId, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TelegramChannelSyncProgressItem } from "@telegram-system/shared";
 import { useForm } from "react-hook-form";
@@ -94,55 +95,57 @@ export function MtprotoAccountsPanel({
     refetchOnWindowFocus: true,
   });
 
-  const startLoginMutation = useMutation({
-    mutationFn: ({
-      account,
-      phone,
-      delivery = "APP",
-    }: {
-      account: TelegramUserAccount;
-      phone?: string;
-      delivery?: "APP" | "SMS";
-    }) => telegramUserAccountsApi.startLogin(account.id, phone, delivery),
-    onSuccess: (response, variables) => {
-      const pendingAccount = {
-        ...variables.account,
-        status: "needs_code" as const,
-        lastErrorMessage: undefined,
-      };
-      qc.setQueryData<TelegramUserAccount[]>(
-        telegramAccountKeys.accounts(),
-        (current = []) =>
-          current.map((account) =>
-            account.id === pendingAccount.id ? pendingAccount : account,
-          ),
-      );
-      setCodeTarget(pendingAccount);
-      setLastCodeViaApp(response.isCodeViaApp);
-      setSmsUnavailable(response.smsUnavailable === true);
-      pushToast(telegramLoginCodeDeliveryMessage(response), "success");
-    },
-    onError: (error: unknown, variables) => {
-      if (
-        variables.delivery === "SMS" &&
-        isTelegramSmsUnavailableError(error)
-      ) {
-        setSmsUnavailable(true);
-        pushToast(
-          "Telegram does not allow SMS delivery for this account. Check the official Telegram service chat on an authorized device.",
-          "error",
-        );
-        return;
-      }
-      pushToast(errorMessage(error, "Failed to start login."), "error");
-    },
-  });
+  const loginAction = useModalAction();
+  const [loginAccountId, setLoginAccountId] = useState<string | null>(null);
+  const startLogin = async ({
+    account,
+    phone,
+    delivery = "APP",
+  }: {
+    account: TelegramUserAccount;
+    phone?: string;
+    delivery?: "APP" | "SMS";
+  }) => {
+    if (loginAction.pending) return;
+    setLoginAccountId(account.id);
+    const result = await loginAction.run(
+      () => telegramUserAccountsApi.startLogin(account.id, phone, delivery),
+      {
+        successMessage: telegramLoginCodeDeliveryMessage,
+        errorMessage: (error) => {
+          if (delivery === "SMS" && isTelegramSmsUnavailableError(error)) {
+            setSmsUnavailable(true);
+            return "Telegram does not allow SMS delivery for this account. Check the official Telegram service chat on an authorized device.";
+          }
+          return errorMessage(error, "Failed to start login.");
+        },
+      },
+    );
+    setLoginAccountId(null);
+    if (result.status !== "success") return;
+    const response = result.value;
+    const pendingAccount = {
+      ...account,
+      status: "needs_code" as const,
+      lastErrorMessage: undefined,
+    };
+    qc.setQueryData<TelegramUserAccount[]>(
+      telegramAccountKeys.accounts(),
+      (current = []) =>
+        current.map((item) =>
+          item.id === pendingAccount.id ? pendingAccount : item,
+        ),
+    );
+    setCodeTarget(pendingAccount);
+    setLastCodeViaApp(response.isCodeViaApp);
+    setSmsUnavailable(response.smsUnavailable === true);
+  };
   const createMutation = useMutation({
     mutationFn: telegramUserAccountsApi.create,
     onSuccess: (account: TelegramUserAccount) => {
       void invalidateTelegramAccessQueries(qc);
       onCreateClose();
-      startLoginMutation.mutate({ account });
+      void startLogin({ account });
     },
     onError: (error: unknown) =>
       pushToast(errorMessage(error, "Failed to create account."), "error"),
@@ -220,73 +223,72 @@ export function MtprotoAccountsPanel({
     onError: (error: unknown) =>
       pushToast(errorMessage(error, "Failed to sync admin channels."), "error"),
   });
-  const importChannelsMutation = useMutation<
-    TelegramUserAccountSyncDialogsResponse,
-    unknown,
-    { account: TelegramUserAccount; channelIds: string[] }
-  >({
-    mutationFn: async ({
-      account,
-      channelIds,
-    }: {
-      account: TelegramUserAccount;
-      channelIds: string[];
-    }) => {
-      const progressId = `telegram-user-import:${account.id}:${Date.now()}`;
-      const totalProgress = Math.max(1, channelIds.length * 100);
-      setProgress({
-        id: progressId,
-        title: `Import from ${accountDisplayName(account)}`,
-        current: 0,
-        total: totalProgress,
-        message: "Starting import…",
-        iconUrl: account.photoUrl || undefined,
-      });
-      try {
-        const response =
-          await telegramUserAccountsApi.importChannelsWithProgress(
-            account.id,
-            channelIds.map((telegramChannelId) => ({ telegramChannelId })),
-            (item: TelegramChannelSyncProgressItem, current, total) => {
-              setProgress(
-                syncProgressToToast({
-                  id: progressId,
-                  title: `Import from ${accountDisplayName(account)}`,
-                  item,
-                  current,
-                  total,
-                  iconUrl: account.photoUrl || undefined,
-                }),
-              );
-            },
-          );
+  const importAction = useModalAction();
+  const importChannels = async ({
+    account,
+    channelIds,
+  }: {
+    account: TelegramUserAccount;
+    channelIds: string[];
+  }) => {
+    const result = await importAction.run(
+      async () => {
+        const progressId = `telegram-user-import:${account.id}:${Date.now()}`;
+        const totalProgress = Math.max(1, channelIds.length * 100);
         setProgress({
           id: progressId,
           title: `Import from ${accountDisplayName(account)}`,
-          current: totalProgress,
+          current: 0,
           total: totalProgress,
-          message: "Channel import completed",
-          completed: true,
-          successCount: 1,
-          failedCount: 0,
-          skippedCount: 0,
+          message: "Starting import…",
           iconUrl: account.photoUrl || undefined,
         });
-        scheduleProgressDismiss(clearProgress, progressId);
-        return response;
-      } catch (error) {
-        clearProgress(progressId);
-        throw error;
-      }
-    },
-    onSuccess: (response) => {
-      void invalidateTelegramAccessQueries(qc);
-      setSyncReview(null);
-      pushToast(response.message || "Channels added.", "success");
-    },
-    onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to add channels."), "error"),
-  });
+        try {
+          const response =
+            await telegramUserAccountsApi.importChannelsWithProgress(
+              account.id,
+              channelIds.map((telegramChannelId) => ({ telegramChannelId })),
+              (item: TelegramChannelSyncProgressItem, current, total) => {
+                setProgress(
+                  syncProgressToToast({
+                    id: progressId,
+                    title: `Import from ${accountDisplayName(account)}`,
+                    item,
+                    current,
+                    total,
+                    iconUrl: account.photoUrl || undefined,
+                  }),
+                );
+              },
+            );
+          setProgress({
+            id: progressId,
+            title: `Import from ${accountDisplayName(account)}`,
+            current: totalProgress,
+            total: totalProgress,
+            message: "Channel import completed",
+            completed: true,
+            successCount: 1,
+            failedCount: 0,
+            skippedCount: 0,
+            iconUrl: account.photoUrl || undefined,
+          });
+          scheduleProgressDismiss(clearProgress, progressId);
+          return response;
+        } catch (error) {
+          clearProgress(progressId);
+          throw error;
+        }
+      },
+      {
+        successMessage: (response) => response.message || "Channels added.",
+        errorMessage: (error) => errorMessage(error, "Failed to add channels."),
+      },
+    );
+    if (result.status !== "success") return;
+    void invalidateTelegramAccessQueries(qc);
+    setSyncReview(null);
+  };
   const deleteMutation = useMutation({
     mutationFn: (id: string) => telegramUserAccountsApi.remove(id),
     onSuccess: () => {
@@ -304,8 +306,7 @@ export function MtprotoAccountsPanel({
       <MasonryGrid>
         {data.map((account) => {
           const isStartingLogin =
-            startLoginMutation.isPending &&
-            startLoginMutation.variables?.account.id === account.id;
+            loginAction.pending && loginAccountId === account.id;
           return (
             <TelegramMtprotoAccountCard
               key={account.id}
@@ -317,7 +318,7 @@ export function MtprotoAccountsPanel({
                   account.assignedMember?.userId === user.id)
               }
               isStartingLogin={isStartingLogin}
-              onStartLogin={() => startLoginMutation.mutate({ account })}
+              onStartLogin={() => void startLogin({ account })}
               onRefreshQr={() => qrRecovery.openQr(account)}
               onEnterCode={() => setCodeTarget(account)}
               onPassword={() => setPasswordTarget(account)}
@@ -357,18 +358,16 @@ export function MtprotoAccountsPanel({
           void invalidateTelegramAccessQueries(qc);
           setCodeTarget(null);
         }}
-        onResend={() =>
-          codeTarget && startLoginMutation.mutate({ account: codeTarget })
-        }
+        onResend={() => codeTarget && void startLogin({ account: codeTarget })}
         onSendSms={() =>
           codeTarget &&
-          startLoginMutation.mutate({
+          void startLogin({
             account: codeTarget,
             delivery: "SMS",
           })
         }
         showSmsFallback={lastCodeViaApp !== false && !smsUnavailable}
-        isResending={startLoginMutation.isPending}
+        isResending={loginAction.pending}
         pushToast={pushToast}
       />
       <TelegramAccountPasswordModal
@@ -399,10 +398,10 @@ export function MtprotoAccountsPanel({
           account={syncReview.account}
           accountName={accountDisplayName(syncReview.account)}
           response={syncReview.response}
-          isSaving={importChannelsMutation.isPending}
+          isSaving={importAction.pending}
           onClose={() => setSyncReview(null)}
           onSubmit={(channelIds) =>
-            importChannelsMutation.mutate({
+            void importChannels({
               account: syncReview.account,
               channelIds,
             })
@@ -590,7 +589,9 @@ function CreateMtprotoModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} loading={pending}>Save</Button>
+          <Button type="submit" form={formId} loading={pending}>
+            Save
+          </Button>
         </div>
       }
     >
@@ -638,7 +639,9 @@ function CreateBotModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} loading={pending}>Connect</Button>
+          <Button type="submit" form={formId} loading={pending}>
+            Connect
+          </Button>
         </div>
       }
     >

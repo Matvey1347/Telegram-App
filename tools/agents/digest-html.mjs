@@ -218,7 +218,7 @@ ${rows(items || `<tr><td style="${txt(14, C.muted)};padding-top:8px">Расхо�
 <div style="${txt(13, C.muted)};margin-top:10px">${link("spend", "Вся таблица и история на сайте →")}</div>`);
 }
 
-// Rule-based suggestions; the optimizer thread can add its own notes.
+// Rule-based suggestions for the digest.
 export function optimizationPlan({ tasks, state, now = new Date() }) {
   const out = [];
   const claude = state?.accounts?.find((a) => a.id === "claude");
@@ -253,12 +253,12 @@ function planCard(items, notes) {
   return card(`${title("План оптимизации")}${rows(list)}${notes ? `${divider}<div style="${txt(14, C.soft)};white-space:pre-line">${esc(notes)}</div>` : ""}`);
 }
 
-// deploys: { nexeloq: { railway, vercel, neon }, groshly: {...}, notes: [] }
+// deploys: { nexeloq: { railway, neon }, groshly: {...}, notes: [] }
 function deploysCard(deploys) {
   if (!deploys) return "";
   const ok = (v) => (/fail|crash|error/i.test(v ?? "") ? C.red : /build|deploy|queued|progress/i.test(v ?? "") ? C.amber : C.green);
   const row = (name, d = {}) =>
-    `<tr><td style="padding:8px 0;${txt(15, C.text, 600)}">${name}</td>${["railway", "vercel", "neon"].map((k) => `<td style="padding:8px 0 8px 8px;${txt(13, ok(d[k]))}"><span style="${txt(11, C.muted)}">${k[0].toUpperCase() + k.slice(1)}</span><br>${esc(d[k] ?? "—")}</td>`).join("")}</tr>`;
+    `<tr><td style="padding:8px 0;${txt(15, C.text, 600)}">${name}</td>${["railway", "neon"].map((k) => `<td style="padding:8px 0 8px 8px;${txt(13, ok(d[k]))}"><span style="${txt(11, C.muted)}">${k[0].toUpperCase() + k.slice(1)}</span><br>${esc(d[k] ?? "—")}</td>`).join("")}</tr>`;
   const notes = (deploys.notes ?? []).map((n) => `<div style="${txt(13, C.muted)};margin-top:6px">${esc(n)}</div>`).join("");
   return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
 }
@@ -274,14 +274,12 @@ export function publicationNote(publication, now) {
     : `Цифры письма совпадают с сайтом: снимок от ${fmtDate(publishedAt)} · возраст ${hours} ч.`;
   const reasons = {
     pending: "Ожидает публикации",
-    "daily-cap": "Достигнут дневной лимит публикаций сайта",
-    "vercel-limit": "Исчерпан дневной лимит деплоев команды Vercel",
-    "deploy-failed": "Ошибка деплоя Vercel",
+    "deploy-failed": "Ошибка публикации на progress.nexeloq.com",
   };
   return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}`;
 }
 
-export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
+export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, notes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
   logoSrc = logos;
   const current = [1, 2, 3].find((s) => tasks.some((t) => t.stage === s && t.status !== "done")) ?? 3;
   const c = countBy(tasks);
@@ -302,7 +300,7 @@ ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, cu
 ${stateCard(tasks)}
 ${spendCard(tasks, state)}
 ${allTasksCard(tasks, state?.perTask)}
-${planCard(plan, optimizerNotes)}
+${planCard(plan, notes)}
 ${deploysCard(deploys)}
 ${limitsCard(tasks, state, history, now)}
 <tr><td style="padding:4px 4px 0 4px;${txt(12, C.muted)}">Письмо собрано из tasks/*.md и локальных логов агентов (tools/agents/progress.mjs). Статус «готово» ставится только после приёмки владельцем.</td></tr>

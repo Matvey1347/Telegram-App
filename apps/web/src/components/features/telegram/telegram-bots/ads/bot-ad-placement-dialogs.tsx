@@ -53,10 +53,32 @@ export function BotAdLinkDialog({
     <Modal
       open
       title="Create invite link"
-      onClose={pending ? () => {} : onClose}
+      loading={pending}
+      onClose={onClose}
       size="sm"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="bot-ad-invite-link-form"
+            loading={pending}
+            disabled={disabled}
+          >
+            Create link
+          </Button>
+        </div>
+      }
     >
       <form
+        id="bot-ad-invite-link-form"
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
@@ -98,19 +120,6 @@ export function BotAdLinkDialog({
           <FormError message="Could not load workspace channels." />
         ) : null}
         {error ? <FormError message={error} /> : null}
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pending}
-            onClick={onClose}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={disabled}>
-            {pending ? "Creating…" : "Create link"}
-          </Button>
-        </div>
       </form>
     </Modal>
   );
@@ -163,10 +172,32 @@ export function BotAdPublishDialog({
     <Modal
       open
       title="Publish placement"
-      onClose={pending ? () => {} : onClose}
+      loading={pending}
+      onClose={onClose}
       size="sm"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="bot-ad-publish-form"
+            loading={pending}
+            disabled={disabled}
+          >
+            {mode === "now" ? "Publish now" : "Schedule"}
+          </Button>
+        </div>
+      }
     >
       <form
+        id="bot-ad-publish-form"
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
@@ -221,19 +252,6 @@ export function BotAdPublishDialog({
           <FormError message="Choose a future date and time." />
         ) : null}
         {error ? <FormError message={error} /> : null}
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pending}
-            onClick={onClose}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={disabled}>
-            {pending ? "Saving…" : mode === "now" ? "Publish now" : "Schedule"}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

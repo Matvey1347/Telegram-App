@@ -248,21 +248,24 @@ export function CrossPromotionPlanView({
     if (preview) void botFlow.send(preview);
   };
   const actions = (
-    <CrossPromotionPlanActions
-      initial={initial}
-      mode={mode}
-      saving={saving}
-      savingDraft={savingDraft}
-      hasTitle={Boolean(title.trim())}
-      onSaveDraft={onSaveDraft}
-      onSubmit={onSubmit}
-    />
+    <fieldset disabled={botFlow.sendStatus === "working"} className="contents">
+      <CrossPromotionPlanActions
+        initial={initial}
+        mode={mode}
+        saving={saving}
+        savingDraft={savingDraft}
+        hasTitle={Boolean(title.trim())}
+        onSaveDraft={onSaveDraft}
+        onSubmit={onSubmit}
+      />
+    </fieldset>
   );
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={crossPromotionModalTitle(mode, kind)}
+      loading={botFlow.sendStatus === "working" || saving || savingDraft}
       leadingHeaderAction={
         onBack && !saving && !savingDraft ? <ModalBackButton label="Back to promotion types" onClick={onBack} /> : null
       }
