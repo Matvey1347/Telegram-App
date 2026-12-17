@@ -23,6 +23,14 @@ import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
 import { crmPermissions } from "./crm-permissions";
 import { useLayoutEffect, useRef } from "react";
 
+import { useAuth } from "@/hooks/use-auth";
+import { useRememberedTab } from "@/hooks/use-remembered-tab";
+import {
+  CRM_REMEMBERED_TABS,
+  CRM_REMEMBERED_TAB_SCOPE,
+  crmTabFromPathname,
+} from "@/lib/features/growth/crm-remembered-tab";
+
 import styles from "./crm-navigation.module.css";
 
 const primary = [
@@ -57,6 +65,15 @@ export function CrmNavigation({
     "nav.analytics": "Аналитика",
   } as const;
   const pathname = usePathname();
+  const { workspace: authWorkspace } = useAuth();
+  // Every CRM page records its tab; the sidebar CRM link restores it.
+  useRememberedTab({
+    scope: CRM_REMEMBERED_TAB_SCOPE,
+    workspaceId: authWorkspace?.id,
+    allowedValues: CRM_REMEMBERED_TABS,
+    defaultValue: "contacts",
+    explicitValue: crmTabFromPathname(pathname),
+  });
   const tabsRef = useRef<HTMLDivElement>(null);
   const me = useQuery({
     queryKey: authKeys.me(),

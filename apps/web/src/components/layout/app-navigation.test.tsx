@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { AppNavigation } from "./app-navigation";
+import { rememberedTabCookieName } from "@/lib/remembered-tab-cookie";
 
 describe("AppNavigation permissions", () => {
   it("places Settings after the operations links", () => {
@@ -147,5 +148,28 @@ describe("AppNavigation permissions", () => {
       "Resources", "Calendar", "Posts", "Bots",
     ]);
     expect(telegram.querySelector("button")).toBeNull();
+  });
+});
+
+describe("AppNavigation remembered CRM tab", () => {
+  const cookie = rememberedTabCookieName("crm", "ws1");
+  afterEach(() => {
+    document.cookie = `${cookie}=; Path=/; Max-Age=0`;
+  });
+
+  it("opens the CRM link on the tab remembered for this workspace", () => {
+    document.cookie = `${cookie}=sales; Path=/`;
+    render(<AppNavigation pathname="/" canViewAdmin workspaceId="ws1" />);
+    expect(screen.getByRole("link", { name: "CRM" })).toHaveAttribute("href", "/ad-sales/sales");
+  });
+
+  it("ignores another workspace's or an invalid remembered tab", () => {
+    document.cookie = `${cookie}=settings; Path=/`;
+    const { unmount } = render(<AppNavigation pathname="/" canViewAdmin workspaceId="ws1" />);
+    expect(screen.getByRole("link", { name: "CRM" })).toHaveAttribute("href", "/ad-sales");
+    unmount();
+    document.cookie = `${cookie}=sales; Path=/`;
+    render(<AppNavigation pathname="/" canViewAdmin workspaceId="ws2" />);
+    expect(screen.getByRole("link", { name: "CRM" })).toHaveAttribute("href", "/ad-sales");
   });
 });
