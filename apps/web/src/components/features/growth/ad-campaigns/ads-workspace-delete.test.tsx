@@ -49,7 +49,7 @@ async function openDeleteModal() {
   await screen.findByText("Delete me");
   fireEvent.click(screen.getAllByRole("button", { name: "Actions for Delete me" })[0]);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete campaign" }));
-  return screen.findByRole("button", { name: "Delete", exact: true });
+  return screen.findByRole("button", { name: /^Delete$/ });
 }
 
 it("keeps the delete window open without a loading toast when deleting fails", async () => {
@@ -58,7 +58,7 @@ it("keeps the delete window open without a loading toast when deleting fails", a
   await waitFor(() => expect(adCampaignsApi.remove).toHaveBeenCalledWith("campaign"));
   expect(screen.queryByText("Processing")).toBeNull();
   await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
-  expect(screen.getByRole("button", { name: "Delete", exact: true })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /^Delete$/ })).toBeEnabled();
 });
 
 it("shows the loader while deleting and closes the window on success", async () => {
@@ -68,5 +68,5 @@ it("shows the loader while deleting and closes the window on success", async () 
   await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
   expect(screen.queryByText("Processing")).toBeNull();
   release();
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Delete", exact: true })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Delete$/ })).toBeNull());
 });
