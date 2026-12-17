@@ -26,14 +26,7 @@ export function hasCrossPromotionPostContent(post: TelegramSystemBotPostDraft) {
   );
 }
 
-export function canSubmitCrossPromotion({
-  form,
-  kind,
-  productsByChannelId,
-  desiredPlacements,
-  publicationPost,
-  ownPosts,
-}: {
+type SubmitArgs = {
   form: CrossPromotionForm;
   kind: CrossPromotionPlanKind;
   productsByChannelId: Readonly<
@@ -44,32 +37,49 @@ export function canSubmitCrossPromotion({
   }>;
   publicationPost: TelegramSystemBotPostDraft | undefined | null;
   ownPosts: ReadonlyArray<TelegramSystemBotPostDraft | undefined | null>;
-}): boolean {
+};
+
+/** Names of the fields that block submitting, so the error can say what to fix. */
+export function invalidCrossPromotionFields({
+  form,
+  kind,
+  productsByChannelId,
+  desiredPlacements,
+  publicationPost,
+  ownPosts,
+}: SubmitArgs): string[] {
+  const invalid: string[] = [];
   // "Own channels" has no format selector in the UI, so a format is never required there.
   const hasFormats = (ids: string[], settings: CrossPromotionPlacementSettingsValue) =>
     kind === "OWN_CHANNELS" ||
     ids.every((id) => !productsByChannelId[id]?.length || Boolean(settings.formatIds[id]));
 
-  if (
-    !form.title.trim() || !form.publisherIds.length || !form.date || !form.time ||
-    !publicationPost || ownPosts.some((post) => !post) ||
-    desiredPlacements.some(({ placements }) => placements.some(({ scheduledAt }) => !scheduledAt)) ||
-    !hasFormats(form.publisherIds, form.publisherSettings)
-  ) return false;
-
+  if (!form.title.trim()) invalid.push("Title");
+  if (!form.publisherIds.length) invalid.push("Publishing channel");
+  if (!form.date) invalid.push("Date");
+  if (!form.time) invalid.push("Time");
+  if (!publicationPost || ownPosts.some((post) => !post)) invalid.push("Publication post");
+  if (desiredPlacements.some(({ placements }) => placements.some(({ scheduledAt }) => !scheduledAt))) {
+    invalid.push("Date and time");
+  }
+  if (!hasFormats(form.publisherIds, form.publisherSettings)) invalid.push("Ad format");
   if (form.additionalPublisherPosts?.some(({ post, settings }) =>
     !hasCrossPromotionPostContent(post) || !hasFormats(form.publisherIds, settings)
-  )) return false;
+  )) invalid.push("Additional publication");
 
   if (kind === "DIRECT_MUTUAL") {
-    if (!hasCrossPromotionPostContent(form.post)) return false;
+    if (!hasCrossPromotionPostContent(form.post)) invalid.push("Post text");
     if (form.targets.some((target) =>
       !target.telegramChannelId || !target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId)
-    )) return false;
+    )) invalid.push("Partner channel, invite link or promo");
     if (form.targets.length && form.outboundMode === "CUSTOM" && !hasCrossPromotionPostContent(form.outboundPost)) {
-      return false;
+      invalid.push("Outbound post");
     }
   }
 
-  return true;
+  return invalid;
+}
+
+export function canSubmitCrossPromotion(args: SubmitArgs): boolean {
+  return invalidCrossPromotionFields(args).length === 0;
 }
