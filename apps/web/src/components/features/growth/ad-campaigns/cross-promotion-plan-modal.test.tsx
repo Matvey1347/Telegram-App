@@ -1,6 +1,6 @@
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
@@ -82,7 +82,7 @@ const savedPlan = {
   publicationPost: CrossPromotionPlan["publicationPost"] & { formDraft: unknown };
 };
 
-function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: () => Promise<void>) {
+async function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: () => Promise<void>) {
   const client = createQueryClient();
   const onSaveDraft = vi.fn().mockResolvedValue(undefined);
   const onSubmit = vi.fn();
@@ -105,11 +105,13 @@ function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: () => Pr
       />
     </QueryClientProvider>,
   );
+  // The saved draft is restored in a microtask; wait for it so clicks never race it.
+  await act(async () => {});
   return { onSaveDraft, onSubmit, onClose };
 }
 
 it("saves edits to the same server draft without scheduling", async () => {
-  const { onSaveDraft, onSubmit, onClose } = renderSavedPlan(savedPlan);
+  const { onSaveDraft, onSubmit, onClose } = await renderSavedPlan(savedPlan);
 
   await screen.findByRole("button", { name: "Save draft" });
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
@@ -137,7 +139,7 @@ it.each<[string, Partial<CrossPromotionPlan>]>([
   }],
   ["has no saved form draft", { publicationPost: post }],
 ])("hides Save draft when the plan %s", async (_reason, overrides) => {
-  const { onSaveDraft, onSubmit } = renderSavedPlan({ ...savedPlan, ...overrides });
+  const { onSaveDraft, onSubmit } = await renderSavedPlan({ ...savedPlan, ...overrides });
 
   expect(await screen.findByRole("button", { name: "Update" })).toBeVisible();
   expect(screen.queryByLabelText("Promotion title")).toBeNull();
@@ -179,7 +181,7 @@ it("keeps the generated title (not the link name) when a tracking link is select
     partnerIds: [],
     targets: [{ telegramChannelId: "c1", inviteLinkId: "link-1" }],
   };
-  const { onSaveDraft } = renderSavedPlan({
+  const { onSaveDraft } = await renderSavedPlan({
     ...savedPlan,
     title: "",
     publicationPost: { ...post, formDraft: draft },
@@ -195,7 +197,7 @@ it("keeps the generated title (not the link name) when a tracking link is select
 });
 
 it("keeps the legacy icon of an edited promotion", async () => {
-  const { onSaveDraft } = renderSavedPlan({
+  const { onSaveDraft } = await renderSavedPlan({
     ...savedPlan,
     publicationPost: { ...post, formDraft: { ...formDraft, iconId: "legacy-icon" } },
   } as never);
@@ -277,7 +279,7 @@ it("with a selected channel, reopens My side and the collapsed Partner post 1 to
 
 it.each(["", "Другое"])("Update keeps the stored title when formDraft.title is %j", async (formTitle) => {
   const onUpdateDetails = vi.fn().mockResolvedValue(undefined);
-  renderSavedPlan({
+  await renderSavedPlan({
     ...savedPlan,
     title: "Старое",
     status: "SCHEDULED",
