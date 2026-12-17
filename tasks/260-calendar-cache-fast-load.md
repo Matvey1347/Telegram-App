@@ -3,7 +3,7 @@ id: 260
 title: R260 Календарь грузится из кеша и гораздо быстрее
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 260
 depends: []
 links: запрос владельца 2026-12-17
