@@ -40,7 +40,7 @@ export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = LOCAL_SN
         let publication = {};
         try { publication = readPublication(stateDir); } catch { /* Missing or incomplete local state. */ }
         const date = (value) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : undefined;
-        const reasons = ["pending", "daily-cap", "vercel-limit", "deploy-failed"];
+        const reasons = ["pending", "deploy-failed"];
         const safe = { publishedAt: date(publication.publishedAt), ...(publication.pending && { pending: { at: date(publication.pending.at), reason: reasons.includes(publication.pending.reason) ? publication.pending.reason : "pending" } }) };
         const note = publicationNote(safe, new Date());
         body = Buffer.from(body.toString().replace('id="stamp"></div>', `id="stamp"></div><div class="muted small">${note}</div>`).replace("Последний опубликованный снимок", "Последний локальный снимок").replace("Данные обновляются после публикации сайта.", "Данные обновляются из локальной истории.").replace("<!-- local-executor-fallback -->", `<div class="card"><h2>Задачи в работе</h2><p class="muted small">Статусы из выбранного снимка.</p><a href="#status-overview-in_progress" class="small">Задачи в работе по снимку ›</a></div>`).replace("</body>", `<script>

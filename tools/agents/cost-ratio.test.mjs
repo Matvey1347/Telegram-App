@@ -81,3 +81,8 @@ test("optimizer.md report is not parsed as a task", async () => {
   writeFileSync(join(dir, "optimizer.md"), "# Отчёт\nбез front matter\n");
   assert.equal(loadTasks(dir).length, 1);
 });
+
+test("unassigned fix worktrees count as development spend", () => {
+  const r = costRatio({ coordination: { usd: 50 }, unassignedDev: { usd: 50 }, perTask: { 1: { usd: 100 } } });
+  assert.equal(r.devUsd, 150);
+});

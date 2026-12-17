@@ -6487,6 +6487,7 @@ model TelegramManagedPostSendOperation {
   sourceId          String
   ordinal           Int
   payloadHash       String
+  /// Values are constrained by TelegramManagedPostSendOperation_status_check in SQL migrations.
   status            String   @default("READY")
   messageIds        String[] @default([])
   attemptCount      Int      @default(0)
