@@ -1415,8 +1415,8 @@ describe("SaleDetailsModal", () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
-    await user.click(screen.getByRole("button", { name: "Бесплатное размещение" }));
-    expect(screen.getByText(/Платежи будут обнулены/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Free placement" }));
+    expect(screen.getByText(/Payments will be set to 0/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
       placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),

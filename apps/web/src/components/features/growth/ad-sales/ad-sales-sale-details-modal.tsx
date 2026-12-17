@@ -501,8 +501,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             <ToggleRow
               checked={freeDeal}
               onChange={setFreeDeal}
-              label="Бесплатное размещение"
-              description={refundsPaidDeal ? "Платежи будут обнулены, цены размещений станут 0. Деньги и счёт не пересчитываются." : "Цены размещений станут 0, оплата не нужна."}
+              label="Free placement"
+              description={refundsPaidDeal ? "Payments will be set to 0 and placement prices become 0. Money and accounts are not converted." : "Placement prices become 0, no payment needed."}
             />
           }
           returnField={<AdSaleReturnField type={returnType} comment={returnComment} onType={setReturnType} onComment={setReturnComment} />}
