@@ -136,9 +136,10 @@ export function AdSaleSharedPostEditor({
         </Button>
         <Button
           onClick={() => void save()}
-          disabled={saving || !draft.title.trim()}
+          loading={saving}
+          disabled={!draft.title.trim()}
         >
-          {saving ? "Updating all channels…" : "Update in all channels"}
+          Update in all channels
         </Button>
       </div>
     </div>

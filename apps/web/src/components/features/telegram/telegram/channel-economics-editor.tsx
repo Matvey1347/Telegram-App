@@ -440,23 +440,28 @@ export function ChannelEconomicsEditor({
           </div>
         ) : null}
       </section>
-      {!embedded ? (
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            onClick={() => economicsMutation.mutate()}
-            disabled={
-              economicsMutation.isPending ||
-              Boolean(invalidNumber) ||
-              Boolean(invalidKpi)
-            }
-          >
-            Save economics
-          </Button>
-        </div>
-      ) : null}
+    </div>
+  );
+  const footer = (
+    <div className="flex justify-end gap-2">
+      <Button
+        variant="secondary"
+        onClick={onClose}
+        disabled={economicsMutation.isPending}
+      >
+        Cancel
+      </Button>
+      <Button
+        loading={economicsMutation.isPending}
+        onClick={() => economicsMutation.mutate()}
+        disabled={
+          economicsMutation.isPending ||
+          Boolean(invalidNumber) ||
+          Boolean(invalidKpi)
+        }
+      >
+        Save economics
+      </Button>
     </div>
   );
   return (
@@ -469,6 +474,8 @@ export function ChannelEconomicsEditor({
           onClose={onClose}
           title={`Economics · ${channel.title}`}
           size="xl"
+          loading={economicsMutation.isPending}
+          footer={footer}
         >
           {content}
         </Modal>

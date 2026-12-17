@@ -638,6 +638,17 @@ describe('TelegramAdSalesService', () => {
     }
   });
 
+  it('shows a zeroed external deal as free (total 0)', async () => {
+    const { service, prisma } = createService();
+    const sale = makeSale({ externalAgreedAmount: decimal(0), placements: [] });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+
+    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, 'USD');
+
+    expect(result.totalAgreedAmount).toBe('0');
+    expect(result.displayAgreedAmount).toEqual({ amount: '0', currency: 'USD' });
+  });
+
   it('values placement and payment displays on their respective dates and keeps missing-rate amounts', async () => {
     const { service, prisma, currencyConversionService } = createService();
     const payment = makePayment();

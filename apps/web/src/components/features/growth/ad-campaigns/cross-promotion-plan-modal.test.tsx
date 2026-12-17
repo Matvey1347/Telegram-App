@@ -44,7 +44,7 @@ it("numbers the mutual-promotion sections and keeps creation actions in the dial
   expect(save.closest("footer")).toContainElement(schedule);
   expect(save.parentElement).toBe(schedule.parentElement);
   fireEvent.click(schedule);
-  expect(screen.getByText("Fix the highlighted fields before saving.")).toBeVisible();
+  expect(screen.getByText(/Fix the highlighted fields before saving: /)).toBeVisible();
   expect(onSubmit).not.toHaveBeenCalled();
 });
 

@@ -31,7 +31,7 @@ import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
-import { canSubmitCrossPromotion, hasCrossPromotionPostContent } from "./cross-promotion-submit-validation";
+import { hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
 const searchAdvertisers = (query: string) =>
@@ -382,16 +382,17 @@ export function CrossPromotionPlanModal({
       else setError("Update posts requiring replacement one at a time.");
       return;
     }
-    if (!canSubmitCrossPromotion({
+    const invalidFields = invalidCrossPromotionFields({
       form: draftValue,
       kind,
       productsByChannelId,
       desiredPlacements,
       publicationPost,
       ownPosts,
-    })) {
+    });
+    if (invalidFields.length) {
       setShowValidationErrors(true);
-      setError("Fix the highlighted fields before saving.");
+      setError(`Fix the highlighted fields before saving: ${invalidFields.join(", ")}.`);
       return;
     }
     if (!publicationPost) return;
