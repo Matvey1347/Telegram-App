@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { claudeSessions, classifyCwd, codexSessions } from "./usage-collect.mjs";
 
-export const COORDINATOR_CONTEXT_LIMIT = 150_000; // tokens in the last prompt
+export const COORDINATOR_CONTEXT_LIMIT = 100_000; // tokens in the last prompt
 const DAY_MS = 24 * 3600 * 1000;
 
 // Spend rows (claudeSessions output) -> coordinator sessions over the limit,
@@ -17,7 +17,7 @@ export function overLimitCoordinators(spend, { limit = COORDINATOR_CONTEXT_LIMIT
     if (!s.context || s.context <= limit) continue;
     const at = s.contextAt ?? s.at;
     if (!Number.isFinite(Date.parse(at)) || now - Date.parse(at) > activeMs) continue;
-    if (classifyCwd(s.cwd).role !== "coordination") continue;
+    if (classifyCwd(s.cwd, { prompt: s.prompt }).role !== "coordination") continue;
     out.push({ cwd: s.cwd, model: s.model, context: s.context, at });
   }
   return out.sort((a, b) => b.context - a.context);

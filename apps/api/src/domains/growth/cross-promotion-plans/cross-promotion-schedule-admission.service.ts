@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ConflictException, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type { WorkspaceJobAdmission } from '@telegram-system/shared';
 import { badRequest } from '../../../common/http/structured-http-error';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -11,6 +12,7 @@ import { crossPromotionScheduleSteps } from './cross-promotion-schedule-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
 const KIND = 'cross_promotion.schedule';
+const RESCHEDULE_KIND = 'cross_promotion.reschedule';
 const SUBJECT = 'CROSS_PROMOTION_PLAN';
 
 /**
@@ -122,6 +124,61 @@ export class CrossPromotionScheduleAdmissionService {
       phase: 'VALIDATING',
       deadlineAt: this.nearest(steps),
     });
+  }
+
+  /**
+   * Takes a saved plan for rescheduling with the new intent and starts the
+   * job that removes its old posts and creates the new ones. The old
+   * placements stay linked until the job confirms their removal.
+   */
+  async reschedule(
+    userId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+    idempotencyKey: string | undefined,
+  ): Promise<WorkspaceJobAdmission> {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const request = {
+      workspaceId,
+      actorUserId: userId,
+      kind: RESCHEDULE_KIND,
+      idempotencyKey,
+      fingerprint: JSON.parse(JSON.stringify({ planId: id, dto })) as unknown,
+    } as const;
+    const replay = await this.jobs.findReplay(request);
+    if (replay) return replay;
+    const steps = crossPromotionScheduleSteps(dto);
+    // A past placement is never recreated: the metadata flow edits it.
+    this.assertFuture(steps);
+    const subject = { type: SUBJECT, id } as const;
+    // The plan is taken in the transaction that creates the job: a refused
+    // job leaves the plan as it was, and a stop between the two cannot leave
+    // a plan without a job. Every refusal below may come from a concurrent
+    // copy of this request that already started the job: answer with it.
+    try {
+      await this.jobs.assertSubjectIdle(userId, subject);
+      await this.plans.validateForScheduling(userId, dto);
+      return await this.jobs.admit({
+        ...request,
+        subject: { ...subject, title: dto.title },
+        total: steps.length,
+        phase: 'VALIDATING',
+        deadlineAt: this.nearest(steps),
+        prepare: async (db) => {
+          await this.plans.claimRescheduling(
+            userId,
+            id,
+            dto,
+            db as Prisma.TransactionClient,
+          );
+        },
+      });
+    } catch (error) {
+      // A concurrent copy of this request took the plan first.
+      const raced = await this.jobs.findReplay(request);
+      if (raced) return raced;
+      throw error;
+    }
   }
 
   private assertFuture(steps: { scheduledAt: string }[]) {

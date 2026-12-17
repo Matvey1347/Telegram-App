@@ -169,6 +169,7 @@ export function codexSessions(sessionDir, sinceMs) {
     let context = null;
     let contextAt = null;
     let model = null;
+    let prompt = "";
     let priority = false;
     let usd = 0;
     let lastPricedTotal = -1;
@@ -186,6 +187,10 @@ export function codexSessions(sessionDir, sinceMs) {
         first = p.timestamp ?? j.timestamp ?? null;
       }
       if (j.timestamp) last = j.timestamp;
+      if (!prompt && j.type === "response_item" && p.type === "message" && p.role === "user") {
+        const text = firstText(p.content).trim();
+        if (text && !/^(# AGENTS\.md|<)/.test(text)) prompt = text.slice(0, 2500);
+      }
       const usage = p.info?.total_token_usage;
       if (usage) total = usage;
       // Price each request: long-context and priority (fast) tiers cost more
@@ -238,6 +243,7 @@ export function codexSessions(sessionDir, sinceMs) {
         provider: "codex",
         account,
         cwd,
+        prompt,
         model: normalizeModel(model),
         usd: cost,
         at: last ?? first,
