@@ -587,6 +587,14 @@ export class TelegramAdSalesService {
     if (dto.returnType !== undefined) this.responseCache.clearWorkspacePath(sale.workspaceId, '/telegram-crm/contacts');
     return sale;
   }
+  /** Fails with "Account not found" before any write when a payment points at an unknown or inactive account. */
+  async assertActiveAccounts(userId: string, accountIds: string[]) {
+    const ids = [...new Set(accountIds)];
+    if (!ids.length) return;
+    const workspaceId = await this.operations.workspace(userId);
+    const found = await this.prisma.account.count({ where: { id: { in: ids }, workspaceId, isActive: true } });
+    if (found !== ids.length) throw new NotFoundException('Account not found');
+  }
   deleteSale(userId: string, id: string) {
     return saleRecords.deleteSale(this.operations, userId, id);
   }

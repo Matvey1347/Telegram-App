@@ -95,6 +95,11 @@ export class TelegramAdSalesEditWorkflowService {
     }
     // A price cut to 0 is refused while payment shares still cover the placement, so payments (which clear
     // the shares) are saved first; a raise needs the old order, so any raise keeps placements first.
+    // Money must change together or not at all: validate every payment account before the first write.
+    await this.sales.assertActiveAccounts(
+      userId,
+      dto.payments.flatMap((payment) => (payment.accountId ? [payment.accountId] : [])),
+    );
     const paymentsFirst =
       dto.placements.some((item) => decimal(item.agreedPrice).lt(originalPlacements.get(item.id)!.agreedPrice)) &&
       !dto.placements.some((item) => decimal(item.agreedPrice).gt(originalPlacements.get(item.id)!.agreedPrice));
@@ -183,8 +188,10 @@ export class TelegramAdSalesEditWorkflowService {
     };
 
     report('LOAD', 'Deal loaded; preparing requested changes');
-    if (dto.sale && Object.keys(dto.sale).length) {
-      await this.sales.updateSale(userId, saleId, dto.sale);
+    // The external agreed amount feeds the deal total, so it is zeroed last, after payments and prices succeeded.
+    const { externalAgreedAmount, ...saleDetails } = dto.sale ?? {};
+    if (Object.keys(saleDetails).length) {
+      await this.sales.updateSale(userId, saleId, saleDetails);
       report('UPDATE_SALE', 'Deal details saved');
     }
 
@@ -270,6 +277,9 @@ export class TelegramAdSalesEditWorkflowService {
 
     if (!paymentsFirst) await savePayments();
 
+    if (externalAgreedAmount !== undefined) {
+      await this.sales.updateSale(userId, saleId, { externalAgreedAmount });
+    }
     const sale = await this.sales.getSale(userId, saleId);
     report('REFRESH', 'Saved deal data loaded');
     return sale;

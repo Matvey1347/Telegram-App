@@ -32,6 +32,7 @@ function setup() {
     schedulePlacement: jest.fn().mockResolvedValue(undefined),
     attachManagedPost: jest.fn().mockResolvedValue(undefined),
     updatePayment: jest.fn().mockResolvedValue(undefined),
+    assertActiveAccounts: jest.fn().mockResolvedValue(undefined),
   };
   const channels = {
     updateManagedPost: jest.fn().mockResolvedValue(undefined),
@@ -73,8 +74,21 @@ describe('TelegramAdSalesEditWorkflowService', () => {
       placements: [{ ...placement, agreedPrice: 0, managedPostDraft: undefined }],
       payments: [{ id: 'payment-a', amount: 0, allocations: [] }],
     } as never, () => undefined);
-    expect(order).toEqual(['sale', 'payment', 'placement']);
+    expect(order).toEqual(['payment', 'placement', 'sale']);
     expect(sales.updateSale).toHaveBeenCalledWith('user-a', 'sale-a', { externalAgreedAmount: 0 });
+  });
+
+  it('writes nothing when a payment account is inactive, including the external amount', async () => {
+    const { sales, service } = setup();
+    sales.assertActiveAccounts.mockRejectedValue(new Error('Account not found'));
+    await expect(service.save('user-a', 'sale-a', {
+      sale: { externalAgreedAmount: 0 },
+      placements: [{ ...placement, agreedPrice: 0, managedPostDraft: undefined }],
+      payments: [{ id: 'payment-a', accountId: 'inactive', amount: 0, allocations: [] }],
+    } as never, () => undefined)).rejects.toThrow('Account not found');
+    expect(sales.updateSale).not.toHaveBeenCalled();
+    expect(sales.updatePayment).not.toHaveBeenCalled();
+    expect(sales.updatePlacement).not.toHaveBeenCalled();
   });
 
   it('keeps placements before payments when a price is raised', async () => {
