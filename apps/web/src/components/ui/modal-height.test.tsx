@@ -9,6 +9,7 @@ describe("Modal height contract", () => {
     const listeners: Record<string, () => void> = {};
     const viewport = {
       height: 700,
+      offsetTop: 0,
       addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; },
       removeEventListener: vi.fn(),
     };
@@ -19,10 +20,23 @@ describe("Modal height contract", () => {
     expect(overlay.style.getPropertyValue("--modal-vh")).toBe("700px");
     expect(overlay).toHaveClass("h-[var(--modal-vh,100dvh)]");
     expect(dialog).toHaveClass("max-h-full", "sm:max-h-[80dvh]");
+    expect(overlay.style.getPropertyValue("--modal-top")).toBe("0px");
     viewport.height = 400; // iOS keyboard opened
     act(() => listeners.resize());
     expect(overlay.style.getPropertyValue("--modal-vh")).toBe("400px");
+    viewport.offsetTop = 120; // iOS pans the visual viewport
+    act(() => listeners.scroll());
+    expect(overlay.style.getPropertyValue("--modal-top")).toBe("120px");
+    expect(overlay).toHaveClass("top-[var(--modal-top,0px)]");
     Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
+  });
+
+  it("leaves the 100dvh fallback in charge when visualViewport is missing", () => {
+    Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
+    render(<Modal open onClose={vi.fn()} title="No viewport"><p>Body</p></Modal>);
+    const overlay = screen.getByRole("dialog", { name: "No viewport" }).parentElement as HTMLElement;
+    expect(overlay.style.getPropertyValue("--modal-vh")).toBe("");
+    expect(overlay.style.getPropertyValue("--modal-top")).toBe("");
   });
 
   it("caps the dialog at 80% of the viewport and scrolls the body inside", () => {

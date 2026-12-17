@@ -12,16 +12,20 @@ export function useModalViewportHeight(ref: RefObject<HTMLElement | null>, activ
     const element = ref.current;
     if (!active || !element) return;
     const viewport = window.visualViewport;
+    // Without the visual viewport the CSS fallback (100dvh, top 0) stays in charge.
+    if (!viewport) return;
     const update = () => {
-      const height = viewport?.height ?? window.innerHeight;
-      element.style.setProperty("--modal-vh", `${Math.max(1, Math.round(height))}px`);
+      element.style.setProperty("--modal-vh", `${Math.max(1, Math.round(viewport.height))}px`);
+      element.style.setProperty("--modal-top", `${Math.round(viewport.offsetTop ?? 0)}px`);
     };
     update();
-    viewport?.addEventListener("resize", update);
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
     window.addEventListener("resize", update);
     window.addEventListener("orientationchange", update);
     return () => {
-      viewport?.removeEventListener("resize", update);
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
       window.removeEventListener("orientationchange", update);
     };
