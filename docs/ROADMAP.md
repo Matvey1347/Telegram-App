@@ -154,6 +154,7 @@
 | 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
 | 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | на проде, идёт проверка агентом | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
+| 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | в работе | — | 33 |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 132 | Groshly | 2 | Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте | проверено на проде | R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391 | — |
 | 90 | Nexeloq | 2 | Публикация обычных постов через бота (вместо MTProto): план, запасные боты, безопасность | проверено на проде | PR #96, PR #267, docs/telegram/BOT_PUBLISHING_PLAN.md | — |
@@ -204,7 +205,6 @@
 | 236 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq перекрёстное продвижение (часть 1б, остаток задачи 224) | на проде, идёт проверка агентом | задача 224, задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 224 |
 | 240 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 216 (ссылка на пост Telegram, ручная коррекция аналитики, восстановление из истории) | проверено на проде | задача 216 (срез 1: перенос, группы, публикация, расписание, сброс в черновики), задача 210 | 216 |
 | 245 | Nexeloq | 2 | Сверка публикаций — сводка и аватары внутри цитаты | на проде, идёт проверка агентом | PR #742; задача 150; PR #590; apps/api/src/domains/operations/notifications/publication-check-message.ts | 150 |
-| 249 | Nexeloq | 1 | ВП: название и ссылка генерируются сами, без эмодзи | в работе | PR; задача 33 | 33 |
 | 2171 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 217 (импорт постов и групп, перенос расписания, календарь, удаление постов) | в очереди | задача 217 (PR этой серии), задача 210 | 217 |
 | 9161 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: каналы (часть 2: sync-scope, economics, reimport-delete, system-bot, traffic-attribution, hypotheses, export) | проверено на проде | — | 218 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | в очереди | — | 1, 2, 3, 4, 5, 7, 8, 10 |
