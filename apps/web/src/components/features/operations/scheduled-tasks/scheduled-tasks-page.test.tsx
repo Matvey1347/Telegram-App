@@ -98,6 +98,8 @@ describe("ScheduledTasksPage edit save feedback", () => {
     const loader = await screen.findByRole("status", { name: "Processing" });
     expect(loader).toHaveAttribute("data-modal-loader", "true");
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
 
     resolve(task);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
