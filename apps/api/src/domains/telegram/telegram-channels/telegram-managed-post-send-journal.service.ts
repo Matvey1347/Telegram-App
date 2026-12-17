@@ -339,12 +339,16 @@ export class TelegramManagedPostSendJournalService {
         ...new Set(rows.map((row) => `${row.sourceType}:${row.sourceId}`)),
       ],
       // The pause Telegram asked for, not what is left of it by now.
-      pauseMs: Math.max(
-        0,
-        ...rows.map((row) =>
-          row.retryAt ? row.retryAt.getTime() - row.updatedAt.getTime() : 0,
-        ),
-      ),
+      // retry_after is whole seconds; the two stamps differ by a few ms.
+      pauseMs:
+        Math.round(
+          Math.max(
+            0,
+            ...rows.map((row) =>
+              row.retryAt ? row.retryAt.getTime() - row.updatedAt.getTime() : 0,
+            ),
+          ) / 1000,
+        ) * 1000,
     };
   }
 
@@ -378,7 +382,13 @@ export class TelegramManagedPostSendJournalService {
         // A refused or rejected request is not a delivered message; an
         // uncertain one may be.
         status: { in: ['STARTED', 'ACKED', 'UNKNOWN'] },
-        startedAt: { gt: new Date(now.getTime() - CHANNEL_SEND_SLOT_MS) },
+        // Late confirmations count too: a slow send ends inside the second.
+        OR: [
+          { startedAt: { gt: new Date(now.getTime() - CHANNEL_SEND_SLOT_MS) } },
+          {
+            confirmedAt: { gt: new Date(now.getTime() - CHANNEL_SEND_SLOT_MS) },
+          },
+        ],
       },
       select: { id: true },
     });

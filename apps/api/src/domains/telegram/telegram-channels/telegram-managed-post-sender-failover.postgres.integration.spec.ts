@@ -301,7 +301,7 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
         channelId,
       );
       expect(limited.senders).toEqual(['BOT:primary-bot']);
-      expect(limited.pauseMs).toBeGreaterThan(59_000);
+      expect(limited.pauseMs).toBe(60_000);
       // A rejected request is not a delivered message: the slot is still free.
       expect(await journal.channelSlotFree(channelId)).toBe(true);
       expect(
