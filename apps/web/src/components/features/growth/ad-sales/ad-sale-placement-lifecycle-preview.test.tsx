@@ -117,3 +117,35 @@ describe("AdSalePlacementLifecyclePreview", () => {
     expect(screen.getByText("Published ✅")).toBeInTheDocument();
   });
 });
+
+describe("AdSalePlacementLifecyclePreview time zone (R264)", () => {
+  const channelsById = new Map([
+    ["channel", { id: "channel", title: "Channel" } as never],
+  ]);
+  const render1 = (scheduledAt: string) =>
+    render(
+      <AdSalePlacementLifecyclePreview
+        channelsById={channelsById}
+        now={Date.parse("2026-01-01T00:00:00.000Z")}
+        placements={[
+          {
+            id: "p",
+            telegramChannelId: "channel",
+            timezone: "Europe/Kyiv",
+            scheduledAt,
+            publishedAt: null,
+            plannedDeleteAt: null,
+            deletedAt: null,
+          } as never,
+        ]}
+      />,
+    );
+
+  it.each([
+    ["winter slot 18:10 Kyiv", "2026-12-18T16:10:00.000Z", "18/12/2026"],
+    ["summer slot 18:10 Kyiv", "2026-07-15T15:10:00.000Z", "15/07/2026"],
+  ])("shows %s as 18:10 regardless of environment TZ", (_name, iso, date) => {
+    render1(iso);
+    expect(screen.getByText(new RegExp(`Scheduled ${date}.*18:10`))).toBeInTheDocument();
+  });
+});
