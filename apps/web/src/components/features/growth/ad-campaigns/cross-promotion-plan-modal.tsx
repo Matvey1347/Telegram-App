@@ -166,9 +166,15 @@ export function CrossPromotionPlanModal({
   useEffect(() => {
     if (!open) return;
     resolvedTargets.current.clear();
+    // R257: a previous submit that succeeded leaves the modal mounted; never
+    // carry its "Scheduling…" lock into the next opening.
+    submittingScheduleRef.current = false;
     let cancelled = false;
     queueMicrotask(() => {
-      if (!cancelled) setShowValidationErrors(false);
+      if (cancelled) return;
+      setShowValidationErrors(false);
+      setSubmittingSchedule(false);
+      setSavingDraft(false);
     });
     return () => {
       cancelled = true;
@@ -548,6 +554,7 @@ export function CrossPromotionPlanModal({
           ? cause.message
           : "Could not create and schedule this placement.",
       );
+    } finally {
       submittingScheduleRef.current = false;
       setSubmittingSchedule(false);
     }

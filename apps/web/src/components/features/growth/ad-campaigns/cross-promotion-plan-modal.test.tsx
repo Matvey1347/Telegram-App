@@ -302,3 +302,48 @@ it.each(["", "Другое"])("Update keeps the stored title when formDraft.titl
   });
   expect(onUpdateDetails).toHaveBeenCalledWith(expect.objectContaining({ title: "Старое" }));
 });
+
+it.each([["success", () => vi.fn().mockResolvedValue(undefined)], ["request error", () => vi.fn().mockRejectedValue(new Error("boom"))]])("R257: reopening the window after a submit (%s) is not stuck on Scheduling…", async (_name, makeSubmit) => {
+  const onSubmit = makeSubmit();
+  const client = createQueryClient();
+  const props = {
+    kind: savedPlan.kind,
+    initial: {
+      ...savedPlan,
+      status: "SCHEDULED",
+      publicationPost: { ...post, text: "Hello", formDraft: { ...formDraft, publisherIds: ["own-1"], post: { ...post, text: "Hello" } } },
+    } as never,
+    mode: "edit" as const,
+    channels: [{ id: "own-1", title: "Own channel" } as never],
+    networks: [],
+    loading: false,
+    saving: false,
+    onClose: vi.fn(),
+    onSubmit,
+    onSaveDraft: vi.fn(),
+  };
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal open {...props} />
+    </QueryClientProvider>,
+  );
+  await act(async () => {});
+  await waitFor(() => {
+    fireEvent.click(screen.getByRole("button", { name: /^(Update|Create)$/ }));
+    expect(onSubmit, screen.queryByRole("alert")?.textContent ?? "").toHaveBeenCalled();
+  });
+  await act(async () => {});
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal open={false} {...props} />
+    </QueryClientProvider>,
+  );
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal open {...props} />
+    </QueryClientProvider>,
+  );
+  await act(async () => {});
+  expect(screen.queryByText("Scheduling…")).toBeNull();
+  expect(screen.getByRole("button", { name: /^(Update|Create)$/ })).toBeEnabled();
+});
