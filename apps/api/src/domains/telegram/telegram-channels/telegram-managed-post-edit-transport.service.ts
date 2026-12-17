@@ -429,73 +429,96 @@ export class TelegramManagedPostEditTransportService {
           .filter((entity): entity is BotMessageEntity => Boolean(entity)),
       };
     };
-    if (rendered.richHtml) {
-      await call('editMessageText', {
-        message_id: Number(effectiveMessageIds[0]),
-        rich_message: { html: rendered.richHtml },
-      });
-    } else if (mediaItems.length) {
-      const caption = toBotFormattedText(rendered.captionHtml);
-      if (mediaChanged) {
-        for (let index = 0; index < mediaItems.length; index += 1) {
-          await call('editMessageMedia', {
-            message_id: Number(effectiveMessageIds[index]),
-            media: {
-              type: 'photo',
-              media: mediaItems[index].url,
-              ...(index === 0
-                ? {
-                    caption: caption.text,
-                    caption_entities: caption.entities,
-                  }
-                : {}),
-            },
-          });
-        }
-      }
-      await call('editMessageCaption', {
-        message_id: Number(effectiveMessageIds[0]),
-        caption: caption.text,
-        caption_entities: caption.entities,
-      });
-      for (
-        let index = 0;
-        index < rendered.followupHtmlParts.length;
-        index += 1
-      ) {
-        const message = toBotFormattedText(rendered.followupHtmlParts[index]);
-        await call('editMessageText', {
-          message_id: Number(effectiveMessageIds[mediaItems.length + index]),
-          text: message.text,
-          entities: message.entities,
-        });
-      }
-    } else {
-      for (let index = 0; index < rendered.textHtmlParts.length; index += 1) {
-        const message = toBotFormattedText(rendered.textHtmlParts[index]);
-        await call('editMessageText', {
-          message_id: Number(effectiveMessageIds[index]),
-          text: message.text,
-          entities: message.entities,
-        });
+    const markupBody = (rows: typeof buttonRows) => ({
+      chat_id: chatId,
+      message_id: Number(effectiveMessageIds.at(-1)),
+      reply_markup: toTelegramBotInlineKeyboard(rows),
+    });
+    if (otherBot) {
+      // Buttons go first through another bot: a refusal then changes nothing,
+      // and a later text refusal puts the previous buttons back.
+      try {
+        await this.botApiClient.editMessageReplyMarkup(
+          token,
+          markupBody(buttonRows),
+        );
+      } catch (error) {
+        const description = error instanceof Error ? error.message : '';
+        if (
+          !this.telegramChannelsSupportService.isBotMessageNotModified(
+            description,
+          )
+        )
+          throw this.otherBotRefusal(description, false);
       }
     }
     try {
-      await this.botApiClient.editMessageReplyMarkup(token, {
-        chat_id: chatId,
-        message_id: Number(effectiveMessageIds.at(-1)),
-        reply_markup: toTelegramBotInlineKeyboard(buttonRows),
-      });
+      if (rendered.richHtml) {
+        await call('editMessageText', {
+          message_id: Number(effectiveMessageIds[0]),
+          rich_message: { html: rendered.richHtml },
+        });
+      } else if (mediaItems.length) {
+        const caption = toBotFormattedText(rendered.captionHtml);
+        if (mediaChanged) {
+          for (let index = 0; index < mediaItems.length; index += 1) {
+            await call('editMessageMedia', {
+              message_id: Number(effectiveMessageIds[index]),
+              media: {
+                type: 'photo',
+                media: mediaItems[index].url,
+                ...(index === 0
+                  ? {
+                      caption: caption.text,
+                      caption_entities: caption.entities,
+                    }
+                  : {}),
+              },
+            });
+          }
+        }
+        await call('editMessageCaption', {
+          message_id: Number(effectiveMessageIds[0]),
+          caption: caption.text,
+          caption_entities: caption.entities,
+        });
+        for (
+          let index = 0;
+          index < rendered.followupHtmlParts.length;
+          index += 1
+        ) {
+          const message = toBotFormattedText(rendered.followupHtmlParts[index]);
+          await call('editMessageText', {
+            message_id: Number(effectiveMessageIds[mediaItems.length + index]),
+            text: message.text,
+            entities: message.entities,
+          });
+        }
+      } else {
+        for (let index = 0; index < rendered.textHtmlParts.length; index += 1) {
+          const message = toBotFormattedText(rendered.textHtmlParts[index]);
+          await call('editMessageText', {
+            message_id: Number(effectiveMessageIds[index]),
+            text: message.text,
+            entities: message.entities,
+          });
+        }
+      }
     } catch (error) {
-      if (!otherBot) throw error;
-      const description = error instanceof Error ? error.message : '';
-      if (
-        !this.telegramChannelsSupportService.isBotMessageNotModified(
-          description,
-        )
-      )
-        throw this.otherBotRefusal(description, updatedCount > 0);
+      if (otherBot)
+        await this.botApiClient
+          .editMessageReplyMarkup(
+            token,
+            markupBody(normalizeTelegramPostButtonRows(post.buttonRows)),
+          )
+          .catch(() => undefined);
+      throw error;
     }
+    if (!otherBot)
+      await this.botApiClient.editMessageReplyMarkup(
+        token,
+        markupBody(buttonRows),
+      );
     // The Bot API can accept the fallback character yet drop its custom-emoji
     // document entity while editing a bot-owned message.  Restore entities via
     // an eligible Premium editor after the keyboard update, just as delivery
@@ -534,13 +557,13 @@ export class TelegramManagedPostEditTransportService {
     };
   }
 
-  /** Text may already be changed in Telegram when only the buttons are refused. */
-  private otherBotRefusal(description: string, textChanged: boolean) {
+  /** Some text parts may already be changed when a later part is refused. */
+  private otherBotRefusal(description: string, partlyChanged: boolean) {
     const detail = description.slice(0, 200);
-    return textChanged
+    return partlyChanged
       ? telegramPostsBadRequest(
-          'TELEGRAM_POST_OTHER_BOT_BUTTONS_REFUSED',
-          `Telegram updated the text of this post through another bot but refused to change its buttons (${detail}). The post in Telegram now differs from this app; restore the sending bot's rights or republish the post.`,
+          'TELEGRAM_POST_OTHER_BOT_EDIT_PARTIAL',
+          `Telegram updated part of this post through another bot but refused the rest (${detail}). The post in Telegram now differs from this app; restore the sending bot's rights or republish the post.`,
         )
       : telegramPostsBadRequest(
           'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',

@@ -12,7 +12,7 @@ const bot = (
   permissions,
 });
 
-function setup(sources: ReturnType<typeof bot>[]) {
+function setup(sources: ReturnType<typeof bot>[], parts = 1) {
   const botCall = jest.fn().mockResolvedValue({ ok: true });
   const editReplyMarkup = jest.fn().mockResolvedValue({ ok: true });
   const botTokenForSource = jest.fn(
@@ -44,7 +44,7 @@ function setup(sources: ReturnType<typeof bot>[]) {
         publishMode: 'TEXT_ONLY',
         captionHtml: '',
         followupHtmlParts: [],
-        textHtmlParts: ['Updated text'],
+        textHtmlParts: Array.from({ length: parts }, () => 'Updated text'),
       }),
       toBotMessageEntity: jest.fn(),
     } as never,
@@ -64,9 +64,13 @@ function setup(sources: ReturnType<typeof bot>[]) {
         sourceType: TelegramSourceType.BOT,
         scheduledAt: null,
         telegramScheduledMessageIds: [],
-        telegramMessageIds: ['42'],
+        telegramMessageIds: Array.from({ length: parts }, (_, i) =>
+          String(42 + i),
+        ),
         telegramMessageUrls: [],
-        buttonRows: [],
+        buttonRows: [
+          [{ text: 'Old', url: 'https://old.example', style: 'default' }],
+        ],
       },
       channel: {
         id: 'channel',
@@ -75,7 +79,9 @@ function setup(sources: ReturnType<typeof bot>[]) {
         telegramChatId: '-100123',
       },
       nextText: 'Updated text',
-      buttonRows: [[{ text: 'Open', url: 'https://example.com' }]],
+      buttonRows: [
+        [{ text: 'Open', url: 'https://example.com', style: 'default' }],
+      ],
       inPlaceOnly: true,
     } as never);
   return { edit, botCall, editReplyMarkup };
@@ -124,7 +130,25 @@ describe('editing a message sent by another bot', () => {
     });
   });
 
-  it('shows the refusal and keeps the post unchanged when Telegram rejects the other bot', async () => {
+  it('changes nothing when Telegram refuses the buttons of another bot', async () => {
+    const t = setup([
+      lostSender,
+      bot('other', { canEditMessages: true, canPostMessages: true }, 1),
+    ]);
+    t.editReplyMarkup.mockRejectedValue(
+      new Error("Bad Request: message can't be edited"),
+    );
+    await expect(t.edit()).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
+      }),
+    });
+    // Buttons go first, so the refusal happens before any text is touched.
+    expect(t.botCall).not.toHaveBeenCalled();
+    expect(t.editReplyMarkup).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the previous buttons back when the text is refused after the buttons', async () => {
     const t = setup([
       lostSender,
       bot('other', { canEditMessages: true, canPostMessages: true }, 1),
@@ -137,43 +161,30 @@ describe('editing a message sent by another bot', () => {
         code: 'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
       }),
     });
-  });
-
-  it('says the text changed when only the buttons are refused', async () => {
-    const t = setup([
-      lostSender,
-      bot('other', { canEditMessages: true, canPostMessages: true }, 1),
-    ]);
-    t.editReplyMarkup.mockRejectedValue(
-      new Error("Bad Request: message can't be edited"),
-    );
-    await expect(t.edit()).rejects.toMatchObject({
-      response: expect.objectContaining({
-        code: 'TELEGRAM_POST_OTHER_BOT_BUTTONS_REFUSED',
-      }),
+    expect(t.editReplyMarkup).toHaveBeenCalledTimes(2);
+    expect(t.editReplyMarkup.mock.calls[0][1].reply_markup).toEqual({
+      inline_keyboard: [[{ text: 'Open', url: 'https://example.com' }]],
     });
-    // The text edit was accepted: the refusal must not claim it is unchanged.
-    expect(t.botCall).toHaveBeenCalledWith(
-      'token-other',
-      'editMessageText',
-      expect.anything(),
-    );
+    // The buttons the post had before are put back.
+    expect(t.editReplyMarkup.mock.calls[1][1].reply_markup).toEqual({
+      inline_keyboard: [[{ text: 'Old', url: 'https://old.example' }]],
+    });
   });
 
-  it('keeps the unchanged-message wording when nothing was updated', async () => {
-    const t = setup([
-      lostSender,
-      bot('other', { canEditMessages: true, canPostMessages: true }, 1),
-    ]);
-    t.botCall.mockRejectedValue(
-      new Error('Bad Request: message is not modified'),
+  it('says so when only some parts of a multi-message post were updated', async () => {
+    const t = setup(
+      [
+        lostSender,
+        bot('other', { canEditMessages: true, canPostMessages: true }, 1),
+      ],
+      2,
     );
-    t.editReplyMarkup.mockRejectedValue(
-      new Error("Bad Request: message can't be edited"),
-    );
+    t.botCall
+      .mockResolvedValueOnce({ ok: true })
+      .mockRejectedValue(new Error("Bad Request: message can't be edited"));
     await expect(t.edit()).rejects.toMatchObject({
       response: expect.objectContaining({
-        code: 'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
+        code: 'TELEGRAM_POST_OTHER_BOT_EDIT_PARTIAL',
       }),
     });
   });
