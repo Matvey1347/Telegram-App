@@ -32,6 +32,13 @@ import {
 } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
 import { TELEGRAM_ACCOUNT_CAPABILITY_CONFIG } from '../telegram-user-accounts/telegram-capability.config';
+import {
+  appendFollowupTextMessageForImagesThenText,
+  channelRef,
+  fallbackAccessMode,
+  mtprotoChannelReference,
+  sourceDisplayName,
+} from './telegram-channel-access.helpers';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { ManagedPostSyncMessage } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
@@ -328,47 +335,16 @@ export class TelegramChannelAccessService {
     return runtime ? runtime === 'PRODUCTION' : isProductionEnvironment();
   }
 
-  public channelRef(channel: {
-    username: string | null;
-    telegramChatId: string | null;
-  }) {
-    if (channel.telegramChatId) return channel.telegramChatId;
-    if (channel.username) {
-      return channel.username.startsWith('@')
-        ? channel.username
-        : `@${channel.username}`;
-    }
-    return null;
+  public channelRef(channel: { username: string | null; telegramChatId: string | null }) {
+    return channelRef(channel);
   }
 
-  public mtprotoChannelReference(channel: {
-    username: string | null;
-    telegramChatId: string | null;
-    inviteLink?: string | null;
-    telegramAccessHash?: string | null;
-  }) {
-    return {
-      username: channel.username,
-      telegramChatId: channel.telegramChatId,
-      inviteLink: channel.inviteLink || null,
-      telegramAccessHash: channel.telegramAccessHash || null,
-    };
+  public mtprotoChannelReference(channel: Parameters<typeof mtprotoChannelReference>[0]) {
+    return mtprotoChannelReference(channel);
   }
 
-  public fallbackAccessMode(channel: {
-    username?: string | null;
-    inviteLink?: string | null;
-    requiresJoinRequest?: boolean | null;
-  }):
-    | 'PUBLIC'
-    | 'PRIVATE'
-    | 'PRIVATE_INVITE'
-    | 'PRIVATE_JOIN_REQUEST'
-    | 'UNKNOWN' {
-    if (channel.username) return 'PUBLIC';
-    if (channel.requiresJoinRequest) return 'PRIVATE_JOIN_REQUEST';
-    if (channel.inviteLink) return 'PRIVATE_INVITE';
-    return 'UNKNOWN';
+  public fallbackAccessMode(channel: Parameters<typeof fallbackAccessMode>[0]) {
+    return fallbackAccessMode(channel);
   }
 
   public channelIdentityPatch(info: ResolvedTelegramEntity) {
@@ -496,23 +472,7 @@ export class TelegramChannelAccessService {
     messages: ManagedPostSyncMessage[],
     recentPublished: ManagedPostSyncMessage[],
   ) {
-    if (
-      publishMode !== 'IMAGES_THEN_TEXT' ||
-      messages.length !== 1 ||
-      !messages[0]?.hasMedia
-    ) {
-      return messages;
-    }
-    const mediaMessage = messages[0];
-    const followup = recentPublished
-      .filter(
-        (candidate) =>
-          !candidate.hasMedia &&
-          candidate.date === mediaMessage.date &&
-          Number(candidate.id) > Number(mediaMessage.id),
-      )
-      .sort((left, right) => Number(left.id) - Number(right.id))[0];
-    return followup ? [mediaMessage, followup] : messages;
+    return appendFollowupTextMessageForImagesThenText(publishMode, messages, recentPublished);
   }
 
   public async connectedAccount(
@@ -544,18 +504,8 @@ export class TelegramChannelAccessService {
     ).map((source) => source.sourceId);
   }
 
-  public sourceDisplayName(account: {
-    label: string;
-    username: string | null;
-    firstName: string | null;
-    phoneMasked?: string | null;
-  }) {
-    return account.username
-      ? `@${account.username}`
-      : account.firstName ||
-          account.label ||
-          account.phoneMasked ||
-          'MTProto account';
+  public sourceDisplayName(account: Parameters<typeof sourceDisplayName>[0]) {
+    return sourceDisplayName(account);
   }
 
   public capabilityTtlMs() {
