@@ -8,6 +8,9 @@ import {
   Megaphone,
   Repeat2,
 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { useAuth } from "@/hooks/use-auth";
+import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 
@@ -61,6 +64,31 @@ export function resolveAdsSection(
   if (legacyView === "promos") return "promo";
   if (legacyView === "hypotheses") return "hypotheses";
   return "campaigns";
+}
+
+const ALL_ADS_SECTIONS: readonly AdsSection[] = [
+  "campaigns",
+  "hypotheses",
+  "promo",
+  "mutual-promotion",
+  "own-promotion",
+];
+
+/** URL (`section`/legacy `view`) > device cookie > campaigns. */
+export function useAdsSection(): AdsSection {
+  const searchParams = useSearchParams();
+  const { workspace } = useAuth();
+  const requested = searchParams.get("section");
+  const legacyView = searchParams.get("view");
+  const [section] = useRememberedTab({
+    scope: "ads-section",
+    workspaceId: workspace?.id,
+    allowedValues: ALL_ADS_SECTIONS,
+    defaultValue: "campaigns",
+    explicitValue:
+      requested || legacyView ? resolveAdsSection(requested, legacyView) : null,
+  });
+  return section;
 }
 
 export function AdsSectionTabs({ value, trailing }: { value: AdsSection; trailing?: ReactNode }) {
