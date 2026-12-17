@@ -160,7 +160,7 @@ describe("CrossPromotionPlanCard", () => {
       "src",
       "https://cdn.example/client.jpg",
     );
-    expect(screen.getByText("🤝")).toBeInTheDocument();
+    expect(screen.queryByText("🤝")).not.toBeInTheDocument();
     expect(screen.getByText("Scheduled")).toBeInTheDocument();
     expect(screen.queryByText("My channels")).not.toBeInTheDocument();
     expect(screen.queryByText("Partner channels")).not.toBeInTheDocument();
@@ -472,5 +472,34 @@ describe("CrossPromotionPlanCard", () => {
     if (!screen.queryByText("Delete")) openMenu();
     fireEvent.click(screen.getByText("Move publication time"));
     expect(onMoveTime).toHaveBeenCalledWith(expect.objectContaining({ id: "plan-1" }));
+  });
+
+  describe("R258 auto-titled partner card", () => {
+    const auto: CrossPromotionPlan = { ...plan, title: "Partner · 15/9" };
+
+    it("shows the partner avatar and «d/m//partner» without a separate nick or date row", () => {
+      render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      expect(screen.getByRole("heading", { name: "15/9//Partner" })).toBeInTheDocument();
+      const heading = screen.getByRole("heading", { name: "15/9//Partner" });
+      expect(heading.parentElement?.querySelector('img[src="https://cdn.example/client.jpg"]')).not.toBeNull();
+      expect(screen.queryByText("🤝")).not.toBeInTheDocument();
+      expect(screen.queryByText("Partner Client · @partner")).not.toBeInTheDocument();
+      expect(screen.queryByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).not.toBeInTheDocument();
+    });
+
+    it("keeps legacy titles with the date and nick rows", () => {
+      render(<CrossPromotionPlanCard plan={plan} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      expect(screen.getByRole("heading", { name: plan.title })).toBeInTheDocument();
+      expect(screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"))).toBeInTheDocument();
+    });
+
+    it("wraps on narrow screens: no nowrap, card and rows can shrink", () => {
+      const { container } = render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      expect(container.querySelector("article")).toHaveClass("min-w-0", "max-w-full");
+      const stat = screen.getByRole("img", { name: "Peak requests: 15" });
+      expect(stat).toHaveClass("max-w-full");
+      expect(stat).not.toHaveClass("whitespace-nowrap");
+      expect(container.querySelector(".overflow-x-auto, .overflow-x-scroll")).toBeNull();
+    });
   });
 });
