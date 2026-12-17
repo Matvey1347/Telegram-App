@@ -3,7 +3,7 @@ id: 218
 title: Единый UX сохранения в модалках: Nexeloq Telegram: каналы (настройки, синхронизация, аналитика, сети, экспорт, инвайт-ссылки) (часть 1)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 218
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
