@@ -11,6 +11,12 @@ import {
 } from "lucide-react";
 import { workspaceFeatureIcons } from "@/lib/features/workspace/workspace-feature-icons";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useRememberedTab } from "@/hooks/use-remembered-tab";
+import {
+  CRM_REMEMBERED_TABS,
+  CRM_REMEMBERED_TAB_SCOPE,
+  crmTabPath,
+} from "@/lib/features/growth/crm-remembered-tab";
 import navigationEn from "@/i18n/locales/en/navigation";
 import type { TranslationKey } from "@/i18n/catalog";
 
@@ -113,10 +119,21 @@ function routeIsActive(pathname: string, href: string) {
 function ItemLink({
   item,
   pathname,
+  workspaceId,
+  restoreCrmTab,
 }: {
   item: NavigationItem;
   pathname: string;
+  workspaceId?: string | null;
+  restoreCrmTab?: boolean;
 }) {
+  const [crmTab] = useRememberedTab({
+    scope: CRM_REMEMBERED_TAB_SCOPE,
+    workspaceId,
+    allowedValues: CRM_REMEMBERED_TABS,
+    defaultValue: "contacts",
+  });
+  const href = restoreCrmTab ? crmTabPath(crmTab) : item.href;
   const i18n = useOptionalI18n();
   const t = (key: TranslationKey) =>
     i18n?.t(key) ?? navigationEn[key as keyof typeof navigationEn] ?? key;
@@ -124,7 +141,7 @@ function ItemLink({
   const Icon = item.icon;
   return (
     <Link
-      href={item.href}
+      href={href}
       title={t(item.label)}
       data-sidebar-item
       aria-current={active ? "page" : undefined}
@@ -145,8 +162,10 @@ export function AppNavigation({
   canViewAdmin,
   effectiveFeatureIds,
   effectivePermissionKeys,
+  workspaceId,
 }: {
   pathname: string;
+  workspaceId?: string | null;
   canViewAdmin: boolean;
   effectiveFeatureIds?: readonly string[];
   effectivePermissionKeys?: readonly string[];
@@ -198,7 +217,7 @@ export function AppNavigation({
               {t(group.label)}
             </h2>
           )}
-          {group.children.map((item) => <ItemLink key={item.href} item={item} pathname={pathname} />)}
+          {group.children.map((item) => <ItemLink key={item.href} item={item} pathname={pathname} workspaceId={workspaceId} restoreCrmTab={item.href === "/ad-sales"} />)}
         </section>
       ))}
     </nav>
