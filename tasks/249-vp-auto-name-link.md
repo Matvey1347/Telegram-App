@@ -3,7 +3,7 @@ id: 249
 title: ВП — название и ссылка генерируются сами, без выбора эмодзи
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 249
 depends: [33]
 origin: owner
