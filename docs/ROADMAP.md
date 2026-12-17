@@ -154,14 +154,14 @@
 | 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
 | 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | на проде, идёт проверка агентом | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
-| 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | на проде, идёт проверка агентом | — | 33 |
+| 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | проверено на проде | — | 33 |
 | 251 | Nexeloq | 1 | ВП — убрать поле «Promotion title», название только автоматическое | на проде, идёт проверка агентом | — | 249 |
 | 252 | Nexeloq | 1 | После очистки localStorage открывается тестовый workspace вместо рабочего | на проде, идёт проверка агентом | инцидент владельца 2026-12-17 | — |
 | 253 | Nexeloq | 1 | Срочно: ВП Edit promotion — ошибка Post text без видимого поля | на проде, идёт проверка агентом | — | 33 |
 | 254 | Nexeloq | 1 | Срочно: обновление (pull-to-refresh и кнопка) заново тянет все данные и показывает skeleton | на проде, идёт проверка агентом | — | — |
 | 257 | Nexeloq | 1 | Окно New Direct VP крутит «Scheduling…» бесконечно после создания ВП | на проде, идёт проверка агентом | R257 | — |
 | 259 | Nexeloq | 1 | Календарь публикаций: аватар покупателя рекламы в плитке сделки и чуть шире блок дня | в работе | publication-plan-calendar (publication-calendar-deal-marker.tsx, publication-calendar-slot-modal.tsx) | — |
-| 260 | Nexeloq | 1 | R260 Календарь грузится из кеша и гораздо быстрее | в работе | запрос владельца 2026-12-17 | — |
+| 260 | Nexeloq | 1 | R260 Календарь грузится из кеша и гораздо быстрее | на проде, идёт проверка агентом | запрос владельца 2026-12-17 | — |
 | 261 | Nexeloq | 1 | Запоминать выбранную вкладку (CRM, Реклама) в cookie на устройстве | на проде, идёт проверка агентом | — | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | в работе | R255; запрос владельца 2026-12-17 | 1 |
