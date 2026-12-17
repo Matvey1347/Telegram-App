@@ -11,6 +11,7 @@ import { crossPromotionScheduleSteps } from './cross-promotion-schedule-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
 const KIND = 'cross_promotion.schedule';
+const RESCHEDULE_KIND = 'cross_promotion.reschedule';
 const SUBJECT = 'CROSS_PROMOTION_PLAN';
 
 /**
@@ -122,6 +123,54 @@ export class CrossPromotionScheduleAdmissionService {
       phase: 'VALIDATING',
       deadlineAt: this.nearest(steps),
     });
+  }
+
+  /**
+   * Takes a saved plan for rescheduling with the new intent and starts the
+   * job that removes its old posts and creates the new ones. The old
+   * placements stay linked until the job confirms their removal.
+   */
+  async reschedule(
+    userId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+    idempotencyKey: string | undefined,
+  ): Promise<WorkspaceJobAdmission> {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const request = {
+      workspaceId,
+      actorUserId: userId,
+      kind: RESCHEDULE_KIND,
+      idempotencyKey,
+      fingerprint: JSON.parse(JSON.stringify({ planId: id, dto })) as unknown,
+    } as const;
+    const replay = await this.jobs.findReplay(request);
+    if (replay) return replay;
+    const steps = crossPromotionScheduleSteps(dto);
+    // A past placement is never recreated: the metadata flow edits it.
+    this.assertFuture(steps);
+    const subject = { type: SUBJECT, id };
+    await this.jobs.assertSubjectIdle(userId, subject);
+    await this.plans.validateForScheduling(userId, dto);
+    const revision = await this.plans.claimRescheduling(userId, id, dto);
+    try {
+      return await this.jobs.admit({
+        ...request,
+        subject: { ...subject, title: dto.title },
+        total: steps.length,
+        phase: 'VALIDATING',
+        deadlineAt: this.nearest(steps),
+      });
+    } catch (error) {
+      // No job owns the plan: mark it so the next request can take it again.
+      await this.plans
+        .markRescheduling(userId, id, 'RESCHEDULE_JOB_NOT_STARTED', {
+          revision,
+          cleanupPending: true,
+        })
+        .catch(() => undefined);
+      throw error;
+    }
   }
 
   private assertFuture(steps: { scheduledAt: string }[]) {

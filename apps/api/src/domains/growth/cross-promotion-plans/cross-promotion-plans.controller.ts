@@ -99,6 +99,19 @@ export class CrossPromotionPlansController {
     return this.admission.resume(user.sub, id, key);
   }
 
+  /** Takes a saved plan for rescheduling and starts the job that rebuilds it. */
+  @Post(':id/reschedule-jobs')
+  @VpPermission('posts.schedule', 'advertising.editAny')
+  @HttpCode(202)
+  admitReschedule(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.admission.reschedule(user.sub, id, dto, key);
+  }
+
   @Post('drafts')
   @VpPermission('advertising.create')
   saveDraft(
