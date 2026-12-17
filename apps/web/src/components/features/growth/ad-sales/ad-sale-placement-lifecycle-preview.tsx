@@ -29,14 +29,18 @@ function groupedByWindow(placements: Placement[]) {
 }
 
 function lifecycleLabel(placements: Placement[]) {
+  // Same zone as the deal modal slots (placement.timezone), not the browser's.
+  const timezone = placements[0]?.timezone;
+  const format = (ms: number) =>
+    formatDateTime(new Date(ms).toISOString(), undefined, timezone);
   const published = placements
     .map((item) => item.publishedAt)
     .filter((value): value is string => Boolean(value))
     .map((value) => new Date(value).getTime())
     .sort((left, right) => left - right);
   if (published.length === placements.length) {
-    const first = formatDateTime(new Date(published[0]).toISOString());
-    const last = formatDateTime(new Date(published.at(-1)!).toISOString());
+    const first = format(published[0]);
+    const last = format(published.at(-1)!);
     return first === last
       ? `Published ${first}`
       : `Published ${first} → ${last}`;
@@ -44,8 +48,8 @@ function lifecycleLabel(placements: Placement[]) {
   const dates = placements
     .map((item) => new Date(item.scheduledAt).getTime())
     .sort((left, right) => left - right);
-  const first = formatDateTime(new Date(dates[0]).toISOString());
-  const last = formatDateTime(new Date(dates.at(-1)!).toISOString());
+  const first = format(dates[0]);
+  const last = format(dates.at(-1)!);
   const scheduled =
     first === last ? `Scheduled ${first}` : `Scheduled ${first} → ${last}`;
   return published.length
