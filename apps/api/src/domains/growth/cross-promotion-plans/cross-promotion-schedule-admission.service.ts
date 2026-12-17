@@ -149,7 +149,7 @@ export class CrossPromotionScheduleAdmissionService {
     const steps = crossPromotionScheduleSteps(dto);
     // A past placement is never recreated: the metadata flow edits it.
     this.assertFuture(steps);
-    const subject = { type: SUBJECT, id };
+    const subject = { type: SUBJECT, id } as const;
     await this.jobs.assertSubjectIdle(userId, subject);
     await this.plans.validateForScheduling(userId, dto);
     const revision = await this.plans.claimRescheduling(userId, id, dto);
