@@ -295,6 +295,10 @@ export class CrossPromotionPlanPlacementStore {
         existing.has(managedPostId),
       ),
       remotePostIds: remote,
+      /** Posts being sent right now: their outcome is not known yet. */
+      inFlightPostIds: posts
+        .filter((post) => post.status === 'PUBLISHING')
+        .map(({ id: postId }) => postId),
     };
   }
 

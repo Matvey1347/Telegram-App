@@ -41,6 +41,7 @@ function setup(
             { telegramChannelId: 'c2', managedPostId: 'local-post' },
           ],
           remotePostIds: ['remote-post'],
+          inFlightPostIds: [],
         }
       : overrides.state;
   const ports: CrossPromotionRescheduleJobPorts = {
@@ -119,6 +120,7 @@ describe('CrossPromotionRescheduleJob', () => {
         revision: 8,
         placements: [],
         remotePostIds: [],
+        inFlightPostIds: [],
       },
     });
     await run();
@@ -152,6 +154,17 @@ describe('CrossPromotionRescheduleJob', () => {
       workspaceId: 'ws-1',
       managedPostIds: ['local-post'],
     });
+  });
+
+  it('stops when a post is being sent and its outcome is unknown', async () => {
+    const { run, ports, calls } = setup();
+    const first = await ports.store.cleanupState('ws-1', 'plan-1');
+    (ports.store.cleanupState as jest.Mock)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValue({ ...first, inFlightPostIds: ['local-post'] });
+    await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
+    expect(ports.posts.deleteManagedPost).not.toHaveBeenCalled();
+    expect(calls).not.toContain('finish');
   });
 
   it('stops without scheduling when the plan changed under the job', async () => {

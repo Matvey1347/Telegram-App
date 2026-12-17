@@ -108,6 +108,13 @@ export class CrossPromotionRescheduleJob implements OnModuleInit {
         // A scheduled post can publish after the first snapshot: re-read it,
         // and remove a now-live post from Telegram, not only locally.
         const fresh = await store.cleanupState(workspaceId, planId);
+        if (fresh?.inFlightPostIds?.includes(placement.managedPostId)) {
+          // Outcome unknown: stop; a retry sees the final state.
+          return {
+            status: 'FAILED',
+            errorCode: 'CROSS_PROMOTION_CLEANUP_FAILED',
+          };
+        }
         if (fresh?.remotePostIds.includes(placement.managedPostId)) {
           const late = await remoteDeletion.deletePublishedManagedPosts({
             workspaceId,
