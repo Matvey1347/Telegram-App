@@ -218,7 +218,7 @@ ${rows(items || `<tr><td style="${txt(14, C.muted)};padding-top:8px">Расхо�
 <div style="${txt(13, C.muted)};margin-top:10px">${link("spend", "Вся таблица и история на сайте →")}</div>`);
 }
 
-// Rule-based suggestions; the optimizer thread can add its own notes.
+// Rule-based suggestions for the digest.
 export function optimizationPlan({ tasks, state, now = new Date() }) {
   const out = [];
   const claude = state?.accounts?.find((a) => a.id === "claude");
@@ -279,7 +279,7 @@ export function publicationNote(publication, now) {
   return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}`;
 }
 
-export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
+export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, notes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
   logoSrc = logos;
   const current = [1, 2, 3].find((s) => tasks.some((t) => t.stage === s && t.status !== "done")) ?? 3;
   const c = countBy(tasks);
@@ -300,7 +300,7 @@ ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, cu
 ${stateCard(tasks)}
 ${spendCard(tasks, state)}
 ${allTasksCard(tasks, state?.perTask)}
-${planCard(plan, optimizerNotes)}
+${planCard(plan, notes)}
 ${deploysCard(deploys)}
 ${limitsCard(tasks, state, history, now)}
 <tr><td style="padding:4px 4px 0 4px;${txt(12, C.muted)}">Письмо собрано из tasks/*.md и локальных логов агентов (tools/agents/progress.mjs). Статус «готово» ставится только после приёмки владельцем.</td></tr>
