@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { WorkspaceJobRunContext } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import {
   CrossPromotionRescheduleJob,
@@ -164,6 +164,24 @@ describe('CrossPromotionRescheduleJob', () => {
       .mockResolvedValue({ ...first, inFlightPostIds: ['local-post'] });
     await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
     expect(ports.posts.deleteManagedPost).not.toHaveBeenCalled();
+    expect(calls).not.toContain('finish');
+  });
+
+  it('stops, keeping the plan, when a post went live between the read and the delete', async () => {
+    const { run, ports, calls } = setup();
+    (ports.posts.deleteManagedPost as jest.Mock).mockRejectedValueOnce(
+      new ConflictException('published'),
+    );
+    await expect(run()).resolves.toMatchObject({
+      status: 'FAILED',
+      errorCode: 'CROSS_PROMOTION_CLEANUP_FAILED',
+    });
+    expect(ports.posts.deleteManagedPost).toHaveBeenCalledWith(
+      'user-1',
+      'c2',
+      'local-post',
+      { onlyUnpublished: true },
+    );
     expect(calls).not.toContain('finish');
   });
 

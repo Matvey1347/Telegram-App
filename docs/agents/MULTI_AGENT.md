@@ -98,6 +98,25 @@ node tools/agents/delegate.mjs status   # кто доступен
 node tools/agents/delegate.mjs reset    # забыть отметки о лимитах
 ```
 
+## Пробный маршрут Astra
+
+В локальном `~/.config/nexeloq-agents/config.json` добавьте `astraTrial`:
+
+```json
+{"enabled":true,"model":"gpt-6.3-astra","effort":"medium","tiers":["complex","critical"],"maxStartsPerDay":3,"minFreeWeeklyPct":15}
+```
+
+Выключение: `enabled: false`. Нужна проверенная привязка `codexQuotaBindings`
+Pro-профиля `codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e`; без свежего живого
+чтения недельной квоты маршрут остаётся обычным. Суточный лимит считается по UTC
+в `~/.config/nexeloq-agents/delegate-state.json`; неудачная попытка тоже занимает
+место. `delegate.mjs run --tier complex --dry-run <задача>` показывает выбор.
+
+Расход по моделям доступен в отчётах `usage-collect` / `progress.mjs`; модель также
+указана в названии пробной сессии. Публичная API-цена `gpt-6.3-astra` не найдена:
+в деталях модели стоит `priceStatus: unknown`, а нулевая денежная оценка не означает
+бесплатный расход. При появлении достоверной цены её можно добавить в таблицу T3.
+
 ## Приёмка агентом
 
 **С 2026-12-15 (решение владельца): сначала локально.** Сценарий приёмки

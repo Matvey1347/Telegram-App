@@ -407,7 +407,7 @@ export class TelegramManagedPostMoveService {
     userId: string,
     channelId: string,
     postId: string,
-    options?: { rollback?: boolean },
+    options?: { rollback?: boolean; onlyUnpublished?: boolean },
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -416,6 +416,20 @@ export class TelegramManagedPostMoveService {
       include: { telegramChannel: true },
     });
     if (!post) throw managedPostNotFound();
+    // The caller removed Telegram copies of live posts itself: refuse to drop
+    // only the local row of a post that went live since (the delete below is
+    // guarded by the status read here).
+    if (
+      options?.onlyUnpublished &&
+      (post.status === 'PUBLISHED' ||
+        post.status === 'PUBLISHING' ||
+        post.telegramMessageIds.length > 0 ||
+        post.telegramRemoteStatus === 'UNKNOWN')
+    ) {
+      throw new ConflictException(
+        'Post is already published: remove it from Telegram first',
+      );
+    }
     const deleteWhere = options?.rollback
       ? await this.rollbackDeletionWhere(post)
       : { status: post.status };
