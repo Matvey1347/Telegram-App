@@ -1,5 +1,9 @@
 # Runtime cost efficiency
 
+### Bot publisher rights pre-check (task 9163)
+
+`TelegramPublisherRightsPrecheckService` rides the maintenance lane `telegram.managed_posts.overdue_alert` (never a publication lane) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in process memory (a restart only repeats a deduplicated check). The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
+
 ### Workspace notification linking
 
 The settings page checks connection status only while a user-initiated link is valid and the page is visible. It checks every four seconds for the first minute and every fifteen seconds afterwards, stops on confirmation or expiry, and refreshes on return to the page. Each check reads one workspace; avatar downloads are cached for five minutes (failed lookups for twenty seconds). Idle pages and the other 100 channels do not trigger this work. There are no recurring server jobs, extra database writes, or retained photo records.

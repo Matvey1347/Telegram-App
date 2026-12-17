@@ -90,10 +90,11 @@ export class TelegramManagedPostDeletionService {
           post.status === TelegramManagedPostStatus.SCHEDULED &&
           post.telegramScheduledMessageIds.length
         ) {
-          cancellation = await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
-            workspaceId,
-            post,
-          );
+          cancellation =
+            await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+              workspaceId,
+              post,
+            );
         }
         await this.prisma.$transaction(async (tx) => {
           await this.telegramManagedPostRevisionStore.createManagedPostRevision(
@@ -102,7 +103,14 @@ export class TelegramManagedPostDeletionService {
             'before_delete',
             userId,
           );
-          await tx.telegramManagedPost.delete({ where: { id: post.id, workspaceId, status: previousStatus, deliveryClaimOwner: cancellation ?? null } });
+          await tx.telegramManagedPost.delete({
+            where: {
+              id: post.id,
+              workspaceId,
+              status: previousStatus,
+              deliveryClaimOwner: cancellation ?? null,
+            },
+          });
         });
         if (post.groupId) affectedGroupIds.add(post.groupId);
         await this.appendBulkResult(

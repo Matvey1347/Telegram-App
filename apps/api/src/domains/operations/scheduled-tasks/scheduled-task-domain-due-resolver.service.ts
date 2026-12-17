@@ -1,6 +1,7 @@
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { Injectable } from '@nestjs/common';
 import { TelegramOverduePostAlertService } from '../../telegram/telegram-channels/telegram-overdue-post-alert.service';
+import { TelegramPublisherRightsPrecheckService } from '../../telegram/telegram-channels/telegram-publisher-rights-precheck.service';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
 import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 import { ModuleRef } from '@nestjs/core';
@@ -18,12 +19,21 @@ export class ScheduledTaskDomainDueResolverService {
       return autopilot.nextDueAt();
     }
     if (taskKey === 'telegram.managed_posts.overdue_alert') {
-      const alerts = await this.moduleRef.resolve(
-        TelegramOverduePostAlertService,
-        undefined,
-        { strict: false },
-      );
-      return alerts.nextDueAt();
+      // The rights pre-check shares this maintenance lane, never a publication one.
+      const [alerts, precheck] = await Promise.all([
+        this.moduleRef.resolve(TelegramOverduePostAlertService, undefined, {
+          strict: false,
+        }),
+        this.moduleRef.resolve(
+          TelegramPublisherRightsPrecheckService,
+          undefined,
+          { strict: false },
+        ),
+      ]);
+      const due = (await Promise.all([alerts.nextDueAt(), precheck.nextDueAt()]))
+        .filter((value): value is Date => value instanceof Date)
+        .sort((left, right) => left.getTime() - right.getTime());
+      return due[0] ?? null;
     }
     if (taskKey === 'telegram.channel_reminders.due') {
       // The coverage reminder and the daily publication check share this lane.

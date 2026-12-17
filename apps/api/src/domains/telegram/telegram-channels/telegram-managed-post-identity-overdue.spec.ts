@@ -43,10 +43,7 @@ type PeerLookupQueryArguments = {
 function queryPeers(rows: PeerRow[], where: { OR: PeerFilter[] }): PeerRow[] {
   const matches = (row: PeerRow, clause: PeerFilter): boolean => {
     const ids = clause.telegramMessageIds?.hasSome;
-    if (
-      ids &&
-      !ids.some((id) => row.telegramMessageIds.includes(id))
-    )
+    if (ids && !ids.some((id) => row.telegramMessageIds.includes(id)))
       return false;
     if (clause.status?.not === row.status) return false;
     if (clause.scheduledAt) {

@@ -144,6 +144,10 @@ const messages = {
     "Telegram media cannot be replaced for this post.",
   "telegramPosts.errors.publishSourceUnavailable":
     "Connect an account or bot with posting access to this channel.",
+  "telegramPosts.errors.otherBotEditRefused":
+    "The bot that sent this post is unavailable, and another bot could not edit it. Text and buttons are unchanged: restore the sending bot's rights or republish the post.",
+  "telegramPosts.errors.otherBotEditPartial":
+    "Telegram updated part of the post through another bot but refused the rest. The post in Telegram now differs from this app: restore the sending bot's rights or republish the post.",
   "telegramPosts.errors.telegramReferenceMissing":
     "The Telegram message reference is missing.",
   "telegramPosts.errors.plannerRangeInvalid":

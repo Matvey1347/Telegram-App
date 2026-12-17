@@ -159,18 +159,23 @@ export class TelegramManagedPostReschedulerService {
     };
 
     const channelReference = this.access.mtprotoChannelReference(channel);
-    const { accountContexts, accountIds, remoteScheduledCount, verifiedPublishers, publisherQueues } =
-      await loadTelegramScheduledQueues(
-        { access: this.access, mtprotoClient: this.mtprotoClient },
-        {
-          workspaceId,
-          channelId,
-          channelReference,
-          posts,
-          total,
-          onProgress,
-        },
-      );
+    const {
+      accountContexts,
+      accountIds,
+      remoteScheduledCount,
+      verifiedPublishers,
+      publisherQueues,
+    } = await loadTelegramScheduledQueues(
+      { access: this.access, mtprotoClient: this.mtprotoClient },
+      {
+        workspaceId,
+        channelId,
+        channelReference,
+        posts,
+        total,
+        onProgress,
+      },
+    );
     const now = new Date();
     const overduePosts = historyCandidatesForReschedule(
       posts,
@@ -226,7 +231,8 @@ export class TelegramManagedPostReschedulerService {
       const scheduledAt = post.scheduledAt;
       const scheduledIds = post.telegramScheduledMessageIds ?? [];
       const future =
-        post.status === 'SCHEDULED' && Boolean(scheduledAt && scheduledAt > now);
+        post.status === 'SCHEDULED' &&
+        Boolean(scheduledAt && scheduledAt > now);
       const accountId = post.sourceId ?? '';
       const accountContext = accountContexts.get(accountId);
       const overlap = overlapping.has(post.id);
@@ -241,7 +247,10 @@ export class TelegramManagedPostReschedulerService {
       const knownNativeIdentity =
         !overlap &&
         (Boolean(verifiedReplacementSourceId) ||
-          nativeScheduleContentMatches(post, accountContext?.scheduledMessages));
+          nativeScheduleContentMatches(
+            post,
+            accountContext?.scheduledMessages,
+          ));
       if (preserved) {
         if (preserved === 'LOCAL_SCHEDULE_PRESERVED')
           locallyScheduledCount += 1;
@@ -302,10 +311,7 @@ export class TelegramManagedPostReschedulerService {
             prisma: this.prisma,
             post,
             owner,
-            snapshots: [
-              accountContext?.scheduledMessages,
-              ...publisherQueues,
-            ],
+            snapshots: [accountContext?.scheduledMessages, ...publisherQueues],
           })
         ) {
           rescheduledCount += 1;
@@ -396,7 +402,9 @@ export class TelegramManagedPostReschedulerService {
             continue;
           }
           if (!remotePublished?.recentPublishedComplete)
-            throw new Error('Published history is incomplete; the overdue post was left unchanged.');
+            throw new Error(
+              'Published history is incomplete; the overdue post was left unchanged.',
+            );
           if (post.scheduleMode === 'LOCAL') {
             const attempts =
               await this.prisma.telegramManagedPostSendOperation.count({
@@ -504,7 +512,10 @@ export class TelegramManagedPostReschedulerService {
         progressFor(current, post, 'RESCHEDULED');
       } catch (error) {
         // This error is raised before the publisher can start a Telegram mutation.
-        if (structuredErrorPayload(error, '', '').code === 'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE')
+        if (
+          structuredErrorPayload(error, '', '').code ===
+          'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE'
+        )
           uncertain = false;
         failedPostIds.push(post.id);
         progressFor(
