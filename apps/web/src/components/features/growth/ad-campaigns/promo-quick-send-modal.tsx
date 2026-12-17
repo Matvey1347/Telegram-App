@@ -46,6 +46,9 @@ export function PromoQuickSendModal({
   const post = postFromPromo(currentPromo);
   // Promos saved before invite links were removed may still carry a
   // `{{invite_link}}` placeholder; their old saved link fills it.
+  // Kept on purpose: old promos still hold `{{invite_link}}` and would reach
+  // the bot with the literal placeholder without their saved link. A link
+  // chosen below replaces every link anyway, so this only affects "no choice".
   const legacyPost = currentPromo?.defaultInviteLink?.url
     ? renderPromoInviteLink(post, currentPromo.defaultInviteLink.url)
     : post;

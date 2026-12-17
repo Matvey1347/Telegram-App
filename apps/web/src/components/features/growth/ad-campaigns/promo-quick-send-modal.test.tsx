@@ -65,10 +65,17 @@ const promo = {
   iconPresentation: null,
 } as never;
 
-function renderModal(onClose = vi.fn()) {
+const legacyPromo = {
+  ...(promo as object),
+  text: "Join {{invite_link}} now",
+  buttonRows: [[{ text: "Go", url: "{{invite_link}}" }]],
+  defaultInviteLink: { url: "https://t.me/+saved" },
+} as never;
+
+function renderModal(onClose = vi.fn(), target = promo) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <PromoQuickSendModal promo={promo} draft onClose={onClose} />
+      <PromoQuickSendModal promo={target} draft onClose={onClose} />
     </QueryClientProvider>,
   );
   return onClose;
@@ -127,5 +134,18 @@ describe("PromoQuickSendModal", () => {
     fireEvent.click(screen.getByText("pick link"));
     expect(screen.getByRole("button", { name: "Send to bot" })).toBeDisabled();
     linkState.hideL1 = false;
+  });
+
+  it("fills a legacy placeholder with the saved link when none is chosen", () => {
+    renderModal(vi.fn(), legacyPromo);
+    expect(flowState.lastPreview?.text).toBe("Join https://t.me/+saved now");
+    expect(flowState.lastPreview?.buttonRows[0][0].url).toBe("https://t.me/+saved");
+  });
+
+  it("replaces every link of a legacy promo with the chosen link", () => {
+    renderModal(vi.fn(), legacyPromo);
+    fireEvent.click(screen.getByText("pick link"));
+    expect(flowState.lastPreview?.text).toBe("Join https://t.me/+new now");
+    expect(flowState.lastPreview?.buttonRows[0][0].url).toBe("https://t.me/+new");
   });
 });
