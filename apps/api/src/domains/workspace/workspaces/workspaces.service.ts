@@ -47,6 +47,7 @@ export class WorkspacesService {
           imageUrl?: string | null;
         } | null;
         currencyDisplayMode?: 'code' | 'symbol';
+        _count?: { members: number };
       };
     },
     telegramAsset?: {
@@ -83,6 +84,7 @@ export class WorkspacesService {
       secondaryCurrency: row.workspace.secondaryCurrency,
       currencyDisplayMode: row.workspace.currencyDisplayMode ?? 'code',
       avatarIcon: row.workspace.avatarIcon ?? null,
+      memberCount: row.workspace._count?.members ?? 0,
       avatarPresentation: iconToResolvedEmoji(
         row.workspace.avatarIcon,
         telegramAsset,
@@ -172,6 +174,7 @@ export class WorkspacesService {
             timezone: true,
             primaryCurrency: true,
             secondaryCurrency: true,
+            _count: { select: { members: true } },
             avatarIcon: {
               select: {
                 id: true,
