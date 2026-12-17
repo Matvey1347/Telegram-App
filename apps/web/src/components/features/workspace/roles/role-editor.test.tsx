@@ -144,4 +144,22 @@ describe("RoleEditor saving", () => {
     render(<RoleEditor open role={null} features={[posts]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
   });
+
+  it("creates a read-only investor role from a preset", () => {
+    const onSave = vi.fn();
+    render(<RoleEditor open role={null} features={[posts, crm]} saving={false} onClose={vi.fn()} onSave={onSave} />);
+    fireEvent.click(screen.getByRole("button", { name: "Preset: Investor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save role" }));
+    const saved = onSave.mock.calls[0][0];
+    expect(saved.name).toBe("Investor");
+    expect(saved.mode).toBe("ALLOWLIST");
+    expect(saved.permissionKeys.length).toBeGreaterThan(0);
+    expect(saved.permissionKeys.every((k: string) => /\.(view|viewOwn|viewAny)$/.test(k))).toBe(true);
+  });
+
+  it("hides presets when editing an existing role", () => {
+    const role = { id: "r", name: "X", mode: "ALLOWLIST", permissionKeys: [], version: 1 } as never;
+    render(<RoleEditor open role={role} features={[posts]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Preset: Investor" })).toBeNull();
+  });
 });
