@@ -177,6 +177,22 @@ export function TimePostsControl({
         open={open}
         onClose={() => setOpen(false)}
         title={t("telegram.posts.time.manageTitle")}
+        loading={saveMutation.isPending}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              disabled={invalid}
+              loading={saveMutation.isPending}
+              onClick={() => saveMutation.mutate(draftTimePosts)}
+            >
+              {t("telegram.posts.time.save")}
+            </Button>
+          </div>
+        }
       >
         <div className="space-y-4">
           <p className="rounded-lg border border-neutral-800 bg-neutral-900/30 p-3 text-sm text-neutral-300">
@@ -209,32 +225,18 @@ export function TimePostsControl({
               </div>
             ) : null}
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() =>
-                setDraftTimePosts((current) => [...current, newTimePost(current.length)])
-              }
-            >
-              <span className="inline-flex items-center gap-2">
-                <Plus size={15} />
-                {t("telegram.posts.time.add")}
-              </span>
-            </Button>
-            <div className="flex gap-2">
-              <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="button"
-                disabled={saveMutation.isPending || invalid}
-                onClick={() => saveMutation.mutate(draftTimePosts)}
-              >
-                {saveMutation.isPending ? t("common.saving") : t("telegram.posts.time.save")}
-              </Button>
-            </div>
-          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              setDraftTimePosts((current) => [...current, newTimePost(current.length)])
+            }
+          >
+            <span className="inline-flex items-center gap-2">
+              <Plus size={15} />
+              {t("telegram.posts.time.add")}
+            </span>
+          </Button>
         </div>
       </Modal>
     </>
@@ -305,26 +307,32 @@ export function AddTimePostButton({
   return (
     <>
       {button}
-      <Modal open={open} onClose={() => setOpen(false)} title={t("telegram.posts.time.addTitle")}>
-        <div className="space-y-4">
-          <TimePostEditor
-            item={draft}
-            onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
-            onRemove={() => setDraft(newTimePost(0))}
-          />
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t("telegram.posts.time.addTitle")}
+        loading={saveMutation.isPending}
+        footer={
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
               {t("common.cancel")}
             </Button>
             <Button
               type="button"
-              disabled={saveMutation.isPending || invalid}
+              disabled={invalid}
+              loading={saveMutation.isPending}
               onClick={() => saveMutation.mutate()}
             >
-              {saveMutation.isPending ? t("common.saving") : t("telegram.posts.time.add")}
+              {t("telegram.posts.time.add")}
             </Button>
           </div>
-        </div>
+        }
+      >
+        <TimePostEditor
+          item={draft}
+          onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+          onRemove={() => setDraft(newTimePost(0))}
+        />
       </Modal>
     </>
   );
