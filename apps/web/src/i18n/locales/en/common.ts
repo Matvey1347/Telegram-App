@@ -434,10 +434,9 @@ const common = {
   "common.operation.info": "Operation completed.",
   "common.loadingTranslations": "Loading translations…",
   "common.closeDialog": "Close dialog",
-  "common.confirmDeletion": "Confirm deletion",
-  "common.typeToConfirm": "Type {name} to confirm deletion.",
-  "common.deleteConfirmationQuestion":
-    "Are you sure you want to delete {name}?",
+  "common.deleted": "Deleted.",
+  "common.confirmAction": "Confirm",
+  "common.confirmActionQuestion": "Are you sure: {name}?",
   "common.error.short": "Something went wrong.",
   "common.empty": "No data yet.",
   "common.success": "Success",

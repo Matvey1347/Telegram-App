@@ -151,7 +151,7 @@ describe("SalesTab", () => {
     } as unknown as TelegramAdSale;
 
     let finish!: () => void;
-    const remove = vi.fn().mockRejectedValueOnce(new Error("Delete failed"))
+    const remove = vi.fn()
       .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     renderSales(
       <SalesTab
@@ -239,22 +239,9 @@ describe("SalesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for Buyer" }));
     expect(screen.getByRole("menuitem", { name: "Delete deal" })).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete deal" }));
-    expect(
-      screen.getByText(
-        "The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram.",
-      ),
-    ).toBeTruthy();
-    const confirm = screen.getByRole("button", { name: "Confirm deletion" });
-    fireEvent.click(confirm);
+    expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(remove).toHaveBeenCalledOnce());
-    await waitFor(() => expect(confirm).toBeEnabled());
-    expect(document.querySelector("[data-modal-loader]")).toBeNull();
-    fireEvent.click(confirm);
-    expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    expect(screen.queryByText(/Processing/i)).toBeNull();
     finish();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("collapses multiple placements for one channel into a scheduled range", () => {

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { CrmTagSummary } from "@telegram-system/shared";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
+import { ToastProvider } from "@/providers/toast-provider";
 import { CrmTagCreationProvider, useCrmTagCreation } from "./crm-tag-creation";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 
@@ -87,9 +88,9 @@ it("edits an audience tag from a wider selector without selecting it", async () 
   update.mockRestore();
 });
 
-it("shows a red delete action and requires confirmation before deleting a tag", async () => {
+it("shows a red delete action and deletes a tag in one click without a confirmation", async () => {
   const { CustomSelect } = await import("@/components/ui/custom-select");
-  const remove = vi.spyOn(telegramCrmApi, "deleteTag").mockRejectedValueOnce(new Error("Temporary error")).mockResolvedValue(undefined);
+  const remove = vi.spyOn(telegramCrmApi, "deleteTag").mockResolvedValue(undefined);
   const onDeleted = vi.fn();
   const select = vi.fn();
   function Filter() {
@@ -99,19 +100,16 @@ it("shows a red delete action and requires confirmation before deleting a tag", 
       onEditOption={() => manage?.({ edit: audience })} onDeleteOption={() => manage?.({ remove: audience, onDeleted })} />;
   }
 
-  render(<QueryClientProvider client={new QueryClient()}><CrmTagCreationProvider><Filter /></CrmTagCreationProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient()}><ToastProvider><CrmTagCreationProvider><Filter /></CrmTagCreationProvider></ToastProvider></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Tag filter" }));
   expect(screen.getByRole("button", { name: "Edit external" })).toHaveClass("bg-blue-600");
   const button = screen.getByRole("button", { name: "Delete external" });
   expect(button).toHaveClass("bg-red-600");
   fireEvent.click(button);
-  expect(remove).not.toHaveBeenCalled();
   expect(select).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Удалить тег" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось удалить тег");
-  fireEvent.click(screen.getByRole("button", { name: "Удалить тег" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(audience.id));
   await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
-  expect(remove).toHaveBeenLastCalledWith(audience.id);
   remove.mockRestore();
 });
 

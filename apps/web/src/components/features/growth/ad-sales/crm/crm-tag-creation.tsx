@@ -60,9 +60,7 @@ function CrmTagDeletion({ tag, onDeleted, onClose }: { tag: EditableTag; onDelet
     },
   });
   return <ConfirmDeleteModal open entityName={crmTagDisplayName(tag)}
-    label="Удалить тег" description="Тег будет удалён у всех клиентов рабочего пространства."
-    onConfirm={() => deletion.mutate()} onClose={onClose} autoCloseOnConfirm={false}
-    pending={deletion.isPending} error={deletion.isError ? "Не удалось удалить тег. Попробуйте ещё раз." : undefined} />;
+    onConfirm={() => deletion.mutateAsync()} onClose={onClose} />;
 }
 
 function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () => void }) {

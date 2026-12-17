@@ -184,23 +184,10 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
                   })),
                   () => undefined,
                 );
-              // A partially failed batch keeps the confirmation open with an error,
-              // but drops the already deleted slots so a retry only sends the rest.
+              // A partially failed batch refreshes the calendar so the already
+              // deleted slots disappear, then reports the error (no retry dialog).
               if (result.failedCount) {
-                const deletedIds = new Set(
-                  (result.results ?? [])
-                    .filter((item) => item.success && item.slotId)
-                    .map((item) => item.slotId),
-                );
-                if (deletedIds.size) {
-                  setDeletingPlannerSlotGroup({
-                    ...deletingPlannerSlotGroup,
-                    slots: deletingPlannerSlotGroup.slots.filter(
-                      (slot) => !deletedIds.has(slot.id),
-                    ),
-                  });
-                  await invalidatePlannerCalendar();
-                }
+                if (result.successCount) await invalidatePlannerCalendar();
                 throw new Error(t("telegram.posts.calendar.error.updatePlanner"));
               }
             },

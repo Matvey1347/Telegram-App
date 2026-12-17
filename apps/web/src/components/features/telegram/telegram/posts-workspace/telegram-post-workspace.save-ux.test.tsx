@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-q
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/providers/toast-provider";
 import { TelegramPostWorkspace } from "./telegram-post-workspace";
 
 const state = vi.hoisted(() => ({
@@ -78,7 +79,7 @@ const props = { channelId: "c1" } as Parameters<typeof TelegramPostWorkspace>[0]
 const renderWorkspace = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <TelegramPostWorkspace {...props} />
+      <ToastProvider><TelegramPostWorkspace {...props} /></ToastProvider>
     </QueryClientProvider>,
   );
 const loader = () => document.querySelector("[data-modal-loader]");
@@ -110,7 +111,7 @@ describe("TelegramPostWorkspace modal save UX", () => {
     state.realRestore = true;
     state.restore.mockRejectedValueOnce(new Error("nope")).mockResolvedValueOnce({});
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-    render(<QueryClientProvider client={client}><TelegramPostWorkspace {...props} /></QueryClientProvider>);
+    render(<QueryClientProvider client={client}><ToastProvider><TelegramPostWorkspace {...props} /></ToastProvider></QueryClientProvider>);
     fireEvent.change(screen.getByPlaceholderText("Post"), { target: { value: "Post" } });
     const restore = () => screen.getByRole("button", { name: "telegram.posts.editor.restoreVersion" });
     fireEvent.click(restore());
@@ -128,21 +129,14 @@ describe("TelegramPostWorkspace modal save UX", () => {
     expect(state.mutate).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the planner delete confirmation open when the delete fails and closes on success", async () => {
-    state.runPlannerMutation.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  it("deletes the planner format at once, with no confirmation dialog", async () => {
+    state.runPlannerMutation.mockResolvedValue(true);
     renderWorkspace();
-    const confirm = () => screen.getByRole("button", { name: "telegram.posts.calendar.deleteFormat" });
-    fireEvent.click(confirm());
     await waitFor(() => expect(state.runPlannerMutation).toHaveBeenCalledTimes(1));
-    expect(loader()).toBeNull();
-    expect(confirm()).toBeEnabled();
-    fireEvent.click(confirm());
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "telegram.posts.calendar.deleteFormat" })).toBeNull(),
-    );
+    expect(screen.queryByRole("button", { name: "telegram.posts.calendar.deleteFormat" })).toBeNull();
   });
 
-  it("keeps the slot delete confirmation open on a partial failure and retries only the remaining slots", async () => {
+  it("deletes the slot group at once and refreshes the calendar on a partial failure without reopening", async () => {
     state.slotGroup = true;
     state.batch.mockResolvedValueOnce({
       failedCount: 1,
@@ -161,28 +155,9 @@ describe("TelegramPostWorkspace modal save UX", () => {
       }
     });
     renderWorkspace();
-    const confirm = () => screen.getByRole("button", { name: "telegram.posts.calendar.deleteSlot" });
-    fireEvent.click(confirm());
     await waitFor(() => expect(state.batch).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(state.runPlannerMutation).toHaveReturned());
-    expect(confirm()).toBeEnabled();
-    expect(state.invalidate).toHaveBeenCalledTimes(1);
-    state.batch.mockResolvedValueOnce({ failedCount: 0, successCount: 1, results: [] });
-    fireEvent.click(confirm());
-    await waitFor(() => expect(state.batch).toHaveBeenCalledTimes(2));
-    expect(state.batch.mock.calls[1][1]).toEqual([{ action: "DELETE", slotId: "s2" }]);
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "telegram.posts.calendar.deleteSlot" })).toBeNull(),
-    );
-  });
-
-  it("shows the loader on the planner delete confirmation while the planner is busy", () => {
-    state.plannerBusy = true;
-    renderWorkspace();
-    const dialog = screen
-      .getAllByRole("dialog")
-      .find((item) => within(item).queryByRole("button", { name: "telegram.posts.calendar.deleteFormat" }))!;
-    expect(dialog.querySelector("[data-modal-loader]")).not.toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await waitFor(() => expect(state.invalidate).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("button", { name: "telegram.posts.calendar.deleteSlot" })).toBeNull();
+    expect(state.batch).toHaveBeenCalledTimes(1);
   });
 });

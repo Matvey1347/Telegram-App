@@ -141,28 +141,14 @@ describe("CrossPromotionPlansPage query loading", () => {
     return user;
   }
 
-  it("keeps the delete window open without a loader when deletion fails", async () => {
+  it("deletes straight from the card, with no confirmation dialog, and reports a refusal by alert", async () => {
     const plan = { id: "p-del", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
-    vi.spyOn(crossPromotionPlansApi, "remove").mockRejectedValue(new Error("Telegram refused"));
-    const user = await openDeleteDialog(plan);
-    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    const remove = vi.spyOn(crossPromotionPlansApi, "remove").mockRejectedValue(new Error("Telegram refused"));
+    await openDeleteDialog(plan);
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Telegram refused", "error"));
-    expect(screen.getByRole("dialog", { name: "Confirm deletion" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector("[data-modal-loader]")).toBeNull();
-    expect(screen.getByRole("button", { name: "Confirm deletion" })).toBeEnabled();
-  });
-
-  it("shows the loader with a disabled footer while deleting, then closes", async () => {
-    const plan = { id: "p-del", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
-    let finish: (value: { id: string }) => void = () => undefined;
-    vi.spyOn(crossPromotionPlansApi, "remove").mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-    const user = await openDeleteDialog(plan);
-    await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
-    await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Confirm deletion" })).toBeDisabled();
-    finish({ id: plan.id });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Confirm deletion" })).toBeNull());
   });
 
   it.each([
