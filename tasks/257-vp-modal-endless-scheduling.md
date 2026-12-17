@@ -4,7 +4,7 @@ title: Окно New Direct VP крутит «Scheduling…» бесконечн�
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 257
 depends: []
 links: R257
