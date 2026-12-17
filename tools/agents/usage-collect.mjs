@@ -253,17 +253,21 @@ export function codexSessions(sessionDir, sinceMs) {
   return { accounts, spend };
 }
 
+const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? "").join(" ") : "";
+
 export function claudeSessions(projectsDir, sinceMs) {
   const spend = [];
   const w = WEIGHTS.claude;
   for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && recent(sinceMs)(p))) {
     const seen = new Set();
     let cwd = null;
+    let prompt = "";
     const byModel = new Map();
     let latestModel = null;
     let latestAt = null;
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
+      if (!prompt && j.type === "user") prompt = firstText(j.message?.content).slice(0, 2500);
       const u = j.message?.usage;
       if (j.type !== "assistant" || !u) continue;
       const id = j.message.id ?? j.uuid;
@@ -295,7 +299,7 @@ export function claudeSessions(projectsDir, sinceMs) {
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, model, ...r, latestContext: model === latestModel });
+      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, prompt, model, ...r, latestContext: model === latestModel });
   }
   return spend;
 }
@@ -303,7 +307,7 @@ export function claudeSessions(projectsDir, sinceMs) {
 // Task attribution from the branch encoded in the worktree folder name.
 // Sub-task branches such as rv-r100o (review of R10.0) carry extra digits, so
 // the longest prefix that is a known task id wins.
-export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegram-App" } = {}) {
+export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegram-App", prompt = "" } = {}) {
   if (!cwd) return { task: null, role: "other" };
   const inRepo = cwd.includes(`/${repo}`);
   // The worktree folder is the segment right after `/.t3/worktrees/<repo>/`;
@@ -311,6 +315,10 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
   const wtMatch = /\/\.t3\/worktrees\/[^/]+\/([^/]+)/.exec(cwd);
   const folder = wtMatch ? wtMatch[1].replace(/-[0-9a-f]{16}$/, "") : "";
   if (!folder) return { task: null, role: inRepo ? "coordination" : "other" };
+  if (inRepo && /^t3-/.test(folder)) {
+    const exec = executorPrompt(prompt, taskIds);
+    if (exec) return exec;
+  }
   if (inRepo && /^(hotfix|fix)-/.test(folder) && !/(?:^|-)r\d/.test(folder)) return { task: null, role: "unassigned-dev" };
   const role = /review|^rv-|^ci-/.test(folder) ? "review" : "impl";
   const verify = /^v(\d+)-verify-/.exec(folder);
@@ -329,6 +337,17 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
   let digits = r[1];
   if (taskIds) while (digits.length > 1 && !taskIds.has(Number(digits))) digits = digits.slice(0, -1);
   return { task: Number(digits), role };
+}
+
+// An anonymous `t3-<id>` thread is development, not coordination, when its
+// first prompt is an executor brief ("Ты исполнитель … ЗАДАЧА:\n#N",
+// "Act as the implementation sub-agent", "Задача владельца …").
+const EXECUTOR_PROMPT = /Ты исполнитель|Act as the implementation sub-agent|Задача владельца/;
+function executorPrompt(prompt, taskIds) {
+  if (!prompt || !EXECUTOR_PROMPT.test(prompt)) return null;
+  const n = /ЗАДАЧА:\s*#(\d+)/.exec(prompt)?.[1];
+  if (n && (!taskIds || taskIds.has(Number(n)))) return { task: Number(n), role: "impl" };
+  return { task: null, role: "unassigned-dev" };
 }
 
 export function prMap(tasks) {
@@ -358,7 +377,7 @@ export function attribute({ accounts, spend, tasks }) {
   const otherProjects = blank();
   const unassignedDev = blank();
   for (const s of spend) {
-    const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds });
+    const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds, prompt: s.prompt });
     const row = task === null ? (role === "other" ? otherProjects : role === "unassigned-dev" ? unassignedDev : coordination) : (perTask[task] ??= blank());
     const r = rate[s.account];
     const pct = r && Date.parse(s.at) >= r.start ? s.weighted * r.pctPerWeighted : 0;

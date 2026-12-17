@@ -479,3 +479,19 @@ test("fix-*/hotfix-* worktrees without a task id are development, not coordinati
   assert.equal(out.unassignedDev.usd, 5);
   assert.equal(out.coordination.usd, 0);
 });
+
+test("anonymous t3-* threads whose first prompt is an executor task count as development", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([119, 250]);
+  const impl = "[T3 Code: the agent in T3 thread \"mcp:f9b\" sent this message, not the user.] Act as the implementation sub-agent for this task.";
+  const exec = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\nТы исполнитель. Работай по AGENTS.md.\nЗАДАЧА:\n#250 Что-то";
+  assert.deepEqual(classifyCwd(wt("t3-9ade14f4"), { prompt: impl }), { task: null, role: "unassigned-dev" });
+  assert.deepEqual(classifyCwd(wt("t3-aaaa"), { prompt: exec, taskIds: ids }), { task: 250, role: "impl" });
+  assert.equal(classifyCwd(wt("t3-4ab1617c"), { prompt: "Ты координатор. Прочти docs/agents/COORDINATOR_HANDOFF.md" }).role, "coordination");
+  assert.equal(classifyCwd(wt("t3-bf9b21ae"), { prompt: "начинай" }).role, "coordination");
+  assert.equal(classifyCwd("/Users/x/Documents/Telegram-App", { prompt: impl }).role, "coordination");
+  const spend = [{ provider: "claude", account: "claude", cwd: wt("t3-9ade14f4"), prompt: impl, model: "m", tokens: 1, weighted: 1, usd: 7, at: "2026-12-01T00:00:00Z" }];
+  const out = attribute({ accounts: [], spend, tasks: [] });
+  assert.equal(out.unassignedDev.usd, 7);
+  assert.equal(out.coordination.usd, 0);
+});
