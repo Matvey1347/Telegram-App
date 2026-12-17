@@ -201,7 +201,9 @@ export function coverageNotificationLines(
 ): PublicationNotificationLine[] {
   return [
     { icon: autopilotReportIcon(days === 0 ? 'error' : 'days'), text: days === 0 ? 'Сегодня нет публикаций' : `Запас публикаций · ${days} дн.`, strong: true },
-    ...(channels.length
+    ...(days === 0
+      ? channels.map(({ title, href, iconPresentation }) => ({ text: title, href, icon: iconPresentation, quote: true }))
+      : channels.length
       ? [
           {
             text: channels.map(({ title }) => title).join(' · '),
