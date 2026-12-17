@@ -50,4 +50,30 @@ describe("Finance user support modal save UX", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  it("actions live in the footer; pending shows the loader and disables the footer", async () => {
+    vi.mocked(botBillingApi.updateUserProfile).mockReturnValue(new Promise(() => undefined) as never);
+    renderModal();
+    const save = screen.getByRole("button", { name: "Save profile" });
+    expect(save.closest("footer")).not.toBeNull();
+    fireEvent.click(save);
+    await screen.findByRole("status");
+    expect(screen.getByRole("button", { name: "Save profile" }).closest("fieldset[disabled]")).not.toBeNull();
+    expect(screen.queryByText(/Processing/)).toBeNull();
+  });
+
+  it("gift access: success closes, failure keeps the window and chosen plan", async () => {
+    vi.mocked(botBillingApi.grant).mockRejectedValueOnce(new Error("no")).mockResolvedValueOnce({} as never);
+    const onClose = renderModal();
+    await waitFor(() => expect(botBillingApi.plans).toHaveBeenCalled());
+    fireEvent.click(await screen.findByText("Select plan"));
+    fireEvent.click(await screen.findByRole("option", { name: "Pro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gift access" }));
+    await screen.findByText(/Could not grant access/);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("Pro")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Gift access" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
 });
