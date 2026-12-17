@@ -19,7 +19,13 @@ export class TelegramManagedPostDeliveryAlertsService {
 
   async notify(
     post: { id: string; workspaceId: string; telegramChannelId: string },
-    state: 'UNKNOWN' | 'BLOCKED' | 'RETRY' | 'SENDERS_EXHAUSTED',
+    state:
+      | 'UNKNOWN'
+      | 'BLOCKED'
+      | 'RETRY'
+      | 'SENDERS_EXHAUSTED'
+      | 'RIGHTS_LOST'
+      | 'RIGHTS_PRIMARY_LOST',
   ) {
     const sourceKey = `managed-post:${post.id}:delivery:${state}`;
     // A blocked post and a post whose senders all refused both ask the owner
@@ -67,9 +73,15 @@ export class TelegramManagedPostDeliveryAlertsService {
         priority: 'HIGH',
         sourceKey,
         copyKey: 'telegram.publication.delivery_failure',
-        title: 'Публикация требует проверки',
+        title: state.startsWith('RIGHTS_')
+          ? 'Проверьте права бота до публикации'
+          : 'Публикация требует проверки',
         body:
-          state === 'UNKNOWN'
+          state === 'RIGHTS_LOST'
+            ? 'Ни у одного бота канала нет права публиковать, а ближайший пост скоро выйдет. Выдайте ботам права в канале заранее; без них пост уйдёт через аккаунт Telegram или не выйдет.'
+            : state === 'RIGHTS_PRIMARY_LOST'
+              ? 'Основной бот канала потерял право публиковать. Ближайший пост уйдёт через резервного бота; верните права основному.'
+              : state === 'UNKNOWN'
             ? 'Telegram не подтвердил результат отправки. Проверяем сообщение; повторная отправка без подтверждения заблокирована.'
             : state === 'SENDERS_EXHAUSTED'
               ? 'Ни один из отправителей (боты канала и аккаунт) не смог опубликовать пост: у них нет прав в канале или они отключены. Проверьте права ботов; система повторит отправку.'
