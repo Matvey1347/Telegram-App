@@ -181,7 +181,9 @@ export class TelegramManagedPostQueryService {
       const linkedMessageIds = this.linkedMessageIds(post);
       return {
         ...managedPost,
-        aiGenerated: Boolean(aiPostingGeneration) || typeof post.aiPostingApprovedWithoutEdits === 'boolean',
+        aiGenerated:
+          Boolean(aiPostingGeneration) ||
+          typeof post.aiPostingApprovedWithoutEdits === 'boolean',
         scheduleTimezone: adSalePlacements?.[0]?.timezone ?? null,
         readOnlyTelegramPost: false,
         primaryTelegramMessageUrl:
@@ -334,7 +336,9 @@ export class TelegramManagedPostQueryService {
       : [];
     const editorialPostIds = query.all
       ? managedRows.flatMap((post) =>
-          post.status === 'DRAFT' && post.aiPostingSphereId && post.aiPostingRubricId
+          post.status === 'DRAFT' &&
+          post.aiPostingSphereId &&
+          post.aiPostingRubricId
             ? [post.id]
             : [],
         )
