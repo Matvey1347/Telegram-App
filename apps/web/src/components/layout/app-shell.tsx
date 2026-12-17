@@ -25,6 +25,7 @@ import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { AppNavigation } from "@/components/layout/app-navigation";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
 import { GlobalRefreshButton } from "@/components/layout/global-refresh-button";
+import { useLastPageMemory } from "@/hooks/use-last-page-memory";
 import { useSystemBotWorkspaceSync } from "@/components/layout/use-system-bot-workspace-sync";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
@@ -187,6 +188,7 @@ export function AppShell({ children }: {
   };
 
   const activeWorkspaceId = selectedWorkspaceId || workspaces?.[0]?.id || "";
+  useLastPageMemory(activeWorkspaceId);
   useSystemBotWorkspaceSync(activeWorkspaceId, (workspaceId) => {
     if (workspaces?.some((workspace) => workspace.id === workspaceId))
       void switchWorkspace(workspaceId);
