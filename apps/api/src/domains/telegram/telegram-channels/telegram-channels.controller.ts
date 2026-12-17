@@ -182,12 +182,13 @@ export class TelegramChannelsController {
   }
 
   @Patch(':id/managed-posts/:postId/telegram-url')
-  setManagedPostTelegramUrl(
+  async setManagedPostTelegramUrl(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto: SetManagedPostTelegramUrlDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.setManagedPostTelegramUrl(
       user.sub,
       id,
@@ -206,12 +207,13 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/:postId/history/:revisionId/restore')
-  restoreManagedPostHistory(
+  async restoreManagedPostHistory(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Param('revisionId') revisionId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.restoreManagedPostRevision(
       user.sub,
       id,
@@ -221,11 +223,12 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/reorder-sidebar')
-  reorderManagedPostSidebar(
+  async reorderManagedPostSidebar(
     @CurrentUser() user: JwtUser,
     @Param('id') channelId: string,
     @Body() dto: ReorderManagedPostSidebarDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.reorderManagedPostSidebar(user.sub, channelId, dto);
   }
 
@@ -240,21 +243,23 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/import')
-  importManagedPosts(
+  async importManagedPosts(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: ImportTelegramManagedPostsDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.service.importManagedPosts(user.sub, id, dto);
   }
 
   @Post(':id/managed-posts/import-stream')
-  importManagedPostsStream(
+  async importManagedPostsStream(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: ImportTelegramManagedPostsDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.streamBulkAction(
       res,
       (onProgress, signal) =>
@@ -275,12 +280,13 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/:postId/move-channel')
-  moveManagedPost(
+  async moveManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto: MovePostChannelDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.moveManagedPost(user.sub, id, postId, dto);
   }
 
@@ -347,12 +353,13 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/:postId/return-to-draft')
-  returnManagedPostToDraft(
+  async returnManagedPostToDraft(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
     @Body() dto?: ReturnTelegramManagedPostToDraftDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.returnManagedPostToDraft(
       user.sub,
       id,
@@ -388,21 +395,23 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/delete-batch')
-  deleteManagedPostsBatch(
+  async deleteManagedPostsBatch(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: PostIdsDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.deleteAny');
     return this.service.deleteManagedPostsBatch(user.sub, id, dto);
   }
 
   @Post(':id/managed-posts/delete-batch-stream')
-  deleteManagedPostsBatchStream(
+  async deleteManagedPostsBatchStream(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: PostIdsDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.deleteAny');
     return this.streamBulkAction(
       res,
       (onProgress) =>
