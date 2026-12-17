@@ -16,8 +16,16 @@ export const RIGHTS_PRECHECK_HORIZON_MS = 60 * 60_000;
 export const RIGHTS_PRECHECK_TTL_MS = 30 * 60_000;
 /** A check that could not reach Telegram is retried after this. */
 export const RIGHTS_PRECHECK_RETRY_MS = 5 * 60_000;
-const CHANNEL_LIMIT = 50;
+const HORIZON_POST_LIMIT = 500;
+const WARN_POST_LIMIT = 20;
 const PASS_BUDGET_MS = 20_000;
+
+type Post = {
+  id: string;
+  workspaceId: string;
+  telegramChannelId: string;
+  scheduledAt: Date;
+};
 
 type Row = {
   channelId: string;
@@ -42,6 +50,8 @@ export class TelegramPublisherRightsPrecheckService {
   );
   /** Process-local back-off after a check that could not reach Telegram. */
   private readonly retryAt = new Map<string, number>();
+  /** When a channel's horizon was last fully evaluated, in process memory. */
+  private readonly handledAt = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -52,37 +62,40 @@ export class TelegramPublisherRightsPrecheckService {
   ) {}
 
   async nextDueAt(now = new Date()) {
-    const due = (await this.plan(now)).map((entry) => entry.dueAt);
-    return due.length
-      ? new Date(Math.min(...due.map((value) => value.getTime())))
-      : null;
+    const { channels, entersAt } = await this.plan(now);
+    const times = [...channels.map((entry) => entry.dueAt), entersAt]
+      .filter((value): value is Date => value instanceof Date)
+      .map((value) => value.getTime());
+    return times.length ? new Date(Math.min(...times)) : null;
   }
 
   async processUpcoming(now = new Date()) {
     const startedAt = Date.now();
     const result = { checked: 0, warned: 0, unknown: 0 };
-    const due = (await this.plan(now)).filter(
+    const due = (await this.plan(now)).channels.filter(
       (entry) => entry.dueAt.getTime() <= now.getTime(),
     );
     for (const entry of due) {
       if (Date.now() - startedAt > PASS_BUDGET_MS) break;
+      const retry = now.getTime() + RIGHTS_PRECHECK_RETRY_MS;
       try {
         const outcome = await this.checkChannel(entry, now);
         result.checked += 1;
         result.unknown += outcome.unknown;
-        result.warned += outcome.warned ? 1 : 0;
-        if (outcome.unknown)
+        result.warned += outcome.warned;
+        if (outcome.unknown || outcome.failed || outcome.skipped) {
+          // Not fully evaluated: look again soon, never sooner than needed.
           this.retryAt.set(
             entry.channelId,
-            now.getTime() + RIGHTS_PRECHECK_RETRY_MS,
+            outcome.skipped ? now.getTime() + RIGHTS_PRECHECK_TTL_MS : retry,
           );
-        else this.retryAt.delete(entry.channelId);
+        } else {
+          this.retryAt.delete(entry.channelId);
+          this.handledAt.set(entry.channelId, now.getTime());
+        }
       } catch (error) {
         // Best effort: a failed check never reaches the publication lane.
-        this.retryAt.set(
-          entry.channelId,
-          now.getTime() + RIGHTS_PRECHECK_RETRY_MS,
-        );
+        this.retryAt.set(entry.channelId, retry);
         this.logger.warn(
           `Publisher rights pre-check failed: ${sanitizeOperationalError(error)}`,
         );
@@ -91,30 +104,57 @@ export class TelegramPublisherRightsPrecheckService {
     return result;
   }
 
-  /** Channels with an upcoming local post and bot publishers, soonest first. */
+  /**
+   * Channels with local posts inside the horizon, and when the next post
+   * enters it. A channel is due when its bot rights are stale or a post
+   * entered the horizon since its last full evaluation; the warning for each
+   * post does not wait for the rights' TTL.
+   */
   private async plan(now: Date) {
-    const groups = await this.prisma.telegramManagedPost.groupBy({
-      by: ['telegramChannelId'],
-      where: {
-        status: 'SCHEDULED',
-        scheduleMode: 'LOCAL',
-        scheduledAt: { gt: now },
-        telegramMessageIds: { isEmpty: true },
-        telegramChannel: {
-          is: {
-            isActive: true,
-            sourceAccesses: { some: { sourceType: TelegramSourceType.BOT } },
-          },
+    const horizonEnd = new Date(now.getTime() + RIGHTS_PRECHECK_HORIZON_MS);
+    const base = {
+      status: 'SCHEDULED' as const,
+      scheduleMode: 'LOCAL',
+      telegramMessageIds: { isEmpty: true },
+      telegramChannel: {
+        is: {
+          isActive: true,
+          sourceAccesses: { some: { sourceType: TelegramSourceType.BOT } },
         },
       },
-      _min: { scheduledAt: true },
-      orderBy: { _min: { scheduledAt: 'asc' } },
-      take: CHANNEL_LIMIT,
-    });
-    if (!groups.length) return [];
+    };
+    const [posts, next] = await Promise.all([
+      this.prisma.telegramManagedPost.findMany({
+        where: { ...base, scheduledAt: { gt: now, lte: horizonEnd } },
+        orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
+        take: HORIZON_POST_LIMIT,
+        select: {
+          id: true,
+          workspaceId: true,
+          telegramChannelId: true,
+          scheduledAt: true,
+        },
+      }),
+      this.prisma.telegramManagedPost.findFirst({
+        where: { ...base, scheduledAt: { gt: horizonEnd } },
+        orderBy: { scheduledAt: 'asc' },
+        select: { scheduledAt: true },
+      }),
+    ]);
+    const entersAt = next?.scheduledAt
+      ? new Date(next.scheduledAt.getTime() - RIGHTS_PRECHECK_HORIZON_MS)
+      : null;
+    const byChannel = new Map<string, Post[]>();
+    for (const post of posts) {
+      if (!post.scheduledAt) continue;
+      const list = byChannel.get(post.telegramChannelId) ?? [];
+      list.push({ ...post, scheduledAt: post.scheduledAt });
+      byChannel.set(post.telegramChannelId, list);
+    }
+    if (!byChannel.size) return { channels: [], entersAt };
     const rows: Row[] = await this.prisma.telegramChannelSourceAccess.findMany({
       where: {
-        channelId: { in: groups.map((group) => group.telegramChannelId) },
+        channelId: { in: [...byChannel.keys()] },
         sourceType: TelegramSourceType.BOT,
       },
       select: {
@@ -125,32 +165,32 @@ export class TelegramPublisherRightsPrecheckService {
         lastCheckedAt: true,
       },
     });
-    return groups.flatMap((group) => {
-      const earliest = group._min.scheduledAt;
-      const bots = rows.filter(
-        (row) => row.channelId === group.telegramChannelId,
-      );
-      if (!earliest || !bots.length) return [];
-      const freshUntil = Math.min(
+    const channels = [...byChannel].flatMap(([channelId, channelPosts]) => {
+      const bots = rows.filter((row) => row.channelId === channelId);
+      if (!bots.length) return [];
+      const refreshAt = Math.min(
         ...bots.map((bot) =>
           bot.lastCheckedAt
             ? bot.lastCheckedAt.getTime() + RIGHTS_PRECHECK_TTL_MS
             : 0,
         ),
       );
-      const dueAt = Math.max(
-        earliest.getTime() - RIGHTS_PRECHECK_HORIZON_MS,
-        freshUntil,
-        this.retryAt.get(group.telegramChannelId) ?? 0,
+      const evaluated = this.handledAt.get(channelId) ?? -Infinity;
+      const unhandled = channelPosts.some(
+        (post) =>
+          post.scheduledAt.getTime() > evaluated + RIGHTS_PRECHECK_HORIZON_MS,
       );
-      return [
-        { channelId: group.telegramChannelId, bots, dueAt: new Date(dueAt) },
-      ];
+      const dueAt = Math.max(
+        unhandled ? 0 : refreshAt,
+        this.retryAt.get(channelId) ?? 0,
+      );
+      return [{ channelId, bots, posts: channelPosts, dueAt: new Date(dueAt) }];
     });
+    return { channels, entersAt };
   }
 
   private async checkChannel(
-    entry: { channelId: string; bots: Row[] },
+    entry: { channelId: string; bots: Row[]; posts: Post[] },
     now: Date,
   ) {
     const channel = await this.prisma.telegramChannel.findFirst({
@@ -163,7 +203,9 @@ export class TelegramPublisherRightsPrecheckService {
       },
     });
     const chatId = channel ? this.access.botChatId(channel) : null;
-    if (!channel || !chatId) return { unknown: 0, warned: false };
+    // Nothing to ask Telegram about: look again after a full TTL, not hot.
+    if (!channel || !chatId)
+      return { unknown: 0, warned: 0, failed: false, skipped: true };
     const botIds = new Map<string, number>();
     let unknown = 0;
     const usable = new Map<string, boolean>();
@@ -224,28 +266,29 @@ export class TelegramPublisherRightsPrecheckService {
       }
     }
     const state = rightsState(entry.bots, usable);
-    if (!state) return { unknown, warned: false };
-    const post = await this.prisma.telegramManagedPost.findFirst({
-      where: {
-        telegramChannelId: channel.id,
-        status: 'SCHEDULED',
-        scheduleMode: 'LOCAL',
-        scheduledAt: { gt: now },
-        telegramMessageIds: { isEmpty: true },
-      },
-      orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, workspaceId: true, telegramChannelId: true },
-    });
-    if (!post) return { unknown, warned: false };
-    try {
-      await this.alerts.notify(post, state);
-    } catch (error) {
-      this.logger.warn(
-        `Publisher rights warning not stored: ${sanitizeOperationalError(error)}`,
-      );
-      return { unknown, warned: false };
+    let warned = 0;
+    let failed = false;
+    if (state) {
+      for (const post of entry.posts.slice(0, WARN_POST_LIMIT)) {
+        try {
+          await this.alerts.notify(
+            {
+              id: post.id,
+              workspaceId: post.workspaceId,
+              telegramChannelId: post.telegramChannelId,
+            },
+            state,
+          );
+          warned += 1;
+        } catch (error) {
+          failed = true;
+          this.logger.warn(
+            `Publisher rights warning not stored: ${sanitizeOperationalError(error)}`,
+          );
+        }
+      }
     }
-    return { unknown, warned: true };
+    return { unknown, warned, failed, skipped: false };
   }
 }
 

@@ -28,24 +28,31 @@ const row = (sourceId: string, over: Record<string, unknown> = {}) => ({
 });
 
 function setup(options: {
-  postAt?: Date | null;
+  posts?: { id: string; at: Date }[];
   rows: ReturnType<typeof row>[];
   members?: Record<string, Record<string, unknown> | Error>;
+  chatId?: string | null;
 }) {
-  const postAt = options.postAt === undefined ? minutes(20) : options.postAt;
+  const posts = options.posts ?? [{ id: 'p1', at: minutes(20) }];
   const prisma = {
     telegramManagedPost: {
-      groupBy: jest
-        .fn()
-        .mockResolvedValue(
-          postAt
-            ? [{ telegramChannelId: 'c1', _min: { scheduledAt: postAt } }]
-            : [],
-        ),
-      findFirst: jest.fn().mockResolvedValue({
-        id: 'p1',
-        workspaceId: 'w1',
-        telegramChannelId: 'c1',
+      findMany: jest.fn(async ({ where }: { where: any }) =>
+        posts
+          .filter(
+            (post) =>
+              post.at > where.scheduledAt.gt &&
+              post.at <= where.scheduledAt.lte,
+          )
+          .map((post) => ({
+            id: post.id,
+            workspaceId: 'w1',
+            telegramChannelId: 'c1',
+            scheduledAt: post.at,
+          })),
+      ),
+      findFirst: jest.fn(async ({ where }: { where: any }) => {
+        const next = posts.find((post) => post.at > where.scheduledAt.gt);
+        return next ? { scheduledAt: next.at } : null;
       }),
     },
     telegramChannelSourceAccess: {
@@ -67,7 +74,11 @@ function setup(options: {
     botTokenForSource: jest.fn(
       async (_w: string, sourceId: string) => sourceId,
     ),
-    botChatId: jest.fn().mockReturnValue('-100123'),
+    botChatId: jest
+      .fn()
+      .mockReturnValue(
+        options.chatId === undefined ? '-100123' : options.chatId,
+      ),
   };
   const sourceAccess = {
     normalizeBotPermissions: jest.fn(normalize),
@@ -94,9 +105,23 @@ const refusal = new TelegramBotApiError(
 );
 
 describe('publisher rights pre-check before the deadline', () => {
+  const primaryLost = [
+    row('b1', {
+      publishingOrder: 1,
+      canPostMessages: false,
+      lastCheckedAt: minutes(-5),
+    }),
+    row('b2', { publishingOrder: 2, lastCheckedAt: minutes(-5) }),
+  ];
+
   it('is not due until the earliest post enters the horizon', async () => {
     const t = setup({
-      postAt: new Date(now.getTime() + 3 * RIGHTS_PRECHECK_HORIZON_MS),
+      posts: [
+        {
+          id: 'p1',
+          at: new Date(now.getTime() + 3 * RIGHTS_PRECHECK_HORIZON_MS),
+        },
+      ],
       rows: [row('b1')],
     });
     expect(await t.service.nextDueAt(now)).toEqual(
@@ -107,7 +132,7 @@ describe('publisher rights pre-check before the deadline', () => {
   });
 
   it('does nothing and has no due time when no post is upcoming', async () => {
-    const t = setup({ postAt: null, rows: [] });
+    const t = setup({ posts: [], rows: [] });
     expect(await t.service.nextDueAt(now)).toBeNull();
     expect(await t.service.processUpcoming(now)).toMatchObject({ checked: 0 });
     expect(
@@ -115,16 +140,50 @@ describe('publisher rights pre-check before the deadline', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('reuses a check younger than the TTL without calling Telegram', async () => {
-    const t = setup({
-      rows: [row('b1', { lastCheckedAt: minutes(-5) })],
-    });
+  it('warns at once from a fresh check, without waiting for the TTL or calling Telegram', async () => {
+    const t = setup({ rows: primaryLost });
+    await t.service.processUpcoming(now);
+    expect(t.botApi.getChatMember).not.toHaveBeenCalled();
+    expect(t.alerts.notify).toHaveBeenCalledWith(
+      { id: 'p1', workspaceId: 'w1', telegramChannelId: 'c1' },
+      'RIGHTS_PRIMARY_LOST',
+    );
+    // Evaluated: the next look is when the check goes stale, not hot.
     expect(await t.service.nextDueAt(now)).toEqual(
       new Date(minutes(-5).getTime() + RIGHTS_PRECHECK_TTL_MS),
     );
+  });
+
+  it('warns about every post inside the horizon, one alert per post', async () => {
+    const t = setup({
+      rows: primaryLost,
+      posts: [
+        { id: 'p1', at: minutes(10) },
+        { id: 'p2', at: minutes(30) },
+      ],
+    });
     await t.service.processUpcoming(now);
-    expect(t.botApi.getChatMember).not.toHaveBeenCalled();
-    expect(t.alerts.notify).not.toHaveBeenCalled();
+    expect(t.alerts.notify.mock.calls.map(([post]) => post.id)).toEqual([
+      'p1',
+      'p2',
+    ]);
+  });
+
+  it('evaluates a post that enters the horizon after the last pass, even with fresh rights', async () => {
+    const rows = [row('b1', { lastCheckedAt: minutes(-1) })];
+    const t = setup({
+      rows,
+      posts: [
+        { id: 'p1', at: minutes(10) },
+        { id: 'p2', at: minutes(100) },
+      ],
+    });
+    await t.service.processUpcoming(now);
+    const later = minutes(45);
+    // p2 enters the horizon at +40 min, although the rights are still fresh.
+    expect(await t.service.nextDueAt(minutes(15))).toEqual(minutes(40));
+    const due = await t.service.processUpcoming(later);
+    expect(due.checked).toBe(1);
   });
 
   it('refreshes stale bots and stays silent when the primary keeps its rights', async () => {
@@ -141,7 +200,7 @@ describe('publisher rights pre-check before the deadline', () => {
     expect(t.alerts.notify).not.toHaveBeenCalled();
   });
 
-  it('warns once when the primary lost the right to post but a reserve remains', async () => {
+  it('warns when the primary lost the right to post but a reserve remains', async () => {
     const t = setup({
       rows: [
         row('b1', { publishingOrder: 1 }),
@@ -151,10 +210,7 @@ describe('publisher rights pre-check before the deadline', () => {
     });
     await t.service.processUpcoming(now);
     expect(t.alerts.notify).toHaveBeenCalledTimes(1);
-    expect(t.alerts.notify).toHaveBeenCalledWith(
-      { id: 'p1', workspaceId: 'w1', telegramChannelId: 'c1' },
-      'RIGHTS_PRIMARY_LOST',
-    );
+    expect(t.alerts.notify.mock.calls[0][1]).toBe('RIGHTS_PRIMARY_LOST');
   });
 
   it('warns when no bot of the channel can post and records the loss', async () => {
@@ -180,9 +236,9 @@ describe('publisher rights pre-check before the deadline', () => {
     );
   });
 
-  it('leaves the status unverified on a network failure and retries later', async () => {
+  it('leaves the status unverified on a network failure and retries soon', async () => {
     const t = setup({
-      rows: [row('b1', { publishingOrder: 1, canPostMessages: true })],
+      rows: [row('b1', { publishingOrder: 1 })],
       members: { b1: new Error('socket hang up') },
     });
     const result = await t.service.processUpcoming(now);
@@ -214,14 +270,23 @@ describe('publisher rights pre-check before the deadline', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('never throws into the lane when the warning cannot be stored', async () => {
-    const t = setup({
-      rows: [row('b1', { publishingOrder: 1 })],
-      members: { b1: refusal },
-    });
+  it('retries a warning that could not be stored soon, not after the TTL, and never throws', async () => {
+    const t = setup({ rows: primaryLost });
     t.alerts.notify.mockRejectedValue(new Error('db down'));
     await expect(t.service.processUpcoming(now)).resolves.toMatchObject({
       warned: 0,
     });
+    expect(await t.service.nextDueAt(now)).toEqual(
+      new Date(now.getTime() + RIGHTS_PRECHECK_RETRY_MS),
+    );
+  });
+
+  it('does not wake the lane in a loop when the channel has no chat id', async () => {
+    const t = setup({ rows: [row('b1')], chatId: null });
+    await t.service.processUpcoming(now);
+    expect(t.botApi.getChatMember).not.toHaveBeenCalled();
+    expect(await t.service.nextDueAt(now)).toEqual(
+      new Date(now.getTime() + RIGHTS_PRECHECK_TTL_MS),
+    );
   });
 });
