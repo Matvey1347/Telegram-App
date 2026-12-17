@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { TelegramWebAppSdk } from '@/components/telegram/telegram-web-app-sdk';
 import { DatabaseEnvironmentBadge } from '@/components/layout/database-environment-badge';
 import { APP_LOCALE_COOKIE, normalizeAppLocale } from '@/i18n/types';
+import { launchGuardScript } from '@/lib/last-page';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -39,6 +40,7 @@ export default async function RootLayout({
       <head>
         {/* Apply the saved desktop preference before the shell can paint. */}
         <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("nexeloq-sidebar-collapsed")==="true")document.documentElement.dataset.nexeloqSidebarCollapsed="true"}catch{}` }} />
+        <script dangerouslySetInnerHTML={{ __html: launchGuardScript() }} />
         <TelegramWebAppSdk />
       </head>
       <body>

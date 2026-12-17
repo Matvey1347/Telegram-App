@@ -167,6 +167,7 @@ export class AdCampaignDetailRead {
           name: true,
           url: true,
           joinedCount: true,
+          memberLimit: true,
           requestedCount: true,
           isRevoked: true,
           lastSyncedAt: true,

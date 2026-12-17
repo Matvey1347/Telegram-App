@@ -29,6 +29,7 @@ import { isValidTelegramUsernameInput } from "./ad-sale-client-field";
 import { useAdSalePlacementLoaders } from "./use-ad-sale-placement-loaders";
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
 import { resolvePaymentTime } from "./payment-time";
+import { getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template";
 function channelKey(channelId: string, date: string) {
   return `placement:${channelId}:${date}`;
@@ -318,6 +319,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
         Math.round(networkPricing.allocation.totalAmount * 100)));
 
   async function submit() {
+    const workspaceId = getAdSaleCheckoutWorkspace();
     setSubmissionError("");
     try {
       const normalizedContact = advertiserContact.trim();
@@ -379,6 +381,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
               : placement.inviteLinkUrl?.trim() || undefined,
         })),
       });
+      if (!isAdSaleCheckoutWorkspace(workspaceId)) return false;
       if (result.conflicts?.length) {
         const byPlacementId = new Map(
           result.conflicts.map((conflict) => [
@@ -409,6 +412,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
       onClose();
       return true;
     } catch (error) {
+      if (!isAdSaleCheckoutWorkspace(workspaceId)) return false;
       setSubmissionError(
         error instanceof Error ? error.message : "Could not create sale",
       );

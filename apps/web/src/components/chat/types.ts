@@ -77,6 +77,7 @@ export type ChatMessageActions = {
   onReply?: (message: ChatMessage) => void;
   onEdit?: (message: ChatMessage) => void;
   onDelete?: (message: ChatMessage) => void;
+  onDeleteForMe?: (message: ChatMessage) => void;
   onReact?: (message: ChatMessage, anchor: ChatActionAnchor) => void;
   reactionChoices?: readonly string[];
   onQuickReact?: (message: ChatMessage, emoji: string) => void;

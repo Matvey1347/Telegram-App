@@ -53,29 +53,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.clearAllMocks());
 
-async function openDeleteModal() {
+async function clickDelete() {
   renderWithProviders(<AdsPage />);
   await screen.findByText("Delete me");
   fireEvent.click(screen.getAllByRole("button", { name: "Actions for Delete me" })[0]);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete campaign" }));
-  return screen.findByRole("button", { name: /^Delete$/ });
 }
 
-it("keeps the delete window open without a loading toast when deleting fails", async () => {
-  vi.mocked(adCampaignsApi.remove).mockRejectedValue(new Error("boom"));
-  fireEvent.click(await openDeleteModal());
+it("deletes the campaign straight from the menu, with no confirmation dialog", async () => {
+  vi.mocked(adCampaignsApi.remove).mockResolvedValue(undefined as never);
+  await clickDelete();
   await waitFor(() => expect(adCampaignsApi.remove).toHaveBeenCalledWith("campaign"));
-  expect(screen.queryByText("Processing")).toBeNull();
-  await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
-  expect(screen.getByRole("button", { name: /^Delete$/ })).toBeEnabled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Delete$/ })).toBeNull();
 });
 
-it("shows the loader while deleting and closes the window on success", async () => {
-  let release!: () => void;
-  vi.mocked(adCampaignsApi.remove).mockReturnValue(new Promise<void>((resolve) => { release = resolve; }) as never);
-  fireEvent.click(await openDeleteModal());
-  await waitFor(() => expect(document.querySelector("[data-modal-loader]")).not.toBeNull());
+it("shows no dialog or loading toast when deleting fails", async () => {
+  vi.mocked(adCampaignsApi.remove).mockRejectedValue(new Error("boom"));
+  await clickDelete();
+  await waitFor(() => expect(adCampaignsApi.remove).toHaveBeenCalledWith("campaign"));
   expect(screen.queryByText("Processing")).toBeNull();
-  release();
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Delete$/ })).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.getByText("Failed to delete campaign.")).toBeInTheDocument());
+  expect(screen.queryByText("Удалено.")).toBeNull();
+  expect(screen.queryByText("Deleted.")).toBeNull();
 });
