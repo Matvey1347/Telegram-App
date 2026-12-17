@@ -139,7 +139,11 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
   const [root] = queryKey;
   if (root === "telegram-publication-schedules") {
     if (queryKey[1] === "list" || queryKey[1] === "assignment") return true;
-    if (queryKey[1] !== "calendar" || queryKey.length !== 4) return false;
+    if (
+      queryKey[1] !== "calendar" ||
+      (queryKey.length !== 4 && queryKey.length !== 5)
+    )
+      return false;
 
     // Calendar navigation can create many historical range keys. Persist only
     // month-sized windows near today; slot availability reads may span 100

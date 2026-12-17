@@ -10,12 +10,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RescheduleChannelScheduledPostProgress } from "@telegram-system/shared";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { RescheduleChannelPostsButton } from "./reschedule-channel-posts-button";
+import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
 const mocks = vi.hoisted(() => ({
   plan: vi.fn(),
   execute: vi.fn(),
   toast: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (original) => ({
+  ...(await original<typeof import("@/lib/api")>()),
   telegramChannelsApi: {
     listChannelRescheduleCandidates: mocks.plan,
     rescheduleChannelScheduledPosts: mocks.execute,
@@ -53,7 +55,9 @@ function mountAndStart() {
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button"));
-  expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Cancel" }),
+  ).not.toBeInTheDocument();
   fireEvent.click(screen.getAllByRole("button").at(-1)!);
 }
 
@@ -98,15 +102,11 @@ describe("reschedule results", () => {
       }),
     );
     await waitFor(() =>
-      expect(screen.getAllByRole("button").at(-1)).toBeEnabled(),
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     expect(screen.queryByText(heartbeat)).not.toBeInTheDocument();
-    expect(screen.getByText("Morning publication")).toBeVisible();
-    expect(screen.getByRole("progressbar")).toHaveAttribute(
-      "aria-valuenow",
-      "1",
-    );
-    expect(document.querySelectorAll(".lucide-check")).toHaveLength(1);
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+    expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "success");
   });
 
   it("removes the processing heartbeat after a stream error and keeps its precise error", async () => {
@@ -148,7 +148,7 @@ describe("reschedule results", () => {
       ),
     ).toBeVisible();
     expect(screen.getByText("Evening publication")).toBeVisible();
-    expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "error", 7000);
+    expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "error");
   });
   it("reconciles 72 candidates in one bounded streamed request and keeps progress monotonic", async () => {
     const postIds = Array.from({ length: 72 }, (_, index) => `post-${index}`);
@@ -172,11 +172,72 @@ describe("reschedule results", () => {
     expect(mocks.execute.mock.calls[0][1]).toEqual(postIds);
     finish(success);
     await waitFor(() =>
-      expect(screen.getByRole("progressbar")).toHaveAttribute(
-        "aria-valuenow",
-        "72",
-      ),
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+  });
+
+  it("shows a body loader instead of a toast while running, then closes with one alert", async () => {
+    mocks.plan.mockResolvedValue({ postIds: ["one"] });
+    let finish!: (result: typeof success) => void;
+    mocks.execute.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    mountAndStart();
+    expect(
+      await screen.findByRole("status", { name: /processing/i }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button").at(-1)).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Close dialog" })).toBeDisabled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await act(async () => finish({ ...success, rescheduledCount: 1 }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the loader and the disabled footer until the lists are refreshed", async () => {
+    mocks.plan.mockResolvedValue({ postIds: ["one"] });
+    mocks.execute.mockResolvedValue({ ...success, rescheduledCount: 1 });
+    let refreshed!: () => void;
+    vi.mocked(invalidateManagedPostScheduleReads).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          refreshed = resolve;
+        }),
+    );
+    mountAndStart();
+    await waitFor(() => expect(refreshed).toBeDefined());
+    expect(screen.getByRole("status", { name: /processing/i })).toBeVisible();
+    expect(screen.getAllByRole("button").at(-1)).toBeDisabled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await act(async () => refreshed());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the window and shows one error alert when some posts fail", async () => {
+    mocks.plan.mockResolvedValue({ postIds: ["failed-post"] });
+    mocks.execute.mockResolvedValue({
+      ...success,
+      rescheduledCount: 0,
+      failedCount: 1,
+      failedPostIds: ["failed-post"],
+      results: [{ postId: "failed-post", title: "News post", stage: "FAILED" }],
+    });
+    mountAndStart();
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "error"),
+    );
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("News post")).toBeVisible();
+    expect(screen.getAllByRole("button").at(-1)).toBeEnabled();
   });
 
   it("shows 72 preserved Telegram schedules as successful without counting them as rescheduled", async () => {
@@ -202,14 +263,11 @@ describe("reschedule results", () => {
           "Rescheduled: 0; already published: 0; local schedules preserved: 0; already scheduled in Telegram: 72;",
         ),
         "success",
-        9000,
       ),
     );
-    expect(
-      screen.getAllByText("Already scheduled in Telegram; left unchanged"),
-    ).toHaveLength(72);
-    expect(screen.getByText("Confirmed preserved-71")).toBeVisible();
-    expect(document.querySelectorAll(".lucide-check")).toHaveLength(72);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
     expect(mocks.execute).toHaveBeenCalledTimes(1);
   });
 
@@ -230,7 +288,6 @@ describe("reschedule results", () => {
       expect(mocks.toast).toHaveBeenCalledWith(
         expect.stringContaining("already scheduled in Telegram: 0;"),
         "success",
-        9000,
       ),
     );
   });
