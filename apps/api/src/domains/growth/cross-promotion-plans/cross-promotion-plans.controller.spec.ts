@@ -73,7 +73,6 @@ describe('CrossPromotionPlansController', () => {
       'POST :id/publications/:publicationId/channels/:channelId/replace-schedule',
       'POST :id/publications/:publicationId/publish-now-stream',
       'POST :id/publish-now-stream',
-      'POST :id/schedule-stream',
     ]);
   });
 
@@ -88,6 +87,7 @@ describe('CrossPromotionPlansController', () => {
       'POST :id/resume-jobs',
       // Retired: answers 410 and touches nothing.
       'POST :id/resume-stream',
+      'POST :id/schedule-stream',
       'POST :id/send-to-bot',
       // No plan yet.
       'POST drafts',
@@ -245,20 +245,21 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     busy.set('plan-1', 'job-7');
 
     await http()
-      .post('/cross-promotion-plans/plan-1/schedule-stream')
+      .post('/cross-promotion-plans/plan-1/publish-now-stream')
       .expect('Content-Type', /json/)
       .expect(409, refusal('job-7'));
     expect(stream.stream).not.toHaveBeenCalled();
 
     await http()
-      .post('/cross-promotion-plans/plan-2/schedule-stream')
+      .post('/cross-promotion-plans/plan-2/publish-now-stream')
       .expect(200, { stream: true });
   });
 
-  it('answers the retired create and resume streams with 410 and a refresh message, starting nothing', async () => {
+  it('answers the retired create, resume and reschedule streams with 410 and a refresh message, starting nothing', async () => {
     for (const [path, replacement] of [
       ['/cross-promotion-plans/schedule-stream', 'schedule-jobs'],
       ['/cross-promotion-plans/plan-1/resume-stream', ':id/resume-jobs'],
+      ['/cross-promotion-plans/plan-1/schedule-stream', ':id/reschedule-jobs'],
     ]) {
       await http()
         .post(path)
