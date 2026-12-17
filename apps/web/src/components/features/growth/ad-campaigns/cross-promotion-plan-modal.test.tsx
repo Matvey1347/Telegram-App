@@ -200,6 +200,7 @@ it("keeps the legacy icon of an edited promotion", async () => {
     publicationPost: { ...post, formDraft: { ...formDraft, iconId: "legacy-icon" } },
   } as never);
   await screen.findByRole("button", { name: "Save draft" });
+  await screen.findByDisplayValue("Partner copy");
   fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
   expect(onSaveDraft).toHaveBeenCalledWith(
