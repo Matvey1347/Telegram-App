@@ -61,6 +61,11 @@ export function useTelegramChannelsWorkspaceMutations({
       input: string;
       mode: "import" | "refresh";
     }) => {
+      // Import runs from a modal: the modal body loader and one result alert
+      // replace the progress toast. Refresh is a background row action.
+      if (mode === "import") {
+        return telegramChannelsApi.import({ input });
+      }
       const progressId = `telegram-channel-${mode}:${Date.now()}`;
       const progressTitle =
         mode === "refresh" ? "Refresh channel" : "Import channel";
@@ -108,10 +113,11 @@ export function useTelegramChannelsWorkspaceMutations({
         throw error;
       }
     },
-    onSuccess: (source: ImportedTelegramSource) => {
+    onSuccess: (source: ImportedTelegramSource, variables) => {
       if (!isPersonSource(source)) {
         prependTelegramChannelToCaches(queryClient, source);
       }
+      if (variables.mode === "import") pushToast("Channel imported.", "success");
       setImportOpen(false);
       updateTabs({ tab: "channels" });
     },
