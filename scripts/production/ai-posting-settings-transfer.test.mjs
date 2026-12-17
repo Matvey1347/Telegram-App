@@ -151,6 +151,30 @@ test("diff is read-only and stores identity, version and hashes", async () => {
   assert.ok(state.logs.some((line) => line.includes("+ spheres: Ніч (s2)")));
 });
 
+test("diff reports the autopilot state next to the settings and never writes it", async () => {
+  const { state, io } = fakeProd();
+  const api = io.api;
+  const autopilotCalls = [];
+  io.api = async (method, path, options) => {
+    if (path === "/telegram-channels/ch-1/ai-posting/autopilot") {
+      autopilotCalls.push(method);
+      return { enabled: false, history: [{ summary: "не показывать" }] };
+    }
+    return api(method, path, options);
+  };
+  state.files.set("settings.json", {
+    configuration: { style: "old" },
+    autopilot: { enabled: true },
+  });
+  await run({ command: "diff", ...base }, io);
+  assert.deepEqual(autopilotCalls, ["GET"]);
+  assert.equal(state.writes.length, 0);
+  const line = state.logs.find((text) => text.includes("автопилот"));
+  assert.match(line, /прод: выключен.*локально: включён/u);
+  assert.match(line, /не переносится/u);
+  assert.ok(!state.logs.join("\n").includes("не показывать"));
+});
+
 test("apply and rollback never write without --owner-approved", async () => {
   const { state, io } = fakeProd();
   const { snapshotPath } = await run({ command: "diff", ...base }, io);
