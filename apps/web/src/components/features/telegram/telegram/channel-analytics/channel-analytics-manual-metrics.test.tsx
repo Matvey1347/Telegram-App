@@ -42,4 +42,25 @@ describe("manual metrics window", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByText("Own views")).toBeNull());
   });
+
+  it("locks the window while the save request is pending", async () => {
+    let resolve!: () => void;
+    const onSave = vi.fn(() => new Promise<void>((r) => (resolve = r)));
+    render(
+      <PostsTable
+        channelId="c1"
+        channelTitle="Chan"
+        channelPhotoUrl={null}
+        posts={[post] as never}
+        subscribers={100}
+        ownViewsPerPost={0}
+        ownReactionsPerPost={0}
+        savingPostId="p1"
+        onSaveManualMetrics={onSave as never}
+      />,
+    );
+    await userEvent.click(screen.getAllByTitle("Edit manual correction")[0]);
+    expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+    resolve?.();
+  });
 });

@@ -195,9 +195,7 @@ export function ManagedPostTelegramLink({
             : t("telegram.posts.telegramLink.removed"),
       },
     );
-    if (result.status === "success" && !result.value.telegramMessageUrls.length) {
-      setOpen(false);
-    }
+    if (result.status === "success") setOpen(false);
   };
 
   const verify = async () => {
