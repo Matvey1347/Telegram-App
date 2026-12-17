@@ -6,6 +6,7 @@ import {
   inviteLinkAutoSyncChannelWhere,
   TelegramInviteLinksAutoSyncService,
 } from './telegram-invite-links-auto-sync.service';
+import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import {
   INVITE_DISCOVERY_LIMITS,
@@ -33,7 +34,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   const cutoff = new Date('2026-11-01T00:00:00.000Z');
   const channel = (id: string, inviteLinksSyncFrom: Date | null = null) => ({
     id,
-    username: null,
+    username: null as string | null,
     telegramChatId: `-100${id.length}`,
     inviteLink: null,
     telegramAccessHash: 'hash',
@@ -135,9 +136,9 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       bestMtprotoAccountId: jest.fn().mockResolvedValue('account-1'),
       connectedAccount: jest.fn().mockResolvedValue({ id: 'account-1' }),
       accountCredentials: jest.fn().mockReturnValue({ session: 's' }),
-      mtprotoChannelReference: jest.fn((value: { telegramChatId: string }) => ({
-        telegramChatId: value.telegramChatId,
-      })),
+      mtprotoChannelReference: jest.fn<unknown, [{ telegramChatId: string | null }]>(
+        (value) => ({ telegramChatId: value.telegramChatId }),
+      ),
       verifiedSyncAccount: jest.fn(),
     };
     const mtproto = {
@@ -228,6 +229,55 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       failed: 0,
       imported: 1,
     });
+  });
+
+  it('discovers links of a public channel known only by username through the same path', async () => {
+    const publicChannel = {
+      ...channel('channel-pub'),
+      username: 'public_test',
+      telegramChatId: null as unknown as string,
+      telegramAccessHash: null as unknown as string,
+    };
+    const { prisma, access, mtproto, service, catalog, membership } = setup(
+      [publicChannel],
+      [],
+    );
+    // The real mapper, so a change to how a username-only channel is
+    // referenced breaks this test.
+    access.mtprotoChannelReference.mockImplementation(
+      (value: Parameters<TelegramChannelAccessService['mtprotoChannelReference']>[0]) =>
+        TelegramChannelAccessService.prototype.mtprotoChannelReference.call(
+          undefined,
+          value,
+        ),
+    );
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: {
+          username: 'public_test',
+          telegramChatId: null,
+          inviteLink: null,
+          telegramAccessHash: null,
+        },
+      }),
+    );
+    // Eligibility never depends on a chat id, access hash or username.
+    const where = JSON.stringify(
+      await inviteLinkAutoSyncChannelWhere(prisma as never, 'workspace-1'),
+    );
+    for (const field of ['username', 'telegramChatId', 'telegramAccessHash']) {
+      expect(where).not.toContain(field);
+    }
+    expect(catalog.map(({ telegramChannelId }) => telegramChannelId)).toEqual([
+      'channel-pub',
+      'channel-pub',
+      'channel-pub',
+    ]);
+    expect(membership.record).toHaveBeenCalled();
+    expect(result.details).toMatchObject({ complete: 1, imported: 3 });
   });
 
   it('writes nothing and builds no attribution when every link is already known', async () => {

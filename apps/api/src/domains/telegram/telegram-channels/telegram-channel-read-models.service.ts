@@ -12,6 +12,7 @@ import { TelegramChannelCatalogService } from './telegram-channel-catalog.servic
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
+import { TelegramInviteMembershipService } from './telegram-invite-membership.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { hydrateTelegramInviteCreatorProfiles } from '@api/telegram/shared/invites/telegram-invite-creator-profile';
 
@@ -26,6 +27,7 @@ export class TelegramChannelReadModelsService {
     private readonly telegramInviteSnapshotStore: TelegramInviteSnapshotStore,
     private readonly telegramInvitePersistenceService: TelegramInvitePersistenceService,
     private readonly telegramChannelCatalogService: TelegramChannelCatalogService,
+    private readonly telegramInviteMembershipService: TelegramInviteMembershipService,
   ) {}
 
   async inviteLinks(
@@ -72,9 +74,15 @@ export class TelegramChannelReadModelsService {
         channelId,
         hydratedLinks,
       );
+    const membership =
+      await this.telegramInviteMembershipService.statsForLinks(
+        workspaceId,
+        items.map((link) => link.id),
+      );
     return createPaginatedResponse(
       items.map((link) => ({
         ...link,
+        membership: membership.get(link.id) ?? null,
         isPublicForChannel: link.id === channel.publicInviteLinkId,
         isDefaultForChannel: link.id === channel.defaultInviteLinkId,
         isDefaultForBot: link.id === channel.botInviteLinkId,

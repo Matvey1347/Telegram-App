@@ -26,6 +26,7 @@ import { FinanceDebtCreateModal } from "@consumer-finance/web/components/obligat
 import { FinanceDebtEditor } from "@consumer-finance/web/components/obligations/finance-debt-editor";
 import { FinanceDebtSettlementModal } from "@consumer-finance/web/components/obligations/finance-debt-settlement-modal";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { isSettledDebtRejection, useDebtSettlementCommand, type DebtSettlementCommand } from "@consumer-finance/web/lib/obligations/debt-settlement-command";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -59,6 +60,7 @@ export function FinanceDebts({
 }) {
   const t = financeDebtsCopy(locale);
   const client = useQueryClient();
+  const { pushToast } = useFinanceFeedback();
   const command = useDebtSettlementCommand(botId, profileId);
   const [status, setStatus] = useState<ConsumerFinanceDebtStatus>("OPEN");
   const [editing, setEditing] = useState<ConsumerFinanceDebt | "create" | null>(
@@ -106,8 +108,10 @@ export function FinanceDebts({
         reconcileConsumerTransactionCaches(client, botId, result.transaction, timezone);
       }
       void invalidateConsumerFinanceLedgerReads(client, botId);
+      pushToast(t.saved, "success");
     },
     onError: (error) => {
+      pushToast(t.debtSettleError, "error");
       if (isSettledDebtRejection(error)) {
         void client.invalidateQueries({ queryKey: consumerFinanceKeys.debtsRoot(botId) });
         setSettling(null);
@@ -244,7 +248,6 @@ export function FinanceDebts({
           loadingMore={debts.isFetchingNextPage}
           pendingSettlement={command.pending}
           retryingSettlement={command.busy}
-          settlementFailed={settle.isError}
           onRetrySettlement={() => void retrySettlement()}
           onClose={closeCreate}
           onCreateNew={() => {
@@ -274,7 +277,6 @@ export function FinanceDebts({
           onCreate={(intent) => command.submit(intent, settle.mutateAsync)}
         />
       ) : null}
-      {!onQuickCreateClose && settle.isError ? <ErrorState text={t.debtSettleError} /> : null}
       <FinanceConfirmModal
         key={deleting?.id ?? "delete-debt"}
         open={Boolean(deleting)}

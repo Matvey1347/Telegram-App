@@ -3,7 +3,7 @@ id: 212
 title: Единый UX сохранения в модалках: Nexeloq: общий ConfirmDeleteModal, продажи рекламы (кроме CRM), внутренние финансы, импорт из System Bot (часть 2)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 212
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -24,3 +24,5 @@ estimate: 3
 - `apps/web/src/components/chat/attachment-preview.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
+
+PR #646 влит: ConfirmDeleteModal (loader/закрытие при успехе), Finance-окна, удаление платежа ВП. Не требовали правки: attachment-preview (просмотр), telegram-system-bot-import-conflict-provider (подтверждение без действия в окне). Приёмка: превью телефон/десктоп.

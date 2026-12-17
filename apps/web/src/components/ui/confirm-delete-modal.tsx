@@ -1,6 +1,7 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
 import { Modal } from "./modal";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { Button } from "./buttons";
@@ -63,26 +64,48 @@ function ConfirmDeleteModalContent({
   const t = useOptionalI18n()?.t;
   const resolvedLabel =
     label ?? t?.("common.confirmDeletion") ?? "Confirm deletion";
+  // Default flow: the modal owns the wait. The body shows the loader, success
+  // closes it, a failure leaves it open (the API layer announces the error).
+  const [running, setRunning] = useState(false);
+  const inFlight = useRef(false);
+  const busy = pending || running;
+  const confirm = () => {
+    if (!autoCloseOnConfirm) {
+      void Promise.resolve(onConfirm()).catch(() => undefined);
+      return;
+    }
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setRunning(true);
+    void (async () => {
+      try {
+        await onConfirm();
+        onClose();
+      } catch {
+        // The modal stays open so the action can be retried.
+      } finally {
+        inFlight.current = false;
+        setRunning(false);
+      }
+    })();
+  };
   return (
     <Modal
       open
-      loading={pending}
-      onClose={() => { if (!pending) onClose(); }}
+      loading={busy}
+      onClose={() => { if (!busy) onClose(); }}
       title={t?.("common.confirmDeletion") ?? "Confirm deletion"}
       titleIcon={<Trash2 size={18} aria-hidden="true" />}
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" disabled={pending} onClick={onClose}>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
             {t?.("common.cancel") ?? "Cancel"}
           </Button>
           <Button
             variant="danger"
-            loading={pending}
-            aria-busy={pending}
-            onClick={() => {
-              if (autoCloseOnConfirm) onClose();
-              void Promise.resolve(onConfirm()).catch(() => undefined);
-            }}
+            loading={busy}
+            aria-busy={busy}
+            onClick={confirm}
           >
             <span className="inline-flex items-center gap-2">
               {resolvedLabel}

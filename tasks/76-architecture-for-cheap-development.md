@@ -21,3 +21,4 @@ estimate: 8
 - Шаг 2, срез 1: перечисления рекламодателя из `telegram-ad-sales.ts` вынесены в `telegram-ad-sales-advertiser-enums.ts` (реэкспорт, 699 → 611 строк).
 - Шаг 2, срез 2 (PR #523 влит): DTO планировщика постов из `telegram-channels/dto.ts` вынесены в `telegram-post-planner.dto.ts` (реэкспорт, 668 → 570 строк).
 - Шаг 2, срез 3: типы, класс ошибки и разбор профиля Bot API из `telegram-bot-api.client.ts` вынесены в `telegram-bot-api.types.ts` (реэкспорт, 574 → 520 строк).
+- Шаг 2, срез 4: чистые хелперы значений и ошибок (`toFiniteNumber`, `toTelegramDate`, `errorSummary`, `toJsonSafe`, коды ошибок) из `telegram-mtproto.client.ts` вынесены в `telegram-mtproto-values.ts` (786 → ~725 строк, методы клиента делегируют).

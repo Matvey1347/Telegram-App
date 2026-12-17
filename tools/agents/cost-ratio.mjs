@@ -10,7 +10,7 @@ const pct = (n) => Math.round(n);
 // perTask rows are executors by task; `coordination` is the coordinator threads.
 export function costRatio(state, { limitPct = COORDINATION_LIMIT_PCT } = {}) {
   const coordUsd = state?.coordination?.usd ?? 0;
-  const devUsd = Object.values(state?.perTask ?? {}).reduce((s, r) => s + (r.usd ?? 0), 0);
+  const devUsd = Object.values(state?.perTask ?? {}).reduce((s, r) => s + (r.usd ?? 0), 0) + (state?.unassignedDev?.usd ?? 0);
   const ratioPct = devUsd > 0 ? (coordUsd / devUsd) * 100 : null;
   const exceeded = ratioPct !== null && ratioPct > limitPct;
   const line = ratioPct === null

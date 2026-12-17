@@ -275,6 +275,12 @@ export function InviteLinkPreviewCard({
                 Drop {formatPercent(resolvedHistory.summary.drawdownPercent)}
               </span>
             ) : null}
+            {link.membership && link.membership.joined > 0 ? (
+              <p className="text-[11px] text-slate-400">
+                {formatNumber(link.membership.left)} left ·{" "}
+                {formatPercent(link.membership.unsubscribePercent)} unsubscribed
+              </p>
+            ) : null}
             <div className="flex items-center gap-4 text-right">
               {showJoined ? (
                 <div>

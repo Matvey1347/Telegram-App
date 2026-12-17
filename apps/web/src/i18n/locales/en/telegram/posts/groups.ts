@@ -44,6 +44,7 @@ const messages = {
   "telegram.posts.groups.namedSeries":
     "Named series scoped to this Telegram channel",
   "telegram.posts.groups.save": "Save group",
+  "telegram.posts.groups.saved": "Group saved",
   "telegram.posts.groups.moveDescription":
     "Drafts remain drafts. Scheduled posts are recreated at the same time. Published posts become drafts; old Telegram messages remain.",
   "telegram.posts.groups.scheduledDraftDescription":
