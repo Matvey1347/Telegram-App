@@ -3,7 +3,7 @@ id: 253
 title: Срочно: ВП Edit promotion — ошибка Post text без видимого поля
 project: nexeloq
 stage: 1
-status: blocked
+status: done
 order: 253
 depends: [33]
 origin: owner
@@ -15,4 +15,6 @@ estimate: 1
 
 Приёмка (локально): в «Create promotion» свернуть «My side», нажать «Create» — секция раскрыта, у поста красная рамка и «Post text is required.», внизу «My side → Post text».
 
-Blocked (2026-12-17): ревью PR #796 дважды запросило изменения: сценарий приёмки не прогнан до мержа (локально в браузере или owner-flow e2e), покрыт только vitest. Нужно пройти сценарий и записать результат в PR.
+
+Приёмка (2026-12-17, локально, e2e_* база на localhost:5433, Chrome): временный owner-flow сценарий (удалён после прогона, в PR не входит): «New Direct VP» → Write manually → username партнёра, «My side» свёрнут, «Create» → «My side» раскрыт, у поста красная рамка, «Post text is required.», внизу «My side → Post text», план не создан. Существующий сценарий `pnpm test:e2e vp` тоже PASS. Записей на проде не создавалось.
+Прод-смоук (2026-12-17): `https://api.nexeloq.com/api/health` version `441c958…` содержит коммит фикса 8471f932f; `nexeloq.com` отвечает 200.
