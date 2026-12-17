@@ -38,6 +38,7 @@ import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
 import { shouldUpdateHistoricalPromotion } from "./cross-promotion-plan-save-mode";
 import {
+  useCrossPromotionRescheduleJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -93,6 +94,7 @@ function CrossPromotionPlansContent({
   const deleteAction = useModalAction();
   const scheduleJob = useCrossPromotionScheduleJob();
   const resumeJob = useCrossPromotionResumeJob();
+  const rescheduleJob = useCrossPromotionRescheduleJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
     const folderId = searchParams.get("folderId");
     if (folderId) return { kind: "detail", folderId };
@@ -183,11 +185,8 @@ function CrossPromotionPlansContent({
       if (shouldUpdateHistoricalPromotion(editingPlan)) {
         return crossPromotionPlansApi.updateCompleted(editingPlan.id, payload);
       }
-      return crossPromotionPlansApi.replaceAndSchedule(
-        editingPlan.id,
-        payload,
-        () => undefined,
-      );
+      // Replacing the posts of a saved plan is a server job as well.
+      return rescheduleJob(editingPlan.id, payload);
     },
     onSuccess: async () => {
       await Promise.all([
