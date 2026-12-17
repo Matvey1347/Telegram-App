@@ -4,6 +4,7 @@ type InviteLinkCounters = {
   id: string;
   joinedCount: number;
   requestedCount: number;
+  memberLimit?: number | null;
   joinedObserved?: boolean | null;
   requestedObserved?: boolean | null;
   joinedObservedAt?: Date | null;
@@ -37,7 +38,9 @@ export function campaignInviteWindowMetrics(
       link.joinedObserved === false && !link.joinedObservedAt || link.joinedObserved === null && !link.joinedObservedAt && !link.lastSyncedAt ? null : link.joinedCount;
     const pendingValue = window && !window.currentRequests ? window.pendingCount :
       link.requestedObserved === false && !link.requestedObservedAt || link.requestedObserved === null && !link.requestedObservedAt && !link.lastSyncedAt ? null : link.requestedCount;
-    joined = joined == null || joinedValue == null ? null : joined + joinedValue;
+    const cappedJoined = joinedValue != null && link.memberLimit != null && link.memberLimit > 0
+      ? Math.min(joinedValue, link.memberLimit) : joinedValue;
+    joined = joined == null || cappedJoined == null ? null : joined + cappedJoined;
     pending = pending == null || pendingValue == null ? null : pending + pendingValue;
   }
   return { joined, pending };

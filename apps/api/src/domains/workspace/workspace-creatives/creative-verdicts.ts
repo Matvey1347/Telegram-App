@@ -39,6 +39,7 @@ export async function creativeVerdicts(
           id: true,
           joinedCount: true,
           requestedCount: true,
+          memberLimit: true,
           joinedObserved: true,
           requestedObserved: true,
           joinedObservedAt: true,
