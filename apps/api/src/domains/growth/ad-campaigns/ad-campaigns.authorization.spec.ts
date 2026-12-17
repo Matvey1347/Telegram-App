@@ -48,7 +48,7 @@ describe('AdCampaignsController write authorization', () => {
     expect(stream.stream).not.toHaveBeenCalled();
   });
 
-  it('own-scoped grants cannot edit or delete: campaigns have no owner', async () => {
+  it('own-scoped grants cannot edit or delete another member's campaign', async () => {
     const { controller, service } = setup(['advertising.create', 'advertising.editOwn', 'advertising.deleteOwn']);
     await controller.create(user, {} as never);
     expect(service.create).toHaveBeenCalled();

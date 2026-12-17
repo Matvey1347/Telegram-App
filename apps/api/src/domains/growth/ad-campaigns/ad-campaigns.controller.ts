@@ -41,7 +41,7 @@ export class AdCampaignsController {
     private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
-  /** Campaigns have no per-record owner, so own-scoped grants cannot be honored: only the Any grants allow edit/delete. */
+  /** Own-scoped grants are not honored on edit/delete until campaign ownership (assignedMemberId) is enforced per record: only the Any grants allow it. */
   private async requireAny(userId: string, keys: string[]) {
     for (const key of keys) {
       if (await this.authorization.can(userId, key)) return;
