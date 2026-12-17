@@ -1,13 +1,34 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/providers/toast-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdAnalysisModal } from "./telegram-channels-analysis-modal";
 import { ImportChannelModal } from "./telegram-channels-import-modal";
 import { NetworkFormModal } from "./telegram-channels-networks-panel";
+import { TelegramInviteLinkMaintenanceModal } from "./telegram-invite-link-maintenance-modal";
 import { TelegramNetworkFormModal } from "./telegram-network-form-modal";
+
+const api = vi.hoisted(() => ({
+  sources: vi.fn(),
+  refreshInactiveInviteLinks: vi.fn(),
+}));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  telegramChannelsApi: api,
+}));
+beforeEach(() => {
+  api.sources.mockReset().mockResolvedValue([
+    {
+      sourceId: "a1",
+      sourceType: "MTPROTO",
+      displayName: "Acc",
+      permissions: { canManageInviteLinks: true },
+    },
+  ]);
+  api.refreshInactiveInviteLinks.mockReset();
+});
 
 vi.mock("@/components/features/workspace/member-select", () => ({
   MemberSelect: () => null,
@@ -116,5 +137,49 @@ describe("Telegram channels modals: one save UX", () => {
     expect(loader()).not.toBeNull();
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
     expect(screen.getByDisplayValue("N")).toBeInTheDocument();
+  });
+
+  it("invite refresh: loader while pending, closes on success, stays open on error", async () => {
+    let resolve!: (v: unknown) => void;
+    api.refreshInactiveInviteLinks.mockReturnValueOnce(
+      new Promise((r) => (resolve = r)),
+    );
+    const onClose = vi.fn();
+    view(
+      <TelegramInviteLinkMaintenanceModal
+        channelId="ch"
+        open
+        onClose={onClose}
+        onAssignments={() => undefined}
+      />,
+    );
+    const run = await screen.findByRole("button", { name: /check and refresh/i });
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
+    await waitFor(() => expect(loader()).not.toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    resolve({ checkedLinks: 2, replacedLinks: 1, unavailableLinks: 0, assignments: {} });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(loader()).toBeNull();
+  });
+
+  it("invite refresh: failure keeps the modal open without a loader", async () => {
+    api.refreshInactiveInviteLinks.mockRejectedValueOnce(new Error("boom"));
+    const onClose = vi.fn();
+    view(
+      <TelegramInviteLinkMaintenanceModal
+        channelId="ch"
+        open
+        onClose={onClose}
+        onAssignments={() => undefined}
+      />,
+    );
+    const run = await screen.findByRole("button", { name: /check and refresh/i });
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
+    await waitFor(() => expect(api.refreshInactiveInviteLinks).toHaveBeenCalled());
+    await waitFor(() => expect(loader()).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /check and refresh/i })).toBeEnabled();
   });
 });

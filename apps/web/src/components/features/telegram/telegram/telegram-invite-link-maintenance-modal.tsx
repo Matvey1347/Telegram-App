@@ -4,12 +4,9 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorState, Button, FormField, Modal, Select } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
+import { useAppToast } from "@/providers/toast-provider";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { telegramMessageTemplateKeys } from "@/lib/features/telegram/telegram-channel-message-templates-api";
-
-type Result = Awaited<
-  ReturnType<typeof telegramChannelsApi.refreshInactiveInviteLinks>
->;
 
 export function TelegramInviteLinkMaintenanceModal({
   channelId,
@@ -24,7 +21,7 @@ export function TelegramInviteLinkMaintenanceModal({
 }) {
   const client = useQueryClient();
   const [selectedAccountId, setSelectedAccountId] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
+  const { pushToast } = useAppToast();
   const sources = useQuery({
     queryKey: [...telegramChannelKeys.sources(), channelId],
     queryFn: () => telegramChannelsApi.sources(channelId),
@@ -54,8 +51,15 @@ export function TelegramInviteLinkMaintenanceModal({
     mutationFn: () =>
       telegramChannelsApi.refreshInactiveInviteLinks(channelId, accountId),
     onSuccess: async (next) => {
-      setResult(next);
       onAssignments(next.assignments);
+      pushToast(
+        `Checked ${next.checkedLinks} links · recreated ${next.replacedLinks}${
+          next.unavailableLinks
+            ? ` · ${next.unavailableLinks} could not be verified`
+            : ""
+        }`,
+        next.unavailableLinks ? "info" : "success",
+      );
       await Promise.all([
         client.invalidateQueries({
           queryKey: telegramChannelKeys.inviteLinks(channelId),
@@ -67,6 +71,7 @@ export function TelegramInviteLinkMaintenanceModal({
         client.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
         client.invalidateQueries({ queryKey: telegramMessageTemplateKeys.all }),
       ]);
+      onClose();
     },
   });
 
@@ -122,28 +127,6 @@ export function TelegramInviteLinkMaintenanceModal({
               ))}
             </Select>
           </FormField>
-        ) : null}
-        {result ? (
-          <div
-            role="status"
-            className="rounded-lg border border-neutral-800 bg-neutral-950/60 p-3 text-sm"
-          >
-            <p className="font-medium text-neutral-100">
-              Checked {result.checkedLinks} links · recreated{" "}
-              {result.replacedLinks}
-            </p>
-            {result.unavailableLinks ? (
-              <p className="mt-1 text-amber-300">
-                {result.unavailableLinks} could not be verified and were left
-                unchanged.
-              </p>
-            ) : null}
-            {!result.replacedLinks && !result.unavailableLinks ? (
-              <p className="mt-1 text-neutral-400">
-                All assigned links are active.
-              </p>
-            ) : null}
-          </div>
         ) : null}
       </div>
     </Modal>
