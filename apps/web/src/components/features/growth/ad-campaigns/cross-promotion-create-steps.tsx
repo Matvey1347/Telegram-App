@@ -62,7 +62,6 @@ export function CrossPromotionKindChoice({ kind, onSelect }: {
 
 export function CrossPromotionIdentityStep({
   partnerContact,
-  partnerTelegram,
   partnerAdvertiserId,
   selectedClient,
   kind,
@@ -72,7 +71,6 @@ export function CrossPromotionIdentityStep({
   onSearchAdvertisers,
 }: {
   partnerContact: string;
-  partnerTelegram: string;
   partnerAdvertiserId: string | null;
   selectedClient: {
     id: string;
@@ -99,9 +97,6 @@ export function CrossPromotionIdentityStep({
             onSelect={onAdvertiserChange}
             onSearchAdvertisers={onSearchAdvertisers}
           />
-          {partnerTelegram && partnerTelegram !== partnerContact ? (
-            <p className="text-xs text-neutral-500">Telegram: {partnerTelegram}</p>
-          ) : null}
         </>
       ) : null}
     </section>
