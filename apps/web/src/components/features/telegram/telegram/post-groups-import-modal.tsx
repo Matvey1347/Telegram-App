@@ -1,12 +1,12 @@
 "use client";
 
-
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardList, LoaderCircle, Upload } from "lucide-react";
+import { ClipboardList, Upload } from "lucide-react";
 import { Button, Modal } from "@/components/ui/primitives";
 import { telegramChannelsApi, workspaceMembersApi } from "@/lib/api";
 import { memberKeys } from "@/lib/query-keys";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { ManagedPostsImportSource } from "./managed-posts-import-source";
@@ -18,6 +18,8 @@ import {
   ChannelImportNavigation,
   type ChannelImportMode,
 } from "./channel-import-navigation";
+
+class PartialImportError extends Error {}
 
 export function PostGroupsImportModal({
   open,
@@ -35,11 +37,12 @@ export function PostGroupsImportModal({
   onModeChange: (mode: ChannelImportMode) => void;
 }) {
   const { locale, t } = useI18n();
-  const { pushToast, startOperation } = useAppToast();
+  const { pushToast } = useAppToast();
+  const action = useModalAction();
   const [content, setContent] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [importing, setImporting] = useState(false);
+  const importing = action.pending;
   const members = useQuery({
     queryKey: memberKeys.membersSelect(),
     queryFn: () => workspaceMembersApi.select(),
@@ -70,7 +73,9 @@ export function PostGroupsImportModal({
     error ||
     parsed.error ||
     (unknownMember
-      ? t("telegram.posts.import.memberMissing", { id: unknownMember.createdByMemberId })
+      ? t("telegram.posts.import.memberMissing", {
+          id: unknownMember.createdByMemberId,
+        })
       : "");
 
   const reset = () => {
@@ -95,7 +100,99 @@ export function PostGroupsImportModal({
   );
 
   return (
-    <Modal open={open} onClose={onClose} title={t("telegram.posts.support.channelImport")} size="xl">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t("telegram.posts.support.channelImport")}
+      size="xl"
+      loading={importing}
+      footer={
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-neutral-500">
+            {t("telegram.posts.import.groupJsonHint")}
+          </p>
+          <Button
+            type="button"
+            loading={importing}
+            disabled={!parsed.rows.length || Boolean(validationError)}
+            onClick={async () => {
+              setError("");
+              try {
+                const outcome = await action.run(
+                  async () => {
+                    const result =
+                      await telegramChannelsApi.importPostGroupsWithProgress(
+                        parsed.rows.map((row) => ({
+                          telegramChannelId: channelId,
+                          ...row,
+                        })),
+                        () => {},
+                      );
+                    let refreshFailed = false;
+                    try {
+                      await onImported();
+                    } catch {
+                      refreshFailed = true;
+                    }
+                    let message = t("telegram.posts.import.result", {
+                      successful: result.successCount,
+                      failed: result.failedCount,
+                    });
+                    if (refreshFailed)
+                      message +=
+                        locale === "en"
+                          ? " Refresh the page to update the list."
+                          : " Обновите страницу, чтобы обновить список.";
+                    if (result.failedCount) {
+                      if (
+                        result.successCount &&
+                        result.results?.length === parsed.rows.length
+                      ) {
+                        const failed = new Set(
+                          result.results
+                            .filter((item) => !item.success)
+                            .map((item) => item.index),
+                        );
+                        setContent(
+                          JSON.stringify(
+                            parsed.rows.filter((_, index) => failed.has(index)),
+                            null,
+                            2,
+                          ),
+                        );
+                        setFileName(null);
+                      }
+                      throw new PartialImportError(message);
+                    }
+                    return message;
+                  },
+                  {
+                    successMessage: (message) => message,
+                    errorMessage: (importError) =>
+                      importError instanceof PartialImportError ||
+                      (locale === "en" && importError instanceof Error)
+                        ? importError.message
+                        : t("telegram.posts.import.groupsError"),
+                    rethrow: true,
+                  },
+                );
+                if (outcome.status === "success") {
+                  reset();
+                  onClose();
+                }
+              } catch {
+                // The action shows the error; keep the imported content for correction.
+              }
+            }}
+          >
+            <Upload size={15} />
+            {t("telegram.posts.import.groupsButton", {
+              count: parsed.rows.length || 0,
+            })}
+          </Button>
+        </div>
+      }
+    >
       <div className="space-y-4">
         <ChannelImportNavigation
           value={mode}
@@ -104,7 +201,9 @@ export function PostGroupsImportModal({
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-white">{t("telegram.posts.support.importGroups")}</h3>
+            <h3 className="text-sm font-semibold text-white">
+              {t("telegram.posts.support.importGroups")}
+            </h3>
             <p className="mt-0.5 text-xs text-neutral-400">
               {t("telegram.posts.import.groupHint")}
             </p>
@@ -156,7 +255,8 @@ export function PostGroupsImportModal({
                       {row.title}
                     </p>
                     <p className="truncate text-xs text-neutral-500">
-                      {member?.user.name || t("telegram.posts.import.currentMember")}
+                      {member?.user.name ||
+                        t("telegram.posts.import.currentMember")}
                       {row.description ? ` · ${row.description}` : ""}
                     </p>
                   </div>
@@ -165,77 +265,6 @@ export function PostGroupsImportModal({
             })}
           </div>
         ) : null}
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-neutral-500">
-            {t("telegram.posts.import.groupJsonHint")}
-          </p>
-          <Button
-            type="button"
-            disabled={
-              importing || !parsed.rows.length || Boolean(validationError)
-            }
-            onClick={async () => {
-              setImporting(true);
-              setError("");
-              const operation = startOperation({
-                id: `post-groups-import:${channelId}`,
-                title: t("telegram.posts.import.groupOperation"),
-                message: t("telegram.posts.import.starting"),
-                current: 0,
-                total: parsed.rows.length,
-              });
-              try {
-                let successful = 0;
-                let failed = 0;
-                const result =
-                  await telegramChannelsApi.importPostGroupsWithProgress(
-                    parsed.rows.map((row) => ({
-                      telegramChannelId: channelId,
-                      ...row,
-                    })),
-                    (item, current, total) => {
-                      if (item.success) successful += 1;
-                      else failed += 1;
-                      operation.update({
-                        message: (locale === "en" ? item.message : null) || t("telegram.posts.import.importingGroups"),
-                        current,
-                        total,
-                        progressSummary: { successful, failed },
-                      });
-                    },
-                  );
-                await onImported();
-                const completion = {
-                  message: t("telegram.posts.import.result", { successful: result.successCount, failed: result.failedCount }),
-                };
-                if (result.failedCount) {
-                  operation.fail(completion);
-                  setError(completion.message);
-                } else {
-                  operation.succeed(completion);
-                  reset();
-                  onClose();
-                }
-              } catch (importError) {
-                const message =
-                  locale === "en" && importError instanceof Error
-                    ? importError.message
-                    : t("telegram.posts.import.groupsError");
-                setError(message);
-                operation.fail({ message });
-              } finally {
-                setImporting(false);
-              }
-            }}
-          >
-            {importing ? (
-              <LoaderCircle size={15} className="animate-spin" />
-            ) : (
-              <Upload size={15} />
-            )}
-            {t("telegram.posts.import.groupsButton", { count: parsed.rows.length || 0 })}
-          </Button>
-        </div>
       </div>
     </Modal>
   );
