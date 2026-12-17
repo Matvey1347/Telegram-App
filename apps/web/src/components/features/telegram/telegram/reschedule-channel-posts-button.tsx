@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Check, CircleAlert, RotateCw } from "lucide-react";
 import type { RescheduleChannelScheduledPostProgress } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
@@ -11,6 +11,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationFunction } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 import { useAppToast } from "@/providers/toast-provider";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
 
 // Share one Telegram queue/history snapshot across a bounded operation.
@@ -26,7 +27,9 @@ export function RescheduleChannelPostsButton({
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
+  const action = useModalAction();
   const [open, setOpen] = useState(false);
+  const [errorText, setErrorText] = useState("");
   const [progress, setProgress] = useState<
     RescheduleChannelScheduledPostProgress[]
   >([]);
@@ -35,124 +38,154 @@ export function RescheduleChannelPostsButton({
   const [lastHeartbeatAt, setLastHeartbeatAt] = useState<number | null>(null);
   const pendingPostIds = useRef<string[] | null>(null);
   const nextPostIndex = useRef(0);
-  const reschedule = useMutation({
-    mutationFn: async () => {
-      if (!pendingPostIds.current) {
-        setProgress([]);
-        setProgressCurrent(0);
-        setLastHeartbeatAt(null);
-        const plan =
-          await telegramChannelsApi.listChannelRescheduleCandidates(channelId);
-        pendingPostIds.current = plan.postIds;
-        nextPostIndex.current = 0;
-        setProgressTotal(plan.postIds.length);
-      }
-      const postIds = pendingPostIds.current;
-      setProgressTotal(postIds.length);
-      setProgressCurrent(nextPostIndex.current);
+  const pending = action.pending;
+  const execute = async () => {
+    if (!pendingPostIds.current) {
+      setProgress([]);
+      setProgressCurrent(0);
       setLastHeartbeatAt(null);
-      const aggregate = {
-        action: "RESCHEDULE_CHANNEL_SCHEDULED_POSTS" as const,
-        channelId,
-        rescheduledCount: 0,
-        returnedToDraftCount: 0,
-        alreadyPublishedCount: 0,
-        locallyScheduledCount: 0,
-        nativelyScheduledCount: 0,
-        failedCount: 0,
-        failedPostIds: [] as string[],
-      };
-      if (!postIds.length) return aggregate;
-
-      for (
-        let start = nextPostIndex.current;
-        start < postIds.length;
-        start += RESCHEDULE_BATCH_SIZE
-      ) {
-        const batch = postIds.slice(start, start + RESCHEDULE_BATCH_SIZE);
-        const result =
-          await telegramChannelsApi.rescheduleChannelScheduledPosts(
-            channelId,
-            batch,
-            (item, currentCount) => {
-              setProgressCurrent((current) =>
-                Math.max(current, start + currentCount),
-              );
-              setProgress((current) => {
-                if (!item.postId)
-                  return [...current.filter((entry) => entry.postId), item];
-                const existing = current.findIndex(
-                  (entry) => entry.postId === item.postId,
-                );
-                if (existing < 0) return [...current, item];
-                return current.map((entry, index) =>
-                  index === existing ? item : entry,
-                );
-              });
-            },
-            { onHeartbeat: () => setLastHeartbeatAt(Date.now()) },
-          );
-        if (result.results?.length)
-          setProgress((current) => {
-            const outcomes = new Map(
-              current
-                .filter((entry) => entry.postId)
-                .map((entry) => [entry.postId, entry]),
-            );
-            result.results!.forEach((entry) =>
-              outcomes.set(entry.postId, entry),
-            );
-            return [...outcomes.values()];
-          });
-        setProgressCurrent(start + batch.length);
-        aggregate.rescheduledCount += result.rescheduledCount;
-        aggregate.returnedToDraftCount += result.returnedToDraftCount;
-        aggregate.alreadyPublishedCount += result.alreadyPublishedCount;
-        aggregate.locallyScheduledCount += result.locallyScheduledCount;
-        aggregate.nativelyScheduledCount += result.nativelyScheduledCount ?? 0;
-        aggregate.failedCount += result.failedCount;
-        aggregate.failedPostIds.push(...result.failedPostIds);
-        nextPostIndex.current = start + batch.length;
-      }
-      pendingPostIds.current = aggregate.failedPostIds.length
-        ? aggregate.failedPostIds
-        : null;
+      const plan =
+        await telegramChannelsApi.listChannelRescheduleCandidates(channelId);
+      pendingPostIds.current = plan.postIds;
       nextPostIndex.current = 0;
-      return aggregate;
-    },
-    onSuccess: async (result) => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.managedLists(channelId),
-        }),
-        invalidateManagedPostScheduleReads(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.managedHistories(channelId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.linkTargets(channelId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.postGroups(channelId),
-        }),
-      ]);
-      setOpen(true);
-      pushToast(
-        t("telegram.posts.support.rescheduleResult", {
-          rescheduled: result.rescheduledCount,
-          drafts: result.returnedToDraftCount,
-          published: result.alreadyPublishedCount,
-          preserved: result.locallyScheduledCount,
-          nativePreserved: result.nativelyScheduledCount,
-          failed: result.failedCount,
-        }),
-        result.failedCount ? "error" : "success",
-        9000,
+      setProgressTotal(plan.postIds.length);
+    }
+    const postIds = pendingPostIds.current;
+    setProgressTotal(postIds.length);
+    setProgressCurrent(nextPostIndex.current);
+    setLastHeartbeatAt(null);
+    const aggregate = {
+      action: "RESCHEDULE_CHANNEL_SCHEDULED_POSTS" as const,
+      channelId,
+      rescheduledCount: 0,
+      returnedToDraftCount: 0,
+      alreadyPublishedCount: 0,
+      locallyScheduledCount: 0,
+      nativelyScheduledCount: 0,
+      failedCount: 0,
+      failedPostIds: [] as string[],
+    };
+    if (!postIds.length) return aggregate;
+
+    for (
+      let start = nextPostIndex.current;
+      start < postIds.length;
+      start += RESCHEDULE_BATCH_SIZE
+    ) {
+      const batch = postIds.slice(start, start + RESCHEDULE_BATCH_SIZE);
+      const result = await telegramChannelsApi.rescheduleChannelScheduledPosts(
+        channelId,
+        batch,
+        (item, currentCount) => {
+          setProgressCurrent((current) =>
+            Math.max(current, start + currentCount),
+          );
+          setProgress((current) => {
+            if (!item.postId)
+              return [...current.filter((entry) => entry.postId), item];
+            const existing = current.findIndex(
+              (entry) => entry.postId === item.postId,
+            );
+            if (existing < 0) return [...current, item];
+            return current.map((entry, index) =>
+              index === existing ? item : entry,
+            );
+          });
+        },
+        { onHeartbeat: () => setLastHeartbeatAt(Date.now()) },
       );
-    },
-    onError: () =>
-      pushToast(t("telegram.posts.support.rescheduleError"), "error", 7000),
-  });
+      if (result.results?.length)
+        setProgress((current) => {
+          const outcomes = new Map(
+            current
+              .filter((entry) => entry.postId)
+              .map((entry) => [entry.postId, entry]),
+          );
+          result.results!.forEach((entry) => outcomes.set(entry.postId, entry));
+          return [...outcomes.values()];
+        });
+      setProgressCurrent(start + batch.length);
+      aggregate.rescheduledCount += result.rescheduledCount;
+      aggregate.returnedToDraftCount += result.returnedToDraftCount;
+      aggregate.alreadyPublishedCount += result.alreadyPublishedCount;
+      aggregate.locallyScheduledCount += result.locallyScheduledCount;
+      aggregate.nativelyScheduledCount += result.nativelyScheduledCount ?? 0;
+      aggregate.failedCount += result.failedCount;
+      aggregate.failedPostIds.push(...result.failedPostIds);
+      nextPostIndex.current = start + batch.length;
+    }
+    pendingPostIds.current = aggregate.failedPostIds.length
+      ? aggregate.failedPostIds
+      : null;
+    nextPostIndex.current = 0;
+    return aggregate;
+  };
+
+  const invalidateReads = () =>
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.managedLists(channelId),
+      }),
+      invalidateManagedPostScheduleReads(queryClient, channelId),
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.managedHistories(channelId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.linkTargets(channelId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.postGroups(channelId),
+      }),
+    ]);
+
+  const resultMessage = (result: Awaited<ReturnType<typeof execute>>) =>
+    t("telegram.posts.support.rescheduleResult", {
+      rescheduled: result.rescheduledCount,
+      drafts: result.returnedToDraftCount,
+      published: result.alreadyPublishedCount,
+      preserved: result.locallyScheduledCount,
+      nativePreserved: result.nativelyScheduledCount,
+      failed: result.failedCount,
+    });
+
+  const close = () => {
+    if (action.pending) return;
+    setOpen(false);
+    setErrorText("");
+    if (!pendingPostIds.current) {
+      setProgress([]);
+      setProgressCurrent(0);
+      setProgressTotal(0);
+    }
+  };
+
+  const start = async () => {
+    setErrorText("");
+    const outcome = await action.run(execute, {
+      // A partial failure keeps the window, so only a clean run shows the success alert.
+      successMessage: (result) =>
+        result.failedCount ? "" : resultMessage(result),
+      errorMessage: t("telegram.posts.support.rescheduleError"),
+    });
+    if (outcome.status === "error") {
+      setErrorText(
+        outcome.error instanceof Error
+          ? outcome.error.message
+          : t("telegram.posts.support.rescheduleError"),
+      );
+      return;
+    }
+    if (outcome.status !== "success") return;
+    await invalidateReads();
+    if (outcome.value.failedCount) {
+      pushToast(resultMessage(outcome.value), "error");
+      return;
+    }
+    setOpen(false);
+    setProgress([]);
+    setProgressCurrent(0);
+    setProgressTotal(0);
+  };
 
   return (
     <>
@@ -161,17 +194,32 @@ export function RescheduleChannelPostsButton({
         variant="secondary"
         className="h-[42px] shrink-0"
         onClick={() => setOpen(true)}
-        disabled={reschedule.isPending}
+        disabled={pending}
       >
         <CalendarClock size={17} /> {t("telegram.posts.support.rescheduleAll")}
       </Button>
       <Modal
         open={open}
-        onClose={() => {
-          if (!reschedule.isPending) setOpen(false);
-        }}
+        onClose={close}
         title={t("telegram.posts.support.rescheduleAll")}
         size="sm"
+        loading={pending}
+        footer={
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              loading={pending}
+              disabled={pending}
+              className="w-full sm:w-auto"
+              onClick={start}
+            >
+              <RotateCw size={16} />
+              <span className="min-w-0 whitespace-normal">
+                {t("telegram.posts.support.rescheduleAll")}
+              </span>
+            </Button>
+          </div>
+        }
       >
         <div className="space-y-4">
           <p className="text-sm text-neutral-300">
@@ -179,14 +227,10 @@ export function RescheduleChannelPostsButton({
               channel: channelTitle,
             })}
           </p>
-          {reschedule.error ? (
-            <p className="text-sm text-rose-300">
-              {reschedule.error instanceof Error
-                ? reschedule.error.message
-                : t("telegram.posts.support.rescheduleError")}
-            </p>
+          {errorText ? (
+            <p className="text-sm text-rose-300">{errorText}</p>
           ) : null}
-          {progress.length > 0 || reschedule.isPending ? (
+          {progress.length > 0 || pending ? (
             <section
               className="max-h-72 space-y-2 overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-950/60 p-3"
               aria-live="polite"
@@ -197,7 +241,7 @@ export function RescheduleChannelPostsButton({
                   total: progressTotal,
                 })}
               </p>
-              {reschedule.isPending && lastHeartbeatAt ? (
+              {pending && lastHeartbeatAt ? (
                 <p className="text-xs text-neutral-400" aria-live="polite">
                   {t("telegram.posts.support.telegramConnectionActive")}
                 </p>
@@ -275,24 +319,6 @@ export function RescheduleChannelPostsButton({
               ))}
             </section>
           ) : null}
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={reschedule.isPending}
-              className="w-full sm:w-auto"
-              onClick={() => reschedule.mutate()}
-            >
-              <RotateCw
-                size={16}
-                className={reschedule.isPending ? "animate-spin" : ""}
-              />
-              <span className="min-w-0 whitespace-normal">
-                {reschedule.isPending
-                  ? t("telegram.posts.support.rescheduling")
-                  : t("telegram.posts.support.rescheduleAll")}
-              </span>
-            </Button>
-          </div>
         </div>
       </Modal>
     </>
