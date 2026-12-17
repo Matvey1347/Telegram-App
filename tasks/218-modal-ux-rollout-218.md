@@ -3,7 +3,7 @@ id: 218
 title: Единый UX сохранения в модалках: Nexeloq Telegram: каналы (настройки, синхронизация, аналитика, сети, экспорт, инвайт-ссылки) (часть 1)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 218
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -28,3 +28,5 @@ estimate: 3
 - `apps/web/src/components/features/telegram/telegram/telegram-channel-export-modal.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
+
+проверено: 2026-12-17 UTC, версия a4256f84c1e6d4d4501c42d531ec7d2e89526c7f, на проде в workspace Test (канал Test 2) открыто «Channel settings»: ввод в Short description и Save показал лоадер по центру тела окна при видимых хедере и футере (Cancel/Save disabled, Save с лоадером), без Processing/loading-тоста; после успеха окно закрылось, единственный алерт «Channel settings saved», значение сохранилось. Тестовое значение удалено через то же окно и проверено (поле пустое). Ветка ошибки на проде не воспроизводилась (покрыта регрессионными тестами PR #651); вложенное окно presentation-settings проверено только тестами.

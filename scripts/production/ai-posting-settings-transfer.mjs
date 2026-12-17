@@ -86,6 +86,29 @@ const canonical = (value) =>
       : JSON.stringify(value ?? null);
 export const contentHash = (value) =>
   createHash("sha256").update(canonical(value)).digest("hex");
+/** Prod assigns fresh ids to the spheres, rubrics and lengths it recreates on every save, so after a write
+ * the content is compared without the ids of list rows (names, order and all other fields still count). */
+const rowsWithoutIds = (value) =>
+  Array.isArray(value)
+    ? value.map((item) =>
+        item && typeof item === "object" && !Array.isArray(item)
+          ? Object.fromEntries(
+              Object.entries(item).filter(([key]) => key !== "id"),
+            )
+          : item,
+      )
+    : value;
+const sameContent = (a, b) =>
+  contentHash(
+    Object.fromEntries(
+      Object.entries(a).map(([k, v]) => [k, rowsWithoutIds(v)]),
+    ),
+  ) ===
+  contentHash(
+    Object.fromEntries(
+      Object.entries(b).map(([k, v]) => [k, rowsWithoutIds(v)]),
+    ),
+  );
 
 export function transferConfiguration(prod, source) {
   const next = { ...prod };
@@ -223,7 +246,8 @@ export async function run(options, io) {
     const { settings, workspaceId } = await identify(io.api, expected);
     if (
       settings.configurationVersion !== receipt.writtenVersion ||
-      contentHash(settings.configuration) !== receipt.writtenHash
+      (receipt.stateVerified !== false &&
+        contentHash(settings.configuration) !== receipt.writtenHash)
     ) {
       io.log(
         settingsDiff(
@@ -243,7 +267,18 @@ export async function run(options, io) {
       body: writeBody(before.configuration, settings.configurationVersion),
     });
     const after = (await identify(io.api, expected)).settings;
-    if (contentHash(after.configuration) !== before.configurationHash)
+    if (
+      !sameContent(
+        // prod fills defaults for keys a never-configured channel did not have; every key of "before" must match
+        Object.fromEntries(
+          Object.keys(before.configuration).map((key) => [
+            key,
+            after.configuration[key],
+          ]),
+        ),
+        before.configuration,
+      )
+    )
       throw new Error(
         `После отката конфигурация не совпадает со снимком «до» (sha256 отличается):\n${settingsDiff(before.configuration, after.configuration).join("\n") || "отличается порядок элементов"}`,
       );
@@ -321,7 +356,7 @@ export async function run(options, io) {
     options.out,
     `receipt-${expected.channelId}-${stamp}.json`,
   );
-  io.writeJson(receiptPath, {
+  const receipt = {
     kind: "ai-posting-settings-receipt",
     ...expected,
     snapshotPath: resolve(options.snapshot),
@@ -329,7 +364,10 @@ export async function run(options, io) {
     writtenVersion: written.configurationVersion,
     writtenHash: contentHash(written.configuration),
     writtenConfiguration: written.configuration,
-  });
+    // false until the state is re-read after the write: the PUT response may only echo the request
+    stateVerified: false,
+  };
+  io.writeJson(receiptPath, receipt);
   // The receipt is saved before any further read: rollback must stay possible if that read fails.
   const after = (await identify(io.api, expected)).settings;
   if (after.configurationVersion !== written.configurationVersion) {
@@ -338,6 +376,14 @@ export async function run(options, io) {
     );
     return { code: 2, receiptPath };
   }
+  // The PUT response may echo the request (new row ids, default lengths are only assigned on save), so the
+  // receipt must hold what prod really stores: rollback compares against this, not against the echo.
+  io.writeJson(receiptPath, {
+    ...receipt,
+    stateVerified: true,
+    writtenHash: contentHash(after.configuration),
+    writtenConfiguration: after.configuration,
+  });
   const pick = (value) =>
     Object.fromEntries(
       TRANSFER_FIELDS.filter((key) => Object.hasOwn(target, key)).map((key) => [
@@ -345,13 +391,12 @@ export async function run(options, io) {
         value[key],
       ]),
     );
-  const left =
-    contentHash(pick(target)) === contentHash(pick(after.configuration))
-      ? []
-      : [
-          settingsDiff(pick(target), pick(after.configuration)).join("\n") ||
-            "отличается порядок элементов",
-        ];
+  const left = sameContent(pick(target), pick(after.configuration))
+    ? []
+    : [
+        settingsDiff(pick(target), pick(after.configuration)).join("\n") ||
+          "отличается порядок элементов",
+      ];
   io.log(
     `записано: версия ${settings.configurationVersion} → ${after.configurationVersion}; квитанция для отката: ${receiptPath}`,
   );
