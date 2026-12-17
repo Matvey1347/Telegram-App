@@ -20,6 +20,9 @@ vi.mock("@/providers/i18n-provider", () => ({
   useI18n: () => ({ t: (key: string) => key, locale: "en" }),
   useOptionalI18n: () => null,
 }));
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
+}));
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: PropsWithChildren) => <>{children}</>,
 }));
