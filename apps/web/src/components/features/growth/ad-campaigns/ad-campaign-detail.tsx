@@ -30,6 +30,7 @@ import {
   InfoRow,
 } from "./ad-campaign-detail-panels";
 
+import { RetentionPanel } from "./ad-campaign-retention-panel";
 import { displayCampaignTitle } from "./campaign-display-title";
 
 function errorMessage(error: unknown, fallback: string) {
@@ -56,6 +57,10 @@ function AdCampaignDetailContent({ id }: { id: string }) {
     queryKey: adCampaignKeys.detail(id, displayCurrency),
     queryFn: () => adCampaignsApi.get(id, displayCurrency),
     enabled: Boolean(displayCurrency),
+  });
+  const { data: retention, isLoading: retentionLoading } = useQuery({
+    queryKey: adCampaignKeys.retention(id),
+    queryFn: () => adCampaignsApi.retention(id),
   });
   const recalcMutation = useMutation({
     mutationFn: () => adCampaignsApi.recalculateAnalytics(id),
@@ -135,6 +140,7 @@ function AdCampaignDetailContent({ id }: { id: string }) {
 
           <AnalyticsPanel campaign={campaign} />
           <AdmissionViewAnalyticsPanel campaign={campaign} />
+          <RetentionPanel data={retention} isLoading={retentionLoading} />
 
           <section className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
             <Card>

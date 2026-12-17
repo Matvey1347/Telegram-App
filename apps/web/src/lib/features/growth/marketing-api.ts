@@ -7,6 +7,7 @@ import type {
   AdCampaignAnalyticsInput,
   AdCampaignAnalyticsSummary,
   AdCampaignInviteLinkHistory,
+  AdCampaignRetention,
   AdCampaignInviteLinkRefreshProgress,
   AdCampaignInviteLinkRefreshResult,
   AdCampaignPerformanceSummary,
@@ -159,6 +160,9 @@ export function createMarketingApi({
           { params },
         )
       ).data,
+    retention: async (id: string) =>
+      (await api.get<AdCampaignRetention>(`/ad-campaigns/${id}/retention`))
+        .data,
     inviteLinkHistory: async (id: string, limit = 120) =>
       (
         await api.get<AdCampaignInviteLinkHistory>(
