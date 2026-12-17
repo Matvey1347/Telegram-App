@@ -92,7 +92,7 @@
 | 20 | Nexeloq | 1 | Own channels promoted: промо как в ВП и ссылки по каналам | на проде, идёт проверка агентом | — | 4 |
 | 244 | Nexeloq | 1 | Повтор задачи 20: own channels promoted не создаётся на проде (Create молча отказывает) | в очереди | apps/web/src/components/features/growth/ad-campaigns/cross-promotion-plan-modal.tsx, apps/web/src/components/features/growth/ad-campaigns/cross-promotion-submit-validation.ts, apps/web/src/components/features/growth/ad-campaigns/own-promotion-publications.ts | 20 |
 | 71 | Nexeloq | 1 | ВП: обновление сохранённого черновика не сохраняется | проверено на проде | PR #73 | — |
-| 21 | Nexeloq | 1 | ВП: убрать partner channels | в работе | issue #343 | 1 |
+| 21 | Nexeloq | 1 | ВП: убрать partner channels | на проде, идёт проверка агентом | issue #343 | 1 |
 | 22 | Nexeloq | 1 | Кампании: клик открывает редактирование, высота поля промо | проверено на проде | commit c7735605 | — |
 | 23 | Nexeloq | 1 | Финансовый бот: AI-расходы не попадают в админку | на проде, идёт проверка агентом | PR #49 | — |
 | 155 | Nexeloq | 1 | Повтор задачи 23 — учёт успешного AI-запроса Groshly | на проде, идёт проверка агентом | Issue #474, PR #49, PR #676 | — |
