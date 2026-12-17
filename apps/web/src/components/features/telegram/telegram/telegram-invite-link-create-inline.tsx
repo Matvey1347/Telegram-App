@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Slider from "@radix-ui/react-slider";
 import { CirclePlus } from "lucide-react";
@@ -100,12 +100,15 @@ export function TelegramInviteLinkCreateInline({
   open: controlledOpen,
   onOpenChange,
   initialTitle = "",
+  onPendingChange,
 }: {
   channelId: string;
   onCreated: (link: TelegramInviteLink) => void;
   open?: boolean;
   initialTitle?: string;
   onOpenChange?: (open: boolean) => void;
+  /** Lets a host window show its own body loader while Telegram creates the link. */
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -169,6 +172,9 @@ export function TelegramInviteLinkCreateInline({
       });
     },
   });
+  useEffect(() => {
+    onPendingChange?.(create.isPending);
+  }, [create.isPending, onPendingChange]);
   function submit() {
     if (!selectedAccount) return;
     create.mutate({
