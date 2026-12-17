@@ -202,7 +202,7 @@
 | 235 | Groshly | 2 | Единый UX сохранения в модалках: Groshly: остаток 227 (долги: создание/погашение; регулярные платежи) | на проде, идёт проверка агентом | задача 227, задача 210, docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 227 |
 | 236 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq перекрёстное продвижение (часть 1б, остаток задачи 224) | в очереди | задача 224, задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback» | 224 |
 | 240 | Nexeloq | 2 | Единый UX сохранения в модалках: остаток задачи 216 (ссылка на пост Telegram, ручная коррекция аналитики, восстановление из истории) | в очереди | задача 216 (срез 1: перенос, группы, публикация, расписание, сброс в черновики), задача 210 | 216 |
-| 245 | Nexeloq | 2 | Сверка публикаций — сводка и аватары внутри цитаты | в работе | задача 150; PR #590; apps/api/src/domains/operations/notifications/publication-check-message.ts | 150 |
+| 245 | Nexeloq | 2 | Сверка публикаций — сводка и аватары внутри цитаты | на проде, идёт проверка агентом | PR #742; задача 150; PR #590; apps/api/src/domains/operations/notifications/publication-check-message.ts | 150 |
 | 9161 | Nexeloq | 2 | Единый UX сохранения в модалках: Nexeloq Telegram: каналы (часть 2: sync-scope, economics, reimport-delete, system-bot, traffic-attribution, hypotheses, export) | в очереди | — | 218 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | в очереди | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | в очереди | — | 9 |
