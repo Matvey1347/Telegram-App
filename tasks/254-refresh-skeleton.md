@@ -3,7 +3,7 @@ id: 254
 title: Срочно: обновление (pull-to-refresh и кнопка) заново тянет все данные и показывает skeleton
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 254
 depends: []
 origin: owner

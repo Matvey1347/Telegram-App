@@ -548,6 +548,7 @@ export function CrossPromotionPlanModal({
           ? cause.message
           : "Could not create and schedule this placement.",
       );
+    } finally {
       submittingScheduleRef.current = false;
       setSubmittingSchedule(false);
     }
