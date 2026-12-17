@@ -27,6 +27,7 @@ describe("useLastPageMemory", () => {
     replace.mockClear();
     sessionStorage.clear();
     document.cookie = `${cookieName}=; Path=/; Max-Age=0`;
+    document.cookie = `${rememberedTabCookieName("lastpage", "ws2")}=; Path=/; Max-Age=0`;
     window.history.replaceState(null, "", "/");
   });
 
@@ -63,11 +64,31 @@ describe("useLastPageMemory", () => {
 
     vi.resetModules();
     sessionStorage.clear();
+    document.cookie = `${cookieName}=${encodeURIComponent("/trash")}; Path=/`;
     await mount();
     expect(replace).toHaveBeenCalledTimes(1);
     // Same launch, user opens "/" again from the sidebar: no second redirect.
     vi.resetModules();
     await mount();
     expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers the dashboard as the last page", async () => {
+    currentPath = "/";
+    await mount();
+    expect(decodeURIComponent(readCookie() ?? "")).toBe(`${cookieName}=/`);
+  });
+
+  it("does not stamp the old path onto a newly selected workspace", async () => {
+    const { useLastPageMemory } = await import("./use-last-page-memory");
+    function Fixture({ ws }: { ws: string }) {
+      useLastPageMemory(ws);
+      return null;
+    }
+    currentPath = "/trash";
+    const view = render(<Fixture ws="ws1" />);
+    view.rerender(<Fixture ws="ws2" />);
+    expect(document.cookie).not.toContain(rememberedTabCookieName("lastpage", "ws2"));
+    document.cookie = `${rememberedTabCookieName("lastpage", "ws2")}=; Path=/; Max-Age=0`;
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { isRememberablePath, LAST_PAGE_SCOPE, resolveLaunchRedirect } from "@/lib/last-page";
 import { readRememberedTab, writeRememberedTab } from "@/lib/remembered-tab-cookie";
@@ -33,6 +33,7 @@ let handledInThisPageLoad = false;
 export function useLastPageMemory(workspaceId: string | null | undefined) {
   const pathname = usePathname();
   const router = useRouter();
+  const lastSeen = useRef<{ workspaceId: string; pathname: string } | null>(null);
 
   useLayoutEffect(() => {
     if (!workspaceId || !pathname) return;
@@ -52,6 +53,12 @@ export function useLastPageMemory(workspaceId: string | null | undefined) {
         }
       }
     }
-    if (isRememberablePath(pathname)) writeRememberedTab(LAST_PAGE_SCOPE, workspaceId, pathname);
+    // A workspace switch keeps the old URL for a moment: do not stamp it onto the new workspace.
+    const switchedWorkspaceOnly =
+      lastSeen.current && lastSeen.current.workspaceId !== workspaceId && lastSeen.current.pathname === pathname;
+    lastSeen.current = { workspaceId, pathname };
+    if (switchedWorkspaceOnly) return;
+    // The dashboard "/" is a valid last page too (it overrides an older remembered page).
+    if (pathname === "/" || isRememberablePath(pathname)) writeRememberedTab(LAST_PAGE_SCOPE, workspaceId, pathname);
   }, [pathname, workspaceId, router]);
 }
