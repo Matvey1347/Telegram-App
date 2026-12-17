@@ -295,9 +295,15 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
 
     it('reports the limited senders, token evidence from another channel and the channel slot', async () => {
       await floodWith(0, 'primary-bot');
-      expect(
-        await journal.rateLimitedSenders(postId, workspaceId, channelId),
-      ).toEqual(['BOT:primary-bot']);
+      const limited = await journal.rateLimitedSenders(
+        postId,
+        workspaceId,
+        channelId,
+      );
+      expect(limited.senders).toEqual(['BOT:primary-bot']);
+      expect(limited.pauseMs).toBeGreaterThan(59_000);
+      // A rejected request is not a delivered message: the slot is still free.
+      expect(await journal.channelSlotFree(channelId)).toBe(true);
       expect(
         await journal.tokenRateLimitedElsewhere('primary-bot', channelId),
       ).toBe(false);

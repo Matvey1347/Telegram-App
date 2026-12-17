@@ -441,7 +441,9 @@ export class TelegramManagedPostRevisionStore {
   ) {
     const unavailable = () => {
       if (requirePersistence)
-        throw new ConflictException('The original schedule could not be recorded in a post revision.');
+        throw new ConflictException(
+          'The original schedule could not be recorded in a post revision.',
+        );
     };
     const storageAvailable = await this.hasManagedPostRevisionStorage(client);
     if (!storageAvailable) return unavailable();

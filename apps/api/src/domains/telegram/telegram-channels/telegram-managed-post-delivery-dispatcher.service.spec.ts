@@ -27,7 +27,9 @@ function setup(state = 'READY') {
   const journal = {
     summarise: jest.fn().mockResolvedValue({ state, retryAt: null }),
     refusedSenders: jest.fn().mockResolvedValue(['BOT:primary']),
-    rateLimitedSenders: jest.fn().mockResolvedValue([]),
+    rateLimitedSenders: jest
+      .fn()
+      .mockResolvedValue({ senders: [], pauseMs: 0 }),
     tokenRateLimitedElsewhere: jest.fn().mockResolvedValue(true),
     channelSlotFree: jest.fn().mockResolvedValue(true),
   };
@@ -178,7 +180,10 @@ describe('durable publication dispatch', () => {
       const test = setup('RETRY');
       const retryAt = new Date(Date.now() + 60_000);
       test.journal.summarise.mockResolvedValue({ state: 'RETRY', retryAt });
-      test.journal.rateLimitedSenders.mockResolvedValue(['BOT:primary']);
+      test.journal.rateLimitedSenders.mockResolvedValue({
+        senders: ['BOT:primary'],
+        pauseMs: 60_000,
+      });
       test.publication.publishManagedPost
         .mockRejectedValueOnce(new Error('Too Many Requests'))
         .mockResolvedValue({ status: 'PUBLISHED' });
@@ -191,6 +196,21 @@ describe('durable publication dispatch', () => {
       await flush();
       expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
       expect(test.alerts.notify).not.toHaveBeenCalled();
+    });
+
+    it('switches for a pause of exactly the tolerance, whatever is left of it by now', async () => {
+      const { test } = limited();
+      test.journal.rateLimitedSenders.mockResolvedValue({
+        senders: ['BOT:primary'],
+        pauseMs: 10_000,
+      });
+      test.journal.summarise.mockResolvedValue({
+        state: 'RETRY',
+        retryAt: new Date(Date.now() + 4_000),
+      });
+      await test.service.dispatch(post);
+      await flush();
+      expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
     });
 
     it('excludes the limited bot and authorises handing over only its operation', async () => {
@@ -234,9 +254,9 @@ describe('durable publication dispatch', () => {
       [
         'a pause shorter than the tolerance',
         (t: ReturnType<typeof limited>['test']) =>
-          t.journal.summarise.mockResolvedValue({
-            state: 'RETRY',
-            retryAt: new Date(Date.now() + 2_000),
+          t.journal.rateLimitedSenders.mockResolvedValue({
+            senders: ['BOT:primary'],
+            pauseMs: 9_999,
           }),
       ],
     ])('waits for retry_after for %s', async (_name, arrange) => {

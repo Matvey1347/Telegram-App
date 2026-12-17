@@ -115,9 +115,8 @@ export class TelegramManagedPostDeliveryDispatcherService {
   }
 
   /** The 429 senders a reserve may replace for this post; empty means wait. */
-  private async reserveAfterRateLimit(post: Post, retryAt: Date | null) {
-    if (!retryAt) return [];
-    const senders = await this.journal.rateLimitedSenders(
+  private async reserveAfterRateLimit(post: Post) {
+    const { senders, pauseMs } = await this.journal.rateLimitedSenders(
       post.id,
       post.workspaceId,
       post.telegramChannelId,
@@ -151,7 +150,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
     );
     return shouldSwitchAfterRateLimit({
       priority,
-      delayMs: retryAt.getTime() - Date.now(),
+      delayMs: pauseMs,
       tokenScoped,
       channelSlotFree,
       alreadySwitched: false,
@@ -234,10 +233,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
           // A confirmed 429 may hand only the rejected operation to a reserve,
           // once per claim and only when plan 5.5 allows; otherwise it waits.
           if (!refused && after.state === 'RETRY' && rateSwitches === 0) {
-            const limited = await this.reserveAfterRateLimit(
-              post,
-              after.retryAt,
-            );
+            const limited = await this.reserveAfterRateLimit(post);
             if (limited.length) {
               rateSwitches += 1;
               for (const sender of limited) {

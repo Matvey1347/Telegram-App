@@ -327,9 +327,25 @@ export class TelegramManagedPostSendJournalService {
         status: 'REJECTED',
         errorCode: 429,
       },
-      select: { sourceType: true, sourceId: true },
+      select: {
+        sourceType: true,
+        sourceId: true,
+        retryAt: true,
+        updatedAt: true,
+      },
     });
-    return [...new Set(rows.map((row) => `${row.sourceType}:${row.sourceId}`))];
+    return {
+      senders: [
+        ...new Set(rows.map((row) => `${row.sourceType}:${row.sourceId}`)),
+      ],
+      // The pause Telegram asked for, not what is left of it by now.
+      pauseMs: Math.max(
+        0,
+        ...rows.map((row) =>
+          row.retryAt ? row.retryAt.getTime() - row.updatedAt.getTime() : 0,
+        ),
+      ),
+    };
   }
 
   /** The same token was limited in another channel just now: a token-wide limit. */
@@ -354,13 +370,15 @@ export class TelegramManagedPostSendJournalService {
     return Boolean(row);
   }
 
-  /** No send of this channel started or was confirmed within its one-second pace. */
+  /** No send of this channel started within its one-second pace. */
   async channelSlotFree(channelId: string, now = new Date()) {
     const row = await this.prisma.telegramManagedPostSendOperation.findFirst({
       where: {
         channelId,
-        status: { in: ['STARTED', 'ACKED'] },
-        updatedAt: { gt: new Date(now.getTime() - CHANNEL_SEND_SLOT_MS) },
+        // A refused or rejected request is not a delivered message; an
+        // uncertain one may be.
+        status: { in: ['STARTED', 'ACKED', 'UNKNOWN'] },
+        startedAt: { gt: new Date(now.getTime() - CHANNEL_SEND_SLOT_MS) },
       },
       select: { id: true },
     });
