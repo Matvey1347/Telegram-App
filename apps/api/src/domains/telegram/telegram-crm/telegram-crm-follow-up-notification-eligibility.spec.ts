@@ -64,6 +64,17 @@ describe('shared follow-up eligibility at publication and ready dispatch', () =>
       select: { id: true, contactId: true },
     });
   });
+  it('allows the reminder when the origin account is disconnected or CRM sync is off', async () => {
+    const { allowed, tx } = setup();
+    // The store only returns the conversation if the query does not filter by account state.
+    tx.telegramCrmConversation.findMany.mockImplementation(
+      async (args: { where: { mtprotoAccount?: unknown } }) =>
+        args.where.mtprotoAccount === undefined
+          ? [{ id: 'conversation-a', contactId: 'client-a' }]
+          : [],
+    );
+    expect((await allowed()).has('notification-a')).toBe(true);
+  });
   it.each(['archived', 'reassigned'])(
     'vetoes an %s origin while retaining the task record',
     async (reason) => {
