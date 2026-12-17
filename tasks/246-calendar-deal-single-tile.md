@@ -3,7 +3,7 @@ id: 246
 title: Календарь: одна рекламная сделка одной плиткой, а не по каналам
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 0
 depends: [159]
 links: задача 159, PR #530; слова владельца 2026-12-17 (скриншот календаря, 16 декабря, 18:30)
