@@ -10,6 +10,7 @@ describe('PromosController write authorization', () => {
       setArchived: jest.fn().mockResolvedValue({}),
       remove: jest.fn().mockResolvedValue({}),
       findAll: jest.fn().mockResolvedValue([]),
+      uploadPromoImage: jest.fn().mockResolvedValue('url'),
     };
     const authorization = {
       require: jest.fn(async (_u: string, key: string) => {
@@ -29,6 +30,8 @@ describe('PromosController write authorization', () => {
     await expect(controller.update(user, 'p1', d)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.archive(user, 'p1', true)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(controller.remove(user, 'p1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.uploadImage(user, {} as never)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(service.uploadPromoImage).not.toHaveBeenCalled();
     expect(service.create).not.toHaveBeenCalled();
     expect(service.remove).not.toHaveBeenCalled();
     await controller.findAll(user, {} as never);
@@ -44,5 +47,24 @@ describe('PromosController write authorization', () => {
     await controller.archive(user, 'p1', true);
     await controller.remove(user, 'p1');
     expect(service.remove).toHaveBeenCalled();
+  });
+
+  it('each endpoint requires its own permission key', async () => {
+    const d = {} as never;
+    const cases: Array<[string, (c: PromosController) => Promise<unknown>]> = [
+      ['advertising.create', (c) => c.create(user, d)],
+      ['advertising.create', (c) => c.uploadImage(user, {} as never)],
+      ['advertising.editAny', (c) => c.update(user, 'p1', d)],
+      ['advertising.editAny', (c) => c.archive(user, 'p1', true)],
+      ['advertising.deleteAny', (c) => c.remove(user, 'p1')],
+    ];
+    for (const [key, call] of cases) {
+      const { controller } = setup([key]);
+      await expect(call(controller)).resolves.not.toBeUndefined();
+      const others = setup(
+        ['advertising.create', 'advertising.editAny', 'advertising.deleteAny'].filter((k) => k !== key),
+      );
+      await expect(call(others.controller)).rejects.toBeInstanceOf(ForbiddenException);
+    }
   });
 });
