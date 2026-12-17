@@ -2,6 +2,9 @@ import { TelegramChannelReadModelsService } from './telegram-channel-read-models
 
 describe('TelegramChannelReadModelsService', () => {
   it('hydrates invite-link creator avatars in the paginated read model', async () => {
+    const statsForLinks = jest.fn().mockResolvedValue(
+      new Map([['link-1', { joined: 4, left: 1, unsubscribePercent: 25 }]]),
+    );
     const attachInviteLinkHistories = jest.fn(
       async (_workspaceId: string, _channelId: string, links: unknown[]) =>
         links,
@@ -45,6 +48,7 @@ describe('TelegramChannelReadModelsService', () => {
           audienceTransferInviteLinkId: 'link-1',
         }),
       } as never,
+      { statsForLinks } as never,
     );
 
     const result = await service.inviteLinks('user-1', 'channel-1');
@@ -66,8 +70,11 @@ describe('TelegramChannelReadModelsService', () => {
         isDefaultForBot: true,
         isDefaultForBroadcast: true,
         isDefaultForAudienceTransfer: true,
+        membership: { joined: 4, left: 1, unsubscribePercent: 25 },
       }),
     );
+    expect(statsForLinks).toHaveBeenCalledTimes(1);
+    expect(statsForLinks).toHaveBeenCalledWith('workspace-1', ['link-1']);
   });
 
   it('loads only the selected/default option without hydrating histories', async () => {
@@ -108,6 +115,7 @@ describe('TelegramChannelReadModelsService', () => {
           defaultInviteLinkId: 'default-link',
         }),
       } as never,
+      {} as never,
     );
 
     const result = await service.inviteLinksForSelect('user-1', 'channel-1', {
@@ -162,6 +170,7 @@ describe('TelegramChannelReadModelsService', () => {
           mutualPromotionInviteLinkIds: ['saved-vp-link'],
         }),
       } as never,
+      {} as never,
     );
 
     await service.inviteLinksForSelect('user-1', 'channel-1', {

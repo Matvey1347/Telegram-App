@@ -33,6 +33,8 @@ interface PublisherSourceInput {
   hasInlineButtons: boolean;
   scheduleAt?: Date;
   requireTelegramNativeSchedule: boolean;
+  // Senders that already refused this publication during the current claim.
+  refusedSenders?: ReadonlySet<string>;
 }
 
 export async function resolveManagedPostPublisherSource({
@@ -46,6 +48,7 @@ export async function resolveManagedPostPublisherSource({
   hasInlineButtons,
   scheduleAt,
   requireTelegramNativeSchedule,
+  refusedSenders,
 }: PublisherSourceInput) {
   if (requireTelegramNativeSchedule && hasInlineButtons) {
     throw telegramPostsBadRequest(
@@ -81,12 +84,14 @@ export async function resolveManagedPostPublisherSource({
     existingScheduledSourceId:
       scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
     requiresBotApi,
+    refusedSenders,
   });
   if (requiresBotApi && !source) {
     await channelAccess.refreshSystemBotPublishingAccess(workspaceId, channel);
     sources = await sourceAccess.sourcesForChannel(workspaceId, channelId);
     source = selectManagedPostPublishingSource(sources, {
       requiresBotApi: true,
+      refusedSenders,
     });
   }
   if (requiresBotApi && !source) {
