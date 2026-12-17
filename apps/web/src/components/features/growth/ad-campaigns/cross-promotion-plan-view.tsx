@@ -359,11 +359,11 @@ export function CrossPromotionPlanView({
                     {kind === "DIRECT_MUTUAL" ? (
                       <>
                         <section className="space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:p-3">
-                          <div className="relative flex items-center justify-between gap-2 pr-8">
+                          <div className="relative flex flex-wrap items-center justify-between gap-2 pr-8">
                             <div>
                               <h4 className="text-sm font-semibold text-white">Partner post 1</h4>
                             </div>
-                            <div className="flex items-center gap-1">{publicationActions("publisher-1")}</div>
+                            <div className="flex min-w-0 flex-wrap items-center gap-1">{publicationActions("publisher-1")}</div>
                             <button
                               type="button"
                               className="absolute right-0 top-0 rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white"
@@ -430,11 +430,11 @@ export function CrossPromotionPlanView({
                             key={publication.id}
                             className="space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:p-3"
                           >
-                            <div className="relative flex items-center justify-between gap-2 pr-8">
+                            <div className="relative flex flex-wrap items-center justify-between gap-2 pr-8">
                               <span>
                                 <h4 className="text-sm font-semibold text-white">Partner post {index + 2}</h4>
                               </span>
-                              <div className="flex items-center gap-1">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1">
                                 <Button
                                   type="button"
                                   variant="danger"

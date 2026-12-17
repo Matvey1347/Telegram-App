@@ -1,10 +1,30 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Modal } from "./modal";
 
 describe("Modal height contract", () => {
+  it("sizes the mobile overlay from the visual viewport and keeps desktop at 80dvh", () => {
+    const listeners: Record<string, () => void> = {};
+    const viewport = {
+      height: 700,
+      addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; },
+      removeEventListener: vi.fn(),
+    };
+    Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
+    render(<Modal open onClose={vi.fn()} title="Mobile form"><p>Body</p></Modal>);
+    const dialog = screen.getByRole("dialog", { name: "Mobile form" });
+    const overlay = dialog.parentElement as HTMLElement;
+    expect(overlay.style.getPropertyValue("--modal-vh")).toBe("700px");
+    expect(overlay).toHaveClass("h-[var(--modal-vh,100dvh)]");
+    expect(dialog).toHaveClass("max-h-full", "sm:max-h-[80dvh]");
+    viewport.height = 400; // iOS keyboard opened
+    act(() => listeners.resize());
+    expect(overlay.style.getPropertyValue("--modal-vh")).toBe("400px");
+    Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
+  });
+
   it("caps the dialog at 80% of the viewport and scrolls the body inside", () => {
     render(
       <Modal open onClose={vi.fn()} title="Tall form" footer={<button type="button">Save</button>}>
@@ -12,7 +32,7 @@ describe("Modal height contract", () => {
       </Modal>,
     );
     const dialog = screen.getByRole("dialog", { name: "Tall form" });
-    expect(dialog).toHaveClass("max-h-[80dvh]", "overflow-hidden");
+    expect(dialog).toHaveClass("sm:max-h-[80dvh]", "overflow-hidden");
     const body = screen.getByText("Long content").parentElement as HTMLElement;
     expect(body).toHaveClass("overflow-y-auto", "min-h-0", "flex-1");
   });
@@ -27,6 +47,12 @@ describe("Modal height contract", () => {
     const body = screen.getByText("Body").parentElement as HTMLElement;
     expect(body).not.toContainElement(save);
     expect(save.closest("footer")).toHaveClass("shrink-0");
+  });
+
+  it("lets the publication action rows wrap instead of overflowing on narrow screens", () => {
+    const text = readFileSync(path.resolve(__dirname, "../features/growth/ad-campaigns/cross-promotion-plan-view.tsx"), "utf8");
+    expect(text).not.toMatch(/<div className="flex items-center gap-1">\{publicationActions/);
+    expect(text.match(/flex min-w-0 flex-wrap items-center gap-1/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
   it("is the only place that hand-rolls a full-screen modal overlay", () => {
