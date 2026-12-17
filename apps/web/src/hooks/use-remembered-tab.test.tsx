@@ -89,4 +89,24 @@ describe("useRememberedTab", () => {
     render(<Fixture />);
     expect(screen.getByRole("button")).toHaveTextContent("first");
   });
+
+  it("renders the saved tab on the very first render, before auth resolves the workspace id", () => {
+    seed("ws1", "second");
+    localStorage.setItem("selected-workspace-id", "ws1");
+    const frames: string[] = [];
+    function Probe() {
+      const [tab] = useRememberedTab({
+        scope: "demo",
+        workspaceId: undefined,
+        allowedValues: tabs,
+        defaultValue: "first",
+      });
+      frames.push(tab);
+      return null;
+    }
+    render(<Probe />);
+    localStorage.removeItem("selected-workspace-id");
+    expect(frames[0]).toBe("second");
+    expect(frames).not.toContain("first");
+  });
 });

@@ -18,3 +18,5 @@ estimate: 1
 Не вошло (отдельные задачи): Telegram-каналы (`usePersistedRouteTab`, localStorage), PWA-навигация CRM, остальные страницы с табами.
 
 Приёмка (локально): в Рекламе открыть Промо → Archive, уйти в другой раздел и вернуться через сайдбар — открывается Промо/Archive; в другом workspace — по умолчанию; в CRM открыть Сделки, уйти и нажать CRM в сайдбаре — Сделки; ссылка с `?section=hypotheses` открывает Гипотезы независимо от cookie.
+
+Follow-up (однострочно через `useRememberedTab`): вкладки Telegram-каналов (сейчас localStorage `usePersistedRouteTab`), PWA-навигация CRM, AI Posting, реклама ботов (bot-ads-section), account-workspace, workspace-member-finance.

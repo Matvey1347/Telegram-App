@@ -12,6 +12,16 @@ function subscribe(onChange: () => void) {
   return () => window.removeEventListener(REMEMBERED_TAB_EVENT, onChange);
 }
 
+/** Workspace id known synchronously on the client, before the auth query resolves (no default-tab frame). */
+function syncWorkspaceId(workspaceId: string | null | undefined) {
+  if (workspaceId) return workspaceId;
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem("selected-workspace-id") || null;
+  } catch {
+    return null;
+  }
+}
+
 function pick<T extends string>(value: string | null | undefined, allowed: readonly T[]): T | null {
   return allowed.includes(value as T) ? (value as T) : null;
 }
@@ -35,26 +45,27 @@ export function useRememberedTab<T extends string>({
   defaultValue: T;
   explicitValue?: string | null;
 }) {
+  const resolvedWorkspaceId = syncWorkspaceId(workspaceId);
   const stored = useSyncExternalStore(
     subscribe,
-    () => (workspaceId ? pick(readRememberedTab(scope, workspaceId), allowedValues) : null),
+    () => (resolvedWorkspaceId ? pick(readRememberedTab(scope, resolvedWorkspaceId), allowedValues) : null),
     () => null,
   );
   const [pickedState, setPicked] = useState<{ workspaceId: string | null | undefined; tab: T } | null>(null);
-  const picked = pickedState && pickedState.workspaceId === workspaceId ? pickedState.tab : null;
+  const picked = pickedState && pickedState.workspaceId === resolvedWorkspaceId ? pickedState.tab : null;
   const explicit = pick(explicitValue, allowedValues);
   const tab = explicit ?? picked ?? stored ?? defaultValue;
 
   useEffect(() => {
-    if (workspaceId && explicit) writeRememberedTab(scope, workspaceId, explicit);
-  }, [explicit, scope, workspaceId]);
+    if (resolvedWorkspaceId && explicit) writeRememberedTab(scope, resolvedWorkspaceId, explicit);
+  }, [explicit, scope, resolvedWorkspaceId]);
 
   const setTab = useCallback(
     (next: T) => {
-      setPicked({ workspaceId, tab: next });
-      if (workspaceId) writeRememberedTab(scope, workspaceId, next);
+      setPicked({ workspaceId: resolvedWorkspaceId, tab: next });
+      if (resolvedWorkspaceId) writeRememberedTab(scope, resolvedWorkspaceId, next);
     },
-    [scope, workspaceId],
+    [scope, resolvedWorkspaceId],
   );
   return [tab, setTab] as const;
 }
