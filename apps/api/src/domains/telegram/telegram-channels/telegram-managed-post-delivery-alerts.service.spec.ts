@@ -63,4 +63,22 @@ describe('publication failure notifications', () => {
     expect(row.body).toMatch(/прав/);
     expect(row.body).not.toMatch(/содержимое/);
   });
+  it('adds no second action alert when a blocked post turns into exhausted senders', async () => {
+    const t = setup();
+    t.prisma.operationsNotification.findFirst.mockResolvedValue({ id: 'old' });
+    await t.service.notify(post, 'SENDERS_EXHAUSTED');
+    expect(t.prisma.operationsNotification.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sourceKey: {
+            in: [
+              'managed-post:p:delivery:BLOCKED',
+              'managed-post:p:delivery:SENDERS_EXHAUSTED',
+            ],
+          },
+        }),
+      }),
+    );
+    expect(t.store.insertMany).not.toHaveBeenCalled();
+  });
 });

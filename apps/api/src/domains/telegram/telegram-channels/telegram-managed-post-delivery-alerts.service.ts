@@ -22,11 +22,19 @@ export class TelegramManagedPostDeliveryAlertsService {
     state: 'UNKNOWN' | 'BLOCKED' | 'RETRY' | 'SENDERS_EXHAUSTED',
   ) {
     const sourceKey = `managed-post:${post.id}:delivery:${state}`;
+    // A blocked post and a post whose senders all refused both ask the owner
+    // for action: one alert covers either, so a state change adds no second one.
+    const actionKeys =
+      state === 'BLOCKED' || state === 'SENDERS_EXHAUSTED'
+        ? ['BLOCKED', 'SENDERS_EXHAUSTED'].map(
+            (kind) => `managed-post:${post.id}:delivery:${kind}`,
+          )
+        : [sourceKey];
     if (
       await this.prisma.operationsNotification.findFirst({
         where: {
           workspaceId: post.workspaceId,
-          sourceKey,
+          sourceKey: { in: actionKeys },
           type: 'CRM_PLACEMENT_FAILURE',
         },
         select: { id: true },
