@@ -53,3 +53,18 @@ test("review preserves provider separation and critical escalation", () => {
   assert.equal(models({ tier: "review", author: "claude", critical: true })[0], "gpt-6.1-terra");
   assert.equal(models({ tier: "review", author: "codex" })[0], "claude-sonnet-5-5");
 });
+
+test("Astra trial requires a live Pro quota and stays within the daily cap", () => {
+  const instance = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
+  const trial = { enabled: true, model: "gpt-6.3-astra", effort: "medium", tiers: ["complex", "critical"], maxStartsPerDay: 3, minFreeWeeklyPct: 15 };
+  const now = new Date("2026-12-17T12:00:00Z");
+  const reading = { quotaSource: "codex-app-server-read", observedAt: now.toISOString(), plan: "pro", weeklyPct: 85 };
+  const opts = { tier: "complex", trial, instance, reading, starts: [], now };
+  assert.equal(routeCandidates(opts)[0].model, "gpt-6.3-astra");
+  assert.equal(routeCandidates({ ...opts, reading: { ...reading, plan: "prolite" } })[0].model, "gpt-6.3-astra");
+  for (const change of [
+    { trial: { ...trial, enabled: false } }, { reading: { ...reading, weeklyPct: 86 } },
+    { reading: { ...reading, plan: "plus" } }, { instance: "another" },
+    { starts: [now.toISOString(), now.toISOString(), now.toISOString()] },
+  ]) assert.equal(routeCandidates({ ...opts, ...change })[0].model, "gpt-6.1-terra");
+});
