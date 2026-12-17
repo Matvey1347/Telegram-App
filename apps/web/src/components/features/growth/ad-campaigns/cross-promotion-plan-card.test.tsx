@@ -446,7 +446,21 @@ describe("CrossPromotionPlanCard", () => {
   });
 
   it("has no move-time or refresh-invite-links items in the actions menu (R255)", () => {
-    render(<CrossPromotionPlanCard plan={plan} onEdit={vi.fn()} onDelete={vi.fn()} onSendToBot={vi.fn()} />);
+    const later = new Date(Date.now() + 90 * 60_000).toISOString();
+    const movable: CrossPromotionPlan = {
+      ...plan,
+      publicationPost: {
+        ...plan.publicationPost,
+        publisherPublications: [
+          { id: "pub-1", post: plan.publicationPost, placements: [{ telegramChannelId: "mine-1", scheduledAt: later }] },
+        ],
+      },
+    };
+    // The removed handlers, passed the way the old page did, must render nothing.
+    const legacyHandlers = { onMoveTime: vi.fn(), onRefreshInviteLinks: vi.fn() } as object;
+    render(
+      <CrossPromotionPlanCard plan={movable} onEdit={vi.fn()} onDelete={vi.fn()} onSendToBot={vi.fn()} {...legacyHandlers} />,
+    );
     if (!screen.queryByText("Delete")) {
       fireEvent.click(screen.getByRole("button", { name: `Actions for ${plan.title}` }));
     }
