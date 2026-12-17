@@ -23,3 +23,4 @@ estimate: 8
 - Шаг 2, срез 3: типы, класс ошибки и разбор профиля Bot API из `telegram-bot-api.client.ts` вынесены в `telegram-bot-api.types.ts` (реэкспорт, 574 → 520 строк).
 - Шаг 2, срез 4: чистые хелперы значений и ошибок (`toFiniteNumber`, `toTelegramDate`, `errorSummary`, `toJsonSafe`, коды ошибок) из `telegram-mtproto.client.ts` вынесены в `telegram-mtproto-values.ts` (786 → ~725 строк, методы клиента делегируют).
 - Шаг 2, срез 5: чистые хелперы (`channelRef`, `mtprotoChannelReference`, `fallbackAccessMode`, `appendFollowupTextMessageForImagesThenText`, `sourceDisplayName`) из `telegram-channel-access.service.ts` вынесены в `telegram-channel-access.helpers.ts` (696 → 646 строк, методы делегируют, + spec).
+- Шаг 2, срез 6: чистые хелперы и константы недавних иконок из `icon-picker.tsx` вынесены в `icon-picker-utils.ts` (780 → 727 строк, + тест). Кандидат #3 уже фасад, #11 частично; остаются #5, #8–#10, #12–#14 (см. документ).
