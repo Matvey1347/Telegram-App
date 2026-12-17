@@ -191,7 +191,7 @@ export function CrossPromotionPlanModal({
   const autoPartner = kind === "DIRECT_MUTUAL"
     ? partnerTelegram.trim() || partnerContact.trim() || initial?.advertiser?.displayName?.trim() || partnerChannelNames
     : partnerChannelNames;
-  const effectiveTitle = title.trim() || placementAutoTitle({ date, partner: autoPartner });
+  const effectiveTitle = initial?.title?.trim() || title.trim() || placementAutoTitle({ date, partner: autoPartner });
   const ownNetworks = useMemo(
     () =>
       networks.filter((network) =>

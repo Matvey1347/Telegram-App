@@ -82,7 +82,7 @@ const savedPlan = {
   publicationPost: CrossPromotionPlan["publicationPost"] & { formDraft: unknown };
 };
 
-function renderSavedPlan(initial: CrossPromotionPlan) {
+function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: () => Promise<void>) {
   const client = createQueryClient();
   const onSaveDraft = vi.fn().mockResolvedValue(undefined);
   const onSubmit = vi.fn();
@@ -101,6 +101,7 @@ function renderSavedPlan(initial: CrossPromotionPlan) {
         onClose={onClose}
         onSubmit={onSubmit}
         onSaveDraft={onSaveDraft}
+        onUpdateDetails={onUpdateDetails}
       />
     </QueryClientProvider>,
   );
@@ -180,7 +181,7 @@ it("keeps the generated title (not the link name) when a tracking link is select
   };
   const { onSaveDraft } = renderSavedPlan({
     ...savedPlan,
-    title: "x",
+    title: "",
     publicationPost: { ...post, formDraft: draft },
   } as never);
   await screen.findByRole("button", { name: "Save draft" });
@@ -205,4 +206,17 @@ it("keeps the legacy icon of an edited promotion", async () => {
     expect.objectContaining({ iconId: "legacy-icon", title: draftTitle }),
     savedPlan.id,
   );
+});
+
+it.each(["", "Другое"])("Update keeps the stored title when formDraft.title is %j", async (formTitle) => {
+  const onUpdateDetails = vi.fn().mockResolvedValue(undefined);
+  renderSavedPlan({
+    ...savedPlan,
+    title: "Старое",
+    status: "SCHEDULED",
+    publicationPost: { ...post, formDraft: { ...formDraft, title: formTitle } },
+  } as never, onUpdateDetails);
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  await waitFor(() => expect(onUpdateDetails).toHaveBeenCalled());
+  expect(onUpdateDetails).toHaveBeenCalledWith(expect.objectContaining({ title: "Старое" }));
 });
