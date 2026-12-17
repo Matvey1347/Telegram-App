@@ -67,7 +67,7 @@ export type AdSaleModalProps = {
       managedPostDraft?: PlacementManagedPostDraft | null;
       inviteLinkUrl?: string;
     }>;
-  }) => Promise<{
+  }, workspaceId?: string) => Promise<{
     sale: TelegramAdSale;
     conflicts?: TelegramAdStructuredError[];
   }>;
@@ -83,5 +83,5 @@ export type AdSaleModalProps = {
   systemBotWorkspaceId?: string | null;
   savedDrafts?: TelegramAdSaleDraft[];
   onSaveDraft?: (draft: AdSaleModalDraft, existingDraftId?: string) => Promise<string>;
-  onDeleteSavedDraft?: (draftId: string) => Promise<void>;
+  onDeleteSavedDraft?: (draftId: string, workspaceId?: string) => Promise<void>;
 };

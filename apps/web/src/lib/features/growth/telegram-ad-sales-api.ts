@@ -86,12 +86,12 @@ export function createTelegramAdSalesApi({
           "/telegram-ad-sales/preferences",
         )
       ).data,
-    updatePreferences: async (payload: Record<string, unknown>) =>
+    updatePreferences: async (payload: Record<string, unknown>, workspaceId?: string) =>
       (
         await api.put<TelegramAdSalesMemberPreferences>(
           "/telegram-ad-sales/preferences",
           payload,
-          silentFeedbackConfig,
+          workspaceId ? { ...silentFeedbackConfig, headers: { "X-Workspace-Id": workspaceId } } : silentFeedbackConfig,
         )
       ).data,
     listSalesPage: async (
@@ -138,8 +138,8 @@ export function createTelegramAdSalesApi({
           payload,
         )
       ).data,
-    deleteDraft: async (id: string) => {
-      await api.delete(`/telegram-ad-sales/drafts/${id}`);
+    deleteDraft: async (id: string, workspaceId?: string) => {
+      await api.delete(`/telegram-ad-sales/drafts/${id}`, workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : undefined);
     },
     sendToBot: async (id: string) =>
       (await api.post<PublicationConfirmationDelivery>(
@@ -171,10 +171,11 @@ export function createTelegramAdSalesApi({
         current: number,
         total: number,
       ) => void,
+      workspaceId?: string,
     ) => {
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const attempt = markAdSaleCheckoutUncertain();
+      const attempt = markAdSaleCheckoutUncertain(workspaceId);
       try {
         return await Promise.race([
           streamProgressAction<
@@ -337,12 +338,13 @@ export function createTelegramAdSalesApi({
     previewQuotes: async (
       payload: TelegramAdQuotePreviewBatchRequest,
       signal?: AbortSignal,
+      workspaceId?: string,
     ) =>
       (
         await api.post<TelegramAdQuotePreviewBatchResponse>(
           "/telegram-ad-sales/quotes/preview",
           payload,
-          { ...silentFeedbackConfig, signal },
+          { ...silentFeedbackConfig, signal, ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) },
         )
       ).data,
     priceHistory: async (

@@ -8,8 +8,7 @@ function storageKey(workspaceId = currentWorkspaceId()) {
   return `telegram-ad-sale:checkout-attempt:${workspaceId}`;
 }
 
-export function getAdSaleCheckoutAttemptContext() {
-  const workspaceId = currentWorkspaceId();
+export function getAdSaleCheckoutAttemptContext(workspaceId = currentWorkspaceId()) {
   return { workspaceId, key: getAdSaleCheckoutAttempt(workspaceId) };
 }
 
@@ -34,8 +33,8 @@ export function clearAdSaleCheckoutAttempt(attempt: string, workspaceId = curren
   }
 }
 
-export function markAdSaleCheckoutUncertain() {
-  const attempt = getAdSaleCheckoutAttemptContext();
+export function markAdSaleCheckoutUncertain(workspaceId = currentWorkspaceId()) {
+  const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
   sessionStorage.setItem(`${storageKey(attempt.workspaceId)}:uncertain`, attempt.key);
   return attempt;
 }
