@@ -11,6 +11,8 @@ export type CrossPromotionPlanTab =
   | "SCHEDULED"
   | "COMPLETED";
 
+export const CROSS_PROMOTION_PLAN_TABS: readonly CrossPromotionPlanTab[] = ["DRAFT", "ACTIVE", "SCHEDULED", "COMPLETED"];
+
 export const crossPromotionPlanTabDefinitions: Array<{
   value: CrossPromotionPlanTab;
   label: string;

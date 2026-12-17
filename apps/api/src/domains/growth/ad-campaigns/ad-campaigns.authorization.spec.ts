@@ -27,6 +27,7 @@ describe('AdCampaignsController write authorization', () => {
       stream as never,
       inviteWindows as never,
       authorization as never,
+      {} as never,
     );
     return { controller, service, inviteWindows, stream };
   };

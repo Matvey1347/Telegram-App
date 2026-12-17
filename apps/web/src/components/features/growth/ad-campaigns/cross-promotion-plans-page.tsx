@@ -13,6 +13,8 @@ import type {
   CrossPromotionPlanKind,
   MutualPromotionFolderListStatus,
 } from "@telegram-system/shared";
+import { useAuth } from "@/hooks/use-auth";
+import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { promosApi, telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
 import { networkKeys, telegramChannelKeys, telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
@@ -47,6 +49,7 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 import {
   CrossPromotionPlanStatusTabs,
+  CROSS_PROMOTION_PLAN_TABS,
   plansForCrossPromotionTab,
   type CrossPromotionPlanTab,
 } from "./cross-promotion-plan-status-tabs";
@@ -124,7 +127,13 @@ function CrossPromotionPlansContent({
   };
   const [deletePlan, setDeletePlan] = useState<CrossPromotionPlan | null>(null);
   const [previewPromoId, setPreviewPromoId] = useState<string | null>(null);
-  const [planTab, setPlanTab] = useState<CrossPromotionPlanTab>("ACTIVE");
+  const { workspace: authWorkspace } = useAuth();
+  const [planTab, setPlanTab] = useRememberedTab({
+    scope: `ads-plans-${kind}`,
+    workspaceId: authWorkspace?.id,
+    allowedValues: CROSS_PROMOTION_PLAN_TABS,
+    defaultValue: "ACTIVE",
+  });
   const plansQuery = useQuery({
     queryKey: crossPromotionPlanKeys.combined,
     queryFn: crossPromotionPlansApi.listAll,
