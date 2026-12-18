@@ -3,7 +3,7 @@ id: 282
 title: Дашборд: конверсия в заявки в бота = заявки через бота / все заявки за период, с кэшем
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 282
 depends: [279]
 links: слова владельца 2026-12-18; R282; задача 279
@@ -19,3 +19,5 @@ estimate: 2
 `readBotRequestConversion` (dashboard-bot-request-conversion.ts), контракт `botRequestConversion {total, bot, conversion, since}` в `packages/shared`, карточка `DashboardBotConversion`. Тесты: формула, 0 заявок, второй запрос без обращения к данным, «с даты X».
 
 Смержено в #969; ждёт дымовой проверки прода после деплоя (проверяющий закрывает как done).
+
+проверено: 2026-12-18 UTC, версия 8b9cc2b784716a1f5b853b5eba472c599a28fdf9, на проде дашборд показывает «Конверсия в заявки в бота»: месяц 74,6% = 350 из 469 заявок, неделя 20% = 3 из 15, дельта в п.п. и подпись «N из M» на месте; тестовых данных не создавалось.
