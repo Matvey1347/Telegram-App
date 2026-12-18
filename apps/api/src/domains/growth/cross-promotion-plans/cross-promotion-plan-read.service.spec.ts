@@ -221,15 +221,18 @@ describe('CrossPromotionPlanReadService', () => {
       telegramChannelAudienceSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
       telegramManagedPost: {
         findMany: jest.fn().mockResolvedValue([
-          { id: 'post-1', telegramChannelId: 'channel-1', telegramMessageIds: ['42'], telegramRemoteStatus: 'PUBLISHED' },
-          { id: 'post-2', telegramChannelId: 'channel-1', telegramMessageIds: [], telegramRemoteStatus: 'PUBLISHED' },
+          { id: 'post-1', telegramChannelId: 'channel-1', telegramMessageIds: ['42'], telegramRemoteStatus: 'PUBLISHED', scheduledAt: new Date('2026-09-28T10:00:00.000Z') },
+          { id: 'post-2', telegramChannelId: 'channel-1', telegramMessageIds: [], telegramRemoteStatus: 'PUBLISHED', scheduledAt: null },
         ]),
       },
       telegramPost: {
         findMany: jest.fn().mockImplementation(({ where }: { where: { OR: Array<{ text?: string }> } }) =>
           Promise.resolve(where.OR[0]?.text
             ? [{ telegramChannelId: 'channel-1', telegramMessageId: '50', text: 'Ad', postDate: new Date('2026-09-29T10:00:00.000Z'),
-                viewsCount: 800, performance: null, reactionsCount: 1 }]
+                viewsCount: 800, performance: null, reactionsCount: 1 },
+              // An unrelated post with the same text near the delivered first slot.
+              { telegramChannelId: 'channel-1', telegramMessageId: '51', text: 'Ad', postDate: new Date('2026-09-28T10:30:00.000Z'),
+                viewsCount: 5000, performance: null, reactionsCount: 1 }]
             : [{ telegramChannelId: 'channel-1', telegramMessageId: '42', viewsCount: 1500,
                 performance: { views72h: 1000 }, reactionsCount: 2 }])),
       },
@@ -255,7 +258,7 @@ describe('CrossPromotionPlanReadService', () => {
       createdAt: new Date('2026-09-28T09:00:00.000Z'), updatedAt: new Date('2026-09-29T11:00:00.000Z'),
     } as never);
 
-    // 1000 (72h of the first placement) + 800 (latest known of the second).
+    // 1000 (72h of the first placement) + 800 (latest known of the second); the stranger's 5000 is ignored.
     expect(result.publisherResults[0].postViews).toBe(1800);
   });
 
