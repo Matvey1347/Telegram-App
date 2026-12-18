@@ -19,13 +19,11 @@ import {
   DateInput,
   ErrorState,
   FormField,
-  Input,
   Select,
   Skeleton,
 } from "@/components/ui/primitives";
 import {
   completeDashboardTheory,
-  createDashboardTheory,
   getDashboardTheoryEvidence,
   getDashboardTheories,
 } from "@/lib/api";
@@ -35,28 +33,25 @@ import { formatDashboardDate, type DashboardPeriod } from "./dashboard-period";
 
 import { EvidenceTable } from "./dashboard-theory-evidence";
 import { FunnelTable } from "./dashboard-theory-funnel";
+import { NetworkPicture } from "./dashboard-theory-network-view";
 import { ChannelComparison } from "./dashboard-theory-compare-view";
 import { IntakeTest } from "./dashboard-intake-test-view";
-
-const THEME_RU = "ВП только на каналах с листовками";
-const THEME_EN = "Cross-promotion only on postcard channels";
 
 export function DashboardTheories({
   evidence,
   period,
+  photos = {},
 }: {
   evidence?: Comparison["postcardTheory"];
   period: DashboardPeriod;
+  photos?: Record<string, string | null>;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const client = useQueryClient();
   const today = formatDashboardDate(new Date());
   const [tab, setTab] = useState<"active" | "completed">("active");
   const [selectedId, setSelectedId] = useState("");
-  const [title, setTitle] = useState("");
-  const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
-  const [createOpen, setCreateOpen] = useState(false);
   const query = useQuery({
     queryKey: dashboardKeys.theories(),
     queryFn: getDashboardTheories,
@@ -80,21 +75,6 @@ export function DashboardTheories({
   const selectedEvidence =
     selected && different ? selection.data : evidence?.selected;
   const workspace = () => localStorage.getItem("selected-workspace-id");
-  const create = useMutation({
-    mutationFn: createDashboardTheory,
-    onMutate: () => ({ workspaceId: workspace() }),
-    onSuccess: (test, _input, context) => {
-      if (workspace() !== context.workspaceId) return;
-      client.setQueryData<DashboardTheoryTests>(
-        dashboardKeys.theories(),
-        (old) => (old ? { ...old, tests: [test, ...old.tests] } : old),
-      );
-      setTab("active");
-      setSelectedId(test.id);
-      setCreateOpen(false);
-      setTitle("");
-    },
-  });
   const complete = useMutation({
     mutationFn: ({
       id,
@@ -122,7 +102,7 @@ export function DashboardTheories({
       setTab("completed");
     },
   });
-  const busy = create.isPending || complete.isPending;
+  const busy = complete.isPending;
   return (
     <Card className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -137,14 +117,6 @@ export function DashboardTheories({
               : "Postcard-only cross-promotion: compare audience change, joins and departures by source."}
           </p>
         </div>
-        {query.data?.canManage && (
-          <Button
-            variant="secondary"
-            onClick={() => setCreateOpen((open) => !open)}
-          >
-            {ru ? "Начать тест" : "Start experiment"}
-          </Button>
-        )}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -162,42 +134,6 @@ export function DashboardTheories({
           {query.data?.tests.filter((t) => t.endedOn).length ?? 0})
         </Button>
       </div>
-      {createOpen && query.data?.canManage && (
-        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-neutral-800 p-3">
-          <FormField
-            label={
-              ru
-                ? "Название теста ВП на листовках"
-                : "Postcard VP experiment title"
-            }
-          >
-            <Input
-              value={title}
-              placeholder={ru ? THEME_RU : THEME_EN}
-              maxLength={160}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </FormField>
-          <FormField label={ru ? "Дата старта" : "Start date"}>
-            <DateInput
-              value={start}
-              max={today}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </FormField>
-          <Button
-            disabled={busy || !start || start > today}
-            onClick={() =>
-              create.mutate({
-                title: title.trim() || (ru ? THEME_RU : THEME_EN),
-                startedOn: start,
-              })
-            }
-          >
-            {ru ? "Запустить" : "Start"}
-          </Button>
-        </div>
-      )}
       {query.isLoading && <Skeleton className="h-12 w-full" />}
       {query.isError && (
         <ErrorState
@@ -295,7 +231,7 @@ export function DashboardTheories({
           </p>
         )
       )}
-      {(create.isError || complete.isError) && (
+      {complete.isError && (
         <p role="alert" className="text-sm text-rose-300">
           {ru ? "Не удалось сохранить тест." : "Could not save the experiment."}
         </p>
@@ -322,6 +258,11 @@ export function DashboardTheories({
           ) : (
             selectedEvidence && (
               <>
+                <NetworkPicture
+                  period={selectedEvidence}
+                  photos={photos}
+                  ru={Boolean(ru)}
+                />
                 <EvidenceTable periods={[selectedEvidence]} ru={Boolean(ru)} />
                 <FunnelTable period={selectedEvidence} ru={Boolean(ru)} />
                 <ChannelComparison period={selectedEvidence} ru={Boolean(ru)} />

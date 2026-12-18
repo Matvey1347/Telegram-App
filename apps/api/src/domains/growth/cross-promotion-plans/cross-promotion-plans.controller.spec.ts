@@ -69,6 +69,7 @@ describe('CrossPromotionPlansController', () => {
       'PATCH :id/publications/:publicationId/channels/:channelId/schedule',
       'PATCH :id/publications/:publicationId/telegram',
       'PATCH :id/publications/:publicationId/times',
+      'POST :id/added-placements',
       'POST :id/merge',
       'POST :id/publications/:publicationId/channels/:channelId/replace-schedule',
       'POST :id/publications/:publicationId/publish-now-stream',
