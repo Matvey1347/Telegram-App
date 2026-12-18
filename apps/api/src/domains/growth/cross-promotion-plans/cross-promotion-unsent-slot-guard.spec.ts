@@ -141,6 +141,86 @@ function historicalPlan(
 const first = publication('first', 'publisher-1', past);
 
 describe('updateCompleted keeps unsent publications in Telegram', () => {
+  it.each(['move', 'remove', 'edit'])(
+    'preflights an added slot with an unsafe %s before scheduling',
+    async (change) => {
+      const { service } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
+      const existing = publication('second', 'publisher-1', future);
+      const changed = change === 'move'
+        ? publication('second', 'publisher-1', later)
+        : { ...existing, post: { ...content, text: 'Changed' } };
+      const added = publication('third', 'publisher-1', later);
+      const dto = {
+        kind: 'DIRECT_MUTUAL', title: 'Promotion', publisherChannelIds: ['publisher-1'],
+        partnerChannelIds: [], targets: [], scheduledAt: past,
+        publicationPost: { ...content, publisherPublications: [first, ...(change === 'remove' ? [] : [changed]), added] },
+      };
+      await expect(service.preflightAddition('user-1', 'plan-1', dto as never,
+        { previousStatus: 'SCHEDULED', revision: 1 },
+        [{ publicationId: 'third', placement: added.placements[0] }],
+      )).rejects.toThrow(BadRequestException);
+    },
+  );
+
+  it('preflights a future addition when existing slots are unchanged', async () => {
+    const { service } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
+    const added = publication('third', 'publisher-1', later);
+    const dto = {
+      kind: 'DIRECT_MUTUAL', title: 'Promotion', publisherChannelIds: ['publisher-1'],
+      partnerChannelIds: [], targets: [], scheduledAt: past,
+      publicationPost: { ...content, publisherPublications: [first, publication('second', 'publisher-1', future), added] },
+    };
+    await expect(service.preflightAddition('user-1', 'plan-1', dto as never,
+      { previousStatus: 'SCHEDULED', revision: 1 },
+      [{ publicationId: 'third', placement: added.placements[0] }],
+    )).resolves.toBeUndefined();
+  });
+
+  it.each(['SCHEDULED', 'PUBLISHING', 'FAILED'])('does not silently save edited text for a %s publication', async (status) => {
+    const { save, prisma } = historicalPlan(status);
+    const edited = {
+      ...publication('second', 'publisher-1', future),
+      post: { ...content, text: 'Edited partner content' },
+    };
+
+    await expect(save([first, edited])).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses edited future text when its post binding is missing', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      placementPostIds: [link('post-first', 'first')],
+    });
+    const edited = {
+      ...publication('second', 'publisher-1', future),
+      post: { ...content, text: 'Edited partner content' },
+    };
+
+    await expect(save([first, edited])).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it('allows a text correction to a published publication', async () => {
+    const { save } = historicalPlan('SCHEDULED');
+    const corrected = { ...first, post: { ...content, text: 'Corrected history' } };
+
+    await expect(save([corrected, publication('second', 'publisher-1', future)])).resolves.toBeDefined();
+  });
+
+  it('refuses edited text on an implicit legacy unsent publication', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      publicationPost: { ...content },
+      placementPostIds: [link('post-second')],
+    });
+    const edited = {
+      ...publication('editor-id', 'publisher-1', past),
+      post: { ...content, text: 'Edited legacy text' },
+    };
+
+    await expect(save([edited])).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
   it.each(['SCHEDULED', 'PUBLISHING', 'FAILED'])(
     'refuses to move a %s publication only in the database',
     async (status) => {

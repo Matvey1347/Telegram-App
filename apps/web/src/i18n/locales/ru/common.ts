@@ -559,7 +559,7 @@ const common = {
   "telegramPosts.errors.mediaInvalid":
     "Telegram не удалось обработать изображение.",
   "telegramPosts.errors.crossPromotionUnsentSlotChange":
-    "Этот пост ещё не опубликован, поэтому его нельзя перенести или убрать этим сохранением. Измените его в собственном расписании поста, чтобы Telegram обновился.",
+    "Этот пост ещё не опубликован, поэтому его нельзя изменить этим сохранением. Измените его в собственном расписании поста, чтобы Telegram обновился.",
   "telegramPosts.errors.crossPromotionPlanNotFound":
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":

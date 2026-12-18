@@ -110,6 +110,7 @@ function setup() {
       .fn()
       .mockResolvedValue({ ...plan, status: 'SCHEDULED' }),
     unsentAdditions: jest.fn().mockResolvedValue([]),
+    preflightAddition: jest.fn().mockResolvedValue(undefined),
     claimAddition: jest
       .fn()
       .mockResolvedValue({ previousStatus: 'ACTIVE', revision: 7 }),
@@ -590,6 +591,17 @@ describe('CrossPromotionPlanSchedulingService', () => {
       publicationId: 'third',
       placement: slot('channel-1', '2026-09-16T08:00:00.000Z'),
     };
+
+    it('refuses an unsafe mixed save before creating any Telegram post', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      plans.preflightAddition.mockRejectedValueOnce(new Error('unsafe change'));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow('unsafe change');
+      expect(telegram.createManagedPost).not.toHaveBeenCalled();
+      expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+      expect(plans.releaseAddition).toHaveBeenCalled();
+    });
 
     it('schedules only the new slot in Telegram, then records it in the plan', async () => {
       const { service, plans, telegram } = setup();

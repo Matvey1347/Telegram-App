@@ -553,7 +553,7 @@ const common = {
   "telegramPosts.errors.mediaTooLarge": "An image is too large.",
   "telegramPosts.errors.mediaInvalid": "Telegram could not process an image.",
   "telegramPosts.errors.crossPromotionUnsentSlotChange":
-    "This post has not been published yet, so it can't be moved or removed with this save. Change it in the post's own schedule so Telegram is updated too.",
+    "This post has not been published yet, so it can't be changed with this save. Change it in the post's own schedule so Telegram is updated too.",
   "telegramPosts.errors.crossPromotionPlanNotFound":
     "This promotion no longer exists.",
   "telegramPosts.errors.crossPromotionPlanHeld":
