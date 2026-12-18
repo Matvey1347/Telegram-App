@@ -18,4 +18,14 @@ describe("AnalyticsPanel funnel counts", () => {
     expect(screen.getByText("Funnel subscribers")).toBeTruthy();
     expect(screen.getByText("Views → subscribers")).toBeTruthy();
   });
+
+  it("names the bottleneck step", () => {
+    const c = {
+      currency: "USD",
+      analytics: { funnel: { views: 1000, requests: 5, subscribers: 4, viewsToRequests: 0.005 }, bottleneck: { bottleneck: "views_to_requests", status: "bottleneck", steps: [] } },
+    } as unknown as AdCampaign;
+    render(<AnalyticsPanel campaign={c} />);
+    expect(screen.getByText("Funnel bottleneck")).toBeTruthy();
+    expect(screen.getAllByText("Views → requests").length).toBe(2);
+  });
 });

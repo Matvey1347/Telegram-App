@@ -16,6 +16,7 @@ import {
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceService } from '../../../common/workspace.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramSystemBotConnectionsService } from './telegram-system-bot-connections.service';
 import { TelegramSystemBotNotificationConnectionsService } from './telegram-system-bot-notification-connections.service';
 import { TelegramSystemBotHandlerService } from './telegram-system-bot-handler.service';
@@ -39,6 +40,7 @@ export class TelegramSystemBotController {
     private readonly handler: TelegramSystemBotHandlerService,
     private readonly postImports: TelegramSystemBotPostImportService,
     private readonly workspace: WorkspaceService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Post('webhook')
@@ -97,6 +99,7 @@ export class TelegramSystemBotController {
     @Body() dto: PrepareTelegramSystemBotPostImportDto,
     @Headers('x-replace-active-import') replaceActiveHeader?: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(
       user.sub,
     );
@@ -162,6 +165,7 @@ export class TelegramSystemBotController {
     @CurrentUser() user: JwtUser,
     @Param('workflowId') workflowId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(
       user.sub,
     );
@@ -181,6 +185,7 @@ export class TelegramSystemBotController {
     @CurrentUser() user: JwtUser,
     @Body() draft: TelegramSystemBotPostPreviewDraft,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(
       user.sub,
     );
@@ -215,6 +220,7 @@ export class TelegramSystemBotController {
   @UseGuards(JwtAuthGuard)
   @Post('notification-group/link')
   async createNotificationGroupLink(@CurrentUser() user: JwtUser) {
+    await this.authorization.require(user.sub, 'systemBots.manage');
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(
       user.sub,
     );
@@ -227,6 +233,7 @@ export class TelegramSystemBotController {
   @UseGuards(JwtAuthGuard)
   @Delete('notification-group')
   async disconnectNotificationGroup(@CurrentUser() user: JwtUser) {
+    await this.authorization.require(user.sub, 'systemBots.manage');
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(
       user.sub,
     );
