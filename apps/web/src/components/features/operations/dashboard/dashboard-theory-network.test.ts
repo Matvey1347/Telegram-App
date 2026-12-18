@@ -110,10 +110,17 @@ describe("groupTheoryNetworks", () => {
     expect(groups[0].channels.map((c) => c.id)).toEqual(["A", "B"]);
   });
 
-  it("falls back to one postcard grid when no network contains postcards", () => {
-    const groups = groupTheoryNetworks(channels, []);
-    expect(groups).toHaveLength(1);
-    expect(groups[0].id).toBeNull();
-    expect(groups[0].channels.map((c) => c.id)).toEqual(["A", "B"]);
+  it("shows only the Листовки grid, never All or VP", () => {
+    const all = [{ id: "A" }, { id: "B" }];
+    const groups = groupTheoryNetworks(channels, [
+      { id: "all", name: "All", channels: all },
+      { id: "vp", name: "VP", channels: all },
+      { id: "n1", name: "Листовки", channels: all },
+    ]);
+    expect(groups.map((g) => g.id)).toEqual(["n1"]);
+  });
+
+  it("shows nothing when there is no Листовки grid", () => {
+    expect(groupTheoryNetworks(channels, [])).toEqual([]);
   });
 });

@@ -3,7 +3,7 @@ id: 244
 title: Повтор задачи 20: own channels promoted не создаётся на проде (Create молча отказывает)
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 36
 depends: [20]
 links: apps/web/src/components/features/growth/ad-campaigns/cross-promotion-plan-modal.tsx, apps/web/src/components/features/growth/ad-campaigns/cross-promotion-submit-validation.ts, apps/web/src/components/features/growth/ad-campaigns/own-promotion-publications.ts
@@ -27,3 +27,5 @@ estimate: 2
 ## Результат
 
 Причина: в режиме «Свои каналы» нет выбора формата, а `canSubmitCrossPromotion` требовал формат для каналов с ad-форматами. Теперь для OWN_CHANNELS формат не требуется. Формат имени ссылки оставлен как в UI: «дата//канал//просмотры». Приёмка на проде выполняется проверяющим после деплоя (создание ссылок вручную удалить в Telegram).
+
+проверено: 2026-12-18 UTC, версия b93123662dd90562dc1ec716f76380e5f3be6c31, на проде в рабочей области Test: «Свои каналы» → Test 2, Custom post, продвигаемый Test Hi Bot, общая инвайт-ссылка (существующая ZZTEST-V20): «Create» создаёт размещение (19/12 13:25), оно видно во вкладке «Запланированные»; при пропущенном времени сообщение теперь называет поле («My side → Date and time»). Размещение удалено через приложение (во вкладках нет, постов ZZTEST-V244 нет). Не проверены: Saved promo (нет сохранённого промо) и уникальная ссылка (создание ссылок не повторял). Две инвайт-ссылки ZZTEST-V20 канала Test Hi Bot остаются, удалить вручную в Telegram.
