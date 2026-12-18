@@ -3,7 +3,7 @@ id: 291
 title: Native-пост после срока не сверяется, удаление ВП блокируется
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 291
 depends: [286]
 origin: owner
