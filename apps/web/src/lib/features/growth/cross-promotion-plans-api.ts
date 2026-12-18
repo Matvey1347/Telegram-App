@@ -162,6 +162,9 @@ export const crossPromotionPlansApi = {
     id: string,
     payload: CreateCrossPromotionPlanPayload,
   ) => (await api.patch<CrossPromotionPlan>(`${basePath}/${id}`, payload)).data,
+  /** Schedules the new future partner posts of a started promotion in Telegram. */
+  addPlacements: async (id: string, payload: CreateCrossPromotionPlanPayload) =>
+    (await api.post<CrossPromotionPlan>(`${basePath}/${id}/added-placements`, payload)).data,
   updateDetails: async (
     id: string,
     details: UpdateCrossPromotionPlanDetails,

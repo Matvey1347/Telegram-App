@@ -118,7 +118,11 @@ function historicalPlan(
     {} as never,
     {} as never,
   );
-  const save = (publisherPublications: ReturnType<typeof publication>[]) =>
+  const save = (
+    publisherPublications: ReturnType<typeof publication>[],
+    addedLinks: ReturnType<typeof link>[] = [],
+    claimed = true,
+  ) =>
     service.updateCompleted('user-1', 'plan-1', {
       kind: 'DIRECT_MUTUAL',
       title: 'Mentor ↔ Partner',
@@ -127,8 +131,11 @@ function historicalPlan(
       targets: [],
       scheduledAt: past,
       publicationPost: { ...content, publisherPublications },
-    } as never);
-  return { save, prisma, current };
+    } as never, {
+      links: addedLinks,
+      ...(claimed && addedLinks.length > 0 && { claim: { previousStatus: 'SCHEDULED' as const, revision: 1 } }),
+    });
+  return { save, prisma, current, service };
 }
 
 const first = publication('first', 'publisher-1', past);
@@ -564,5 +571,101 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
       BadRequestException,
     );
     expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  describe('a partner post added to a plan that already started', () => {
+    const third = publication('third', 'publisher-1', later);
+    const newLink = link('post-third', 'third');
+
+    it('refuses the new slot while no Telegram post was scheduled for it', async () => {
+      const { save, prisma } = historicalPlan('SCHEDULED');
+
+      await expect(
+        save([first, publication('second', 'publisher-1', future), third]),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    });
+
+    it('records the new slot with its scheduled post and keeps the others untouched', async () => {
+      const { save, prisma } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
+
+      await save(
+        [first, publication('second', 'publisher-1', future), third],
+        [newLink],
+      );
+
+      const { data } = prisma.crossPromotionPlan.update.mock.calls[0][0] as unknown as {
+        data: { placementPostIds: unknown[]; status: string };
+      };
+      expect(data.placementPostIds).toEqual([
+        link('post-first', 'first'),
+        link('post-second', 'second'),
+        newLink,
+      ]);
+      expect(data.status).toBe('ACTIVE');
+    });
+
+    it('still refuses moving an unsent publication in the same save', async () => {
+      const { save, prisma } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
+
+      await expect(
+        save(
+          [first, publication('second', 'publisher-1', later), third],
+          [newLink],
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    });
+
+    it('never records posts for a claim the plan no longer holds', async () => {
+      const { save, prisma } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING', revision: 2 });
+
+      await expect(
+        save([first, publication('second', 'publisher-1', future), third], [newLink]),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    });
+
+    it('does not excuse a new slot the scheduled post does not belong to', async () => {
+      const { save, prisma } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
+
+      await expect(
+        save(
+          [first, publication('second', 'publisher-1', future), third],
+          [link('post-other', 'other')],
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    });
+
+    it('reports exactly the new future slots of a started plan', async () => {
+      const { service } = historicalPlan('SCHEDULED');
+
+      const added = await service.unsentAdditions('user-1', 'plan-1', {
+        publisherChannelIds: ['publisher-1'],
+        scheduledAt: past,
+        publicationPost: {
+          ...content,
+          publisherPublications: [
+            first,
+            publication('second', 'publisher-1', future),
+            third,
+            publication('fourth', 'publisher-1', past),
+          ],
+        },
+      } as never);
+
+      expect(added.map((slot) => slot.publicationId)).toEqual(['third']);
+    });
+
+    it('refuses with a translatable code, not a bare message', async () => {
+      const { save } = historicalPlan('SCHEDULED');
+
+      await expect(
+        save([first, publication('second', 'publisher-1', later)]),
+      ).rejects.toMatchObject({
+        response: { code: 'CROSS_PROMOTION_UNSENT_SLOT_CHANGE' },
+      });
+    });
   });
 });
