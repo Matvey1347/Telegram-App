@@ -49,11 +49,11 @@ export function createTelegramAdCrmApi(
         "/telegram-ad-sales/advertisers",
         params,
       ),
-    searchAdvertisers: async (params: { q: string; limit?: number }) =>
+    searchAdvertisers: async (params: { q: string; limit?: number }, workspaceId?: string) =>
       (
         await api.get<TelegramAdvertiser[]>(
           "/telegram-ad-sales/advertisers/search",
-          { params },
+          { params, ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) },
         )
       ).data,
     getAdvertiser: async (id: string) =>

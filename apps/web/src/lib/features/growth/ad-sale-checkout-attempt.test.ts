@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt, markAdSaleCheckoutUncertain, clearAdSaleCheckoutUncertainty, isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "./ad-sale-checkout-attempt";
+import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, markAdSaleCheckoutUncertain, clearAdSaleCheckoutUncertainty, isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "./ad-sale-checkout-attempt";
 
 describe("ad sale checkout attempt", () => {
   beforeEach(() => {
@@ -39,6 +39,19 @@ describe("ad sale checkout attempt", () => {
     localStorage.setItem("selected-workspace-id", "workspace-1");
     expect(getAdSaleCheckoutAttempt()).not.toBe(first);
     expect(isAdSaleCheckoutUncertain()).toBe(false);
+  });
+
+  it("keeps the original workspace attempt when selection changes before checkout starts", () => {
+    const first = getAdSaleCheckoutAttempt();
+    localStorage.setItem("selected-workspace-id", "workspace-2");
+    const second = getAdSaleCheckoutAttempt();
+    const attempt = getAdSaleCheckoutAttemptContext("workspace-1");
+    expect(attempt.key).toBe(first);
+    expect(markAdSaleCheckoutUncertain("workspace-1")).toEqual(attempt);
+    clearAdSaleCheckoutAttempt(first, attempt.workspaceId);
+    expect(getAdSaleCheckoutAttempt()).toBe(second);
+    localStorage.setItem("selected-workspace-id", "workspace-1");
+    expect(getAdSaleCheckoutAttempt()).not.toBe(first);
   });
 
   it("preserves the uncertain key when the user explicitly starts a different sale", () => {

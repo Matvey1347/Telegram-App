@@ -21,6 +21,7 @@ import {
   type WorkspaceFormDraft,
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { promotionDraftNamespace } from "./promotion-draft-namespace";
 import {
   emptyCrossPromotionPost as emptyPost,
@@ -292,9 +293,10 @@ export function useCrossPromotionDraftState({
       importedChannels: [],
     };
   }, [timezone]);
+  const background = useOptionalBackgroundModal();
   const drafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
     namespace: promotionDraftNamespace(kind),
-    workspaceId: selectedWorkspaceDraftScope(),
+    workspaceId: background?.workspaceId || selectedWorkspaceDraftScope(),
     schemaVersion: 1,
     initialDraftId,
     open: open && !meQuery.isLoading,
