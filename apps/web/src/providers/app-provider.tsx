@@ -10,8 +10,17 @@ import { NotificationServiceWorkerProvider } from "./notification-service-worker
 import { QueryProvider } from "./query-provider";
 import { TabIdentityProvider } from "./tab-identity-provider";
 import { TelegramSystemBotImportConflictProvider } from "./telegram-system-bot-import-conflict-provider";
-import { ToastProvider } from "./toast-provider";
+import { ToastProvider, useAppToast } from "./toast-provider";
+import { BackgroundModalProvider } from "./background-modal-provider";
 import { WorkspaceJobsProvider } from "./workspace-jobs-provider";
+
+function BackgroundModalNotifications({ children }: PropsWithChildren) {
+  const { pushToast } = useAppToast();
+  return <BackgroundModalProvider onSuccess={(snapshot) => {
+    const submission = snapshot as { title?: string; type?: string } | undefined;
+    if (submission?.type === "vp") pushToast(`${submission.title || "Promotion"}: scheduling started.`, "success");
+  }}>{children}</BackgroundModalProvider>;
+}
 
 export function AppProvider({
   children,
@@ -24,6 +33,7 @@ export function AppProvider({
           <ToastProvider>
             <TelegramSystemBotImportConflictProvider>
               <WorkspaceJobsProvider>
+                <BackgroundModalNotifications>
                 <Suspense
                   fallback={
                     <ClientErrorReporter>
@@ -33,14 +43,15 @@ export function AppProvider({
                 >
                   <TabIdentityProvider>
                     <ClientErrorReporter>
-                      <ProtectedRoute>
-                        <NotificationNavigationCoordinator>
-                          {children}
-                        </NotificationNavigationCoordinator>
-                      </ProtectedRoute>
+                        <ProtectedRoute>
+                          <NotificationNavigationCoordinator>
+                            {children}
+                          </NotificationNavigationCoordinator>
+                        </ProtectedRoute>
                     </ClientErrorReporter>
                   </TabIdentityProvider>
                 </Suspense>
+                </BackgroundModalNotifications>
               </WorkspaceJobsProvider>
             </TelegramSystemBotImportConflictProvider>
           </ToastProvider>

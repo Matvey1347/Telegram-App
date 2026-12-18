@@ -40,13 +40,14 @@ export const crossPromotionPlansApi = {
   scheduleJob: async (
     payload: CreateCrossPromotionPlanPayload,
     idempotencyKey: string,
+    workspaceId?: string,
   ) =>
     (
       await api.post<WorkspaceJobAdmission>(
         `${basePath}/schedule-jobs`,
         payload,
         withFeedback({
-          headers: { "Idempotency-Key": idempotencyKey },
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
           // Accepted is not done: the job's toast reports the posts, and the
           // form shows a refusal itself.
           feedback: { mode: "silent" },
@@ -58,13 +59,14 @@ export const crossPromotionPlansApi = {
     id: string,
     payload: CreateCrossPromotionPlanPayload,
     idempotencyKey: string,
+    workspaceId?: string,
   ) =>
     (
       await api.post<WorkspaceJobAdmission>(
         `${basePath}/${id}/reschedule-jobs`,
         payload,
         withFeedback({
-          headers: { "Idempotency-Key": idempotencyKey },
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
           // Accepted is not done: the job's toast reports the posts.
           feedback: { mode: "silent" },
         }),
