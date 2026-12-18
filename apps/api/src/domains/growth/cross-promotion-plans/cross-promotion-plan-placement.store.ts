@@ -32,6 +32,7 @@ import {
   addedUnsentSlots,
   checkHistoricalSave,
 } from './cross-promotion-unsent-slot-guard';
+import { unsentRemovals } from './cross-promotion-unsent-removal';
 import { saveRefusal } from './cross-promotion-save-refusal';
 import type { CompletedSaveAddition } from './cross-promotion-completed-save';
 
@@ -245,6 +246,28 @@ export class CrossPromotionPlanPlacementStore {
     )
       return [];
     return addedUnsentSlots(row, dto);
+  }
+
+  /** Future slots a save of a started plan drops, with their Telegram posts. */
+  async unsentRemovals(
+    workspaceId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
+    const row = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id, workspaceId, status: { in: ['SCHEDULED', 'ACTIVE'] } },
+      select: { scheduledAt: true, publicationPost: true, placementPostIds: true },
+    });
+    if (!row || row.scheduledAt.getTime() > Date.now()) return [];
+    return unsentRemovals(row, dto);
+  }
+
+  /** The stored plan under a claim: what removals are checked against. */
+  async claimedSnapshot(workspaceId: string, id: string, revision: number) {
+    return this.prisma.crossPromotionPlan.findFirst({
+      where: { id, workspaceId, status: 'RESCHEDULING', revision },
+      select: { publicationPost: true, placementPostIds: true },
+    });
   }
 
   /** Check existing slots under the same claim before scheduling new posts. */

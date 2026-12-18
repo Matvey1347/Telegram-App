@@ -382,6 +382,14 @@ export class CrossPromotionPlansService {
     return this.workspace(userId).then((ws) => this.placements.unsentAdditions(ws, id, dto));
   }
 
+  unsentRemovals(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
+    return this.workspace(userId).then((ws) => this.placements.unsentRemovals(ws, id, dto));
+  }
+
+  claimedSnapshot(userId: string, id: string, revision: number) {
+    return this.workspace(userId).then((ws) => this.placements.claimedSnapshot(ws, id, revision));
+  }
+
   preflightAddition(
     userId: string,
     id: string,
