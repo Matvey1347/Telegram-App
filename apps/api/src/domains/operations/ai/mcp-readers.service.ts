@@ -63,7 +63,6 @@ export class McpReadersService implements McpReaders {
       where: { workspaceId },
       select: {
         id: true,
-        title: true,
         status: true,
         telegramChannelId: true,
         scheduledAt: true,

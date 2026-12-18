@@ -38,5 +38,11 @@ describe('McpReadersService', () => {
       expect(arg.select.text).toBeUndefined();
       expect(arg.select.lastError).toBeUndefined();
     }
+    const post = (
+      prisma.telegramManagedPost.findMany.mock.calls as [
+        { select: Record<string, unknown> },
+      ][]
+    )[0][0];
+    expect(post.select.title).toBeUndefined();
   });
 });

@@ -49,7 +49,7 @@ export function registerMcpReadTools(
     ['list_deals', 'Ad sale deals of the workspace', 'listDeals'],
     [
       'list_publications',
-      'Managed channel publications (status and times, no text)',
+      'Managed channel publications (status and times, no title or text)',
       'listPublications',
     ],
     [
