@@ -45,6 +45,8 @@ export function CrossPromotionPlanView({
   loading,
   saving,
   savingDraft,
+  allowCloseWhileLoading,
+  readOnlyReason,
   onClose,
   onSubmit,
   onUpdatePublicationInTelegram,
@@ -83,6 +85,8 @@ export function CrossPromotionPlanView({
   loading: boolean;
   saving: boolean;
   savingDraft: boolean;
+  allowCloseWhileLoading?: boolean;
+  readOnlyReason?: string;
   onClose: () => void;
   onSubmit: () => void;
   onUpdatePublicationInTelegram?: (publicationId: string) => void;
@@ -264,6 +268,8 @@ export function CrossPromotionPlanView({
       onClose={onClose}
       title={crossPromotionModalTitle(mode, kind)}
       loading={botFlow.sendStatus === "working" || saving || savingDraft}
+      allowCloseWhileLoading={allowCloseWhileLoading && botFlow.sendStatus !== "working" && !savingDraft}
+      readOnlyReason={readOnlyReason}
       leadingHeaderAction={
         onBack && !saving && !savingDraft ? <ModalBackButton label="Back to promotion types" onClick={onBack} /> : null
       }

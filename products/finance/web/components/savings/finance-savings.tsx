@@ -259,10 +259,7 @@ export function FinanceSavings({
               onComplete={() =>
                 statusMutation.mutate({ goal, next: "COMPLETE" })
               }
-              onArchive={() => {
-                if (window.confirm(t.confirmArchive))
-                  statusMutation.mutate({ goal, next: "ARCHIVE" });
-              }}
+              onArchive={() => statusMutation.mutate({ goal, next: "ARCHIVE" })}
             />
           ))}
         </div>
