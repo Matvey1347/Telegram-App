@@ -97,3 +97,13 @@ describe("crossPromotionPlansApi.scheduleJob", () => {
     expect(streamProgressAction).not.toHaveBeenCalled();
   });
 });
+
+it("pins a VP scheduling admission to the workspace captured at submit", async () => {
+  post.mockResolvedValue({ data: { job: { id: "job-1" } } });
+  const { crossPromotionPlansApi } = await import("./cross-promotion-plans-api");
+  await crossPromotionPlansApi.scheduleJob({ title: "VP" } as never, "submit-key", "workspace-a");
+  expect(post).toHaveBeenLastCalledWith(
+    "/cross-promotion-plans/schedule-jobs", expect.anything(),
+    expect.objectContaining({ headers: { "Idempotency-Key": "submit-key", "X-Workspace-Id": "workspace-a" } }),
+  );
+});

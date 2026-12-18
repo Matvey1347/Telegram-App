@@ -60,8 +60,8 @@ export function CrmAdSaleLauncher({
     staleTime: 60_000,
   });
   const checkout = useMutation({
-    mutationFn: async (payload: SubmitPayload) => {
-      const attempt = getAdSaleCheckoutAttemptContext();
+    mutationFn: async ({ payload, workspaceId }: { payload: SubmitPayload; workspaceId?: string }) => {
+      const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
       const key = attempt.key;
       try {
         const result = await telegramAdSalesApi.checkoutSaleWorkflow(
@@ -105,6 +105,7 @@ export function CrmAdSaleLauncher({
                 },
           },
           () => undefined,
+          workspaceId,
         );
         if (result.failures.length) {
           if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
@@ -151,9 +152,9 @@ export function CrmAdSaleLauncher({
       systemBotConnected={systemBotQuery.data?.connected}
       systemBotUsername={systemBotQuery.data?.username}
       systemBotWorkspaceId={systemBotQuery.data?.currentWorkspaceId}
-      submitAdSale={async (payload) => {
-        const result = await saleAction.run(() => checkout.mutateAsync(payload), {
-          successMessage: "Ad sale created.",
+      submitAdSale={async (payload, workspaceId) => {
+        const result = await saleAction.run(() => checkout.mutateAsync({ payload, workspaceId }), {
+          successMessage: `${payload.advertiserName || "Ad sale"}: sale created.`,
           rethrow: true,
         });
         if (result.status !== "success") throw new Error("Could not create the ad sale.");

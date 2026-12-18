@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales";
@@ -49,7 +50,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
     networks,
     productsByChannelId: providedProductsByChannelId,
     onSearchAdvertisers,
-    busy = false,
+    busy: externalBusy = false,
     headerAction,
     systemBotConnected,
     systemBotUsername,
@@ -58,6 +59,8 @@ export function AdSaleModal(props: AdSaleModalProps) {
     onSaveDraft,
     onDeleteSavedDraft,
   } = props;
+  const background = useOptionalBackgroundModal();
+  const busy = background ? background.pending : externalBusy;
   const [savedDraftId, setSavedDraftId] = useState<string | undefined>();
   const [savingDraft, setSavingDraft] = useState(false);
   const [expandPlacementSettings, setExpandPlacementSettings] = useState(false);
@@ -156,13 +159,17 @@ export function AdSaleModal(props: AdSaleModalProps) {
   });
   const pickerDrafts = viewingSavedDrafts ? [...pendingDrafts, ...storedDrafts] : pendingDrafts;
   const uncertain = isAdSaleCheckoutUncertain();
+  const creatingSale = useRef(false);
   const createSale = async () => {
-    if (isAdSaleCheckoutUncertain()) return;
-    const published = await submit();
-    if (published && savedDraftId && onDeleteSavedDraft) {
-      await onDeleteSavedDraft(savedDraftId);
-      setSavedDraftId(undefined);
-    }
+    if (creatingSale.current || isAdSaleCheckoutUncertain()) return;
+    creatingSale.current = true;
+    try {
+      const published = await submit();
+      if (published && savedDraftId && onDeleteSavedDraft) {
+        await onDeleteSavedDraft(savedDraftId, background?.workspaceId || undefined);
+        setSavedDraftId(undefined);
+      }
+    } finally { creatingSale.current = false; }
   };
   const selectedDates = [
     ...new Set(placements.map((item) => item.date)),
@@ -192,13 +199,15 @@ export function AdSaleModal(props: AdSaleModalProps) {
   return (
     <>
       <Modal
-        open={open}
+        open={open && (background?.visible ?? true)}
         loading={busy}
+        allowCloseWhileLoading={Boolean(background?.pending)}
+        readOnlyReason={background?.workspaceId && typeof window !== "undefined" && localStorage.getItem("selected-workspace-id") !== background.workspaceId ? "Switch back to the original workspace to edit this sale." : undefined}
         onClose={() => {
           setReturnToDrafts(false);
           setViewingSavedDrafts(false);
-          setSavedDraftId(undefined);
-          onClose();
+          if (!background?.pending) setSavedDraftId(undefined);
+          if (background) background.close(); else onClose();
         }}
         title="New ad sale"
         headerAction={headerAction}

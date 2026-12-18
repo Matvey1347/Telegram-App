@@ -109,3 +109,25 @@ Create new preserving the previous draft, selection of the requested draft,
 deleting one and the last draft, successful-submit cleanup, failed-submit
 retention, and workspace/entity isolation. Add normalization coverage whenever
 the value shape or a deployed storage key changes.
+
+## Background submissions
+
+Use `BackgroundModalMount` for a modal whose submission may outlive its page,
+inside `BackgroundModalProvider`. Keep a stable key containing the workspace,
+modal type and entity identity. The hosted form stays mounted while a request is
+pending, including after dismissal or navigation; `useOptionalBackgroundModal`
+provides the visibility, pending state, close action and a `run` guard. Capture
+its workspace at the start and pass it explicitly to every request in the
+operation. Do not write a response into another workspace's cache. The existing
+workspace draft hook remains responsible for browser-local persistence.
+
+Only enable `allowCloseWhileLoading` for an operation managed by this host.
+On success, clear the matching draft and notify with the entity name. On failure,
+keep the form mounted, restore its visibility and display the error. A repeated
+submission must share the pending operation. An accepted server job is not the
+same as completed publication; leave its progress to the job provider.
+
+If a failed form reappears after a workspace switch, keep its original values
+visible but make the body and actions read-only until its workspace is selected
+again. Capture the entity identity in each mutation's arguments, since the
+page's current selection can change while the operation is pending.
