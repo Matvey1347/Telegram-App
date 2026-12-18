@@ -26,7 +26,20 @@ type Schedule = Content &
     'id' | 'workspaceId' | 'telegramChannelId' | 'updatedAt' | 'status'
   >;
 
-class ManagedPostScheduleAdmissionError extends Error {}
+type AdmissionCode =
+  | 'TELEGRAM_POST_SCHEDULE_DUPLICATE'
+  | 'TELEGRAM_POST_SCHEDULE_IN_PROGRESS'
+  | 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING';
+
+/** Each refusal has its own code so the user is told the true reason. */
+class ManagedPostScheduleAdmissionError extends Error {
+  constructor(
+    readonly code: AdmissionCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 const changedScheduleMessage =
   'The post changed during scheduling. Refresh it before retrying.';
@@ -36,17 +49,14 @@ export function managedPostScheduleAdmissionHttpError(
   preflight = false,
 ) {
   if (error instanceof ManagedPostScheduleAdmissionError)
-    return telegramPostsBadRequest(
-      'TELEGRAM_POST_PUBLISH_FAILED',
-      error.message,
-    );
+    return telegramPostsBadRequest(error.code, error.message);
   if (
     preflight &&
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2025'
   )
     return telegramPostsBadRequest(
-      'TELEGRAM_POST_PUBLISH_FAILED',
+      'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
       changedScheduleMessage,
     );
   return null;
@@ -87,6 +97,7 @@ export async function admitManagedPostSchedule(
       error.code === 'P2002'
     )
       throw new ManagedPostScheduleAdmissionError(
+        'TELEGRAM_POST_SCHEDULE_IN_PROGRESS',
         'An identical schedule request is in progress or needs reconciliation.',
       );
     throw error;
@@ -103,7 +114,10 @@ export async function admitManagedPostSchedule(
     select: { id: true },
   });
   if (!current)
-    throw new ManagedPostScheduleAdmissionError(changedScheduleMessage);
+    throw new ManagedPostScheduleAdmissionError(
+      'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+      changedScheduleMessage,
+    );
 
   const scheduled = await tx.telegramManagedPost.findMany({
     where: {
@@ -117,6 +131,7 @@ export async function admitManagedPostSchedule(
   });
   if (scheduled.some((candidate) => contentHash(candidate) === payloadHash))
     throw new ManagedPostScheduleAdmissionError(
+      'TELEGRAM_POST_SCHEDULE_DUPLICATE',
       'An identical post is already scheduled for this channel and time.',
     );
 }

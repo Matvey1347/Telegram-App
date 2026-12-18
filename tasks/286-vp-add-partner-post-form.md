@@ -3,7 +3,7 @@ id: 286
 title: ВП: добавить партнёр-пост в идущий ВП через форму (Add partner post → Update) всегда работает
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 286
 depends: [280]
 links: hotfix; cross-promotion-plans; критично, владелец трижды получил новую ошибку
@@ -34,3 +34,5 @@ estimate: 3
 2. Add partner post, время в будущем, Update: пост создан и запланирован, опубликованный и прежний будущий слоты не изменились, красных тостов нет.
 3. Двойной клик Update: один пост, повторный запрос получает «ВП сейчас изменяется».
 4. Перенос неотправленного слота даёт понятный текст на языке интерфейса, без ключей и кодов.
+
+проверено: 2026-12-18 UTC, api и web версия e994ef7 (PR #981), workspace Test под Test Agent, каналы Test 2 и Test Hi Bot, маркер ZZ-286-20261218, настоящие клики в UI (Playwright + Chrome), ВП ACTIVE с опубликованным слотом. Страница ВП: Add partner post (+75 мин) → Update: `PATCH :id` 200, 2 managed-поста SCHEDULED, без тостов и ключей. Календарь (создан publication schedule в Test, назначен Test 2): VP-событие → Add partner post → Update: `PATCH :id` 200, публикация добавлена. Двойной клик Update: один запрос, одна публикация. Два поста за один Update: 200, оба запланированы. Перенос неотправленного слота: 400 `CROSS_PROMOTION_UNSENT_SLOT_CHANGE` с понятным текстом, план не тронут. Тот же канал, время и текст: 400 «An identical post is already scheduled for this channel and time.» с кодом `TELEGRAM_POST_PUBLISH_FAILED` (разделено на свои коды в PR #983, задача 288). Источник текста «время занято» по логам не подтверждён; вероятный — этот ответ о дубликате. Очистка: ВП @zz286two, publication schedule и назначение канала удалены через приложение (ВП и его посты в базе отсутствуют). Остаются как улика для задачи 291: ВП cps4033cb8025411e27e3ace0 и его пост cmxtcvora00eo0cqslsvfl51j (native-расписание без message ids, удаление ВП даёт 409 «Telegram could not confirm removal of all linked posts»); их не удалять до 291.
