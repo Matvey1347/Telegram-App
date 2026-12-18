@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
+import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { useQuery } from "@tanstack/react-query";
 import type {
   TelegramAdAvailabilitySlot,
@@ -69,6 +70,7 @@ export function AdSalesCheckoutDialogs({
   submitting?: boolean;
   initialAdvertiser?: ComponentProps<typeof AdSaleModal>["initialAdvertiser"];
 }) {
+  const workspaceId = typeof window === "undefined" ? undefined : localStorage.getItem("selected-workspace-id") ?? undefined;
   const draftsQuery = useQuery({
     queryKey: telegramAdSalesKeys.drafts(),
     queryFn: telegramAdSalesApi.listDrafts,
@@ -77,6 +79,11 @@ export function AdSalesCheckoutDialogs({
   });
   return (
     <>
+      <BackgroundModalMount
+        id={`ad-sale:${typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? ""}:${initialAdvertiser?.id ?? "new"}`}
+        open={adSaleModalOpen}
+        onClose={() => setAdSaleModalOpen(false)}
+      >
       <AdSaleModal
         open={adSaleModalOpen}
         onClose={() => setAdSaleModalOpen(false)}
@@ -107,15 +114,15 @@ export function AdSalesCheckoutDialogs({
           await draftsQuery.refetch();
           return saved.id;
         }}
-        onDeleteSavedDraft={async (draftId) => {
-          await telegramAdSalesApi.deleteDraft(draftId);
-          await draftsQuery.refetch();
+        onDeleteSavedDraft={async (draftId, workspaceId) => {
+          await telegramAdSalesApi.deleteDraft(draftId, workspaceId);
+          if (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) await draftsQuery.refetch();
         }}
         onSearchAdvertisers={(query) =>
-          telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 })
+          telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 }, workspaceId)
         }
         onRequestQuotePreview={(requests, signal) =>
-          telegramAdSalesApi.previewQuotes({ requests }, signal)
+          telegramAdSalesApi.previewQuotes({ requests }, signal, workspaceId)
         }
         onLoadPublishedPosts={async ({
           channelId,
@@ -141,7 +148,7 @@ export function AdSalesCheckoutDialogs({
               ? { search: telegramMessageId }
               : { from, to }),
           };
-          let result = await getTelegramChannelPosts(channelId, params, true);
+          let result = await getTelegramChannelPosts(channelId, params, true, workspaceId);
           const hasRequestedPost = () =>
             telegramMessageId
               ? result.items.some(
@@ -157,8 +164,9 @@ export function AdSalesCheckoutDialogs({
                   messageIds: [telegramMessageId],
                 },
                 true,
+                workspaceId,
               );
-              result = await getTelegramChannelPosts(channelId, params, true);
+              result = await getTelegramChannelPosts(channelId, params, true, workspaceId);
             } catch {
               // Keep the locally stored history available if live Telegram
               // synchronization is unavailable for this connected account.
@@ -183,6 +191,7 @@ export function AdSalesCheckoutDialogs({
         onSubmit={submitAdSale}
         busy={submitting}
       />
+      </BackgroundModalMount>
     </>
   );
 }
