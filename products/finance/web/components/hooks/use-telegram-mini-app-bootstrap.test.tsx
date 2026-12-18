@@ -89,7 +89,7 @@ describe("useTelegramMiniAppBootstrap", () => {
     expect(result.current).toEqual({ status: "error" });
   });
 
-  it("uses signed launch data when the external Telegram SDK does not load", async () => {
+  it("uses signed launch data immediately and initializes a late SDK", async () => {
     vi.useFakeTimers();
     const initData = "query_id=launch&auth_date=123&hash=abc";
     window.history.replaceState(
@@ -99,8 +99,13 @@ describe("useTelegramMiniAppBootstrap", () => {
     );
     const { result } = renderHook(() => useTelegramMiniAppBootstrap());
 
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    await act(() => Promise.resolve());
 
+    expect(result.current).toEqual({ status: "ready", initData });
+    const ready = vi.fn();
+    window.Telegram = { WebApp: { initData, ready } };
+    act(() => window.dispatchEvent(new Event(TELEGRAM_WEB_APP_SDK_READY_EVENT)));
+    expect(ready).toHaveBeenCalledOnce();
     expect(result.current).toEqual({ status: "ready", initData });
   });
 
