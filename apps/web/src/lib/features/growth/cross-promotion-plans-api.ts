@@ -158,13 +158,11 @@ export const crossPromotionPlansApi = {
     (await api.post<PublicationConfirmationDelivery>(
       `${basePath}/${id}/send-to-bot`, undefined, silentFeedbackConfig,
     )).data,
+  /** Saves a started promotion; new future partner posts are scheduled in Telegram by the same call. */
   updateCompleted: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
   ) => (await api.patch<CrossPromotionPlan>(`${basePath}/${id}`, payload)).data,
-  /** Schedules the new future partner posts of a started promotion in Telegram. */
-  addPlacements: async (id: string, payload: CreateCrossPromotionPlanPayload) =>
-    (await api.post<CrossPromotionPlan>(`${basePath}/${id}/added-placements`, payload)).data,
   updateDetails: async (
     id: string,
     details: UpdateCrossPromotionPlanDetails,

@@ -38,7 +38,7 @@ import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-f
 import { PromoFormModal } from "./promo-form-modal";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
-import { addsUnsentPublication, shouldUpdateHistoricalPromotion } from "./cross-promotion-plan-save-mode";
+import { shouldUpdateHistoricalPromotion } from "./cross-promotion-plan-save-mode";
 import {
   useCrossPromotionRescheduleJob,
   useCrossPromotionResumeJob,
@@ -190,12 +190,9 @@ function CrossPromotionPlansContent({
     mutationFn: async ({ payload, workspaceId, plan }: { payload: CreateCrossPromotionPlanPayload; workspaceId?: string; plan: CrossPromotionPlan | null }) => {
       // A new plan is created by a server job, which no closed page stops.
       if (!plan) return workspaceId ? scheduleJob(payload, workspaceId) : scheduleJob(payload);
-      if (shouldUpdateHistoricalPromotion(plan)) {
-        // A new partner post of a running promotion goes to Telegram too.
-        return addsUnsentPublication(plan, payload)
-          ? crossPromotionPlansApi.addPlacements(plan.id, payload)
-          : crossPromotionPlansApi.updateCompleted(plan.id, payload);
-      }
+      // The server saves a started promotion and schedules any new future
+      // partner post in Telegram in this one call.
+      if (shouldUpdateHistoricalPromotion(plan)) return crossPromotionPlansApi.updateCompleted(plan.id, payload);
       // Replacing the posts of a saved plan is a server job as well.
       return workspaceId ? rescheduleJob(plan.id, payload, workspaceId) : rescheduleJob(plan.id, payload);
     },
