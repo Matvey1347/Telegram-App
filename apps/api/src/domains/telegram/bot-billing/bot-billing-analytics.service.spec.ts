@@ -108,26 +108,13 @@ describe('BotBillingAnalyticsService', () => {
       estimatedCostMicros: 90,
       unpricedRequests: 0,
       byModel: [{ model: 'gpt-5-mini', requests: 2 }],
-      byUser: [
-        {
-          telegramBotUserId: 'user-1',
-          username: 'alice',
-          planName: 'Plus',
-          requests: 2,
-        },
-      ],
+      byUser: [{ telegramBotUserId: 'user-1', username: 'alice', planName: 'Plus', requests: 2 }],
     });
     expect(prisma.telegramBotRuntimeInstance.findFirst).not.toHaveBeenCalled();
     expect(prisma.aiUsageEvent.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          AND: [
-            expect.objectContaining({
-              OR: expect.arrayContaining([
-                { workspaceId: 'workspace-1', botIntegrationId: 'bot-1' },
-              ]),
-            }),
-          ],
+          AND: [expect.objectContaining({ OR: expect.arrayContaining([{ workspaceId: 'workspace-1', botIntegrationId: 'bot-1' }]) })],
           provider: 'OPENAI',
         }),
       }),

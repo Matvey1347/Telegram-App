@@ -16,14 +16,7 @@ function setup(
         .mockResolvedValueOnce({ id: 'bot-1' }),
     },
     botBillingProviderConfig: {
-      findMany: jest
-        .fn()
-        .mockResolvedValue(
-          providerConfigs.map((config) => ({
-            ...config,
-            connectionStatus: 'CONNECTED',
-          })),
-        ),
+      findMany: jest.fn().mockResolvedValue(providerConfigs.map(config => ({ ...config, connectionStatus: 'CONNECTED' }))),
     },
     botSubscriptionPlan: {
       findUnique: jest.fn().mockResolvedValue(null),
