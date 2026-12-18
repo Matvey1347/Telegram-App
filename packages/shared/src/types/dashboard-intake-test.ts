@@ -1,0 +1,34 @@
+/** Metrics of one channel inside a window that starts when it reached the sample. */
+export type DashboardIntakeWindow = {
+  /** The window is over (its end is not in the future). */
+  complete: boolean;
+  /** Own posts published in the window. */
+  posts: number;
+  /** Sum of views of those posts; null when no post has a measurement. */
+  views: number | null;
+  /** Sum of reactions of those posts; null when never synced. */
+  reactions: number | null;
+  /** Admitted subscribers (first `sample` of them) who left within the window. */
+  left: number;
+};
+
+export type DashboardIntakeChannel = {
+  id: string;
+  title: string;
+  avatarPresentation: { type: "image"; id: string; url: string; name: string } | null;
+  /** Admitted through invite links so far (not capped by the sample). */
+  admitted: number;
+  /** Moment of the sample-th admission; null until reached. */
+  reachedAt: string | null;
+  day1: DashboardIntakeWindow | null;
+  week: DashboardIntakeWindow | null;
+};
+
+export type DashboardIntakeTest = {
+  sample: number;
+  /** Test start = when every test channel reached the sample; null until then. */
+  startedAt: string | null;
+  channels: DashboardIntakeChannel[];
+  /** Configured channel names with no matching channel in the workspace. */
+  missing: string[];
+};

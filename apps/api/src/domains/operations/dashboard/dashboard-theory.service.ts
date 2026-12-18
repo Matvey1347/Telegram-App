@@ -10,6 +10,11 @@ import type {
   DashboardTheoryTests,
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  DEFAULT_INTAKE_CHANNELS,
+  readIntakeTest,
+} from './dashboard-intake-test';
+import { dashboardReadAccess } from './dashboard-surface';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 const select = {
@@ -72,6 +77,42 @@ export class DashboardTheoryService {
       select,
     });
     return { canManage, tests: tests.map(present) };
+  }
+
+  /** Test 2: channels by name (default three, `names` overrides), see INTAKE_TEST.md. */
+  async intakeTest(userId: string, names?: string, since?: string) {
+    const access = await this.authorization.require(userId, 'dashboard.view');
+    const read = dashboardReadAccess(
+      access.featureIds,
+      access.permissionKeys,
+      access.isOwner,
+    );
+    const groups = names?.trim()
+      ? names
+          .split('|')
+          .map((n) => n.trim())
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((n) => [n])
+      : DEFAULT_INTAKE_CHANNELS;
+    const channels = read.traffic
+      ? await this.prisma.telegramChannel.findMany({
+          where: {
+            workspaceId: access.workspaceId,
+            archivedAt: null,
+            adminLinks: { some: { workspaceId: access.workspaceId } },
+          },
+          select: { id: true, title: true, photoUrl: true },
+        })
+      : [];
+    return readIntakeTest(
+      this.prisma,
+      access.workspaceId,
+      channels,
+      groups,
+      new Date(),
+      since && !Number.isNaN(Date.parse(since)) ? new Date(since) : undefined,
+    );
   }
 
   async create(userId: string, input: { title: string; startedOn: string }) {
