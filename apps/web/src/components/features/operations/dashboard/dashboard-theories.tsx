@@ -35,6 +35,7 @@ import { EvidenceTable } from "./dashboard-theory-evidence";
 import { FunnelTable } from "./dashboard-theory-funnel";
 import { NetworkPicture } from "./dashboard-theory-network-view";
 import { ChannelComparison } from "./dashboard-theory-compare-view";
+import { IntakeTest } from "./dashboard-intake-test-view";
 
 export function DashboardTheories({
   evidence,
@@ -237,6 +238,7 @@ export function DashboardTheories({
       )}
       {(tab === "active" || selected) && (
         <>
+          <IntakeTest ru={Boolean(ru)} />
           <h3 className="font-medium text-neutral-200">
             {ru
               ? "Результат ВП на листовках за период теста"
