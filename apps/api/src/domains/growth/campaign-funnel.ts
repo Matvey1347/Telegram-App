@@ -32,3 +32,23 @@ export function buildCampaignFunnel(input: CampaignFunnelInput) {
     viewsToSubscribers: ratio(subscribers, views),
   };
 }
+
+/** Dashboard "bot request conversion" = requests / views over campaigns in a period.
+ * Same step as `viewsToRequests` of the funnel. A campaign counts only when both
+ * numbers are known, so the numerator never includes requests whose views are missing.
+ * `conversion` is null (no data) when nothing is measured or views sum to zero. */
+export function aggregateRequestConversion(
+  rows: Array<{ views: number | null; requests: number | null }>,
+): { views: number | null; requests: number | null; conversion: number | null } {
+  let views = 0;
+  let requests = 0;
+  let measured = 0;
+  for (const row of rows) {
+    if (!valid(row.views) || !valid(row.requests)) continue;
+    views += Math.max(0, row.views);
+    requests += Math.max(0, row.requests);
+    measured += 1;
+  }
+  if (!measured) return { views: null, requests: null, conversion: null };
+  return { views, requests, conversion: ratio(requests, views) };
+}
