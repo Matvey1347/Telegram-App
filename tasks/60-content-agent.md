@@ -3,7 +3,7 @@ id: 60
 title: Агент контента с обратной связью по результатам постов
 project: nexeloq
 stage: 3
-status: queued
+status: in_progress
 order: 120
 depends: [9]
 links:
