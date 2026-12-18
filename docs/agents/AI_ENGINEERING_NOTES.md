@@ -37,3 +37,9 @@
   отдельный фреймворк не нужен.
 - Локальные модели (Ollama, vLLM): объёмы и требования к данным этого не
   требуют.
+
+## Защита агентов от prompt injection (задача 57)
+
+- Внешний текст оборачивать `wrapUntrusted` и добавлять `UNTRUSTED_DATA_RULE` в системный промпт (`apps/api/src/domains/operations/ai/untrusted-content.ts`).
+- `AgentToolRunner`: инструмент по умолчанию `dangerous`, исполняется только после подтверждения человеком даже на L3; агент вызывает лишь выданные `grant` инструменты.
+- Атакующие кейсы для evals задачи 56: `injection-attack-cases.ts`.

@@ -100,3 +100,28 @@ describe('AgentDecisionService.complete', () => {
     });
   });
 });
+
+describe('AgentDecisionService dangerous tools', () => {
+  it('downgrades EXECUTE to AWAIT_CONFIRMATION when confirmation is required', async () => {
+    const create = jest.fn().mockImplementation(({ data }) => data);
+    const prisma = {
+      agentAutonomy: {
+        findUnique: jest.fn().mockResolvedValue({ level: 'L3' }),
+      },
+      agentDecision: { create },
+    };
+    const svc = new AgentDecisionService(prisma as never);
+    const base = {
+      workspaceId: 'w',
+      agentKey: 'a',
+      tool: 't',
+      reason: 'r',
+      cost: 1,
+      budgetLeft: 10,
+    };
+    expect(await svc.record(base)).toMatchObject({ action: 'EXECUTE' });
+    expect(
+      await svc.record({ ...base, requireConfirmation: true }),
+    ).toMatchObject({ action: 'AWAIT_CONFIRMATION', status: 'PENDING' });
+  });
+});

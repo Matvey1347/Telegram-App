@@ -16,6 +16,8 @@ export interface AgentDecisionInput {
   budgetLeft: number | null;
   input?: Prisma.InputJsonValue;
   aiOperationId?: string;
+  /** Dangerous tool: never auto-executes, even at L3 inside the budget. */
+  requireConfirmation?: boolean;
 }
 
 const MAX_LIST = 100;
@@ -57,7 +59,9 @@ export class AgentDecisionService {
     if (input.reason.length > MAX_REASON)
       throw new BadRequestException('Reason is too long');
     const level = await this.getLevel(input.workspaceId, input.agentKey);
-    const action = resolveAgentAction(level, input);
+    let action = resolveAgentAction(level, input);
+    if (input.requireConfirmation && action === 'EXECUTE')
+      action = 'AWAIT_CONFIRMATION';
     return this.prisma.agentDecision.create({
       data: {
         workspaceId: input.workspaceId,
