@@ -7,14 +7,18 @@
 export type BotRequestSource = { id: string; reach: number | null | undefined };
 
 const reachOf = (source: BotRequestSource) =>
-  Number.isFinite(source.reach) && (source.reach as number) > 0 ? (source.reach as number) : 0;
+  Number.isFinite(source.reach) && (source.reach as number) > 0
+    ? (source.reach as number)
+    : 0;
 
 export function splitBotRequestsByReach(
   botRequests: number | null | undefined,
   sources: BotRequestSource[],
 ): Map<string, number> {
   const result = new Map<string, number>(sources.map(({ id }) => [id, 0]));
-  const total = Number.isFinite(botRequests) ? Math.max(0, Math.round(botRequests as number)) : 0;
+  const total = Number.isFinite(botRequests)
+    ? Math.max(0, Math.round(botRequests as number))
+    : 0;
   if (!total || !sources.length) return result;
   const weights = sources.map(reachOf);
   const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
@@ -32,6 +36,8 @@ export function splitBotRequestsByReach(
     floors[index] += 1;
     left -= 1;
   }
-  sources.forEach(({ id }, index) => result.set(id, (result.get(id) ?? 0) + floors[index]));
+  sources.forEach(({ id }, index) =>
+    result.set(id, (result.get(id) ?? 0) + floors[index]),
+  );
   return result;
 }
