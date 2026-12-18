@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ComponentProps } from "react";
+import { type ComponentProps } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   accountsApi,
@@ -17,6 +17,7 @@ import {
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
@@ -33,7 +34,6 @@ export function CrmAdSaleLauncher({
 }) {
   const queryClient = useQueryClient();
   const saleAction = useModalAction();
-  const idempotencyKey = useRef<string | null>(null);
   const { channels } = useAdSalesChannels(open);
   const accountsQuery = useQuery({
     queryKey: accountKeys.accounts(),
@@ -60,9 +60,9 @@ export function CrmAdSaleLauncher({
     staleTime: 60_000,
   });
   const checkout = useMutation({
-    mutationFn: async (payload: SubmitPayload) => {
-      const key = idempotencyKey.current ?? crypto.randomUUID();
-      idempotencyKey.current = key;
+    mutationFn: async ({ payload, workspaceId }: { payload: SubmitPayload; workspaceId?: string }) => {
+      const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
+      const key = attempt.key;
       try {
         const result = await telegramAdSalesApi.checkoutSaleWorkflow(
           {
@@ -105,13 +105,15 @@ export function CrmAdSaleLauncher({
                 },
           },
           () => undefined,
+          workspaceId,
         );
         if (result.failures.length) {
-          await invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
+          if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
           throw new Error(result.failures[0]?.message);
         }
-        idempotencyKey.current = null;
-        await Promise.all([
+        clearAdSaleCheckoutAttempt(key, attempt.workspaceId);
+        if (!isAdSaleCheckoutWorkspace(attempt.workspaceId)) return result;
+        void Promise.all([
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
           queryClient.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() }),
@@ -124,10 +126,10 @@ export function CrmAdSaleLauncher({
             channelIds: result.sale.placements.map(placement => placement.telegramChannelId),
             publicationCalendar: result.sale.placements.length > 0,
           }),
-        ]);
+        ]).catch(() => undefined);
         return result;
       } catch (error) {
-        await invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
+        if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
         throw error;
       }
     },
@@ -150,9 +152,9 @@ export function CrmAdSaleLauncher({
       systemBotConnected={systemBotQuery.data?.connected}
       systemBotUsername={systemBotQuery.data?.username}
       systemBotWorkspaceId={systemBotQuery.data?.currentWorkspaceId}
-      submitAdSale={async (payload) => {
-        const result = await saleAction.run(() => checkout.mutateAsync(payload), {
-          successMessage: "Ad sale created.",
+      submitAdSale={async (payload, workspaceId) => {
+        const result = await saleAction.run(() => checkout.mutateAsync({ payload, workspaceId }), {
+          successMessage: `${payload.advertiserName || "Ad sale"}: sale created.`,
           rethrow: true,
         });
         if (result.status !== "success") throw new Error("Could not create the ad sale.");

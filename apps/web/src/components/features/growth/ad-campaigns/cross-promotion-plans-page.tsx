@@ -31,6 +31,7 @@ import {
   Modal,
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
+import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
@@ -186,17 +187,18 @@ function CrossPromotionPlansContent({
     return (result as { status: "success"; value: T }).value;
   };
   const saveMutation = useMutation({
-    mutationFn: async (payload: CreateCrossPromotionPlanPayload) => {
+    mutationFn: async ({ payload, workspaceId, plan }: { payload: CreateCrossPromotionPlanPayload; workspaceId?: string; plan: CrossPromotionPlan | null }) => {
       // A new plan is created by a server job, which no closed page stops.
-      if (!editingPlan) return scheduleJob(payload);
-      if (shouldUpdateHistoricalPromotion(editingPlan)) {
-        return crossPromotionPlansApi.updateCompleted(editingPlan.id, payload);
+      if (!plan) return workspaceId ? scheduleJob(payload, workspaceId) : scheduleJob(payload);
+      if (shouldUpdateHistoricalPromotion(plan)) {
+        return crossPromotionPlansApi.updateCompleted(plan.id, payload);
       }
       // Replacing the posts of a saved plan is a server job as well.
-      return rescheduleJob(editingPlan.id, payload);
+      return workspaceId ? rescheduleJob(plan.id, payload, workspaceId) : rescheduleJob(plan.id, payload);
     },
-    onSuccess: async () => {
-      await Promise.all([
+    onSuccess: async (_result, { workspaceId }) => {
+      if (workspaceId && localStorage.getItem("selected-workspace-id") !== workspaceId) return;
+      void Promise.all([
         qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
         qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
         qc.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
@@ -204,15 +206,16 @@ function CrossPromotionPlansContent({
         qc.invalidateQueries({
           queryKey: telegramChannelKeys.trafficAttributions(),
         }),
-      ]);
+      ]).catch(() => undefined);
       setOpen(false);
       setEditingPlan(null);
     },
     // A stream can disconnect after the server has already persisted a
     // partial plan. Refresh it so the user can continue that exact plan
     // instead of submitting the browser draft as a duplicate.
-    onError: () =>
-      qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
+    onError: (_error, { workspaceId }) =>
+      !workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId
+        ? qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }) : undefined,
   });
   const saveDraftMutation = useMutation({
     mutationFn: ({
@@ -531,6 +534,11 @@ function CrossPromotionPlansContent({
           onBack={folderFlow.kind === "create" ? returnToKindChoice : undefined}
         />
       ) : null}
+      <BackgroundModalMount
+        id={`vp:${typeof window === "undefined" ? "" : localStorage.getItem("selected-workspace-id") ?? ""}:${editingPlan?.id ?? modalKind}`}
+        open={open && !folderFlow}
+        onClose={() => { setOpen(false); setEditingPlan(null); }}
+      >
       <CrossPromotionPlanModal
         open={open && !folderFlow}
         kind={modalKind}
@@ -554,7 +562,7 @@ function CrossPromotionPlansContent({
           setOpen(false);
           setEditingPlan(null);
         }}
-        onSubmit={(payload) => runPlanAction(() => saveMutation.mutateAsync(payload))}
+        onSubmit={(payload, workspaceId) => runPlanAction(() => saveMutation.mutateAsync({ payload, workspaceId, plan: editingPlan }))}
         onReplaceAndPublishNow={(payload) => runPlanAction(() => replaceAndPublishNowMutation.mutateAsync(payload))}
         onUpdatePublicationInTelegram={(publicationId, payload) =>
           runPlanAction(() => updatePublicationMutation.mutateAsync({ publicationId, payload }))
@@ -597,6 +605,7 @@ function CrossPromotionPlansContent({
         }}
         onUpdateDetails={(details) => updateDetailsMutation.mutateAsync(details)}
       />
+      </BackgroundModalMount>
       <PromoFormModal
         open={Boolean(previewPromoQuery.data)}
         title="Edit Promo"

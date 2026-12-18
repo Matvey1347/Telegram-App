@@ -25,6 +25,7 @@ import {
   type WorkspaceFormDraft,
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { PublishedPostOption, SalePlacementDraft } from "./ad-sale-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 
@@ -256,11 +257,12 @@ export function useAdSaleModalSession(
       selectedNetworkId,
     ],
   );
+  const background = useOptionalBackgroundModal();
   const drafts = useWorkspaceModalDrafts<AdSaleModalDraft>({
     namespace: "telegram-ad-sales:draft",
     // The website workspace owns this financial draft; an asynchronously
     // resolved bot workspace can be different and must not reset the form.
-    workspaceId: selectedWorkspaceDraftScope(),
+    workspaceId: background?.workspaceId || selectedWorkspaceDraftScope(),
     schemaVersion: 1,
     open,
     enabled: sessionOpen ?? open,
