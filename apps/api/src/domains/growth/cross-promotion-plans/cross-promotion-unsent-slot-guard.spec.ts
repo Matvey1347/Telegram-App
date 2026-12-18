@@ -238,6 +238,18 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
   });
 
+  it('refuses edited past text when the post binding is unknown', async () => {
+    const second = publication('second', 'publisher-1', past);
+    const { save, prisma } = historicalPlan('FAILED', {
+      publicationPost: { ...content, publisherPublications: [first, second] },
+      placementPostIds: [link('post-first', 'first')],
+    });
+    const edited = { ...second, post: { ...content, text: 'Changed' } };
+
+    await expect(save([first, edited])).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
   it('allows a text correction to a published publication', async () => {
     const { save } = historicalPlan('SCHEDULED');
     const corrected = {

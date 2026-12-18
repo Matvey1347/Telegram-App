@@ -233,7 +233,6 @@ export async function checkHistoricalSave(
       : slot.publicationId;
     if (
       after &&
-      Date.parse(slot.placement.scheduledAt) > now &&
       textFor(storedPost, slot.publicationId) !==
         textFor(publicationPost, nextId) &&
       slotLinks(links, slot, stored).length === 0
