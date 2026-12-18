@@ -119,6 +119,7 @@ function setup() {
   // Posts that outlive their creating transaction, like rows in the database.
   const posts: string[] = [];
   const telegram = {
+    verifyManagedPostTelegramId: jest.fn().mockResolvedValue({}),
     createManagedPost: jest.fn(
       async (
         _userId: string,
@@ -510,6 +511,31 @@ describe('CrossPromotionPlanSchedulingService', () => {
       expect.any(Array),
       'ACTIVE',
     );
+  });
+
+  it('reconciles an overdue native post before deleting the promotion', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.removalContext.mockResolvedValue({
+      workspaceId: 'workspace-1', remotePostIds: ['post-1'],
+      overdueNativePosts: [{ id: 'post-1', telegramChannelId: 'channel-1' }],
+    } as never);
+    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({ failed: 0 });
+    await service.remove('user-1', 'plan-1');
+    expect(telegram.verifyManagedPostTelegramId).toHaveBeenCalledWith('user-1', 'channel-1', 'post-1', true);
+    expect(telegram.verifyManagedPostTelegramId.mock.invocationCallOrder[0]).toBeLessThan(remoteDeletion.deletePublishedManagedPosts.mock.invocationCallOrder[0]);
+    expect(plans.remove).toHaveBeenCalled();
+  });
+
+  it('keeps the promotion when Telegram cannot be read during reconciliation', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.removalContext.mockResolvedValue({
+      workspaceId: 'workspace-1', remotePostIds: ['post-1'],
+      overdueNativePosts: [{ id: 'post-1', telegramChannelId: 'channel-1' }],
+    } as never);
+    telegram.verifyManagedPostTelegramId.mockRejectedValue(new Error('unavailable'));
+    await expect(service.remove('user-1', 'plan-1')).rejects.toMatchObject({ status: 409 });
+    expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+    expect(plans.remove).not.toHaveBeenCalled();
   });
 
   it('keeps the placement when Telegram cannot confirm exact cancellation', async () => {

@@ -18,6 +18,7 @@ import {
   type ManagedPostSendInput,
 } from './telegram-managed-post-send-journal.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
+import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import {
@@ -115,6 +116,67 @@ integration('Publication durable ownership with real PostgreSQL', () => {
   });
   afterAll(async () => {
     await Promise.all([db?.$disconnect(), secondDb?.$disconnect()]);
+  });
+
+  it.each(['move', 'claim', 'revision'])(
+    'does not apply a stale native identity after a concurrent %s',
+    async (change) => {
+      const stale = await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: { scheduleMode: 'TELEGRAM_NATIVE' },
+      });
+      await secondDb.telegramManagedPost.update({
+        where: { id: postId },
+        data:
+          change === 'move'
+            ? { scheduledAt: new Date(stale.scheduledAt!.getTime() + 60_000) }
+            : change === 'claim'
+              ? { deliveryClaimOwner: 'another-operation' }
+              : { scheduleIntentRevision: { increment: 1 } },
+      });
+      const identity = new TelegramManagedPostIdentityService(db as never);
+      await expect(
+        identity.updateIdentityIfUnchanged(stale, { status: 'PUBLISHED' }),
+      ).resolves.toBe(false);
+      expect(
+        (
+          await db.telegramManagedPost.findUniqueOrThrow({
+            where: { id: postId },
+          })
+        ).status,
+      ).toBe('SCHEDULED');
+    },
+  );
+
+  it('confirms an overdue native post when its identical predecessor was cancelled before the slot', async () => {
+    const slot = new Date(Date.now() - 3_600_000);
+    const post = await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        text: 'ZZ-291 local acceptance', scheduleMode: 'TELEGRAM_NATIVE',
+        scheduledAt: slot, telegramScheduledMessageIds: ['46'],
+        telegramIdVerificationStatus: 'MISSING',
+      },
+    });
+    await db.telegramManagedPost.create({ data: {
+      workspaceId, telegramChannelId: channelId, assignedMemberId: post.assignedMemberId,
+      title: 'cancelled twin', text: post.text, status: 'PUBLISHED',
+      scheduledAt: slot, telegramScheduledMessageIds: ['45'],
+      telegramRemoteStatus: 'AUTO_DELETED',
+      lastTelegramSyncedAt: new Date(slot.getTime() - 60_000),
+    } });
+    const identity = new TelegramManagedPostIdentityService(db as never);
+    const result = await identity.reconcile({
+      workspaceId, postId, explicit: true, preserveUnresolved: true,
+      loadRemote: async () => ({ published: [], recentPublished: [{
+        id: '94', text: 'ZZ-291 local acceptance', hasMedia: false,
+        groupedId: null, date: new Date(slot.getTime() + 1_000).toISOString(),
+      }] }),
+      repairDependants: async () => undefined,
+    });
+    expect(result.verified).toBe(1);
+    const saved = await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+    expect(saved).toMatchObject({ status: 'PUBLISHED', telegramMessageIds: ['94'], telegramScheduledMessageIds: [] });
   });
 
   it('admits one concurrent schedule for identical posts and keeps an uncertain send fenced', async () => {
