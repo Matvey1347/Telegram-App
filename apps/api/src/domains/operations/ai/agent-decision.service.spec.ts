@@ -74,4 +74,15 @@ describe('AgentDecisionService', () => {
       }),
     );
   });
+
+  it('rejects a negative cost and an oversized reason', async () => {
+    const { service } = setup();
+    const base = { workspaceId: 'w1', agentKey: 'a', tool: 't', budgetLeft: 5 };
+    await expect(
+      service.record({ ...base, reason: 'r', cost: -1 }),
+    ).rejects.toThrow();
+    await expect(
+      service.record({ ...base, reason: 'x'.repeat(1001), cost: 1 }),
+    ).rejects.toThrow();
+  });
 });

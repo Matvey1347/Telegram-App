@@ -19,6 +19,7 @@ export interface AgentDecisionInput {
 }
 
 const MAX_LIST = 100;
+const MAX_REASON = 1000;
 
 /** Append-only journal of agent decisions; level is per workspace and agent, default L0. */
 @Injectable()
@@ -51,6 +52,10 @@ export class AgentDecisionService {
   }
 
   async record(input: AgentDecisionInput) {
+    if (!Number.isFinite(input.cost) || input.cost < 0)
+      throw new BadRequestException('Cost must be a non-negative number');
+    if (input.reason.length > MAX_REASON)
+      throw new BadRequestException('Reason is too long');
     const level = await this.getLevel(input.workspaceId, input.agentKey);
     const action = resolveAgentAction(level, input);
     return this.prisma.agentDecision.create({
