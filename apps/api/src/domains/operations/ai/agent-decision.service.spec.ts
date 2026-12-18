@@ -20,6 +20,14 @@ describe('AgentDecisionService', () => {
     await expect(service.getLevel('w1', 'ads')).resolves.toBe('L0');
   });
 
+  it('starts the content agent at L1 (advises) until the owner changes it', async () => {
+    const { prisma, service } = setup();
+    prisma.agentAutonomy.findUnique.mockResolvedValue(null);
+    await expect(service.getLevel('w1', 'content')).resolves.toBe('L1');
+    prisma.agentAutonomy.findUnique.mockResolvedValue({ level: 'L0' });
+    await expect(service.getLevel('w1', 'content')).resolves.toBe('L0');
+  });
+
   it('rejects an unknown level', async () => {
     const { service } = setup();
     await expect(
