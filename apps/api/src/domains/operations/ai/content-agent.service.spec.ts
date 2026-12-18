@@ -26,7 +26,8 @@ function setup(previousInsights?: unknown) {
     decisionId: 'd1',
     action: 'ADVISE',
   });
-  const runner = { register, run };
+  const grant = jest.fn();
+  const runner = { register, grant, run };
   const service = new ContentAgentService(prisma as never, runner as never);
   return { prisma, runner, service };
 }
@@ -38,7 +39,11 @@ describe('ContentAgentService', () => {
     expect(runner.register).toHaveBeenCalledWith(
       'proposeContentPlan',
       expect.any(Function),
+      { risk: 'safe' },
     );
+    expect(runner.grant).toHaveBeenCalledWith('content', [
+      'proposeContentPlan',
+    ]);
     const handler = runner.register.mock.calls[0]?.[1] as (
       i: unknown,
       c: unknown,

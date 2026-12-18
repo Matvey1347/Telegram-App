@@ -390,6 +390,16 @@ export function createTelegramChannelsApi({
           { params: { range } },
         )
       ).data,
+    periodComparison: async (
+      id: string,
+      period?: { dateFrom?: string; dateTo?: string },
+    ) =>
+      (
+        await api.get<import("@telegram-system/shared").TelegramChannelPeriodComparison>(
+          `/telegram-channels/${id}/period-comparison`,
+          { params: period },
+        )
+      ).data,
     financialSummary: async (id: string, displayCurrency?: string) =>
       (
         await api.get<TelegramChannelFinancialSummary>(
