@@ -23,3 +23,8 @@ export function isAgentAutonomyLevel(
 ): value is AgentAutonomyLevel {
   return AGENT_AUTONOMY_LEVELS.includes(value as AgentAutonomyLevel);
 }
+
+/** Agents that start above L0 until the owner changes their level. */
+export const AGENT_DEFAULT_LEVELS: Record<string, AgentAutonomyLevel> = {
+  content: 'L1',
+};
