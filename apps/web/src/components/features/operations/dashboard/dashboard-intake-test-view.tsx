@@ -38,7 +38,6 @@ function WindowTable({
   const num = (n: number | null | undefined) =>
     n == null ? "—" : new Intl.NumberFormat(locale).format(n);
   const lead = intakeLeaders(data.channels, windowKey);
-  const title = data.channels.find((c) => c.id === lead.overall)?.title;
   const label = WINDOWS.find((w) => w.key === windowKey)!;
   const cell = (
     c: DashboardIntakeChannel,
@@ -115,17 +114,6 @@ function WindowTable({
           </tbody>
         </table>
       </div>
-      <p role="status" className="text-sm text-neutral-300">
-        {title
-          ? `${ru ? "Лучше всего отреагировал" : "Best response"}: ${title}${lead.provisional ? (ru ? " (период ещё идёт)" : " (period still running)") : ""}`
-          : data.channels.some((c) => c[windowKey])
-            ? ru
-              ? "Пока нет явного лидера."
-              : "No clear leader yet."
-            : ru
-              ? "Данных за период ещё нет: ждём 500 заявок в каждом канале."
-              : "No data for this period yet: waiting for 500 requests in each channel."}
-      </p>
     </div>
   );
 }
@@ -138,17 +126,10 @@ export function IntakeTest({ ru }: { ru: boolean }) {
     staleTime: 300_000,
   });
   const data = query.data;
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(iso));
   return (
     <div className="space-y-3">
       <h3 className="font-medium text-neutral-200">
-        {ru
-          ? "Тест 2: впуск по 500 заявок в каждый из трёх каналов"
-          : "Test 2: 500 admitted requests into each of three channels"}
+        {ru ? "Тест 2" : "Test 2"}
       </h3>
       {query.isLoading ? (
         <Skeleton className="h-32 w-full" />
@@ -180,35 +161,17 @@ export function IntakeTest({ ru }: { ru: boolean }) {
                     {c.title}
                   </span>
                   <span className="block text-xs text-neutral-400">
-                    {c.reachedAt
-                      ? `${ru ? "500 набрано" : "500 reached"}: ${date(c.reachedAt)}`
-                      : `${ru ? "Впущено" : "Admitted"}: ${c.admitted} / ${data.sample}`}
+                    {`${ru ? "Впущено" : "Admitted"}: ${c.admitted} / ${data.sample}`}
                   </span>
                 </span>
               </li>
             ))}
           </ul>
-          {data.missing.length > 0 && (
-            <p role="alert" className="text-sm text-amber-300">
-              {ru ? "Канал не найден" : "Channel not found"}:{" "}
-              {data.missing.join(", ")}
-            </p>
-          )}
-          <p className="text-sm text-neutral-300">
-            {data.startedAt
-              ? `${ru ? "Старт теста (автоматически)" : "Test started (automatic)"}: ${date(data.startedAt)}`
-              : ru
-                ? "Тест стартует автоматически, когда в каждый канал будет впущено 500 заявок."
-                : "The test starts automatically once 500 requests are admitted into every channel."}
-          </p>
-          {WINDOWS.map(({ key }) => (
-            <WindowTable key={key} data={data} windowKey={key} ru={ru} />
-          ))}
-          <p className="text-xs text-neutral-500">
-            {ru
-              ? "Окно считается от момента, когда в канал впущена 500-я заявка. Просмотры и реакции: свои посты канала за окно. Отписки: сколько из первых 500 впущенных ушло за окно. Лучший: больше просмотров и реакций, меньше отписок; общий лидер по числу побед."
-              : "The window starts when the channel's 500th request is admitted. Views and reactions: the channel's own posts in the window. Unsubscribed: how many of the first 500 admitted left in the window. Best: more views and reactions, fewer unsubscribes; overall leader by wins."}
-          </p>
+          {data.channels.length > 0 &&
+            data.channels.every((c) => c.reachedAt) &&
+            WINDOWS.map(({ key }) => (
+              <WindowTable key={key} data={data} windowKey={key} ru={ru} />
+            ))}
         </>
       ) : null}
     </div>

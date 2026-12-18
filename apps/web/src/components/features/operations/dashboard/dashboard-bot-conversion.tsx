@@ -77,11 +77,16 @@ export function DashboardBotConversion({
       <p className="mt-2 text-sm text-neutral-400">
         {value != null
           ? ru
-            ? `${number(current?.requests)} заявок на ${number(current?.views)} просмотров рекламных постов за выбранный период.`
-            : `${number(current?.requests)} requests on ${number(current?.views)} ad post views in the selected period.`
+            ? `${number(current?.bot)} из ${number(current?.total)} заявок пришли через бота`
+            : `${number(current?.bot)} of ${number(current?.total)} requests came through the bot`
           : ru
-            ? "Заявки и просмотры рекламных постов за период ещё не собраны."
-            : "Requests and ad post views for this period are not collected yet."}
+            ? "За выбранный период не было заявок."
+            : "No join requests in the selected period."}
+        {value != null && current?.since
+          ? ru
+            ? ` Данные с ${current.since.split("-").reverse().join(".")}.`
+            : ` Data since ${current.since}.`
+          : ""}
       </p>
     </Card>
   );

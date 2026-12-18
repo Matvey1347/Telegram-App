@@ -1,48 +1,199 @@
+import type { DashboardTrafficKind } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { campaignInviteWindowMetrics } from '../../growth/ad-campaigns/ad-campaign-invite-window-metrics';
-import { aggregateRequestConversion } from '../../growth/campaign-funnel';
-import { campaignPeriodWhere } from './dashboard-read.service';
+import {
+  dashboardRecognitionRange,
+  dashboardWallClock,
+} from './dashboard-ad-sale-recognition';
 
-/** Bot join-request conversion for a period: requests / views over the ad
- * campaigns placed in it (the funnel's views -> requests step). Requests use the
- * same per-campaign definition as the campaign list (`campaignInviteWindowMetrics`). */
-export async function readBotRequestConversion(
+/** Join requests per day: all tracked links and those that came through the bot. */
+type DayTotals = { total: number; bot: number };
+type TrafficRows = Array<{
+  kind: DashboardTrafficKind;
+  activity?: { requests: number | null };
+}>;
+type Traffic = {
+  periodLinkActivities(
+    workspaceId: string,
+    channelIds: string[],
+    periods: { from: Date; to: Date }[],
+  ): Promise<TrafficRows[]>;
+};
+
+/** Days that were fully computed this long after they ended no longer change. */
+const SETTLE_MS = 6 * 3_600_000;
+/** A not yet settled stored day is recomputed at most this often. */
+const REFRESH_MS = 10 * 60_000;
+/** Today is light-weight and cached in memory for this long. */
+const TODAY_TTL_MS = 60_000;
+/** One request computes at most this many missing past days; older ones show "since". */
+export const MAX_COMPUTED_DAYS = 120;
+
+const todayCache = new Map<string, { at: number; totals: DayTotals }>();
+const earliestCache = new Map<string, string>();
+export function resetBotRequestConversionCache() {
+  todayCache.clear();
+  earliestCache.clear();
+}
+
+const key = (date: Date) => date.toISOString().slice(0, 10);
+const utc = (day: string) => new Date(`${day}T00:00:00.000Z`);
+const addDays = (day: string, count: number) =>
+  key(new Date(+utc(day) + count * 86_400_000));
+
+/** Pure formula: share of requests that went through the bot; null when there are no requests. */
+export function botRequestShare(total: number, bot: number) {
+  return total > 0 ? Math.min(1, bot / total) : null;
+}
+
+const sumRows = (rows: TrafficRows): DayTotals => {
+  let total = 0;
+  let bot = 0;
+  for (const row of rows) {
+    const requests = Math.round(row.activity?.requests ?? 0);
+    total += requests;
+    if (row.kind === 'BOT') bot += requests;
+  }
+  return { total, bot };
+};
+
+async function earliestDay(
   prisma: PrismaService,
   workspaceId: string,
-  from: Date,
-  to: Date,
+  timezone: string,
 ) {
-  const campaigns = await prisma.adCampaign.findMany({
-    where: { ...campaignPeriodWhere(workspaceId, from, to), excludeFromAnalytics: false },
-    select: {
-      sourcePostViews: true,
-      startedAt: true,
-      placementDate: true,
-      inviteLinks: {
-        select: {
-          id: true, joinedCount: true, requestedCount: true, memberLimit: true,
-          joinedObserved: true, requestedObserved: true,
-          joinedObservedAt: true, requestedObservedAt: true, lastSyncedAt: true,
-        },
-      },
-      inviteLinkWindows: {
-        select: {
-          inviteLinkId: true, fromDate: true, currentRequests: true,
-          timezone: true, joinedCount: true, pendingCount: true,
-        },
-      },
-    },
+  const cached = earliestCache.get(workspaceId);
+  if (cached) return cached;
+  const first = await prisma.telegramInviteLinkSnapshot.aggregate({
+    where: { workspaceId },
+    _min: { syncedAt: true },
   });
-  return aggregateRequestConversion(
-    campaigns.map((campaign) => ({
-      views: campaign.sourcePostViews ?? null,
-      requests: campaign.inviteLinks.length
-        ? campaignInviteWindowMetrics(
-            campaign.inviteLinks,
-            campaign.inviteLinkWindows,
-            campaign.startedAt ?? campaign.placementDate,
-          ).pending
-        : null,
-    })),
+  const at = first._min.syncedAt;
+  if (!at) return null;
+  const day = key(dashboardWallClock(at, timezone));
+  earliestCache.set(workspaceId, day);
+  return day;
+}
+
+/**
+ * Bot request conversion for a period = requests that came through the bot /
+ * all join requests of the workspace's channels. Past days are read from the
+ * `DashboardBotRequestDay` aggregates (computed once from the stored link
+ * snapshots, then reused); today is a light query behind a short in-memory TTL.
+ * `since` is set when stored data starts after the period start.
+ */
+export async function readBotRequestConversion(
+  deps: { prisma: PrismaService; traffic: Traffic },
+  input: {
+    workspaceId: string;
+    channelIds: string[];
+    range: { from: Date; to: Date };
+    timezone: string;
+    now: Date;
+  },
+) {
+  const { prisma, traffic } = deps;
+  const { workspaceId, channelIds, range, timezone, now } = input;
+  const empty = { total: 0, bot: 0, conversion: null, since: null };
+  const today = key(dashboardWallClock(now, timezone));
+  const first = key(range.from);
+  const last = key(range.to) < today ? key(range.to) : today;
+  const earliest = channelIds.length
+    ? await earliestDay(prisma, workspaceId, timezone)
+    : null;
+  if (!earliest || last < first || last < earliest) return empty;
+
+  const start = first < earliest ? earliest : first;
+  const window = (day: string) => {
+    const instant = dashboardRecognitionRange(
+      utc(day),
+      new Date(`${day}T23:59:59.999Z`),
+      timezone,
+    );
+    return { from: instant.gte, to: day === today ? now : instant.lte };
+  };
+  const pastLast = last === today ? addDays(today, -1) : last;
+  const stored = new Map(
+    start <= pastLast
+      ? (
+          await prisma.dashboardBotRequestDay.findMany({
+            where: { workspaceId, day: { gte: start, lte: pastLast } },
+          })
+        ).map((row) => [row.day, row])
+      : [],
   );
+
+  // Newest first so that a bounded backfill always keeps the freshest days.
+  const totals = new Map<string, DayTotals>();
+  const toCompute: string[] = [];
+  let since = start;
+  const needToday = last === today;
+  const todayCached = todayCache.get(`${workspaceId}:${today}`);
+  const todayFresh =
+    needToday && todayCached && now.getTime() - todayCached.at < TODAY_TTL_MS;
+  if (needToday) {
+    if (todayFresh) totals.set(today, todayCached.totals);
+    else toCompute.push(today);
+  }
+  let budget = MAX_COMPUTED_DAYS;
+  for (let day = pastLast; day >= start; day = addDays(day, -1)) {
+    const row = stored.get(day);
+    const settled = row && +row.computedAt >= +window(day).to + SETTLE_MS;
+    if (row && (settled || now.getTime() - +row.computedAt < REFRESH_MS)) {
+      totals.set(day, { total: row.totalRequests, bot: row.botRequests });
+    } else if (budget > 0) {
+      budget -= 1;
+      toCompute.push(day);
+    } else {
+      since = addDays(day, 1);
+      break;
+    }
+  }
+
+  if (toCompute.length) {
+    const results = await traffic.periodLinkActivities(
+      workspaceId,
+      channelIds,
+      toCompute.map(window),
+    );
+    const fresh = toCompute.map(
+      (day, index) => [day, sumRows(results[index] ?? [])] as const,
+    );
+    for (const [day, value] of fresh) totals.set(day, value);
+    if (needToday && !todayFresh) {
+      todayCache.set(`${workspaceId}:${today}`, {
+        at: now.getTime(),
+        totals: totals.get(today)!,
+      });
+    }
+    const past = fresh.filter(([day]) => day !== today);
+    if (past.length) {
+      await prisma.dashboardBotRequestDay.deleteMany({
+        where: { workspaceId, day: { in: past.map(([day]) => day) } },
+      });
+      await prisma.dashboardBotRequestDay.createMany({
+        data: past.map(([day, value]) => ({
+          workspaceId,
+          day,
+          totalRequests: value.total,
+          botRequests: value.bot,
+          computedAt: now,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  let total = 0;
+  let bot = 0;
+  for (const [day, value] of totals) {
+    if (day < since) continue;
+    total += value.total;
+    bot += value.bot;
+  }
+  return {
+    total,
+    bot,
+    conversion: botRequestShare(total, bot),
+    since: since > first ? since : null,
+  };
 }

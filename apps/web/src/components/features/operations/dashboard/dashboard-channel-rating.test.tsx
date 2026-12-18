@@ -36,11 +36,32 @@ const data = (cur: Record<string, object>, prev: Record<string, object>) =>
   }) as unknown as DashboardComparison;
 
 describe("DashboardChannelRating", () => {
-  it("shows an empty state without enough data", () => {
+  it("lists a channel without any measurement last with the reason", () => {
     render(<DashboardChannelRating data={data({ a: {} }, { a: {} })} />);
-    expect(screen.getByRole("status").textContent).toContain(
-      "Not enough data",
-    );
+    expect(screen.getByText(/No measurements for the period/)).toBeTruthy();
+  });
+
+  it("scores a sparse-history channel from the estimate and marks it", () => {
+    const d = data({ a: {} }, { a: {} });
+    d.periods[0].channels[0].estimate = {
+      startSubscribers: 1000,
+      left: 10,
+      joined: 0,
+      observedDays: 5,
+      totalDays: 30,
+      reach: 120,
+    };
+    d.periods[1].channels[0].estimate = {
+      startSubscribers: 1000,
+      left: null,
+      joined: null,
+      observedDays: 0,
+      totalDays: 30,
+      reach: 100,
+    };
+    render(<DashboardChannelRating data={d} />);
+    expect(screen.getByText(/Estimated from incomplete history/)).toBeTruthy();
+    expect(screen.queryByText(/No measurements/)).toBeNull();
   });
 
   it("shows best, worst and the class of every channel", () => {

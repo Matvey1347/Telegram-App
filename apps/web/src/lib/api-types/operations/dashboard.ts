@@ -16,12 +16,7 @@ export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingR
   primaryCurrency?: Currency;
   secondaryCurrency?: Currency;
   incomeForPeriod: number;
-  incomeBreakdownForPeriod: {
-    channels: number;
-    other: number;
-  };
   excludedBalanceAdjustmentsForPeriod: number;
-  revenuePerActiveSubscriber: number | null;
   expensesForPeriod: number;
   expensesBreakdownForPeriod: {
     channels: number;

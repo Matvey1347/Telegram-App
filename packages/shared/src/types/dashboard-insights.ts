@@ -20,8 +20,6 @@ export type DashboardAdvertisingRevenue = {
 };
 
 export type DashboardHeadlineMoney = {
-  revenuePerActiveSubscriber?: DisplayMoney;
-  channelRevenue?: DisplayMoney;
   advertisingRevenue?: DisplayMoney;
   cashFlow?: {
     income: DisplayMoney;
@@ -106,6 +104,20 @@ export type DashboardComparisonMetrics = {
   breakEvenInvestment: number | null;
 };
 
+/** Looser per-channel inputs for the channel rating when the strict metrics
+ * are null (sparse history). Always labelled as an estimate by the client. */
+export type DashboardComparisonChannelEstimate = {
+  /** Subscribers closest to the period start (any age), null = no history. */
+  startSubscribers: number | null;
+  /** Departures / joins from the observed days, scaled to the whole period. */
+  left: number | null;
+  joined: number | null;
+  observedDays: number;
+  totalDays: number;
+  /** Average views of posts of the period at ~48h (12-120h window). */
+  reach: number | null;
+};
+
 export type DashboardComparisonPeriod = {
   from: string;
   to: string;
@@ -123,6 +135,7 @@ export type DashboardComparisonPeriod = {
     photoUrl: string | null;
     avatarPresentation?: ResolvedEmoji | null;
     metrics: DashboardComparisonMetrics;
+    estimate?: DashboardComparisonChannelEstimate;
   }>;
   sales: {
     sold: number;
@@ -131,12 +144,14 @@ export type DashboardComparisonPeriod = {
     averageCheck: number | null;
     repeatClients: number;
   } | null;
-  /** Bot join-request conversion of ad campaigns in the period: requests / views.
-   * `conversion` is a 0..1 ratio, null = no data (never a silent zero). */
+  /** Bot conversion of the period: join requests that came through the bot / all join
+   * requests. `conversion` is a 0..1 ratio, null only when the period has no requests.
+   * `since` (YYYY-MM-DD) is set when stored data starts after the period start. */
   botRequestConversion?: {
-    views: number | null;
-    requests: number | null;
+    total: number;
+    bot: number;
     conversion: number | null;
+    since: string | null;
   } | null;
 };
 
@@ -178,6 +193,5 @@ export type DashboardComparison = {
   periods: DashboardComparisonPeriod[];
   postcardTheory: {
     selected: DashboardPostcardEvidence;
-    months: DashboardPostcardEvidence[];
   };
 };
