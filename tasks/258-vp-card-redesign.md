@@ -3,7 +3,7 @@ id: 258
 title: Карточка ВП — аватар партнёра, название «дата//ник», адаптивность
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 258
 depends: [249]
 origin: owner
