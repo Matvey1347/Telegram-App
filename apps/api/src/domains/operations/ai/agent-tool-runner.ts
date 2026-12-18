@@ -31,17 +31,16 @@ export class AgentToolRunner {
         decisionId: decision.id,
         action: decision.action,
       };
+    let result: Prisma.InputJsonValue;
     try {
-      const result = await handler(input.input, {
-        workspaceId: input.workspaceId,
-      });
-      await this.decisions.complete(decision.id, 'DONE', result);
-      return { executed: true, decisionId: decision.id, result };
+      result = await handler(input.input, { workspaceId: input.workspaceId });
     } catch (error) {
       await this.decisions.complete(decision.id, 'FAILED', {
         error: error instanceof Error ? error.message : String(error),
       });
       throw error;
     }
+    await this.decisions.complete(decision.id, 'DONE', result);
+    return { executed: true, decisionId: decision.id, result };
   }
 }
