@@ -66,6 +66,14 @@ describe('matchIncomingPayment', () => {
     expect(out).toEqual({ kind: 'MATCHED', saleId: 's2', by: 'REFERENCE' });
   });
 
+  it('does not match a reference that is only a prefix of another', () => {
+    const out = matchIncomingPayment(pay('AD-s10'), [
+      sale('s1', '900'),
+      sale('s10', '3000'),
+    ]);
+    expect(out).toEqual({ kind: 'MATCHED', saleId: 's10', by: 'REFERENCE' });
+  });
+
   it('matches by a unique exact outstanding amount in the same currency', () => {
     const out = matchIncomingPayment(pay(), [
       sale('s1', '1500'),

@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { decimal } from './decimal';
 
 /** Incoming bank payment in our terms (decimal string amount, ISO currency). */
 export type IncomingPayment = {
@@ -50,11 +50,23 @@ export function parseMonobankWebhook(payload: unknown): IncomingPayment | null {
   if (!currency) return null;
   return {
     externalId: id,
-    amount: new Prisma.Decimal(amount).div(100).toString(),
+    amount: decimal(amount).div(100).toString(),
     currency,
     comment: typeof comment === 'string' ? comment : '',
     paidAt: new Date(time * 1000),
   };
+}
+
+/** Whole-token mention, so `ad-s1` does not match inside `ad-s10`. */
+function mentions(comment: string, reference: string) {
+  if (!reference) return false;
+  const escaped = reference
+    .toLowerCase()
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}-])${escaped}(?![\\p{L}\\p{N}-])`,
+    'u',
+  ).test(comment);
 }
 
 /** Never guesses: reference first, then a unique exact outstanding amount. */
@@ -68,16 +80,14 @@ export function matchIncomingPayment(
       reason: 'Crypto or BLIK payment is confirmed by the owner',
     };
   const comment = payment.comment.toLowerCase();
-  const byReference = candidates.filter(
-    (c) => c.reference && comment.includes(c.reference.toLowerCase()),
-  );
+  const byReference = candidates.filter((c) => mentions(comment, c.reference));
   if (byReference.length === 1)
     return { kind: 'MATCHED', saleId: byReference[0].saleId, by: 'REFERENCE' };
   const pool = byReference.length > 1 ? byReference : candidates;
   const fits = pool.filter(
     (c) =>
       c.currency === payment.currency &&
-      new Prisma.Decimal(c.outstanding).eq(payment.amount),
+      decimal(c.outstanding).eq(payment.amount),
   );
   if (fits.length === 1)
     return { kind: 'MATCHED', saleId: fits[0].saleId, by: 'AMOUNT' };
