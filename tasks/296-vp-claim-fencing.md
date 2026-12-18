@@ -7,7 +7,7 @@ status: queued
 order: 296
 depends: [288]
 links: cross-promotion-plans; ревью #983, раунд 1
-origin: review
+origin: owner
 estimate: 3
 ---
 
