@@ -365,6 +365,5 @@ export const getDashboardSummary = dashboardApi.getSummary;
 export const getDashboardComparison = dashboardApi.getComparison;
 export const getDashboardTheoryEvidence = dashboardApi.getTheoryEvidence;
 export const getDashboardTheories = dashboardApi.getTheories;
-export const createDashboardTheory = dashboardApi.createTheory;
 export const completeDashboardTheory = dashboardApi.completeTheory;
 export const setDashboardRequestPrice = dashboardApi.setRequestPrice;
