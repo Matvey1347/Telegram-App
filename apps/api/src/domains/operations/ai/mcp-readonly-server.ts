@@ -1,3 +1,5 @@
+import { HttpException } from '@nestjs/common';
+
 /**
  * Read-only MCP (JSON-RPC 2.0) core for agents. Tools are thin handlers over
  * normal domain services; the workspace comes only from the authenticated
@@ -102,7 +104,8 @@ export class McpReadonlyServer {
         content: [
           {
             type: 'text',
-            text: error instanceof Error ? error.message : 'Tool failed',
+            text:
+              error instanceof HttpException ? error.message : 'Tool failed',
           },
         ],
       });

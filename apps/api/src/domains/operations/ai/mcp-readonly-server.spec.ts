@@ -70,12 +70,14 @@ describe('McpReadonlyServer', () => {
   it('returns an unknown tool error and a tool failure as isError result', async () => {
     const server = new McpReadonlyServer();
     server.register(
-      tool({ handler: jest.fn().mockRejectedValue(new Error('boom')) }),
+      tool({
+        handler: jest.fn().mockRejectedValue(new Error('db password leak')),
+      }),
     );
     expect((await call(server, 'nope'))?.error?.code).toBe(-32602);
-    expect((await call(server, 'list_channels'))?.result).toMatchObject({
-      isError: true,
-    });
+    const failed = await call(server, 'list_channels');
+    expect(failed?.result).toMatchObject({ isError: true });
+    expect(JSON.stringify(failed)).not.toContain('leak');
   });
 
   it('does not answer notifications', async () => {
