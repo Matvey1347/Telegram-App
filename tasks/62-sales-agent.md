@@ -3,7 +3,7 @@ id: 62
 title: Агент продаж: сделки и загрузка каналов рекламой
 project: nexeloq
 stage: 3
-status: accepting
+status: done
 order: 140
 depends: [9, 3]
 links:
@@ -15,3 +15,5 @@ estimate: 15
 Срез 1: `SalesAgentService.reviewChannelLoad` — загрузка каналов рекламой считается кодом
 (`computeChannelAdLoad`), перегруженные каналы пишутся в журнал как совет/запрос
 подтверждения (агент `sales`, L0–L2). Предложение сделок и цен — следующие срезы.
+
+проверено: 2026-12-18 UTC, версия dc4a356f0 (api.nexeloq.com/api/health, это коммит PR #890), SalesAgentService.reviewChannelLoad и computeChannelAdLoad в деплое, 2 спеки / 5 тестов зелёные; срез подключён только провайдером в ai.module без контроллера/крона, на проде вызвать нечем, тестовых данных не создавалось
