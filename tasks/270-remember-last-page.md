@@ -3,7 +3,7 @@ id: 270
 title: PWA и сайт запоминают последнюю открытую страницу и открывают её при запуске
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 270
 depends: [261]
 origin: owner
@@ -18,3 +18,5 @@ estimate: 1
 Follow-up: серверный редирект по cookie (без скрытия страницы), consumer Finance (Groshly).
 
 Приёмка (локально): открыть /ad-sales/deals, закрыть вкладку, открыть `/` — откроется /ad-sales/deals; `/?startapp=x` и `/trash` остаются как есть; в другом workspace — дашборд.
+
+проверено: 2026-12-18 UTC, версия d75b87da8660 (содержит dc59427cc), прод www.nexeloq.com: cookie rtab_lastpage_<workspaceId>=/ad-sales/deals сохранилась; новая вкладка на `/` открыла /ad-sales/deals; `/?startapp=x` и `/trash` остались как есть; ключ cookie привязан к workspace (проверка другого workspace не выполнялась, второго доступного не было). Тестовых данных не создавалось.
