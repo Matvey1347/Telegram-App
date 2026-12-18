@@ -53,9 +53,9 @@ const sameInstant = (stored: string | null | undefined, sent: string | null | un
   (instant(stored) !== null &&
     Math.floor(instant(stored)! / 60_000) * 60_000 === instant(sent));
 
-const slotsOf = (post: CreateCrossPromotionPlanPayload["publicationPost"]) =>
+const slotsOf = (post?: CreateCrossPromotionPlanPayload["publicationPost"]) =>
   new Map(
-    (post.publisherPublications ?? []).flatMap((publication) =>
+    (post?.publisherPublications ?? []).flatMap((publication) =>
       publication.placements.map((placement): [string, Slot] => [
         `${publication.id}:${placement.telegramChannelId}`,
         {
@@ -76,7 +76,7 @@ const metaOf = (plan: CreateCrossPromotionPlanPayload) =>
     plan.advertiserId ?? null,
     plan.partnerTelegramUsername?.trim() || null,
     plan.trackingEndsAt ?? null,
-    plan.targets.map(({ telegramChannelId, promoId, inviteLinkId }) => [
+    (plan.targets ?? []).map(({ telegramChannelId, promoId, inviteLinkId }) => [
       telegramChannelId,
       promoId ?? null,
       inviteLinkId,
@@ -100,7 +100,7 @@ export function classifyPlanSave(
   const stored = slotsOf(plan.publicationPost);
   const after = slotsOf(next.publicationPost);
   const unsentKeys = new Set(
-    plan.placementPostIds
+    (plan.placementPostIds ?? [])
       .filter((link) => !link.isPublishedInTelegram)
       .map((link) => `${link.publicationId}:${link.telegramChannelId}`),
   );
@@ -139,7 +139,7 @@ export function classifyPlanSave(
   if (plan.status === "CANCELLED")
     return { route: "REFUSE", operations, refusal: "CROSS_PROMOTION_PLAN_CANCELLED" };
   // Nothing has been published: the job that replaces every post is safe.
-  if (plan.status === "DRAFT" || Date.parse(plan.scheduledAt) > now)
+  if (plan.status === "DRAFT" || !(Date.parse(plan.scheduledAt) <= now))
     return { route: "RESCHEDULE_ALL", operations };
   const unsentChange = operations.some(
     ({ kind, unsent }) => unsent && (kind === "move" || kind === "remove"),
