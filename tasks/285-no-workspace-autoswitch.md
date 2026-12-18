@@ -3,7 +3,7 @@ id: 285
 title: Аккаунт владельца самопроизвольно переключается на workspace Test
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 285
 depends: []
 links: hotfix; system-bot
