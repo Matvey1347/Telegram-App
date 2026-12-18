@@ -15,6 +15,7 @@ import {
   publisherPlacements,
   RESCHEDULING_TIMEOUT_MS,
 } from './cross-promotion-plan-input';
+import { placementViews, POST_VIEWS_SELECT } from '../../../common/telegram-post-views';
 import { promotionAvatarThumbnails, promotionAvatarUrl } from '../promotion-avatar-thumbnails';
 
 // Permanent Telegram posts can outlive the campaign shown in the promotion inbox.
@@ -301,7 +302,7 @@ export class CrossPromotionPlanReadService {
           select: {
             telegramChannelId: true,
             telegramMessageId: true,
-            viewsCount: true,
+            ...POST_VIEWS_SELECT,
             reactionsCount: true,
           },
         })
@@ -314,16 +315,25 @@ export class CrossPromotionPlanReadService {
     // its planned channel and time, so we never attribute an arbitrary post.
     const recoveryByPlan = new Map(rows.flatMap((row) => {
       const post = publicationPostsByPlan.get(row.id)!;
-      if (placementsByPlan.get(row.id)?.length) return [];
+      const linked = placementsByPlan.get(row.id) ?? [];
+      // A placement whose managed post has no Telegram message id yet would
+      // otherwise vanish from the total; recover it, channel by channel.
+      const linkedWithMessages = (channelId: string) => linked.filter((link) =>
+        link.telegramChannelId === channelId &&
+        managedPosts.some((managed) => managed.id === link.managedPostId && managed.telegramMessageIds.length),
+      ).length;
       const publications = post.publisherPublications?.length
         ? post.publisherPublications
         : [{ post, placements: post.publisherPlacements ?? [] }];
       const candidates = publications.flatMap(({ post: draft, placements }) => {
-        const text = draft.plainText?.trim() || draft.text.trim();
+        const text = draft?.plainText?.trim() || draft?.text?.trim();
         if (!text) return [];
         return placements.flatMap(({ telegramChannelId, scheduledAt }) => {
           const instant = Date.parse(scheduledAt);
           if (!Number.isFinite(instant)) return [];
+          const configured = publications.reduce((sum, item) =>
+            sum + item.placements.filter((slot) => slot.telegramChannelId === telegramChannelId).length, 0);
+          if (linked.length && linkedWithMessages(telegramChannelId) >= configured) return [];
           return [{
             telegramChannelId, text, instant,
             postDate: {
@@ -346,7 +356,7 @@ export class CrossPromotionPlanReadService {
             telegramMessageId: true,
             text: true,
             postDate: true,
-            viewsCount: true,
+            ...POST_VIEWS_SELECT,
             reactionsCount: true,
           },
         })
@@ -614,7 +624,7 @@ export class CrossPromotionPlanReadService {
           // as an actual campaign reach before its configured publication time.
           const publicationHasStarted =
             !scheduledTimes.length || Math.min(...scheduledTimes) <= now;
-          const resultPosts: Array<{ viewsCount: number | null; reactionsCount: number | null }> = [];
+          const resultPosts: Array<{ viewsCount: number | null; performance?: { views72h: number | null } | null; reactionsCount: number | null }> = [];
           if (publicationHasStarted) {
             const countedMessages = new Set<string>();
             for (const managed of managedPostsForChannel) {
@@ -626,7 +636,7 @@ export class CrossPromotionPlanReadService {
               messages.forEach((post) => countedMessages.add(post.telegramMessageId));
               // Telegram media albums can have several message IDs for one placement.
               resultPosts.push({
-                viewsCount: maxMeasuredCount(messages.map((post) => post.viewsCount)),
+                viewsCount: maxMeasuredCount(messages.map(placementViews)),
                 reactionsCount: maxMeasuredCount(messages.map((post) => post.reactionsCount)),
               });
             }
@@ -655,7 +665,7 @@ export class CrossPromotionPlanReadService {
               before == null || after == null
                 ? null
                 : Math.max(0, before - after),
-            postViews: sumMeasuredCount(resultPosts.map((post) => post.viewsCount)),
+            postViews: sumMeasuredCount(resultPosts.map((post) => placementViews(post))),
             postReactions: sumMeasuredCount(resultPosts.map((post) => post.reactionsCount)),
           };
         }),

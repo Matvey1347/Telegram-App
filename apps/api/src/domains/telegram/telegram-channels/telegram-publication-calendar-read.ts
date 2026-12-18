@@ -8,6 +8,7 @@ import type {
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueDatedMoney } from '../../../common/value-dated-money';
+import { placementViews, POST_VIEWS_SELECT } from '../../../common/telegram-post-views';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { readCalendarVpInflow } from './telegram-publication-calendar-vp-inflow';
 import type { TelegramPublicationPlanCalendarQueryDto } from './telegram-publication-schedules.dto';
@@ -349,10 +350,10 @@ export async function readTelegramPublicationCalendar(
   }
   const observedPosts = withinMessageBudget && postKeys.length ? await prisma.telegramPost.findMany({
     where: { workspaceId, OR: postKeys },
-    select: { telegramChannelId: true, telegramMessageId: true, viewsCount: true },
+    select: { telegramChannelId: true, telegramMessageId: true, ...POST_VIEWS_SELECT },
   }) : [];
   const viewsByMessage = new Map<string, number | null>(observedPosts.map((post) =>
-    [`${post.telegramChannelId}:${post.telegramMessageId}`, post.viewsCount] as const));
+    [`${post.telegramChannelId}:${post.telegramMessageId}`, placementViews(post)] as const));
   const viewsByPublication = new Map<string, number>();
   const countedMessages = new Map<string, Set<string>>();
   for (const link of links) {
@@ -389,6 +390,20 @@ export async function readTelegramPublicationCalendar(
   const iconsById = new Map(icons.map((icon) => [icon.id, icon]));
   // Show the earliest delivery in each channel group so test placements and
   // their observations stay separate from live placements.
+  // One VP is one card however many days and placements it has: every tile
+  // carries the sum of all its placements, and says which day of the run it is.
+  const viewsByPlan = new Map<string, number>();
+  for (const [key, views] of viewsByPublication) {
+    const planId = key.slice(0, key.indexOf(':'));
+    viewsByPlan.set(planId, (viewsByPlan.get(planId) ?? 0) + views);
+  }
+  const vpDaysByPlan = new Map<string, string[]>();
+  for (const { plan, scheduledAt } of vpPlacements) {
+    const days = vpDaysByPlan.get(plan.id) ?? [];
+    const day = scheduledAt.toISOString().slice(0, 10);
+    if (!days.includes(day)) days.push(day);
+    vpDaysByPlan.set(plan.id, days.sort());
+  }
   const vpEventsByPublication = new Map<
     string,
     TelegramPublicationPlanCalendarEvent
@@ -409,7 +424,11 @@ export async function readTelegramPublicationCalendar(
       kind: 'VP',
       slotId: null,
       crossPromotionPlanId: plan.id,
-      observedViews: viewsByPublication.get(key),
+      crossPromotionDay: {
+        index: vpDaysByPlan.get(plan.id)!.indexOf(scheduledAt.toISOString().slice(0, 10)) + 1,
+        count: vpDaysByPlan.get(plan.id)!.length,
+      },
+      observedViews: viewsByPlan.get(plan.id),
       observedRequests: inflowByPlan.get(plan.id)?.requests ?? undefined,
       observedSubscribers: inflowByPlan.get(plan.id)?.joined ?? undefined,
       avatarPresentation: iconToResolvedEmoji(

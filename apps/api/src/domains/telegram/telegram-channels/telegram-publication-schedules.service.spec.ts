@@ -435,7 +435,7 @@ describe('TelegramPublicationSchedulesService', () => {
       { id: 'm3', telegramChannelId: 'channel-1', telegramMessageIds: ['d'], scheduledAt: new Date('2020-01-01T12:00:00Z') },
     ]);
     prisma.telegramPost.findMany.mockResolvedValue([
-      { telegramChannelId: 'channel-1', telegramMessageId: 'a', viewsCount: 1200 },
+      { telegramChannelId: 'channel-1', telegramMessageId: 'a', viewsCount: 1200, performance: { views72h: 1200 } },
       { telegramChannelId: 'channel-1', telegramMessageId: 'b', viewsCount: 1100 },
       { telegramChannelId: 'channel-2', telegramMessageId: 'c', viewsCount: 300 },
       { telegramChannelId: 'channel-1', telegramMessageId: 'd', viewsCount: null },
@@ -443,7 +443,9 @@ describe('TelegramPublicationSchedulesService', () => {
     const calendar = await service.calendar('user-1', {
       scheduleId: 'schedule-1', from: '2020-01-01T00:00:00Z', to: '2020-01-02T00:00:00Z',
     });
-    expect(calendar.events.map((event) => event.observedViews)).toEqual([1500, undefined]);
+    // Every tile of one VP carries the whole VP's views (the unknown placement adds nothing).
+    expect(calendar.events.map((event) => event.observedViews)).toEqual([1500, 1500]);
+    expect(calendar.events.map((event) => event.crossPromotionDay)).toEqual([{ index: 1, count: 1 }, { index: 1, count: 1 }]);
     expect(prisma.telegramPost.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.telegramPost.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ workspaceId: 'workspace-1' }),

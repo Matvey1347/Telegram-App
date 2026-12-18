@@ -211,6 +211,54 @@ describe('CrossPromotionPlanReadService', () => {
     expect(result.publisherResults[0].postViews).toBe(expectedViews);
   });
 
+  it('sums the 72-hour views of every placement, recovering one that has no message id yet', async () => {
+    const service = new CrossPromotionPlanReadService({
+      workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+      promo: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
+      telegramChannelAudienceSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramManagedPost: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'post-1', telegramChannelId: 'channel-1', telegramMessageIds: ['42'], telegramRemoteStatus: 'PUBLISHED' },
+          { id: 'post-2', telegramChannelId: 'channel-1', telegramMessageIds: [], telegramRemoteStatus: 'PUBLISHED' },
+        ]),
+      },
+      telegramPost: {
+        findMany: jest.fn().mockImplementation(({ where }: { where: { OR: Array<{ text?: string }> } }) =>
+          Promise.resolve(where.OR[0]?.text
+            ? [{ telegramChannelId: 'channel-1', telegramMessageId: '50', text: 'Ad', postDate: new Date('2026-09-29T10:00:00.000Z'),
+                viewsCount: 800, performance: null, reactionsCount: 1 }]
+            : [{ telegramChannelId: 'channel-1', telegramMessageId: '42', viewsCount: 1500,
+                performance: { views72h: 1000 }, reactionsCount: 2 }])),
+      },
+    } as never);
+
+    const result = await service.shape('workspace-1', {
+      id: 'plan-2', workspaceId: 'workspace-1', createdByUserId: 'user-1', kind: 'DIRECT_MUTUAL',
+      title: 'Two days', advertiserId: null, status: 'SCHEDULED',
+      publisherChannelIds: ['channel-1'], partnerChannelIds: [], targets: [],
+      publicationPost: {
+        title: '', text: 'Ad', imageUrls: [], buttonRows: [],
+        publisherPlacements: [
+          { telegramChannelId: 'channel-1', scheduledAt: '2026-09-28T10:00:00.000Z' },
+          { telegramChannelId: 'channel-1', scheduledAt: '2026-09-29T10:00:00.000Z' },
+        ],
+      },
+      scheduledAt: new Date('2026-09-28T10:00:00.000Z'), trackingEndsAt: null, nextDueAt: null,
+      baselineTargetCounters: [], baselinePublisherSubscribers: [],
+      placementPostIds: [
+        { telegramChannelId: 'channel-1', managedPostId: 'post-1' },
+        { telegramChannelId: 'channel-1', managedPostId: 'post-2' },
+      ],
+      createdAt: new Date('2026-09-28T09:00:00.000Z'), updatedAt: new Date('2026-09-29T11:00:00.000Z'),
+    } as never);
+
+    // 1000 (72h of the first placement) + 800 (latest known of the second).
+    expect(result.publisherResults[0].postViews).toBe(1800);
+  });
+
   it('uses workspace-scoped tracking-end counters for totals and placement deltas', async () => {
     const trackingEndsAt = new Date('2026-09-17T12:00:00.000Z');
     const telegramInviteLinkSnapshot = {

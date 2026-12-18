@@ -36,13 +36,19 @@ export function EventMarker({
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-semibold text-neutral-200">
       <AdvertiserAvatar event={event} label={label} />
       <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
+      {event.kind === "VP" && event.crossPromotionDay && event.crossPromotionDay.count > 1 ? (
+        <span className="whitespace-nowrap tabular-nums text-neutral-400" data-testid="vp-day-span"
+          title="One VP over several days; the views are the sum of all its placements">
+          {event.crossPromotionDay.index}/{event.crossPromotionDay.count}
+        </span>
+      ) : null}
       {dealAmount ? (
         <span className="whitespace-nowrap tabular-nums">
           <DisplayMoneyAmount money={dealAmount} />
         </span>
       ) : null}
       {event.kind === "VP" && event.observedViews != null ? (
-        <span className="whitespace-nowrap tabular-nums" aria-label="Latest synced views" title="Latest synced views for available displayed placements">
+        <span className="whitespace-nowrap tabular-nums" aria-label="Latest synced views" title="Views in the first 72 hours, summed over all placements of this VP">
           {formatViewsInThousands(event.observedViews)}
         </span>
       ) : null}
