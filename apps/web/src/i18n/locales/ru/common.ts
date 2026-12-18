@@ -566,6 +566,10 @@ const common = {
     "Этот ВП сейчас изменяется. Повторите через минуту.",
   "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
     "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
+  "telegramPosts.errors.crossPromotionPlanCancelled":
+    "Этот ВП отменён, его больше нельзя редактировать.",
+  "telegramPosts.errors.crossPromotionPlanChanged":
+    "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "ВП сейчас занят другим сохранением. Повторите через минуту.",
   "telegramPosts.errors.crossPromotionNotSchedulable":

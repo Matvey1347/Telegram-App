@@ -1,9 +1,6 @@
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { saveRefusal } from './cross-promotion-save-refusal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import type { CreateCrossPromotionPlanDto } from './dto';
@@ -74,13 +71,10 @@ export async function saveCompletedPlan(
     existing.status = claim.previousStatus;
   else if (addition.links.length)
     // Posts were scheduled for a claim that is gone: never record them.
-    throw new ConflictException(
-      'The promotion changed while saving. Reload it and try again.',
-    );
-  if (
-    existing.status === 'CANCELLED' ||
-    existing.scheduledAt.getTime() > Date.now()
-  ) {
+    throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
+  if (existing.status === 'CANCELLED')
+    throw saveRefusal('CROSS_PROMOTION_PLAN_CANCELLED');
+  if (existing.scheduledAt.getTime() > Date.now()) {
     throw new BadRequestException(
       'Only historical promotions can be updated without rescheduling',
     );
