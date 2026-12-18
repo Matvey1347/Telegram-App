@@ -154,7 +154,7 @@
 | 193 | Nexeloq | 1 | Библиотека визуальных стилей для «Улюблені листівки» с анти-повтором | проверено на проде | задача 191; docs/telegram/ai-posting-channels/ulyubleni-lystivky.md | 191 |
 | 197 | Nexeloq | 1 | Промо: канал необязателен, иконки категорий, выровнять иконку и название в карточках | проверено на проде | задачи 199 (убрать invite link из промо), 200 (замена ссылки), 198 (создание промо из бота) | — |
 | 199 | Nexeloq | 1 | Промо: убрать подстановку invite link из формы и отправки в бота | проверено на проде | PR задачи 197, задача 200 (замена ссылки) | 197 |
-| 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | на проде, идёт проверка агентом | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
+| 241 | Nexeloq | 1 | Страница прогресса только на Railway (progress.nexeloq.com), убрать Vercel | проверено на проде | tools/agents/progress.mjs, tools/agents/snapshot.mjs, tools/agents/progress-publisher.mjs, tools/agents/digest-html.mjs | — |
 | 242 | Nexeloq | 1 | Убрать оптимизатор (LaunchAgent, тред, код, доки) | проверено на проде | tools/agents/optimizer.mjs, tools/agents/optimizer-service.mjs, tools/agents/launchd/com.nexeloq.optimizer.plist, docs/agents/OPTIMIZER.md | — |
 | 243 | Nexeloq | 1 | Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода | проверено на проде | tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md | — |
 | 249 | Nexeloq | 1 | ВП — название и ссылка генерируются сами, без выбора эмодзи | проверено на проде | — | 33 |
