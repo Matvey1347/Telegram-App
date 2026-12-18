@@ -694,9 +694,31 @@ export class CrossPromotionPlansService {
           { telegramRemoteStatus: 'AUTO_DELETED' },
         ],
       },
-      select: { id: true },
+      select: {
+        id: true,
+        telegramChannelId: true,
+        origin: true,
+        status: true,
+        scheduleMode: true,
+        scheduledAt: true,
+        telegramMessageIds: true,
+      },
     });
-    return { workspaceId, remotePostIds: remotePosts.map((post) => post.id) };
+    return {
+      workspaceId,
+      remotePostIds: remotePosts.map((post) => post.id),
+      overdueNativePosts: remotePosts
+        .filter(
+          (post) =>
+            post.origin === 'SYSTEM' &&
+            post.status === 'SCHEDULED' &&
+            post.scheduleMode === 'TELEGRAM_NATIVE' &&
+            post.scheduledAt &&
+            post.scheduledAt <= new Date() &&
+            post.telegramMessageIds.length === 0,
+        )
+        .map(({ id, telegramChannelId }) => ({ id, telegramChannelId })),
+    };
   }
 }
 

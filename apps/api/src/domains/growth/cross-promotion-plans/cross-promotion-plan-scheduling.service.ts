@@ -1,6 +1,6 @@
 import {
   BadRequestException,
-  ConflictException,
+  HttpStatus,
   Injectable,
   Logger,
 } from '@nestjs/common';
@@ -20,6 +20,14 @@ import {
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
+import { StructuredHttpException } from '../../../common/http/structured-http-error';
+
+const removalUnconfirmed = () =>
+  new StructuredHttpException(HttpStatus.CONFLICT, {
+    code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED',
+    message:
+      'Telegram could not confirm removal. The promotion was kept; please try again.',
+  });
 
 @Injectable()
 export class CrossPromotionPlanSchedulingService {
@@ -118,6 +126,15 @@ export class CrossPromotionPlanSchedulingService {
 
   async remove(userId: string, id: string) {
     const context = await this.plans.removalContext(userId, id);
+    for (const post of context.overdueNativePosts ?? []) {
+      try {
+        await this.telegramChannels.verifyManagedPostTelegramId(
+          userId, post.telegramChannelId, post.id, true,
+        );
+      } catch {
+        throw removalUnconfirmed();
+      }
+    }
     if (context.remotePostIds.length) {
       const result = await this.remoteDeletion.deletePublishedManagedPosts({
         workspaceId: context.workspaceId,
@@ -125,9 +142,7 @@ export class CrossPromotionPlanSchedulingService {
         exactNativeSchedules: true,
       });
       if (result.failed) {
-        throw new ConflictException(
-          'Telegram could not confirm removal of all linked posts. The promotion was kept so the cancellation can be retried.',
-        );
+        throw removalUnconfirmed();
       }
     }
     return this.plans.remove(userId, id);
