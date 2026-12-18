@@ -4,7 +4,7 @@ title: Убрать повтор группировки инвестиций у�
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 10010
 depends: [263]
 links: docs/agents/REFACTOR_PROGRAM.md
