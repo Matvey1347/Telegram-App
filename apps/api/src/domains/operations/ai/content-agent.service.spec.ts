@@ -11,6 +11,22 @@ function setup(previousInsights?: unknown) {
         })),
       ),
     },
+    telegramChannelStatsPoint: {
+      findMany: jest.fn().mockResolvedValue(
+        Array.from({ length: 10 }, (_, i) => [
+          {
+            date: new Date(Date.UTC(2026, 11, i + 1)),
+            seriesLabel: 'Joined',
+            value: 20,
+          },
+          {
+            date: new Date(Date.UTC(2026, 11, i + 1)),
+            seriesLabel: 'Left',
+            value: -12,
+          },
+        ]).flat(),
+      ),
+    },
     agentDecision: {
       findFirst: jest
         .fn()
@@ -132,5 +148,27 @@ describe('ContentAgentService', () => {
         cost: 0,
       }),
     );
+  });
+
+  it('adds retention to insights and flags heavy churn in the plan', async () => {
+    const { prisma, runner, service } = setup();
+    await service.advise('w1', 'c1');
+    expect(prisma.telegramChannelStatsPoint.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'w1',
+          telegramChannelId: 'c1',
+          metric: 'followers_graph',
+        }) as unknown,
+      }),
+    );
+    const call = runner.run.mock.calls[0]?.[0] as {
+      input: {
+        insights: { churnRatio: number };
+        plan: { retentionAlert: boolean };
+      };
+    };
+    expect(call.input.insights.churnRatio).toBeCloseTo(0.6);
+    expect(call.input.plan.retentionAlert).toBe(true);
   });
 });

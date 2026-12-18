@@ -9,12 +9,6 @@ export type DashboardRetainedEarnings = {
 export type DashboardAdvertisingRevenue = {
   /** Allocated advertising revenue recognized in the workspace currency for the selected period. */
   advertisingRevenueForPeriod?: number;
-  advertisingRevenueRecognitionForPeriod?: {
-    confirmed: number;
-    scheduled: number;
-    unallocatedCash: number;
-    ambiguousCash: number;
-  };
   /** Actual ledger movements rather than placement-date recognition. */
   cashFlowForPeriod?: { income: number; expenses: number; net: number };
 };
@@ -23,12 +17,6 @@ export type DashboardHeadlineMoney = {
   revenuePerActiveSubscriber?: DisplayMoney;
   channelRevenue?: DisplayMoney;
   advertisingRevenue?: DisplayMoney;
-  advertisingRecognition?: {
-    confirmed: DisplayMoney;
-    scheduled: DisplayMoney;
-    unallocatedCash: DisplayMoney;
-    ambiguousCash: DisplayMoney;
-  };
   cashFlow?: { income: DisplayMoney; expenses: DisplayMoney; net: DisplayMoney };
   financeMix?: {
     investments: DisplayMoney;

@@ -4,6 +4,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AgentToolRunner } from './agent-tool-runner';
 import {
   analyzePostResults,
+  analyzeRetention,
   mergeInsights,
   type ContentInsights,
 } from './content-agent-insights';
@@ -17,6 +18,8 @@ export const CONTENT_PLAN_TOOL = 'proposeContentPlan';
 export const CONTENT_REVIEW_TOOL = 'reviewContentDraft';
 const LOOKBACK_DAYS = 60;
 const MAX_POSTS = 500;
+const MAX_RETENTION_POINTS = 400;
+const CHURN_ALERT_RATIO = 0.5;
 
 /**
  * Content agent, first slice: reads past post results, proposes a plan and stores insights
@@ -91,14 +94,29 @@ export class ContentAgentService implements OnModuleInit {
       orderBy: { postDate: 'desc' },
       take: MAX_POSTS,
     });
+    const points = await this.prisma.telegramChannelStatsPoint.findMany({
+      where: {
+        workspaceId,
+        telegramChannelId,
+        metric: 'followers_graph',
+        date: { gte: since },
+      },
+      select: { date: true, seriesLabel: true, value: true },
+      orderBy: { date: 'desc' },
+      take: MAX_RETENTION_POINTS,
+    });
     const insights = mergeInsights(
       await this.previousInsights(workspaceId, telegramChannelId),
-      analyzePostResults(posts),
+      {
+        ...analyzePostResults(posts),
+        churnRatio: analyzeRetention(points),
+      },
     );
     const plan = {
       telegramChannelId,
       bestHoursUtc: insights.bestHoursUtc,
       preferMedia: insights.mediaLift !== null && insights.mediaLift > 1,
+      retentionAlert: (insights.churnRatio ?? 0) >= CHURN_ALERT_RATIO,
     };
     const hours = insights.bestHoursUtc.map((h) => `${h}:00`).join(', ');
     return this.runner.run({
