@@ -20,22 +20,35 @@ export async function readVpViews(
       status: 'PUBLISHED',
       publishedAt: { gte: from, lte: to },
       folderPost: {
-        folder: { participants: { some: { telegramChannelId: { in: channelIds } } } },
+        folder: {
+          participants: { some: { telegramChannelId: { in: channelIds } } },
+        },
       },
     },
     select: {
       telegramChannelId: true,
-      managedPost: { select: { telegramPost: { select: { viewsCount: true } } } },
+      managedPost: {
+        select: { telegramPost: { select: { viewsCount: true } } },
+      },
       folderPost: {
-        select: { folder: { select: { participants: { select: { telegramChannelId: true } } } } },
+        select: {
+          folder: {
+            select: { participants: { select: { telegramChannelId: true } } },
+          },
+        },
       },
     },
   });
   for (const delivery of deliveries) {
     const count = delivery.managedPost?.telegramPost?.viewsCount;
     if (count == null) continue;
-    for (const { telegramChannelId } of delivery.folderPost.folder.participants) {
-      if (telegramChannelId === delivery.telegramChannelId || !channelIds.includes(telegramChannelId)) continue;
+    for (const { telegramChannelId } of delivery.folderPost.folder
+      .participants) {
+      if (
+        telegramChannelId === delivery.telegramChannelId ||
+        !channelIds.includes(telegramChannelId)
+      )
+        continue;
       views.set(telegramChannelId, (views.get(telegramChannelId) ?? 0) + count);
     }
   }

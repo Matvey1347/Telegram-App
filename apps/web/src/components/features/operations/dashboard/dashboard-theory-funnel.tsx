@@ -62,26 +62,34 @@ export function FunnelTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-neutral-800">
-          {channels.map(({ id, title, vpViews, vpRequests, vpLeft, funnel }) => (
-            <tr key={id}>
-              <th scope="row" className="px-3 py-3 text-left font-medium text-neutral-200">
-                {title}
-              </th>
-              {[
-                num(funnel.naturalChange, true),
-                num(vpViews),
-                num(vpRequests),
-                num(vpLeft),
-                num(funnel.vpRemaining),
-                pct(funnel.viewsToRequests),
-                pct(funnel.requestsToRemaining),
-              ].map((value, i) => (
-                <td key={i} className="px-3 py-3 text-right font-medium tabular-nums text-neutral-200">
-                  {value}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {channels.map(
+            ({ id, title, vpViews, vpRequests, vpLeft, funnel }) => (
+              <tr key={id}>
+                <th
+                  scope="row"
+                  className="px-3 py-3 text-left font-medium text-neutral-200"
+                >
+                  {title}
+                </th>
+                {[
+                  num(funnel.naturalChange, true),
+                  num(vpViews),
+                  num(vpRequests),
+                  num(vpLeft),
+                  num(funnel.vpRemaining),
+                  pct(funnel.viewsToRequests),
+                  pct(funnel.requestsToRemaining),
+                ].map((value, i) => (
+                  <td
+                    key={i}
+                    className="px-3 py-3 text-right font-medium tabular-nums text-neutral-200"
+                  >
+                    {value}
+                  </td>
+                ))}
+              </tr>
+            ),
+          )}
         </tbody>
       </table>
     </div>
