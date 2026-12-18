@@ -3,7 +3,7 @@ id: 261
 title: Запоминать выбранную вкладку (CRM, Реклама) в cookie на устройстве
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 261
 depends: []
 origin: owner
@@ -20,3 +20,5 @@ estimate: 1
 Приёмка (локально): в Рекламе открыть Промо → Archive, уйти в другой раздел и вернуться через сайдбар — открывается Промо/Archive; в другом workspace — по умолчанию; в CRM открыть Сделки, уйти и нажать CRM в сайдбаре — Сделки; ссылка с `?section=hypotheses` открывает Гипотезы независимо от cookie.
 
 Follow-up (однострочно через `useRememberedTab`): вкладки Telegram-каналов (сейчас localStorage `usePersistedRouteTab`), PWA-навигация CRM, AI Posting, реклама ботов (bot-ads-section), account-workspace, workspace-member-finance.
+
+проверено: 2026-12-18 UTC, версия dc59427cc1138b9ff28e0c6d000300ea851be939, на проде (рабочая область владельца, только чтение, тестовых данных не создавалось): Реклама Промо→Archive → уход в Ресурсы → сайдбар «Реклама» открывает Промо/Archive (cookie rtab_ads-section/rtab_ads-promo-library); CRM Календарь → уход → сайдбар CRM ведёт на /ad-sales/calendar; `?section=hypotheses` открывает Гипотезы при cookie promo; при загрузке cookie применяется (Взаимопиар/Запланированные). Не проверено: «другой workspace — по умолчанию» (нет второго workspace в сессии), покрыто юнит-тестами. Cookie возвращены в исходные значения.

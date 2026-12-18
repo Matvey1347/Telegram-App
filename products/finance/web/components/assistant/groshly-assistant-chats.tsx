@@ -33,7 +33,6 @@ export function GroshlyAssistantChats(props: Props) {
   const draftIdentity = useRef<{ version: number; id: string }>(null);
   const [archived, setArchived] = useState(false);
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const listKey = keys.assistantChatList(botId, profileId, archived);
@@ -67,7 +66,6 @@ export function GroshlyAssistantChats(props: Props) {
     writeUrl(id, replace);
     setSelection((state) => ({ id, fresh: false, version: state.version + 1 }));
     setEditing(null);
-    setConfirmDelete(null);
     setMenuFor(null);
     setMobileOpen(false);
   };
@@ -93,7 +91,6 @@ export function GroshlyAssistantChats(props: Props) {
       const id = chatIdFromUrl();
       setSelection((state) => state.id === id ? state : { id, fresh: false, version: state.version + 1 });
       setEditing(null);
-      setConfirmDelete(null);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -131,7 +128,6 @@ export function GroshlyAssistantChats(props: Props) {
       }
       if (action.kind === "delete" && chatIdFromUrl() === action.id) select("", true);
       setEditing(null);
-      setConfirmDelete(null);
       void client.invalidateQueries({ queryKey: rootKey });
     },
   });
@@ -165,9 +161,9 @@ export function GroshlyAssistantChats(props: Props) {
               <button type="button" className="groshly-chat-more" aria-label={copy.menu} aria-expanded={menuFor === chat.id} onClick={() => setMenuFor(menuFor === chat.id ? null : chat.id)}><MoreHorizontal size={16} aria-hidden /></button>
               {menuFor === chat.id && (
                 <div className="groshly-chat-menu" role="menu">
-                  <button type="button" role="menuitem" disabled={manage.isPending} onClick={() => { manage.reset(); setConfirmDelete(null); setMenuFor(null); setEditing(chat); }}><Pencil size={15} aria-hidden />{copy.rename}</button>
+                  <button type="button" role="menuitem" disabled={manage.isPending} onClick={() => { manage.reset(); setMenuFor(null); setEditing(chat); }}><Pencil size={15} aria-hidden />{copy.rename}</button>
                   <button type="button" role="menuitem" disabled={manage.isPending} onClick={() => { setMenuFor(null); manage.mutate({ kind: "move", id: chat.id, archived: !archived }); }}>{archived ? <ArchiveRestore size={15} aria-hidden /> : <Archive size={15} aria-hidden />}{archived ? copy.restore : copy.move}</button>
-                  <button type="button" role="menuitem" className="danger" disabled={manage.isPending} onClick={() => { manage.reset(); setEditing(null); setMenuFor(null); setConfirmDelete(chat.id); }}><Trash2 size={15} aria-hidden />{copy.remove}</button>
+                  <button type="button" role="menuitem" className="danger" disabled={manage.isPending} onClick={() => { manage.reset(); setEditing(null); setMenuFor(null); manage.mutate({ kind: "delete", id: chat.id }); }}><Trash2 size={15} aria-hidden />{copy.remove}</button>
                 </div>
               )}
             </div>
@@ -180,13 +176,6 @@ export function GroshlyAssistantChats(props: Props) {
             <button type="submit" disabled={manage.isPending || !editing.title.trim()}>{copy.save}</button>
             <button type="button" disabled={manage.isPending} onClick={() => setEditing(null)}>{copy.cancel}</button>
           </form>
-        )}
-        {confirmDelete && (
-          <div className="groshly-chat-toolbar">
-            <p>{copy.confirmRemove}</p>
-            <button type="button" disabled={manage.isPending} onClick={() => manage.mutate({ kind: "delete", id: confirmDelete })}>{copy.remove}</button>
-            <button type="button" disabled={manage.isPending} onClick={() => setConfirmDelete(null)}>{copy.cancel}</button>
-          </div>
         )}
         {manage.isError && <GroshlyAssistantError message={copy.saveError} retryLabel={assistant.retry} />}
       </aside>

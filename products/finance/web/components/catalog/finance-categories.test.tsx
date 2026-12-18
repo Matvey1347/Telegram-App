@@ -110,7 +110,7 @@ describe("FinanceCategories CRUD", () => {
     expect(screen.queryByText("People")).not.toBeInTheDocument();
   });
 
-  it("archives after explicit confirmation", async () => {
+  it("archives in one click without a dialog", async () => {
     apiMocks.archiveCategory.mockResolvedValue({
       ...category,
       archivedAt: "2026-08-21T00:00:00.000Z",
@@ -120,7 +120,7 @@ describe("FinanceCategories CRUD", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Archive category: Coffee" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await waitFor(() =>
       expect(apiMocks.archiveCategory).toHaveBeenCalledOnce(),
