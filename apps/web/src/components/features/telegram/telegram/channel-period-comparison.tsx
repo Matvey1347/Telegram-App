@@ -41,7 +41,7 @@ export function ChannelPeriodComparison({ channelId }: { channelId: string }) {
     staleTime: 5 * 60 * 1000,
   });
   const data = query.data;
-  if (!data) return null;
+  if (!data?.current || !data.previous) return null;
   const { deltas } = data;
   return (
     <section className="space-y-2 rounded-lg border border-white/10 p-3">
