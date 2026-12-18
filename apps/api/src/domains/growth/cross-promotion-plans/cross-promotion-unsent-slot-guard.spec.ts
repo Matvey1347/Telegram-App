@@ -56,6 +56,8 @@ function historicalPlan(
     scheduledAt: new Date(past),
     updatedAt: new Date(1),
     revision: 1,
+    claimType: 'ADDITION',
+    claimToken: 'test-token',
     baselineTargetCounters: [],
     publisherChannelIds: ['publisher-1'],
     publicationPost: {
@@ -123,24 +125,51 @@ function historicalPlan(
     addedLinks: ReturnType<typeof link>[] = [],
     claimed = true,
   ) =>
-    service.updateCompleted('user-1', 'plan-1', {
-      kind: 'DIRECT_MUTUAL',
-      title: 'Mentor ↔ Partner',
-      publisherChannelIds: ['publisher-1'],
-      partnerChannelIds: [],
-      targets: [],
-      scheduledAt: past,
-      publicationPost: { ...content, publisherPublications },
-    } as never, {
-      links: addedLinks,
-      ...(claimed && addedLinks.length > 0 && { claim: { previousStatus: 'SCHEDULED' as const, revision: 1 } }),
-    });
+    service.updateCompleted(
+      'user-1',
+      'plan-1',
+      {
+        kind: 'DIRECT_MUTUAL',
+        title: 'Mentor ↔ Partner',
+        publisherChannelIds: ['publisher-1'],
+        partnerChannelIds: [],
+        targets: [],
+        scheduledAt: past,
+        publicationPost: { ...content, publisherPublications },
+      } as never,
+      {
+        links: addedLinks,
+        ...(claimed &&
+          addedLinks.length > 0 && {
+            claim: {
+              previousStatus: 'SCHEDULED' as const,
+              revision: 1,
+              token: 'test-token',
+            },
+          }),
+      },
+    );
   return { save, prisma, current, service };
 }
 
 const first = publication('first', 'publisher-1', past);
 
 describe('updateCompleted keeps unsent publications in Telegram', () => {
+  it('refuses to record a scheduled post after another request takes the claim', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      status: 'RESCHEDULING',
+      claimToken: 'new-owner',
+    });
+    await expect(
+      save(
+        [first, publication('new', 'publisher-1', future)],
+        [link('new-post', 'new')],
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
   it.each(['SCHEDULED', 'PUBLISHING', 'FAILED'])(
     'refuses to move a %s publication only in the database',
     async (status) => {
