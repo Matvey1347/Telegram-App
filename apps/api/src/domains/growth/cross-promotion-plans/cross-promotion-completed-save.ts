@@ -36,7 +36,10 @@ const json = <T>(value: unknown, fallback: T): T =>
  */
 export type CompletedSaveAddition = {
   links: ScheduledPlacement[];
-  claim?: { previousStatus: 'SCHEDULED' | 'ACTIVE'; revision: number };
+  claim?: {
+    previousStatus: 'SCHEDULED' | 'ACTIVE' | 'COMPLETED';
+    revision: number;
+  };
 };
 
 /** Corrects history in the database only; unsent publications keep Telegram's schedule (guard). */

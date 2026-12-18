@@ -47,6 +47,9 @@ export class CrossPromotionPlanSchedulingService {
   }
 
   /**
+   * The one save of a started plan: `PATCH :id` and `:id/added-placements`
+   * both land here, so a client never has to guess the route (its clock or a
+   * stale copy of the plan cannot turn a new future post into a refusal).
    * Saves a plan that already started with new future partner posts. Each new
    * slot gets its Telegram post scheduled first (the ordinary scheduling path,
    * only for the added slots); the plan then records them. Sent publications
@@ -57,9 +60,12 @@ export class CrossPromotionPlanSchedulingService {
     userId: string,
     id: string,
     dto: CreateCrossPromotionPlanDto,
+    /** Called before the first post is scheduled: refuses a caller who may not schedule. */
+    authorize?: () => Promise<unknown>,
   ) {
     if (!(await this.plans.unsentAdditions(userId, id, dto)).length)
       return this.plans.updateCompleted(userId, id, dto);
+    await authorize?.();
     await this.plans.validateForScheduling(userId, dto);
     // One request at a time: a repeat (double click, retry) is refused here,
     // before it can schedule a second post for the same slot.
