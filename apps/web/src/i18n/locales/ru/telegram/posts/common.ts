@@ -111,8 +111,6 @@ const messages = {
   "telegram.posts.bulk.failed":
     "Не удалось выполнить операцию для этой публикации.",
   "telegram.posts.count.posts": "Публикаций: {count}",
-  "telegram.posts.error.generic":
-    "Не удалось выполнить действие с публикациями Telegram.",
   "telegram.posts.support.addPosts": "Добавить публикации",
   "telegram.posts.support.planPreview": "Предпросмотр плана",
   "telegram.posts.support.selectedPosts": "Выбранные публикации",
