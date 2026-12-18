@@ -134,6 +134,18 @@ export type DashboardComparisonPeriod = {
   } | null;
 };
 
+export type DashboardPostcardFunnel = {
+  change: number | null;
+  /** Subscribers VP brought and that stayed (joined minus left). */
+  vpRemaining: number | null;
+  /** Change without VP inflow: natural drift of the channel. */
+  naturalChange: number | null;
+  viewsToRequests: number | null;
+  requestsToRemaining: number | null;
+  viewsToRemaining: number | null;
+  vpLeftShare: number | null;
+};
+
 export type DashboardPostcardEvidence = {
   from: string;
   to: string;
@@ -147,6 +159,9 @@ export type DashboardPostcardEvidence = {
     botLeft: number | null;
     vpJoined: number | null;
     vpLeft: number | null;
+    vpRequests: number | null;
+    vpViews: number | null;
+    funnel: DashboardPostcardFunnel;
   }>;
 };
 

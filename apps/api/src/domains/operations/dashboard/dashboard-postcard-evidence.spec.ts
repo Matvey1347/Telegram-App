@@ -8,7 +8,7 @@ describe('postcard theory observations', () => {
       subscriberChangeForPeriod: jest.fn().mockResolvedValue([]),
     };
     const result = await readPostcardEvidence(
-      {} as never,
+      { mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) } } as never,
       traffic as never,
       insights as never,
       'workspace',
@@ -45,6 +45,20 @@ describe('postcard theory observations', () => {
       to = new Date('2026-11-30T23:59:59.999Z');
     const prisma = {
       telegramChannelAudienceSnapshot: { aggregate: jest.fn() },
+      mutualPromotionPostDelivery: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            telegramChannelId: 'other',
+            managedPost: { telegramPost: { viewsCount: 400 } },
+            folderPost: { folder: { participants: [{ telegramChannelId: 'control' }, { telegramChannelId: 'other' }] } },
+          },
+          {
+            telegramChannelId: 'control',
+            managedPost: { telegramPost: { viewsCount: 999 } },
+            folderPost: { folder: { participants: [{ telegramChannelId: 'control' }] } },
+          },
+        ]),
+      },
     };
     const traffic = {
       periodLinkActivities: jest.fn().mockResolvedValue([
@@ -63,7 +77,7 @@ describe('postcard theory observations', () => {
           {
             channelId: 'control',
             kind: 'MUTUAL_PROMOTION',
-            activity: { joined: 2, departures: 1 },
+            activity: { joined: 2, departures: 1, requests: 4 },
           },
         ],
       ]),
@@ -116,6 +130,9 @@ describe('postcard theory observations', () => {
         botLeft: null,
         vpJoined: null,
         vpLeft: null,
+        vpRequests: null,
+        vpViews: null,
+        funnel: expect.objectContaining({ change: -9, vpRemaining: null, naturalChange: null }),
       },
       {
         id: 'control',
@@ -127,6 +144,16 @@ describe('postcard theory observations', () => {
         botLeft: null,
         vpJoined: 2,
         vpLeft: 1,
+        vpRequests: 4,
+        // Only the delivery in ANOTHER channel counts; its own post is excluded.
+        vpViews: 400,
+        funnel: expect.objectContaining({
+          change: 5,
+          vpRemaining: 1,
+          naturalChange: 4,
+          viewsToRequests: 0.01,
+          requestsToRemaining: 0.25,
+        }),
       },
     ]);
   });
