@@ -3,7 +3,7 @@ id: 274
 title: Дашборд: карточка «Выручка от продажи рекламы» — одна цифра
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 274
 depends: []
 links: apps/web dashboard-page.tsx; packages/shared dashboard-insights.ts

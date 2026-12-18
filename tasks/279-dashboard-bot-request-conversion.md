@@ -3,7 +3,7 @@ id: 279
 title: Дашборд: большая цифра — конверсия в заявки в бота за выбранный период
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 279
 depends: [107]
 links: слова владельца 2026-12-18; R279; задачи 107, 111
