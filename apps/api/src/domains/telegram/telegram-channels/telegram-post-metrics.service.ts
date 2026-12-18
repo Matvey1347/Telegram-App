@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { recalculateChannelDailyReach } from './telegram-channel-daily-reach';
 import { recomputeTelegramPostPerformanceForChannel } from './telegram-post-performance-recompute';
 import { missingReachMessageIds } from './telegram-post-reach-due';
 import { isSnapshotAtPerformanceAgePoint } from './telegram-post-performance-math';
@@ -500,6 +501,15 @@ export class TelegramPostMetricsService {
       `);
     }
     onSnapshotsCreated?.([...snapshotPostIds]);
+    if (captureAgeSnapshots) {
+      try {
+        await recalculateChannelDailyReach(this.prisma, channelId);
+      } catch (error) {
+        this.logger.warn(
+          `Daily reach 24/48/72h recalculation failed for channel=${channelId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      }
+    }
     return {
       affectedDays: affectedDays.size,
       changedPosts,
