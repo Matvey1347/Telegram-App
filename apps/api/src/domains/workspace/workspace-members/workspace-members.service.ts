@@ -15,6 +15,11 @@ import { CurrencyConversionService } from '../../../common/currency-conversion.s
 import { WorkspaceService } from '../../../common/workspace.service';
 import { CreateWorkspaceMemberDto, UpdateWorkspaceMemberDto } from './dto';
 import { toWorkspaceMemberResponse } from './workspace-member-response';
+import {
+  aggregateInvestmentsByMember,
+  visibleInvestmentTotal,
+  type MemberInvestmentTotals,
+} from './workspace-member-investment-aggregation';
 import { findWorkspaceMemberInvestmentTransactions } from './workspace-member-investments-read';
 import {
   attributeInviteLinkCreator,
@@ -73,7 +78,9 @@ export class WorkspaceMembersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
-    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(prisma),
+    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(
+      prisma,
+    ),
   ) {}
 
   private async requireManager(userId: string) {
@@ -230,14 +237,7 @@ export class WorkspaceMembersService {
   private buildInvestmentSummary(
     memberId: string,
     isHidden: boolean,
-    byMember: Map<
-      string,
-      {
-        total: number;
-        count: number;
-        byCurrency: Map<string, { amount: number; primary: number }>;
-      }
-    >,
+    byMember: Map<string, MemberInvestmentTotals>,
     workspaceTotal: number,
   ) {
     if (isHidden) {
@@ -292,43 +292,11 @@ export class WorkspaceMembersService {
       this.investmentTransactions(membership.workspaceId),
     ]);
 
-    const byMember = new Map<
-      string,
-      {
-        total: number;
-        count: number;
-        byCurrency: Map<string, { amount: number; primary: number }>;
-      }
-    >();
-    for (const tx of investments) {
-      const memberId = tx.workspaceMemberId;
-      const prev = byMember.get(memberId) ?? {
-        total: 0,
-        count: 0,
-        byCurrency: new Map(),
-      };
-      const direction = tx.movementType === 'WITHDRAWAL' ? -1 : 1;
-      const primary = Number(tx.amountInPrimaryCurrency ?? 0) * direction;
-      const currency = String(tx.currency || '').toUpperCase();
-      const byCurrency = prev.byCurrency.get(currency) ?? {
-        amount: 0,
-        primary: 0,
-      };
-      byCurrency.amount += Number(tx.amount ?? 0) * direction;
-      byCurrency.primary += primary;
-      prev.byCurrency.set(currency, byCurrency);
-      prev.total += primary;
-      prev.count += 1;
-      byMember.set(memberId, prev);
-    }
+    const byMember = aggregateInvestmentsByMember(investments);
     const visibleMemberIds = new Set(
       rows.filter((row) => !row.isHidden).map((row) => row.id),
     );
-    const workspaceTotal = [...byMember.entries()].reduce(
-      (acc, [memberId, v]) =>
-        visibleMemberIds.has(memberId) ? acc + v.total : acc,
-      0,
-    );
+    const workspaceTotal = visibleInvestmentTotal(byMember, visibleMemberIds);
 
     return rows.map((row) => ({
       ...toWorkspaceMemberResponse(row, userId),
@@ -353,7 +321,11 @@ export class WorkspaceMembersService {
     return rows.map((row) => toWorkspaceMemberResponse(row, userId));
   }
 
-  async memberInvestments(userId: string, memberId: string, displayCurrency?: string) {
+  async memberInvestments(
+    userId: string,
+    memberId: string,
+    displayCurrency?: string,
+  ) {
     const membership =
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
     if (membership.role !== WorkspaceRole.owner && membership.id !== memberId) {
@@ -371,7 +343,10 @@ export class WorkspaceMembersService {
       membership.workspaceId,
       memberId,
       displayCurrency
-        ? { currency: displayCurrency, conversion: this.currencyConversionService }
+        ? {
+            currency: displayCurrency,
+            conversion: this.currencyConversionService,
+          }
         : undefined,
     );
   }
@@ -387,43 +362,11 @@ export class WorkspaceMembersService {
       }),
     ]);
 
-    const byMember = new Map<
-      string,
-      {
-        total: number;
-        count: number;
-        byCurrency: Map<string, { amount: number; primary: number }>;
-      }
-    >();
-    for (const tx of investments) {
-      const memberId = tx.workspaceMemberId;
-      const prev = byMember.get(memberId) ?? {
-        total: 0,
-        count: 0,
-        byCurrency: new Map(),
-      };
-      const direction = tx.movementType === 'WITHDRAWAL' ? -1 : 1;
-      const primary = Number(tx.amountInPrimaryCurrency ?? 0) * direction;
-      const currency = String(tx.currency || '').toUpperCase();
-      const byCurrency = prev.byCurrency.get(currency) ?? {
-        amount: 0,
-        primary: 0,
-      };
-      byCurrency.amount += Number(tx.amount ?? 0) * direction;
-      byCurrency.primary += primary;
-      prev.byCurrency.set(currency, byCurrency);
-      prev.total += primary;
-      prev.count += 1;
-      byMember.set(memberId, prev);
-    }
+    const byMember = aggregateInvestmentsByMember(investments);
 
     const visibleMembers = members.filter((member) => !member.isHidden);
     const visibleMemberIds = new Set(visibleMembers.map((member) => member.id));
-    const total = [...byMember.entries()].reduce(
-      (acc, [memberId, item]) =>
-        visibleMemberIds.has(memberId) ? acc + item.total : acc,
-      0,
-    );
+    const total = visibleInvestmentTotal(byMember, visibleMemberIds);
 
     return visibleMembers
       .filter((m) => byMember.has(m.id))
