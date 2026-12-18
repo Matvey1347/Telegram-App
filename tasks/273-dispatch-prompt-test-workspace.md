@@ -3,7 +3,7 @@ id: 273
 title: Диспетчер: проверки на проде только в workspace Test, не в Business
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 273
 depends: []
 links: hotfix; tools/agents/dispatch.mjs COMMON
