@@ -8,10 +8,7 @@ import type { McpReadonlyServer } from './mcp-readonly-server';
 export type McpListArgs = { limit: number };
 export type McpReaders = {
   listChannels: (workspaceId: string, args: McpListArgs) => Promise<unknown>;
-  listAdCampaigns: (
-    workspaceId: string,
-    args: McpListArgs,
-  ) => Promise<unknown>;
+  listAdCampaigns: (workspaceId: string, args: McpListArgs) => Promise<unknown>;
   listDeals: (workspaceId: string, args: McpListArgs) => Promise<unknown>;
 };
 
