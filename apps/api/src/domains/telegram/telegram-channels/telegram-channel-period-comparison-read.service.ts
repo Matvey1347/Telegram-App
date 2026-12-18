@@ -57,12 +57,12 @@ export class TelegramChannelPeriodComparisonReadService {
       this.prisma.telegramChannelAudienceSnapshot.findFirst({
         where: snapshotWhere,
         orderBy: { collectedAt: 'asc' },
-        select: { subscribersCount: true },
+        select: { id: true, subscribersCount: true },
       }),
       this.prisma.telegramChannelAudienceSnapshot.findFirst({
         where: snapshotWhere,
         orderBy: { collectedAt: 'desc' },
-        select: { subscribersCount: true },
+        select: { id: true, subscribersCount: true },
       }),
       this.prisma.telegramInviteLinkMember.findMany({
         where: {
@@ -88,8 +88,8 @@ export class TelegramChannelPeriodComparisonReadService {
       to: range.to,
       reachRows: reach,
       // A single snapshot is not a change: both edges must be distinct points.
-      subscribersStart: first && last && first !== last ? subscribersStart : null,
-      subscribersEnd: first && last && first !== last ? subscribersEnd : null,
+      subscribersStart: first && last && first.id !== last.id ? subscribersStart : null,
+      subscribersEnd: first && last && first.id !== last.id ? subscribersEnd : null,
       members: members.map((member) => ({
         joinedAt: member.joinedAt,
         leftAt: member.leftAt,

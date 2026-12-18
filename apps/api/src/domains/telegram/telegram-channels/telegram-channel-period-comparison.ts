@@ -40,6 +40,7 @@ export function buildPeriodStats(input: PeriodInput): TelegramChannelPeriodStats
   const inflowLeft = left.filter(
     (member) =>
       member.purchase &&
+      within(member.joinedAt, from, to) &&
       member.leftAt!.getTime() - member.joinedAt.getTime() <= INFLOW_LEAVE_WINDOW_MS,
   );
   const change =
