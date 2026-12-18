@@ -22,10 +22,12 @@ import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { StructuredHttpException } from '../../../common/http/structured-http-error';
 
-const removalUnconfirmed = () => new StructuredHttpException(HttpStatus.CONFLICT, {
-  code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED',
-  message: 'Telegram could not confirm removal. The promotion was kept; please try again.',
-});
+const removalUnconfirmed = () =>
+  new StructuredHttpException(HttpStatus.CONFLICT, {
+    code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED',
+    message:
+      'Telegram could not confirm removal. The promotion was kept; please try again.',
+  });
 
 @Injectable()
 export class CrossPromotionPlanSchedulingService {

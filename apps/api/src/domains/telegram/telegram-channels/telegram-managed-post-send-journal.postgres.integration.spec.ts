@@ -153,30 +153,56 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     const post = await db.telegramManagedPost.update({
       where: { id: postId },
       data: {
-        text: 'ZZ-291 local acceptance', scheduleMode: 'TELEGRAM_NATIVE',
-        scheduledAt: slot, telegramScheduledMessageIds: ['46'],
+        text: 'ZZ-291 local acceptance',
+        scheduleMode: 'TELEGRAM_NATIVE',
+        scheduledAt: slot,
+        telegramScheduledMessageIds: ['46'],
         telegramIdVerificationStatus: 'MISSING',
       },
     });
-    await db.telegramManagedPost.create({ data: {
-      workspaceId, telegramChannelId: channelId, assignedMemberId: post.assignedMemberId,
-      title: 'cancelled twin', text: post.text, status: 'PUBLISHED',
-      scheduledAt: slot, telegramScheduledMessageIds: ['45'],
-      telegramRemoteStatus: 'AUTO_DELETED',
-      lastTelegramSyncedAt: new Date(slot.getTime() - 60_000),
-    } });
+    await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: post.assignedMemberId,
+        title: 'cancelled twin',
+        text: post.text,
+        status: 'PUBLISHED',
+        scheduledAt: slot,
+        telegramScheduledMessageIds: ['45'],
+        telegramRemoteStatus: 'AUTO_DELETED',
+        lastTelegramSyncedAt: new Date(slot.getTime() - 60_000),
+      },
+    });
     const identity = new TelegramManagedPostIdentityService(db as never);
     const result = await identity.reconcile({
-      workspaceId, postId, explicit: true, preserveUnresolved: true,
-      loadRemote: async () => ({ published: [], recentPublished: [{
-        id: '94', text: 'ZZ-291 local acceptance', hasMedia: false,
-        groupedId: null, date: new Date(slot.getTime() + 1_000).toISOString(),
-      }] }),
+      workspaceId,
+      postId,
+      explicit: true,
+      preserveUnresolved: true,
+      loadRemote: async () => ({
+        published: [],
+        recentPublished: [
+          {
+            id: '94',
+            text: 'ZZ-291 local acceptance',
+            hasMedia: false,
+            groupedId: null,
+            date: new Date(slot.getTime() + 1_000).toISOString(),
+          },
+        ],
+      }),
       repairDependants: async () => undefined,
     });
     expect(result.verified).toBe(1);
-    const saved = await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
-    expect(saved).toMatchObject({ status: 'PUBLISHED', telegramMessageIds: ['94'], telegramScheduledMessageIds: [] });
+    const saved = await db.telegramManagedPost.findUniqueOrThrow({
+      where: { id: postId },
+    });
+    expect(saved).toMatchObject({
+      status: 'PUBLISHED',
+      telegramMessageIds: ['94'],
+      telegramScheduledMessageIds: [],
+    });
   });
 
   it('admits one concurrent schedule for identical posts and keeps an uncertain send fenced', async () => {
