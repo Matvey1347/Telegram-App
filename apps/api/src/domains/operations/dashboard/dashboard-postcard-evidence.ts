@@ -5,7 +5,6 @@ import { telegramAiPostingPostcardProfile } from '../../telegram/telegram-channe
 import {
   comparisonDate,
   comparisonInstantRange,
-  comparisonMonthRanges,
   type ComparisonRange,
 } from './dashboard-comparison-period';
 import { dashboardWallClock } from './dashboard-ad-sale-recognition';
@@ -24,28 +23,11 @@ export async function readPostcardEvidence(
   channels: Channel[],
   selected: ComparisonRange,
   now: Date,
-  includeMonths = true,
   timezone = 'UTC',
 ) {
   const ids = channels.map(({ id }) => id);
-  const earliest =
-    includeMonths && ids.length
-      ? await prisma.telegramChannelAudienceSnapshot.aggregate({
-          where: {
-            workspaceId,
-            telegramChannelId: { in: ids },
-            subscribersCount: { not: null },
-          },
-          _min: { collectedAt: true },
-        })
-      : null;
   const calendarNow = dashboardWallClock(now, timezone);
-  const earliestInstant = earliest?._min.collectedAt;
-  const months = comparisonMonthRanges(
-    earliestInstant ? dashboardWallClock(earliestInstant, timezone) : null,
-    calendarNow,
-  );
-  const ranges = [selected, ...months];
+  const ranges = [selected];
   const effective = ranges.map(({ from, to }) =>
     comparisonInstantRange(
       { from, to: to < calendarNow ? to : calendarNow },
@@ -135,5 +117,5 @@ export async function readPostcardEvidence(
       }),
     });
   }
-  return { selected: evidence[0], months: evidence.slice(1) };
+  return { selected: evidence[0] };
 }

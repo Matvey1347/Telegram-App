@@ -47,7 +47,7 @@ function show(data: DashboardIntakeTest) {
 describe("IntakeTest", () => {
   beforeEach(() => vi.resetAllMocks());
 
-  it("shows the progress and an empty state until every channel reached 500", async () => {
+  it("shows only the channels with progress until every channel reached 500", async () => {
     show({
       sample: 500,
       startedAt: null,
@@ -59,27 +59,23 @@ describe("IntakeTest", () => {
       ],
     });
     expect((await screen.findAllByText(/Впущено: 120 \/ 500/)).length).toBe(2);
-    expect(screen.getByText(/стартует автоматически/)).toBeTruthy();
+    expect(screen.getByText(/Впущено: 500 \/ 500/)).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText(/стартует автоматически/)).toBeNull();
   });
 
-  it("highlights the best channel for the first day and the week and lists missing channels", async () => {
+  it("shows the comparison for the first day and the week once all three reached 500", async () => {
     show({
       sample: 500,
       startedAt: "2026-12-02T10:00:00.000Z",
-      missing: ["Фрейдзона"],
+      missing: [],
       channels: [
-        { ...ch("a", "Прийом дня", win(900, 10, 5), win(100, 10, 50)) },
-        { ...ch("b", "Жіноча сила", win(100, 5, 20), win(900, 50, 5)) },
+        ch("a", "Прийом дня", win(900, 10, 5), win(100, 10, 50)),
+        ch("b", "Жіноча сила", win(100, 5, 20), win(900, 50, 5)),
+        ch("c", "Фрейдзона", win(50, 1, 30), win(50, 1, 30)),
       ],
     });
-    const statuses = await screen.findAllByRole("status");
-    expect(statuses[0].textContent).toContain(
-      "Лучше всего отреагировал: Прийом дня",
-    );
-    expect(statuses[1].textContent).toContain(
-      "Лучше всего отреагировал: Жіноча сила",
-    );
-    expect(screen.getByRole("alert").textContent).toContain("Фрейдзона");
-    expect(screen.getByText(/Старт теста \(автоматически\)/)).toBeTruthy();
+    expect((await screen.findAllByRole("table")).length).toBe(2);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

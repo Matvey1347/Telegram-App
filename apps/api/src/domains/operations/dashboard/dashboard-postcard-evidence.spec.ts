@@ -18,7 +18,6 @@ describe('postcard theory observations', () => {
         to: new Date('2026-07-04T23:59:59.999Z'),
       },
       now,
-      false,
       'Europe/Warsaw',
     );
     const start = new Date('2026-06-30T22:00:00Z');
@@ -113,12 +112,8 @@ describe('postcard theory observations', () => {
       ],
       { from, to },
       new Date('2026-12-01'),
-      false,
     );
-    expect(result.months).toEqual([]);
-    expect(
-      prisma.telegramChannelAudienceSnapshot.aggregate,
-    ).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('months');
     expect(result.selected.channels).toEqual([
       {
         id: 'postcard',

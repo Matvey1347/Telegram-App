@@ -31,10 +31,7 @@ import { dashboardKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { formatDashboardDate, type DashboardPeriod } from "./dashboard-period";
 
-import { EvidenceTable } from "./dashboard-theory-evidence";
-import { FunnelTable } from "./dashboard-theory-funnel";
 import { NetworkPicture } from "./dashboard-theory-network-view";
-import { ChannelComparison } from "./dashboard-theory-compare-view";
 import { IntakeTest } from "./dashboard-intake-test-view";
 
 export function DashboardTheories({
@@ -111,11 +108,6 @@ export function DashboardTheories({
             <FlaskConical size={19} className="text-violet-300" />
             {ru ? "Тесты теорий" : "Theory experiments"}
           </h2>
-          <p className="mt-1 text-sm text-neutral-400">
-            {ru
-              ? "ВП только на листовках: сравните рост аудитории, вступления и отписки по источникам."
-              : "Postcard-only cross-promotion: compare audience change, joins and departures by source."}
-          </p>
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -218,19 +210,7 @@ export function DashboardTheories({
             </div>
           )}
         </div>
-      ) : (
-        query.data && (
-          <p className="text-sm text-neutral-400">
-            {tab === "active"
-              ? ru
-                ? "Нет активного теста. Ниже исходные наблюдения для первой теории."
-                : "No active experiment. Baseline observations for the first theory appear below."
-              : ru
-                ? "Нет завершённых тестов."
-                : "No completed experiments."}
-          </p>
-        )
-      )}
+      ) : null}
       {complete.isError && (
         <p role="alert" className="text-sm text-rose-300">
           {ru ? "Не удалось сохранить тест." : "Could not save the experiment."}
@@ -239,11 +219,6 @@ export function DashboardTheories({
       {(tab === "active" || selected) && (
         <>
           <IntakeTest ru={Boolean(ru)} />
-          <h3 className="font-medium text-neutral-200">
-            {ru
-              ? "Результат ВП на листовках за период теста"
-              : "Postcard VP experiment period results"}
-          </h3>
           {selection.isFetching && selected && different ? (
             <Skeleton className="h-32 w-full" />
           ) : selection.isError && selected && different ? (
@@ -263,17 +238,8 @@ export function DashboardTheories({
                   photos={photos}
                   ru={Boolean(ru)}
                 />
-                <EvidenceTable periods={[selectedEvidence]} ru={Boolean(ru)} />
-                <FunnelTable period={selectedEvidence} ru={Boolean(ru)} />
-                <ChannelComparison period={selectedEvidence} ru={Boolean(ru)} />
               </>
             )
-          )}
-          <h3 className="font-medium text-neutral-200">
-            {ru ? "История по месяцам" : "Monthly history"}
-          </h3>
-          {evidence?.months && (
-            <EvidenceTable periods={evidence.months} ru={Boolean(ru)} />
           )}
         </>
       )}
