@@ -18,6 +18,7 @@ import {
 } from './cross-promotion-placement-input';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
+import { rollbackPlacements } from './cross-promotion-placement-rollback';
 
 @Injectable()
 export class CrossPromotionPlanSchedulingService {
@@ -41,6 +42,57 @@ export class CrossPromotionPlanSchedulingService {
       remoteDeletion,
       this.placementPublisher,
     );
+  }
+
+  /**
+   * Saves a plan that already started with new future partner posts. Each new
+   * slot gets its Telegram post scheduled first (the ordinary scheduling path,
+   * only for the added slots); the plan then records them. Sent publications
+   * and the schedule of every other post are not touched, and the unsent-slot
+   * guard still refuses moving or removing any of them.
+   */
+  async addPlacements(
+    userId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
+    const added = await this.plans.unsentAdditions(userId, id, dto);
+    if (!added.length) return this.plans.updateCompleted(userId, id, dto);
+    await this.plans.validateForScheduling(userId, dto);
+    const keys = new Set(
+      added.map((slot) => `${slot.publicationId}:${slot.placement.telegramChannelId}`),
+    );
+    const publisherOnlyAdded = publisherPublications(dto)
+      .map((publication) => ({
+        ...publication,
+        placements: publication.placements.filter((placement) =>
+          keys.has(`${publication.id}:${placement.telegramChannelId}`),
+        ),
+      }))
+      .filter((publication) => publication.placements.length);
+    const created: ScheduledPost[] = [];
+    try {
+      await this.placementPublisher.schedulePosts(
+        userId,
+        {
+          ...dto,
+          publicationPost: {
+            ...dto.publicationPost,
+            publisherPublications: publisherOnlyAdded,
+          },
+        },
+        created,
+        () => undefined,
+        added.length,
+        new AbortController().signal,
+        false,
+      );
+      return await this.plans.updateCompleted(userId, id, dto, created);
+    } catch (error) {
+      // The plan never recorded these posts: leave none of them in Telegram.
+      await rollbackPlacements(this.telegramChannels, userId, created);
+      throw error;
+    }
   }
 
   async remove(userId: string, id: string) {

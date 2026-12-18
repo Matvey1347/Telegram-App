@@ -183,6 +183,18 @@ export class CrossPromotionPlansController {
     return this.service.updateCompleted(user.sub, id, dto);
   }
 
+  /** A started plan gets new future partner posts, scheduled in Telegram. */
+  @Post(':id/added-placements')
+  @VpPermission('posts.schedule', 'advertising.editAny')
+  @UseInterceptors(CrossPromotionPlanHold)
+  addPlacements(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.scheduling.addPlacements(user.sub, id, dto);
+  }
+
   @Patch(':id/details')
   @VpPermission('advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)

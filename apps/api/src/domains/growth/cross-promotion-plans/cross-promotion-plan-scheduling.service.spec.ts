@@ -109,6 +109,8 @@ function setup() {
     replacePublicationChannelPlacement: jest
       .fn()
       .mockResolvedValue({ ...plan, status: 'SCHEDULED' }),
+    unsentAdditions: jest.fn().mockResolvedValue([]),
+    updateCompleted: jest.fn().mockResolvedValue({ ...plan, status: 'ACTIVE' }),
   };
   // Posts that outlive their creating transaction, like rows in the database.
   const posts: string[] = [];
@@ -559,5 +561,88 @@ describe('CrossPromotionPlanSchedulingService', () => {
       2,
       expect.any(Number),
     );
+  });
+
+  describe('addPlacements: a partner post added to a plan that already started', () => {
+    const post = { title: 'Partner post', text: 'Text', imageUrls: [], buttonRows: [] };
+    const slot = (telegramChannelId: string, scheduledAt: string) => ({
+      telegramChannelId,
+      scheduledAt,
+    });
+    const started = {
+      ...payload,
+      publisherChannelIds: ['channel-1'],
+      scheduledAt: '2026-09-10T08:00:00.000Z',
+      publicationPost: {
+        ...payload.publicationPost,
+        publisherPublications: [
+          { id: 'first', post, placements: [slot('channel-1', '2026-09-10T08:00:00.000Z')] },
+          { id: 'second', post, placements: [slot('channel-1', '2026-09-15T08:00:00.000Z')] },
+          { id: 'third', post, placements: [slot('channel-1', '2026-09-16T08:00:00.000Z')] },
+        ],
+      },
+    };
+    const addedThird = {
+      publicationId: 'third',
+      placement: slot('channel-1', '2026-09-16T08:00:00.000Z'),
+    };
+
+    it('schedules only the new slot in Telegram, then records it in the plan', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValueOnce([addedThird]);
+
+      await service.addPlacements('user-1', 'plan-1', started);
+
+      expect(telegram.createManagedPost).toHaveBeenCalledTimes(1);
+      expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
+      expect(telegram.scheduleManagedPost).toHaveBeenCalledWith(
+        'user-1',
+        'channel-1',
+        'post-1',
+        { scheduledAt: '2026-09-16T08:00:00.000Z' },
+      );
+      expect(plans.updateCompleted).toHaveBeenCalledWith(
+        'user-1',
+        'plan-1',
+        started,
+        [expect.objectContaining({ managedPostId: 'post-1', publicationId: 'third' })],
+      );
+      expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+    });
+
+    it('saves a plan with no new future slot without touching Telegram', async () => {
+      const { service, plans, telegram } = setup();
+
+      await service.addPlacements('user-1', 'plan-1', started);
+
+      expect(telegram.createManagedPost).not.toHaveBeenCalled();
+      expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+      expect(plans.updateCompleted).toHaveBeenCalledWith('user-1', 'plan-1', started);
+    });
+
+    it('removes the new post when Telegram cannot schedule it', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValueOnce([addedThird]);
+      telegram.scheduleManagedPost.mockRejectedValueOnce(new Error('Telegram refused'));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow('Telegram refused');
+
+      expect(plans.updateCompleted).not.toHaveBeenCalled();
+      expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
+        'user-1', 'channel-1', 'post-1', { rollback: true },
+      );
+    });
+
+    it('removes the new post when the plan refuses to record it', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValueOnce([addedThird]);
+      plans.updateCompleted.mockRejectedValueOnce(new Error('changed meanwhile'));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow('changed meanwhile');
+
+      expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
+        'user-1', 'channel-1', 'post-1', { rollback: true },
+      );
+    });
   });
 });

@@ -238,6 +238,10 @@ export class CrossPromotionPlansService {
     );
   }
 
+  unsentAdditions(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
+    return this.workspace(userId).then((ws) => this.placements.unsentAdditions(ws, id, dto));
+  }
+
   async claimRescheduling(
     userId: string,
     id: string,
@@ -376,6 +380,7 @@ export class CrossPromotionPlansService {
     userId: string,
     id: string,
     dto: CreateCrossPromotionPlanDto,
+    addedLinks: ScheduledPlacement[] = [],
   ) {
     const workspaceId = await this.workspace(userId);
     const existing = await this.prisma.crossPromotionPlan.findFirst({
@@ -413,15 +418,16 @@ export class CrossPromotionPlansService {
         'This promotion has no scheduled posts. Activate it to create the publications first',
       );
     }
-    dto = await checkHistoricalSave(this.prisma, workspaceId, existing, dto);
+    dto = await checkHistoricalSave(this.prisma, workspaceId, existing, dto, Date.now(), addedLinks);
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
     const nextDeletionAt = nextPublisherDeletionAt(dto.publicationPost);
-    const managedPosts = storedPlacements.length
+    const livePlacements = [...storedPlacements, ...addedLinks];
+    const managedPosts = livePlacements.length
       ? await this.prisma.telegramManagedPost.findMany({
           where: {
             workspaceId,
             id: {
-              in: storedPlacements.map((placement) => placement.managedPostId),
+              in: livePlacements.map((placement) => placement.managedPostId),
             },
           },
           select: { id: true, telegramRemoteStatus: true },
@@ -480,6 +486,7 @@ export class CrossPromotionPlansService {
       },
     });
     const updated = await write.catch(rethrowStaleWrite);
+    if (addedLinks.length) notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return this.readService.shape(workspaceId, updated);
   }
 

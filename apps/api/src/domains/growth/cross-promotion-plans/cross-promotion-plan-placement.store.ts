@@ -20,6 +20,7 @@ import {
   RESCHEDULING_TIMEOUT_MS,
 } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
+import { addedUnsentSlots } from './cross-promotion-unsent-slot-guard';
 
 export const acceptedStatuses = new Set([
   'SCHEDULED',
@@ -205,6 +206,24 @@ export class CrossPromotionPlanPlacementStore {
     return placements.filter((placement) =>
       existingIds.has(placement.managedPostId),
     );
+  }
+
+  /** Future publications a save adds to a plan that already started. */
+  async unsentAdditions(
+    workspaceId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
+    const row = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id, workspaceId, status: { not: 'CANCELLED' } },
+      select: {
+        scheduledAt: true,
+        publicationPost: true,
+        publisherChannelIds: true,
+      },
+    });
+    if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    return addedUnsentSlots(row, dto);
   }
 
   async claimRescheduling(
