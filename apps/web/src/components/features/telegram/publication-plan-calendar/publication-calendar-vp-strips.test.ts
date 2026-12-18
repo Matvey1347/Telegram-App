@@ -60,13 +60,22 @@ describe("layoutVpStrips", () => {
 });
 
 describe("splitVpStripEvents", () => {
-  it("strips multi-day VP only; single-day and colliding placements stay tiles", () => {
+  it("strips every multi-day VP placement; single-day and colliding ones are tiles", () => {
     const multi = vp("a", "2026-12-15T10:00:00Z", 1, 2);
     const single = vp("s", "2026-12-15T11:00:00Z", 1, 1);
     const c1 = vp("x", "2026-12-16T10:00:00Z", 2, 2);
     const c2 = vp("y", "2026-12-16T10:00:00Z", 1, 1);
     const { stripEvents, tileEvents } = splitVpStripEvents([multi, single, c1, c2]);
-    expect(stripEvents).toEqual([multi]);
+    expect(stripEvents).toEqual([multi, c1]);
     expect(tileEvents).toEqual([single, c1, c2]);
+  });
+
+  it("a colliding day does not shrink the strip range", () => {
+    const d1 = vp("x", "2026-12-15T10:00:00Z", 1, 3);
+    const d2 = vp("x", "2026-12-16T10:00:00Z", 2, 3);
+    const d3 = vp("x", "2026-12-17T10:00:00Z", 3, 3);
+    const other = vp("y", "2026-12-16T10:00:00Z", 1, 1);
+    const { stripEvents } = splitVpStripEvents([d1, d2, d3, other]);
+    expect(layoutVpStrips(stripEvents, week, "Europe/Kyiv")[0]).toMatchObject({ startColumn: 2, endColumn: 4, continuesAfter: false });
   });
 });

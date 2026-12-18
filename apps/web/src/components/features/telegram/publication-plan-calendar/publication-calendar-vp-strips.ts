@@ -22,9 +22,9 @@ const isMultiDayVp = (event: CalendarEvent) =>
   event.kind === "VP" && !!event.crossPromotionPlanId && (event.crossPromotionDay?.count ?? 1) > 1;
 
 /**
- * Multi-day VP events leave the day tiles and become one strip, except
- * placements that collide with another VP in the same channel and minute:
- * those stay tiles so the conflict marker keeps working.
+ * Multi-day VP events leave the day tiles and become one strip. Placements
+ * that collide with another VP in the same channel and minute stay tiles too,
+ * so the conflict marker keeps working; the strip still spans all its days.
  */
 export function splitVpStripEvents(events: CalendarEvent[]) {
   const byMinute = new Map<string, Set<string>>();
@@ -40,7 +40,8 @@ export function splitVpStripEvents(events: CalendarEvent[]) {
   for (const event of events) {
     const key = `${event.channelId}:${Math.floor(Date.parse(event.scheduledAt) / 60_000)}`;
     const collides = (byMinute.get(key)?.size ?? 0) > 1;
-    (isMultiDayVp(event) && !collides ? stripEvents : tileEvents).push(event);
+    if (isMultiDayVp(event)) stripEvents.push(event);
+    if (!isMultiDayVp(event) || collides) tileEvents.push(event);
   }
   return { stripEvents, tileEvents };
 }
