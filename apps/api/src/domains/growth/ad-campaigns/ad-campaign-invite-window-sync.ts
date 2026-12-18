@@ -1,5 +1,43 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { utcDateKey } from '../../telegram/telegram-ad-sales/domain/timezone';
+
+/**
+ * Campaign links without a window would credit everything the link admitted
+ * before the ad (all-time counter). Give each such link a default window that
+ * starts on the campaign start day, so the daily refresh counts only joins
+ * since the ad. Existing windows (owner-configured) are never touched.
+ */
+export async function ensureDefaultCampaignInviteWindows(
+  prisma: PrismaService,
+  workspaceId: string,
+  channelIds: string[],
+) {
+  if (!channelIds.length) return 0;
+  const links = await prisma.telegramInviteLink.findMany({
+    where: {
+      workspaceId, telegramChannelId: { in: channelIds }, isRevoked: false,
+      adCampaignId: { not: null }, adCampaign: { endedAt: null },
+      campaignWindows: { none: {} },
+    },
+    select: {
+      id: true,
+      adCampaign: { select: { id: true, startedAt: true, placementDate: true, workspace: { select: { timezone: true } } } },
+    },
+  });
+  const data = links.flatMap(({ id, adCampaign }) => {
+    const start = adCampaign?.startedAt ?? adCampaign?.placementDate;
+    if (!adCampaign || !start) return [];
+    const timezone = adCampaign.workspace.timezone;
+    return [{
+      adCampaignId: adCampaign.id, inviteLinkId: id, fromDate: utcDateKey(start, timezone),
+      timezone, currentRequests: false,
+    }];
+  });
+  if (!data.length) return 0;
+  const created = await prisma.adCampaignInviteLinkWindow.createMany({ data, skipDuplicates: true });
+  return created.count;
+}
 
 /** Pick stale intervals per included channel. Each interval is eligible once per day. */
 export async function loadDueCampaignInviteWindows(
@@ -10,6 +48,7 @@ export async function loadDueCampaignInviteWindows(
 ) {
   if (!channelIds.length)
     return new Map<string, { campaignId: string; inviteLinkId: string }[]>();
+  await ensureDefaultCampaignInviteWindows(prisma, workspaceId, channelIds);
   const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const rows = await prisma.$queryRaw<
     Array<{ channelId: string; campaignId: string; inviteLinkId: string }>
