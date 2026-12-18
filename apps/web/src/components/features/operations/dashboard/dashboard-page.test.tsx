@@ -98,8 +98,19 @@ const comparison: DashboardComparison = {
           endSubscribers: 90,
           botJoined: 12,
           botLeft: 4,
-          vpJoined: null,
-          vpLeft: null,
+          vpJoined: 40,
+          vpLeft: 10,
+          vpRequests: 50,
+          vpViews: 5000,
+          funnel: {
+            change: -10,
+            vpRemaining: 30,
+            naturalChange: -40,
+            viewsToRequests: 0.01,
+            requestsToRemaining: 0.6,
+            viewsToRemaining: 0.006,
+            vpLeftShare: 0.25,
+          },
         },
       ],
     },
@@ -326,6 +337,10 @@ describe("dashboard", () => {
     expect(
       screen.getByRole("row", { name: /Postcard news Postcards/ }),
     ).toHaveTextContent("-10");
+    const funnel = screen.getByRole("row", { name: /^Postcard news -40/ });
+    expect(funnel).toHaveTextContent("5,000");
+    expect(funnel).toHaveTextContent("1%");
+    expect(funnel).toHaveTextContent("60%");
     vi.mocked(createDashboardTheory).mockResolvedValue({
       id: "t",
       title: "Postcards",

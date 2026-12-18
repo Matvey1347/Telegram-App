@@ -1,5 +1,6 @@
 import type { TelegramInviteLinkAccountPreference } from "./telegram-capabilities";
 import type { PaginatedResponse } from "../pagination";
+import type { CrmConversationState } from "./telegram-crm-conversation-state";
 import type { CrmManualSalesStatus } from "./telegram-crm-sales-workflow";
 import type { TelegramAdSaleReturnType } from "./telegram-ad-sales";
 import type { DisplayMoney } from "./display-money";
@@ -44,12 +45,8 @@ export type CrmDeliveryState =
   | "SENT"
   | "DELIVERED"
   | "FAILED";
-export const CRM_CONVERSATION_STATES = [
-  "ACTIVE",
-  "IGNORED",
-  "ARCHIVED",
-] as const;
-export type CrmConversationState = (typeof CRM_CONVERSATION_STATES)[number];
+export { CRM_CONVERSATION_STATES } from "./telegram-crm-conversation-state";
+export type { CrmConversationState } from "./telegram-crm-conversation-state";
 export type CrmInitialImportStatus =
   | "NOT_STARTED"
   | "IN_PROGRESS"
