@@ -86,3 +86,17 @@ describe('AgentDecisionService', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('AgentDecisionService.complete', () => {
+  it('stores the result and final status on the decision', async () => {
+    const update = jest.fn().mockResolvedValue({});
+    const service = new AgentDecisionService({
+      agentDecision: { update },
+    } as never);
+    await service.complete('d1', 'DONE', { ok: true });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'd1' },
+      data: { status: 'DONE', result: { ok: true } },
+    });
+  });
+});

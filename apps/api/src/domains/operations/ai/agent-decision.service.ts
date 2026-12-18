@@ -74,6 +74,17 @@ export class AgentDecisionService {
     });
   }
 
+  complete(
+    id: string,
+    status: 'DONE' | 'FAILED',
+    result: Prisma.InputJsonValue,
+  ) {
+    return this.prisma.agentDecision.update({
+      where: { id },
+      data: { status, result },
+    });
+  }
+
   list(workspaceId: string, opts: { agentKey?: string; take?: number } = {}) {
     return this.prisma.agentDecision.findMany({
       where: { workspaceId, ...(opts.agentKey && { agentKey: opts.agentKey }) },
