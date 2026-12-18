@@ -3,7 +3,7 @@ id: 216
 title: Единый UX сохранения в модалках: Nexeloq Telegram: посты, группы постов, публикации, расписания, календарь (часть 1)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 216
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -31,3 +31,5 @@ estimate: 3
 ## Итог
 
 Срез 1 влит в main (PR #654): перенос, группы, добавление постов, публикация, расписание, сброс в черновики. Read-only окна `publication-calendar-slot-modal.tsx` и `managed-post-usage-modal.tsx` проверены, правки не нужны. Остаток (ссылка на пост, ручная коррекция аналитики, восстановление из истории) оформлен задачей 240.
+
+проверено: 2026-12-18 UTC, версия dc59427cc1138b9ff28e0c6d000300ea851be939 (api+web health), prod, workspace Test / каналы Test 2 → Test Hi Bot: окно переноса публикации (managed-post-move-modal): во время действия лоадер в теле окна и основная кнопка disabled, один итоговый алерт, нет loading-тоста, окно закрылось после успеха, черновик оказался в целевом канале. Окна групп (форма группы, добавление постов, публикация/расписание группы) на проде недоступны: компоненты групп не подключены ни к одному маршруту, покрыты тестами PR #654 (managed-post-group-modals-feedback.test.tsx), на проде не воспроизводились. Тестовый черновик V216-VERIFY-1218-A (cmxs5yra6003w0co3b6qc40gz) удалён, в списках Test 2 и Test Hi Bot и в Корзине его нет.

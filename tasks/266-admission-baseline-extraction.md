@@ -4,7 +4,7 @@ title: Выделить вычисление baseline аналитики пос�
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 10040
 depends: [263]
 links: docs/agents/REFACTOR_PROGRAM.md
