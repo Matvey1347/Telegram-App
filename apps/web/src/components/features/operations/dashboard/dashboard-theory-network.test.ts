@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DashboardPostcardEvidence } from "@telegram-system/shared";
 import {
+  channelLeft,
   groupTheoryNetworks,
   summarizeTheoryChannels,
 } from "./dashboard-theory-network";
@@ -73,6 +74,27 @@ describe("summarizeTheoryChannels", () => {
 
   it("is unknown for an empty grid", () => {
     expect(summarizeTheoryChannels([]).verdict).toBe("unknown");
+  });
+});
+
+describe("departures without VP leavers", () => {
+  it("botLeft 120, vpLeft 40 gives 80", () => {
+    expect(channelLeft(ch("A", { botLeft: 120, vpLeft: 40 }))).toBe(80);
+  });
+  it("unknown botLeft is no data, never zero", () => {
+    expect(channelLeft(ch("A", { botLeft: null }))).toBeNull();
+    expect(summarizeTheoryChannels([ch("A", { botLeft: null })]).left).toBeNull();
+  });
+  it("never negative and falls back to botLeft without vpLeft", () => {
+    expect(channelLeft(ch("A", { botLeft: 10, vpLeft: 40 }))).toBe(0);
+    expect(channelLeft(ch("A", { botLeft: 10, vpLeft: null }))).toBe(10);
+  });
+  it("sums the grid from channels", () => {
+    const s = summarizeTheoryChannels([
+      ch("A", { botLeft: 120, vpLeft: 40 }),
+      ch("B", { botLeft: 30, vpLeft: 10 }),
+    ]);
+    expect(s.left).toBe(100);
   });
 });
 

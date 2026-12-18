@@ -150,6 +150,10 @@ function Metrics({ summary, ru }: { summary: TheoryNetworkSummary; ru: boolean }
   const cells = [
     [ru ? "На начало периода" : "At period start", num(summary.start)],
     [
+      ru ? "Отписалось (без впуска после ВП)" : "Left (excl. VP joiners)",
+      num(summary.left),
+    ],
+    [
       ru
         ? "Естественное изменение (без впущенных ВП)"
         : "Natural change (excl. VP joiners)",
@@ -159,7 +163,7 @@ function Metrics({ summary, ru }: { summary: TheoryNetworkSummary; ru: boolean }
   ];
   return (
     <div className="space-y-3">
-      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {cells.map(([label, value]) => (
           <div key={label}>
             <dt className="text-xs text-neutral-400">{label}</dt>

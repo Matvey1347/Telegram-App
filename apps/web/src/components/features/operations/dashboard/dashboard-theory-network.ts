@@ -14,6 +14,8 @@ import type { DashboardPostcardEvidence } from "@telegram-system/shared";
 export type TheoryNetworkSummary = {
   start: number | null;
   end: number | null;
+  /** Departures excluding people VP admitted: botLeft - vpLeft per channel. */
+  left: number | null;
   naturalChange: number | null;
   requests: number | null;
   change: number | null;
@@ -27,6 +29,16 @@ function total(values: Array<number | null>): number | null {
   return (values as number[]).reduce((sum, value) => sum + value, 0);
 }
 
+/**
+ * Departures without VP leavers. Clamped at 0: the two sources are counted
+ * separately, so a lagging bot count must not produce a negative departure.
+ * Unknown vpLeft falls back to plain botLeft; unknown botLeft stays null.
+ */
+export function channelLeft(channel: Channel): number | null {
+  if (channel.botLeft == null) return null;
+  return Math.max(0, channel.botLeft - (channel.vpLeft ?? 0));
+}
+
 export function summarizeTheoryChannels(
   channels: Channel[],
 ): TheoryNetworkSummary {
@@ -36,6 +48,7 @@ export function summarizeTheoryChannels(
   return {
     start,
     end,
+    left: total(channels.map(channelLeft)),
     naturalChange: total(channels.map((c) => c.funnel.naturalChange)),
     requests: total(channels.map((c) => c.vpRequests)),
     change,
