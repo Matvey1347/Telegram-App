@@ -71,22 +71,15 @@ describe("FinanceAccounts list", () => {
     expect(onEdit).toHaveBeenCalledWith("account-1");
   });
 
-  it("archives only after confirmation", async () => {
+  it("archives with one click and no confirmation dialog", async () => {
     api.archiveAccount.mockResolvedValue({
       ...account,
       archivedAt: "2026-08-21T00:00:00.000Z",
     });
     renderAccounts([account]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Archive account: Daily card" }),
-    );
-    const confirmation = () => within(screen.getByRole("dialog", { name: "Confirm action" }));
-    expect(confirmation().getByText("Daily card")).toBeVisible();
-    fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
-    expect(api.archiveAccount).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Archive account: Daily card" }));
-    fireEvent.click(confirmation().getByRole("button", { name: "Archive" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await waitFor(() => expect(api.archiveAccount).toHaveBeenCalledOnce());
     expect(api.archiveAccount).toHaveBeenCalledWith("bot", "account-1");

@@ -1,12 +1,64 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Modal } from "@consumer-finance/web/components/ui";
 import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { useOptionalFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { financeConfirmCopy } from "@consumer-finance/web/components/i18n/confirm";
 
-export function FinanceConfirmModal({
+/**
+ * One-click delete/archive (R268): by default there is no dialog, the action
+ * runs as soon as `open` turns true, then `onClose` resets the caller's state.
+ * `requireConfirmation` keeps the dialog for the irreversible wipe of all data.
+ */
+export function FinanceConfirmModal(props: ConfirmProps) {
+  return props.requireConfirmation ? (
+    <ConfirmDialog {...props} />
+  ) : (
+    <ImmediateAction {...props} />
+  );
+}
+
+type ConfirmProps = {
+  open: boolean;
+  locale: FinanceLocale;
+  entityName: string;
+  actionLabel: string;
+  description: string;
+  requireConfirmation?: boolean;
+  onClose: () => void;
+  onConfirm: () => void | Promise<unknown>;
+};
+
+function ImmediateAction({ open, locale, onClose, onConfirm }: ConfirmProps) {
+  const t = financeConfirmCopy(locale);
+  const feedback = useOptionalFinanceFeedback();
+  const started = useRef(false);
+  const latest = useRef({ onClose, onConfirm, feedback, t });
+  latest.current = { onClose, onConfirm, feedback, t };
+  useEffect(() => {
+    if (!open) {
+      started.current = false;
+      return;
+    }
+    if (started.current) return;
+    started.current = true;
+    void (async () => {
+      const { onClose: close, onConfirm: run, feedback: fb, t: copy } = latest.current;
+      try {
+        await run();
+        close();
+        fb?.pushToast(copy.confirmDone, "success");
+      } catch {
+        close();
+        fb?.pushToast(copy.confirmError, "error");
+      }
+    })();
+  }, [open]);
+  return null;
+}
+
+function ConfirmDialog({
   open,
   locale,
   entityName,
@@ -14,15 +66,7 @@ export function FinanceConfirmModal({
   description,
   onClose,
   onConfirm,
-}: {
-  open: boolean;
-  locale: FinanceLocale;
-  entityName: string;
-  actionLabel: string;
-  description: string;
-  onClose: () => void;
-  onConfirm: () => void | Promise<unknown>;
-}) {
+}: ConfirmProps) {
   const t = financeConfirmCopy(locale);
   const [pending, setPending] = useState(false);
   const feedback = useOptionalFinanceFeedback();

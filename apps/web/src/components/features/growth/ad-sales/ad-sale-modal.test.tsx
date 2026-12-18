@@ -1,11 +1,13 @@
 import type { ComponentProps } from "react";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramAdSalesApi } from "@/lib/api";
 import { AdSaleModal, defaultAdSaleAccountId } from "./ad-sale-modal";
 import { resolveAdSaleCurrency } from "./ad-sale-placement-draft";
+import { getAdSaleCheckoutAttempt, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn() }),
@@ -13,6 +15,7 @@ vi.mock("@/providers/toast-provider", () => ({
 
 function renderModal(
   overrides: Partial<ComponentProps<typeof AdSaleModal>> = {},
+  hosted = false,
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -103,7 +106,7 @@ function renderModal(
 
   const view = (next = {}) => (
     <QueryClientProvider client={queryClient}>
-      <AdSaleModal {...props} {...next} />
+      {hosted ? <BackgroundModalProvider><BackgroundModalMount id="test-sale" open onClose={props.onClose}><AdSaleModal {...props} {...next} /></BackgroundModalMount></BackgroundModalProvider> : <AdSaleModal {...props} {...next} />}
     </QueryClientProvider>
   );
   const result = render(view());
@@ -139,6 +142,93 @@ describe("AdSaleModal", () => {
     expect(create).toBeDisabled();
     expect(create).toHaveAttribute("aria-busy", "true");
     expect(within(dialog).getByRole("button", { name: "Close dialog" })).toBeDisabled();
+  });
+
+  it("directs uncertain checkouts to the sales list and prevents resubmission after reopening", async () => {
+    sessionStorage.clear();
+    const key = getAdSaleCheckoutAttempt();
+    const onSubmit = vi.fn().mockImplementation(async () => {
+      markAdSaleCheckoutUncertain();
+      throw new Error("Request timed out");
+    });
+    const modal = renderModal({ onSubmit, initialScheduledAt: futureScheduledAt() });
+    fireEvent.click(screen.getByRole("button", { name: "External channels" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Client contact" }), { target: { value: "client@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "180" } });
+    const submit = screen.getByRole("button", { name: "Create sale" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect(await screen.findByText(/sale may have been created/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /view sales/i })).toHaveAttribute("href", "/ad-sales/sales");
+    expect(screen.getByRole("button", { name: "Create sale" })).toBeDisabled();
+    modal.updateProps({ open: false });
+    modal.updateProps({ open: true });
+    expect(await screen.findByText(/sale may have been created/i)).toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(getAdSaleCheckoutAttempt()).toBe(key);
+    fireEvent.click(screen.getByRole("button", { name: "Start a different sale" }));
+    expect(screen.getByRole("button", { name: "External channels" })).toHaveAttribute("aria-pressed", "false");
+    expect(getAdSaleCheckoutAttempt()).not.toBe(key);
+    sessionStorage.clear();
+  });
+
+  it("shows the failed step when the server reports a partially completed sale", async () => {
+    sessionStorage.clear();
+    const onSubmit = vi.fn().mockImplementation(async () => {
+      markAdSaleCheckoutUncertain();
+      throw new Error("CREATE_POST: post creation failed");
+    });
+    renderModal({ onSubmit, initialScheduledAt: futureScheduledAt() });
+    fireEvent.click(screen.getByRole("button", { name: "External channels" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Client contact" }), { target: { value: "client@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "180" } });
+    const submit = screen.getByRole("button", { name: "Create sale" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect(await screen.findAllByText("CREATE_POST: post creation failed")).not.toHaveLength(0);
+    expect(screen.getByRole("link", { name: "View sales" })).toBeInTheDocument();
+    sessionStorage.clear();
+  });
+
+  it("does not close the new workspace's modal when an earlier submission completes", async () => {
+    sessionStorage.clear();
+    localStorage.setItem("selected-workspace-id", "workspace-a");
+    type SubmitResult = Awaited<ReturnType<ComponentProps<typeof AdSaleModal>["onSubmit"]>>;
+    let resolve!: (value: SubmitResult) => void;
+    const onSubmit = vi.fn(() => new Promise<SubmitResult>((done) => { resolve = done; }));
+    const onClose = vi.fn();
+    renderModal({ onSubmit, onClose, initialScheduledAt: futureScheduledAt() });
+    fireEvent.click(screen.getByRole("button", { name: "External channels" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Client contact" }), { target: { value: "client@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "180" } });
+    const submit = screen.getByRole("button", { name: "Create sale" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    localStorage.setItem("selected-workspace-id", "workspace-b");
+    await act(async () => { resolve({ sale: {} as never }); });
+    expect(onClose).not.toHaveBeenCalled();
+    localStorage.removeItem("selected-workspace-id");
+  });
+
+  it("keeps the form usable after a checkout error and clears the error on reopening", async () => {
+    const onSubmit = vi.fn().mockRejectedValue(new Error("Request timed out"));
+    const modal = renderModal({ onSubmit, initialScheduledAt: futureScheduledAt() });
+    fireEvent.click(screen.getByRole("button", { name: "External channels" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Client contact" }), { target: { value: "client@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "180" } });
+    const submit = screen.getByRole("button", { name: "Create sale" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect((await screen.findAllByText("Request timed out")).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Retry sale creation" })).toBeEnabled();
+    modal.updateProps({ open: false });
+    modal.updateProps({ open: true });
+    await waitFor(() => expect(screen.queryAllByText("Request timed out")).toHaveLength(0));
   });
 
   it("records the client, owner and received amount for external channels without scheduling", async () => {
@@ -1098,4 +1188,64 @@ describe("AdSaleModal", () => {
     expect(payload.paymentAmount).toBe(735);
     expect(payload.paymentCurrency).toBe("USD");
   });
+});
+
+
+it("reopens a dismissed sale with entered data after a background failure", async () => {
+  localStorage.clear();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  let reject!: (error: Error) => void;
+  const onSubmit = vi.fn((_payload: Parameters<ComponentProps<typeof AdSaleModal>["onSubmit"]>[0], _workspaceId?: string) => new Promise<never>((_, fail) => { reject = fail; }));
+  const modal = renderModal({ onSubmit, workspaceTimezone: "UTC" }, true);
+  fireEvent.click(await screen.findByRole("button", { name: "External channels" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Client contact" }), { target: { value: "client@example.com" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "180" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create sale" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  modal.updateProps({ busy: true });
+  fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  localStorage.setItem("selected-workspace-id", "workspace-b");
+  reject(new Error("Checkout failed"));
+  expect((await screen.findAllByText("Checkout failed")).some((element) => element.offsetParent !== null || element.className.includes("mt-4"))).toBe(true);
+  expect(screen.getByRole("textbox", { name: "Client contact" })).toHaveValue("client@example.com");
+  expect(screen.getByRole("button", { name: "Close dialog" })).toBeEnabled();
+  expect(onSubmit.mock.calls[0][1]).toBe("workspace-a");
+});
+
+it("retains the saved draft identity through a dismissed failure and deletes it in its original workspace", async () => {
+  localStorage.clear();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  let reject!: (error: Error) => void;
+  let finish!: (value: { sale: object }) => void;
+  const onSubmit = vi.fn().mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; })).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const onDeleteSavedDraft = vi.fn().mockResolvedValue(undefined);
+  const onSaveDraft = vi.fn().mockResolvedValue("draft-1");
+  renderModal({ onSubmit, onDeleteSavedDraft, workspaceTimezone: "UTC", onSaveDraft }, true);
+  fireEvent.click(await screen.findByRole("button", { name: "External channels" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Client contact" }), { target: { value: "client@example.com" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "180" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create sale" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+  reject(new Error("Checkout failed"));
+  await screen.findAllByText("Checkout failed");
+  localStorage.setItem("selected-workspace-id", "workspace-b");
+  act(() => window.dispatchEvent(new Event("telegram-system:workspace-changed")));
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Retry sale creation" })).toBeDisabled();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  act(() => window.dispatchEvent(new Event("telegram-system:workspace-changed")));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Retry sale creation" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Retry sale creation" }));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+  localStorage.setItem("selected-workspace-id", "workspace-b");
+  finish({ sale: {} });
+  await waitFor(() => expect(onDeleteSavedDraft).toHaveBeenCalledExactlyOnceWith("draft-1", "workspace-a"));
 });

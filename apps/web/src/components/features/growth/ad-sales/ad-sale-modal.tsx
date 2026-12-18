@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales";
@@ -26,6 +28,8 @@ import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
 import { AdSaleModalSummary } from "./ad-sale-modal-summary";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
+import { isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { useI18n } from "@/providers/i18n-provider";
 import { Handshake, Plus, Radio, Save } from "lucide-react";
 import {
   useAdSaleModalController,
@@ -37,6 +41,7 @@ export type { SalePlacementDraft } from "./ad-sale-types";
 export { defaultAdSaleAccountId } from "./ad-sale-modal-controller";
 
 export function AdSaleModal(props: AdSaleModalProps) {
+  const { t } = useI18n();
   const {
     open,
     onClose,
@@ -45,7 +50,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
     networks,
     productsByChannelId: providedProductsByChannelId,
     onSearchAdvertisers,
-    busy = false,
+    busy: externalBusy = false,
     headerAction,
     systemBotConnected,
     systemBotUsername,
@@ -54,6 +59,8 @@ export function AdSaleModal(props: AdSaleModalProps) {
     onSaveDraft,
     onDeleteSavedDraft,
   } = props;
+  const background = useOptionalBackgroundModal();
+  const busy = background ? background.pending : externalBusy;
   const [savedDraftId, setSavedDraftId] = useState<string | undefined>();
   const [savingDraft, setSavingDraft] = useState(false);
   const [expandPlacementSettings, setExpandPlacementSettings] = useState(false);
@@ -151,12 +158,18 @@ export function AdSaleModal(props: AdSaleModalProps) {
     }] : [];
   });
   const pickerDrafts = viewingSavedDrafts ? [...pendingDrafts, ...storedDrafts] : pendingDrafts;
+  const uncertain = isAdSaleCheckoutUncertain();
+  const creatingSale = useRef(false);
   const createSale = async () => {
-    const published = await submit();
-    if (published && savedDraftId && onDeleteSavedDraft) {
-      await onDeleteSavedDraft(savedDraftId);
-      setSavedDraftId(undefined);
-    }
+    if (creatingSale.current || isAdSaleCheckoutUncertain()) return;
+    creatingSale.current = true;
+    try {
+      const published = await submit();
+      if (published && savedDraftId && onDeleteSavedDraft) {
+        await onDeleteSavedDraft(savedDraftId, background?.workspaceId || undefined);
+        setSavedDraftId(undefined);
+      }
+    } finally { creatingSale.current = false; }
   };
   const selectedDates = [
     ...new Set(placements.map((item) => item.date)),
@@ -186,13 +199,15 @@ export function AdSaleModal(props: AdSaleModalProps) {
   return (
     <>
       <Modal
-        open={open}
+        open={open && (background?.visible ?? true)}
         loading={busy}
+        allowCloseWhileLoading={Boolean(background?.pending)}
+        readOnlyReason={background?.workspaceId && typeof window !== "undefined" && localStorage.getItem("selected-workspace-id") !== background.workspaceId ? "Switch back to the original workspace to edit this sale." : undefined}
         onClose={() => {
           setReturnToDrafts(false);
           setViewingSavedDrafts(false);
-          setSavedDraftId(undefined);
-          onClose();
+          if (!background?.pending) setSavedDraftId(undefined);
+          if (background) background.close(); else onClose();
         }}
         title="New ad sale"
         headerAction={headerAction}
@@ -225,15 +240,28 @@ export function AdSaleModal(props: AdSaleModalProps) {
               type="button"
               onClick={() => void createSale()}
               loading={busy}
-              disabled={!canSubmit}
-              aria-label={submissionError ? "Retry sale creation" : "Create sale"}
+              disabled={!canSubmit || uncertain}
+              aria-label={submissionError && !uncertain ? "Retry sale creation" : "Create sale"}
             >
               {busy ? null : <Plus size={16} aria-hidden="true" />}
-              {submissionError ? "Retry" : "Create sale"}
+              {submissionError && !uncertain ? "Retry" : "Create sale"}
             </Button>
           </div>
         ) : undefined}
       >
+        {uncertain && !busy ? (
+          <div role="alert" className="mt-4 rounded-lg border border-amber-700 bg-amber-950/30 px-3 py-2 text-sm text-amber-200">
+            <p>{t("adSale.uncertain")}</p>
+            {submissionError ? <p className="mt-2">{submissionError}</p> : null}
+            <Link className="mt-2 inline-flex rounded-lg bg-neutral-700 px-4 py-2 font-medium text-white hover:bg-neutral-600" href="/ad-sales/sales" onClick={onClose}>{t("adSale.viewSales")}</Link>
+            <p className="mt-3">{t("adSale.differentSaleNotice")}</p>
+            <Button className="mt-2" variant="secondary" onClick={() => {
+              startDifferentAdSaleAttempt();
+              setSavedDraftId(undefined);
+              createNewDraft();
+            }}>{t("adSale.differentSale")}</Button>
+          </div>
+        ) : null}
         {pickerDrafts.length ? (
           <ModalDraftPicker
             drafts={pickerDrafts}
@@ -632,7 +660,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
               />
             </div>
 
-            {submissionError ? (
+            {!uncertain && submissionError ? (
               <p className="mt-4 rounded-lg border border-rose-700 bg-rose-950/30 px-3 py-2 text-sm text-rose-200">
                 {submissionError}
               </p>
