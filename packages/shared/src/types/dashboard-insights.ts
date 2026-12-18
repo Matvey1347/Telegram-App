@@ -131,12 +131,14 @@ export type DashboardComparisonPeriod = {
     averageCheck: number | null;
     repeatClients: number;
   } | null;
-  /** Bot join-request conversion of ad campaigns in the period: requests / views.
-   * `conversion` is a 0..1 ratio, null = no data (never a silent zero). */
+  /** Bot conversion of the period: join requests that came through the bot / all join
+   * requests. `conversion` is a 0..1 ratio, null only when the period has no requests.
+   * `since` (YYYY-MM-DD) is set when stored data starts after the period start. */
   botRequestConversion?: {
-    views: number | null;
-    requests: number | null;
+    total: number;
+    bot: number;
     conversion: number | null;
+    since: string | null;
   } | null;
 };
 
