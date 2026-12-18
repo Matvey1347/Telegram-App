@@ -8,7 +8,10 @@ import type {
  * channel for the selected dashboard period; every formula lives here.
  *
  * Parts (each 0-100) and weights; a missing part is dropped and the weights
- * of the others are renormalised; fewer than MIN_PARTS parts = no score.
+ * of the others are renormalised; fewer than MIN_PARTS parts = no score (listed last with a reason).
+ * Strict metrics come first; when they are null the sparse-history estimate
+ * (`channel.estimate`, scaled from the observed days) fills in and the part
+ * is marked in `estimated`.
  *  - views     30%  change of average reach versus the previous period:
  *                   -50% -> 0, +50% -> 100
  *  - payback   30%  ad revenue / money needed to replace net subscriber
@@ -20,7 +23,7 @@ import type {
  * Class: score >= MAIN_SCORE is "main" (keep investing), the rest "overflow".
  */
 export const SCORE_WEIGHTS = { views: 30, payback: 30, unsub: 25, price: 15 };
-export const MIN_PARTS = 2;
+export const MIN_PARTS = 1;
 export const MAIN_SCORE = 60;
 export const PAYBACK_FULL = 3;
 export const UNSUB_ZERO = 0.2;
@@ -40,6 +43,8 @@ export type ChannelScore = {
     unsubShare: number | null;
     costPer1000: number | null;
   };
+  /** Parts computed from the estimate (sparse history), not strict metrics. */
+  estimated: ChannelPartKey[];
   klass: "main" | "overflow" | null;
   rank: "best" | "worst" | null;
 };
@@ -59,15 +64,28 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
   );
   const rows = current.channels.map((channel) => {
     const m = channel.metrics;
-    const before = reachOf(
-      previous?.channels.find((c) => c.id === channel.id)?.metrics,
-    );
-    const now = reachOf(m);
+    const prev = previous?.channels.find((c) => c.id === channel.id);
+    const estimated: ChannelPartKey[] = [];
+    let before = reachOf(prev?.metrics);
+    let now = reachOf(m);
+    if (now == null || !before) {
+      before = prev?.estimate?.reach ?? null;
+      now = channel.estimate?.reach ?? null;
+      if (now != null && before) estimated.push("views");
+    }
     const viewsChange = now != null && before ? (now - before) / before : null;
-    const base = opening.get(channel.id) || null;
-    const lost = m.unsubscribed == null ? null : Math.abs(m.unsubscribed);
+    const base =
+      opening.get(channel.id) || channel.estimate?.startSubscribers || null;
+    const est = channel.estimate;
+    const strictLost = m.unsubscribed == null ? null : Math.abs(m.unsubscribed);
+    const lost = strictLost ?? est?.left ?? null;
+    if (strictLost == null && lost != null) estimated.push("unsub");
     const unsubShare = base && lost != null ? lost / base : null;
-    const cost = m.breakEvenInvestment;
+    let cost = m.breakEvenInvestment;
+    if (cost == null && lost != null && m.requestPrice != null) {
+      cost = Math.max(0, lost - (est?.joined ?? 0)) * m.requestPrice;
+      estimated.push("payback", "price");
+    }
     const payback =
       m.earned == null || cost == null
         ? null
@@ -77,11 +95,11 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
             ? PAYBACK_FULL
             : null;
     const costPer1000 = base && cost != null ? (cost / base) * 1000 : null;
-    return { channel, viewsChange, payback, unsubShare, costPer1000 };
+    return { channel, viewsChange, payback, unsubShare, costPer1000, estimated };
   });
   const maxCost = Math.max(0, ...rows.map((r) => r.costPer1000 ?? 0));
   const scored = rows.map(
-    ({ channel, viewsChange, payback, unsubShare, costPer1000 }) => {
+    ({ channel, viewsChange, payback, unsubShare, costPer1000, estimated }) => {
       const parts: ChannelScore["parts"] = {
         views:
           viewsChange == null
@@ -117,6 +135,7 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
         score,
         parts,
         raw: { viewsChange, payback, unsubShare, costPer1000 },
+        estimated,
         klass: score == null ? null : score >= MAIN_SCORE ? "main" : "overflow",
         rank: null,
       } as ChannelScore;

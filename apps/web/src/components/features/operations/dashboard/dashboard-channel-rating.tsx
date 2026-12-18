@@ -29,7 +29,6 @@ export function DashboardChannelRating({
   const ru = useOptionalI18n()?.locale === "ru";
   const locale = ru ? "ru-RU" : "en-US";
   const rows = scoreChannels(data);
-  const rated = rows.filter((r) => r.score != null);
   const text = (r: string, e: string) => (ru ? r : e);
   const badge = (row: ChannelScore) =>
     row.rank === "best"
@@ -52,7 +51,7 @@ export function DashboardChannelRating({
             "Channel rating: where to send requests",
           )}
         </h2>
-        {rated.length === 0 ? (
+        {rows.length === 0 ? (
           <p role="status" className="text-sm text-neutral-400">
             {text(
               "Для рейтинга пока не хватает данных за выбранный период: нужны охваты, доход и отписки каналов.",
@@ -116,10 +115,18 @@ export function DashboardChannelRating({
                             "Top up with overflow only",
                           )
                         : text(
-                            "Мало данных для оценки",
-                            "Not enough data to rate",
+                            "Нет ни одного измерения за период: нет подписчиков, просмотров и отписок",
+                            "No measurements for the period: no subscribers, views or unsubscribes",
                           )}
                   </p>
+                  {row.estimated.length > 0 && (
+                    <p className="mt-1 text-xs text-amber-300">
+                      {text(
+                        "≈ Оценка по неполной истории: недостающие дни и снимки масштабированы из имеющихся",
+                        "≈ Estimated from incomplete history: missing days and snapshots are scaled from the available ones",
+                      )}
+                    </p>
+                  )}
                   <p className="mt-1 text-xs text-neutral-400">
                     {text("Просмотры", "Views")}{" "}
                     {pct(row.raw.viewsChange, locale)} ·{" "}
@@ -141,7 +148,7 @@ export function DashboardChannelRating({
         )}
         <p className="text-xs text-neutral-500">
           {text(
-            `Оценка 0–100: рост просмотров ${SCORE_WEIGHTS.views}%, окупаемость ${SCORE_WEIGHTS.payback}%, доля отписок ${SCORE_WEIGHTS.unsub}%, цена замещения ${SCORE_WEIGHTS.price}%. От ${MAIN_SCORE}: основной канал, ниже: докачивать переливом. Нет части данных: вес перераспределяется.`,
+            `Оценка 0–100: рост просмотров ${SCORE_WEIGHTS.views}%, окупаемость ${SCORE_WEIGHTS.payback}%, доля отписок ${SCORE_WEIGHTS.unsub}%, цена замещения ${SCORE_WEIGHTS.price}%. От ${MAIN_SCORE}: основной канал, ниже: докачивать переливом. Нет части данных: вес перераспределяется, оценка считается по имеющимся.`,
             `Score 0–100: views growth ${SCORE_WEIGHTS.views}%, payback ${SCORE_WEIGHTS.payback}%, unsubscribe share ${SCORE_WEIGHTS.unsub}%, replacement cost ${SCORE_WEIGHTS.price}%. ${MAIN_SCORE}+ is a main channel, lower is overflow only. Missing parts are re-weighted.`,
           )}
         </p>

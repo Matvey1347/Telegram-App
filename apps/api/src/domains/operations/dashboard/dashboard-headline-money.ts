@@ -10,8 +10,6 @@ import { sumDisplayMoney } from '../../../common/value-dated-money';
 type Headline = DashboardAdvertisingRevenue & {
   primaryCurrency: string;
   secondaryCurrency: string;
-  revenuePerActiveSubscriber?: number | null;
-  incomeBreakdownForPeriod?: { channels: number };
   expensesBreakdownForPeriod?: { channels: number; other: number };
   investmentBreakdownForPeriod?: {
     origin: string;
@@ -80,8 +78,6 @@ export async function valueDashboardHeadline(
       0,
     ) ?? 0;
   const hasAggregates =
-    summary.revenuePerActiveSubscriber != null ||
-    summary.incomeBreakdownForPeriod ||
     summary.advertisingRevenueForPeriod != null ||
     flow ||
     (investments && expenses);
@@ -118,13 +114,6 @@ export async function valueDashboardHeadline(
       }),
     ));
   return {
-    revenuePerActiveSubscriber:
-      summary.revenuePerActiveSubscriber == null
-        ? undefined
-        : aggregate(summary.revenuePerActiveSubscriber),
-    channelRevenue:
-      summary.incomeBreakdownForPeriod &&
-      aggregate(summary.incomeBreakdownForPeriod.channels),
     advertisingRevenue:
       summary.advertisingRevenueForPeriod == null
         ? undefined
