@@ -558,6 +558,8 @@ const common = {
     "This promotion no longer exists.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "This promotion is being changed right now. Try again in a moment.",
+  "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
+    "Telegram could not confirm removal. The promotion was kept; please try again.",
   "telegramPosts.errors.crossPromotionPlanCancelled":
     "This promotion is cancelled and can no longer be edited.",
   "telegramPosts.errors.crossPromotionPlanChanged":

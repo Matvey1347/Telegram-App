@@ -564,6 +564,8 @@ const common = {
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
+    "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
   "telegramPosts.errors.crossPromotionPlanCancelled":
     "Этот ВП отменён, его больше нельзя редактировать.",
   "telegramPosts.errors.crossPromotionPlanChanged":
