@@ -3,7 +3,7 @@ id: 259
 title: Календарь публикаций: аватар покупателя рекламы в плитке сделки и чуть шире блок дня
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 259
 depends: []
 links: publication-plan-calendar (publication-calendar-deal-marker.tsx, publication-calendar-slot-modal.tsx)

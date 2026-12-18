@@ -4,7 +4,7 @@ title: Удаление одной кнопкой: убрать модалки �
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 10040
 estimate: 3
 ---
@@ -14,4 +14,4 @@ estimate: 3
 
 Срез Groshly: `FinanceConfirmModal` запускает действие сразу (архив счёта/категории/цели/инвестиции, удаление долга, транзакции, перевода, бюджета, чата ассистента, отмена платежа); диалог оставлен только для «Удалить все данные» и отката импорта (`requireConfirmation`).
 
-Осталось (follow-up): удаление бота/аккаунта в `telegram-bots`, `window.confirm`-подобные места, не использующие `ConfirmDeleteModal`.
+Проверено: `telegram-bots` и аккаунты Telegram используют `ConfirmDeleteModal` (уже без диалога), `window.confirm` вне Groshly нет (кроме production-confirmation, это не удаление). Срез Groshly влит в #862.
