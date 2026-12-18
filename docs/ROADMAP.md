@@ -174,7 +174,7 @@
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | на проде, идёт проверка агентом | R264; запрос владельца 2026-12-17 | 1 |
 | 263 | Nexeloq | 1 | Глобальный рефакторинг — аудит и программа без big-bang | на проде, идёт проверка агентом | Issue #811 | — |
 | 264 | Nexeloq | 1 | Убрать повтор группировки инвестиций участников workspace | на проде, идёт проверка агентом | docs/agents/REFACTOR_PROGRAM.md | 263 |
-| 265 | Nexeloq | 1 | Вынести редактор длин из AI Posting taxonomy editor | в очереди | docs/agents/REFACTOR_PROGRAM.md | 263 |
+| 265 | Nexeloq | 1 | Вынести редактор длин из AI Posting taxonomy editor | на проде, идёт проверка агентом | docs/agents/REFACTOR_PROGRAM.md | 263 |
 | 267 | Nexeloq | 1 | Разорвать цикл типов CRM workflow в shared | в очереди | docs/agents/REFACTOR_PROGRAM.md | 263 |
 | 266 | Nexeloq | 1 | Выделить вычисление baseline аналитики поступлений | на проде, идёт проверка агентом | docs/agents/REFACTOR_PROGRAM.md | 263 |
 | 268 | Nexeloq | 1 | Удаление одной кнопкой: убрать модалки подтверждения «вы уверены» | на проде, идёт проверка агентом | — | — |
