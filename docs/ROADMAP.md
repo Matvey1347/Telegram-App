@@ -43,7 +43,7 @@
 | 9160 | Nexeloq | 1 | Проверять права роли при постановке ВП на публикацию | проверено на проде | R157; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.controller.ts; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-schedule-admission.service.ts | — |
 | 114 | Nexeloq | 1 | Сайт прогресса показывает устаревшие статусы при исчерпании лимита деплоев | заблокировано: 2 раунда ревью без мержа или блокер | Issue #152, PR #153, PR #207; обновление сайта ждёт решения по приватному хранилищу | — |
 | 144 | Nexeloq | 1 | Хотфикс: сменить валюту сделки (UAH → USD) из блока Finance transaction | проверено на проде | PR #464 (API, влит d9f80b62); PR #469 (web) | — |
-| 256 | Nexeloq | 1 | Вернуть автоматическое подтверждение бота при планировании сделки и ВП | в работе | https://github.com/Matvey1347/Telegram-App/issues/802 | — |
+| 256 | Nexeloq | 1 | Вернуть автоматическое подтверждение бота при планировании сделки и ВП | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/802 | — |
 | 72 | Nexeloq | 1 | Граф кода для всех агентов (раздача и свежесть) | проверено на проде | PR #45 | — |
 | 9265 | Nexeloq | 1 | «New ad sale» — «Create sale» бесконечно загружается | в работе | R262; issue #809; запрос владельца 2026-12-17 | 1 |
 | 99 | Nexeloq | 1 | Привести статусы задач в tasks/ к реальности (что уже смержено в main) | проверено на проде | PR #100 | — |
