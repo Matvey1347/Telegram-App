@@ -13,8 +13,7 @@
 | Условие в вебе | Маршрут API | Что делает |
 |---|---|---|
 | нет плана | `POST schedule-jobs` | создаёт все посты в Telegram |
-| `status≠DRAFT` и `scheduledAt ≤ now` («исторический») и есть новый будущий слот | `POST :id/added-placements` | `schedulePosts` для новых слотов + `updateCompleted` |
-| то же, без нового будущего слота | `PATCH :id` (`saveCompletedPlan`) | пишет только базу; гард `checkHistoricalSave` |
+| `status≠DRAFT` и `scheduledAt ≤ now` («исторический») | `PATCH :id` (после R286 сервер сам планирует новые будущие слоты через `addPlacements`) | база + `schedulePosts` для новых слотов; гард `checkHistoricalSave` |
 | иначе (DRAFT или всё в будущем) | `POST :id/reschedule-jobs` | удаляет и пересоздаёт все посты |
 
 Отдельно от формы живут точечные операции: `PATCH :id/publications/:pid/times` (перенос
@@ -41,7 +40,7 @@
 | 3 | Новый слот в будущем | ACTIVE/SCHEDULED, идёт | `added-placements` | ✔ (задача 280) | ✔ |
 | 4 | Новый слот в будущем | COMPLETED (всё отправлено и удалено) | `added-placements`, план снова ACTIVE | `claimAddition` принимает только SCHEDULED/ACTIVE → 400 «already being changed or can no longer be changed» | ✖ |
 | 5 | Новый слот в прошлом | идёт | запись истории в базу | ✔ | ✔ |
-| 6 | Новый слот | `RESCHEDULING` (чужой claim) | 409 `PLAN_BUSY` | 400/409 пяти разных текстов (см. ниже) | ✔ отказ, ✖ код и текст |
+| 6 | Новый слот | `RESCHEDULING` (чужой claim) | 409 `PLAN_HELD` | 400/409 пяти разных текстов (см. ниже) | ✔ отказ, ✖ код и текст |
 | 7 | Перенос отправленного слота | идёт | коррекция истории в базу | ✔ | ✔ |
 | 8 | Перенос не отправленного слота | идёт | операция `move` через `time-move` (Telegram) | 400 `CROSS_PROMOTION_UNSENT_SLOT_CHANGE` «изменяйте в расписании самого поста» | ✖ безопасная операция есть, форма её не вызывает |
 | 9 | Удаление отправленного слота | идёт | запись истории в базу | ✔ | ✔ |
@@ -52,7 +51,7 @@
 | 14 | Любое изменение слота `FAILED` | идёт | перенос/пересоздание через `replace-schedule` | как «не отправлен», тот же 400 | ✖ |
 | 15 | Все слоты в будущем | SCHEDULED | `reschedule-jobs` (ничего не отправлено) | ✔ | ✔ |
 | 16 | Форма DRAFT с прошедшим якорем | DRAFT | `schedule-jobs` | ✔ (для существующего DRAFT в прошлом: «Schedule date must be in the future» только у нового плана) | ✔ |
-| 17 | Повторное нажатие (двойной клик) | любой | второй запрос 409 `PLAN_BUSY` | 400 «already being changed» | ✔ отказ, ✖ код |
+| 17 | Повторное нажатие (двойной клик) | любой | второй запрос 409 `PLAN_HELD` | 400 «already being changed» | ✔ отказ, ✖ код |
 | 18 | Сохранение после правки слота в другой вкладке | любой | 409 `STALE` «обновите» | `rethrowStaleWrite` 409, EN | ✔ отказ, ✖ язык |
 
 ## Все точки отказа

@@ -19,7 +19,7 @@ estimate: 3
 
 - Аудит: `docs/telegram/CROSS_PROMOTION_SAVE_MODEL.md` (матрица «действие × состояние», точки отказа, расхождения).
 - `classifyPlanSave` (`packages/shared`): старый план + новая форма → операции add/remove/move/edit-content/edit-meta по слотам → один маршрут (`SCHEDULE_NEW`, `RESCHEDULE_ALL`, `ADD_PLACEMENTS`, `SAVE_HISTORY`, `REFUSE`). Веб выбирает путь только через него.
-- Каталог отказов `CROSS_PROMOTION_SAVE_REFUSALS` (ru/uk/en, без кодов в тексте): гард, claim, time-move, completed-save бросают только его коды (`PLAN_BUSY`, `PLAN_CANCELLED`, `PLAN_CHANGED`, `UNSENT_SLOT_CHANGE`).
+- Каталог отказов `CROSS_PROMOTION_SAVE_REFUSALS` (ru/uk/en, без кодов в тексте): гард, claim, time-move, completed-save бросают только его коды (`PLAN_HELD`, `PLAN_CANCELLED`, `PLAN_CHANGED`, `UNSENT_SLOT_CHANGE`).
 - Добавление будущего партнёр-поста в завершённый (COMPLETED) ВП больше не отказывает.
 
 ## Следующие срезы (предложение координатору)
