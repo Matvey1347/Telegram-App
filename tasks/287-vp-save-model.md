@@ -3,7 +3,7 @@ id: 287
 title: ВП: единая модель сохранения, срез 1 — аудит, классификатор изменений, каталог отказов
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 287
 depends: [286]
 links: cross-promotion-plans; docs/telegram/CROSS_PROMOTION_SAVE_MODEL.md
