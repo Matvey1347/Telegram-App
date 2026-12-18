@@ -276,3 +276,18 @@ describe("useCrossPromotionRescheduleJob", () => {
     expect(calls[2]).not.toBe(calls[0]);
   });
 });
+
+it("does not register an original workspace job in a newly selected workspace", async () => {
+  track.mockReset();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  let finish!: (value: ReturnType<typeof admitted>) => void;
+  const schedule = vi.spyOn(crossPromotionPlansApi, "scheduleJob").mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  const { result } = renderHook(() => useCrossPromotionScheduleJob());
+  const pending = result.current(form("Spring"), "workspace-a");
+  localStorage.setItem("selected-workspace-id", "workspace-b");
+  finish(admitted("job-a"));
+  await pending;
+  expect(schedule).toHaveBeenCalledWith(form("Spring"), expect.any(String), "workspace-a");
+  expect(track).not.toHaveBeenCalled();
+  localStorage.removeItem("selected-workspace-id");
+});

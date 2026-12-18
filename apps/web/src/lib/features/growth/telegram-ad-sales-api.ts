@@ -41,6 +41,8 @@ import type { PaginatedResponse, PaginationParams } from "../../api-types";
 import type { TelegramManagedPost } from "../../api-types/telegram/telegram-posts";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
+import { ApiStreamError } from "../../http/api-progress";
+import { clearAdSaleCheckoutUncertainty, markAdSaleCheckoutUncertain } from "./ad-sale-checkout-attempt";
 
 type TelegramAdSalesApiDeps = {
   api: AxiosInstance;
@@ -53,6 +55,7 @@ type TelegramAdSalesApiDeps = {
     path: string,
     payload: unknown,
     onProgress: (item: TItem, current: number, total: number) => void,
+    options?: { signal?: AbortSignal; headers?: Record<string, string> },
   ) => Promise<TResult>;
 };
 
@@ -83,12 +86,12 @@ export function createTelegramAdSalesApi({
           "/telegram-ad-sales/preferences",
         )
       ).data,
-    updatePreferences: async (payload: Record<string, unknown>) =>
+    updatePreferences: async (payload: Record<string, unknown>, workspaceId?: string) =>
       (
         await api.put<TelegramAdSalesMemberPreferences>(
           "/telegram-ad-sales/preferences",
           payload,
-          silentFeedbackConfig,
+          workspaceId ? { ...silentFeedbackConfig, headers: { "X-Workspace-Id": workspaceId } } : silentFeedbackConfig,
         )
       ).data,
     listSalesPage: async (
@@ -135,8 +138,8 @@ export function createTelegramAdSalesApi({
           payload,
         )
       ).data,
-    deleteDraft: async (id: string) => {
-      await api.delete(`/telegram-ad-sales/drafts/${id}`);
+    deleteDraft: async (id: string, workspaceId?: string) => {
+      await api.delete(`/telegram-ad-sales/drafts/${id}`, workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : undefined);
     },
     sendToBot: async (id: string) =>
       (await api.post<PublicationConfirmationDelivery>(
@@ -168,11 +171,36 @@ export function createTelegramAdSalesApi({
         current: number,
         total: number,
       ) => void,
-    ) =>
-      streamProgressAction<
-        TelegramAdSaleCheckoutWorkflowResponse,
-        { operation: string; message: string; placementId?: string }
-      >("/telegram-ad-sales/checkout-workflow", payload, onProgress),
+      workspaceId?: string,
+    ) => {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const attempt = markAdSaleCheckoutUncertain(workspaceId);
+      try {
+        return await Promise.race([
+          streamProgressAction<
+            TelegramAdSaleCheckoutWorkflowResponse,
+            { operation: string; message: string; placementId?: string }
+          >("/telegram-ad-sales/checkout-workflow", payload, onProgress, {
+            signal: controller.signal,
+            ...(attempt.workspaceId !== "default" ? { headers: { "X-Workspace-Id": attempt.workspaceId } } : {}),
+          }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error("Request timed out. The sale may have been created. Check the sales list."));
+              controller.abort();
+            }, 60_000);
+          }),
+        ]);
+      } catch (error) {
+        if (error instanceof ApiStreamError && error.status >= 400 && error.status < 500) {
+          clearAdSaleCheckoutUncertainty(attempt);
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     saveSaleWorkflow: async (
       saleId: string,
       payload: TelegramAdSaleEditWorkflowRequest,
@@ -310,12 +338,13 @@ export function createTelegramAdSalesApi({
     previewQuotes: async (
       payload: TelegramAdQuotePreviewBatchRequest,
       signal?: AbortSignal,
+      workspaceId?: string,
     ) =>
       (
         await api.post<TelegramAdQuotePreviewBatchResponse>(
           "/telegram-ad-sales/quotes/preview",
           payload,
-          { ...silentFeedbackConfig, signal },
+          { ...silentFeedbackConfig, signal, ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) },
         )
       ).data,
     priceHistory: async (

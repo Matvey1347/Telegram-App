@@ -3,7 +3,7 @@ id: 9
 title: AI-основа: журнал решений, инструменты, уровни автономности
 project: nexeloq
 stage: 3
-status: queued
+status: in_progress
 order: 100
 depends: [1, 2, 3, 4, 5, 7, 8, 10]
 links:

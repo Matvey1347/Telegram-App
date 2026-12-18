@@ -287,9 +287,7 @@ export function FinanceInvestmentDetailScreen({
             <Button
               variant="secondary"
               disabled={archive.isPending}
-              onClick={() => {
-                if (window.confirm(t.confirmArchive)) archive.mutate();
-              }}
+              onClick={() => archive.mutate()}
             >
               <Archive size={16} />
               {t.archiveInvestment}
