@@ -3,7 +3,7 @@ id: 297
 title: ВП: просмотры считаются по всем размещениям (72 ч), многодневное ВП одной карточкой
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 297
 depends: []
 links: cross-promotion-plans; publication-plan-calendar; владелец ждёт на проде
