@@ -3,7 +3,7 @@ id: 298
 title: ВП: единая модель сохранения, срез 2 — неотправленные слоты и правка текста
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 298
 depends: [287]
 links: cross-promotion-plans; docs/telegram/CROSS_PROMOTION_SAVE_MODEL.md
