@@ -463,6 +463,8 @@ const common = {
   "workspaceJobs.result.FAILED": "Не выполнено: сделано {completed} из {total}",
   "workspaceJobs.result.CANCELLED": "Остановлено: сделано {completed} из {total}",
   "common.premiumEmoji": "Премиум-эмодзи Telegram",
+  "telegram.posts.error.generic":
+    "Не удалось выполнить действие с публикациями Telegram.",
   "common.error.generic": "Что-то пошло не так. Попробуйте ещё раз.",
   "common.error.server":
     "Сервер не смог выполнить действие. Попробуйте ещё раз.",
@@ -496,6 +498,12 @@ const common = {
     "Укажите корректные дату и время публикации.",
   "telegramPosts.errors.scheduleInPast":
     "Время публикации должно быть в будущем.",
+  "telegramPosts.errors.scheduleDuplicate":
+    "Такой же пост уже запланирован в этот канал на это время. Измените время или текст поста.",
+  "telegramPosts.errors.scheduleInProgress":
+    "Этот пост уже планируется, подождите минуту и проверьте результат.",
+  "telegramPosts.errors.changedDuringScheduling":
+    "Пост изменился во время планирования. Обновите страницу и повторите.",
   "telegramPosts.errors.publicationSlotInvalid":
     "Слот публикации недоступен или не соответствует выбранному времени.",
   "telegramPosts.errors.publicationSlotOccupied":
