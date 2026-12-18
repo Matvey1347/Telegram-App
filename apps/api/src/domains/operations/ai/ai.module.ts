@@ -14,9 +14,10 @@ import { AgentDecisionService } from './agent-decision.service';
 import { AgentToolRunner } from './agent-tool-runner';
 import { SalesAgentService } from './sales-agent.service';
 import { ContentAgentService } from './content-agent.service';
+import { ContentAgentController } from './content-agent.controller';
 
 @Module({
-  controllers: [AiUsageController],
+  controllers: [AiUsageController, ContentAgentController],
   providers: [
     AiDeploymentConfig,
     AiModelRegistry,
