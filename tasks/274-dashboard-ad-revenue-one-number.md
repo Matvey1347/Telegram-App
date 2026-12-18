@@ -3,7 +3,7 @@ id: 274
 title: Дашборд: карточка «Выручка от продажи рекламы» — одна цифра
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 274
 depends: []
 links: apps/web dashboard-page.tsx; packages/shared dashboard-insights.ts
@@ -19,3 +19,5 @@ estimate: 1
 
 1. Дашборд, выбранный период: в карточке только заголовок и одна большая цифра.
 2. Регрессия: `dashboard-page.test.tsx`, тест «shows ad revenue as one number…».
+
+проверено: 2026-12-18 UTC, версия 6473911f695cc764fc7f5ca1b186a4c7bed3e957 (содержит bed15a302), дашборд https://www.nexeloq.com/ на проде: карточка «Выручка от продажи рекламы» — только заголовок и одна цифра (0.00 $), без подтверждённых/запланированных, «Не включено в выручку», нераспределённых и на проверке; в коде нет advertisingRecognition. Тестовых данных не создавалось.
