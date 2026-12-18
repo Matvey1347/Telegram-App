@@ -171,7 +171,6 @@ describe('postcard theory observations', () => {
       [{ id: 'c', title: 'Fixture' }],
       { from: new Date('2026-07-01'), to: new Date('2026-07-04T23:59:59.999Z') },
       new Date('2026-07-05T10:00:00Z'),
-      false,
     );
     expect(result.selected.channels[0].vpRequests).toBe(15);
   });
