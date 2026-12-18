@@ -3,7 +3,7 @@ id: 110
 title: Дашборд теорий, тест 2: сравнение трёх каналов по 500 заявок (просмотры, подписчики, отдача)
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 36
 depends: [106]
 links: слова владельца 2026-12-12; продолжение задачи 30
