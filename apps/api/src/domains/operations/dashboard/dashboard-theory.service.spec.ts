@@ -114,4 +114,41 @@ describe('DashboardTheoryService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(db.dashboardTheoryTest.create).not.toHaveBeenCalled();
   });
+  it('intake test hides channels without traffic access and honours a custom channel list', async () => {
+    const channel = {
+      telegramChannel: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'c1', title: 'Custom One' }]),
+      },
+      telegramInviteLinkMember: {
+        count: jest.fn().mockResolvedValue(3),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    const local = new DashboardTheoryService(
+      channel as never,
+      authorization as never,
+    );
+    authorization.require.mockResolvedValue({
+      workspaceId: 'workspace-a',
+      isOwner: false,
+      permissionKeys: [],
+      featureIds: [],
+    });
+    expect((await local.intakeTest('actor')).channels).toEqual([]);
+    expect(channel.telegramChannel.findMany).not.toHaveBeenCalled();
+    authorization.require.mockResolvedValue({
+      workspaceId: 'workspace-a',
+      isOwner: true,
+      permissionKeys: [],
+      featureIds: ['advertising', 'channels'],
+    });
+    const result = await local.intakeTest('actor', 'custom one|Missing');
+    expect(result.channels).toMatchObject([
+      { id: 'c1', admitted: 3, reachedAt: null },
+    ]);
+    expect(result.missing).toEqual(['Missing']);
+    expect(result.startedAt).toBeNull();
+  });
 });

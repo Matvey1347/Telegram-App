@@ -99,6 +99,7 @@ describe('dashboard comparison', () => {
       telegramChannel: { findMany: jest.fn() },
       transaction: { findMany: jest.fn() },
       telegramAdSale: { findMany: jest.fn() },
+      adCampaign: { findMany: jest.fn() },
       $queryRaw: jest.fn(),
     };
     const service = new DashboardComparisonService(
@@ -133,6 +134,46 @@ describe('dashboard comparison', () => {
     expect(prisma.transaction.findMany).not.toHaveBeenCalled();
     expect(prisma.telegramAdSale.findMany).not.toHaveBeenCalled();
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(result.periods[0].botRequestConversion).toBeNull();
+    expect(prisma.adCampaign.findMany).not.toHaveBeenCalled();
+  });
+
+  it('computes bot request conversion per period only with the traffic right', async () => {
+    const campaign = {
+      sourcePostViews: 1000,
+      startedAt: null,
+      placementDate: null,
+      inviteLinks: [{
+        id: 'l', joinedCount: 0, requestedCount: 40, memberLimit: null,
+        joinedObserved: true, requestedObserved: true,
+        joinedObservedAt: new Date(), requestedObservedAt: new Date(), lastSyncedAt: new Date(),
+      }],
+      inviteLinkWindows: [],
+    };
+    const build = (permissionKeys: string[]) => {
+      const prisma = {
+        workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ primaryCurrency: 'UAH' }) },
+        telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+        adCampaign: { findMany: jest.fn().mockResolvedValue([campaign]) },
+        $queryRaw: jest.fn().mockResolvedValue([]),
+      };
+      const service = new DashboardComparisonService(
+        prisma as never,
+        { require: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace', featureIds: ['dashboard', 'advertising', 'channels'],
+          permissionKeys, isOwner: false,
+        }) } as never,
+        {} as never, {} as never, { periodLinkActivity: jest.fn().mockResolvedValue([]) } as never,
+      );
+      return { prisma, run: () => service.comparison('user', { dateFrom: '2026-12-01', dateTo: '2026-12-07' }) };
+    };
+    const allowed = build(['dashboard.view', 'advertising.view', 'channels.view']);
+    const result = await allowed.run();
+    expect(result.periods[0].botRequestConversion).toEqual({ views: 1000, requests: 40, conversion: 0.04 });
+    expect(result.periods[1].botRequestConversion).toEqual({ views: 1000, requests: 40, conversion: 0.04 });
+    const denied = build(['dashboard.view']);
+    expect((await denied.run()).periods[0].botRequestConversion).toBeNull();
+    expect(denied.prisma.adCampaign.findMany).not.toHaveBeenCalled();
   });
 
   it('reports gross departures negatively, uses the weighted post average and refuses to invent missing age-point views', async () => {
