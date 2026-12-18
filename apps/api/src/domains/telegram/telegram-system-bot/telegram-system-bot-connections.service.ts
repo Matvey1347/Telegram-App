@@ -130,6 +130,15 @@ export class TelegramSystemBotConnectionsService {
         'This Telegram account is already connected to another user',
       );
     }
+    // Re-linking must not move an active connection off its valid workspace
+    // (R285): only a first/disconnected link adopts the website selection.
+    const keepCurrentWorkspace =
+      !!existing?.enabled &&
+      !existing.disconnectedAt &&
+      !!existing.currentWorkspaceId &&
+      memberships.some(
+        (membership) => membership.workspaceId === existing.currentWorkspaceId,
+      );
     const connection = await this.prisma.$transaction(async (tx) => {
       const consumed = await tx.systemBotLinkToken.updateMany({
         where: {
@@ -162,7 +171,9 @@ export class TelegramSystemBotConnectionsService {
           firstName: token.firstName,
           enabled: true,
           disconnectedAt: null,
-          currentWorkspaceId: selectedWorkspaceId,
+          ...(keepCurrentWorkspace
+            ? {}
+            : { currentWorkspaceId: selectedWorkspaceId }),
         },
       });
     });
