@@ -8,9 +8,19 @@ export interface ContentInsights {
   sampleSize: number;
   bestHoursUtc: number[];
   mediaLift: number | null;
+  /** Share of joiners lost over the period (left / joined); absent in runs stored before retention. */
+  churnRatio?: number | null;
+}
+
+export interface RetentionPoint {
+  date: Date;
+  seriesLabel: string;
+  value: number;
 }
 
 export const MIN_POSTS_PER_BUCKET = 3;
+const MIN_RETENTION_DAYS = 7;
+const MIN_RETENTION_JOINED = 30;
 const TOP_HOURS = 3;
 
 function median(values: number[]): number {
@@ -48,17 +58,44 @@ export function analyzePostResults(
   return { sampleSize: counted.length, bestHoursUtc, mediaLift };
 }
 
+/** Left/joined over days where Telegram reported both; null when the sample is too thin to trust. */
+export function analyzeRetention(points: RetentionPoint[]): number | null {
+  const byDay = new Map<string, { joined?: number; left?: number }>();
+  for (const p of points) {
+    const label = p.seriesLabel.toLowerCase();
+    if (label !== 'joined' && label !== 'left') continue;
+    const key = p.date.toISOString().slice(0, 10);
+    const day = byDay.get(key) ?? {};
+    day[label] = Math.abs(p.value);
+    byDay.set(key, day);
+  }
+  let days = 0;
+  let joined = 0;
+  let left = 0;
+  for (const day of byDay.values()) {
+    if (day.joined === undefined || day.left === undefined) continue;
+    days += 1;
+    joined += day.joined;
+    left += day.left;
+  }
+  if (days < MIN_RETENTION_DAYS || joined < MIN_RETENTION_JOINED) return null;
+  return left / joined;
+}
+
 /** A thin new sample must not erase what an earlier, larger run learned. */
 export function mergeInsights(
   previous: ContentInsights | null,
   next: ContentInsights,
 ): ContentInsights {
   if (!previous) return next;
+  const ratio = next.churnRatio ?? previous.churnRatio;
+  const churn = ratio === undefined ? {} : { churnRatio: ratio };
   return {
     sampleSize: next.sampleSize,
     bestHoursUtc: next.bestHoursUtc.length
       ? next.bestHoursUtc
       : previous.bestHoursUtc,
     mediaLift: next.mediaLift ?? previous.mediaLift,
+    ...churn,
   };
 }

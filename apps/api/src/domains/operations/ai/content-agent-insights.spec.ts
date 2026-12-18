@@ -1,4 +1,8 @@
-import { analyzePostResults, mergeInsights } from './content-agent-insights';
+import {
+  analyzePostResults,
+  analyzeRetention,
+  mergeInsights,
+} from './content-agent-insights';
 
 const at = (hour: number, day = 1) =>
   new Date(Date.UTC(2026, 11, day, hour, 0, 0));
@@ -45,5 +49,34 @@ describe('mergeInsights', () => {
     const next = { sampleSize: 40, bestHoursUtc: [12], mediaLift: 1.1 };
     expect(mergeInsights(prev, next)).toEqual(next);
     expect(mergeInsights(null, next)).toEqual(next);
+  });
+});
+
+describe('analyzeRetention', () => {
+  const day = (d: number) => new Date(Date.UTC(2026, 11, d));
+  const days = (n: number, joined: number, left: number) =>
+    Array.from({ length: n }, (_, i) => [
+      { date: day(i + 1), seriesLabel: 'Joined', value: joined },
+      { date: day(i + 1), seriesLabel: 'Left', value: -left },
+    ]).flat();
+
+  it('returns the share of joiners lost, using absolute left values', () => {
+    expect(analyzeRetention(days(10, 20, 5))).toBe(0.25);
+  });
+
+  it('returns null on a thin sample or when a day has only one side', () => {
+    expect(analyzeRetention(days(3, 20, 5))).toBeNull();
+    expect(analyzeRetention(days(10, 1, 1))).toBeNull();
+    expect(
+      analyzeRetention(days(10, 20, 5).filter((p) => p.seriesLabel !== 'Left')),
+    ).toBeNull();
+  });
+
+  it('keeps the previous churn when the new run has none', () => {
+    const base = { sampleSize: 5, bestHoursUtc: [9], mediaLift: null };
+    expect(
+      mergeInsights({ ...base, churnRatio: 0.3 }, { ...base, churnRatio: null })
+        .churnRatio,
+    ).toBe(0.3);
   });
 });

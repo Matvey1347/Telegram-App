@@ -59,7 +59,6 @@ export async function valueDashboardHeadline(
       }))
     ).getRate(currency, target);
   };
-  const recognition = summary.advertisingRevenueRecognitionForPeriod;
   const flow = summary.cashFlowForPeriod;
   const investments = summary.investmentBreakdownForPeriod;
   const expenses = summary.expensesBreakdownForPeriod;
@@ -84,7 +83,6 @@ export async function valueDashboardHeadline(
     summary.revenuePerActiveSubscriber != null ||
     summary.incomeBreakdownForPeriod ||
     summary.advertisingRevenueForPeriod != null ||
-    recognition ||
     flow ||
     (investments && expenses);
   const rate = hasAggregates
@@ -131,12 +129,6 @@ export async function valueDashboardHeadline(
       summary.advertisingRevenueForPeriod == null
         ? undefined
         : aggregate(summary.advertisingRevenueForPeriod),
-    advertisingRecognition: recognition && {
-      confirmed: aggregate(recognition.confirmed),
-      scheduled: aggregate(recognition.scheduled),
-      unallocatedCash: aggregate(recognition.unallocatedCash),
-      ambiguousCash: aggregate(recognition.ambiguousCash),
-    },
     cashFlow: flow && {
       income: aggregate(flow.income),
       expenses: aggregate(flow.expenses),
