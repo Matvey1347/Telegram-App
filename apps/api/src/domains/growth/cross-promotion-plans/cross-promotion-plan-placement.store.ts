@@ -20,6 +20,7 @@ import {
   RESCHEDULING_TIMEOUT_MS,
 } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
+import { addedUnsentSlots } from './cross-promotion-unsent-slot-guard';
 
 export const acceptedStatuses = new Set([
   'SCHEDULED',
@@ -205,6 +206,62 @@ export class CrossPromotionPlanPlacementStore {
     return placements.filter((placement) =>
       existingIds.has(placement.managedPostId),
     );
+  }
+
+  /** Future publications a save adds to a plan that already started. */
+  async unsentAdditions(
+    workspaceId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
+    const row = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id, workspaceId, status: { not: 'CANCELLED' } },
+      select: {
+        scheduledAt: true,
+        publicationPost: true,
+        publisherChannelIds: true,
+      },
+    });
+    if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    return addedUnsentSlots(row, dto);
+  }
+
+  /**
+   * Takes a started plan for one new partner post; only one caller wins, so a
+   * repeated request cannot schedule a second Telegram post for the same slot.
+   */
+  async claimAddition(workspaceId: string, id: string) {
+    const row = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id, workspaceId, status: { in: ['SCHEDULED', 'ACTIVE'] } },
+      select: { status: true, revision: true },
+    });
+    const taken = row
+      ? await this.prisma.crossPromotionPlan.updateManyAndReturn({
+          where: { id, workspaceId, status: row.status, revision: row.revision },
+          data: { status: 'RESCHEDULING', lastError: null },
+          select: { revision: true },
+        })
+      : [];
+    if (!row || !taken.length)
+      throw new BadRequestException(
+        'This promotion is already being changed or can no longer be changed',
+      );
+    return {
+      previousStatus: row.status as 'SCHEDULED' | 'ACTIVE',
+      revision: taken[0].revision,
+    };
+  }
+
+  /** Gives the plan back after a failed addition, unless it changed since. */
+  async releaseAddition(
+    workspaceId: string,
+    id: string,
+    claim: { previousStatus: 'SCHEDULED' | 'ACTIVE'; revision: number },
+  ) {
+    await this.prisma.crossPromotionPlan.updateMany({
+      where: { id, workspaceId, status: 'RESCHEDULING', revision: claim.revision },
+      data: { status: claim.previousStatus },
+    });
   }
 
   async claimRescheduling(

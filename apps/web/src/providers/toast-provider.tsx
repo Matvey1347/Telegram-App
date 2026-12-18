@@ -467,10 +467,13 @@ export function ToastProvider({ children }: PropsWithChildren) {
         });
         return;
       }
+      // A refusal written for the owner is shown in their language, without
+      // the technical code and correlation id meant for support.
+      const ownerFacing = detail.code === "CROSS_PROMOTION_UNSENT_SLOT_CHANGE";
       handle.fail({
         title: detail.title,
         message:
-          locale === "ru" &&
+          (locale === "ru" || ownerFacing) &&
           detail.code &&
           detail.code in TELEGRAM_POSTS_ERROR_KEYS
             ? t(
@@ -479,9 +482,9 @@ export function ToastProvider({ children }: PropsWithChildren) {
                 ] as TranslationKey,
               )
             : detail.message || "The operation could not be completed.",
-        details: locale === "ru" ? undefined : detail.details,
-        code: detail.code,
-        correlationId: detail.correlationId,
+        details: locale === "ru" || ownerFacing ? undefined : detail.details,
+        code: ownerFacing ? undefined : detail.code,
+        correlationId: ownerFacing ? undefined : detail.correlationId,
         icon: detail.icon,
       });
     };

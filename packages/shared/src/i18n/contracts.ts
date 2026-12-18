@@ -141,6 +141,7 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "TELEGRAM_POST_MEDIA_TOO_LARGE",
   "TELEGRAM_POST_MEDIA_INVALID",
   "TELEGRAM_POST_MEDIA_ALBUM_INVALID",
+  "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
 ] as const;
 
 export type TelegramPostsErrorCode =
@@ -203,6 +204,8 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
   TELEGRAM_POST_MEDIA_TOO_LARGE: "telegramPosts.errors.mediaTooLarge",
   TELEGRAM_POST_MEDIA_INVALID: "telegramPosts.errors.mediaInvalid",
   TELEGRAM_POST_MEDIA_ALBUM_INVALID: "telegramPosts.errors.mediaInvalid",
+  CROSS_PROMOTION_UNSENT_SLOT_CHANGE:
+    "telegramPosts.errors.crossPromotionUnsentSlotChange",
 };
 import type {
   TelegramAdSaleComputedPaymentStatus,
