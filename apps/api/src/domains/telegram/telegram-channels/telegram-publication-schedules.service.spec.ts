@@ -439,6 +439,13 @@ describe('TelegramPublicationSchedulesService', () => {
     expect(calendar.events).toHaveLength(1);
     expect(calendar.events[0].observedViews).toBe(350);
     expect(calendar.events[0].crossPromotionDay).toEqual({ index: 1, count: 2 });
+
+    const week = await service.calendar('user-1', {
+      scheduleId: 'schedule-1', from: '2020-01-01T00:00:00Z', to: '2020-01-08T00:00:00Z',
+    });
+    // Both days of one publication stay separate tiles, numbered and with the same total.
+    expect(week.events.map((event) => event.crossPromotionDay)).toEqual([{ index: 1, count: 2 }, { index: 2, count: 2 }]);
+    expect(week.events.map((event) => event.observedViews)).toEqual([350, 350]);
   });
 
   it('sums observed VP placements once, using the maximum album message and preserving unknown', async () => {
