@@ -3,10 +3,10 @@ id: 272
 title: Durable checkout рекламной сделки и восстановление шагов
 project: nexeloq
 stage: 1
-status: queued
+status: blocked
 order: 2
 depends: [9265]
-links: R262; issue #850; запрос координатора 2026-12-18
+links: R262; issue #850; запрос координатора 2026-12-18; дизайн docs/adr/0002-durable-ad-sale-checkout.md ждёт одобрения владельцем
 origin: owner
 estimate: 4
 ---
