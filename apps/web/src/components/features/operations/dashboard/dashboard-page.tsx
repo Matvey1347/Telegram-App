@@ -31,6 +31,7 @@ import {
   type DashboardPeriod,
 } from "./dashboard-period";
 import { DashboardComparison } from "./dashboard-comparison";
+import { DashboardChannelRating } from "./dashboard-channel-rating";
 import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
 
@@ -160,6 +161,7 @@ function DashboardPageContent() {
             onRetry={() => void comparison.refetch()}
           />
         )}
+        {comparison.data && <DashboardChannelRating data={comparison.data} />}
         {comparison.data && (
           <DashboardComparison
             data={comparison.data}
