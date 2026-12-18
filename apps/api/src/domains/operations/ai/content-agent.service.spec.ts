@@ -43,6 +43,7 @@ describe('ContentAgentService', () => {
     );
     expect(runner.grant).toHaveBeenCalledWith('content', [
       'proposeContentPlan',
+      'reviewContentDraft',
     ]);
     const handler = runner.register.mock.calls[0]?.[1] as (
       i: unknown,
