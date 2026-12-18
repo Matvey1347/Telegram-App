@@ -3,7 +3,7 @@ id: 280
 title: ВП: добавление партнёр-поста в уже идущий ВП (хотфикс)
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 280
 depends: []
 links: hotfix; cross-promotion-plans; Task 27 срез 7в
@@ -31,3 +31,5 @@ estimate: 2
 3. Попытка перенести неотправленный слот этим сохранением даёт понятный текст, без кода и Correlation ID.
 
 Регрессии: `cross-promotion-unsent-slot-guard.spec.ts`, `cross-promotion-plan-scheduling.service.spec.ts`, `cross-promotion-plan-save-mode.test.ts`, `toast-provider.test.tsx`.
+
+проверено: 2026-12-18 UTC, версия 827bc3260 (PR #946), workspace Test под Test Agent, канал Test Hi Bot, маркер ZZ-280-20261218. ВП с первым слотом (опубликован, сообщение Telegram 3) и вторым будущим (запланирован); `POST :id/added-placements` с третьим будущим партнёр-постом: 201, новый пост запланирован в Telegram (сообщение 4), опубликованный и второй слот не изменились; два параллельных запроса (двойной клик): один 201, второй 400 «already being changed», постов с маркером ровно 3, дубля нет; перенос неотправленного слота обычным `PATCH :id` даёт 400 с кодом `CROSS_PROMOTION_UNSENT_SLOT_CHANGE` и понятным текстом. Очистка: ВП (cpse57113ec8f8c034c3490ba) удалён через приложение, посты cmxsyq4vd000i0cpft8jrk0a3, cmxsyqaoh000m0cpfb86fg8z1, cmxsyunqz000n0cqyouers7wx — 404, поиск по маркеру пуст, удаление подтверждено Telegram (иначе ВП остался бы). В Business ничего не создавалось. Через UI (кнопка Add promo placement) не прогонялось: проверен тот же API-маршрут, который выбирает веб.
