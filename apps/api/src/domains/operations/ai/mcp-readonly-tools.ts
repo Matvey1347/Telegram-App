@@ -10,6 +10,14 @@ export type McpReaders = {
   listChannels: (workspaceId: string, args: McpListArgs) => Promise<unknown>;
   listAdCampaigns: (workspaceId: string, args: McpListArgs) => Promise<unknown>;
   listDeals: (workspaceId: string, args: McpListArgs) => Promise<unknown>;
+  listPublications: (
+    workspaceId: string,
+    args: McpListArgs,
+  ) => Promise<unknown>;
+  listChannelMetrics: (
+    workspaceId: string,
+    args: McpListArgs,
+  ) => Promise<unknown>;
 };
 
 const MAX_LIMIT = 100;
@@ -39,6 +47,16 @@ export function registerMcpReadTools(
       'listAdCampaigns',
     ],
     ['list_deals', 'Ad sale deals of the workspace', 'listDeals'],
+    [
+      'list_publications',
+      'Managed channel publications (status and times, no text)',
+      'listPublications',
+    ],
+    [
+      'list_channel_metrics',
+      'Daily channel metrics (subscribers, views, growth)',
+      'listChannelMetrics',
+    ],
   ];
   for (const [name, description, reader] of defs) {
     server.register({
