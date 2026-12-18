@@ -1,10 +1,10 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
   CrossPromotionChannelPlacementInput,
   CrossPromotionPlacementPost,
 } from '@telegram-system/shared';
-import { badRequest } from '../../../common/http/structured-http-error';
+import { saveRefusal } from './cross-promotion-save-refusal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { ScheduledPost } from './cross-promotion-placement-input';
 import { publisherPlacements } from './cross-promotion-plan-input';
@@ -169,9 +169,7 @@ export async function checkHistoricalSave(
 ): Promise<CreateCrossPromotionPlanDto> {
   // Never release or overwrite a claim held by a running Telegram change.
   if (existing.status === 'RESCHEDULING')
-    throw new ConflictException(
-      'This promotion is being changed in Telegram right now. Try again when it finishes.',
-    );
+    throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
   const storedPost = json<CrossPromotionPlacementPost>(
     existing.publicationPost,
     {} as CrossPromotionPlacementPost,
@@ -251,11 +249,7 @@ export async function checkHistoricalSave(
       })
     : [];
   if (added || unsent.length || touched.includes('ambiguous'))
-    // The web client shows its own translated text for this code.
-    throw badRequest(
-      'CROSS_PROMOTION_UNSENT_SLOT_CHANGE',
-      "This post has not been published yet, so it can't be moved or removed with this save. Change it in the post's own schedule so Telegram is updated too.",
-    );
+    throw saveRefusal('CROSS_PROMOTION_UNSENT_SLOT_CHANGE');
   // Each stored post keeps the slot it was bound to before this save, by
   // name; a post whose binding was not proven, or whose slot is removed,
   // stays unbound for good. A save never creates a new guess.
@@ -344,8 +338,6 @@ export function rethrowStaleWrite(error: unknown): never {
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2025'
   )
-    throw new ConflictException(
-      'The promotion changed while saving. Reload it and try again.',
-    );
+    throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
   throw error;
 }

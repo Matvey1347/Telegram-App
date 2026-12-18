@@ -564,6 +564,10 @@ const common = {
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionPlanCancelled":
+    "Этот ВП отменён, его больше нельзя редактировать.",
+  "telegramPosts.errors.crossPromotionPlanChanged":
+    "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "ВП сейчас занят другим сохранением. Повторите через минуту.",
   "telegramPosts.errors.crossPromotionNotSchedulable":
