@@ -35,6 +35,8 @@ import {
 import { DealGroupMarker } from "./publication-calendar-deal-marker";
 import { groupDealEvents } from "./publication-calendar-deal-groups";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
+import { PublicationCalendarVpStrips } from "./publication-calendar-vp-strip-bar";
+import { layoutVpStrips, splitVpStripEvents } from "./publication-calendar-vp-strips";
 import {
   CALENDAR_GRID_MIN_WIDTH_CLASS,
   calendarDateKey,
@@ -309,14 +311,24 @@ function PublicationPlanCalendar() {
     }
     return [...rows.values()];
   }, [calendarQuery.data?.occurrencesByChannel]);
-  const indexedCalendar = useMemo(
+  // Week view: a multi-day VP is one stretched strip above the grid instead of
+  // a tile per day. Other views keep the per-day tiles.
+  const { stripEvents, tileEvents } = useMemo(() => {
+    const events = calendarQuery.data?.events ?? [];
+    return view === "week"
+      ? splitVpStripEvents(events)
+      : { stripEvents: [], tileEvents: events };
+  }, [calendarQuery.data?.events, view]);
+  const vpStrips = useMemo(
     () =>
-      indexPublicationCalendarItems(
-        slotRows,
-        calendarQuery.data?.events ?? [],
-        timezone,
-      ),
-    [calendarQuery.data?.events, slotRows, timezone],
+      view === "week"
+        ? layoutVpStrips(stripEvents, days.map(calendarDayKey), timezone)
+        : [],
+    [days, stripEvents, timezone, view],
+  );
+  const indexedCalendar = useMemo(
+    () => indexPublicationCalendarItems(slotRows, tileEvents, timezone),
+    [slotRows, tileEvents, timezone],
   );
   const openEvent = (event: TelegramPublicationPlanCalendarEvent) => {
     setConflictEvents([]);
@@ -434,6 +446,12 @@ function PublicationPlanCalendar() {
                   ),
                 )}
               </div>
+              <PublicationCalendarVpStrips
+                strips={vpStrips}
+                onOpen={(events) =>
+                  events.length === 1 ? openEvent(events[0]) : setConflictEvents(events)
+                }
+              />
               <div className="grid grid-cols-7">
                 {days.map((day) => {
                   const dayKey = calendarDayKey(day);
