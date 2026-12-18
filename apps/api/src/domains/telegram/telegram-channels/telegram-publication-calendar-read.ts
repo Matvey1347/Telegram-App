@@ -303,17 +303,17 @@ export async function readTelegramPublicationCalendar(
         if (
           !channelId ||
           !scheduledAt ||
-          !Number.isFinite(scheduledAt.getTime()) ||
-          !channelIdSet.has(channelId) ||
-          scheduledAt < from ||
-          scheduledAt >= to
+          !Number.isFinite(scheduledAt.getTime())
         )
           return [];
-        return [{ plan, publicationId, channelId, scheduledAt, iconId,
+        // Totals and the day count cover the whole VP, however much of it is on screen.
+        const visible = channelIdSet.has(channelId) && scheduledAt >= from && scheduledAt < to;
+        return [{ plan, publicationId, channelId, scheduledAt, iconId, visible,
           unambiguous: placements.filter((item) => item.telegramChannelId === channelId).length === 1 }];
       }),
     );
   });
+  const visiblePlacements = vpPlacements.filter(({ visible }) => visible);
   const publicationGroupKey = (planId: string, publicationId: string) =>
     `${planId}:${publicationId}`;
   // Read only persisted observations for linked publisher deliveries. Group albums
@@ -374,9 +374,9 @@ export async function readTelegramPublicationCalendar(
       (viewsByPublication.get(link.key) ?? 0) + Math.max(...values));
   }
   const pastPlans = crossPromotions.filter((plan) =>
-    vpPlacements.some((item) => item.plan.id === plan.id && item.scheduledAt.getTime() <= Date.now()));
+    visiblePlacements.some((item) => item.plan.id === plan.id && item.scheduledAt.getTime() <= Date.now()));
   const inflowByPlan = await readCalendarVpInflow(prisma, workspaceId, pastPlans);
-  const vpIconIds = vpPlacements.flatMap(({ iconId }) =>
+  const vpIconIds = visiblePlacements.flatMap(({ iconId }) =>
     typeof iconId === 'string' ? [iconId] : [],
   );
   const icons = vpIconIds.length
@@ -414,8 +414,8 @@ export async function readTelegramPublicationCalendar(
     channelId,
     scheduledAt,
     iconId,
-  } of vpPlacements) {
-    const key = publicationGroupKey(plan.id, publicationId);
+  } of visiblePlacements) {
+    const key = `${publicationGroupKey(plan.id, publicationId)}:${scheduledAt.toISOString().slice(0, 10)}`;
     const event: TelegramPublicationPlanCalendarEvent = {
       id: `${plan.id}:${publicationId}:${channelId}:${scheduledAt.toISOString()}`,
       channelId,

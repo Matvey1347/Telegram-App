@@ -404,6 +404,43 @@ describe('TelegramPublicationSchedulesService', () => {
     ).not.toHaveBeenCalled();
   });
 
+  it('shows a multi-day VP with the views of every day, even those outside the visible range', async () => {
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([
+      { channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] },
+    ]);
+    prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({
+      id: 'schedule-1', workspace: { timezone: 'UTC' }, slots: [],
+    });
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([]);
+    prisma.crossPromotionPlan.findMany.mockResolvedValue([{
+      id: 'vp-2', title: 'Two days', advertiser: null,
+      scheduledAt: new Date('2020-01-01T10:00:00Z'),
+      publisherChannelIds: ['channel-1'],
+      publicationPost: { publisherPublications: [{ id: 'pub-1', placements: [
+        { telegramChannelId: 'channel-1', scheduledAt: '2020-01-01T10:00:00Z' },
+        { telegramChannelId: 'channel-1', scheduledAt: '2020-01-03T10:00:00Z' },
+      ] }] },
+      placementPostIds: [
+        { publicationId: 'pub-1', telegramChannelId: 'channel-1', managedPostId: 'm1' },
+        { publicationId: 'pub-1', telegramChannelId: 'channel-1', managedPostId: 'm2' },
+      ],
+    }]);
+    prisma.telegramManagedPost.findMany.mockResolvedValue([
+      { id: 'm1', telegramChannelId: 'channel-1', telegramMessageIds: ['a'], scheduledAt: new Date('2020-01-01T10:00:00Z') },
+      { id: 'm2', telegramChannelId: 'channel-1', telegramMessageIds: ['b'], scheduledAt: new Date('2020-01-03T10:00:00Z') },
+    ]);
+    prisma.telegramPost.findMany.mockResolvedValue([
+      { telegramChannelId: 'channel-1', telegramMessageId: 'a', viewsCount: 100, performance: { views72h: 100 } },
+      { telegramChannelId: 'channel-1', telegramMessageId: 'b', viewsCount: 250, performance: null },
+    ]);
+    const calendar = await service.calendar('user-1', {
+      scheduleId: 'schedule-1', from: '2020-01-01T00:00:00Z', to: '2020-01-02T00:00:00Z',
+    });
+    expect(calendar.events).toHaveLength(1);
+    expect(calendar.events[0].observedViews).toBe(350);
+    expect(calendar.events[0].crossPromotionDay).toEqual({ index: 1, count: 2 });
+  });
+
   it('sums observed VP placements once, using the maximum album message and preserving unknown', async () => {
     prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([
       { channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] },
