@@ -3,7 +3,7 @@ id: 17
 title: Заявки бота делятся по охватам между ВП и рекламами
 project: nexeloq
 stage: 1
-status: queued
+status: blocked
 order: 33
 depends: [8]
 links: 
