@@ -8,6 +8,7 @@ import {
   StructuredHttpException,
 } from '../../../common/http/structured-http-error';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
 import type {
   CrossPromotionPlacementPost,
   CrossPromotionTargetInput,
@@ -261,6 +262,8 @@ export class CrossPromotionPlanPlacementStore {
         workspaceId,
         status: 'RESCHEDULING',
         revision: claim.revision,
+        claimType: 'ADDITION',
+        claimToken: claim.token,
       },
       select: {
         status: true,
@@ -290,21 +293,46 @@ export class CrossPromotionPlanPlacementStore {
    * repeated request cannot schedule a second Telegram post for the same slot.
    */
   async claimAddition(workspaceId: string, id: string) {
+    const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: {
         id,
         workspaceId,
-        status: { in: ['SCHEDULED', 'ACTIVE', 'COMPLETED'] },
+        OR: [
+          { status: { in: ['SCHEDULED', 'ACTIVE', 'COMPLETED'] } },
+          {
+            status: 'RESCHEDULING',
+            claimType: 'ADDITION',
+            updatedAt: { lt: interruptedBefore },
+          },
+        ],
       },
-      select: { status: true, revision: true },
+      select: { status: true, revision: true, claimPreviousStatus: true },
     });
-    const taken = row
-      ? await this.prisma.crossPromotionPlan.updateManyAndReturn({
-          where: { id, workspaceId, status: row.status, revision: row.revision },
-          data: { status: 'RESCHEDULING', lastError: null },
-          select: { revision: true },
-        })
-      : [];
+    const previousStatus =
+      row?.status === 'RESCHEDULING' ? row.claimPreviousStatus : row?.status;
+    const token = randomUUID();
+    const taken =
+      row &&
+      previousStatus &&
+      ['SCHEDULED', 'ACTIVE', 'COMPLETED'].includes(previousStatus)
+        ? await this.prisma.crossPromotionPlan.updateManyAndReturn({
+            where: {
+              id,
+              workspaceId,
+              status: row.status,
+              revision: row.revision,
+            },
+            data: {
+              status: 'RESCHEDULING',
+              lastError: null,
+              claimType: 'ADDITION',
+              claimToken: token,
+              claimPreviousStatus: previousStatus,
+            },
+            select: { revision: true },
+          })
+        : [];
     if (!row || !taken.length) {
       // Say which: another change is running (try again), or no post can be
       // added to this promotion any more.
@@ -324,8 +352,9 @@ export class CrossPromotionPlanPlacementStore {
       );
     }
     return {
-      previousStatus: row.status as 'SCHEDULED' | 'ACTIVE' | 'COMPLETED',
+      previousStatus: previousStatus as 'SCHEDULED' | 'ACTIVE' | 'COMPLETED',
       revision: taken[0].revision,
+      token,
     };
   }
 
@@ -336,11 +365,23 @@ export class CrossPromotionPlanPlacementStore {
     claim: {
       previousStatus: 'SCHEDULED' | 'ACTIVE' | 'COMPLETED';
       revision: number;
+      token: string;
     },
   ) {
     await this.prisma.crossPromotionPlan.updateMany({
-      where: { id, workspaceId, status: 'RESCHEDULING', revision: claim.revision },
-      data: { status: claim.previousStatus },
+      where: {
+        id,
+        workspaceId,
+        status: 'RESCHEDULING',
+        claimType: 'ADDITION',
+        claimToken: claim.token,
+      },
+      data: {
+        status: claim.previousStatus,
+        claimType: null,
+        claimToken: null,
+        claimPreviousStatus: null,
+      },
     });
   }
 
@@ -358,13 +399,20 @@ export class CrossPromotionPlanPlacementStore {
         OR: [
           { status: { in: ['DRAFT', 'SCHEDULED', 'ACTIVE'] } },
           ...(replacement
-            ? [{
-                status: 'RESCHEDULING' as const,
-                OR: [
-                  { lastError: { not: null } },
-                  { updatedAt: { lt: interruptedBefore } },
-                ],
-              }]
+            ? [
+                {
+                  status: 'RESCHEDULING' as const,
+                  AND: [
+                    {
+                      OR: [{ claimType: null }, { claimType: 'RESCHEDULING' }],
+                    },
+                  ],
+                  OR: [
+                    { lastError: { not: null } },
+                    { updatedAt: { lt: interruptedBefore } },
+                  ],
+                },
+              ]
             : []),
         ],
       },
@@ -378,6 +426,9 @@ export class CrossPromotionPlanPlacementStore {
           baselinePublisherSubscribers: [],
         }),
         status: 'RESCHEDULING',
+        claimType: 'RESCHEDULING',
+        claimToken: randomUUID(),
+        claimPreviousStatus: null,
         scheduledBotConfirmationSentAt: null,
         lastError: null,
       },

@@ -36,6 +36,7 @@ export type CompletedSaveAddition = {
   claim?: {
     previousStatus: 'SCHEDULED' | 'ACTIVE' | 'COMPLETED';
     revision: number;
+    token: string;
   };
 };
 
@@ -59,6 +60,8 @@ export async function saveCompletedPlan(
       publicationPost: true,
       publisherChannelIds: true,
       revision: true,
+      claimType: true,
+      claimToken: true,
     },
   });
   if (!existing) throw new NotFoundException('Cross-promotion plan not found');
@@ -66,10 +69,12 @@ export async function saveCompletedPlan(
   if (
     claim &&
     existing.status === 'RESCHEDULING' &&
-    existing.revision === claim.revision
+    existing.revision === claim.revision &&
+    existing.claimType === 'ADDITION' &&
+    existing.claimToken === claim.token
   )
     existing.status = claim.previousStatus;
-  else if (addition.links.length)
+  else if (claim || addition.links.length)
     // Posts were scheduled for a claim that is gone: never record them.
     throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
   if (existing.status === 'CANCELLED')
@@ -146,7 +151,16 @@ export async function saveCompletedPlan(
     },
   );
   const write = prisma.crossPromotionPlan.update({
-    where: { id, revision: existing.revision },
+    where: {
+      id,
+      workspaceId,
+      revision: existing.revision,
+      ...(claim && {
+        status: 'RESCHEDULING',
+        claimType: 'ADDITION',
+        claimToken: claim.token,
+      }),
+    },
     data: {
       advertiserId: dto.advertiserId || null,
       partnerTelegramUsername: dto.partnerTelegramUsername?.trim() || null,
@@ -159,6 +173,11 @@ export async function saveCompletedPlan(
       baselineTargetCounters,
       trackingEndsAt: dto.trackingEndsAt ? new Date(dto.trackingEndsAt) : null,
       status: remainsActive ? 'ACTIVE' : 'COMPLETED',
+      ...(claim && {
+        claimType: null,
+        claimToken: null,
+        claimPreviousStatus: null,
+      }),
       nextDueAt: nextDeletionAt,
       lastError: null,
     },
