@@ -3,7 +3,7 @@ id: 276
 title: Дашборд «Тест теорий» (тест 1, ВП только в листовках): картина по сетке
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 37
 depends: [106]
 links: слова владельца 2026-12-18 (скриншот IMG_7909); продолжение задач 106, 107, 111
