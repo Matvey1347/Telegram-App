@@ -32,6 +32,7 @@ import {
 } from "./dashboard-period";
 import { DashboardBotConversion } from "./dashboard-bot-conversion";
 import { DashboardComparison } from "./dashboard-comparison";
+import { DashboardChannelRating } from "./dashboard-channel-rating";
 import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
 
@@ -165,6 +166,7 @@ function DashboardPageContent() {
             onRetry={() => void comparison.refetch()}
           />
         )}
+        {comparison.data && <DashboardChannelRating data={comparison.data} />}
         {comparison.data && (
           <DashboardComparison
             data={comparison.data}
@@ -252,6 +254,12 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
               <dt>{ru ? "Поступления" : "Money received"}</dt>
               <dd className="tabular-nums">{money(data.cashFlowForPeriod.income, headline?.cashFlow?.income)}</dd>
             </div>
+            {data.cashFlowForPeriod.advertising !== undefined && (
+              <div className="flex justify-between gap-2 pl-3 text-neutral-400">
+                <dt>{ru ? "из них от рекламы" : "of which advertising"}</dt>
+                <dd className="tabular-nums">{money(data.cashFlowForPeriod.advertising, headline?.cashFlow?.advertising)}</dd>
+              </div>
+            )}
             <div className="flex justify-between gap-2">
               <dt>{ru ? "Расходы" : "Money spent"}</dt>
               <dd className="tabular-nums">{money(data.cashFlowForPeriod.expenses, headline?.cashFlow?.expenses)}</dd>
@@ -261,6 +269,15 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
               <dd className="tabular-nums">{money(data.cashFlowForPeriod.net, headline?.cashFlow?.net)}</dd>
             </div>
           </dl>
+          {data.advertisingRevenueForPeriod !== undefined &&
+            data.cashFlowForPeriod.advertising !== undefined &&
+            Math.abs(data.advertisingRevenueForPeriod - data.cashFlowForPeriod.advertising) >= 0.005 && (
+              <p className="mt-3 text-xs text-neutral-400">
+                {ru
+                  ? "Заработано с рекламы (карточка выше) считается по датам размещений, поступления — по датам оплат. Разница — оплаты, полученные в другом периоде."
+                  : "Ad revenue above is counted by placement date, money received by payment date. The difference is payments received in another period."}
+              </p>
+            )}
         </Card>
       )}
       {data.accountBalances && (
