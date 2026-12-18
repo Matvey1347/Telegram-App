@@ -33,12 +33,17 @@ export class ContentAgentService implements OnModuleInit {
 
   private async previousInsights(
     workspaceId: string,
+    telegramChannelId: string,
   ): Promise<ContentInsights | null> {
     const last = await this.prisma.agentDecision.findFirst({
       where: {
         workspaceId,
         agentKey: CONTENT_AGENT_KEY,
         tool: CONTENT_PLAN_TOOL,
+        input: {
+          path: ['plan', 'telegramChannelId'],
+          equals: telegramChannelId,
+        },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
@@ -60,7 +65,7 @@ export class ContentAgentService implements OnModuleInit {
       take: MAX_POSTS,
     });
     const insights = mergeInsights(
-      await this.previousInsights(workspaceId),
+      await this.previousInsights(workspaceId, telegramChannelId),
       analyzePostResults(posts),
     );
     const plan = {

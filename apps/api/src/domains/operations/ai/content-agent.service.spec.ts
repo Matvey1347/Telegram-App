@@ -90,4 +90,16 @@ describe('ContentAgentService', () => {
     };
     expect(call.input.insights.bestHoursUtc).toEqual([12]);
   });
+
+  it('reads previous insights only for the same channel', async () => {
+    const { prisma, service } = setup();
+    await service.advise('w1', 'c1');
+    expect(prisma.agentDecision.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          input: { path: ['plan', 'telegramChannelId'], equals: 'c1' },
+        }) as unknown,
+      }),
+    );
+  });
 });
