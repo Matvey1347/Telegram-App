@@ -211,6 +211,23 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('refuses preflight when the addition claim is no longer current', async () => {
+    const { service, prisma } = historicalPlan('SCHEDULED');
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(null as never);
+
+    await expect(
+      service.preflightAddition(
+        'user-1',
+        'plan-1',
+        {} as never,
+        { previousStatus: 'SCHEDULED', revision: 1 },
+        [],
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+  });
+
   it.each(['SCHEDULED', 'PUBLISHING', 'FAILED'])(
     'does not silently save edited text for a %s publication',
     async (status) => {
@@ -238,7 +255,7 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
   });
 
-  it('refuses edited past text when the post binding is unknown', async () => {
+  it('saves corrected text for a historical slot without a Telegram post', async () => {
     const second = publication('second', 'publisher-1', past);
     const { save, prisma } = historicalPlan('FAILED', {
       publicationPost: { ...content, publisherPublications: [first, second] },
@@ -246,8 +263,16 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     });
     const edited = { ...second, post: { ...content, text: 'Changed' } };
 
-    await expect(save([first, edited])).rejects.toThrow(BadRequestException);
-    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    await expect(save([first, edited])).resolves.toBeDefined();
+    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          publicationPost: expect.objectContaining({
+            publisherPublications: expect.arrayContaining([edited]),
+          }),
+        }),
+      }),
+    );
   });
 
   it('allows a text correction to a published publication', async () => {
