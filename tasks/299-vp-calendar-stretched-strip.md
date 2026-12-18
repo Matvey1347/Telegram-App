@@ -3,7 +3,7 @@ id: 299
 title: ВП: многодневное ВП одной растянутой полосой в недельном календаре
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 299
 depends: []
 links: publication-plan-calendar; продолжение 297; владелец ждёт на проде
