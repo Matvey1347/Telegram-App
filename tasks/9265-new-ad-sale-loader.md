@@ -3,7 +3,7 @@ id: 9265
 title: «New ad sale» — «Create sale» бесконечно загружается
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1
 depends: [1]
 links: R262; issue #809; запрос владельца 2026-12-17
