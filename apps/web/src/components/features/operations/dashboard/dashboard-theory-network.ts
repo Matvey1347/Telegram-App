@@ -62,13 +62,16 @@ export type TheoryNetworkGroup = {
   channels: Channel[];
 };
 
-/** Postcard channels grouped by their networks; one fallback grid otherwise. */
+const LISTOVKI_NETWORK = /листовк|postcard/i;
+
+/** Test 1 shows only the "Листовки" grid (found by name); never All/VP. */
 export function groupTheoryNetworks(
   channels: Channel[],
   networks: Array<{ id: string; name: string; channels: Array<{ id: string }> }>,
 ): TheoryNetworkGroup[] {
   const postcards = channels.filter((channel) => channel.isPostcard);
-  const groups = networks
+  return networks
+    .filter((network) => LISTOVKI_NETWORK.test(network.name))
     .map((network) => ({
       id: network.id,
       name: network.name,
@@ -76,9 +79,6 @@ export function groupTheoryNetworks(
         network.channels.some((member) => member.id === channel.id),
       ),
     }))
-    .filter((group) => group.channels.length > 0);
-  if (groups.length) return groups;
-  return postcards.length
-    ? [{ id: null, name: null, channels: postcards }]
-    : [];
+    .filter((group) => group.channels.length > 0)
+    .slice(0, 1);
 }

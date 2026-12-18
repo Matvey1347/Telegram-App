@@ -10,6 +10,7 @@ import {
 import { dashboardWallClock } from './dashboard-ad-sale-recognition';
 import { postcardVpFunnel } from './dashboard-postcard-funnel';
 import { readVpViews } from './dashboard-postcard-vp-views';
+import { readVpPlanRequests } from './dashboard-postcard-vp-requests';
 import type { DashboardInsightsReadService } from './dashboard-insights-read.service';
 
 type Channel = { id: string; title: string };
@@ -58,6 +59,10 @@ export async function readPostcardEvidence(
       ids.length && isValid
         ? await readVpViews(prisma, workspaceId, ids, from, to)
         : new Map<string, number>();
+    const planRequests =
+      ids.length && isValid
+        ? await readVpPlanRequests(prisma, workspaceId, ids, from, to)
+        : new Map<string, number>();
     const links = isValid ? (activities[validIndex++] ?? []) : [];
     evidence.push({
       from: comparisonDate(range.from),
@@ -91,7 +96,10 @@ export async function readPostcardEvidence(
           change && +to - +change.closingAt <= TWO_DAYS ? change.closing : null;
         const vpJoined = source('MUTUAL_PROMOTION', 'joined');
         const vpLeft = source('MUTUAL_PROMOTION', 'departures');
-        const vpRequests = source('MUTUAL_PROMOTION', 'requests');
+        const vpRequests =
+          source('MUTUAL_PROMOTION', 'requests') ??
+          planRequests.get(id) ??
+          null;
         const views = vpViews.get(id) ?? null;
         return {
           id,
