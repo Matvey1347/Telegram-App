@@ -36,6 +36,7 @@ import { formatDashboardDate, type DashboardPeriod } from "./dashboard-period";
 import { EvidenceTable } from "./dashboard-theory-evidence";
 import { FunnelTable } from "./dashboard-theory-funnel";
 import { ChannelComparison } from "./dashboard-theory-compare-view";
+import { IntakeTest } from "./dashboard-intake-test-view";
 
 const THEME_RU = "ВП только на каналах с листовками";
 const THEME_EN = "Cross-promotion only on postcard channels";
@@ -301,6 +302,7 @@ export function DashboardTheories({
       )}
       {(tab === "active" || selected) && (
         <>
+          <IntakeTest ru={Boolean(ru)} />
           <h3 className="font-medium text-neutral-200">
             {ru
               ? "Результат ВП на листовках за период теста"

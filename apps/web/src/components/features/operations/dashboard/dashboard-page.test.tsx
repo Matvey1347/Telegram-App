@@ -14,6 +14,7 @@ import {
   getDashboardComparison,
   getDashboardTheoryEvidence,
   getDashboardTheories,
+  getDashboardIntakeTest,
   createDashboardTheory,
   completeDashboardTheory,
   type DashboardSummary,
@@ -36,6 +37,7 @@ vi.mock("@/lib/api", () => ({
   getDashboardComparison: vi.fn(),
   getDashboardTheoryEvidence: vi.fn(),
   getDashboardTheories: vi.fn(),
+  getDashboardIntakeTest: vi.fn(),
   createDashboardTheory: vi.fn(),
   completeDashboardTheory: vi.fn(),
   setDashboardRequestPrice: vi.fn(),
@@ -134,6 +136,12 @@ beforeEach(() => {
   vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(
     comparison.postcardTheory.selected,
   );
+  vi.mocked(getDashboardIntakeTest).mockResolvedValue({
+    sample: 500,
+    startedAt: null,
+    channels: [],
+    missing: [],
+  });
   vi.mocked(getDashboardTheories).mockResolvedValue({
     canManage: true,
     tests: [],
