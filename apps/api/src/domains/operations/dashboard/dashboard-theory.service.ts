@@ -80,7 +80,7 @@ export class DashboardTheoryService {
   }
 
   /** Test 2: channels by name (default three, `names` overrides), see INTAKE_TEST.md. */
-  async intakeTest(userId: string, names?: string) {
+  async intakeTest(userId: string, names?: string, since?: string) {
     const access = await this.authorization.require(userId, 'dashboard.view');
     const read = dashboardReadAccess(
       access.featureIds,
@@ -111,6 +111,7 @@ export class DashboardTheoryService {
       channels,
       groups,
       new Date(),
+      since && !Number.isNaN(Date.parse(since)) ? new Date(since) : undefined,
     );
   }
 

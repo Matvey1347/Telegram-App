@@ -8,10 +8,13 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 /**
  * Test 2 (docs/dashboard/INTAKE_TEST.md): a channel's test starts the moment
  * its INTAKE_SAMPLE-th admission is recorded; the whole test starts when every
- * channel got there. Windows are counted from the channel's own moment.
+ * channel got there. Only admissions after `since` count. Windows are counted
+ * from the channel's own moment.
  */
 export const INTAKE_SAMPLE = 500;
 const HOUR = 3_600_000;
+/** Admissions before this moment are history, not part of the test. */
+export const DEFAULT_INTAKE_SINCE = new Date('2026-12-18T00:00:00.000Z');
 export const INTAKE_WINDOWS = { day1: 24 * HOUR, week: 7 * 24 * HOUR } as const;
 
 /** Default test channels; each entry lists spellings of one channel name. */
@@ -87,14 +90,19 @@ export async function readIntakeTest(
   channels: Channel[],
   groups: string[][],
   now: Date,
+  since: Date = DEFAULT_INTAKE_SINCE,
 ): Promise<DashboardIntakeTest> {
   const { matched, missing } = matchIntakeChannels(channels, groups);
-  // Requests are admitted through invite links; a link known to need no
-  // approval is a plain join and does not count as an admission.
+  // Requests are admitted through invite links; only a link known to need no
+  // approval (createsJoinRequest = false) is a plain join. NULL (unknown)
+  // counts as an admission, like in mutual-promotion attribution.
   const memberWhere = (telegramChannelId: string) => ({
     workspaceId,
     telegramChannelId,
-    inviteLink: { createsJoinRequest: { not: false } },
+    joinedAt: { gte: since },
+    inviteLink: {
+      OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }],
+    },
   });
   const rows: DashboardIntakeChannel[] = [];
   for (const channel of matched) {

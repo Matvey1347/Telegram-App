@@ -1,5 +1,6 @@
 import {
   DEFAULT_INTAKE_CHANNELS,
+  DEFAULT_INTAKE_SINCE,
   INTAKE_SAMPLE,
   matchIntakeChannels,
   readIntakeTest,
@@ -84,6 +85,39 @@ describe('readIntakeTest', () => {
       left: 1,
     });
     expect(first.week).toMatchObject({ complete: true, left: 3 });
+  });
+
+  it('counts only admissions after the base date and treats NULL links as admissions', async () => {
+    const db = prisma({ a: 500, b: 500, c: 500 }) as never as {
+      telegramInviteLinkMember: { count: jest.Mock };
+    };
+    await readIntakeTest(
+      db as never,
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+    );
+    expect(db.telegramInviteLinkMember.count.mock.calls[0][0].where).toEqual({
+      workspaceId: 'w',
+      telegramChannelId: 'a',
+      joinedAt: { gte: DEFAULT_INTAKE_SINCE },
+      inviteLink: {
+        OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }],
+      },
+    });
+    const custom = new Date('2026-12-20T00:00:00Z');
+    await readIntakeTest(
+      db as never,
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+      custom,
+    );
+    expect(
+      db.telegramInviteLinkMember.count.mock.calls.at(-1)[0].where.joinedAt,
+    ).toEqual({ gte: custom });
   });
 
   it('has no start and no windows while a channel is below the sample', async () => {

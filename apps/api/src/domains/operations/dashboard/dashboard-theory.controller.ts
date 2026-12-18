@@ -46,8 +46,9 @@ export class DashboardTheoryController {
   intakeTest(
     @CurrentUser() user: JwtUser,
     @Query('channels') channels?: string,
+    @Query('since') since?: string,
   ) {
-    return this.service.intakeTest(user.sub, channels);
+    return this.service.intakeTest(user.sub, channels, since);
   }
 
   @Post()
