@@ -10,14 +10,25 @@ export type DashboardAdvertisingRevenue = {
   /** Allocated advertising revenue recognized in the workspace currency for the selected period. */
   advertisingRevenueForPeriod?: number;
   /** Actual ledger movements rather than placement-date recognition. */
-  cashFlowForPeriod?: { income: number; expenses: number; net: number };
+  cashFlowForPeriod?: {
+    income: number;
+    expenses: number;
+    net: number;
+    /** Part of `income` received from advertising (cash, by receipt date). */
+    advertising?: number;
+  };
 };
 
 export type DashboardHeadlineMoney = {
   revenuePerActiveSubscriber?: DisplayMoney;
   channelRevenue?: DisplayMoney;
   advertisingRevenue?: DisplayMoney;
-  cashFlow?: { income: DisplayMoney; expenses: DisplayMoney; net: DisplayMoney };
+  cashFlow?: {
+    income: DisplayMoney;
+    expenses: DisplayMoney;
+    net: DisplayMoney;
+    advertising?: DisplayMoney;
+  };
   financeMix?: {
     investments: DisplayMoney;
     reinvestments: DisplayMoney;

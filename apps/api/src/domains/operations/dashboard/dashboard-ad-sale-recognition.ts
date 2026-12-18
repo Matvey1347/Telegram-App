@@ -83,7 +83,7 @@ export function dashboardRecognitionRows<T extends DashboardReceipt>(
     unallocatedCash: 0,
     ambiguousCash: 0,
   };
-  const cashFlow = { income: 0, expenses: 0, net: 0 };
+  const cashFlow = { income: 0, expenses: 0, net: 0, advertising: 0 };
   const inPeriod = (date: Date) => date >= period.gte && date <= period.lte;
   for (const row of transactions) {
     const cashInPeriod = inPeriod(row.date);
@@ -95,8 +95,12 @@ export function dashboardRecognitionRows<T extends DashboardReceipt>(
         (!isDashboardInvestmentTransaction(row) &&
           !isDashboardBalanceAdjustmentTransaction(row)))
     ) {
-      if (row.type === 'income') cashFlow.income += amount;
-      else if (row.type === 'expense') cashFlow.expenses += amount;
+      if (row.type === 'income') {
+        cashFlow.income += amount;
+        // Advertising cash is a subset of income: same cash definition, ad rows only.
+        if (isDashboardAdvertisingRevenueTransaction(row, workspaceId))
+          cashFlow.advertising += amount;
+      } else if (row.type === 'expense') cashFlow.expenses += amount;
     }
     if (row.telegramAdSalePayment) {
       const recognition = splitAdSaleReceipt(row, workspaceId);
