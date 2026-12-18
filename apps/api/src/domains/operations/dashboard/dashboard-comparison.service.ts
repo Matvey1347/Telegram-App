@@ -9,6 +9,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
+import { readBotRequestConversion } from './dashboard-bot-request-conversion';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
 import {
   dashboardReadAccess,
@@ -281,10 +282,11 @@ export class DashboardComparisonService {
         },
         channels: channels.map((channel) => ({ ...channel, metrics: unknown })),
         sales: null,
+        botRequestConversion: null,
       };
     }
     const instantRange = comparisonInstantRange(range, timezone, now);
-    const [financial, movement, reachRows, sales] = await Promise.all([
+    const [financial, movement, reachRows, sales, botRequestConversion] = await Promise.all([
       access.finance
         ? this.financial(
             workspaceId,
@@ -319,6 +321,9 @@ export class DashboardComparisonService {
             this.conversion,
             access.finance,
           )
+        : null,
+      access.traffic
+        ? readBotRequestConversion(this.prisma, workspaceId, instantRange.from, instantRange.to)
         : null,
     ]);
     const rows = channels.map(({ id, title, photoUrl }) => {
@@ -374,6 +379,7 @@ export class DashboardComparisonService {
         breakEvenInvestment: replenishment.value,
       },
       sales,
+      botRequestConversion,
     };
   }
 

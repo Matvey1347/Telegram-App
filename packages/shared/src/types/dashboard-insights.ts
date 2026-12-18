@@ -132,6 +132,13 @@ export type DashboardComparisonPeriod = {
     averageCheck: number | null;
     repeatClients: number;
   } | null;
+  /** Bot join-request conversion of ad campaigns in the period: requests / views.
+   * `conversion` is a 0..1 ratio, null = no data (never a silent zero). */
+  botRequestConversion?: {
+    views: number | null;
+    requests: number | null;
+    conversion: number | null;
+  } | null;
 };
 
 export type DashboardPostcardFunnel = {
