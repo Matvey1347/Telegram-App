@@ -41,6 +41,12 @@ describe("EventMarker test-channel flag", () => {
     expect(screen.getByText("12 заявок")).toBeTruthy();
     expect(screen.getByText("9 подп.")).toBeTruthy();
   });
+  it("marks the day of a multi-day VP and stays silent for a one-day VP", () => {
+    const { rerender } = render(<EventMarker event={{ ...baseEvent, kind: "VP", crossPromotionDay: { index: 2, count: 3 } }} />);
+    expect(screen.getByTestId("vp-day-span")).toHaveTextContent("2/3");
+    rerender(<EventMarker event={{ ...baseEvent, kind: "VP", crossPromotionDay: { index: 1, count: 1 } }} />);
+    expect(screen.queryByTestId("vp-day-span")).toBeNull();
+  });
   it("hides views when no measurement exists", () => {
     render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />);
     expect(screen.queryByLabelText("Latest synced views")).toBeNull();

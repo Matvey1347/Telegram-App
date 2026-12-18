@@ -3,7 +3,7 @@ id: 288
 title: ВП: добавление партнёр-поста — честные коды отказа, русская ошибка в модалке, залипший claim
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 288
 depends: [286]
 links: cross-promotion-plans; замечания ревью #981; не блокеры, но владельцу нужна надёжность
