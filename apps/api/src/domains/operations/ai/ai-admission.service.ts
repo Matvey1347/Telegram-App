@@ -19,6 +19,7 @@ import { budgetPeriods, reservationCost } from './ai-pricing';
 import { operationFingerprint, type AiExecutionRequest } from './ai-admission-request';
 export { operationFingerprint, type AiExecutionRequest } from './ai-admission-request';
 
+@Injectable()
 export class AiAdmissionService {
   private readonly postingAdmissions = new Map<string, Promise<void>>();
 
