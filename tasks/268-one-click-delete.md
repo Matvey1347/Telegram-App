@@ -14,4 +14,4 @@ estimate: 3
 
 Срез Groshly: `FinanceConfirmModal` запускает действие сразу (архив счёта/категории/цели/инвестиции, удаление долга, транзакции, перевода, бюджета, чата ассистента, отмена платежа); диалог оставлен только для «Удалить все данные» и отката импорта (`requireConfirmation`).
 
-Осталось (follow-up): Groshly (`products/finance`: assistant chats, savings, privacy, investment detail), удаление бота/аккаунта в `telegram-bots`, `window.confirm`-подобные места, не использующие `ConfirmDeleteModal`.
+Осталось (follow-up): удаление бота/аккаунта в `telegram-bots`, `window.confirm`-подобные места, не использующие `ConfirmDeleteModal`.
