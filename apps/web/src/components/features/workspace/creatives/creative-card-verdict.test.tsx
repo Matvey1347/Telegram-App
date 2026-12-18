@@ -26,4 +26,12 @@ describe("creative card verdict", () => {
     show(entry(undefined));
     expect(screen.queryByText(/Creative:/)).toBeNull();
   });
+  it("names the funnel bottleneck step", () => {
+    show({ ...entry("bad"), performanceBottleneck: { bottleneck: "views_to_requests", status: "bottleneck" } });
+    expect(screen.getByText("Bottleneck: views → requests")).toBeTruthy();
+  });
+  it("shows no bottleneck line when none is found", () => {
+    show({ ...entry("good"), performanceBottleneck: { bottleneck: null, status: "ok" } });
+    expect(screen.queryByText(/Bottleneck:/)).toBeNull();
+  });
 });
