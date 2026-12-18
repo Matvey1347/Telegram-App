@@ -3,7 +3,7 @@ id: 8
 title: Воронка метрик: ссылки, креативы, удержание
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 80
 depends: [4, 7]
 links:

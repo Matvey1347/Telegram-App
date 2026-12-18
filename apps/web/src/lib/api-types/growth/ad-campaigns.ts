@@ -308,3 +308,15 @@ export type AdCampaignPerformanceSummary = {
   worstCampaigns: AdCampaign[];
   lastDailyAnalyticsSync?: DailyAnalyticsSyncRun | null;
 };
+
+export type AdCampaignRetentionPoint = {
+  days: number;
+  eligible: number;
+  retained: number;
+  rate: number | null;
+};
+
+export type AdCampaignRetention = {
+  joined: number;
+  retention: AdCampaignRetentionPoint[];
+};

@@ -1820,6 +1820,7 @@ model TelegramChannel {
   inviteLinks                   TelegramInviteLink[]
   inviteLinkSnapshots           TelegramInviteLinkSnapshot[]
   dailyStats                    TelegramChannelDailyStats[]
+  dailyReach                    TelegramChannelDailyReach[]
   adminLinks                    TelegramChannelAdminLink[]
   sourceAccesses                TelegramChannelSourceAccess[]
   dataSources                   TelegramChannelDataSource[]
@@ -2438,6 +2439,25 @@ model TelegramChannelDailyStats {
   telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
+
+  @@unique([telegramChannelId, date])
+}
+
+/// Per publication day (UTC): views the day's posts had at 24/48/72h. Average = viewsNh / postsNh.
+model TelegramChannelDailyReach {
+  id                String   @id @default(cuid())
+  telegramChannelId String
+  date              DateTime
+  postsCount        Int      @default(0)
+  posts24h          Int      @default(0)
+  views24h          Int      @default(0)
+  posts48h          Int      @default(0)
+  views48h          Int      @default(0)
+  posts72h          Int      @default(0)
+  views72h          Int      @default(0)
+  computedAt        DateTime @default(now()) @updatedAt
+
+  telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   @@unique([telegramChannelId, date])
 }

@@ -3,7 +3,7 @@ id: 2174
 title: Единый UX модалок Telegram: удаление одного и выбранных постов
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 2174
 depends: [2173]
 links: задача 2173
