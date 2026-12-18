@@ -3,7 +3,7 @@ id: 56
 title: Evals для AI-функций и агентов
 project: nexeloq
 stage: 3
-status: in_progress
+status: accepting
 order: 102
 depends: [9]
 links: 
