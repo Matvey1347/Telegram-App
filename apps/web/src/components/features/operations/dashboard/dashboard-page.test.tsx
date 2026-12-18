@@ -380,6 +380,8 @@ describe("dashboard", () => {
     page();
     const grid = await screen.findByRole("button", { name: /Postcard grid/ });
     expect(grid).toHaveTextContent("100");
+    expect(grid).toHaveTextContent("Natural change");
+    expect(grid).toHaveTextContent("-40");
     expect(grid).toHaveTextContent("50");
     expect(grid).toHaveTextContent("-10");
     expect(grid).toHaveTextContent("In the red after VP");

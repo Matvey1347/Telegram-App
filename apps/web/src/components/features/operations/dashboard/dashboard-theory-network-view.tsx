@@ -150,8 +150,10 @@ function Metrics({ summary, ru }: { summary: TheoryNetworkSummary; ru: boolean }
   const cells = [
     [ru ? "На начало периода" : "At period start", num(summary.start)],
     [
-      ru ? "Отписалось само (без впущенных ВП)" : "Left on their own (excl. VP joiners)",
-      num(summary.naturalChange == null ? null : -summary.naturalChange),
+      ru
+        ? "Естественное изменение (без впущенных ВП)"
+        : "Natural change (excl. VP joiners)",
+      num(summary.naturalChange, true),
     ],
     [ru ? "Заявок на ВП" : "VP requests", num(summary.requests)],
   ];

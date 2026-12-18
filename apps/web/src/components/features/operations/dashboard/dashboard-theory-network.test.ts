@@ -44,6 +44,13 @@ describe("summarizeTheoryChannels", () => {
     });
   });
 
+  it("keeps the sign of natural change: positive when the grid grew on its own", () => {
+    const grown = ch("A", {
+      funnel: { ...ch("A").funnel, naturalChange: 40 },
+    });
+    expect(summarizeTheoryChannels([grown]).naturalChange).toBe(40);
+  });
+
   it("is minus when the grid shrank even with VP inflow", () => {
     const s = summarizeTheoryChannels([
       ch("A", { endSubscribers: 900 }),

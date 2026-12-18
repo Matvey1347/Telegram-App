@@ -6,7 +6,7 @@ import type { DashboardPostcardEvidence } from "@telegram-system/shared";
  * one missing channel value makes that total null.
  *
  * - start / end: subscribers at period start / end.
- * - naturalChange: change without VP joiners who stayed, so VP leavers never
+ * - naturalChange: signed net change (end - start - VP joiners who stayed), not a count of departures: no total-departure data per channel exists, so VP leavers never
  *   count as natural departures.
  * - requests: VP requests made in the period.
  * - change = end - start; verdict "plus" when the grid grew after VP.
