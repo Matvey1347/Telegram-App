@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
@@ -22,6 +23,7 @@ import { rollbackPlacements } from './cross-promotion-placement-rollback';
 
 @Injectable()
 export class CrossPromotionPlanSchedulingService {
+  private readonly logger = new Logger(CrossPromotionPlanSchedulingService.name);
   private readonly placementPublisher: CrossPromotionPlacementPublisher;
   private readonly replacement: CrossPromotionPlacementReplacement;
 
@@ -56,41 +58,53 @@ export class CrossPromotionPlanSchedulingService {
     id: string,
     dto: CreateCrossPromotionPlanDto,
   ) {
-    const added = await this.plans.unsentAdditions(userId, id, dto);
-    if (!added.length) return this.plans.updateCompleted(userId, id, dto);
+    if (!(await this.plans.unsentAdditions(userId, id, dto)).length)
+      return this.plans.updateCompleted(userId, id, dto);
     await this.plans.validateForScheduling(userId, dto);
-    const keys = new Set(
-      added.map((slot) => `${slot.publicationId}:${slot.placement.telegramChannelId}`),
-    );
-    const publisherOnlyAdded = publisherPublications(dto)
-      .map((publication) => ({
-        ...publication,
-        placements: publication.placements.filter((placement) =>
-          keys.has(`${publication.id}:${placement.telegramChannelId}`),
-        ),
-      }))
-      .filter((publication) => publication.placements.length);
+    // One request at a time: a repeat (double click, retry) is refused here,
+    // before it can schedule a second post for the same slot.
+    const claim = await this.plans.claimAddition(userId, id);
     const created: ScheduledPost[] = [];
     try {
-      await this.placementPublisher.schedulePosts(
-        userId,
-        {
-          ...dto,
-          publicationPost: {
-            ...dto.publicationPost,
-            publisherPublications: publisherOnlyAdded,
+      // Under the claim: a request that finished meanwhile already stored its slot.
+      const added = await this.plans.unsentAdditions(userId, id, dto);
+      if (added.length) {
+        const keys = new Set(
+          added.map((slot) => `${slot.publicationId}:${slot.placement.telegramChannelId}`),
+        );
+        const publisherOnlyAdded = publisherPublications(dto)
+          .map((publication) => ({
+            ...publication,
+            placements: publication.placements.filter((placement) =>
+              keys.has(`${publication.id}:${placement.telegramChannelId}`),
+            ),
+          }))
+          .filter((publication) => publication.placements.length);
+        await this.placementPublisher.schedulePosts(
+          userId,
+          {
+            ...dto,
+            publicationPost: {
+              ...dto.publicationPost,
+              publisherPublications: publisherOnlyAdded,
+            },
           },
-        },
-        created,
-        () => undefined,
-        added.length,
-        new AbortController().signal,
-        false,
-      );
-      return await this.plans.updateCompleted(userId, id, dto, created);
+          created,
+          () => undefined,
+          added.length,
+          new AbortController().signal,
+          false,
+        );
+      }
+      return await this.plans.updateCompleted(userId, id, dto, { links: created, claim });
     } catch (error) {
       // The plan never recorded these posts: leave none of them in Telegram.
-      await rollbackPlacements(this.telegramChannels, userId, created);
+      const retained = await rollbackPlacements(this.telegramChannels, userId, created);
+      if (retained.length)
+        this.logger.error(
+          `Posts of an unrecorded partner post could not be removed: ${retained.map((post) => post.managedPostId).join(', ')}`,
+        );
+      await this.plans.releaseAddition(userId, id, claim).catch(() => undefined);
       throw error;
     }
   }

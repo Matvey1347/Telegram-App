@@ -121,6 +121,7 @@ function historicalPlan(
   const save = (
     publisherPublications: ReturnType<typeof publication>[],
     addedLinks: ReturnType<typeof link>[] = [],
+    claimed = true,
   ) =>
     service.updateCompleted('user-1', 'plan-1', {
       kind: 'DIRECT_MUTUAL',
@@ -130,7 +131,10 @@ function historicalPlan(
       targets: [],
       scheduledAt: past,
       publicationPost: { ...content, publisherPublications },
-    } as never, addedLinks);
+    } as never, {
+      links: addedLinks,
+      ...(claimed && addedLinks.length > 0 && { claim: { previousStatus: 'SCHEDULED' as const, revision: 1 } }),
+    });
   return { save, prisma, current, service };
 }
 
@@ -583,7 +587,7 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     });
 
     it('records the new slot with its scheduled post and keeps the others untouched', async () => {
-      const { save, prisma } = historicalPlan('SCHEDULED');
+      const { save, prisma } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
 
       await save(
         [first, publication('second', 'publisher-1', future), third],
@@ -602,7 +606,7 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     });
 
     it('still refuses moving an unsent publication in the same save', async () => {
-      const { save, prisma } = historicalPlan('SCHEDULED');
+      const { save, prisma } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
 
       await expect(
         save(
@@ -613,8 +617,17 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
       expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
     });
 
+    it('never records posts for a claim the plan no longer holds', async () => {
+      const { save, prisma } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING', revision: 2 });
+
+      await expect(
+        save([first, publication('second', 'publisher-1', future), third], [newLink]),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    });
+
     it('does not excuse a new slot the scheduled post does not belong to', async () => {
-      const { save, prisma } = historicalPlan('SCHEDULED');
+      const { save, prisma } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
 
       await expect(
         save(

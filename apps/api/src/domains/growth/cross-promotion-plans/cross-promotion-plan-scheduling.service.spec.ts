@@ -110,6 +110,10 @@ function setup() {
       .fn()
       .mockResolvedValue({ ...plan, status: 'SCHEDULED' }),
     unsentAdditions: jest.fn().mockResolvedValue([]),
+    claimAddition: jest
+      .fn()
+      .mockResolvedValue({ previousStatus: 'ACTIVE', revision: 7 }),
+    releaseAddition: jest.fn().mockResolvedValue(undefined),
     updateCompleted: jest.fn().mockResolvedValue({ ...plan, status: 'ACTIVE' }),
   };
   // Posts that outlive their creating transaction, like rows in the database.
@@ -589,7 +593,7 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
     it('schedules only the new slot in Telegram, then records it in the plan', async () => {
       const { service, plans, telegram } = setup();
-      plans.unsentAdditions.mockResolvedValueOnce([addedThird]);
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
 
       await service.addPlacements('user-1', 'plan-1', started);
 
@@ -605,7 +609,10 @@ describe('CrossPromotionPlanSchedulingService', () => {
         'user-1',
         'plan-1',
         started,
-        [expect.objectContaining({ managedPostId: 'post-1', publicationId: 'third' })],
+        {
+          links: [expect.objectContaining({ managedPostId: 'post-1', publicationId: 'third' })],
+          claim: { previousStatus: 'ACTIVE', revision: 7 },
+        },
       );
       expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
     });
@@ -617,12 +624,60 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
       expect(telegram.createManagedPost).not.toHaveBeenCalled();
       expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+      expect(plans.claimAddition).not.toHaveBeenCalled();
       expect(plans.updateCompleted).toHaveBeenCalledWith('user-1', 'plan-1', started);
+    });
+
+    it('refuses a repeated request while the first one holds the plan, so only one post is created', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      plans.claimAddition
+        .mockResolvedValueOnce({ previousStatus: 'ACTIVE', revision: 7 })
+        .mockRejectedValueOnce(new Error('already being changed'));
+
+      const results = await Promise.allSettled([
+        service.addPlacements('user-1', 'plan-1', started),
+        service.addPlacements('user-1', 'plan-1', started),
+      ]);
+
+      expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected']);
+      expect(telegram.createManagedPost).toHaveBeenCalledTimes(1);
+      expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
+      expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+    });
+
+    it('creates nothing when the slot was stored by a request that finished first', async () => {
+      const { service, plans, telegram } = setup();
+      // The pre-check still sees the slot as new; under the claim it is stored.
+      plans.unsentAdditions
+        .mockResolvedValueOnce([addedThird])
+        .mockResolvedValueOnce([]);
+
+      await service.addPlacements('user-1', 'plan-1', started);
+
+      expect(telegram.createManagedPost).not.toHaveBeenCalled();
+      expect(plans.updateCompleted).toHaveBeenCalledWith('user-1', 'plan-1', started, {
+        links: [],
+        claim: { previousStatus: 'ACTIVE', revision: 7 },
+      });
+    });
+
+    it('gives the plan back after a failure', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      telegram.scheduleManagedPost.mockRejectedValueOnce(new Error('Telegram refused'));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow();
+
+      expect(plans.releaseAddition).toHaveBeenCalledWith('user-1', 'plan-1', {
+        previousStatus: 'ACTIVE',
+        revision: 7,
+      });
     });
 
     it('removes the new post when Telegram cannot schedule it', async () => {
       const { service, plans, telegram } = setup();
-      plans.unsentAdditions.mockResolvedValueOnce([addedThird]);
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
       telegram.scheduleManagedPost.mockRejectedValueOnce(new Error('Telegram refused'));
 
       await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow('Telegram refused');
@@ -635,7 +690,7 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
     it('removes the new post when the plan refuses to record it', async () => {
       const { service, plans, telegram } = setup();
-      plans.unsentAdditions.mockResolvedValueOnce([addedThird]);
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
       plans.updateCompleted.mockRejectedValueOnce(new Error('changed meanwhile'));
 
       await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow('changed meanwhile');

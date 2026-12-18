@@ -33,11 +33,7 @@ import {
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
-import {
-  checkHistoricalSave,
-  recordedLinks,
-  rethrowStaleWrite,
-} from './cross-promotion-unsent-slot-guard';
+import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion-completed-save';
 import { renamePlansLinks } from './cross-promotion-placement-binding';
 
 type CounterBaseline = {
@@ -238,10 +234,6 @@ export class CrossPromotionPlansService {
     );
   }
 
-  unsentAdditions(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
-    return this.workspace(userId).then((ws) => this.placements.unsentAdditions(ws, id, dto));
-  }
-
   async claimRescheduling(
     userId: string,
     id: string,
@@ -380,114 +372,22 @@ export class CrossPromotionPlansService {
     userId: string,
     id: string,
     dto: CreateCrossPromotionPlanDto,
-    addedLinks: ScheduledPlacement[] = [],
+    addition?: CompletedSaveAddition,
   ) {
     const workspaceId = await this.workspace(userId);
-    const existing = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId },
-      select: {
-        id: true,
-        status: true,
-        scheduledAt: true,
-        baselineTargetCounters: true,
-        placementPostIds: true,
-        publicationPost: true,
-        publisherChannelIds: true,
-        revision: true,
-      },
-    });
-    if (!existing)
-      throw new NotFoundException('Cross-promotion plan not found');
-    if (
-      existing.status === 'CANCELLED' ||
-      existing.scheduledAt.getTime() > Date.now()
-    ) {
-      throw new BadRequestException(
-        'Only historical promotions can be updated without rescheduling',
-      );
-    }
-    const storedPlacements = json<ScheduledPlacement[]>(
-      existing.placementPostIds,
-      [],
-    );
-    if (
-      existing.status === 'DRAFT' ||
-      (existing.status === 'ACTIVE' && !storedPlacements.length)
-    ) {
-      throw new BadRequestException(
-        'This promotion has no scheduled posts. Activate it to create the publications first',
-      );
-    }
-    dto = await checkHistoricalSave(this.prisma, workspaceId, existing, dto, Date.now(), addedLinks);
-    const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
-    const nextDeletionAt = nextPublisherDeletionAt(dto.publicationPost);
-    const livePlacements = [...storedPlacements, ...addedLinks];
-    const managedPosts = livePlacements.length
-      ? await this.prisma.telegramManagedPost.findMany({
-          where: {
-            workspaceId,
-            id: {
-              in: livePlacements.map((placement) => placement.managedPostId),
-            },
-          },
-          select: { id: true, telegramRemoteStatus: true },
-        })
-      : [];
-    const hasLiveManagedPost = managedPosts.some(
-      (post) => post.telegramRemoteStatus !== 'AUTO_DELETED',
-    );
-    const remainsActive = Boolean(nextDeletionAt || hasLiveManagedPost);
-    const previousBaselines = new Map(
-      json<CounterBaseline[]>(existing.baselineTargetCounters, []).map(
-        (baseline) => [baseline.inviteLinkId, baseline],
-      ),
-    );
-    const partnerPublicationAt = firstPartnerPublicationAt(dto);
-    const baselineTargetCounters: CounterBaseline[] = normalized.links.map(
-      (link) => {
-        // If a dedicated link did not exist before the corrected partner
-        // placement began, none of its counters can predate that placement.
-        // The original baseline may have been captured later during a failed
-        // historical re-schedule and must not erase genuine arrivals.
-        if (
-          partnerPublicationAt &&
-          link.createdAt.getTime() >= partnerPublicationAt.getTime()
-        ) {
-          return { inviteLinkId: link.id, joinedCount: 0, requestedCount: 0 };
-        }
-        const previous = previousBaselines.get(link.id);
-        return (
-          previous ?? {
-            inviteLinkId: link.id,
-            joinedCount: link.joinedCount,
-            requestedCount: link.requestedCount,
-          }
-        );
-      },
-    );
-    const write = this.prisma.crossPromotionPlan.update({
-      where: { id, revision: existing.revision },
-      data: {
-        advertiserId: dto.advertiserId || null,
-        partnerTelegramUsername: dto.partnerTelegramUsername?.trim() || null,
-        kind: dto.kind,
-        title: dto.title.trim(),
-        publisherChannelIds: normalized.publisherChannelIds,
-        targets: dto.targets as unknown as Prisma.InputJsonValue,
-        publicationPost: dto.publicationPost,
-        placementPostIds: recordedLinks(dto),
-        baselineTargetCounters,
-        trackingEndsAt: dto.trackingEndsAt
-          ? new Date(dto.trackingEndsAt)
-          : null,
-        status: remainsActive ? 'ACTIVE' : 'COMPLETED',
-        nextDueAt: nextDeletionAt,
-        lastError: null,
-      },
-    });
-    const updated = await write.catch(rethrowStaleWrite);
-    if (addedLinks.length) notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
-    return this.readService.shape(workspaceId, updated);
+    return saveCompletedPlan(this.prisma, this.readService, workspaceId, id, dto, addition);
+  }
+
+  unsentAdditions(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
+    return this.workspace(userId).then((ws) => this.placements.unsentAdditions(ws, id, dto));
+  }
+
+  claimAddition(userId: string, id: string) {
+    return this.workspace(userId).then((ws) => this.placements.claimAddition(ws, id));
+  }
+
+  releaseAddition(userId: string, id: string, claim: NonNullable<CompletedSaveAddition['claim']>) {
+    return this.workspace(userId).then((ws) => this.placements.releaseAddition(ws, id, claim));
   }
 
   /**
