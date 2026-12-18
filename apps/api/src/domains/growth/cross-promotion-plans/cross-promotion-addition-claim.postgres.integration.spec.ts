@@ -71,6 +71,40 @@ integration('addition claim on PostgreSQL', () => {
     winner(await race());
   });
 
+  it('refuses preflight when the claim token is not the current token', async () => {
+    const claim = await store.claimAddition(workspaceId, planId);
+    await expect(
+      store.preflightAddition(
+        workspaceId,
+        planId,
+        {} as never,
+        { ...claim, token: randomUUID() },
+        [],
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+  });
+
+  it('refuses preflight for a full rescheduling claim even with the same token', async () => {
+    const claim = await store.claimAddition(workspaceId, planId);
+    const row = await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { claimType: 'RESCHEDULING' },
+    });
+    await expect(
+      store.preflightAddition(
+        workspaceId,
+        planId,
+        {} as never,
+        { ...claim, revision: row.revision },
+        [],
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+  });
+
   it('allows one takeover after five minutes and fences the old owner', async () => {
     const old = await store.claimAddition(workspaceId, planId);
     await db.crossPromotionPlan.update({
