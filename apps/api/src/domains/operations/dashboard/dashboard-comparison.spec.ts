@@ -350,7 +350,11 @@ describe('dashboard comparison', () => {
         ][]
       )
         .map(([query]) => query)
-        .filter((query) => query.sql.includes('TelegramPostMetricSnapshot'));
+        .filter(
+          (query) =>
+            query.sql.includes('TelegramPostMetricSnapshot') &&
+            query.sql.includes('age(hours'),
+        );
       expect(reachQueries).toHaveLength(3);
       for (const query of reachQueries)
         expect(query.values).toContainEqual(now);

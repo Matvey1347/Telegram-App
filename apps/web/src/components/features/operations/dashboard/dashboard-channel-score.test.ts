@@ -88,33 +88,102 @@ describe("scoreChannels", () => {
     expect(byId.good.score).toBeGreaterThanOrEqual(MAIN_SCORE);
   });
 
-  it("drops missing parts and renormalises weights", () => {
-    const [row] = scoreChannels(
+  it("scores from a single available part instead of dropping the channel", () => {
+    const rows = scoreChannels(
       data(
         { a: { reach72: 150 }, b: { reach72: 100 } },
         { a: before, b: before },
         {},
       ),
     );
-    expect(row.score).toBeNull();
+    expect(rows.map((r) => [r.id, r.score])).toEqual([
+      ["a", 100],
+      ["b", 50],
+    ]);
   });
 
-  it("scores from two parts and lists unscored channels last without rank", () => {
+  it("scores from two parts and lists unscored channels last with no class", () => {
     const rows = scoreChannels(
       data(
         {
           a: { reach72: 100, earned: 90, breakEvenInvestment: 30 },
-          b: { reach72: 100 },
-          c: {},
+          b: {},
+          c: { reach72: 100 },
         },
         { a: before, b: before, c: before },
         {},
       ),
     );
-    expect(rows[0]).toMatchObject({ id: "a", score: 75, rank: null });
-    expect(rows.slice(1).every((r) => r.score == null && r.klass == null)).toBe(
-      true,
-    );
+    expect(rows.map((r) => [r.id, r.score])).toEqual([
+      ["a", 75],
+      ["c", 50],
+      ["b", null],
+    ]);
+    expect(rows[2]).toMatchObject({ klass: null, rank: null });
+  });
+
+  describe("sparse history fallback (estimate)", () => {
+    const withEstimate = (
+      current: M,
+      est: Record<string, unknown>,
+      prevEst: Record<string, unknown> | null,
+      start: number | null = null,
+    ) => {
+      const d = data({ a: current }, { a: {} }, { a: start });
+      d.periods[0].channels[0].estimate = est as never;
+      if (prevEst) d.periods[1].channels[0].estimate = prevEst as never;
+      return scoreChannels(d)[0];
+    };
+    const est = {
+      startSubscribers: 1000,
+      left: null,
+      joined: null,
+      observedDays: 0,
+      totalDays: 30,
+      reach: null,
+    };
+
+    it("views come from the wide-window reach when 24/48/72h samples are missing", () => {
+      const row = withEstimate({}, { ...est, reach: 150 }, { ...est, reach: 100 });
+      expect(row.raw.viewsChange).toBe(0.5);
+      expect(row.parts.views).toBe(100);
+      expect(row.estimated).toContain("views");
+    });
+
+    it("unsubscribes come from observed days scaled to the period and the history start", () => {
+      const row = withEstimate({}, { ...est, left: 50, joined: 10 }, null);
+      expect(row.raw.unsubShare).toBe(0.05);
+      expect(row.parts.unsub).toBe(75);
+      expect(row.estimated).toContain("unsub");
+    });
+
+    it("payback and price use the estimated net loss at the dashboard request price", () => {
+      const row = withEstimate(
+        { earned: 120, requestPrice: 2 },
+        { ...est, left: 50, joined: 10 },
+        null,
+      );
+      expect(row.raw.costPer1000).toBe(80);
+      expect(row.raw.payback).toBe(1.5);
+      expect(row.estimated).toEqual(expect.arrayContaining(["payback", "price"]));
+    });
+
+    it("opening subscribers fall back to the nearest snapshot", () => {
+      const row = withEstimate({ unsubscribed: -20 }, est, null);
+      expect(row.raw.unsubShare).toBe(0.02);
+      expect(row.estimated).not.toContain("unsub");
+    });
+
+    it("strict metrics win over the estimate", () => {
+      const row = withEstimate(
+        { unsubscribed: -10, breakEvenInvestment: 5 },
+        { ...est, left: 500 },
+        null,
+        1000,
+      );
+      expect(row.raw.unsubShare).toBe(0.01);
+      expect(row.estimated).toEqual([]);
+    });
   });
 
   it("is empty without periods and gives no best/worst for equal scores", () => {
