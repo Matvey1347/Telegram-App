@@ -3,7 +3,7 @@ id: 283
 title: Дашборд, тест 1: только сетка «Листовки», с реальными заявками на ВП
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 283
 depends: []
 links: dashboard; theories
