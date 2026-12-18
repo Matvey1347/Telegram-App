@@ -139,6 +139,11 @@ function DashboardPageContent() {
         <DashboardTheories
           evidence={comparison.data?.postcardTheory}
           period={period}
+          photos={Object.fromEntries(
+            (comparison.data?.periods ?? []).flatMap((p) =>
+              p.channels.map((c) => [c.id, c.photoUrl] as const),
+            ),
+          )}
         />
         {comparison.isLoading && (
           <Card>

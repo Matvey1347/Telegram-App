@@ -14,7 +14,7 @@ import {
   getDashboardComparison,
   getDashboardTheoryEvidence,
   getDashboardTheories,
-  createDashboardTheory,
+  telegramChannelNetworksApi,
   completeDashboardTheory,
   type DashboardSummary,
 } from "@/lib/api";
@@ -36,7 +36,7 @@ vi.mock("@/lib/api", () => ({
   getDashboardComparison: vi.fn(),
   getDashboardTheoryEvidence: vi.fn(),
   getDashboardTheories: vi.fn(),
-  createDashboardTheory: vi.fn(),
+  telegramChannelNetworksApi: { listOptions: vi.fn() },
   completeDashboardTheory: vi.fn(),
   setDashboardRequestPrice: vi.fn(),
 }));
@@ -138,6 +138,9 @@ beforeEach(() => {
     canManage: true,
     tests: [],
   });
+  vi.mocked(telegramChannelNetworksApi.listOptions).mockResolvedValue([
+    { id: "n1", name: "Postcard grid", channels: [{ id: "ch1" }] },
+  ]);
 });
 function page() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -341,15 +344,22 @@ describe("dashboard", () => {
     expect(funnel).toHaveTextContent("5,000");
     expect(funnel).toHaveTextContent("1%");
     expect(funnel).toHaveTextContent("60%");
-    vi.mocked(createDashboardTheory).mockResolvedValue({
-      id: "t",
-      title: "Postcards",
-      startedOn: "2026-11-01",
-      endedOn: null,
-      outcome: null,
+    expect(
+      screen.queryByRole("button", { name: "Start experiment" }),
+    ).not.toBeInTheDocument();
+    vi.mocked(getDashboardTheories).mockResolvedValue({
+      canManage: true,
+      tests: [
+        {
+          id: "t",
+          title: "Postcards",
+          startedOn: "2026-11-01",
+          endedOn: null,
+          outcome: null,
+        },
+      ],
     });
-    fireEvent.click(screen.getByRole("button", { name: "Start experiment" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    page();
     expect(await screen.findByText("In progress")).toBeInTheDocument();
     vi.mocked(completeDashboardTheory).mockResolvedValue({
       id: "t",
@@ -365,6 +375,22 @@ describe("dashboard", () => {
     expect(
       screen.getByRole("button", { name: "Completed (1)" }),
     ).toBeInTheDocument();
+  });
+  it("shows the grid picture and opens its channels on click", async () => {
+    page();
+    const grid = await screen.findByRole("button", { name: /Postcard grid/ });
+    expect(grid).toHaveTextContent("100");
+    expect(grid).toHaveTextContent("Left (excl. VP joiners)");
+    expect(grid).toHaveTextContent("Natural change");
+    expect(grid).toHaveTextContent("-40");
+    expect(grid).toHaveTextContent("50");
+    expect(grid).toHaveTextContent("-10");
+    expect(grid).toHaveTextContent("In the red after VP");
+    expect(screen.queryByTestId("theory-network-channels")).toBeNull();
+    fireEvent.click(grid);
+    const channels = await screen.findByTestId("theory-network-channels");
+    expect(channels).toHaveTextContent("Postcard news");
+    expect(grid).toHaveAttribute("aria-expanded", "true");
   });
   it("shows summary errors without hiding the other sections", async () => {
     vi.mocked(getDashboardSummary)
