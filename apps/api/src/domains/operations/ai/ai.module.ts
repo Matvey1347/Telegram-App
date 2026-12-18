@@ -12,6 +12,8 @@ import { AiUsageRetentionService } from './ai-usage-retention.service';
 import { AiUsageController } from './ai-usage.controller';
 import { AgentDecisionService } from './agent-decision.service';
 import { AgentToolRunner } from './agent-tool-runner';
+import { SalesAgentService } from './sales-agent.service';
+import { ContentAgentService } from './content-agent.service';
 
 @Module({
   controllers: [AiUsageController],
@@ -28,6 +30,8 @@ import { AgentToolRunner } from './agent-tool-runner';
     AiUsageRetentionService,
     AgentDecisionService,
     AgentToolRunner,
+    SalesAgentService,
+    ContentAgentService,
   ],
   exports: [
     AiDeploymentConfig,
@@ -35,6 +39,7 @@ import { AgentToolRunner } from './agent-tool-runner';
     AiUsageRetentionService,
     AgentDecisionService,
     AgentToolRunner,
+    SalesAgentService,
   ],
 })
 export class AiModule {}
