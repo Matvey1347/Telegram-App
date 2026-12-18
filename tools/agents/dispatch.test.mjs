@@ -100,6 +100,16 @@ test("a second tick waits while the lock is held, a stale lock is replaced", asy
   assert.equal((await import("node:fs")).readFileSync(join(dir, "own"), "utf8"), "other:token", "never removes another tick's lock");
 });
 
+test("prod checks run only in the Test workspace, never in the owner's Business workspace", () => {
+  const task = { id: 1, title: "публикация тест", body: "b" };
+  for (const lane of ["build", "verify", "finish"]) {
+    const text = brief(lane, task, "abc");
+    assert.doesNotMatch(text, /главном business workspace/, lane);
+    assert.match(text, /ТОЛЬКО в workspace Test/, lane);
+    assert.match(text, /Business никаких тестовых записей/, lane);
+  }
+});
+
 test("brief tells executors not to wait for TDD seam confirmation", () => {
   const text = brief("build", { id: 1, title: "t", body: "b" }, "abc");
   assert.match(text, /Автономный режим/);

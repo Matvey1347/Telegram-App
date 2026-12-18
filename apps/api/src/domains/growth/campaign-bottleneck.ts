@@ -71,3 +71,8 @@ export function aggregateBottleneckInputs(items: BottleneckInput[]): BottleneckI
     subscribers: sum((i) => i.subscribers), retention7d: weight ? retained / weight : null,
   };
 }
+
+/** Bottleneck of one creative from every campaign it ran in. */
+export function creativeBottleneck(items: BottleneckInput[]): BottleneckResult {
+  return detectFunnelBottleneck(aggregateBottleneckInputs(items));
+}

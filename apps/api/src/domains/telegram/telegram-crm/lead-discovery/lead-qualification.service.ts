@@ -15,6 +15,7 @@ import type {
 } from '@telegram-system/shared';
 import { acquirePostgresTransactionLock } from '../../../../prisma/postgres-advisory-lock';
 import { AiGateway } from '../../../operations/ai/ai-gateway';
+import { UNTRUSTED_DATA_RULE } from '../../../operations/ai/untrusted-content';
 import { TelegramLeadPreparationContext } from './lead-preparation-context.service';
 import {
   TelegramLeadPreparationReadService,
@@ -182,7 +183,7 @@ export class TelegramLeadQualificationService {
         operationId: input.operationId,
         mode: 'MANUAL',
         businessObjectId,
-        instructions: LEAD_QUALIFICATION_INSTRUCTIONS,
+        instructions: `${LEAD_QUALIFICATION_INSTRUCTIONS} ${UNTRUSTED_DATA_RULE}`,
         input: JSON.stringify({
           contextVersion: current.contextVersion,
           project: current.candidate.title,
