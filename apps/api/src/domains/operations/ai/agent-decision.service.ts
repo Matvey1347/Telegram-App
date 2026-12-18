@@ -1,0 +1,79 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  type AgentAutonomyLevel,
+  isAgentAutonomyLevel,
+  resolveAgentAction,
+} from './agent-autonomy';
+
+export interface AgentDecisionInput {
+  workspaceId: string;
+  agentKey: string;
+  tool: string;
+  reason: string;
+  cost: number;
+  budgetLeft: number | null;
+  input?: Prisma.InputJsonValue;
+  aiOperationId?: string;
+}
+
+const MAX_LIST = 100;
+
+/** Append-only journal of agent decisions; level is per workspace and agent, default L0. */
+@Injectable()
+export class AgentDecisionService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getLevel(
+    workspaceId: string,
+    agentKey: string,
+  ): Promise<AgentAutonomyLevel> {
+    const row = await this.prisma.agentAutonomy.findUnique({
+      where: { workspaceId_agentKey: { workspaceId, agentKey } },
+    });
+    return isAgentAutonomyLevel(row?.level) ? row.level : 'L0';
+  }
+
+  async setLevel(
+    workspaceId: string,
+    agentKey: string,
+    level: AgentAutonomyLevel,
+    actorUserId: string,
+  ) {
+    if (!isAgentAutonomyLevel(level))
+      throw new BadRequestException('Unknown autonomy level');
+    return this.prisma.agentAutonomy.upsert({
+      where: { workspaceId_agentKey: { workspaceId, agentKey } },
+      create: { workspaceId, agentKey, level, updatedByUserId: actorUserId },
+      update: { level, updatedByUserId: actorUserId },
+    });
+  }
+
+  async record(input: AgentDecisionInput) {
+    const level = await this.getLevel(input.workspaceId, input.agentKey);
+    const action = resolveAgentAction(level, input);
+    return this.prisma.agentDecision.create({
+      data: {
+        workspaceId: input.workspaceId,
+        agentKey: input.agentKey,
+        tool: input.tool,
+        reason: input.reason,
+        input: input.input,
+        autonomyLevel: level,
+        action,
+        status: action === 'EXECUTE' ? 'APPROVED' : 'PENDING',
+        cost: input.cost,
+        aiOperationId: input.aiOperationId,
+      },
+    });
+  }
+
+  list(workspaceId: string, opts: { agentKey?: string; take?: number } = {}) {
+    return this.prisma.agentDecision.findMany({
+      where: { workspaceId, ...(opts.agentKey && { agentKey: opts.agentKey }) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(opts.take ?? 50, MAX_LIST),
+    });
+  }
+}

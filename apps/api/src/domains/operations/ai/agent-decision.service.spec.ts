@@ -1,0 +1,77 @@
+import { AgentDecisionService } from './agent-decision.service';
+
+function setup() {
+  const prisma = {
+    agentAutonomy: { findUnique: jest.fn(), upsert: jest.fn() },
+    agentDecision: {
+      create: jest.fn(({ data }: { data: object }) =>
+        Promise.resolve({ id: 'd1', ...data }),
+      ),
+      findMany: jest.fn(),
+    },
+  };
+  return { prisma, service: new AgentDecisionService(prisma as never) };
+}
+
+describe('AgentDecisionService', () => {
+  it('defaults an unconfigured agent to L0', async () => {
+    const { prisma, service } = setup();
+    prisma.agentAutonomy.findUnique.mockResolvedValue(null);
+    await expect(service.getLevel('w1', 'ads')).resolves.toBe('L0');
+  });
+
+  it('rejects an unknown level', async () => {
+    const { service } = setup();
+    await expect(
+      service.setLevel('w1', 'ads', 'L9' as never, 'u1'),
+    ).rejects.toThrow();
+  });
+
+  it('journals who, what, why, cost and the policy outcome', async () => {
+    const { prisma, service } = setup();
+    prisma.agentAutonomy.findUnique.mockResolvedValue({ level: 'L2' });
+    const row = await service.record({
+      workspaceId: 'w1',
+      agentKey: 'ads',
+      tool: 'schedulePost',
+      reason: 'low reach',
+      cost: 0.5,
+      budgetLeft: 5,
+      input: { postId: 'p' },
+    });
+    expect(row.action).toBe('AWAIT_CONFIRMATION');
+    expect(prisma.agentDecision.create).toHaveBeenCalledWith({
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+      data: expect.objectContaining({
+        workspaceId: 'w1',
+        agentKey: 'ads',
+        tool: 'schedulePost',
+        reason: 'low reach',
+        autonomyLevel: 'L2',
+        action: 'AWAIT_CONFIRMATION',
+        status: 'PENDING',
+      }),
+    });
+  });
+
+  it('marks an executable decision as APPROVED and lists workspace-scoped', async () => {
+    const { prisma, service } = setup();
+    prisma.agentAutonomy.findUnique.mockResolvedValue({ level: 'L3' });
+    const row = await service.record({
+      workspaceId: 'w1',
+      agentKey: 'ads',
+      tool: 't',
+      reason: 'r',
+      cost: 1,
+      budgetLeft: 5,
+    });
+    expect(row.status).toBe('APPROVED');
+    await service.list('w1', { agentKey: 'ads', take: 500 });
+    expect(prisma.agentDecision.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workspaceId: 'w1', agentKey: 'ads' },
+        take: 100,
+      }),
+    );
+  });
+});
