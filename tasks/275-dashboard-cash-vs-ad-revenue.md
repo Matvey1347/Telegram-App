@@ -3,7 +3,7 @@ id: 275
 title: Дашборд: сверить Поступления в потоке с заработанным на рекламе
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 275
 depends: [274]
 links: docs/telegram/AD_REVENUE_VS_CASH.md
