@@ -3,7 +3,7 @@ id: 280
 title: ВП: добавление партнёр-поста в уже идущий ВП (хотфикс)
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 280
 depends: []
 links: hotfix; cross-promotion-plans; Task 27 срез 7в
