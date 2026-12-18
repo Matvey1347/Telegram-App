@@ -35,6 +35,7 @@ import { formatDashboardDate, type DashboardPeriod } from "./dashboard-period";
 
 import { EvidenceTable } from "./dashboard-theory-evidence";
 import { FunnelTable } from "./dashboard-theory-funnel";
+import { ChannelComparison } from "./dashboard-theory-compare-view";
 
 const THEME_RU = "ВП только на каналах с листовками";
 const THEME_EN = "Cross-promotion only on postcard channels";
@@ -321,6 +322,7 @@ export function DashboardTheories({
               <>
                 <EvidenceTable periods={[selectedEvidence]} ru={Boolean(ru)} />
                 <FunnelTable period={selectedEvidence} ru={Boolean(ru)} />
+                <ChannelComparison period={selectedEvidence} ru={Boolean(ru)} />
               </>
             )
           )}
