@@ -169,7 +169,7 @@ export async function checkHistoricalSave(
 ): Promise<CreateCrossPromotionPlanDto> {
   // Never release or overwrite a claim held by a running Telegram change.
   if (existing.status === 'RESCHEDULING')
-    throw saveRefusal('CROSS_PROMOTION_PLAN_BUSY');
+    throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
   const storedPost = json<CrossPromotionPlacementPost>(
     existing.publicationPost,
     {} as CrossPromotionPlacementPost,

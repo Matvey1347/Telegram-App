@@ -15,11 +15,7 @@ import { API_MUTATION_EVENT } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 const identityTranslation = (key: string) => key;
-import {
-  TELEGRAM_POSTS_ERROR_KEYS,
-  crossPromotionSaveRefusalText,
-  isCrossPromotionSaveRefusal,
-} from "@telegram-system/shared";
+import { TELEGRAM_POSTS_ERROR_KEYS } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 
 type ToastTone = NonNullable<ToastItem["tone"]>;
@@ -473,12 +469,11 @@ export function ToastProvider({ children }: PropsWithChildren) {
       }
       // A refusal written for the owner is shown in their language, without
       // the technical code and correlation id meant for support.
-      const ownerFacing = isCrossPromotionSaveRefusal(detail.code);
+      const ownerFacing = detail.code === "CROSS_PROMOTION_UNSENT_SLOT_CHANGE";
       handle.fail({
         title: detail.title,
-        message: isCrossPromotionSaveRefusal(detail.code)
-          ? crossPromotionSaveRefusalText(detail.code, locale)
-          : locale === "ru" &&
+        message:
+          (locale === "ru" || ownerFacing) &&
           detail.code &&
           detail.code in TELEGRAM_POSTS_ERROR_KEYS
             ? t(

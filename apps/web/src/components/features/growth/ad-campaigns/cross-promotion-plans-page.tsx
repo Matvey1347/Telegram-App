@@ -192,10 +192,9 @@ function CrossPromotionPlansContent({
         // A new plan is created by a server job, which no closed page stops.
         case "SCHEDULE_NEW":
           return workspaceId ? scheduleJob(payload, workspaceId) : scheduleJob(payload);
-        // A new partner post of a running promotion goes to Telegram too.
-        case "ADD_PLACEMENTS":
-          return crossPromotionPlansApi.addPlacements(plan!.id, payload);
-        case "SAVE_HISTORY":
+        // The server saves a started promotion and schedules any new future
+        // partner post in Telegram in this one call.
+        case "SAVE_STARTED":
           return crossPromotionPlansApi.updateCompleted(plan!.id, payload);
         // Replacing the posts of a saved plan is a server job as well.
         case "RESCHEDULE_ALL":

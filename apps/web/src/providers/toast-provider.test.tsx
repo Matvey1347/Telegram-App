@@ -273,8 +273,9 @@ describe("ToastProvider", () => {
       });
     });
 
+    // The test has no translation catalog: the key proves the text is translated.
     expect(
-      await screen.findByText(/has not been published yet/),
+      await screen.findByText("telegramPosts.errors.crossPromotionUnsentSlotChange"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Correlation ID/)).not.toBeInTheDocument();
     expect(screen.queryByText(/CROSS_PROMOTION_UNSENT_SLOT_CHANGE/)).not.toBeInTheDocument();

@@ -1,4 +1,12 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  badRequest,
+  StructuredHttpException,
+} from '../../../common/http/structured-http-error';
 import { Prisma } from '@prisma/client';
 import type {
   CrossPromotionPlacementPost,
@@ -192,7 +200,7 @@ export class CrossPromotionPlanPlacementStore {
     if (row.status === 'CANCELLED')
       throw saveRefusal('CROSS_PROMOTION_PLAN_CANCELLED');
     if (revision === undefined && row.status === 'RESCHEDULING')
-      throw saveRefusal('CROSS_PROMOTION_PLAN_BUSY');
+      throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     if (!placements.length) return placements;
     const existingPosts = await this.prisma.telegramManagedPost.findMany({
@@ -217,12 +225,22 @@ export class CrossPromotionPlanPlacementStore {
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId, status: { not: 'CANCELLED' } },
       select: {
+        status: true,
         scheduledAt: true,
         publicationPost: true,
         publisherChannelIds: true,
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    // A draft or a plan whose first post is still ahead is saved by its own
+    // routes, which answer for it; only a started plan takes added posts.
+    if (
+      !['SCHEDULED', 'ACTIVE', 'COMPLETED', 'RESCHEDULING'].includes(
+        row.status,
+      ) ||
+      row.scheduledAt.getTime() > Date.now()
+    )
+      return [];
     return addedUnsentSlots(row, dto);
   }
 
@@ -246,8 +264,24 @@ export class CrossPromotionPlanPlacementStore {
           select: { revision: true },
         })
       : [];
-    if (!row || !taken.length)
-      throw saveRefusal('CROSS_PROMOTION_PLAN_BUSY');
+    if (!row || !taken.length) {
+      // Say which: another change is running (try again), or no post can be
+      // added to this promotion any more.
+      const busy = await this.prisma.crossPromotionPlan.findFirst({
+        where: { id, workspaceId, status: 'RESCHEDULING' },
+        select: { id: true },
+      });
+      if (busy || row)
+        throw new StructuredHttpException(HttpStatus.CONFLICT, {
+          code: 'CROSS_PROMOTION_PLAN_HELD',
+          message:
+            'The promotion is being changed right now, try again in a moment',
+        });
+      throw badRequest(
+        'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+        'A post can no longer be added to this promotion',
+      );
+    }
     return {
       previousStatus: row.status as 'SCHEDULED' | 'ACTIVE' | 'COMPLETED',
       revision: taken[0].revision,
@@ -258,7 +292,10 @@ export class CrossPromotionPlanPlacementStore {
   async releaseAddition(
     workspaceId: string,
     id: string,
-    claim: NonNullable<CompletedSaveAddition['claim']>,
+    claim: {
+      previousStatus: 'SCHEDULED' | 'ACTIVE' | 'COMPLETED';
+      revision: number;
+    },
   ) {
     await this.prisma.crossPromotionPlan.updateMany({
       where: { id, workspaceId, status: 'RESCHEDULING', revision: claim.revision },
@@ -306,7 +343,7 @@ export class CrossPromotionPlanPlacementStore {
       select: { revision: true },
     });
     if (!claimed) {
-      throw saveRefusal('CROSS_PROMOTION_PLAN_BUSY');
+      throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
     }
     return claimed.revision;
   }

@@ -108,69 +108,6 @@ const messages = {
   "telegram.posts.count.posts": "Posts: {count}",
   "telegram.posts.error.generic":
     "Could not complete this Telegram posts action.",
-  "telegramPosts.errors.channelNotFound":
-    "This Telegram channel no longer exists.",
-  "telegramPosts.errors.postNotFound": "This post no longer exists.",
-  "telegramPosts.errors.groupNotFound": "This post group no longer exists.",
-  "telegramPosts.errors.titleRequired": "Internal title is required.",
-  "telegramPosts.errors.assignedMemberRequired": "Assign a workspace member.",
-  "telegramPosts.errors.contentRequired":
-    "Add Telegram text or at least one image.",
-  "telegramPosts.errors.invalidSchedule":
-    "Enter a valid publication date and time.",
-  "telegramPosts.errors.scheduleInPast":
-    "Publication time must be in the future.",
-  "telegramPosts.errors.publicationSlotInvalid":
-    "The publication slot is unavailable or does not match the selected time.",
-  "telegramPosts.errors.publicationSlotOccupied":
-    "This publication slot is already used by another post.",
-  "telegramPosts.errors.invalidTimezone": "The selected timezone is invalid.",
-  "telegramPosts.errors.alreadyInTargetChannel":
-    "This post is already in the selected channel.",
-  "telegramPosts.errors.groupAlreadyInTargetChannel":
-    "This group is already in the selected channel.",
-  "telegramPosts.errors.publishFailed": "Telegram could not publish this post.",
-  "telegramPosts.errors.imageUnavailable":
-    "The image could not be downloaded. Check the image link or upload it again, then retry.",
-  "telegramPosts.errors.importRowInvalid":
-    "An import row contains invalid data.",
-  "telegramPosts.errors.notEditable": "This post cannot be edited.",
-  "telegramPosts.errors.notScheduled": "This post is not scheduled.",
-  "telegramPosts.errors.batchLimitExceeded":
-    "Too many posts were selected for one operation.",
-  "telegramPosts.errors.imagesNotEditable":
-    "Images cannot be changed after sending or scheduling.",
-  "telegramPosts.errors.mediaNotReplaceable":
-    "Telegram media cannot be replaced for this post.",
-  "telegramPosts.errors.publishSourceUnavailable":
-    "Connect an account or bot with posting access to this channel.",
-  "telegramPosts.errors.otherBotEditRefused":
-    "The bot that sent this post is unavailable, and another bot could not edit it. Text and buttons are unchanged: restore the sending bot's rights or republish the post.",
-  "telegramPosts.errors.otherBotEditPartial":
-    "Telegram updated part of the post through another bot but refused the rest. The post in Telegram now differs from this app: restore the sending bot's rights or republish the post.",
-  "telegramPosts.errors.telegramReferenceMissing":
-    "The Telegram message reference is missing.",
-  "telegramPosts.errors.plannerRangeInvalid":
-    "The planner date range is invalid.",
-  "telegramPosts.errors.plannerNoAssignments":
-    "The planner did not create any assignments.",
-  "telegramPosts.errors.plannerFormatNotFound":
-    "The planner format no longer exists.",
-  "telegramPosts.errors.plannerSlotNotFound":
-    "The planner slot no longer exists.",
-  "telegramPosts.errors.calendarRangeInvalid":
-    "Select a valid calendar date range.",
-  "telegramPosts.errors.calendarRangeTooLarge":
-    "The selected calendar range is too large.",
-  "telegramPosts.errors.manualLinkBlocked":
-    "A Telegram link cannot be attached to this post.",
-  "telegramPosts.errors.linkInvalid": "Enter a valid Telegram post link.",
-  "telegramPosts.errors.linkChannelMismatch":
-    "This Telegram link belongs to another channel.",
-  "telegramPosts.errors.mediaUrlInvalid": "An image URL is invalid.",
-  "telegramPosts.errors.mediaEmpty": "An image is empty.",
-  "telegramPosts.errors.mediaTooLarge": "An image is too large.",
-  "telegramPosts.errors.mediaInvalid": "Telegram could not process an image.",
   "telegram.posts.support.addPosts": "Add posts",
   "telegram.posts.support.planPreview": "Plan preview",
   "telegram.posts.support.selectedPosts": "Selected posts",

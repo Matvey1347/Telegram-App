@@ -658,6 +658,28 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
       expect(added.map((slot) => slot.publicationId)).toEqual(['third']);
     });
 
+    it('reports no additions for a plan that has not started, so the save names its own refusal', async () => {
+      const dto = {
+        publisherChannelIds: ['publisher-1'],
+        scheduledAt: past,
+        publicationPost: {
+          ...content,
+          publisherPublications: [
+            first,
+            publication('second', 'publisher-1', future),
+            third,
+          ],
+        },
+      } as never;
+      for (const stored of [
+        { status: 'DRAFT' },
+        { status: 'SCHEDULED', scheduledAt: new Date(future) },
+      ]) {
+        const { service } = historicalPlan('SCHEDULED', stored);
+        expect(await service.unsentAdditions('user-1', 'plan-1', dto)).toEqual([]);
+      }
+    });
+
     it('refuses with a translatable code, not a bare message', async () => {
       const { save } = historicalPlan('SCHEDULED');
 

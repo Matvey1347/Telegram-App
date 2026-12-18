@@ -2,19 +2,22 @@ import {
   classifyPlanSave,
   type CreateCrossPromotionPlanPayload,
   type CrossPromotionPlan,
-  type SaveRoute,
 } from "@telegram-system/shared";
 
+export type CrossPromotionSavePath = "SCHEDULE_NEW" | "RESCHEDULE_ALL" | "SAVE_STARTED";
+
 /**
- * The one save router of the VP form. The classifier names the path; a
- * refused save still goes to the server, which owns the refusal text and the
+ * The one save router of the VP form. The classifier names the path. A
+ * started promotion goes to one server call that records history and
+ * schedules any new future partner post in Telegram; a save the classifier
+ * refuses goes there too, because the server owns the refusal text and the
  * fresh Telegram state (the cached plan may be a minute old).
  */
 export function crossPromotionSavePath(
   plan: CrossPromotionPlan | null,
   payload: CreateCrossPromotionPlanPayload,
   now = Date.now(),
-): Exclude<SaveRoute, "REFUSE"> {
+): CrossPromotionSavePath {
   const { route } = classifyPlanSave(plan, payload, now);
-  return route === "REFUSE" ? "SAVE_HISTORY" : route;
+  return route === "SCHEDULE_NEW" || route === "RESCHEDULE_ALL" ? route : "SAVE_STARTED";
 }

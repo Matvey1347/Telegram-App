@@ -58,7 +58,7 @@ export class CrossPromotionPublicationTimeMoveService {
     if (plan.status === 'CANCELLED')
       throw saveRefusal('CROSS_PROMOTION_PLAN_CANCELLED');
     if (plan.status === 'RESCHEDULING')
-      throw saveRefusal('CROSS_PROMOTION_PLAN_BUSY');
+      throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
     const publication = (
       plan.publicationPost as CrossPromotionPlacementPost
     ).publisherPublications?.find((item) => item.id === publicationId);

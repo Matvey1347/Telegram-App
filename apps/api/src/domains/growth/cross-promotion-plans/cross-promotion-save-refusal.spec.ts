@@ -16,15 +16,10 @@ describe('saveRefusal', () => {
     });
   });
 
-  it.each(Object.values(CROSS_PROMOTION_SAVE_REFUSALS))(
-    'has ru and uk texts',
-    (texts) => {
-      expect(texts.ru).toMatch(/[а-яё]/i);
-      expect(texts.uk).toMatch(/[а-яіїєґ]/i);
-      for (const text of [texts.en, texts.ru, texts.uk])
-        expect(text).not.toMatch(/CROSS_PROMOTION|[A-Z]{3,}_[A-Z_]+/);
-    },
-  );
+  it('every refusal has English text without a raw code', () => {
+    for (const { en } of Object.values(CROSS_PROMOTION_SAVE_REFUSALS))
+      expect(en).not.toMatch(/[A-Z]{3,}_[A-Z_]+/);
+  });
 });
 
 describe('claimAddition', () => {
@@ -53,7 +48,11 @@ describe('claimAddition', () => {
   });
 
   it('answers a plan that is busy with the one coded refusal', async () => {
-    const mock = jest.fn().mockResolvedValue(null);
+    // No claimable plan, but one is held by a running change.
+    const mock = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'plan' });
     const prisma = {
       crossPromotionPlan: { findFirst: mock, updateManyAndReturn: jest.fn() },
     };
@@ -64,7 +63,7 @@ describe('claimAddition', () => {
         {} as never,
       ).claimAddition('ws', 'plan'),
     ).rejects.toMatchObject({
-      response: { code: 'CROSS_PROMOTION_PLAN_BUSY' },
+      response: { code: 'CROSS_PROMOTION_PLAN_HELD' },
     });
   });
 });

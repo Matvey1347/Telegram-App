@@ -141,6 +141,20 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "TELEGRAM_POST_MEDIA_TOO_LARGE",
   "TELEGRAM_POST_MEDIA_INVALID",
   "TELEGRAM_POST_MEDIA_ALBUM_INVALID",
+  "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
+  "CROSS_PROMOTION_PLAN_NOT_FOUND",
+  "CROSS_PROMOTION_PLAN_HELD",
+  "CROSS_PROMOTION_PLAN_CANCELLED",
+  "CROSS_PROMOTION_PLAN_CHANGED",
+  "CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE",
+  "CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE",
+  "CROSS_PROMOTION_PLAN_INVALID",
+  "CROSS_PROMOTION_PLACEMENT_FAILED",
+  "CROSS_PROMOTION_PLACEMENT_NEEDS_CHECK",
+  "CROSS_PROMOTION_PLACEMENT_NOT_SCHEDULED",
+  "CROSS_PROMOTION_SCHEDULE_FAILED",
+  "CROSS_PROMOTION_CLEANUP_FAILED",
+  "CROSS_PROMOTION_STREAM_RETIRED",
 ] as const;
 
 export type TelegramPostsErrorCode =
@@ -203,6 +217,34 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
   TELEGRAM_POST_MEDIA_TOO_LARGE: "telegramPosts.errors.mediaTooLarge",
   TELEGRAM_POST_MEDIA_INVALID: "telegramPosts.errors.mediaInvalid",
   TELEGRAM_POST_MEDIA_ALBUM_INVALID: "telegramPosts.errors.mediaInvalid",
+  CROSS_PROMOTION_UNSENT_SLOT_CHANGE:
+    "telegramPosts.errors.crossPromotionUnsentSlotChange",
+  CROSS_PROMOTION_PLAN_NOT_FOUND:
+    "telegramPosts.errors.crossPromotionPlanNotFound",
+  CROSS_PROMOTION_PLAN_HELD:
+    "telegramPosts.errors.crossPromotionPlanHeld",
+  CROSS_PROMOTION_PLAN_CANCELLED:
+    "telegramPosts.errors.crossPromotionPlanCancelled",
+  CROSS_PROMOTION_PLAN_CHANGED:
+    "telegramPosts.errors.crossPromotionPlanChanged",
+  CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE:
+    "telegramPosts.errors.crossPromotionPlanBusy",
+  CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE:
+    "telegramPosts.errors.crossPromotionNotSchedulable",
+  CROSS_PROMOTION_PLAN_INVALID:
+    "telegramPosts.errors.crossPromotionPlanInvalid",
+  CROSS_PROMOTION_PLACEMENT_FAILED:
+    "telegramPosts.errors.crossPromotionPlacementFailed",
+  CROSS_PROMOTION_PLACEMENT_NEEDS_CHECK:
+    "telegramPosts.errors.crossPromotionPlacementNeedsCheck",
+  CROSS_PROMOTION_PLACEMENT_NOT_SCHEDULED:
+    "telegramPosts.errors.crossPromotionPlacementNotScheduled",
+  CROSS_PROMOTION_SCHEDULE_FAILED:
+    "telegramPosts.errors.crossPromotionScheduleFailed",
+  CROSS_PROMOTION_CLEANUP_FAILED:
+    "telegramPosts.errors.crossPromotionCleanupFailed",
+  CROSS_PROMOTION_STREAM_RETIRED:
+    "telegramPosts.errors.crossPromotionStreamRetired",
 };
 import type {
   TelegramAdSaleComputedPaymentStatus,

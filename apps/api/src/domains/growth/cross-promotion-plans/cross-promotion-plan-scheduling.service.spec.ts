@@ -617,6 +617,24 @@ describe('CrossPromotionPlanSchedulingService', () => {
       expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
     });
 
+    it('asks for the scheduling permission only when it schedules a post', async () => {
+      const { service, plans } = setup();
+      const authorize = jest.fn().mockResolvedValue(undefined);
+
+      await service.addPlacements('user-1', 'plan-1', started, authorize);
+      expect(authorize).not.toHaveBeenCalled();
+
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      await service.addPlacements('user-1', 'plan-1', started, authorize);
+      expect(authorize).toHaveBeenCalledTimes(1);
+
+      authorize.mockRejectedValueOnce(new Error('forbidden'));
+      await expect(
+        service.addPlacements('user-1', 'plan-1', started, authorize),
+      ).rejects.toThrow('forbidden');
+      expect(plans.claimAddition).toHaveBeenCalledTimes(1);
+    });
+
     it('saves a plan with no new future slot without touching Telegram', async () => {
       const { service, plans, telegram } = setup();
 

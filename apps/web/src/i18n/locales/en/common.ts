@@ -481,6 +481,97 @@ const common = {
   "notifications.settings.autopilotEvents.PLANNING_OR_PUBLICATION_FAILURE": "Planning or publication failed",
   "notifications.settings.autopilotEvents.WEEKLY_REPLENISHMENT": "Weekly replenishment completed",
   "notifications.settings.autopilotEvents.WEEKLY_REPORT": "Weekly channel report",
+  "telegramPosts.errors.channelNotFound":
+    "This Telegram channel no longer exists.",
+  "telegramPosts.errors.postNotFound": "This post no longer exists.",
+  "telegramPosts.errors.groupNotFound": "This post group no longer exists.",
+  "telegramPosts.errors.titleRequired": "Internal title is required.",
+  "telegramPosts.errors.assignedMemberRequired": "Assign a workspace member.",
+  "telegramPosts.errors.contentRequired":
+    "Add Telegram text or at least one image.",
+  "telegramPosts.errors.invalidSchedule":
+    "Enter a valid publication date and time.",
+  "telegramPosts.errors.scheduleInPast":
+    "Publication time must be in the future.",
+  "telegramPosts.errors.publicationSlotInvalid":
+    "The publication slot is unavailable or does not match the selected time.",
+  "telegramPosts.errors.publicationSlotOccupied":
+    "This publication slot is already used by another post.",
+  "telegramPosts.errors.invalidTimezone": "The selected timezone is invalid.",
+  "telegramPosts.errors.alreadyInTargetChannel":
+    "This post is already in the selected channel.",
+  "telegramPosts.errors.groupAlreadyInTargetChannel":
+    "This group is already in the selected channel.",
+  "telegramPosts.errors.publishFailed": "Telegram could not publish this post.",
+  "telegramPosts.errors.imageUnavailable":
+    "The image could not be downloaded. Check the image link or upload it again, then retry.",
+  "telegramPosts.errors.importRowInvalid":
+    "An import row contains invalid data.",
+  "telegramPosts.errors.notEditable": "This post cannot be edited.",
+  "telegramPosts.errors.notScheduled": "This post is not scheduled.",
+  "telegramPosts.errors.batchLimitExceeded":
+    "Too many posts were selected for one operation.",
+  "telegramPosts.errors.imagesNotEditable":
+    "Images cannot be changed after sending or scheduling.",
+  "telegramPosts.errors.mediaNotReplaceable":
+    "Telegram media cannot be replaced for this post.",
+  "telegramPosts.errors.publishSourceUnavailable":
+    "Connect an account or bot with posting access to this channel.",
+  "telegramPosts.errors.otherBotEditRefused":
+    "The bot that sent this post is unavailable, and another bot could not edit it. Text and buttons are unchanged: restore the sending bot's rights or republish the post.",
+  "telegramPosts.errors.otherBotEditPartial":
+    "Telegram updated part of the post through another bot but refused the rest. The post in Telegram now differs from this app: restore the sending bot's rights or republish the post.",
+  "telegramPosts.errors.telegramReferenceMissing":
+    "The Telegram message reference is missing.",
+  "telegramPosts.errors.plannerRangeInvalid":
+    "The planner date range is invalid.",
+  "telegramPosts.errors.plannerNoAssignments":
+    "The planner did not create any assignments.",
+  "telegramPosts.errors.plannerFormatNotFound":
+    "The planner format no longer exists.",
+  "telegramPosts.errors.plannerSlotNotFound":
+    "The planner slot no longer exists.",
+  "telegramPosts.errors.calendarRangeInvalid":
+    "Select a valid calendar date range.",
+  "telegramPosts.errors.calendarRangeTooLarge":
+    "The selected calendar range is too large.",
+  "telegramPosts.errors.manualLinkBlocked":
+    "A Telegram link cannot be attached to this post.",
+  "telegramPosts.errors.linkInvalid": "Enter a valid Telegram post link.",
+  "telegramPosts.errors.linkChannelMismatch":
+    "This Telegram link belongs to another channel.",
+  "telegramPosts.errors.mediaUrlInvalid": "An image URL is invalid.",
+  "telegramPosts.errors.mediaEmpty": "An image is empty.",
+  "telegramPosts.errors.mediaTooLarge": "An image is too large.",
+  "telegramPosts.errors.mediaInvalid": "Telegram could not process an image.",
+  "telegramPosts.errors.crossPromotionUnsentSlotChange":
+    "This post has not been published yet, so it can't be moved or removed with this save. Change it in the post's own schedule so Telegram is updated too.",
+  "telegramPosts.errors.crossPromotionPlanNotFound":
+    "This promotion no longer exists.",
+  "telegramPosts.errors.crossPromotionPlanHeld":
+    "This promotion is being changed right now. Try again in a moment.",
+  "telegramPosts.errors.crossPromotionPlanCancelled":
+    "This promotion is cancelled and can no longer be edited.",
+  "telegramPosts.errors.crossPromotionPlanChanged":
+    "The promotion changed while you were editing. Reload it and try again.",
+  "telegramPosts.errors.crossPromotionPlanBusy":
+    "The promotion is busy right now. Try again in a moment.",
+  "telegramPosts.errors.crossPromotionNotSchedulable":
+    "Posts of this promotion could not be scheduled.",
+  "telegramPosts.errors.crossPromotionPlanInvalid":
+    "Check the promotion fields: some data is not valid.",
+  "telegramPosts.errors.crossPromotionPlacementFailed":
+    "A post could not be scheduled in Telegram.",
+  "telegramPosts.errors.crossPromotionPlacementNeedsCheck":
+    "A post was left outside the promotion. Check the channel schedule.",
+  "telegramPosts.errors.crossPromotionPlacementNotScheduled":
+    "A post was not scheduled. Save the promotion again.",
+  "telegramPosts.errors.crossPromotionScheduleFailed":
+    "The promotion could not be scheduled. Try again.",
+  "telegramPosts.errors.crossPromotionCleanupFailed":
+    "Old posts could not be removed from Telegram. Try again.",
+  "telegramPosts.errors.crossPromotionStreamRetired":
+    "This page is out of date. Refresh the page and try again.",
 } as const satisfies TranslationCatalog;
 
 export default common;

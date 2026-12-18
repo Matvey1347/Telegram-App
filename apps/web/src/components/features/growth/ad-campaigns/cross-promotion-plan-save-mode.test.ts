@@ -95,10 +95,9 @@ describe("classifyPlanSave", () => {
 });
 
 describe("crossPromotionSavePath", () => {
-  it("leaves a refused save to the server, which holds the live Telegram state", () => {
-    expect(
-      crossPromotionSavePath(running(sent, unsent), form([sent, { ...unsent, at: LATER }]), NOW),
-    ).toBe("SAVE_HISTORY");
+  it("sends a started plan, even a refused save, to the one server save", () => {
+    expect(crossPromotionSavePath(running(sent, unsent), form([sent, { ...unsent, at: LATER }]), NOW)).toBe("SAVE_STARTED");
+    expect(crossPromotionSavePath(running(sent, unsent), form([sent, unsent, { id: "c", at: LATER }]), NOW)).toBe("SAVE_STARTED");
   });
   it("routes the rest as the classifier says", () => {
     expect(crossPromotionSavePath(null, form([unsent]), NOW)).toBe("SCHEDULE_NEW");
