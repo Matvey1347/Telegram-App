@@ -28,7 +28,10 @@ import {
   RESCHEDULING_TIMEOUT_MS,
 } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
-import { addedUnsentSlots, checkHistoricalSave } from './cross-promotion-unsent-slot-guard';
+import {
+  addedUnsentSlots,
+  checkHistoricalSave,
+} from './cross-promotion-unsent-slot-guard';
 import { saveRefusal } from './cross-promotion-save-refusal';
 import type { CompletedSaveAddition } from './cross-promotion-completed-save';
 
@@ -253,11 +256,27 @@ export class CrossPromotionPlanPlacementStore {
     added: ReturnType<typeof addedUnsentSlots>,
   ) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId, status: 'RESCHEDULING', revision: claim.revision },
-      select: { status: true, scheduledAt: true, publicationPost: true, publisherChannelIds: true, placementPostIds: true },
+      where: {
+        id,
+        workspaceId,
+        status: 'RESCHEDULING',
+        revision: claim.revision,
+      },
+      select: {
+        status: true,
+        scheduledAt: true,
+        publicationPost: true,
+        publisherChannelIds: true,
+        placementPostIds: true,
+      },
     });
     if (!row) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
-    await checkHistoricalSave(this.prisma, workspaceId, { ...row, status: claim.previousStatus }, dto, Date.now(),
+    await checkHistoricalSave(
+      this.prisma,
+      workspaceId,
+      { ...row, status: claim.previousStatus },
+      dto,
+      Date.now(),
       added.map(({ publicationId, placement }) => ({
         publicationId,
         telegramChannelId: placement.telegramChannelId,

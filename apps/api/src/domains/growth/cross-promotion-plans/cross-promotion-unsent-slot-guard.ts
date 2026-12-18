@@ -232,8 +232,10 @@ export async function checkHistoricalSave(
       ? dto.publicationPost.publisherPublications![0].id
       : slot.publicationId;
     if (
-      after && Date.parse(slot.placement.scheduledAt) > now &&
-      textFor(storedPost, slot.publicationId) !== textFor(publicationPost, nextId) &&
+      after &&
+      Date.parse(slot.placement.scheduledAt) > now &&
+      textFor(storedPost, slot.publicationId) !==
+        textFor(publicationPost, nextId) &&
       slotLinks(links, slot, stored).length === 0
     )
       throw saveRefusal('CROSS_PROMOTION_UNSENT_SLOT_CHANGE');

@@ -389,7 +389,9 @@ export class CrossPromotionPlansService {
     claim: NonNullable<CompletedSaveAddition['claim']>,
     added: Awaited<ReturnType<CrossPromotionPlanPlacementStore['unsentAdditions']>>,
   ) {
-    return this.workspace(userId).then((ws) => this.placements.preflightAddition(ws, id, dto, claim, added));
+    return this.workspace(userId).then((ws) =>
+      this.placements.preflightAddition(ws, id, dto, claim, added),
+    );
   }
 
   claimAddition(userId: string, id: string) {

@@ -633,7 +633,9 @@ describe('CrossPromotionPlanSchedulingService', () => {
       plans.unsentAdditions.mockResolvedValue([addedThird]);
       plans.preflightAddition.mockRejectedValueOnce(new Error('unsafe change'));
 
-      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toThrow('unsafe change');
+      await expect(
+        service.addPlacements('user-1', 'plan-1', started),
+      ).rejects.toThrow('unsafe change');
       expect(telegram.createManagedPost).not.toHaveBeenCalled();
       expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
       expect(plans.releaseAddition).toHaveBeenCalled();
