@@ -7,7 +7,7 @@
 export const CROSS_PROMOTION_SAVE_REFUSALS = {
   CROSS_PROMOTION_UNSENT_SLOT_CHANGE: {
     status: 400,
-    en: "This post has not been published yet, so it can't be moved or removed with this save. Change it in the post's own schedule so Telegram is updated too.",
+    en: "This post has not been published yet, so it can't be changed with this save. Change it in the post's own schedule so Telegram is updated too.",
   },
   CROSS_PROMOTION_PLAN_HELD: {
     status: 409,

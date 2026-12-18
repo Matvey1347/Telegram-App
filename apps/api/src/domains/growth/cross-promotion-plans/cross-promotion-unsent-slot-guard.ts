@@ -222,11 +222,34 @@ export async function checkHistoricalSave(
       Date.parse(placement.scheduledAt) > now,
   );
   const links = json<ScheduledPost[]>(existing.placementPostIds, []);
+  const textFor = (post: CrossPromotionPlacementPost, id: string) =>
+    id === LEGACY_PUBLICATION_ID
+      ? post.text
+      : post.publisherPublications?.find((item) => item.id === id)?.post.text;
+  for (const [key, slot] of stored) {
+    const after = next.get(key);
+    const nextId = legacy
+      ? dto.publicationPost.publisherPublications![0].id
+      : slot.publicationId;
+    if (
+      after &&
+      Date.parse(slot.placement.scheduledAt) > now &&
+      textFor(storedPost, slot.publicationId) !==
+        textFor(publicationPost, nextId) &&
+      slotLinks(links, slot, stored).length === 0
+    )
+      throw saveRefusal('CROSS_PROMOTION_UNSENT_SLOT_CHANGE');
+  }
   const touched = [...stored]
     .filter(([key, slot]) => {
       const after = next.get(key)?.placement;
+      const nextId = legacy
+        ? dto.publicationPost.publisherPublications![0].id
+        : slot.publicationId;
       return (
         !after ||
+        textFor(storedPost, slot.publicationId) !==
+          textFor(publicationPost, nextId) ||
         instant(after.scheduledAt) !== instant(slot.placement.scheduledAt) ||
         // An earlier deadline could delete a post before it goes out.
         (instant(after.deleteAt) !== instant(slot.placement.deleteAt) &&

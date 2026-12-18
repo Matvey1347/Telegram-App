@@ -83,6 +83,7 @@ export class CrossPromotionPlanSchedulingService {
       // Under the claim: a request that finished meanwhile already stored its slot.
       const added = await this.plans.unsentAdditions(userId, id, dto);
       if (added.length) {
+        await this.plans.preflightAddition(userId, id, dto, claim, added);
         const keys = new Set(
           added.map((slot) => `${slot.publicationId}:${slot.placement.telegramChannelId}`),
         );
