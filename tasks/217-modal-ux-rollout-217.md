@@ -3,7 +3,7 @@ id: 217
 title: Единый UX сохранения в модалках: Nexeloq Telegram: посты, группы постов, публикации, расписания, календарь (часть 2)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 217
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -27,3 +27,5 @@ estimate: 3
 - `apps/web/src/components/features/telegram/telegram/telegram-time-posts-control.tsx`
 
 Регрессионные тесты для каждой правки: ошибка оставляет окно открытым с введёнными данными и без лоадера, успех закрывает окно, во время действия виден лоадер и футер disabled, нет `Processing`/loading-тоста. PR не более ~300 строк: если окон слишком много, остальные оформить следующей задачей из этой серии, не вторым PR на ту же. Приёмка локально в превью (телефон и десктоп); на проде только workspace Test, созданное удалить.
+
+проверено: 2026-12-18 UTC, версия dc59427cc1138b9ff28e0c6d000300ea851be939 (содержит PR #655), прод workspace Test (канал Test 2): окно «Publication schedules» — Save schedule с маркером ZZTEST-V217-VERIFY-1218 показал лоадер в теле окна, один тост «Schedule created» без Processing-тоста, окно вернулось к списку; удаление — один тост «Schedule deleted», список снова пуст (созданных данных не осталось). Окно «Время публикаций» и сброс в черновики на проде не прогонялись (покрыты регрессионными тестами PR #655); остальные окна ушли в 2171–2175.
