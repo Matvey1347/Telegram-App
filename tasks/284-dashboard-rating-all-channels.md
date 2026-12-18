@@ -3,7 +3,7 @@ id: 284
 title: Дашборд: рейтинг каналов по ВСЕМ нашим каналам (score у каждого канала)
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 10043
 depends: [278]
 links: слова владельца 2026-12-18; docs/dashboard/CHANNEL_RATING.md
