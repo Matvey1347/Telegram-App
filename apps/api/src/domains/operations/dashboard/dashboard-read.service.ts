@@ -26,7 +26,7 @@ function normalizedCategory(value: string | null | undefined) {
     .replace(/\s+/g, '_');
 }
 
-function campaignPeriodWhere(
+export function campaignPeriodWhere(
   workspaceId: string,
   from: Date,
   to: Date,

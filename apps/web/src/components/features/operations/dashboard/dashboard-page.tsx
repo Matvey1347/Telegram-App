@@ -30,6 +30,7 @@ import {
   currentCalendarWeekPeriod,
   type DashboardPeriod,
 } from "./dashboard-period";
+import { DashboardBotConversion } from "./dashboard-bot-conversion";
 import { DashboardComparison } from "./dashboard-comparison";
 import { DashboardChannelRating } from "./dashboard-channel-rating";
 import { DashboardFinanceRings } from "./dashboard-insights";
@@ -133,6 +134,10 @@ function DashboardPageContent() {
             onRetry={() => void summary.refetch()}
           />
         )}
+        <DashboardBotConversion
+          periods={comparison.data?.periods}
+          loading={comparison.isLoading}
+        />
         <DashboardOverview data={summary.data} />
         {summary.data?.displayMoney?.financeMix && (
           <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
