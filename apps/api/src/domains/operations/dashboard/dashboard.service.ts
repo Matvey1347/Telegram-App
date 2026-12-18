@@ -205,7 +205,6 @@ export class DashboardService {
       income: periodRevenueTransactions,
       expenses: periodExpenseTransactions,
       other: otherTransactions,
-      breakdown: advertisingRevenueRecognitionForPeriod,
       cashFlow: cashFlowForPeriod,
     } = recognition;
     const periodInvestmentTransactions = otherTransactions.filter(
@@ -491,7 +490,6 @@ export class DashboardService {
       primaryCurrency: workspace.primaryCurrency,
       secondaryCurrency: workspace.secondaryCurrency,
       incomeForPeriod: income,
-      advertisingRevenueRecognitionForPeriod,
       cashFlowForPeriod,
       incomeBreakdownForPeriod: cashFlowBreakdown.income,
       excludedBalanceAdjustmentsForPeriod:

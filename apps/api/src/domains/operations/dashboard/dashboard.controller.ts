@@ -40,7 +40,6 @@ export class DashboardController {
       'incomeForPeriod',
       'incomeBreakdownForPeriod',
       'advertisingRevenueForPeriod',
-      'advertisingRevenueRecognitionForPeriod',
       'cashFlowForPeriod',
       'totalBalancePrimary',
       'accountBalances',

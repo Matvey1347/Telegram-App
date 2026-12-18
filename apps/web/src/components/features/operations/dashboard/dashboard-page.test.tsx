@@ -202,14 +202,15 @@ describe("dashboard", () => {
       displayCurrency: "USD",
     }));
   });
-  it("distinguishes confirmed and scheduled placement revenue from actual cash movement", () => {
+  it("shows ad revenue as one number and keeps actual cash movement separate", () => {
     render(<DashboardOverview data={{
       ...summary,
-      advertisingRevenueRecognitionForPeriod: { confirmed: 1000, scheduled: 1060, unallocatedCash: 115, ambiguousCash: 50 },
       cashFlowForPeriod: { income: 500, expenses: 100, net: 400 },
     }} />);
-    for (const title of ["Confirmed placements", "Scheduled placements", "Unallocated cash", "Cash requiring review", "Money received", "Net operating cash flow"])
+    for (const title of ["Money received", "Net operating cash flow"])
       expect(screen.getByText(title)).toBeVisible();
+    for (const removed of ["Confirmed placements", "Scheduled placements", "Unallocated cash", "Cash requiring review"])
+      expect(screen.queryByText(removed)).toBeNull();
     expect(screen.getByText("By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments.")).toBeVisible();
   });
 

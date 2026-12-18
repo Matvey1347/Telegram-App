@@ -232,29 +232,6 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
           <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
             {money(data.advertisingRevenueForPeriod, headline?.advertisingRevenue)}
           </div>
-          {data.advertisingRevenueRecognitionForPeriod && (
-            <dl className="mt-3 space-y-1.5 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Подтверждённые размещения" : "Confirmed placements"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.confirmed, headline?.advertisingRecognition?.confirmed)}</dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-amber-300">{ru ? "Запланированные размещения" : "Scheduled placements"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.scheduled, headline?.advertisingRecognition?.scheduled)}</dd>
-              </div>
-              <div className="border-t border-neutral-800 pt-2 text-xs text-neutral-400">
-                {ru ? "Не включено в выручку (полученные оплаты за период)" : "Excluded from revenue (cash received during period)"}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Нераспределённые оплаты" : "Unallocated cash"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.unallocatedCash, headline?.advertisingRecognition?.unallocatedCash)}</dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Оплаты на проверке" : "Cash requiring review"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.ambiguousCash, headline?.advertisingRecognition?.ambiguousCash)}</dd>
-              </div>
-            </dl>
-          )}
         </Card>
       )}
       {data.cashFlowForPeriod && (
