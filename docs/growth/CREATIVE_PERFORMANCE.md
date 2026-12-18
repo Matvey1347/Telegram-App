@@ -27,3 +27,5 @@ views/requests sample the status is `insufficient_data`. Per link/creative use
 `aggregateBottleneckInputs` (retention weighted by subscribers). Pure
 algorithm: an LLM may only explain the result or propose hypotheses.
 Exposed as `analytics.bottleneck` in the campaign detail.
+
+Web: the campaign analytics panel shows a "Funnel bottleneck" row with the step name from `analytics.bottleneck`.

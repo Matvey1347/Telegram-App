@@ -184,6 +184,15 @@ export type AdCampaignFunnel = {
   requestsToSubscribers: number | null;
   viewsToSubscribers: number | null;
 };
+export type FunnelBottleneckStep =
+  | "views_to_requests"
+  | "requests_to_subscribers"
+  | "subscribers_to_retained";
+export type AdCampaignBottleneck = {
+  bottleneck: FunnelBottleneckStep | null;
+  status: "ok" | "bottleneck" | "insufficient_data";
+  steps: Array<{ step: FunnelBottleneckStep; rate: number | null; good: number; bad: number; score: number | null }>;
+};
 export type AdCampaignAdmissionViewAnalytics = {
   batchesCount: number;
   latestBatch: AdCampaignAdmissionLatestBatch | null;
@@ -267,6 +276,7 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
     costPerNetSubscriber?: number | null;
     funnel?: AdCampaignFunnel | null;
     creativeVerdict?: CreativeVerdict | null;
+    bottleneck?: AdCampaignBottleneck | null;
   };
 };
 export type AdCampaignAnalyticsSummary = AdCampaignAnalyticsFields & {

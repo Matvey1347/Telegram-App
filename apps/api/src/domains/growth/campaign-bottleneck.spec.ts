@@ -1,4 +1,4 @@
-import { aggregateBottleneckInputs, detectFunnelBottleneck } from './campaign-bottleneck';
+import { aggregateBottleneckInputs, creativeBottleneck, detectFunnelBottleneck } from './campaign-bottleneck';
 
 const base = { cost: 100, views: 10000, requests: 300, subscribers: 240, retention7d: 0.9 };
 
@@ -33,5 +33,14 @@ describe('funnel bottleneck', () => {
     ]);
     expect(agg).toMatchObject({ cost: 40, views: 4000, requests: 40, subscribers: 40 });
     expect(agg.retention7d).toBeCloseTo(0.7);
+  });
+
+  it('finds the bottleneck of a creative across its campaigns', () => {
+    expect(creativeBottleneck([]).status).toBe('insufficient_data');
+    const r = creativeBottleneck([
+      { ...base, views: 5000, requests: 10, subscribers: 8 },
+      { ...base, views: 5000, requests: 10, subscribers: 8 },
+    ]);
+    expect(r.bottleneck).toBe('views_to_requests');
   });
 });

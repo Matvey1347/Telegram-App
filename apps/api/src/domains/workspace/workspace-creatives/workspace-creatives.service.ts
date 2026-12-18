@@ -136,6 +136,7 @@ export class WorkspaceCreativesService {
       items: items.map((item) => ({
         ...creativeView(item),
         performanceVerdict: verdicts.get(item.id)?.verdict ?? 'insufficient_data',
+        performanceBottleneck: verdicts.get(item.id)?.bottleneck ?? null,
         performanceChannels: verdicts.get(item.id)?.channels ?? [],
       })),
       nextCursor: results.length > pageSize ? items[pageSize - 1].id : null,

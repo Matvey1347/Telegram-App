@@ -205,7 +205,7 @@ describe('Workspace creatives', () => {
     await expect(
       service.list(userId, workspaceId, { section: 'good', cursor: '121' }),
     ).resolves.toEqual({
-      items: rows.slice(0, 20).map((row) => ({ ...row, performanceVerdict: 'insufficient_data', performanceChannels: [] })),
+      items: rows.slice(0, 20).map((row) => ({ ...row, performanceVerdict: 'insufficient_data', performanceBottleneck: expect.objectContaining({ status: 'insufficient_data', bottleneck: null }), performanceChannels: [] })),
       nextCursor: rows[19].id,
     });
     expect(prisma.workspaceCreative.findMany.mock.calls[0][0]).toMatchObject({
