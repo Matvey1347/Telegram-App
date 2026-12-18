@@ -21,6 +21,8 @@ import {
 } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import { addedUnsentSlots } from './cross-promotion-unsent-slot-guard';
+import { saveRefusal } from './cross-promotion-save-refusal';
+import type { CompletedSaveAddition } from './cross-promotion-completed-save';
 
 export const acceptedStatuses = new Set([
   'SCHEDULED',
@@ -187,12 +189,10 @@ export class CrossPromotionPlanPlacementStore {
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
-    if (row.status === 'CANCELLED') {
-      throw new BadRequestException('Cancelled promotions cannot be edited');
-    }
-    if (revision === undefined && row.status === 'RESCHEDULING') {
-      throw new BadRequestException('This promotion is already being rescheduled');
-    }
+    if (row.status === 'CANCELLED')
+      throw saveRefusal('CROSS_PROMOTION_PLAN_CANCELLED');
+    if (revision === undefined && row.status === 'RESCHEDULING')
+      throw saveRefusal('CROSS_PROMOTION_PLAN_BUSY');
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     if (!placements.length) return placements;
     const existingPosts = await this.prisma.telegramManagedPost.findMany({
@@ -232,7 +232,11 @@ export class CrossPromotionPlanPlacementStore {
    */
   async claimAddition(workspaceId: string, id: string) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId, status: { in: ['SCHEDULED', 'ACTIVE'] } },
+      where: {
+        id,
+        workspaceId,
+        status: { in: ['SCHEDULED', 'ACTIVE', 'COMPLETED'] },
+      },
       select: { status: true, revision: true },
     });
     const taken = row
@@ -243,11 +247,9 @@ export class CrossPromotionPlanPlacementStore {
         })
       : [];
     if (!row || !taken.length)
-      throw new BadRequestException(
-        'This promotion is already being changed or can no longer be changed',
-      );
+      throw saveRefusal('CROSS_PROMOTION_PLAN_BUSY');
     return {
-      previousStatus: row.status as 'SCHEDULED' | 'ACTIVE',
+      previousStatus: row.status as 'SCHEDULED' | 'ACTIVE' | 'COMPLETED',
       revision: taken[0].revision,
     };
   }
@@ -256,7 +258,7 @@ export class CrossPromotionPlanPlacementStore {
   async releaseAddition(
     workspaceId: string,
     id: string,
-    claim: { previousStatus: 'SCHEDULED' | 'ACTIVE'; revision: number },
+    claim: NonNullable<CompletedSaveAddition['claim']>,
   ) {
     await this.prisma.crossPromotionPlan.updateMany({
       where: { id, workspaceId, status: 'RESCHEDULING', revision: claim.revision },
@@ -304,9 +306,7 @@ export class CrossPromotionPlanPlacementStore {
       select: { revision: true },
     });
     if (!claimed) {
-      throw new BadRequestException(
-        'This promotion is already being changed or can no longer be rescheduled',
-      );
+      throw saveRefusal('CROSS_PROMOTION_PLAN_BUSY');
     }
     return claimed.revision;
   }
