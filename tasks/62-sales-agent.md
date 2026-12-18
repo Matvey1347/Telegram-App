@@ -3,7 +3,7 @@ id: 62
 title: Агент продаж: сделки и загрузка каналов рекламой
 project: nexeloq
 stage: 3
-status: in_progress
+status: accepting
 order: 140
 depends: [9, 3]
 links:
