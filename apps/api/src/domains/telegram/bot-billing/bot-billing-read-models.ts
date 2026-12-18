@@ -458,7 +458,10 @@ export class BotBillingReadModels {
     });
     const page = rows.slice(0, limit);
     const usage = await this.analytics.aiUsageForUsers(
-      bot.workspaceId, botIntegrationId, page[0]?.runtimeInstance?.id, page.map((user) => user.id),
+      bot.workspaceId,
+      botIntegrationId,
+      page[0]?.runtimeInstance?.id,
+      page.map((user) => user.id),
     );
     return {
       items: page.map(
@@ -469,7 +472,11 @@ export class BotBillingReadModels {
           ...row
         }) => ({
           ...row,
-          aiUsage: usage.get(row.id) ?? { requests: 0, estimatedCostMicros: null, unpricedRequests: 0 },
+          aiUsage: usage.get(row.id) ?? {
+            requests: 0,
+            estimatedCostMicros: null,
+            unpricedRequests: 0,
+          },
           environment: runtimeInstance!.environment,
           firstSeenAt: row.firstSeenAt.toISOString(),
           lastInteractionAt: row.lastInteractionAt.toISOString(),

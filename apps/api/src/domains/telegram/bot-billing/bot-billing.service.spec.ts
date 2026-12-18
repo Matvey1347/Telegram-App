@@ -100,7 +100,9 @@ describe('BotBillingService overview', () => {
   it('scopes billing by runtime and combines the bot’s AI receipts', async () => {
     const { prisma, service } = setup();
     prisma.botSubscription.findMany.mockResolvedValue([]);
-    prisma.telegramBotRuntimeInstance.findFirst.mockResolvedValue({ id: 'local-runtime' });
+    prisma.telegramBotRuntimeInstance.findFirst.mockResolvedValue({
+      id: 'local-runtime',
+    });
 
     await service.overview('owner-1', 'bot-1', 'LOCAL');
 
@@ -116,13 +118,22 @@ describe('BotBillingService overview', () => {
     expect(prisma.botBillingEvent.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          subscription: { is: { telegramBotUser: { runtimeInstance: { is: { environment: 'LOCAL' } } } } },
+          subscription: {
+            is: {
+              telegramBotUser: {
+                runtimeInstance: { is: { environment: 'LOCAL' } },
+              },
+            },
+          },
         }),
       }),
     );
     expect(prisma.aiUsageEvent.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ provider: 'OPENAI', status: { not: 'PENDING' } }),
+        where: expect.objectContaining({
+          provider: 'OPENAI',
+          status: { not: 'PENDING' },
+        }),
       }),
     );
   });
@@ -165,11 +176,13 @@ describe('BotBillingService user support', () => {
       },
     ]);
 
-    prisma.aiUsageEvent.groupBy.mockResolvedValueOnce([{
-      telegramBotUserId: 'telegram-user-1',
-      _count: { _all: 3, estimatedCostMicros: 2 },
-      _sum: { estimatedCostMicros: 95 },
-    }]);
+    prisma.aiUsageEvent.groupBy.mockResolvedValueOnce([
+      {
+        telegramBotUserId: 'telegram-user-1',
+        _count: { _all: 3, estimatedCostMicros: 2 },
+        _sum: { estimatedCostMicros: 95 },
+      },
+    ]);
 
     await expect(
       service.users('owner-1', 'bot-1', { environment: 'LOCAL', limit: 25 }),
@@ -179,20 +192,30 @@ describe('BotBillingService user support', () => {
           environment: 'LOCAL',
           profile: { locale: 'ru', onboardingCompleted: false },
           subscription: null,
-          aiUsage: { requests: 3, estimatedCostMicros: 95, unpricedRequests: 1 },
+          aiUsage: {
+            requests: 3,
+            estimatedCostMicros: 95,
+            unpricedRequests: 1,
+          },
         },
       ],
       nextCursor: null,
     });
     expect(prisma.aiUsageEvent.groupBy).toHaveBeenCalledTimes(1);
-    expect(prisma.aiUsageEvent.groupBy).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        AND: [expect.objectContaining({
-          OR: expect.arrayContaining([{ workspaceId: 'workspace-1', botIntegrationId: 'bot-1' }]),
-        })],
-        telegramBotUserId: { in: ['telegram-user-1'] },
+    expect(prisma.aiUsageEvent.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: [
+            expect.objectContaining({
+              OR: expect.arrayContaining([
+                { workspaceId: 'workspace-1', botIntegrationId: 'bot-1' },
+              ]),
+            }),
+          ],
+          telegramBotUserId: { in: ['telegram-user-1'] },
+        }),
       }),
-    }));
+    );
     expect(prisma.telegramBotUser.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

@@ -184,10 +184,18 @@ export class BotAdsService {
     const { runtimeInstanceId } = await this.runtime(scope);
     const rows = await this.prisma.botAdPromo.findMany({
       where: { runtimeInstanceId },
-      select: { id: true, title: true, archivedAt: true, icon: botAdPromoSelect.icon },
+      select: {
+        id: true,
+        title: true,
+        archivedAt: true,
+        icon: botAdPromoSelect.icon,
+      },
       orderBy: [{ title: 'asc' }, { id: 'asc' }],
     });
-    return rows.map(({ icon, ...promo }) => ({ ...promo, iconPresentation: iconToResolvedEmoji(icon) }));
+    return rows.map(({ icon, ...promo }) => ({
+      ...promo,
+      iconPresentation: iconToResolvedEmoji(icon),
+    }));
   }
 
   async links(

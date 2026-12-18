@@ -89,10 +89,7 @@ export class BotBillingAnalyticsService {
     };
   }
 
-  async aiUsage(
-    workspaceId: string,
-    botIntegrationId: string,
-  ) {
+  async aiUsage(workspaceId: string, botIntegrationId: string) {
     const periodStart = this.aiUsagePeriodStart();
     const where = {
       ...this.aiUsageScope(workspaceId, botIntegrationId, periodStart),
@@ -129,13 +126,14 @@ export class BotBillingAnalyticsService {
         take: 100,
       }),
     ]);
-    const latest = summary._count._all === 0
-      ? await this.prisma.aiUsageEvent.findFirst({
-          where: { ...where, createdAt: { lt: periodStart } },
-          orderBy: { createdAt: 'desc' },
-          select: { createdAt: true },
-        })
-      : null;
+    const latest =
+      summary._count._all === 0
+        ? await this.prisma.aiUsageEvent.findFirst({
+            where: { ...where, createdAt: { lt: periodStart } },
+            orderBy: { createdAt: 'desc' },
+            select: { createdAt: true },
+          })
+        : null;
     const userIds = users.flatMap((row) =>
       row.telegramBotUserId ? [row.telegramBotUserId] : [],
     );
@@ -152,10 +150,15 @@ export class BotBillingAnalyticsService {
                 workspaceId,
                 botIntegrationId,
                 AND: [
-                  { OR: [
-                    { status: BotSubscriptionStatus.ACTIVE },
-                    { status: BotSubscriptionStatus.CANCELED, currentPeriodEnd: { gt: new Date() } },
-                  ] },
+                  {
+                    OR: [
+                      { status: BotSubscriptionStatus.ACTIVE },
+                      {
+                        status: BotSubscriptionStatus.CANCELED,
+                        currentPeriodEnd: { gt: new Date() },
+                      },
+                    ],
+                  },
                 ],
               },
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -194,7 +197,8 @@ export class BotBillingAnalyticsService {
                 telegramUserId: identity.telegramUserId,
                 username: identity.username,
                 firstName: identity.firstName,
-                planName: identity.billingSubscriptions?.[0]?.plan?.name ?? null,
+                planName:
+                  identity.billingSubscriptions?.[0]?.plan?.name ?? null,
                 requests: row._count._all,
                 estimatedCostMicros: row._sum.estimatedCostMicros ?? null,
               },
@@ -204,22 +208,37 @@ export class BotBillingAnalyticsService {
     };
   }
 
-  async aiUsageForUsers(workspaceId: string, botIntegrationId: string, runtimeId: string | undefined, userIds: string[]) {
+  async aiUsageForUsers(
+    workspaceId: string,
+    botIntegrationId: string,
+    runtimeId: string | undefined,
+    userIds: string[],
+  ) {
     if (!runtimeId || !userIds.length) return new Map();
     const rows = await this.prisma.aiUsageEvent.groupBy({
       by: ['telegramBotUserId'],
       where: {
-        ...this.aiUsageScope(workspaceId, botIntegrationId, this.aiUsagePeriodStart(), runtimeId),
+        ...this.aiUsageScope(
+          workspaceId,
+          botIntegrationId,
+          this.aiUsagePeriodStart(),
+          runtimeId,
+        ),
         telegramBotUserId: { in: userIds },
       },
       _count: { _all: true, estimatedCostMicros: true },
       _sum: { estimatedCostMicros: true },
     });
-    return new Map(rows.map((row) => [row.telegramBotUserId, {
-      requests: row._count._all,
-      estimatedCostMicros: row._sum.estimatedCostMicros,
-      unpricedRequests: row._count._all - row._count.estimatedCostMicros,
-    }]));
+    return new Map(
+      rows.map((row) => [
+        row.telegramBotUserId,
+        {
+          requests: row._count._all,
+          estimatedCostMicros: row._sum.estimatedCostMicros,
+          unpricedRequests: row._count._all - row._count.estimatedCostMicros,
+        },
+      ]),
+    );
   }
 
   private aiUsagePeriodStart() {
@@ -236,26 +255,39 @@ export class BotBillingAnalyticsService {
     return {
       createdAt: { gte: periodStart },
       status: { not: 'PENDING' },
-      AND: [{ OR: [
-        { workspaceId, botIntegrationId },
+      AND: [
         {
-          workspaceId,
-          botIntegrationId: null,
-          profile: { is: { botIntegrationId, botIntegration: { workspaceId } } },
+          OR: [
+            { workspaceId, botIntegrationId },
+            {
+              workspaceId,
+              botIntegrationId: null,
+              profile: {
+                is: { botIntegrationId, botIntegration: { workspaceId } },
+              },
+            },
+            {
+              workspaceId: null,
+              OR: [{ botIntegrationId }, { botIntegrationId: null }],
+              profile: {
+                is: { botIntegrationId, botIntegration: { workspaceId } },
+              },
+            },
+          ],
         },
-        {
-          workspaceId: null,
-          OR: [{ botIntegrationId }, { botIntegrationId: null }],
-          profile: { is: { botIntegrationId, botIntegration: { workspaceId } } },
-        },
-      ] }],
+      ],
       ...(runtimeId && {
         OR: [
           { runtimeInstanceId: runtimeId },
           // Older assistant receipts omitted the runtime but kept the owned profile.
           {
             runtimeInstanceId: null,
-            profile: { is: { botIntegrationId, telegramUser: { runtimeInstanceId: runtimeId } } },
+            profile: {
+              is: {
+                botIntegrationId,
+                telegramUser: { runtimeInstanceId: runtimeId },
+              },
+            },
           },
         ],
       }),
@@ -283,8 +315,11 @@ export class BotBillingAnalyticsService {
       }),
       this.prisma.telegramBotUser.groupBy({
         by: ['runtimeInstanceId'],
-        where: { workspaceId, runtimeInstanceId: { in: runtimeIds },
-          lastInteractionAt: { gte: new Date(Date.now() - 30 * 86_400_000) } },
+        where: {
+          workspaceId,
+          runtimeInstanceId: { in: runtimeIds },
+          lastInteractionAt: { gte: new Date(Date.now() - 30 * 86_400_000) },
+        },
         _count: { _all: true },
       }),
       this.prisma.$queryRaw<
@@ -341,7 +376,9 @@ export class BotBillingAnalyticsService {
     const usersByBot = new Map(
       users.map((row) => [row.runtimeInstanceId, row._count._all]),
     );
-    const activityByBot = new Map(activeUsers.map(row => [row.runtimeInstanceId, row._count._all]));
+    const activityByBot = new Map(
+      activeUsers.map((row) => [row.runtimeInstanceId, row._count._all]),
+    );
     const metricsByBot = new Map(
       subscriptionMetrics.map((row) => [row.runtimeInstanceId, row]),
     );
