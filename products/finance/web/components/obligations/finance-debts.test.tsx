@@ -239,7 +239,7 @@ describe("FinanceDebts", () => {
     await waitFor(() => expect(api.debts).toHaveBeenCalledTimes(2));
   });
 
-  it("deletes a debt and its linked ledger reads after confirmation", async () => {
+  it("deletes a debt in one click and refreshes its linked ledger reads", async () => {
     api.debts
       .mockResolvedValueOnce({ items: [debt], nextCursor: null })
       .mockResolvedValue({ items: [], nextCursor: null });
@@ -249,7 +249,7 @@ describe("FinanceDebts", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Debt actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete debt" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete debt" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await waitFor(() =>
       expect(api.deleteDebt).toHaveBeenCalledWith("bot", "debt-1"),

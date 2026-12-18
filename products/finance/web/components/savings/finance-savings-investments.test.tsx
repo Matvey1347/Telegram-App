@@ -361,10 +361,7 @@ describe("Consumer Finance savings and investments screens", () => {
     await screen.findByText("Photo studio");
     fireEvent.click(screen.getByRole("button", { name: "Investment actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm action",
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(api.archiveInvestment).toHaveBeenCalledWith("bot", "studio"),
     );

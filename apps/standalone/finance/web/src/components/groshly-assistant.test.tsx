@@ -536,7 +536,6 @@ describe("Groshly AI", () => {
     expect(createChat).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Chat actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete chat" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Delete chat" }).at(-1)!);
     await waitFor(() => expect(deleteChat).toHaveBeenCalledWith("fixture-bot", newChat.id));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Monthly budget" })).not.toBeInTheDocument());
   });
