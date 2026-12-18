@@ -36,7 +36,7 @@ describe('McpController', () => {
 
   it('does not reach readers when authorization fails or workspace is passed', async () => {
     const { controller, authorization, readers } = setup();
-    const call = (args: object) =>
+    const call = (args: Record<string, unknown>) =>
       controller.rpc({ sub: 'u1' } as never, {
         jsonrpc: '2.0',
         id: 1,
