@@ -16,3 +16,14 @@ Not covered: workspace creatives encyclopedia has no link to campaigns/placement
 Creatives list: `AdCampaign.workspaceCreativeId` links a campaign to a creative from the creatives encyclopedia; `evaluateCreativeFromCampaigns` pools the funnel of all its campaigns (an unknown value makes that total unknown; cost is pooled only within one currency) and `WorkspaceCreative.performanceVerdict` is returned by the list endpoint. A creative with no linked campaigns is `insufficient_data`. `workspaceCreativeId` is accepted by campaign create/update (`campaign-creative-link.ts`, same-workspace check, null unlinks) and returned in campaign rows. The creatives-list verdict uses the workspace cost benchmark by currency (price/joined of campaigns, at least 3). The campaign form has a Creative select (`campaign-creative-select.tsx`) that sets it.
 
 Per channel: the creatives list also returns `performanceChannels` (the same verdict computed per channel the creative ran in), shown on the creative card.
+
+## Funnel bottleneck (task 61)
+
+`campaign-bottleneck.ts` extends the funnel with a 7-day retention step:
+views → requests → subscribers → retained. Each step rate is divided by its
+"good" threshold (same thresholds as above; retention good ≥ 0.8, bad < 0.5);
+the step with the lowest score below 1 is the bottleneck. Below the minimum
+views/requests sample the status is `insufficient_data`. Per link/creative use
+`aggregateBottleneckInputs` (retention weighted by subscribers). Pure
+algorithm: an LLM may only explain the result or propose hypotheses.
+Exposed as `analytics.bottleneck` in the campaign detail.
