@@ -27,6 +27,8 @@ type PeerRow = {
   status: string;
   scheduledAt: Date | null;
   telegramMessageIds: string[];
+  telegramRemoteStatus?: string;
+  lastTelegramSyncedAt?: Date | null;
 };
 
 type PeerFilter = {
@@ -73,9 +75,24 @@ function reconcileOverdue(params: {
   };
   /** Other posts of the channel, as stored. */
   peers?: PeerRow[];
+  movedOrClaimed?: boolean;
+  preserveUnresolved?: boolean;
 }) {
-  const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  const updateMany = jest.fn().mockImplementation(({ where, data }) =>
+    Promise.resolve({
+      count:
+        params.movedOrClaimed &&
+        data.status === 'PUBLISHED' &&
+        where.status === 'SCHEDULED' &&
+        where.scheduledAt &&
+        where.deliveryClaimOwner === null &&
+        where.scheduleIntentRevision === 7
+          ? 0
+          : 1,
+    }),
+  );
   const transaction = jest.fn();
+  const findFirst = jest.fn().mockResolvedValue({ status: 'SCHEDULED' });
   const peerQuery = jest.fn();
   const findMany = jest
     .fn()
@@ -108,12 +125,13 @@ function reconcileOverdue(params: {
       ]);
     });
   const identity = new TelegramManagedPostIdentityService({
-    telegramManagedPost: { findMany, updateMany },
+    telegramManagedPost: { findMany, updateMany, findFirst },
     $transaction: transaction,
   } as never);
   const run = identity.reconcile({
     workspaceId: 'workspace',
     explicit: params.explicit,
+    preserveUnresolved: params.preserveUnresolved,
     loadRemote: jest.fn().mockResolvedValue({
       published: [],
       recentPublished: params.recentPublished,
@@ -124,7 +142,7 @@ function reconcileOverdue(params: {
   const lastWrite = () =>
     (updateMany.mock.calls.at(-1) as [{ data: Record<string, unknown> }])[0]
       .data;
-  return { run, peerQuery, lastWrite, transaction };
+  return { run, peerQuery, lastWrite, transaction, updateMany, findFirst };
 }
 
 const peer = (id: string, extra: Partial<PeerRow> = {}): PeerRow => ({
@@ -308,6 +326,79 @@ describe('overdue scheduled post identity', () => {
       });
       expect(peerQuery).toHaveBeenCalledTimes(1);
     });
+
+    it('does not publish a stale match if the schedule moved or another operation claimed it', async () => {
+      const { run, findFirst } = reconcileOverdue({
+        post: { ...overduePost, scheduleIntentRevision: 7 },
+        recentPublished: [published[1]],
+        movedOrClaimed: true,
+      });
+      await expect(run).resolves.toMatchObject({ verified: 0, skipped: 1 });
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'overdue-post' },
+        }),
+      );
+    });
+
+    it('does not modify an ambiguous post when reconciliation is requested for deletion', async () => {
+      const { run, updateMany } = reconcileOverdue({
+        post: overduePost,
+        explicit: true,
+        preserveUnresolved: true,
+        recentPublished: [published[1]],
+        peers: [
+          peer('uncertain-twin', {
+            text: overduePost.text,
+            scheduledAt: slots[1],
+          }),
+        ],
+      });
+      await expect(run).resolves.toMatchObject({ verified: 0, skipped: 1 });
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it('confirms a publication when its same-slot twin was cancelled before the deadline', async () => {
+      const { run, lastWrite } = reconcileOverdue({
+        post: overduePost,
+        recentPublished: [published[1]],
+        peers: [
+          peer('cancelled-twin', {
+            status: 'PUBLISHED',
+            text: overduePost.text,
+            scheduledAt: slots[1],
+            telegramRemoteStatus: 'AUTO_DELETED',
+            lastTelegramSyncedAt: new Date(slots[1].getTime() - 60_000),
+          }),
+        ],
+      });
+      await expect(run).resolves.toMatchObject({ verified: 1 });
+      expect(lastWrite()).toMatchObject({
+        status: 'PUBLISHED',
+        telegramMessageIds: [published[1].id],
+      });
+    });
+
+    it.each([null, new Date(slots[1].getTime() + 1_000)])(
+      'keeps the identity unresolved if cancellation time %s does not prove a pre-deadline cancellation',
+      async (lastTelegramSyncedAt) => {
+        const { run, lastWrite } = reconcileOverdue({
+          post: overduePost,
+          recentPublished: [published[1]],
+          peers: [
+            peer('uncertain-twin', {
+              status: 'PUBLISHED',
+              text: overduePost.text,
+              scheduledAt: slots[1],
+              telegramRemoteStatus: 'AUTO_DELETED',
+              lastTelegramSyncedAt,
+            }),
+          ],
+        });
+        await expect(run).resolves.toMatchObject({ verified: 0, missing: 1 });
+        expect(lastWrite()).toEqual(stillMissing);
+      },
+    );
 
     it('keeps the post missing when its slot message already identifies another post', async () => {
       const { run, lastWrite } = reconcileOverdue({
