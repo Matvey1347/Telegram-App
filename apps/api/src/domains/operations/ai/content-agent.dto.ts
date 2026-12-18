@@ -17,3 +17,8 @@ export class ContentAgentCheckDraftDto {
   @IsBoolean() hasMedia!: boolean;
   @IsOptional() @IsDateString() scheduledAt?: string;
 }
+
+export class ContentAgentGenerateDraftDto {
+  @IsString() @IsNotEmpty() @MaxLength(64) telegramChannelId!: string;
+  @IsString() @IsNotEmpty() @MaxLength(2000) topic!: string;
+}
