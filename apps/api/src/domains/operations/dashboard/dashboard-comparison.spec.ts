@@ -1,7 +1,6 @@
 import {
   comparisonRanges,
   comparisonInstantRange,
-  comparisonMonthRanges,
   completedComparisonEnd,
 } from './dashboard-comparison-period';
 import { DashboardComparisonService } from './dashboard-comparison.service';
@@ -64,11 +63,6 @@ describe('dashboard comparison', () => {
       ['2026-11-24T00:00:00.000Z', '2026-11-30T23:59:59.999Z'],
       ['2026-11-17T00:00:00.000Z', '2026-11-23T23:59:59.999Z'],
     ]);
-    expect(
-      comparisonMonthRanges(new Date('2026-10-15'), new Date('2026-12-02')).map(
-        ({ from }) => from.toISOString().slice(0, 10),
-      ),
-    ).toEqual(['2026-12-01', '2026-11-01', '2026-10-01']);
   });
 
   it('aligns a partial calendar month to the same elapsed time in previous months', () => {

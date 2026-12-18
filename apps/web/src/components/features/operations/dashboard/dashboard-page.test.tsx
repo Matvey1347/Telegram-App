@@ -21,6 +21,7 @@ import {
 } from "@/lib/api";
 import DashboardRoute from "@/app/(internal)/page";
 import { DashboardOverview } from "./dashboard-page";
+import { cashDifference } from "./dashboard-cash-difference";
 import {
   currentCalendarMonthPeriod,
   currentCalendarWeekPeriod,
@@ -55,8 +56,6 @@ vi.mock("@/providers/finance-display-provider", () => ({
 
 const summary = {
   primaryCurrency: "UAH",
-  activeSubscribersEstimate: 20,
-  revenuePerActiveSubscriber: 123,
   incomeForPeriod: 2460,
   advertisingRevenueForPeriod: 2060,
   accountBalances: [],
@@ -116,7 +115,6 @@ const comparison: DashboardComparison = {
         },
       ],
     },
-    months: [],
   },
 };
 // The fixtures use November 2026 periods; the page derives its current period
@@ -166,7 +164,6 @@ describe("dashboard", () => {
       ...summary,
       displayMoney: {
         advertisingRevenue: { amount: "51.5", currency: "USD" },
-        revenuePerActiveSubscriber: { amount: "3.075", currency: "USD" },
         accountBalance: [{ amount: "14", currency: "EUR", rateUnavailable: true }],
       },
     }} />);
@@ -174,10 +171,7 @@ describe("dashboard", () => {
       name: "Advertising sales revenue",
     });
     expect(sales.parentElement).toHaveTextContent("51.50 $");
-    expect(
-      screen.getByRole("heading", { name: "Revenue per active subscriber" })
-        .parentElement,
-    ).toHaveTextContent("3.08 $");
+    expect(screen.queryByText(/Revenue per active subscriber/)).toBeNull();
     expect(screen.getByRole("heading", { name: "Balance across all accounts" }).parentElement)
       .toHaveTextContent(/14\.00\s+€.*Exchange rate unavailable/);
     expect(screen.queryByText("Cash flow")).not.toBeInTheDocument();
@@ -210,32 +204,27 @@ describe("dashboard", () => {
       displayCurrency: "USD",
     }));
   });
-  it("shows ad revenue as one number and keeps actual cash movement separate", () => {
+  it("shows one big cash-vs-earned difference and explains it in a modal", () => {
     render(<DashboardOverview data={{
       ...summary,
-      cashFlowForPeriod: { income: 500, expenses: 100, net: 400 },
+      advertisingRevenueForPeriod: 8533.86,
+      cashFlowForPeriod: { income: 7500, expenses: 100, net: 7400, advertising: 7253.86 },
     }} />);
-    for (const title of ["Money received", "Net operating cash flow"])
-      expect(screen.getByText(title)).toBeVisible();
-    for (const removed of ["Confirmed placements", "Scheduled placements", "Unallocated cash", "Cash requiring review"])
-      expect(screen.queryByText(removed)).toBeNull();
-    expect(screen.getByText("By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments.")).toBeVisible();
+    const big = screen.getByTestId("cash-difference");
+    expect(big).toHaveTextContent("-1,280.00");
+    expect(big.className).toContain("text-rose-300");
+    for (const gone of ["Money received", "Net operating cash flow", "of which advertising"])
+      expect(screen.queryByText(gone)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "How the difference is calculated" }));
+    const dialog = screen.getByRole("dialog");
+    for (const text of ["Money received", "of which advertising", "Money spent", "Net operating cash flow"])
+      expect(within(dialog).getByText(text)).toBeVisible();
+    expect(within(dialog).getByText(/Difference = cash received from ads/)).toBeVisible();
   });
 
-  it("explains the gap between ad revenue and cash received from ads", () => {
-    const { rerender } = render(<DashboardOverview data={{
-      ...summary,
-      advertisingRevenueForPeriod: 8533.86,
-      cashFlowForPeriod: { income: 7253.86, expenses: 0, net: 7253.86, advertising: 7253.86 },
-    }} />);
-    expect(screen.getByText("of which advertising")).toBeVisible();
-    expect(screen.getByText(/The difference is payments received in another period/)).toBeVisible();
-    rerender(<DashboardOverview data={{
-      ...summary,
-      advertisingRevenueForPeriod: 7253.86,
-      cashFlowForPeriod: { income: 7253.86, expenses: 0, net: 7253.86, advertising: 7253.86 },
-    }} />);
-    expect(screen.queryByText(/The difference is payments received/)).toBeNull();
+  it("computes the difference as ad cash received minus ad revenue earned", () => {
+    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130, advertising: 120 } })).toBe(20);
+    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130 } })).toBeNull();
   });
 
   it("renders the thick sales mix ring for the selected period on the dashboard route", async () => {
@@ -355,23 +344,12 @@ describe("dashboard", () => {
     expect(rows[0]).toHaveTextContent("-15");
     expect(rows[0]).not.toHaveTextContent("-5");
   });
-  it("shows historical evidence separately from explicit experiment success", async () => {
+  it("shows no explanations, tables or history in the experiments card", async () => {
     page();
-    expect(
-      await screen.findByText(
-        "No active experiment. Baseline observations for the first theory appear below.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("row", { name: /Postcard news Postcards/ }),
-    ).toHaveTextContent("-10");
-    const funnel = screen.getByRole("row", { name: /^Postcard news -40/ });
-    expect(funnel).toHaveTextContent("5,000");
-    expect(funnel).toHaveTextContent("1%");
-    expect(funnel).toHaveTextContent("60%");
-    expect(
-      screen.queryByRole("button", { name: "Start experiment" }),
-    ).not.toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Test 2" });
+    for (const gone of [/No active experiment/, /Monthly history/, /Without VP/, /Postcard-only cross-promotion/])
+      expect(screen.queryByText(gone)).toBeNull();
+    expect(screen.queryByRole("row", { name: /Postcard news Postcards/ })).toBeNull();
     vi.mocked(getDashboardTheories).mockResolvedValue({
       canManage: true,
       tests: [

@@ -20,8 +20,6 @@ export type DashboardAdvertisingRevenue = {
 };
 
 export type DashboardHeadlineMoney = {
-  revenuePerActiveSubscriber?: DisplayMoney;
-  channelRevenue?: DisplayMoney;
   advertisingRevenue?: DisplayMoney;
   cashFlow?: {
     income: DisplayMoney;
@@ -193,6 +191,5 @@ export type DashboardComparison = {
   periods: DashboardComparisonPeriod[];
   postcardTheory: {
     selected: DashboardPostcardEvidence;
-    months: DashboardPostcardEvidence[];
   };
 };

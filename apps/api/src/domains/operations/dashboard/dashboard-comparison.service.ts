@@ -155,7 +155,6 @@ export class DashboardComparisonService {
           channels,
           requestedComparisonRange(input, calendarNow),
           now,
-          true,
           timezone,
         )
       : {
@@ -164,7 +163,6 @@ export class DashboardComparisonService {
             to: comparisonDate(ranges[0].to),
             channels: [],
           },
-          months: [],
         };
     const result = { currency, periods, postcardTheory };
     const target = input.displayCurrency;
@@ -242,7 +240,6 @@ export class DashboardComparisonService {
         channels,
         range,
         now,
-        false,
         timezone,
       )
     ).selected;
