@@ -1,16 +1,9 @@
-import {
-  Body,
-  Controller,
-  NotFoundException,
-  Post,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import {
   CurrentUser,
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
-import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
   ContentAgentAdviseDto,
@@ -24,7 +17,6 @@ import { ContentAgentService } from './content-agent.service';
 export class ContentAgentController {
   constructor(
     private readonly authorization: WorkspaceAuthorizationService,
-    private readonly prisma: PrismaService,
     private readonly agent: ContentAgentService,
   ) {}
 
@@ -33,11 +25,10 @@ export class ContentAgentController {
       userId,
       'operations.manageAi',
     );
-    const channel = await this.prisma.telegramChannel.findFirst({
-      where: { id: telegramChannelId, workspaceId: access.workspaceId },
-      select: { id: true },
-    });
-    if (!channel) throw new NotFoundException('Telegram channel not found');
+    await this.agent.assertChannelInWorkspace(
+      access.workspaceId,
+      telegramChannelId,
+    );
     return access.workspaceId;
   }
 

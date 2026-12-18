@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ContentAgentController } from './content-agent.controller';
+import { ContentAgentService } from './content-agent.service';
 
 function setup(channelExists = true, allowed = true) {
   const authorization = {
@@ -21,9 +22,12 @@ function setup(channelExists = true, allowed = true) {
       .fn()
       .mockResolvedValue({ check: { ok: true, issues: [] } }),
   };
+  const real = new ContentAgentService(prisma as never, {} as never);
+  const assertChannelInWorkspace = (w: string, c: string) =>
+    real.assertChannelInWorkspace(w, c);
+  Object.assign(agent, { assertChannelInWorkspace });
   const controller = new ContentAgentController(
     authorization as never,
-    prisma as never,
     agent as never,
   );
   return { authorization, prisma, agent, controller };

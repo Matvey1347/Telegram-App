@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AgentToolRunner } from './agent-tool-runner';
@@ -65,6 +65,17 @@ export class ContentAgentService implements OnModuleInit {
     });
     const input = last?.input as { insights?: ContentInsights } | null;
     return input?.insights ?? null;
+  }
+
+  async assertChannelInWorkspace(
+    workspaceId: string,
+    telegramChannelId: string,
+  ) {
+    const channel = await this.prisma.telegramChannel.findFirst({
+      where: { id: telegramChannelId, workspaceId },
+      select: { id: true },
+    });
+    if (!channel) throw new NotFoundException('Telegram channel not found');
   }
 
   async advise(workspaceId: string, telegramChannelId: string) {
