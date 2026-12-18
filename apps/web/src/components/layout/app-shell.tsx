@@ -188,10 +188,7 @@ export function AppShell({ children }: {
   };
 
   const activeWorkspaceId = selectedWorkspaceId || workspaces?.[0]?.id || "";
-  useSystemBotWorkspaceSync(activeWorkspaceId, (workspaceId) => {
-    if (workspaces?.some((workspace) => workspace.id === workspaceId))
-      void switchWorkspace(workspaceId);
-  });
+  useSystemBotWorkspaceSync(activeWorkspaceId);
   const activeWorkspace = (workspaces ?? []).find(
     (workspace) => workspace.id === activeWorkspaceId,
   );
