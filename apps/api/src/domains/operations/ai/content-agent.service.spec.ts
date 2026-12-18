@@ -102,4 +102,29 @@ describe('ContentAgentService', () => {
       }),
     );
   });
+  it('checks a draft against the last insights and journals the result as advice only', async () => {
+    const { runner, service } = setup({
+      sampleSize: 30,
+      bestHoursUtc: [9],
+      mediaLift: 2,
+    });
+    const result = await service.checkDraft('w1', 'c1', {
+      text: 'Hello',
+      hasMedia: false,
+      scheduledAt: new Date(Date.UTC(2026, 11, 20, 3)),
+    });
+    expect(result.check.ok).toBe(true);
+    expect(result.check.issues.map((i) => i.code).sort()).toEqual([
+      'MEDIA_RECOMMENDED',
+      'OFF_BEST_HOUR',
+    ]);
+    expect(runner.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: 'w1',
+        agentKey: 'content',
+        tool: 'reviewContentDraft',
+        cost: 0,
+      }),
+    );
+  });
 });

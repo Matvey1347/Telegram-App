@@ -7,9 +7,14 @@ import {
   mergeInsights,
   type ContentInsights,
 } from './content-agent-insights';
+import {
+  checkContentDraft,
+  type ContentDraft,
+} from './content-agent-draft-check';
 
 export const CONTENT_AGENT_KEY = 'content';
 export const CONTENT_PLAN_TOOL = 'proposeContentPlan';
+export const CONTENT_REVIEW_TOOL = 'reviewContentDraft';
 const LOOKBACK_DAYS = 60;
 const MAX_POSTS = 500;
 
@@ -27,6 +32,9 @@ export class ContentAgentService implements OnModuleInit {
   onModuleInit() {
     // Plan-only tool: returns the proposal; scheduling goes through the publishing flow later.
     this.runner.register(CONTENT_PLAN_TOOL, (input) =>
+      Promise.resolve(input ?? {}),
+    );
+    this.runner.register(CONTENT_REVIEW_TOOL, (input) =>
       Promise.resolve(input ?? {}),
     );
   }
@@ -85,5 +93,32 @@ export class ContentAgentService implements OnModuleInit {
       budgetLeft: null,
       input: { insights, plan } as unknown as Prisma.InputJsonValue,
     });
+  }
+
+  /** Checks a draft against the last learned insights; advice only, the draft is never changed or sent. */
+  async checkDraft(
+    workspaceId: string,
+    telegramChannelId: string,
+    draft: ContentDraft,
+  ) {
+    const check = checkContentDraft(
+      draft,
+      await this.previousInsights(workspaceId, telegramChannelId),
+    );
+    const decision = await this.runner.run({
+      workspaceId,
+      agentKey: CONTENT_AGENT_KEY,
+      tool: CONTENT_REVIEW_TOOL,
+      reason: check.ok
+        ? `Draft passed with ${check.issues.length} hints`
+        : `Draft has errors: ${check.issues.map((i) => i.code).join(', ')}`,
+      cost: 0,
+      budgetLeft: null,
+      input: {
+        telegramChannelId,
+        check,
+      } as unknown as Prisma.InputJsonValue,
+    });
+    return { check, decision };
   }
 }
