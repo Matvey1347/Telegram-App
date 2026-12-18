@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { AiGateway } from '../../operations/ai/ai-gateway';
+import { UNTRUSTED_DATA_RULE } from '../../operations/ai/untrusted-content';
 import {
   TelegramCrmCopilotContextService,
   copilotHash,
@@ -261,7 +262,7 @@ export class TelegramCrmCopilotService {
         operationId: input.operationId,
         mode: 'MANUAL',
         businessObjectId: claimed.draft.id,
-        instructions: COPILOT_INSTRUCTIONS,
+        instructions: `${COPILOT_INSTRUCTIONS} ${UNTRUSTED_DATA_RULE}`,
         input: JSON.stringify({
           asOf: new Date().toISOString(),
           task: input.category,

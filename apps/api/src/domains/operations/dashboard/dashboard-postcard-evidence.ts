@@ -9,6 +9,8 @@ import {
   type ComparisonRange,
 } from './dashboard-comparison-period';
 import { dashboardWallClock } from './dashboard-ad-sale-recognition';
+import { postcardVpFunnel } from './dashboard-postcard-funnel';
+import { readVpViews } from './dashboard-postcard-vp-views';
 import type { DashboardInsightsReadService } from './dashboard-insights-read.service';
 
 type Channel = { id: string; title: string };
@@ -70,6 +72,10 @@ export async function readPostcardEvidence(
       ids.length && isValid
         ? await insights.subscriberChangeForPeriod(workspaceId, from, to, ids)
         : [];
+    const vpViews =
+      ids.length && isValid
+        ? await readVpViews(prisma, workspaceId, ids, from, to)
+        : new Map<string, number>();
     const links = isValid ? (activities[validIndex++] ?? []) : [];
     evidence.push({
       from: comparisonDate(range.from),
@@ -80,7 +86,7 @@ export async function readPostcardEvidence(
         // a measurement more than two days away is stale, not proof of zero.
         const source = (
           kind: 'BOT' | 'MUTUAL_PROMOTION',
-          key: 'joined' | 'departures',
+          key: 'joined' | 'departures' | 'requests',
         ) => {
           const relevant = links.filter(
             (link) =>
@@ -95,22 +101,36 @@ export async function readPostcardEvidence(
             0,
           );
         };
+        const startSubscribers =
+          change && !change.partial && +from - +change.openingAt <= TWO_DAYS
+            ? change.opening
+            : null;
+        const endSubscribers =
+          change && +to - +change.closingAt <= TWO_DAYS ? change.closing : null;
+        const vpJoined = source('MUTUAL_PROMOTION', 'joined');
+        const vpLeft = source('MUTUAL_PROMOTION', 'departures');
+        const vpRequests = source('MUTUAL_PROMOTION', 'requests');
+        const views = vpViews.get(id) ?? null;
         return {
           id,
           title,
           isPostcard: Boolean(telegramAiPostingPostcardProfile(title)),
-          startSubscribers:
-            change && !change.partial && +from - +change.openingAt <= TWO_DAYS
-              ? change.opening
-              : null,
-          endSubscribers:
-            change && +to - +change.closingAt <= TWO_DAYS
-              ? change.closing
-              : null,
+          startSubscribers,
+          endSubscribers,
           botJoined: source('BOT', 'joined'),
           botLeft: source('BOT', 'departures'),
-          vpJoined: source('MUTUAL_PROMOTION', 'joined'),
-          vpLeft: source('MUTUAL_PROMOTION', 'departures'),
+          vpJoined,
+          vpLeft,
+          vpRequests,
+          vpViews: views,
+          funnel: postcardVpFunnel({
+            startSubscribers,
+            endSubscribers,
+            vpJoined,
+            vpLeft,
+            vpRequests,
+            vpViews: views,
+          }),
         };
       }),
     });

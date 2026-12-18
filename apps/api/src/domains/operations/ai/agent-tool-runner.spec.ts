@@ -7,7 +7,8 @@ function setup(action: string) {
   };
   const runner = new AgentToolRunner(decisions as never);
   const handler = jest.fn().mockResolvedValue({ ok: true });
-  runner.register('schedulePost', handler);
+  runner.register('schedulePost', handler, { risk: 'safe' });
+  runner.grant('ads', ['schedulePost']);
   const base = {
     workspaceId: 'w1',
     agentKey: 'ads',
@@ -55,5 +56,27 @@ describe('AgentToolRunner', () => {
       'Unknown agent tool',
     );
     expect(decisions.record).not.toHaveBeenCalled();
+  });
+
+  it('rejects a tool that is not granted to the agent before journaling', async () => {
+    const { decisions, runner, handler, base } = setup('EXECUTE');
+    await expect(runner.run({ ...base, agentKey: 'other' })).rejects.toThrow(
+      'not granted',
+    );
+    expect(decisions.record).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('asks the journal to require confirmation for dangerous tools by default', async () => {
+    const { decisions, runner, base } = setup('AWAIT_CONFIRMATION');
+    const danger = jest.fn();
+    runner.register('payMoney', danger);
+    runner.grant('ads', ['payMoney']);
+    const out = await runner.run({ ...base, tool: 'payMoney' });
+    expect(decisions.record).toHaveBeenCalledWith(
+      expect.objectContaining({ requireConfirmation: true }),
+    );
+    expect(danger).not.toHaveBeenCalled();
+    expect(out.executed).toBe(false);
   });
 });

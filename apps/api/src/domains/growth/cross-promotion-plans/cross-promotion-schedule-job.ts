@@ -53,8 +53,17 @@ export type CrossPromotionScheduleJobPorts = {
   groups: Pick<TelegramSystemPostGroupsService, 'ensureMutualPromotionGroup'>;
   posts: Pick<
     TelegramChannelsService,
-    'createManagedPost' | 'scheduleManagedPost' | 'deleteManagedPost'
+    | 'createManagedPost'
+    | 'scheduleManagedPost'
+    | 'publishManagedPostNow'
+    | 'deleteManagedPost'
   >;
+  /**
+   * What a step does with its draft: schedule it for its time (default), or
+   * publish it at once. Publishing at once is never repeated for a post that
+   * left the draft state: the sender's journal decides what Telegram has.
+   */
+  mode?: 'SCHEDULE' | 'PUBLISH_NOW';
 };
 
 /**
@@ -115,14 +124,19 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
   }
 
   onModuleInit() {
-    this.registry.register({
-      kind: 'cross_promotion.schedule',
-      // The section has no permission finer than workspace membership.
-      authorize: () => Promise.resolve(true),
-      exclusive: (item, activate) =>
-        activatePlanJob(this.prisma, item, activate),
-      run: (context) => this.runFor(context),
-    });
+    for (const [kind, mode] of [
+      ['cross_promotion.schedule', 'SCHEDULE'],
+      ['cross_promotion.publish_now', 'PUBLISH_NOW'],
+    ] as const) {
+      this.registry.register({
+        kind,
+        // The section has no permission finer than workspace membership.
+        authorize: () => Promise.resolve(true),
+        exclusive: (item, activate) =>
+          activatePlanJob(this.prisma, item, activate),
+        run: (context) => this.runFor(context, mode),
+      });
+    }
   }
 
   /** The plan's placement records, for jobs that continue into this one. */
@@ -131,9 +145,13 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
   }
 
   /** Runs the job with the services of the job's workspace. */
-  async runFor(context: WorkspaceJobRunContext) {
+  async runFor(
+    context: WorkspaceJobRunContext,
+    mode: 'SCHEDULE' | 'PUBLISH_NOW' = 'SCHEDULE',
+  ) {
     const { workspaceId } = context.job;
     return this.run(context, {
+      mode,
       store: this.store,
       notifyScheduled: async (userId, planId) => {
         const service = await resolveForWorkspace(this.moduleRef, CrossPromotionPlanBotNotificationService, workspaceId);
@@ -155,7 +173,7 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
 
   async run(
     { job, checkpoint, progress }: WorkspaceJobRunContext,
-    { store, validate, groups, posts, notifyScheduled }: CrossPromotionScheduleJobPorts,
+    { store, validate, groups, posts, notifyScheduled, mode = 'SCHEDULE' }: CrossPromotionScheduleJobPorts,
   ): Promise<WorkspaceJobRunResult> {
     const { id: jobId, workspaceId, actorUserId: userId } = job;
     const planId = job.subjectId ?? '';
@@ -257,7 +275,10 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
     for (const step of draft ? pending : []) {
       draft = await holds();
       if (!draft) break;
-      if (new Date(step.scheduledAt).getTime() <= Date.now()) {
+      if (
+        mode === 'SCHEDULE' &&
+        new Date(step.scheduledAt).getTime() <= Date.now()
+      ) {
         errors.set(step.key, {
           error: refusal(
             'TELEGRAM_POST_SCHEDULE_IN_PAST',
@@ -340,10 +361,15 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
         }
         const postId = placement.managedPostId;
         if (draft && statuses.get(postId) === 'DRAFT') {
-          await posts.scheduleManagedPost(userId, step.channelId, postId, {
-            scheduledAt: step.scheduledAt,
-          });
-          statuses.set(postId, 'SCHEDULED');
+          if (mode === 'PUBLISH_NOW') {
+            await posts.publishManagedPostNow(userId, step.channelId, postId, {});
+            statuses.set(postId, 'PUBLISHED');
+          } else {
+            await posts.scheduleManagedPost(userId, step.channelId, postId, {
+              scheduledAt: step.scheduledAt,
+            });
+            statuses.set(postId, 'SCHEDULED');
+          }
           // The plan may have been rewritten while Telegram was answering.
           draft = await holds();
           const kept =
@@ -396,7 +422,9 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
       );
     }
     if (!missing.length) {
-      dispatchConfirmation(() => notifyScheduled(userId, planId));
+      if (mode === 'SCHEDULE') {
+        dispatchConfirmation(() => notifyScheduled(userId, planId));
+      }
       return { status: 'SUCCEEDED' };
     }
     const channels = await store.channelSummaries(

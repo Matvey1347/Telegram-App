@@ -60,6 +60,8 @@ function analyticsMetrics(campaign: AdCampaign) {
   );
   const funnel = campaign.analytics?.funnel;
   const pct = (value: number | null | undefined) => (value == null ? null : value * 100);
+  const bottleneckStep = campaign.analytics?.bottleneck?.bottleneck;
+  const bottleneckLabel = bottleneckStep ? BOTTLENECK_LABELS[bottleneckStep] : null;
   const rows = [
     {
       label: "New subscribers",
@@ -95,6 +97,11 @@ function analyticsMetrics(campaign: AdCampaign) {
     { label: "Requests → subscribers", value: funnel?.requestsToSubscribers, display: formatPercent(pct(funnel?.requestsToSubscribers)) },
     { label: "Views → subscribers", value: funnel?.viewsToSubscribers, display: formatPercent(pct(funnel?.viewsToSubscribers)) },
     {
+      label: "Funnel bottleneck",
+      value: bottleneckLabel ? 1 : null,
+      display: bottleneckLabel,
+    },
+    {
       label: "Peak CPA",
       value: result?.peakCpa,
       display: money(result?.peakCpa),
@@ -124,6 +131,12 @@ function analyticsMetrics(campaign: AdCampaign) {
   ];
   return rows.filter((row) => hasMetricValue(row.value));
 }
+
+const BOTTLENECK_LABELS = {
+  views_to_requests: "Views → requests",
+  requests_to_subscribers: "Requests → subscribers",
+  subscribers_to_retained: "Subscribers → retained 7d",
+} as const;
 
 export function AnalyticsPanel({
   campaign,
