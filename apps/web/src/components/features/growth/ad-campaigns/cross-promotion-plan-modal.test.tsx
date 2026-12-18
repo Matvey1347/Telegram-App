@@ -1,4 +1,5 @@
 import type { CrossPromotionPlan } from "@telegram-system/shared";
+import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
@@ -305,7 +306,7 @@ it.each(["", "Другое"])("Update keeps the stored title when formDraft.titl
 
 // R257: the plan window stays mounted between openings, so the submit lock must
 // be released when the request settles, and must not be released while it runs.
-function renderDraftPlan(onSubmit: () => Promise<void>) {
+function renderDraftPlan(onSubmit: () => Promise<void>, hosted = false) {
   const client = createQueryClient();
   const props = {
     kind: savedPlan.kind,
@@ -321,9 +322,9 @@ function renderDraftPlan(onSubmit: () => Promise<void>) {
     onSubmit,
     onSaveDraft: vi.fn(),
   };
-  const tree = (open: boolean) => (
+  const tree = (open: boolean, saving = false) => (
     <QueryClientProvider client={client}>
-      <CrossPromotionPlanModal open={open} {...props} />
+      {hosted ? <BackgroundModalProvider><BackgroundModalMount id="workspace-a:vp" open={open} onClose={props.onClose}><CrossPromotionPlanModal open={open} {...props} saving={saving} /></BackgroundModalMount></BackgroundModalProvider> : <CrossPromotionPlanModal open={open} {...props} saving={saving} />}
     </QueryClientProvider>
   );
   const view = render(tree(true));
@@ -332,7 +333,7 @@ function renderDraftPlan(onSubmit: () => Promise<void>) {
     view.rerender(tree(true));
     await act(async () => {});
   };
-  return { reopen };
+  return { reopen, setSaving: () => view.rerender(tree(true, true)) };
 }
 const submitButton = () => screen.getByRole("button", { name: /^(Activate and schedule|Create|Scheduling…)$/ });
 
@@ -369,4 +370,31 @@ it("R257: reopening while a submit is still running does not allow a duplicate",
   expect(onSubmit).toHaveBeenCalledTimes(1);
   await act(async () => finish());
   expect(submitButton()).toBeEnabled();
+});
+
+
+it("reopens a dismissed VP with the original submission after an error", async () => {
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  let reject!: (error: Error) => void;
+  const onSubmit = vi.fn().mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; })).mockResolvedValue(undefined);
+  const modal = renderDraftPlan(onSubmit, true);
+  await act(async () => {});
+  await waitFor(() => { fireEvent.click(submitButton()); expect(onSubmit).toHaveBeenCalledOnce(); });
+  modal.setSaving();
+  fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  localStorage.setItem("selected-workspace-id", "workspace-b");
+  await act(async () => reject(new Error("Schedule failed")));
+  expect(screen.getByText("Schedule failed")).toBeVisible();
+  expect(screen.getByText(/Switch back to the original workspace/)).toBeVisible();
+  expect(submitButton()).toBeDisabled();
+  expect(onSubmit).toHaveBeenCalledOnce();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  window.dispatchEvent(new Event("telegram-system:workspace-changed"));
+  await waitFor(() => expect(submitButton()).toBeEnabled());
+  fireEvent.click(submitButton());
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+  expect(onSubmit.mock.calls[1]).toEqual(onSubmit.mock.calls[0]);
+  expect(onSubmit.mock.calls[0][1]).toBe("workspace-a");
+  localStorage.removeItem("selected-workspace-id");
 });

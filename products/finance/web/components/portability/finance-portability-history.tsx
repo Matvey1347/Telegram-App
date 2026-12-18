@@ -145,6 +145,7 @@ export function FinancePortabilityHistory({
 
       <FinanceConfirmModal
         open={selected !== null}
+        requireConfirmation
         locale={locale}
         onClose={() => setSelected(null)}
         onConfirm={() => rollback.mutateAsync(selected!.id)}

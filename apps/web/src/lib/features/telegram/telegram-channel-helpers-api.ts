@@ -82,12 +82,13 @@ export function createTelegramChannelHelpers({
         messageIds?: string[];
       },
       silent = false,
+      workspaceId?: string,
     ) =>
       (
         await api.post(
           `/telegram-channels/${channelId}/sync-posts-metrics`,
           payload,
-          silent ? silentFeedbackConfig : undefined,
+          { ...(silent ? silentFeedbackConfig : {}), ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) },
         )
       ).data,
     getTelegramChannelAnalytics: async (
@@ -109,12 +110,13 @@ export function createTelegramChannelHelpers({
         to?: string;
       },
       silent = false,
+      workspaceId?: string,
     ) =>
-      silent
+      silent || workspaceId
         ? (
             await api.get<PaginatedResponse<TelegramPostAnalyticsItem>>(
               `/telegram-channels/${channelId}/posts`,
-              { ...silentFeedbackConfig, params },
+              { ...(silent ? silentFeedbackConfig : {}), params, ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) },
             )
           ).data
         : getPaginated<TelegramPostAnalyticsItem>(

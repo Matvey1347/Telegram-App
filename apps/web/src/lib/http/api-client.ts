@@ -199,7 +199,7 @@ api.interceptors.request.use(async (config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   if (typeof window !== "undefined") {
     const workspaceId = localStorage.getItem("selected-workspace-id");
-    if (workspaceId) config.headers["X-Workspace-Id"] = workspaceId;
+    if (workspaceId && !config.headers.has("X-Workspace-Id")) config.headers["X-Workspace-Id"] = workspaceId;
   }
   if (
     String(config.method || "get").toLowerCase() === "get" &&

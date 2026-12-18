@@ -3,6 +3,7 @@
 import { ownPromotionPost, ownPromotionTargets } from "./own-promotion-publications";
 import { crossPromotionPlacementProduct } from "./cross-promotion-plan-summary";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { useQuery } from "@tanstack/react-query";
 import type {
   CreateCrossPromotionPlanPayload,
@@ -85,7 +86,7 @@ export function CrossPromotionPlanModal({
   loading: boolean;
   saving: boolean;
   onClose: () => void;
-  onSubmit: (payload: CreateCrossPromotionPlanPayload) => Promise<unknown>;
+  onSubmit: (payload: CreateCrossPromotionPlanPayload, workspaceId?: string) => Promise<unknown>;
   onReplaceAndPublishNow?: (
     payload: CreateCrossPromotionPlanPayload,
   ) => Promise<unknown>;
@@ -114,6 +115,8 @@ export function CrossPromotionPlanModal({
   onApplyPublicationEdits?: (ids: string[], payload: CreateCrossPromotionPlanPayload) => Promise<unknown>;
   onUpdateDetails?: (details: UpdateCrossPromotionPlanDetails) => Promise<unknown>;
 }) {
+  const backgroundSession = useOptionalBackgroundModal();
+  const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;
   const state = useCrossPromotionDraftState({
     open,
     initial,
@@ -408,9 +411,15 @@ export function CrossPromotionPlanModal({
     }
     if (!publicationPost) return;
     if (submittingScheduleRef.current) return;
+    if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
+      setError("Switch back to the original workspace to submit this promotion.");
+      return;
+    }
     submittingScheduleRef.current = true;
+    const workspaceId = background?.workspaceId || localStorage.getItem("selected-workspace-id") || undefined;
     setSubmittingSchedule(true);
     try {
+      const execute = async () => {
       setShowValidationErrors(false);
       setError("");
       const advertiserId =
@@ -419,6 +428,7 @@ export function CrossPromotionPlanModal({
               advertiserId: partnerAdvertiserId,
               contact: partnerContact,
               telegramUsername: partnerTelegram,
+              workspaceId,
             })
           : null;
       if (advertiserId) setPartnerAdvertiserId(advertiserId);
@@ -539,9 +549,12 @@ export function CrossPromotionPlanModal({
       } else if (unifiedEdit && !scheduleChanged && !outgoingChanged && initial.status !== "COMPLETED" && onApplyPublicationEdits && initial.publicationPost.publisherPublications?.length) {
         await onApplyPublicationEdits(changedIds, payload);
       } else {
-        await onSubmit(payload);
+        await onSubmit(payload, workspaceId);
       }
       drafts.clearCurrentDraft();
+      };
+      if (background) await background.run({ title: effectiveTitle, type: "vp" }, async () => { await execute(); background.close(); });
+      else await execute();
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -614,15 +627,17 @@ export function CrossPromotionPlanModal({
   return (
     <>
       <CrossPromotionPlanView
-        open={open}
+        open={open && (background?.visible ?? true)}
         kind={kind}
         onBack={onBack}
         initial={initial}
         mode={mode}
         loading={loading}
-        saving={saving || submittingSchedule}
+        saving={background ? submittingSchedule : saving || submittingSchedule}
         savingDraft={savingDraft}
-        onClose={onClose}
+        onClose={background ? background.close : onClose}
+        allowCloseWhileLoading={Boolean(background && submittingSchedule)}
+        readOnlyReason={background?.workspaceId && typeof window !== "undefined" && localStorage.getItem("selected-workspace-id") !== background.workspaceId ? "Switch back to the original workspace to edit this promotion." : undefined}
         onSubmit={() => void submit()}
         onUpdatePublicationInTelegram={
           initial?.status !== "DRAFT" && onUpdatePublicationInTelegram

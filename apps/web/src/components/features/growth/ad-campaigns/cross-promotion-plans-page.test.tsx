@@ -28,6 +28,7 @@ vi.mock("./use-cross-promotion-schedule-job", () => ({
   useCrossPromotionResumeJob: () => resumeJob,
   useCrossPromotionRescheduleJob: () => rescheduleJob,
 }));
+const captured = vi.hoisted(() => ({ submit: null as null | ((payload: unknown, workspaceId?: string) => Promise<unknown>), close: null as null | (() => void) }));
 const submitted = { title: "Spring", publisherChannelIds: ["mine"] };
 vi.mock("./cross-promotion-plan-modal", () => ({
   CrossPromotionPlanModal: ({
@@ -35,6 +36,7 @@ vi.mock("./cross-promotion-plan-modal", () => ({
     kind,
     initialDraftId,
     onBack,
+    onClose,
     onSubmit,
     onReplaceAndPublishNow,
     onUpdatePublicationInTelegram,
@@ -43,17 +45,21 @@ vi.mock("./cross-promotion-plan-modal", () => ({
     kind: string;
     initialDraftId?: string | null;
     onBack?: () => void;
-    onSubmit: (payload: unknown) => Promise<unknown>;
+    onClose: () => void;
+    onSubmit: (payload: unknown, workspaceId?: string) => Promise<unknown>;
     onReplaceAndPublishNow: (payload: unknown) => Promise<unknown>;
     onUpdatePublicationInTelegram: (id: string, payload: unknown) => Promise<unknown>;
-  }) => (
+  }) => {
+    if (open) { captured.submit = onSubmit; captured.close = onClose; }
+    return (
     <div data-testid="plan-modal" data-open={open} data-kind={kind} data-draft-id={initialDraftId ?? ""}>
       {open && onBack ? <button onClick={onBack}>Back to promotion types</button> : null}
       {open ? <button onClick={() => void onSubmit(submitted).catch(() => undefined)}>Schedule</button> : null}
       {open ? <button onClick={() => void onReplaceAndPublishNow(submitted).catch(() => undefined)}>Replace now</button> : null}
       {open ? <button onClick={() => void onUpdatePublicationInTelegram("pub-1", submitted).catch(() => undefined)}>Update post</button> : null}
     </div>
-  ),
+    );
+  },
 }));
 vi.mock("./mutual-promotion/mutual-promotion-folder-modals", () => ({
   MutualPromotionFolderModals: ({
@@ -195,6 +201,22 @@ describe("CrossPromotionPlansPage query loading", () => {
     await waitFor(() => expect(screen.getByTestId("plan-modal")).toHaveAttribute("data-open", "false"));
     expect(rescheduleJob).toHaveBeenCalledTimes(2);
     expect(rescheduleJob).toHaveBeenLastCalledWith("p-1", submitted);
+  });
+
+  it("keeps the saved plan identity if its dismissed submission is retried", async () => {
+    const draft = { id: "saved-draft", kind: "DIRECT_MUTUAL", status: "DRAFT", title: "Draft" } as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([draft]);
+    rescheduleJob.mockResolvedValue({ id: "job-3" });
+    const user = userEvent.setup();
+    render(<QueryClientProvider client={new QueryClient()}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
+    await user.click(screen.getByRole("tab", { name: /Draft/i }));
+    await user.click(await screen.findByRole("button", { name: "Edit saved-draft" }));
+    const retry = captured.submit!;
+    captured.close!();
+    await waitFor(() => expect(screen.getByTestId("plan-modal")).toHaveAttribute("data-open", "false"));
+    await retry(submitted, "workspace-a");
+    expect(rescheduleJob).toHaveBeenCalledWith("saved-draft", submitted, "workspace-a");
+    expect(scheduleJob).not.toHaveBeenCalled();
   });
 
   it("hands a new placement to a server job and hands a saved one to the reschedule job", async () => {

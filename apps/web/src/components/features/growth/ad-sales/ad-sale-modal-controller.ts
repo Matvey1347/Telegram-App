@@ -1,5 +1,7 @@
 import { isExternalAdSaleClientContact } from "@telegram-system/shared";
 import { useEffect, useMemo, useState } from "react";
+import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
+import { getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useQuery } from "@tanstack/react-query";
 import { telegramAdSalesApi } from "@/lib/api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
@@ -317,7 +319,17 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
       Math.round(paymentAmount * 100) ===
         Math.round(networkPricing.allocation.totalAmount * 100)));
 
+  const background = useOptionalBackgroundModal();
   async function submit() {
+    if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
+      setSubmissionError("Switch back to the original workspace to submit this sale.");
+      return false;
+    }
+    const workspaceId = background?.workspaceId || getAdSaleCheckoutWorkspace();
+    if (background) return background.run({ title: advertiserContact.trim() || "Ad sale", type: "ad-sale" }, () => performSubmit(workspaceId));
+    return performSubmit(workspaceId);
+  }
+  async function performSubmit(workspaceId: string) {
     setSubmissionError("");
     try {
       const normalizedContact = advertiserContact.trim();
@@ -326,7 +338,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
       );
       const derivedAdvertiserName =
         selectedAdvertiser?.displayName || normalizedContact || "Direct sale";
-      const result = await onSubmit({
+      const payload: Parameters<AdSaleModalProps["onSubmit"]>[0] = {
         ...(externalSale ? { externalChannelOwner: externalChannelOwner.trim() } : {}),
         advertiserId: selectedAdvertiserId,
         createAdvertiser: !selectedAdvertiserId && hasAdvertiserDetails,
@@ -378,7 +390,9 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
               ? undefined
               : placement.inviteLinkUrl?.trim() || undefined,
         })),
-      });
+      };
+      const result = background ? await onSubmit(payload, workspaceId) : await onSubmit(payload);
+      if (!background && !isAdSaleCheckoutWorkspace(workspaceId)) return false;
       if (result.conflicts?.length) {
         const byPlacementId = new Map(
           result.conflicts.map((conflict) => [
@@ -406,9 +420,10 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
         return false;
       }
       clearCurrentDraft();
-      onClose();
+      if (background) background.close(); else onClose();
       return true;
     } catch (error) {
+      if (!background && !isAdSaleCheckoutWorkspace(workspaceId)) return false;
       setSubmissionError(
         error instanceof Error ? error.message : "Could not create sale",
       );
