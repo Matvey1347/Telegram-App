@@ -147,6 +147,8 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
   "CROSS_PROMOTION_PLAN_NOT_FOUND",
   "CROSS_PROMOTION_PLAN_HELD",
+  "CROSS_PROMOTION_PLAN_CANCELLED",
+  "CROSS_PROMOTION_PLAN_CHANGED",
   "CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE",
   "CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE",
   "CROSS_PROMOTION_PLAN_INVALID",
@@ -227,6 +229,10 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
     "telegramPosts.errors.crossPromotionPlanNotFound",
   CROSS_PROMOTION_PLAN_HELD:
     "telegramPosts.errors.crossPromotionPlanHeld",
+  CROSS_PROMOTION_PLAN_CANCELLED:
+    "telegramPosts.errors.crossPromotionPlanCancelled",
+  CROSS_PROMOTION_PLAN_CHANGED:
+    "telegramPosts.errors.crossPromotionPlanChanged",
   CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE:
     "telegramPosts.errors.crossPromotionPlanBusy",
   CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE:
