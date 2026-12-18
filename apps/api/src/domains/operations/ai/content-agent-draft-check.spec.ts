@@ -70,4 +70,14 @@ describe('checkContentDraft', () => {
     );
     expect(r).toEqual({ ok: true, issues: [] });
   });
+
+  it('allows media without a caption and counts emoji as one character', () => {
+    expect(checkContentDraft({ text: '', hasMedia: true }, insights).ok).toBe(
+      true,
+    );
+    const emoji = '😀'.repeat(CAPTION_LIMIT);
+    expect(
+      checkContentDraft({ text: emoji, hasMedia: true }, insights).ok,
+    ).toBe(true);
+  });
 });

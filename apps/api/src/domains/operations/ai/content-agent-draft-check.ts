@@ -33,7 +33,7 @@ export function checkContentDraft(
 ): ContentDraftCheck {
   const issues: ContentDraftIssue[] = [];
   const text = draft.text.trim();
-  if (!text) {
+  if (!text && !draft.hasMedia) {
     issues.push({
       code: 'EMPTY_TEXT',
       severity: 'error',
@@ -41,11 +41,12 @@ export function checkContentDraft(
     });
   }
   const limit = draft.hasMedia ? CAPTION_LIMIT : TEXT_LIMIT;
-  if (text.length > limit) {
+  const length = [...text].length;
+  if (length > limit) {
     issues.push({
       code: 'TOO_LONG',
       severity: 'error',
-      message: `Text is ${text.length} characters, the limit is ${limit}`,
+      message: `Text is ${length} characters, the limit is ${limit}`,
     });
   }
   if (
