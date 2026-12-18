@@ -133,6 +133,8 @@ export async function valueDashboardHeadline(
       income: aggregate(flow.income),
       expenses: aggregate(flow.expenses),
       net: aggregate(flow.net),
+      advertising:
+        flow.advertising == null ? undefined : aggregate(flow.advertising),
     },
     financeMix: investments &&
       expenses && {

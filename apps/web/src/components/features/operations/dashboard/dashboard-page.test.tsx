@@ -222,6 +222,22 @@ describe("dashboard", () => {
     expect(screen.getByText("By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments.")).toBeVisible();
   });
 
+  it("explains the gap between ad revenue and cash received from ads", () => {
+    const { rerender } = render(<DashboardOverview data={{
+      ...summary,
+      advertisingRevenueForPeriod: 8533.86,
+      cashFlowForPeriod: { income: 7253.86, expenses: 0, net: 7253.86, advertising: 7253.86 },
+    }} />);
+    expect(screen.getByText("of which advertising")).toBeVisible();
+    expect(screen.getByText(/The difference is payments received in another period/)).toBeVisible();
+    rerender(<DashboardOverview data={{
+      ...summary,
+      advertisingRevenueForPeriod: 7253.86,
+      cashFlowForPeriod: { income: 7253.86, expenses: 0, net: 7253.86, advertising: 7253.86 },
+    }} />);
+    expect(screen.queryByText(/The difference is payments received/)).toBeNull();
+  });
+
   it("renders the thick sales mix ring for the selected period on the dashboard route", async () => {
     vi.mocked(getDashboardComparison).mockImplementation(async (period) => ({
       ...comparison,
