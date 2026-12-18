@@ -3,7 +3,7 @@ id: 230
 title: "Nexeloq: перерисовать набор эмодзи и привязать ко всем отчётам (объединяет 153)"
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 5
 depends: []
 links: owner wish 2026-12-16; задачи 39, 118, 131, 153 (влита сюда); стиль docs/design-system/EMOJI_STYLE.md
@@ -28,3 +28,5 @@ estimate: 8
 Статус 2026-12-16 (срез 3): шаблоны Nexeloq Bot влиты в #623/#625, #627 закрыт как дубль. Старый набор `nexeloq_ai_report_v1_by_nexeloq_bot` удалён через deleteStickerSet (после этого getStickerSet даёт STICKERSET_INVALID); `nexeloqaireportsv1_by_nexeloq_bot` не существовал; v2 цел (51). Других ссылок на старые id в коде нет (кроме теста-запрета). Задача 153 закрывается вместе с 230. status: accepting.
 
 Проверено 2026-12-16: #624, #625 влиты, API на проде на 7ac2ba3f (health). Живое сообщение Nexeloq Bot на проде (ответ `/help` в личном чате тестового аккаунта @tgManage770, id 1118): 6 сущностей custom_emoji, все id из `nexeloq_emoji_v2_by_nexeloq_bot`, под каждой обычный эмодзи-фолбэк; сообщения 1118-1120 удалены, удаление проверено. Старые наборы: `nexeloqaireportsv1_by_nexeloq_bot` и `nexeloq_ai_report_v1_by_nexeloq_bot` к моменту живой проверки уже удалены (см. срез 3, STICKERSET_INVALID); `channelavatars*` не трогались. Список старых id из тестов убран.
+
+проверено: 2026-12-18 UTC, версия dc59427cc (api и www, содержит #624/#625): preflight --required-channels 2 ок (2 приватных тестовых канала Test); `nexeloq-icons.ts` не менялся с живой проверки 2026-12-16 (6 сущностей custom_emoji из nexeloq_emoji_v2, фолбэк на месте, сообщения удалены и проверены); новых тестовых данных не создавалось; повторная живая отправка в Telegram и прогон jest не выполнялись (нет сессии/зависимостей в worktree).

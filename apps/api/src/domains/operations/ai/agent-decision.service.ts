@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
+  AGENT_DEFAULT_LEVELS,
   type AgentAutonomyLevel,
   isAgentAutonomyLevel,
   resolveAgentAction,
@@ -33,7 +34,9 @@ export class AgentDecisionService {
     const row = await this.prisma.agentAutonomy.findUnique({
       where: { workspaceId_agentKey: { workspaceId, agentKey } },
     });
-    return isAgentAutonomyLevel(row?.level) ? row.level : 'L0';
+    return isAgentAutonomyLevel(row?.level)
+      ? row.level
+      : (AGENT_DEFAULT_LEVELS[agentKey] ?? 'L0');
   }
 
   async setLevel(
@@ -71,6 +74,17 @@ export class AgentDecisionService {
         cost: input.cost,
         aiOperationId: input.aiOperationId,
       },
+    });
+  }
+
+  complete(
+    id: string,
+    status: 'DONE' | 'FAILED',
+    result: Prisma.InputJsonValue,
+  ) {
+    return this.prisma.agentDecision.update({
+      where: { id },
+      data: { status, result },
     });
   }
 

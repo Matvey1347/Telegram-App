@@ -3,7 +3,7 @@ id: 243
 title: Пробный маршрут на gpt-6.3-astra для нескольких задач с замером расхода
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 243
 depends: []
 links: tools/agents/delegate.mjs, tools/agents/limits-policy.mjs, docs/agents/MULTI_AGENT.md

@@ -20,6 +20,14 @@ describe('AgentDecisionService', () => {
     await expect(service.getLevel('w1', 'ads')).resolves.toBe('L0');
   });
 
+  it('starts the content agent at L1 (advises) until the owner changes it', async () => {
+    const { prisma, service } = setup();
+    prisma.agentAutonomy.findUnique.mockResolvedValue(null);
+    await expect(service.getLevel('w1', 'content')).resolves.toBe('L1');
+    prisma.agentAutonomy.findUnique.mockResolvedValue({ level: 'L0' });
+    await expect(service.getLevel('w1', 'content')).resolves.toBe('L0');
+  });
+
   it('rejects an unknown level', async () => {
     const { service } = setup();
     await expect(
@@ -84,5 +92,19 @@ describe('AgentDecisionService', () => {
     await expect(
       service.record({ ...base, reason: 'x'.repeat(1001), cost: 1 }),
     ).rejects.toThrow();
+  });
+});
+
+describe('AgentDecisionService.complete', () => {
+  it('stores the result and final status on the decision', async () => {
+    const update = jest.fn().mockResolvedValue({});
+    const service = new AgentDecisionService({
+      agentDecision: { update },
+    } as never);
+    await service.complete('d1', 'DONE', { ok: true });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'd1' },
+      data: { status: 'DONE', result: { ok: true } },
+    });
   });
 });
