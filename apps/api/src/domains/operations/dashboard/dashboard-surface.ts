@@ -78,7 +78,6 @@ const KEYS_BY_FEATURE = {
     'expensesBreakdownForPeriod',
     'profitForPeriod',
     'advertisingRevenueForPeriod',
-    'advertisingRevenueRecognitionForPeriod',
     'cashFlowForPeriod',
     'investedCapital',
     'investedCapitalForPeriod',
