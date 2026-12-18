@@ -106,8 +106,6 @@ const messages = {
   "telegram.posts.bulk.skipped": "Post skipped.",
   "telegram.posts.bulk.failed": "The operation failed for this post.",
   "telegram.posts.count.posts": "Posts: {count}",
-  "telegram.posts.error.generic":
-    "Could not complete this Telegram posts action.",
   "telegram.posts.support.addPosts": "Add posts",
   "telegram.posts.support.planPreview": "Plan preview",
   "telegram.posts.support.selectedPosts": "Selected posts",

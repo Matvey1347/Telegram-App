@@ -249,11 +249,17 @@ export class CrossPromotionPlanPlacementStore {
    * repeated request cannot schedule a second Telegram post for the same slot.
    */
   async claimAddition(workspaceId: string, id: string) {
+    // A claim whose holder died before it released the plan (no change for the
+    // shared rescheduling timeout) is taken over instead of locking the plan.
+    const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: {
         id,
         workspaceId,
-        status: { in: ['SCHEDULED', 'ACTIVE', 'COMPLETED'] },
+        OR: [
+          { status: { in: ['SCHEDULED', 'ACTIVE', 'COMPLETED'] } },
+          { status: 'RESCHEDULING', updatedAt: { lt: interruptedBefore } },
+        ],
       },
       select: { status: true, revision: true },
     });
@@ -283,7 +289,12 @@ export class CrossPromotionPlanPlacementStore {
       );
     }
     return {
-      previousStatus: row.status as 'SCHEDULED' | 'ACTIVE' | 'COMPLETED',
+      // The status before the dead claim is unknown; the list shows the real
+      // state of a started plan from its posts either way.
+      previousStatus:
+        row.status === 'RESCHEDULING'
+          ? ('ACTIVE' as const)
+          : (row.status as 'SCHEDULED' | 'ACTIVE' | 'COMPLETED'),
       revision: taken[0].revision,
     };
   }
