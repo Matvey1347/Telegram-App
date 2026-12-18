@@ -125,6 +125,8 @@ export const telegramChannelKeys = {
     channelId: string,
     range: import("@telegram-system/shared").TelegramChannelPerformanceHistoryRange,
   ) => ["telegram-channel-performance-history", channelId, range] as const,
+  periodComparison: (channelId: string) =>
+    ["telegram-channel-period-comparison", channelId] as const,
   financialSummary: (channelId: string, displayCurrency?: string) =>
     ["telegram-channel-financial-summary", channelId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   trafficAttributions: () => ["telegram-channel-traffic-attribution"] as const,

@@ -4,7 +4,7 @@ title: Разорвать цикл типов CRM workflow в shared
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 10030
 depends: [263]
 links: docs/agents/REFACTOR_PROGRAM.md
