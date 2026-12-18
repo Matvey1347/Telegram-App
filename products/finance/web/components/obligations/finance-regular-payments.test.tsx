@@ -285,10 +285,7 @@ describe("FinanceRegularPayments", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Cancel payment" }),
     );
-    const dialog = screen.getByRole("dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Cancel payment" }),
-    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(api.cancelRegularPayment).toHaveBeenCalledWith("bot", "rent"),
     );

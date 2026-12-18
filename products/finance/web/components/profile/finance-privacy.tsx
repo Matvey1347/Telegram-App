@@ -81,6 +81,7 @@ export function FinancePrivacy({
       {allowDataDeletion ? (
         <FinanceConfirmModal
           open={confirmDelete}
+          requireConfirmation
           locale={locale}
           onClose={() => setConfirmDelete(false)}
           onConfirm={() => deleteMutation.mutateAsync()}
