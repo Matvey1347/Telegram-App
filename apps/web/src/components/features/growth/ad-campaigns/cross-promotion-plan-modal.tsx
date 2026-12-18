@@ -2,6 +2,7 @@
 
 import { ownPromotionPost, ownPromotionTargets } from "./own-promotion-publications";
 import { crossPromotionPlacementProduct } from "./cross-promotion-plan-summary";
+import { isAxiosError } from "axios";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ import type {
   TelegramSystemBotPostDraft,
 } from "@telegram-system/shared";
 import {
+  apiErrorMessage,
   telegramAdSalesApi,
   telegramSystemBotApi,
   type Promo,
@@ -558,7 +560,7 @@ export function CrossPromotionPlanModal({
     } catch (cause) {
       setError(
         cause instanceof Error
-          ? cause.message
+          ? (isAxiosError(cause) ? apiErrorMessage(cause) : cause.message)
           : "Could not create and schedule this placement.",
       );
     } finally {

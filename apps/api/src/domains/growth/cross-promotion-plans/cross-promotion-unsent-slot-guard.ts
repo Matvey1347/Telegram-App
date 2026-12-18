@@ -4,6 +4,7 @@ import type {
   CrossPromotionChannelPlacementInput,
   CrossPromotionPlacementPost,
 } from '@telegram-system/shared';
+import { badRequest } from '../../../common/http/structured-http-error';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { ScheduledPost } from './cross-promotion-placement-input';
 import { publisherPlacements } from './cross-promotion-plan-input';
@@ -109,12 +110,54 @@ function uniqueSlots(slots: Slot[], publicationId?: string) {
   return byKey;
 }
 
+/** A legacy plan stores one implicit publication; the editor sends it with its own id. */
+const isLegacySave = (
+  storedPost: CrossPromotionPlacementPost,
+  dto: CreateCrossPromotionPlanDto,
+) =>
+  !storedPost.publisherPublications?.length &&
+  dto.publicationPost.publisherPublications?.length === 1;
+
+/**
+ * Publications a save adds whose time is still ahead: Telegram must be told
+ * about each of them (see `checkHistoricalSave`, which refuses them unless a
+ * post was scheduled for the slot first).
+ */
+export function addedUnsentSlots(
+  existing: StoredPlan,
+  dto: CreateCrossPromotionPlanDto,
+  now = Date.now(),
+): Slot[] {
+  const storedPost = json<CrossPromotionPlacementPost>(
+    existing.publicationPost,
+    {} as CrossPromotionPlacementPost,
+  );
+  if (isLegacySave(storedPost, dto)) return [];
+  const stored = uniqueSlots(
+    publisherSlots(
+      storedPost,
+      existing.publisherChannelIds ?? [],
+      existing.scheduledAt.toISOString(),
+    ),
+  );
+  const next = uniqueSlots(
+    publisherSlots(dto.publicationPost, dto.publisherChannelIds, dto.scheduledAt),
+  );
+  return [...next]
+    .filter(
+      ([key, { placement }]) =>
+        !stored.has(key) && Date.parse(placement.scheduledAt) > now,
+    )
+    .map(([, slot]) => slot);
+}
+
 /**
  * A metadata-only save writes the plan, never Telegram. It must not move,
  * remove or replace a publication whose post has not been sent, nor promise a
  * new future publication: Telegram would keep publishing the old schedule
  * while the plan shows another one. Returns the save with untouched slots at
- * their exact stored times.
+ * their exact stored times. `addedLinks` are posts the caller already
+ * scheduled in Telegram for added slots: only those slots may be added.
  */
 export async function checkHistoricalSave(
   prisma: PrismaService,
@@ -122,6 +165,7 @@ export async function checkHistoricalSave(
   existing: StoredPlan,
   dto: CreateCrossPromotionPlanDto,
   now = Date.now(),
+  addedLinks: ScheduledPost[] = [],
 ): Promise<CreateCrossPromotionPlanDto> {
   // Never release or overwrite a claim held by a running Telegram change.
   if (existing.status === 'RESCHEDULING')
@@ -141,9 +185,7 @@ export async function checkHistoricalSave(
   );
   // A legacy plan stores one implicit publication; the editor sends it with
   // its own id.
-  const legacy =
-    !storedPost.publisherPublications?.length &&
-    dto.publicationPost.publisherPublications?.length === 1;
+  const legacy = isLegacySave(storedPost, dto);
   // Every check below sees the instants that will be written: untouched
   // slots keep their exact stored times, seconds included.
   const publicationPost = keepStoredTimes(dto, stored, legacy);
@@ -170,9 +212,16 @@ export async function checkHistoricalSave(
     )
       throw refuse('A publication must be deleted after it is published.');
   }
+  const scheduledKeys = new Set(
+    addedLinks.map((link) =>
+      slotKey(link.publicationId ?? LEGACY_PUBLICATION_ID, link.telegramChannelId),
+    ),
+  );
   const added = [...next].some(
     ([key, { placement }]) =>
-      !stored.has(key) && Date.parse(placement.scheduledAt) > now,
+      !stored.has(key) &&
+      !scheduledKeys.has(key) &&
+      Date.parse(placement.scheduledAt) > now,
   );
   const links = json<ScheduledPost[]>(existing.placementPostIds, []);
   const touched = [...stored]
@@ -202,8 +251,10 @@ export async function checkHistoricalSave(
       })
     : [];
   if (added || unsent.length || touched.includes('ambiguous'))
-    throw refuse(
-      'A publication that has not been sent yet cannot be moved, removed or added here. Change it from its own publication schedule so Telegram is updated too.',
+    // The web client shows its own translated text for this code.
+    throw badRequest(
+      'CROSS_PROMOTION_UNSENT_SLOT_CHANGE',
+      "This post has not been published yet, so it can't be moved or removed with this save. Change it in the post's own schedule so Telegram is updated too.",
     );
   // Each stored post keeps the slot it was bound to before this save, by
   // name; a post whose binding was not proven, or whose slot is removed,
@@ -232,7 +283,11 @@ export async function checkHistoricalSave(
         },
       )
     : links;
-  const checked = { ...dto, publicationPost, placementPostIds };
+  const checked = {
+    ...dto,
+    publicationPost,
+    placementPostIds: [...placementPostIds, ...addedLinks],
+  };
   return checked;
 }
 

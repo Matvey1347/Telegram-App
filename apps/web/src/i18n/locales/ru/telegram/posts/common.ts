@@ -181,6 +181,8 @@ const messages = {
   "telegramPosts.errors.mediaTooLarge": "Изображение слишком большое.",
   "telegramPosts.errors.mediaInvalid":
     "Telegram не удалось обработать изображение.",
+  "telegramPosts.errors.crossPromotionUnsentSlotChange":
+    "Этот пост ещё не опубликован, поэтому его нельзя перенести или убрать этим сохранением. Измените его в собственном расписании поста, чтобы Telegram обновился.",
   "telegram.posts.support.addPosts": "Добавить публикации",
   "telegram.posts.support.planPreview": "Предпросмотр плана",
   "telegram.posts.support.selectedPosts": "Выбранные публикации",
