@@ -26,9 +26,12 @@ export class ContentAgentService implements OnModuleInit {
 
   onModuleInit() {
     // Plan-only tool: returns the proposal; scheduling goes through the publishing flow later.
-    this.runner.register(CONTENT_PLAN_TOOL, (input) =>
-      Promise.resolve(input ?? {}),
+    this.runner.register(
+      CONTENT_PLAN_TOOL,
+      (input) => Promise.resolve(input ?? {}),
+      { risk: 'safe' },
     );
+    this.runner.grant(CONTENT_AGENT_KEY, [CONTENT_PLAN_TOOL]);
   }
 
   private async previousInsights(
