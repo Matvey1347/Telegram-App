@@ -3,7 +3,7 @@ id: 279
 title: Дашборд: большая цифра — конверсия в заявки в бота за выбранный период
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 279
 depends: [107]
 links: слова владельца 2026-12-18; R279; задачи 107, 111
@@ -15,3 +15,5 @@ estimate: 2
 ## Прогресс
 
 Формула `aggregateRequestConversion` (campaign-funnel.ts), поле `botRequestConversion` в периодах `/dashboard/comparison`, блок `DashboardBotConversion` вверху дашборда.
+
+проверено: 2026-12-18 UTC, версия 6473911f695cc764fc7f5ca1b186a4c7bed3e957 (содержит 1afb6d934), дашборд Nexeloq на проде (область с каналами Test 2 и Test Hi Bot): блок «Конверсия в заявки в бота» первый на странице, при периодах «Текущая неделя» и «Текущий месяц» показывает «Нет данных» (нет кампаний с просмотрами и заявками), запрос /dashboard/comparison уходит; реальное значение и дельта на проде не проверены (нет рекламных кампаний с данными в тестовой области), покрыто тестами aggregateRequestConversion. Тестовые данные не создавались.
