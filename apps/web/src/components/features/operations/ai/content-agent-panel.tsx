@@ -55,7 +55,7 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
   const snapshot = () => ({
     channel: channelId,
     version: draftVersion.current,
-    seq: ++planSeq.current,
+    seq: planSeq.current,
     topic,
     text,
     hasMedia,
@@ -140,7 +140,10 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
       ) : null}
       <Button
         disabled={!channelId || advise.isPending}
-        onClick={() => advise.mutate(snapshot())}
+        onClick={() => {
+          planSeq.current += 1;
+          advise.mutate(snapshot());
+        }}
       >
         {t("Get plan")}
       </Button>

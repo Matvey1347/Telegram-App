@@ -175,3 +175,20 @@ describe("ContentAgentPanel review regressions", () => {
     expect(await screen.findByText("Server text")).toBeTruthy();
   });
 });
+
+describe("ContentAgentPanel plan vs other requests", () => {
+  it("keeps the plan when a check runs while the plan is loading", async () => {
+    let resolve!: (value: unknown) => void;
+    mocks.advise.mockReturnValue(new Promise((r) => (resolve = r)));
+    mocks.checkDraft.mockResolvedValue({ check: { ok: true, issues: [] } });
+    mount();
+    await pickMain();
+    fireEvent.click(screen.getByRole("button", { name: "Get plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check draft" }));
+    await waitFor(() => expect(mocks.checkDraft).toHaveBeenCalled());
+    resolve({
+      plan: { bestHoursUtc: [9], preferMedia: false, retentionAlert: false },
+    });
+    expect(await screen.findByText(/9:00/)).toBeTruthy();
+  });
+});
