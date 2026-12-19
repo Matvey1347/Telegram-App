@@ -15,6 +15,11 @@ import { Card, FormField, Select } from "@/components/ui/primitives";
 import { formatFinanceAmount } from "@/lib/features/finance/money";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
+import {
+  deltaTone,
+  directionHint,
+  toneClass,
+} from "./dashboard-metric-direction";
 import { DashboardRequestPriceInput } from "./dashboard-request-price-input";
 
 type Metric = {
@@ -45,6 +50,8 @@ const METRICS: Metric[] = [
 
 type ComparisonRow = {
   key: string;
+  /** Present for metrics with a known good direction; colours the delta. */
+  metricKey?: keyof DashboardComparisonMetrics;
   label: string;
   values: (number | null)[];
   money?: boolean;
@@ -156,7 +163,19 @@ function ComparisonTable({
                       </span>
                     )}
                     {delta != null && (
-                      <span className="mt-1 flex items-center justify-end gap-1 text-xs text-neutral-400">
+                      <span
+                        data-testid={`delta-${row.key}-${index}`}
+                        title={
+                          row.metricKey
+                            ? directionHint(row.metricKey, ru)
+                            : undefined
+                        }
+                        className={`mt-1 flex items-center justify-end gap-1 text-xs ${
+                          row.metricKey
+                            ? toneClass(deltaTone(row.metricKey, delta))
+                            : "text-neutral-400"
+                        }`}
+                      >
                         {delta > 0 ? (
                           <ArrowUpRight size={13} aria-hidden />
                         ) : delta < 0 ? (
@@ -210,6 +229,7 @@ export function DashboardComparison({
   ) =>
     METRICS.map((metric) => ({
       key: metric.key,
+      metricKey: metric.key,
       label: ru ? metric.ru : metric.en,
       money: metric.money,
       coverage:
@@ -237,8 +257,8 @@ export function DashboardComparison({
             </h2>
             <p className="mt-1 text-sm text-neutral-400">
               {ru
-                ? "Три сопоставимых периода. Рекламная выручка учитывается по датам размещений, включая оплаченные запланированные размещения. Под значением — изменение к предыдущему. «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
-                : "Three comparable periods. Advertising revenue follows placement dates, including scheduled paid placements. Each value shows its change versus the preceding period. A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
+                ? "Три сопоставимых периода. Рекламная выручка учитывается по датам размещений, включая оплаченные запланированные размещения. Под значением — изменение к предыдущему: зелёное — к лучшему, красное — к худшему (для цены заявки и вложений рост красный). «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
+                : "Three comparable periods. Advertising revenue follows placement dates, including scheduled paid placements. Each value shows its change versus the preceding period; green is a good change, red a bad one (for cost metrics a rise is red). A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
             </p>
           </div>
           <DashboardRequestPriceInput
