@@ -76,4 +76,36 @@ describe('splitBotRequestsByReach', () => {
       ),
     ).toBe(9);
   });
+
+  it('does not depend on source order, including ties and zero reach', () => {
+    const a = [
+      { id: 'ad', reach: 5 },
+      { id: 'vp', reach: 5 },
+      { id: 'z', reach: 0 },
+    ];
+    for (const order of [a, [...a].reverse(), [a[1], a[2], a[0]]]) {
+      const split = splitBotRequestsByReach(1, order);
+      expect([split.get('ad'), split.get('vp'), split.get('z')]).toEqual([
+        1, 0, 0,
+      ]);
+    }
+  });
+
+  it('duplicates and zero reach do not change the shares of the others', () => {
+    const split = splitBotRequestsByReach(2, [
+      { id: 'a', reach: 0 },
+      { id: 'a', reach: 0 },
+      { id: 'b', reach: 0 },
+    ]);
+    expect([split.get('a'), split.get('b')]).toEqual([1, 1]);
+    const withZero = splitBotRequestsByReach(10, [
+      { id: 'a', reach: 30 },
+      { id: 'b', reach: 70 },
+      { id: 'c', reach: 0 },
+      { id: 'c', reach: 0 },
+    ]);
+    expect([withZero.get('a'), withZero.get('b'), withZero.get('c')]).toEqual([
+      3, 7, 0,
+    ]);
+  });
 });
