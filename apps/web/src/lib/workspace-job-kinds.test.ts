@@ -22,6 +22,17 @@ describe("workspaceJobKinds", () => {
     }
   });
 
+  it.each([
+    "cross_promotion.reschedule",
+    "cross_promotion.reschedule_publish_now",
+  ] as const)("refreshes after %s what a scheduled promotion refreshes", (kind) => {
+    const keys = workspaceJobKinds[kind]?.refresh({} as WorkspaceJob) ?? [];
+    expect(keys).toEqual(
+      workspaceJobKinds["cross_promotion.schedule"]?.refresh({} as WorkspaceJob),
+    );
+    expect(keys).toContainEqual(crossPromotionPlanKeys.all);
+  });
+
   it("refreshes what a scheduled mutual promotion changes: plans, channels and the calendar", async () => {
     const client = new QueryClient();
     const changed = [

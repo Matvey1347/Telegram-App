@@ -42,6 +42,7 @@ import { adsSectionHeader } from "./ads-section-header";
 import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
 import {
   useCrossPromotionRescheduleJob,
+  useCrossPromotionPublishNowJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -99,6 +100,7 @@ function CrossPromotionPlansContent({
   const scheduleJob = useCrossPromotionScheduleJob();
   const resumeJob = useCrossPromotionResumeJob();
   const rescheduleJob = useCrossPromotionRescheduleJob();
+  const publishNowJob = useCrossPromotionPublishNowJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
     const folderId = searchParams.get("folderId");
     if (folderId) return { kind: "detail", folderId };
@@ -270,11 +272,7 @@ function CrossPromotionPlansContent({
   const replaceAndPublishNowMutation = useMutation({
     mutationFn: async (payload: CreateCrossPromotionPlanPayload) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      return crossPromotionPlansApi.replaceAndPublishNow(
-        editingPlan.id,
-        payload,
-        () => undefined,
-      );
+      return publishNowJob(editingPlan.id, payload);
     },
     onSuccess: async () => {
       await Promise.all([
