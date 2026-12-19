@@ -54,11 +54,11 @@ describe('DashboardTheoryService', () => {
     await service.setStart('actor', test.id, '2026-11-01');
     expect(db.dashboardTheoryTest.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
+        where: {
           workspaceId: 'w',
           id: test.id,
           endedOn: null,
-        }),
+        },
         data: { startedOn: new Date('2026-11-01') },
       }),
     );

@@ -156,9 +156,14 @@ export class DashboardComparisonService {
           requestedComparisonRange(input, calendarNow),
           now,
           timezone,
-          new Map(periods[0].channels.map(({ id, metrics }) => [
-            id, metrics.unsubscribed == null ? null : Math.abs(metrics.unsubscribed),
-          ])),
+          new Map(
+            periods[0].channels.map(({ id, metrics }) => [
+              id,
+              metrics.unsubscribed == null
+                ? null
+                : Math.abs(metrics.unsubscribed),
+            ]),
+          ),
         )
       : {
           selected: {
