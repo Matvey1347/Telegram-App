@@ -4,6 +4,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { createHash, timingSafeEqual } from 'crypto';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -14,9 +15,11 @@ const digest = (value: string) => createHash('sha256').update(value).digest();
  */
 @Injectable()
 export class McpAgentTokenGuard implements CanActivate {
+  constructor(private readonly config: ConfigService) {}
+
   canActivate(context: ExecutionContext): boolean {
-    const token = process.env.MCP_AGENT_TOKEN;
-    const workspaceId = process.env.MCP_AGENT_WORKSPACE_ID;
+    const token = this.config.get<string>('MCP_AGENT_TOKEN');
+    const workspaceId = this.config.get<string>('MCP_AGENT_WORKSPACE_ID');
     if (!token || token.length < 16 || !workspaceId) {
       throw new UnauthorizedException();
     }

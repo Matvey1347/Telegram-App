@@ -1,4 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { McpAgentTokenGuard } from './mcp-agent-token.guard';
 
 describe('McpAgentTokenGuard', () => {
@@ -9,23 +10,23 @@ describe('McpAgentTokenGuard', () => {
       context: { switchToHttp: () => ({ getRequest: () => req }) } as never,
     };
   };
-  const env = { ...process.env };
-  afterEach(() => {
-    process.env = { ...env };
-  });
+  const guardWith = (values: Record<string, string>) =>
+    new McpAgentTokenGuard({
+      get: (key: string) => values[key],
+    } as unknown as ConfigService);
+  const configured = {
+    MCP_AGENT_TOKEN: 'secret-token-0123456789',
+    MCP_AGENT_WORKSPACE_ID: 'w1',
+  };
 
   it('is disabled when token or workspace are not configured', () => {
-    delete process.env.MCP_AGENT_TOKEN;
-    delete process.env.MCP_AGENT_WORKSPACE_ID;
-    expect(() =>
-      new McpAgentTokenGuard().canActivate(ctx('Bearer x').context),
-    ).toThrow(UnauthorizedException);
+    expect(() => guardWith({}).canActivate(ctx('Bearer x').context)).toThrow(
+      UnauthorizedException,
+    );
   });
 
   it('rejects a wrong or missing token', () => {
-    process.env.MCP_AGENT_TOKEN = 'secret-token-0123456789';
-    process.env.MCP_AGENT_WORKSPACE_ID = 'w1';
-    const guard = new McpAgentTokenGuard();
+    const guard = guardWith(configured);
     expect(() => guard.canActivate(ctx().context)).toThrow(
       UnauthorizedException,
     );
@@ -35,10 +36,8 @@ describe('McpAgentTokenGuard', () => {
   });
 
   it('accepts the token and binds the workspace from env, not from the request', () => {
-    process.env.MCP_AGENT_TOKEN = 'secret-token-0123456789';
-    process.env.MCP_AGENT_WORKSPACE_ID = 'w1';
     const { req, context } = ctx('Bearer secret-token-0123456789');
-    expect(new McpAgentTokenGuard().canActivate(context)).toBe(true);
+    expect(guardWith(configured).canActivate(context)).toBe(true);
     expect(req.mcpAgentWorkspaceId).toBe('w1');
   });
 });
