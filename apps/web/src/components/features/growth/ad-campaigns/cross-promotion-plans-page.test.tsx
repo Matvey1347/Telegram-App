@@ -23,10 +23,12 @@ vi.mock("@/providers/toast-provider", () => ({
 const scheduleJob = vi.hoisted(() => vi.fn());
 const resumeJob = vi.hoisted(() => vi.fn());
 const rescheduleJob = vi.hoisted(() => vi.fn());
+const publishNowJob = vi.hoisted(() => vi.fn());
 vi.mock("./use-cross-promotion-schedule-job", () => ({
   useCrossPromotionScheduleJob: () => scheduleJob,
   useCrossPromotionResumeJob: () => resumeJob,
   useCrossPromotionRescheduleJob: () => rescheduleJob,
+  useCrossPromotionPublishNowJob: () => publishNowJob,
 }));
 const captured = vi.hoisted(() => ({ submit: null as null | ((payload: unknown, workspaceId?: string) => Promise<unknown>), close: null as null | (() => void) }));
 const submitted = { title: "Spring", publisherChannelIds: ["mine"] };
@@ -157,8 +159,27 @@ describe("CrossPromotionPlansPage query loading", () => {
     expect(document.querySelector("[data-modal-loader]")).toBeNull();
   });
 
+  it("Replace now starts a publish-now job, reports a refusal by alert and keeps the form open", async () => {
+    const plan = { id: "p-1", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+    publishNowJob.mockReset().mockRejectedValueOnce(new Error("Telegram refused")).mockResolvedValue({ id: "job-5" });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("tab", { name: /Scheduled/i }));
+    await user.click(await screen.findByRole("button", { name: "Edit p-1" }));
+    await user.click(screen.getByRole("button", { name: "Replace now" }));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Telegram refused", "error"));
+    expect(screen.getByTestId("plan-modal")).toHaveAttribute("data-open", "true");
+    await user.click(screen.getByRole("button", { name: "Replace now" }));
+    await waitFor(() => expect(publishNowJob).toHaveBeenLastCalledWith("p-1", submitted));
+    expect(startOperation).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ["Replace now", "replaceAndPublishNow"],
     ["Update post", "updatePublicationInTelegram"],
       ] as const)("%s reports success and failure by alerts, never a loading toast", async (button, method) => {
     const plan = { id: "p-1", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;

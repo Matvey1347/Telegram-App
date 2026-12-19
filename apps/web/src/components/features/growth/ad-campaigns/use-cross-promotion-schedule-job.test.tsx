@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import {
   useCrossPromotionRescheduleJob,
+  useCrossPromotionPublishNowJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -258,6 +259,24 @@ describe("useCrossPromotionRescheduleJob", () => {
       expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
     );
     expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-1" });
+  });
+
+  it("starts the publish-now job of a plan and hands it to the shared job layer", async () => {
+    const publishNowJob = vi
+      .spyOn(crossPromotionPlansApi, "publishNowJob")
+      .mockResolvedValue(admitted("job-2"));
+    const { result } = renderHook(() => useCrossPromotionPublishNowJob());
+
+    await expect(result.current("plan-1", form("Spring"))).resolves.toEqual({
+      id: "job-2",
+    });
+
+    expect(publishNowJob).toHaveBeenCalledExactlyOnceWith(
+      "plan-1",
+      form("Spring"),
+      expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
+    );
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-2" });
   });
 
   it("repeats a lost answer under the same key and a changed form under another", async () => {

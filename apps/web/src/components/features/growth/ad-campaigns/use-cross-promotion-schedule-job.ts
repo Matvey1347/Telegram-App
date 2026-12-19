@@ -78,6 +78,18 @@ export function useCrossPromotionRescheduleJob() {
   );
 }
 
+/** Replaces the posts of a saved plan with ones published at once, as a job. */
+export function useCrossPromotionPublishNowJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    (planId: string, payload: CreateCrossPromotionPlanPayload, workspaceId?: string) =>
+      admit(`${workspaceId ?? ""}:${planId}:${JSON.stringify(payload)}`, (key) =>
+        workspaceId ? crossPromotionPlansApi.publishNowJob(planId, payload, key, workspaceId) : crossPromotionPlansApi.publishNowJob(planId, payload, key),
+      workspaceId),
+    [admit],
+  );
+}
+
 /** Creates the posts a saved draft still lacks as a job. */
 export function useCrossPromotionResumeJob() {
   const admit = useJobAdmission();

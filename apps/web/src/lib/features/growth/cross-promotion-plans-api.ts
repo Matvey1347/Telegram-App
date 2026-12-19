@@ -73,20 +73,24 @@ export const crossPromotionPlansApi = {
         }),
       )
     ).data,
-  replaceAndPublishNow: (
+  /** Takes a saved plan and starts the job that republishes it at once. */
+  publishNowJob: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
+    idempotencyKey: string,
+    workspaceId?: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/publish-now-stream`,
-      payload,
-      onProgress,
-    ),
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/publish-now-jobs`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   updatePublicationInTelegram: async (
     id: string,
     publicationId: string,
