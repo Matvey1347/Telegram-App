@@ -3,7 +3,7 @@ id: 277
 title: Дашборд «Тест теорий», тест 2: впуск по 500 заявок в три канала (автостарт, первый день и неделя)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10041
 depends: [110]
 links: слова владельца 2026-12-18; docs/dashboard/INTAKE_TEST.md
