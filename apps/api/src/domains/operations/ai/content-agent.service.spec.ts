@@ -44,9 +44,72 @@ function setup(previousInsights?: unknown) {
   });
   const grant = jest.fn();
   const runner = { register, grant, run };
-  const service = new ContentAgentService(prisma as never, runner as never);
-  return { prisma, runner, service };
+  const execute = jest.fn();
+  const service = new ContentAgentService(
+    prisma as never,
+    runner as never,
+    { execute } as never,
+  );
+  return { prisma, runner, service, execute };
 }
+
+describe('ContentAgentService generateDraft', () => {
+  const ok = (reply: string) => ({
+    operation: { status: 'SUCCEEDED' },
+    result: { reply },
+    replayed: false,
+  });
+
+  it('asks the AI with trusted instructions, wraps the topic as data and checks the result', async () => {
+    const { prisma, execute, runner, service } = setup({
+      sampleSize: 20,
+      bestHoursUtc: [9],
+      mediaLift: 1.5,
+    });
+    Object.assign(prisma, {
+      telegramAiPostingSettings: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ aiDailyBudget: 5, aiMonthlyBudget: 50 }),
+      },
+    });
+    execute.mockResolvedValue(ok('Fresh post text'));
+    const out = await service.generateDraft('u1', 'w1', 'c1', 'new year sale');
+    const req = execute.mock.calls[0][0];
+    expect(req).toMatchObject({
+      userId: 'u1',
+      workspaceId: 'w1',
+      category: 'TELEGRAM_POSTING_TEXT',
+      mode: 'MANUAL',
+      businessObjectId: 'c1',
+      aiPosting: { channelId: 'c1', postingMode: 'TEST' },
+    });
+    expect(req.input).toContain('<untrusted_data');
+    expect(req.input).toContain('new year sale');
+    expect(req.instructions).toContain('untrusted_data');
+    expect(req.instructions).toContain('9:00');
+    expect(out.draft).toBe('Fresh post text');
+    expect(out.check.ok).toBe(true);
+    // Only advice is journaled; nothing is scheduled or published.
+    expect(runner.run).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'reviewContentDraft' }),
+    );
+  });
+
+  it('fails clearly when the AI operation did not succeed', async () => {
+    const { prisma, execute, service } = setup();
+    Object.assign(prisma, {
+      telegramAiPostingSettings: { findFirst: jest.fn().mockResolvedValue(null) },
+    });
+    execute.mockResolvedValue({
+      operation: { status: 'FAILED', errorCategory: 'AI_TIMEOUT' },
+      replayed: false,
+    });
+    await expect(
+      service.generateDraft('u1', 'w1', 'c1', 'topic'),
+    ).rejects.toThrow('AI_TIMEOUT');
+  });
+});
 
 describe('ContentAgentService', () => {
   it('registers a plan-only tool that never publishes', async () => {
