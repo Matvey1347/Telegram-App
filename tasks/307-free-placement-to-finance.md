@@ -3,7 +3,7 @@ id: 307
 title: «Free placement» переносится из окна сделки в Финансы
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 307
 depends: [247]
 links: слова владельца 2026-12-19; задача 247
