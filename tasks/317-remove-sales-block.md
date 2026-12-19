@@ -3,7 +3,7 @@ id: 317
 title: Дашборд: удалить блок «Продажа рекламы»
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 317
 depends: []
 links: слова владельца 2026-12-19
