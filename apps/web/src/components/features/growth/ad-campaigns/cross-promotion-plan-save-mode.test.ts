@@ -72,17 +72,17 @@ const cases: Case[] = [
   ["4 add a future slot to a finished plan", stored("COMPLETED", [sent]), form([sent, { id: "c", at: LATER }]), "ADD_PLACEMENTS", ["add"]],
   ["5 add a past slot", running(sent, unsent), form([sent, unsent, { id: "c", at: "2026-12-18T09:10:00.000Z" }]), "SAVE_HISTORY", ["add"]],
   ["7 move a sent slot", running(sent, unsent), form([{ ...sent, at: "2026-12-18T07:10:00.000Z" }, unsent]), "SAVE_HISTORY", ["move"]],
-  ["8 move an unsent slot", running(sent, unsent), form([sent, { ...unsent, at: LATER }]), "REFUSE", ["move"], "CROSS_PROMOTION_UNSENT_SLOT_CHANGE"],
+  ["8 move an unsent slot", running(sent, unsent), form([sent, { ...unsent, at: LATER }]), "ADD_PLACEMENTS", ["move"]],
   ["9 remove a sent slot", running(sent, unsent), form([unsent]), "SAVE_HISTORY", ["remove"]],
   ["10 remove an unsent slot", running(sent, unsent), form([sent]), "ADD_PLACEMENTS", ["remove"]],
-  ["11 edit an unsent slot's content", running(sent, unsent), form([sent, { ...unsent, text: "new" }]), "SAVE_HISTORY", ["edit-content"]],
+  ["11 edit an unsent slot's content", running(sent, unsent), form([sent, { ...unsent, text: "new" }]), "ADD_PLACEMENTS", ["edit-content"]],
   ["12 edit a sent slot's content", running(sent, unsent), form([{ ...sent, text: "new" }, unsent]), "SAVE_HISTORY", ["edit-content"]],
   ["14 move a failed slot (unsent, past time)", running({ ...unsent, at: PAST }), form([{ ...unsent, at: LATER }]), "REFUSE", ["move"], "CROSS_PROMOTION_UNSENT_SLOT_CHANGE"],
   ["15 nothing started", stored("SCHEDULED", [unsent]), form([{ ...unsent, at: LATER }]), "RESCHEDULE_ALL", ["move"]],
   ["16 draft with a passed anchor", stored("DRAFT", [sent]), form([sent]), "RESCHEDULE_ALL", []],
   ["unchanged save of a running plan", running(sent, unsent), form([sent, unsent]), "SAVE_HISTORY", []],
   ["editor cuts the seconds of a stored time", running(sent, { ...unsent, at: "2026-12-18T15:10:30.000Z" }), form([sent, unsent]), "SAVE_HISTORY", []],
-  ["add and move an unsent slot together", running(sent, unsent), form([sent, { ...unsent, at: LATER }, { id: "c", at: LATER }]), "REFUSE", ["move", "add"], "CROSS_PROMOTION_UNSENT_SLOT_CHANGE"],
+  ["add and move an unsent slot together", running(sent, unsent), form([sent, { ...unsent, at: LATER }, { id: "c", at: LATER }]), "ADD_PLACEMENTS", ["move", "add"]],
 ];
 
 describe("classifyPlanSave", () => {

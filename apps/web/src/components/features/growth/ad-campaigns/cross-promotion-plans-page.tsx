@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { summarizeSaveReport } from "./cross-promotion-save-report";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
   CreateCrossPromotionPlanPayload,
@@ -201,8 +202,9 @@ function CrossPromotionPlansContent({
           return workspaceId ? rescheduleJob(plan!.id, payload, workspaceId) : rescheduleJob(plan!.id, payload);
       }
     },
-    onSuccess: async (_result, { workspaceId }) => {
+    onSuccess: async (result, { workspaceId }) => {
       if (workspaceId && localStorage.getItem("selected-workspace-id") !== workspaceId) return;
+      const report = summarizeSaveReport(result && "saveReport" in result ? result.saveReport : undefined);
       void Promise.all([
         qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
         qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
@@ -212,6 +214,17 @@ function CrossPromotionPlansContent({
           queryKey: telegramChannelKeys.trafficAttributions(),
         }),
       ]).catch(() => undefined);
+      if (report.partial) {
+        // Part of the save did not reach Telegram: keep the form open on the
+        // plan as saved, so the same save can be repeated for the rest.
+        setEditingPlan(result as CrossPromotionPlan);
+        pushToast(
+          i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
+            `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
+          "error",
+        );
+        return;
+      }
       setOpen(false);
       setEditingPlan(null);
     },

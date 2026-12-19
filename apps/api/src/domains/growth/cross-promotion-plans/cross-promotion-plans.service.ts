@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { storedUnsentChanges } from './cross-promotion-plan-queries';
 import { Prisma } from '@prisma/client';
 import type {
   CrossPromotionPlacementPost,
@@ -384,6 +385,14 @@ export class CrossPromotionPlansService {
 
   unsentRemovals(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
     return this.workspace(userId).then((ws) => this.placements.unsentRemovals(ws, id, dto));
+  }
+
+  unsentChanges(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
+    return this.workspace(userId).then((ws) => storedUnsentChanges(this.prisma, ws, id, dto));
+  }
+
+  workspaceIdOf(userId: string) {
+    return this.workspace(userId);
   }
 
   claimedSnapshot(userId: string, id: string, revision: number) {

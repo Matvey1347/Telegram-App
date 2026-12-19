@@ -38,6 +38,8 @@ export type CompletedSaveAddition = {
     revision: number;
     token: string;
   };
+  /** Slots (`publication:channel`) whose time or content Telegram already took. */
+  applied?: ReadonlySet<string>;
 };
 
 /** Corrects history in the database only; unsent publications keep Telegram's schedule (guard). */
@@ -103,6 +105,7 @@ export async function saveCompletedPlan(
     dto,
     Date.now(),
     addition.links,
+    addition.applied,
   );
   const normalized = await validatePlanInput(prisma, workspaceId, dto);
   const nextDeletionAt = nextPublisherDeletionAt(dto.publicationPost);

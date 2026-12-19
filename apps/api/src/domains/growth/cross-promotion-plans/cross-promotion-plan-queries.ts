@@ -1,5 +1,6 @@
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { unsentChanges } from './cross-promotion-unsent-changes';
 import { unsentRemovals } from './cross-promotion-unsent-removal';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
@@ -16,6 +17,22 @@ export async function storedUnsentRemovals(
   });
   if (!row || row.scheduledAt.getTime() > Date.now()) return [];
   return unsentRemovals(row, dto);
+}
+
+/** Future slots whose time or content a save of a started plan changes. */
+export async function storedUnsentChanges(
+  prisma: PrismaService,
+  workspaceId: string,
+  id: string,
+  dto: CreateCrossPromotionPlanDto,
+) {
+  const row = await prisma.crossPromotionPlan.findFirst({
+    where: { id, workspaceId, status: { in: ['SCHEDULED', 'ACTIVE'] } },
+    select: { scheduledAt: true, publicationPost: true, placementPostIds: true },
+  });
+  if (!row || row.scheduledAt.getTime() > Date.now())
+    return { moves: [], edits: [] };
+  return unsentChanges(row, dto);
 }
 
 /** The stored plan under a claim: what removals are checked against. */

@@ -21,6 +21,9 @@ import {
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
 import { restoreSlots, unsentRemovals, type UnsentRemoval } from './cross-promotion-unsent-removal';
+import { unsentChanges, restoreUnapplied } from './cross-promotion-unsent-changes';
+import { applyUnsentChanges } from './cross-promotion-unsent-changes-apply';
+import type { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { StructuredHttpException } from '../../../common/http/structured-http-error';
 
@@ -42,6 +45,7 @@ export class CrossPromotionPlanSchedulingService {
     private readonly telegramChannels: TelegramChannelsService,
     private readonly systemPostGroups: TelegramSystemPostGroupsService,
     private readonly remoteDeletion: TelegramManagedPostRemoteDeletionService,
+    private readonly moves: TelegramManagedPostMoveRequestService,
   ) {
     this.placementPublisher = new CrossPromotionPlacementPublisher(
       plans,
@@ -73,9 +77,12 @@ export class CrossPromotionPlanSchedulingService {
     /** Called before the first post is scheduled: refuses a caller who may not schedule. */
     authorize?: () => Promise<unknown>,
   ) {
+    const pending = await this.plans.unsentChanges(userId, id, dto);
     if (
       !(await this.plans.unsentAdditions(userId, id, dto)).length &&
-      !(await this.plans.unsentRemovals(userId, id, dto)).length
+      !(await this.plans.unsentRemovals(userId, id, dto)).length &&
+      !pending.moves.length &&
+      !pending.edits.length
     )
       return this.plans.updateCompleted(userId, id, dto);
     await authorize?.();
@@ -92,11 +99,13 @@ export class CrossPromotionPlanSchedulingService {
       // is created or deleted.
       const snapshot = await this.plans.claimedSnapshot(userId, id, claim.revision);
       const removals = snapshot ? unsentRemovals(snapshot, dto, Date.now()) : [];
-      if (added.length || removals.length) {
+      const changes = snapshot ? unsentChanges(snapshot, dto, Date.now()) : { moves: [], edits: [] };
+      const changed = changes.moves.length + changes.edits.length > 0;
+      if (added.length || removals.length || changed) {
         await this.plans.preflightAddition(
           userId,
           id,
-          snapshot ? restoreSlots(snapshot, dto, removals) : dto,
+          snapshot ? restoreUnapplied(snapshot, restoreSlots(snapshot, dto, removals), changes) : dto,
           claim,
           added,
         );
@@ -133,13 +142,33 @@ export class CrossPromotionPlanSchedulingService {
       // channel. The plan only forgets a slot whose deletion Telegram
       // confirmed; the rest stay in it, and the report says which.
       const report = await this.deleteUnsentSlots(userId, id, claim.revision, removals);
+      const done = changed
+        ? await this.applyChanges(userId, id, claim.revision, changes, dto)
+        : undefined;
       const saved = await this.plans.updateCompleted(
         userId,
         id,
-        snapshot ? restoreSlots(snapshot, dto, report.failed) : dto,
-        { links: created, claim },
+        snapshot
+          ? restoreUnapplied(snapshot, restoreSlots(snapshot, dto, report.failed), {
+              moves: done?.failed.filter((item) => item.action === 'move'),
+              edits: done?.failed.filter((item) => item.action === 'edit'),
+            })
+          : dto,
+        {
+          links: created,
+          claim,
+          ...(done && {
+            applied: new Set(
+              [...done.moved, ...done.edited].map(
+                (slot) => `${slot.publicationId}:${slot.telegramChannelId}`,
+              ),
+            ),
+          }),
+        },
       );
-      return removals.length ? { ...saved, saveReport: report } : saved;
+      return removals.length || changed
+        ? { ...saved, saveReport: { ...report, ...done, failed: [...report.failed, ...(done?.failed ?? [])] } }
+        : saved;
     } catch (error) {
       // The plan never recorded these posts: leave none of them in Telegram.
       const retained = await rollbackPlacements(this.telegramChannels, userId, created);
@@ -150,6 +179,36 @@ export class CrossPromotionPlanSchedulingService {
       await this.plans.releaseAddition(userId, id, claim).catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Moves and edits the Telegram posts of changed future slots, one result per channel. */
+  private async applyChanges(
+    userId: string,
+    id: string,
+    revision: number,
+    changes: ReturnType<typeof unsentChanges>,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
+    const workspaceId = await this.plans.workspaceIdOf(userId);
+    const next = publisherPublications(dto);
+    return applyUnsentChanges(changes, {
+      held: async () => Boolean(await this.plans.claimedSnapshot(userId, id, revision)),
+      move: async ({ managedPostId, from, to }) => {
+        await this.moves.request({ workspaceId, postId: managedPostId, from, to });
+      },
+      edit: async ({ publicationId, telegramChannelId, managedPostId }) => {
+        const publication = next.find((item) => item.id === publicationId)!;
+        const placement = publication.placements.find(
+          (item) => item.telegramChannelId === telegramChannelId,
+        );
+        await this.telegramChannels.updateManagedPost(
+          userId,
+          telegramChannelId,
+          managedPostId,
+          managedPostPayload(dto, publication.post, placement),
+        );
+      },
+    });
   }
 
   /**
