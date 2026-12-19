@@ -73,9 +73,12 @@ module.exports = {
     await open();
     await page.getByRole('button', { name: 'Add partner post' }).click();
     await timeField(2).fill('23:55');
+    // The new post needs an ad format of its own (the form blocks saving without one).
+    await page.getByText('Format for all').nth(2).locator('xpath=..').locator('button').first().click();
+    await page.getByText('E2E fixed', { exact: true }).last().click();
     await page.getByRole('button', { name: 'Write manually' }).last().click();
-    await page.getByText('Post title').last().locator('xpath=..').locator('input').first().fill(ctx.marker + ' third');
-    await page.getByPlaceholder('Write or edit the Telegram post…').last().fill(ctx.marker + ' third');
+    await page.getByText('Post title').nth(2).locator('xpath=..').locator('input').first().fill(ctx.marker + ' third');
+    await page.getByPlaceholder('Write or edit the Telegram post…').nth(2).fill(ctx.marker + ' third');
     await page.getByRole('button', { name: 'Update', exact: true }).click();
     await eventually(async () => requests, (list) => list.some((line) => line.startsWith('PATCH ')), 'the save request');
     await page.waitForTimeout(1500);

@@ -40,7 +40,8 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | Scenario | Covers |
 |---|---|
 | `vp-create-edit` | Create and reopen a VP draft on a simulated channel. Clear its post and click Update to verify that validation preserves the original draft. Then edit the title and post and click Save draft. After reload, the same draft shows both edits, stays in Draft, and has no placements or scheduling job. |
-| `vp-add` | Started VP (one post published, one still scheduled): moving the unsent post is refused in plain words (no `telegramPosts.*` / `CROSS_PROMOTION_*` key shown, plan untouched). Add partner post → Update goes through the single save route (`PATCH`), the plan stays ACTIVE and no stray post is created. |
+| `vp-add` | Started VP (one post published, one still scheduled): Add partner post (own format, text in its own editor) → Update goes through the single save route (`PATCH`), the plan stays ACTIVE and no stray post is created. |
+| `vp-move` | Same started VP: moving the still-scheduled post sends the save (Telegram takes the move or reports a channel it refused); the screen shows words, never a `telegramPosts.*` / `CROSS_PROMOTION_*` key. |
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
 | `campaign-link` | Create an ad campaign on a channel with an existing invite link, then edit its amount; the link stays attached and no second campaign appears. Registering a new link needs Telegram (MTProto), so the link row is seeded. |
