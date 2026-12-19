@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 
 const payload = {
@@ -110,6 +111,8 @@ function setup() {
       .fn()
       .mockResolvedValue({ ...plan, status: 'SCHEDULED' }),
     unsentAdditions: jest.fn().mockResolvedValue([]),
+    unsentRemovals: jest.fn().mockResolvedValue([]),
+    claimedSnapshot: jest.fn().mockResolvedValue(null),
     preflightAddition: jest.fn().mockResolvedValue(undefined),
     claimAddition: jest
       .fn()
@@ -665,6 +668,114 @@ describe('CrossPromotionPlanSchedulingService', () => {
         },
       );
       expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+    });
+
+    describe('removing future slots', () => {
+      const stored = {
+        publicationPost: {
+          ...started.publicationPost,
+          publisherPublications: [
+            ...started.publicationPost.publisherPublications.slice(0, 2),
+            {
+              id: 'third',
+              post,
+              placements: [
+                slot('channel-1', '2099-09-16T08:00:00.000Z'),
+                slot('channel-2', '2099-09-16T08:00:00.000Z'),
+              ],
+            },
+          ],
+        },
+        placementPostIds: [
+          { publicationId: 'third', telegramChannelId: 'channel-1', managedPostId: 'p1' },
+          { publicationId: 'third', telegramChannelId: 'channel-2', managedPostId: 'p2' },
+        ],
+      };
+      const withoutThird = {
+        ...started,
+        publicationPost: {
+          ...started.publicationPost,
+          publisherPublications: started.publicationPost.publisherPublications.slice(0, 2),
+        },
+      };
+      const removal = (managedPostId: string, telegramChannelId: string) => ({
+        publicationId: 'third',
+        telegramChannelId,
+        managedPostId,
+      });
+      const arrange = () => {
+        const ctx = setup();
+        ctx.plans.unsentRemovals.mockResolvedValue([removal('p1', 'channel-1'), removal('p2', 'channel-2')]);
+        ctx.plans.claimedSnapshot.mockResolvedValue(stored);
+        return ctx;
+      };
+      const savedPublications = (plans: ReturnType<typeof setup>['plans']) =>
+        plans.updateCompleted.mock.calls[0][2].publicationPost.publisherPublications as Array<{
+          id: string;
+          placements: Array<{ telegramChannelId: string }>;
+        }>;
+
+      it('deletes each removed post in Telegram, then drops the slots from the plan', async () => {
+        const { service, plans, telegram } = arrange();
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(telegram.deleteManagedPost).toHaveBeenCalledWith('user-1', 'channel-1', 'p1', { onlyUnpublished: true });
+        expect(telegram.deleteManagedPost).toHaveBeenCalledWith('user-1', 'channel-2', 'p2', { onlyUnpublished: true });
+        expect(savedPublications(plans).map(({ id }) => id)).toEqual(['first', 'second']);
+        expect(result).toMatchObject({ saveReport: { removed: [{ managedPostId: 'p1' }, { managedPostId: 'p2' }], failed: [] } });
+      });
+
+      it('keeps in the plan the slot whose Telegram deletion failed, and reports it', async () => {
+        const { service, plans, telegram } = arrange();
+        telegram.deleteManagedPost.mockRejectedValueOnce(new Error('Telegram unavailable'));
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        const third = savedPublications(plans).find(({ id }) => id === 'third');
+        expect(third?.placements.map((item) => item.telegramChannelId)).toEqual(['channel-1']);
+        expect(result).toMatchObject({
+          saveReport: { removed: [{ managedPostId: 'p2' }], failed: [{ managedPostId: 'p1', error: 'Telegram did not confirm the deletion' }] },
+        });
+      });
+
+      it('never puts a raw Telegram error text into the report', async () => {
+        const { service, telegram } = arrange();
+        telegram.deleteManagedPost.mockRejectedValue(new Error('session=SECRET'));
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(JSON.stringify(result)).not.toContain('SECRET');
+      });
+
+      it('stops deleting once the claim was taken over, and keeps those slots', async () => {
+        const { service, plans, telegram } = arrange();
+        plans.claimedSnapshot.mockResolvedValueOnce(stored).mockResolvedValue(null);
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ saveReport: { removed: [], failed: [{ managedPostId: 'p1' }, { managedPostId: 'p2' }] } });
+      });
+
+      it('treats a post that is already gone as removed, so a retry finishes the job', async () => {
+        const { service, plans, telegram } = arrange();
+        telegram.deleteManagedPost.mockRejectedValue(new NotFoundException());
+
+        await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(savedPublications(plans).map(({ id }) => id)).toEqual(['first', 'second']);
+      });
+
+      it('deletes nothing when another change in the same save is unsafe', async () => {
+        const { service, plans, telegram } = arrange();
+        plans.preflightAddition.mockRejectedValueOnce(new Error('unsafe change'));
+
+        await expect(service.addPlacements('user-1', 'plan-1', withoutThird)).rejects.toThrow('unsafe change');
+
+        expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+        expect(plans.releaseAddition).toHaveBeenCalled();
+      });
     });
 
     it('asks for the scheduling permission only when it schedules a post', async () => {

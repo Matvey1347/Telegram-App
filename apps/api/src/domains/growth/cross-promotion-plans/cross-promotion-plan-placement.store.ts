@@ -13,7 +13,6 @@ import type {
   CrossPromotionPlacementPost,
   CrossPromotionTargetInput,
 } from '@telegram-system/shared';
-import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import {
@@ -33,6 +32,11 @@ import {
   addedUnsentSlots,
   checkHistoricalSave,
 } from './cross-promotion-unsent-slot-guard';
+import {
+  channelSummaries,
+  claimedPlanSnapshot,
+  storedUnsentRemovals,
+} from './cross-promotion-plan-queries';
 import { saveRefusal } from './cross-promotion-save-refusal';
 import type { CompletedSaveAddition } from './cross-promotion-completed-save';
 
@@ -236,8 +240,7 @@ export class CrossPromotionPlanPlacementStore {
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
-    // A draft or a plan whose first post is still ahead is saved by its own
-    // routes, which answer for it; only a started plan takes added posts.
+    // Only a started plan takes added posts; other states have own routes.
     if (
       !['SCHEDULED', 'ACTIVE', 'COMPLETED', 'RESCHEDULING'].includes(
         row.status,
@@ -246,6 +249,14 @@ export class CrossPromotionPlanPlacementStore {
     )
       return [];
     return addedUnsentSlots(row, dto);
+  }
+
+  unsentRemovals(workspaceId: string, id: string, dto: CreateCrossPromotionPlanDto) {
+    return storedUnsentRemovals(this.prisma, workspaceId, id, dto);
+  }
+
+  claimedSnapshot(workspaceId: string, id: string, revision: number) {
+    return claimedPlanSnapshot(this.prisma, workspaceId, id, revision);
   }
 
   /** Check existing slots under the same claim before scheduling new posts. */
@@ -782,18 +793,7 @@ export class CrossPromotionPlanPlacementStore {
     };
   }
 
-  /** Display data of channels for a job's failed steps. */
-  async channelSummaries(workspaceId: string, ids: string[]) {
-    const rows = await this.prisma.telegramChannel.findMany({
-      where: { workspaceId, id: { in: ids } },
-      select: { id: true, title: true, photoUrl: true, presentationIcon: true },
-    });
-    return rows.map(({ id, title, photoUrl, presentationIcon }) => ({
-      id,
-      title,
-      avatarPresentation:
-        iconToResolvedEmoji(presentationIcon) ??
-        (photoUrl ? { type: 'image' as const, id, url: photoUrl } : null),
-    }));
+  channelSummaries(workspaceId: string, ids: string[]) {
+    return channelSummaries(this.prisma, workspaceId, ids);
   }
 }

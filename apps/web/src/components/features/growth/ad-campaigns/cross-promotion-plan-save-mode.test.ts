@@ -74,7 +74,7 @@ const cases: Case[] = [
   ["7 move a sent slot", running(sent, unsent), form([{ ...sent, at: "2026-12-18T07:10:00.000Z" }, unsent]), "SAVE_HISTORY", ["move"]],
   ["8 move an unsent slot", running(sent, unsent), form([sent, { ...unsent, at: LATER }]), "REFUSE", ["move"], "CROSS_PROMOTION_UNSENT_SLOT_CHANGE"],
   ["9 remove a sent slot", running(sent, unsent), form([unsent]), "SAVE_HISTORY", ["remove"]],
-  ["10 remove an unsent slot", running(sent, unsent), form([sent]), "REFUSE", ["remove"], "CROSS_PROMOTION_UNSENT_SLOT_CHANGE"],
+  ["10 remove an unsent slot", running(sent, unsent), form([sent]), "ADD_PLACEMENTS", ["remove"]],
   ["11 edit an unsent slot's content", running(sent, unsent), form([sent, { ...unsent, text: "new" }]), "SAVE_HISTORY", ["edit-content"]],
   ["12 edit a sent slot's content", running(sent, unsent), form([{ ...sent, text: "new" }, unsent]), "SAVE_HISTORY", ["edit-content"]],
   ["14 move a failed slot (unsent, past time)", running({ ...unsent, at: PAST }), form([{ ...unsent, at: LATER }]), "REFUSE", ["move"], "CROSS_PROMOTION_UNSENT_SLOT_CHANGE"],
