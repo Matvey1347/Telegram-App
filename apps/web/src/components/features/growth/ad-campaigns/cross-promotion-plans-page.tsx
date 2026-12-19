@@ -215,9 +215,9 @@ function CrossPromotionPlansContent({
         }),
       ]).catch(() => undefined);
       if (report.partial) {
-        // Part of the save did not reach Telegram: keep the form open on the
-        // plan as saved, so the same save can be repeated for the rest.
-        setEditingPlan(result as CrossPromotionPlan);
+        // Part of the save did not reach Telegram: keep the form open with
+        // what the user entered; saving again repeats only what is still
+        // different from Telegram (the server compares with its own state).
         pushToast(
           i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
             `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,

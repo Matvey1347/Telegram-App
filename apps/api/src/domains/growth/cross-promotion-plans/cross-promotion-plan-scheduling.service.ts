@@ -23,7 +23,7 @@ import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-
 import { restoreSlots, unsentRemovals, type UnsentRemoval } from './cross-promotion-unsent-removal';
 import { unsentChanges, restoreUnapplied } from './cross-promotion-unsent-changes';
 import { applyUnsentChanges } from './cross-promotion-unsent-changes-apply';
-import type { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
+import { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { StructuredHttpException } from '../../../common/http/structured-http-error';
 

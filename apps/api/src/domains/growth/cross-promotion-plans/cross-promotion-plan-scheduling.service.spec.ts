@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import { NotFoundException } from '@nestjs/common';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 
@@ -186,6 +187,12 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('lets Nest resolve every dependency (none is a type-only import)', () => {
+    const types = Reflect.getMetadata('design:paramtypes', CrossPromotionPlanSchedulingService) as unknown[];
+    expect(types).toHaveLength(5);
+    expect(types.every((type) => typeof type === 'function' && type !== Object)).toBe(true);
   });
 
   it('does not persist a new time while updating an existing Telegram publication', async () => {
