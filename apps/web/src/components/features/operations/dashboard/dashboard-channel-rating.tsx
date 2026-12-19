@@ -115,8 +115,8 @@ export function DashboardChannelRating({
                             "Top up with overflow only",
                           )
                         : text(
-                            "Нет ни одного измерения за период: нет подписчиков, просмотров и отписок",
-                            "No measurements for the period: no subscribers, views or unsubscribes",
+                            "Недостаточно данных по подписчикам за период: включите синхронизацию статистики канала и проверьте её историю.",
+                            "Insufficient subscriber data for this period: enable channel statistics sync and check its history.",
                           )}
                   </p>
                   {row.estimated.length > 0 && (
@@ -141,6 +141,74 @@ export function DashboardChannelRating({
                       ? "—"
                       : Math.round(row.raw.costPer1000)}
                   </p>
+                  <details className="mt-2 text-xs text-neutral-400">
+                    <summary className="cursor-pointer text-neutral-300">
+                      {text("Как посчитано", "How it is calculated")}
+                    </summary>
+                    <p className="mt-1">
+                      {text("CPM карточки", "Card CPM")}:{" "}
+                      {row.raw.cpm == null
+                        ? "—"
+                        : `${row.raw.cpm.toFixed(2)} ${data.currency}`}{" "}
+                      ·{" "}
+                      {text(
+                        "расчётная цена размещения (CPM × охват / 1000)",
+                        "estimated placement price (CPM × reach / 1000)",
+                      )}
+                      :{" "}
+                      {row.raw.placementCost == null
+                        ? "—"
+                        : `${row.raw.placementCost.toFixed(2)} ${data.currency}`}
+                    </p>
+                    <p>
+                      {text(
+                        "Общая цена заявки дашборда / цель CPA канала",
+                        "Dashboard-wide request price / channel CPA target",
+                      )}
+                      : {row.raw.requestPrice ?? "—"} /{" "}
+                      {row.raw.targetCpa ?? "—"} {data.currency}.{" "}
+                      {text(
+                        "Цена заявки не измерена по каналу.",
+                        "The request price is not measured per channel.",
+                      )}
+                    </p>
+                    <p>
+                      {text("Подписчики сейчас", "Current subscribers")}:{" "}
+                      {row.raw.subscribers ?? "—"}.{" "}
+                      {text(
+                        "Размер аудитории — приблизительный признак ёмкости, а не измеренный лимит долива; 25 000 и выше = 100 баллов.",
+                        "Audience size is a capacity proxy, not a measured traffic limit; 25,000 or more = 100 points.",
+                      )}
+                    </p>
+                    <p>
+                      {text("Баллы факторов / вес", "Factor points / weight")}:{" "}
+                      {(
+                        [
+                          ["views", "Рост просмотров", "Views growth"],
+                          [
+                            "payback",
+                            "Окупаемость замещения",
+                            "Replacement payback",
+                          ],
+                          ["unsub", "Отписки", "Unsubscribes"],
+                          ["price", "Цена замещения", "Replacement cost"],
+                          ["placement", "CPM", "CPM"],
+                          ["cpa", "Цена к цели", "Price vs target"],
+                          ["capacity", "Ёмкость ≈", "Capacity ≈"],
+                        ] as const
+                      )
+                        .map(
+                          ([key, r, e]) =>
+                            `${text(r, e)} ${row.parts[key] == null ? "—" : Math.round(row.parts[key]!)} / ${SCORE_WEIGHTS[key]}`,
+                        )
+                        .join(" · ")}
+                      .{" "}
+                      {text(
+                        "Отсутствующие факторы исключаются, веса остальных пересчитываются.",
+                        "Missing factors are excluded and remaining weights are rescaled.",
+                      )}
+                    </p>
+                  </details>
                 </li>
               );
             })}
@@ -148,8 +216,8 @@ export function DashboardChannelRating({
         )}
         <p className="text-xs text-neutral-500">
           {text(
-            `Оценка 0–100: рост просмотров ${SCORE_WEIGHTS.views}%, окупаемость ${SCORE_WEIGHTS.payback}%, доля отписок ${SCORE_WEIGHTS.unsub}%, цена замещения ${SCORE_WEIGHTS.price}%. От ${MAIN_SCORE}: основной канал, ниже: докачивать переливом. Нет части данных: вес перераспределяется, оценка считается по имеющимся.`,
-            `Score 0–100: views growth ${SCORE_WEIGHTS.views}%, payback ${SCORE_WEIGHTS.payback}%, unsubscribe share ${SCORE_WEIGHTS.unsub}%, replacement cost ${SCORE_WEIGHTS.price}%. ${MAIN_SCORE}+ is a main channel, lower is overflow only. Missing parts are re-weighted.`,
+            `Оценка 0–100: взвешенное среднее доступных факторов. От ${MAIN_SCORE}: основной канал, ниже: докачивать переливом. Ёмкость приблизительна.`,
+            `Score 0–100: weighted average of available factors. ${MAIN_SCORE}+ is a main channel, lower is overflow only. Capacity is approximate.`,
           )}
         </p>
       </div>
