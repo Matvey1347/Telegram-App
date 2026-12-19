@@ -19,7 +19,6 @@ import { PlacementEditor, type PaymentDraft, type PlacementDraft, type Placement
 import { resolvePaymentTime } from "./payment-time";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
-import { ToggleRow } from "@/components/ui/buttons";
 import { AdSaleReturnField } from "./ad-sale-return-field";
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
 
@@ -499,14 +498,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           origin={origin}
           sellerMemberId={sellerMemberId}
           buyerContact={buyerContact}
-          freeField={
-            <ToggleRow
-              checked={freeDeal}
-              onChange={setFreeDeal}
-              label="Free placement"
-              description={refundsPaidDeal ? "Payments will be set to 0 and placement prices become 0. Money and accounts are not converted." : "Placement prices become 0, no payment needed."}
-            />
-          }
+          freeDeal={freeDeal}
+          refundsPaidDeal={refundsPaidDeal}
+          onFreeDeal={setFreeDeal}
           returnField={<AdSaleReturnField type={returnType} comment={returnComment} onType={setReturnType} onComment={setReturnComment} />}
           selectedAdvertiserId={selectedAdvertiserId}
           selectedClient={
@@ -552,7 +546,11 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           productsByChannelId={props.productsByChannelId}
           onApplyAll={applyChangesToAllPlacements}
           drafts={placements}
-          onTogglePayment={() => setPaymentOpen((v) => !v)}
+          onTogglePayment={() => {
+            // Closing the transaction editor discards the free choice: no hidden state is saved.
+            if (paymentOpen) setFreeDeal(false);
+            setPaymentOpen(!paymentOpen);
+          }}
           onCreatePayment={
             props.onCreatePayment
               ? async (payload) => {
