@@ -22,12 +22,16 @@ import {
   TelegramPublicationScheduleAssignmentInputDto,
   TelegramPublicationScheduleInputDto,
 } from './telegram-publication-schedules.dto';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-publication-schedules')
 export class TelegramPublicationSchedulesController {
-  constructor(private readonly service: TelegramPublicationSchedulesService) {}
+  constructor(
+    private readonly service: TelegramPublicationSchedulesService,
+    private readonly authorization: WorkspaceAuthorizationService,
+  ) {}
   @Get() list(@CurrentUser() user: JwtUser) {
     return this.service.list(user.sub);
   }
@@ -43,20 +47,26 @@ export class TelegramPublicationSchedulesController {
   ) {
     return this.service.occurrencesByChannels(user.sub, query);
   }
-  @Post() create(
+  @Post() async create(
     @CurrentUser() user: JwtUser,
     @Body() dto: TelegramPublicationScheduleInputDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.create(user.sub, dto);
   }
-  @Patch(':id') update(
+  @Patch(':id') async update(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: TelegramPublicationScheduleInputDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.update(user.sub, id, dto);
   }
-  @Delete(':id') remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  @Delete(':id') async remove(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+  ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.remove(user.sub, id);
   }
 }
@@ -64,7 +74,10 @@ export class TelegramPublicationSchedulesController {
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-channels/:channelId/publication-schedule')
 export class TelegramChannelPublicationScheduleController {
-  constructor(private readonly service: TelegramPublicationSchedulesService) {}
+  constructor(
+    private readonly service: TelegramPublicationSchedulesService,
+    private readonly authorization: WorkspaceAuthorizationService,
+  ) {}
   @Get('occurrences') occurrences(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
@@ -78,11 +91,12 @@ export class TelegramChannelPublicationScheduleController {
   ) {
     return this.service.assignment(user.sub, channelId);
   }
-  @Put() put(
+  @Put() async put(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
     @Body() dto: TelegramPublicationScheduleAssignmentInputDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.assign(user.sub, channelId, dto);
   }
 }
