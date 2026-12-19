@@ -50,6 +50,38 @@ function data(
 }
 
 describe("scoreChannels", () => {
+  it("does not rank missing subscriber movement as the worst channel", () => {
+    const d = data({ known: { unsubscribed: -20, reach72: 100 }, missing: { reach72: 50 } }, { known: { reach72: 100 }, missing: { reach72: 100 } }, { known: 1000, missing: 1000 });
+    const rows = scoreChannels(d);
+    expect(rows.find((row) => row.id === "missing")).toMatchObject({ score: null, rank: null });
+    expect(rows.find((row) => row.id === "missing")?.raw.viewsChange).toBe(-0.5);
+  });
+  it("ranks the smaller audience below the larger one when other inputs are equal", () => {
+    const d = data({ postcards: { unsubscribed: 0 }, women: { unsubscribed: 0 } }, {}, {});
+    Object.assign(d.periods[0].channels[0], { ratingInputs: { cpm: 100, targetCpa: null, subscribers: 8500 } });
+    Object.assign(d.periods[0].channels[1], { ratingInputs: { cpm: 100, targetCpa: null, subscribers: 23100 } });
+    expect(scoreChannels(d).map((row) => row.id)).toEqual(["women", "postcards"]);
+  });
+  it("includes placement CPM, request price versus target and estimated capacity in the score", () => {
+    const d = data(
+      { postcards: { requestPrice: 9, unsubscribed: 0 }, women: { requestPrice: 9, unsubscribed: 0 } },
+      {},
+      {},
+    );
+    Object.assign(d.periods[0].channels[0], {
+      ratingInputs: { cpm: 100, targetCpa: 5, subscribers: 8500 },
+    });
+    Object.assign(d.periods[0].channels[1], {
+      ratingInputs: { cpm: 220, targetCpa: 9, subscribers: 23100 },
+    });
+    const rows = scoreChannels(d);
+    const postcards = rows.find((r) => r.id === "postcards")!;
+    const women = rows.find((r) => r.id === "women")!;
+    expect(women.score!).toBeGreaterThan(postcards.score!);
+    expect(postcards.parts.placement).toBeGreaterThan(women.parts.placement!);
+    expect(postcards.parts.capacity).toBeLessThan(women.parts.capacity!);
+    expect(postcards.parts.cpa).toBeLessThan(women.parts.cpa!);
+  });
   const good: M = {
     reach72: 150,
     earned: 300,
@@ -88,7 +120,7 @@ describe("scoreChannels", () => {
     expect(byId.good.score).toBeGreaterThanOrEqual(MAIN_SCORE);
   });
 
-  it("scores from a single available part instead of dropping the channel", () => {
+  it("does not rank channels with views but no subscriber data", () => {
     const rows = scoreChannels(
       data(
         { a: { reach72: 150 }, b: { reach72: 100 } },
@@ -97,8 +129,8 @@ describe("scoreChannels", () => {
       ),
     );
     expect(rows.map((r) => [r.id, r.score])).toEqual([
-      ["a", 100],
-      ["b", 50],
+      ["a", null],
+      ["b", null],
     ]);
   });
 
@@ -106,9 +138,9 @@ describe("scoreChannels", () => {
     const rows = scoreChannels(
       data(
         {
-          a: { reach72: 100, earned: 90, breakEvenInvestment: 30 },
+          a: { reach72: 100, earned: 90, breakEvenInvestment: 30, unsubscribed: 0 },
           b: {},
-          c: { reach72: 100 },
+          c: { reach72: 100, unsubscribed: 0 },
         },
         { a: before, b: before, c: before },
         {},
@@ -144,7 +176,11 @@ describe("scoreChannels", () => {
     };
 
     it("views come from the wide-window reach when 24/48/72h samples are missing", () => {
-      const row = withEstimate({}, { ...est, reach: 150 }, { ...est, reach: 100 });
+      const row = withEstimate(
+        {},
+        { ...est, reach: 150 },
+        { ...est, reach: 100 },
+      );
       expect(row.raw.viewsChange).toBe(0.5);
       expect(row.parts.views).toBe(100);
       expect(row.estimated).toContain("views");
@@ -165,7 +201,19 @@ describe("scoreChannels", () => {
       );
       expect(row.raw.costPer1000).toBe(80);
       expect(row.raw.payback).toBe(1.5);
-      expect(row.estimated).toEqual(expect.arrayContaining(["payback", "price"]));
+      expect(row.estimated).toEqual(
+        expect.arrayContaining(["payback", "price"]),
+      );
+    });
+
+    it("does not assume zero joins when the observed join count is unknown", () => {
+      const row = withEstimate(
+        { earned: 120, requestPrice: 2 },
+        { ...est, left: 50, joined: null },
+        null,
+      );
+      expect(row.raw.payback).toBeNull();
+      expect(row.raw.costPer1000).toBeNull();
     });
 
     it("opening subscribers fall back to the nearest snapshot", () => {
