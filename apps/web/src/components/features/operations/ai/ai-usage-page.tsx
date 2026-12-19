@@ -15,12 +15,15 @@ import { AiFilters } from "./ai-filters";
 import { AiOperations } from "./ai-operations";
 import { aiPermissions } from "./ai-format";
 
+const ContentAgentPanel = dynamic(() =>
+  import("./content-agent-panel").then((module) => module.ContentAgentPanel),
+);
 const AiConfigurationPanel = dynamic(() =>
   import("./ai-configuration").then((module) => module.AiConfigurationPanel),
 );
 export function AiUsagePage() {
   const t = useAiText();
-  const [tab, setTab] = useState<"usage" | "config">("usage");
+  const [tab, setTab] = useState<"usage" | "config" | "content">("usage");
   const [filter, setFilter] = useState<AiUsageFilter>({});
   const me = useQuery({
     queryKey: authKeys.me(),
@@ -78,8 +81,18 @@ export function AiUsagePage() {
               >
                 {t("Configuration")}
               </Button>
+              <Button
+                role="tab"
+                aria-selected={activeTab === "content"}
+                variant={activeTab === "content" ? "primary" : "secondary"}
+                onClick={() => setTab("content")}
+              >
+                {t("Content agent")}
+              </Button>
             </div>
-            {activeTab === "config" ? (
+            {activeTab === "content" ? (
+              <ContentAgentPanel canManage={permissions.manage} />
+            ) : activeTab === "config" ? (
               <AiConfigurationPanel
                 key={workspaceId}
                 workspaceId={workspaceId}

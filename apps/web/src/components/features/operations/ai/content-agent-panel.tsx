@@ -1,0 +1,168 @@
+"use client";
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/primitives";
+import { Select } from "@/components/ui/select";
+import { Textarea, Input } from "@/components/ui/text-fields";
+import { telegramChannelsApi } from "@/lib/api";
+import { telegramChannelKeys } from "@/lib/query-keys";
+import {
+  contentAgentApi,
+  type ContentAgentPlan,
+  type ContentDraftCheckView,
+} from "@/lib/features/operations/ai-api";
+import { useAiText } from "./ai-copy";
+
+/** Advice-only screen for the content agent: plan, draft generation and draft check. */
+export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
+  const t = useAiText();
+  const [channelId, setChannelId] = useState("");
+  const [topic, setTopic] = useState("");
+  const [text, setText] = useState("");
+  const [hasMedia, setHasMedia] = useState(false);
+  const [plan, setPlan] = useState<ContentAgentPlan | null>(null);
+  const [check, setCheck] = useState<ContentDraftCheckView | null>(null);
+  const channels = useQuery({
+    queryKey: telegramChannelKeys.list(false, true),
+    queryFn: telegramChannelsApi.list,
+    enabled: canManage,
+    staleTime: 300_000,
+    refetchOnWindowFocus: false,
+  });
+  const advise = useMutation({
+    mutationFn: () => contentAgentApi.advise(channelId),
+    onSuccess: (data) => setPlan(data.plan),
+  });
+  const generate = useMutation({
+    mutationFn: () =>
+      contentAgentApi.generateDraft({ telegramChannelId: channelId, topic }),
+    onSuccess: (data) => {
+      setText(data.draft);
+      setCheck(data.check);
+    },
+  });
+  const verify = useMutation({
+    mutationFn: () =>
+      contentAgentApi.checkDraft({
+        telegramChannelId: channelId,
+        text,
+        hasMedia,
+      }),
+    onSuccess: (data) => setCheck(data.check),
+  });
+  if (!canManage)
+    return (
+      <p role="alert">
+        {t("AI usage permission is required for this workspace.")}
+      </p>
+    );
+  const failed = advise.isError || generate.isError || verify.isError;
+  return (
+    <section className="space-y-4" aria-label={t("Content agent")}>
+      <p className="text-xs text-neutral-400">
+        {t("Advice only. Nothing is published or scheduled from this screen.")}
+      </p>
+      <label className="block text-sm">
+        <span className="mb-1 block text-neutral-300">{t("Channel")}</span>
+        <Select
+          value={channelId}
+          onChange={(event) => {
+            setChannelId(event.target.value);
+            setPlan(null);
+            setCheck(null);
+          }}
+        >
+          <option value="">—</option>
+          {(channels.data ?? []).map((channel) => (
+            <option key={channel.id} value={channel.id}>
+              {channel.title}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <Button
+        disabled={!channelId || advise.isPending}
+        onClick={() => advise.mutate()}
+      >
+        {t("Get plan")}
+      </Button>
+      {plan ? (
+        <div className="rounded-lg border border-neutral-800 p-3 text-sm">
+          <p>
+            {plan.bestHoursUtc.length
+              ? `${t("Best UTC hours")}: ${plan.bestHoursUtc.map((h) => `${h}:00`).join(", ")}`
+              : t("Not enough post results yet.")}
+          </p>
+          {plan.preferMedia ? <p>{t("Posts with media do better.")}</p> : null}
+          {plan.retentionAlert ? (
+            <p>{t("Subscribers leave often; check content and traffic.")}</p>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-0 flex-1 text-sm">
+          <span className="mb-1 block text-neutral-300">{t("Topic")}</span>
+          <Input
+            value={topic}
+            maxLength={2000}
+            onChange={(e) => setTopic(e.target.value)}
+          />
+        </label>
+        <Button
+          disabled={!channelId || !topic.trim() || generate.isPending}
+          onClick={() => generate.mutate()}
+        >
+          {t("Generate draft")}
+        </Button>
+      </div>
+      <label className="block text-sm">
+        <span className="mb-1 block text-neutral-300">{t("Draft")}</span>
+        <Textarea
+          rows={6}
+          maxLength={20000}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setCheck(null);
+          }}
+        />
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={hasMedia}
+          onChange={(e) => {
+            setHasMedia(e.target.checked);
+            setCheck(null);
+          }}
+        />
+        {t("Draft has media")}
+      </label>
+      <Button
+        variant="secondary"
+        disabled={!channelId || verify.isPending}
+        onClick={() => verify.mutate()}
+      >
+        {t("Check draft")}
+      </Button>
+      {check ? (
+        <ul className="space-y-1 text-sm" aria-label={t("Check draft")}>
+          {check.issues.length === 0 ? <li>{t("Draft is fine.")}</li> : null}
+          {check.issues.map((issue) => (
+            <li
+              key={issue.code}
+              className={
+                issue.severity === "error" ? "text-rose-300" : "text-amber-300"
+              }
+            >
+              {issue.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {failed ? (
+        <p role="alert">{t("Content agent request failed. Retry.")}</p>
+      ) : null}
+    </section>
+  );
+}

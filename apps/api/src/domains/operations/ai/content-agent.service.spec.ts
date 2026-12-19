@@ -99,7 +99,9 @@ describe('ContentAgentService generateDraft', () => {
   it('fails clearly when the AI operation did not succeed', async () => {
     const { prisma, execute, service } = setup();
     Object.assign(prisma, {
-      telegramAiPostingSettings: { findFirst: jest.fn().mockResolvedValue(null) },
+      telegramAiPostingSettings: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     });
     execute.mockResolvedValue({
       operation: { status: 'FAILED', errorCategory: 'AI_TIMEOUT' },
@@ -174,6 +176,14 @@ describe('ContentAgentService', () => {
       input: { insights: { bestHoursUtc: number[] } };
     };
     expect(call.input.insights.bestHoursUtc).toEqual([12]);
+  });
+
+  it('returns the plan next to the decision so an advice-only run still shows it', async () => {
+    const { service } = setup();
+    const result = await service.advise('w1', 'c1');
+    expect(result.plan.telegramChannelId).toBe('c1');
+    expect(result.plan.bestHoursUtc[0]).toBe(9);
+    expect(result.decision).toBeDefined();
   });
 
   it('reads previous insights only for the same channel', async () => {
