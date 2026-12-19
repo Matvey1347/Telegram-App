@@ -323,6 +323,8 @@ baseline and a date range per link. It sends one aggregate per measured link
 back to the API. The all-time view reads the available observation history, so
 its cost grows with stored snapshots. Sales counts are grouped in PostgreSQL. A second workspace-scoped aggregate reads posted receipts for seller revenue only when the viewer may access both finance and sales. Idle dashboards add no polling or connection activity.
 
+The bot request conversion card (R282) sums `DashboardBotRequestDay` rows: one small row per workspace and day, written once from the stored invite-link snapshots (final 6 h after the day ends, at most 120 missing days per request, today behind a 60-second in-memory cache). No timers; an idle dashboard does not read or write them.
+
 The capital chart reuses the member finance allocation in a fixed batch of
 workspace reads, with income limited to the selected period and no member
 timeline load. Historical contributions are needed to attribute each receipt

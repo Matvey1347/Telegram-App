@@ -8,6 +8,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import {
   ContentAgentAdviseDto,
   ContentAgentCheckDraftDto,
+  ContentAgentGenerateDraftDto,
 } from './content-agent.dto';
 import { ContentAgentService } from './content-agent.service';
 
@@ -56,5 +57,21 @@ export class ContentAgentController {
       hasMedia: input.hasMedia,
       scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : undefined,
     });
+  }
+
+  @Post('generate-draft') async generateDraft(
+    @CurrentUser() user: JwtUser,
+    @Body() input: ContentAgentGenerateDraftDto,
+  ) {
+    const workspaceId = await this.workspaceFor(
+      user.sub,
+      input.telegramChannelId,
+    );
+    return this.agent.generateDraft(
+      user.sub,
+      workspaceId,
+      input.telegramChannelId,
+      input.topic,
+    );
   }
 }

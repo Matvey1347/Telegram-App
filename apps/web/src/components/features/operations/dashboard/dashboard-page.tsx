@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { DashboardRequestPrice } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Megaphone, WalletCards, Users } from "lucide-react";
+import { CalendarDays, Megaphone, WalletCards } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import {
   Button,
@@ -30,7 +30,10 @@ import {
   currentCalendarWeekPeriod,
   type DashboardPeriod,
 } from "./dashboard-period";
+import { DashboardBotConversion } from "./dashboard-bot-conversion";
+import { DashboardCashDifference } from "./dashboard-cash-difference";
 import { DashboardComparison } from "./dashboard-comparison";
+import { DashboardChannelRating } from "./dashboard-channel-rating";
 import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
 
@@ -132,6 +135,10 @@ function DashboardPageContent() {
             onRetry={() => void summary.refetch()}
           />
         )}
+        <DashboardBotConversion
+          periods={comparison.data?.periods}
+          loading={comparison.isLoading}
+        />
         <DashboardOverview data={summary.data} />
         {summary.data?.displayMoney?.financeMix && (
           <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
@@ -139,6 +146,11 @@ function DashboardPageContent() {
         <DashboardTheories
           evidence={comparison.data?.postcardTheory}
           period={period}
+          photos={Object.fromEntries(
+            (comparison.data?.periods ?? []).flatMap((p) =>
+              p.channels.map((c) => [c.id, c.photoUrl] as const),
+            ),
+          )}
         />
         {comparison.isLoading && (
           <Card>
@@ -155,6 +167,7 @@ function DashboardPageContent() {
             onRetry={() => void comparison.refetch()}
           />
         )}
+        {comparison.data && <DashboardChannelRating data={comparison.data} />}
         {comparison.data && (
           <DashboardComparison
             data={comparison.data}
@@ -185,39 +198,9 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
     />
   );
   const headline = data.displayMoney;
-  const hasAudience = Number(data.activeSubscribersEstimate) > 0;
-  const incomeBreakdown = data.incomeBreakdownForPeriod ?? {
-    channels: data.incomeForPeriod,
-    other: 0,
-  };
 
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {data.revenuePerActiveSubscriber !== undefined && (
-        <Card className="overflow-hidden border-emerald-900/70 bg-emerald-950/20">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium text-emerald-300">
-              <Users size={18} className="shrink-0" aria-hidden />
-              Revenue per active subscriber
-            </h3>
-            <span className="shrink-0 whitespace-nowrap text-2xl font-semibold tabular-nums tracking-tight text-white sm:text-3xl">
-              {money(data.revenuePerActiveSubscriber, headline?.revenuePerActiveSubscriber)}
-            </span>
-          </div>
-          <p className="mt-3 text-sm text-neutral-400">
-            {hasAudience ? (
-              <>
-                {money(incomeBreakdown.channels, headline?.channelRevenue)}{" "}
-                channel revenue divided by{" "}
-                {data.activeSubscribersEstimate.toLocaleString()} active
-                subscribers.
-              </>
-            ) : (
-              "Active subscriber data is required to calculate this metric."
-            )}
-          </p>
-        </Card>
-      )}
       {data.advertisingRevenueForPeriod !== undefined && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
@@ -227,55 +210,9 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
           <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
             {money(data.advertisingRevenueForPeriod, headline?.advertisingRevenue)}
           </div>
-          {data.advertisingRevenueRecognitionForPeriod && (
-            <dl className="mt-3 space-y-1.5 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Подтверждённые размещения" : "Confirmed placements"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.confirmed, headline?.advertisingRecognition?.confirmed)}</dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-amber-300">{ru ? "Запланированные размещения" : "Scheduled placements"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.scheduled, headline?.advertisingRecognition?.scheduled)}</dd>
-              </div>
-              <div className="border-t border-neutral-800 pt-2 text-xs text-neutral-400">
-                {ru ? "Не включено в выручку (полученные оплаты за период)" : "Excluded from revenue (cash received during period)"}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Нераспределённые оплаты" : "Unallocated cash"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.unallocatedCash, headline?.advertisingRecognition?.unallocatedCash)}</dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-neutral-400">{ru ? "Оплаты на проверке" : "Cash requiring review"}</dt>
-                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.ambiguousCash, headline?.advertisingRecognition?.ambiguousCash)}</dd>
-              </div>
-            </dl>
-          )}
         </Card>
       )}
-      {data.cashFlowForPeriod && (
-        <Card>
-          <h3 className="mb-3 text-sm font-medium text-neutral-300">
-            {ru ? "Операционный денежный поток" : "Operating cash flow"}
-          </h3>
-          <p className="text-xs text-neutral-400">
-            {ru ? "По датам фактических операций, не размещений. Без инвестиций, переводов и корректировок баланса." : "By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments."}
-          </p>
-          <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex justify-between gap-2">
-              <dt>{ru ? "Поступления" : "Money received"}</dt>
-              <dd className="tabular-nums">{money(data.cashFlowForPeriod.income, headline?.cashFlow?.income)}</dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt>{ru ? "Расходы" : "Money spent"}</dt>
-              <dd className="tabular-nums">{money(data.cashFlowForPeriod.expenses, headline?.cashFlow?.expenses)}</dd>
-            </div>
-            <div className="flex justify-between gap-2 border-t border-neutral-800 pt-2 font-semibold">
-              <dt>{ru ? "Чистый операционный поток" : "Net operating cash flow"}</dt>
-              <dd className="tabular-nums">{money(data.cashFlowForPeriod.net, headline?.cashFlow?.net)}</dd>
-            </div>
-          </dl>
-        </Card>
-      )}
+      <DashboardCashDifference data={data} />
       {data.accountBalances && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">

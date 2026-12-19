@@ -229,9 +229,7 @@ describe('DashboardService', () => {
         totalBalancePrimary: 250,
         totalBalanceSecondary: 5000,
         incomeForPeriod: 360,
-        incomeBreakdownForPeriod: { channels: 300, other: 60 },
         excludedBalanceAdjustmentsForPeriod: 5_773,
-        revenuePerActiveSubscriber: 300 / 60,
         expensesForPeriod: 525,
         expensesBreakdownForPeriod: { channels: 425, other: 100 },
         profitForPeriod: -165,
@@ -401,12 +399,10 @@ describe('DashboardService', () => {
       expect.objectContaining({
         primaryCurrency: 'UAH',
         incomeForPeriod: 1_050,
-        incomeBreakdownForPeriod: { channels: 1_050, other: 0 },
         excludedBalanceAdjustmentsForPeriod: 0,
         expensesForPeriod: 500,
         expensesBreakdownForPeriod: { channels: 500, other: 0 },
         investedCapitalForPeriod: 25_000,
-        revenuePerActiveSubscriber: 0.5,
       }),
     );
     expect(conversion.prepareHistoricalRateSources).toHaveBeenCalledWith(
@@ -449,7 +445,7 @@ describe('DashboardService', () => {
       dateTo: '2026-01-31',
     });
 
-    expect(result.revenuePerActiveSubscriber).toBeNull();
+    expect(result).not.toHaveProperty('revenuePerActiveSubscriber');
   });
 
   it('requires dashboard access before executing dashboard reads', async () => {

@@ -71,14 +71,11 @@ const KEYS_BY_FEATURE = {
     'primaryCurrency',
     'secondaryCurrency',
     'incomeForPeriod',
-    'incomeBreakdownForPeriod',
     'excludedBalanceAdjustmentsForPeriod',
-    'revenuePerActiveSubscriber',
     'expensesForPeriod',
     'expensesBreakdownForPeriod',
     'profitForPeriod',
     'advertisingRevenueForPeriod',
-    'advertisingRevenueRecognitionForPeriod',
     'cashFlowForPeriod',
     'investedCapital',
     'investedCapitalForPeriod',
@@ -133,9 +130,6 @@ export function filterDashboardSurface<T extends Record<string, unknown>>(
   }
   if (!(access.finance && access.advertising && access.channels)) {
     delete filtered.channelPerformance;
-  }
-  if (!(access.finance && access.channels)) {
-    delete filtered.revenuePerActiveSubscriber;
   }
   if (!canReadChannelBreakEven(access)) {
     delete filtered.channelBreakEven;

@@ -1,9 +1,18 @@
-import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { randomUUID } from 'node:crypto';
 import { AgentToolRunner } from './agent-tool-runner';
+import { AiGateway } from './ai-gateway';
+import { UNTRUSTED_DATA_RULE, wrapUntrusted } from './untrusted-content';
 import {
   analyzePostResults,
+  analyzeRetention,
   mergeInsights,
   type ContentInsights,
 } from './content-agent-insights';
@@ -17,6 +26,8 @@ export const CONTENT_PLAN_TOOL = 'proposeContentPlan';
 export const CONTENT_REVIEW_TOOL = 'reviewContentDraft';
 const LOOKBACK_DAYS = 60;
 const MAX_POSTS = 500;
+const MAX_RETENTION_POINTS = 400;
+const CHURN_ALERT_RATIO = 0.5;
 
 /**
  * Content agent, first slice: reads past post results, proposes a plan and stores insights
@@ -27,6 +38,7 @@ export class ContentAgentService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly runner: AgentToolRunner,
+    private readonly gateway: AiGateway,
   ) {}
 
   onModuleInit() {
@@ -91,14 +103,29 @@ export class ContentAgentService implements OnModuleInit {
       orderBy: { postDate: 'desc' },
       take: MAX_POSTS,
     });
+    const points = await this.prisma.telegramChannelStatsPoint.findMany({
+      where: {
+        workspaceId,
+        telegramChannelId,
+        metric: 'followers_graph',
+        date: { gte: since },
+      },
+      select: { date: true, seriesLabel: true, value: true },
+      orderBy: { date: 'desc' },
+      take: MAX_RETENTION_POINTS,
+    });
     const insights = mergeInsights(
       await this.previousInsights(workspaceId, telegramChannelId),
-      analyzePostResults(posts),
+      {
+        ...analyzePostResults(posts),
+        churnRatio: analyzeRetention(points),
+      },
     );
     const plan = {
       telegramChannelId,
       bestHoursUtc: insights.bestHoursUtc,
       preferMedia: insights.mediaLift !== null && insights.mediaLift > 1,
+      retentionAlert: (insights.churnRatio ?? 0) >= CHURN_ALERT_RATIO,
     };
     const hours = insights.bestHoursUtc.map((h) => `${h}:00`).join(', ');
     return this.runner.run({
@@ -139,5 +166,62 @@ export class ContentAgentService implements OnModuleInit {
       } as unknown as Prisma.InputJsonValue,
     });
     return { check, decision };
+  }
+
+  /**
+   * Writes a draft text with the AI from the learned insights. The result is only checked and
+   * returned: publication stays with task 7 and a person.
+   */
+  async generateDraft(
+    userId: string,
+    workspaceId: string,
+    telegramChannelId: string,
+    topic: string,
+  ) {
+    const insights = await this.previousInsights(workspaceId, telegramChannelId);
+    const budget = await this.prisma.telegramAiPostingSettings.findFirst({
+      where: { workspaceId, telegramChannelId },
+      select: { aiDailyBudget: true, aiMonthlyBudget: true },
+    });
+    const hours = insights?.bestHoursUtc.map((h) => `${h}:00`).join(', ');
+    const instructions = [
+      'Write one Telegram channel post draft about the topic. Reply with the post text only.',
+      'Keep it under 1000 characters; no hashtags spam, no invented facts.',
+      insights?.mediaLift && insights.mediaLift > 1
+        ? 'Posts with media performed better: write a caption that fits an image.'
+        : '',
+      hours ? `Best publishing hours (UTC) were ${hours}; do not mention them.` : '',
+      UNTRUSTED_DATA_RULE,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const result = await this.gateway.execute({
+      userId,
+      workspaceId,
+      mode: 'MANUAL',
+      category: 'TELEGRAM_POSTING_TEXT',
+      operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
+      businessObjectId: telegramChannelId,
+      aiPosting: {
+        channelId: telegramChannelId,
+        postingMode: 'TEST',
+        dailyBudget: budget?.aiDailyBudget?.toString(),
+        monthlyBudget: budget?.aiMonthlyBudget?.toString(),
+      },
+      instructions,
+      input: wrapUntrusted('topic', topic),
+    });
+    const reply = (result.result as { reply?: unknown } | undefined)?.reply;
+    if (result.operation.status !== 'SUCCEEDED' || typeof reply !== 'string')
+      throw new BadGatewayException(
+        result.operation.errorCategory ?? 'CONTENT_AGENT_DRAFT_FAILED',
+      );
+    const draft = reply.trim();
+    const { check, decision } = await this.checkDraft(
+      workspaceId,
+      telegramChannelId,
+      { text: draft, hasMedia: false },
+    );
+    return { draft, check, decision };
   }
 }

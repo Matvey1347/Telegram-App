@@ -14,12 +14,14 @@ import {
   getDashboardComparison,
   getDashboardTheoryEvidence,
   getDashboardTheories,
-  createDashboardTheory,
+  getDashboardIntakeTest,
+  telegramChannelNetworksApi,
   completeDashboardTheory,
   type DashboardSummary,
 } from "@/lib/api";
 import DashboardRoute from "@/app/(internal)/page";
 import { DashboardOverview } from "./dashboard-page";
+import { cashDifference } from "./dashboard-cash-difference";
 import {
   currentCalendarMonthPeriod,
   currentCalendarWeekPeriod,
@@ -36,7 +38,8 @@ vi.mock("@/lib/api", () => ({
   getDashboardComparison: vi.fn(),
   getDashboardTheoryEvidence: vi.fn(),
   getDashboardTheories: vi.fn(),
-  createDashboardTheory: vi.fn(),
+  getDashboardIntakeTest: vi.fn(),
+  telegramChannelNetworksApi: { listOptions: vi.fn() },
   completeDashboardTheory: vi.fn(),
   setDashboardRequestPrice: vi.fn(),
 }));
@@ -53,8 +56,6 @@ vi.mock("@/providers/finance-display-provider", () => ({
 
 const summary = {
   primaryCurrency: "UAH",
-  activeSubscribersEstimate: 20,
-  revenuePerActiveSubscriber: 123,
   incomeForPeriod: 2460,
   advertisingRevenueForPeriod: 2060,
   accountBalances: [],
@@ -114,7 +115,6 @@ const comparison: DashboardComparison = {
         },
       ],
     },
-    months: [],
   },
 };
 // The fixtures use November 2026 periods; the page derives its current period
@@ -134,10 +134,19 @@ beforeEach(() => {
   vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(
     comparison.postcardTheory.selected,
   );
+  vi.mocked(getDashboardIntakeTest).mockResolvedValue({
+    sample: 500,
+    startedAt: null,
+    channels: [],
+    missing: [],
+  });
   vi.mocked(getDashboardTheories).mockResolvedValue({
     canManage: true,
     tests: [],
   });
+  vi.mocked(telegramChannelNetworksApi.listOptions).mockResolvedValue([
+    { id: "n1", name: "Postcard grid", channels: [{ id: "ch1" }] },
+  ]);
 });
 function page() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -155,7 +164,6 @@ describe("dashboard", () => {
       ...summary,
       displayMoney: {
         advertisingRevenue: { amount: "51.5", currency: "USD" },
-        revenuePerActiveSubscriber: { amount: "3.075", currency: "USD" },
         accountBalance: [{ amount: "14", currency: "EUR", rateUnavailable: true }],
       },
     }} />);
@@ -163,10 +171,7 @@ describe("dashboard", () => {
       name: "Advertising sales revenue",
     });
     expect(sales.parentElement).toHaveTextContent("51.50 $");
-    expect(
-      screen.getByRole("heading", { name: "Revenue per active subscriber" })
-        .parentElement,
-    ).toHaveTextContent("3.08 $");
+    expect(screen.queryByText(/Revenue per active subscriber/)).toBeNull();
     expect(screen.getByRole("heading", { name: "Balance across all accounts" }).parentElement)
       .toHaveTextContent(/14\.00\s+€.*Exchange rate unavailable/);
     expect(screen.queryByText("Cash flow")).not.toBeInTheDocument();
@@ -199,15 +204,27 @@ describe("dashboard", () => {
       displayCurrency: "USD",
     }));
   });
-  it("distinguishes confirmed and scheduled placement revenue from actual cash movement", () => {
+  it("shows one big cash-vs-earned difference and explains it in a modal", () => {
     render(<DashboardOverview data={{
       ...summary,
-      advertisingRevenueRecognitionForPeriod: { confirmed: 1000, scheduled: 1060, unallocatedCash: 115, ambiguousCash: 50 },
-      cashFlowForPeriod: { income: 500, expenses: 100, net: 400 },
+      advertisingRevenueForPeriod: 8533.86,
+      cashFlowForPeriod: { income: 7500, expenses: 100, net: 7400, advertising: 7253.86 },
     }} />);
-    for (const title of ["Confirmed placements", "Scheduled placements", "Unallocated cash", "Cash requiring review", "Money received", "Net operating cash flow"])
-      expect(screen.getByText(title)).toBeVisible();
-    expect(screen.getByText("By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments.")).toBeVisible();
+    const big = screen.getByTestId("cash-difference");
+    expect(big).toHaveTextContent("-1,280.00");
+    expect(big.className).toContain("text-rose-300");
+    for (const gone of ["Money received", "Net operating cash flow", "of which advertising"])
+      expect(screen.queryByText(gone)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "How the difference is calculated" }));
+    const dialog = screen.getByRole("dialog");
+    for (const text of ["Money received", "of which advertising", "Money spent", "Net operating cash flow"])
+      expect(within(dialog).getByText(text)).toBeVisible();
+    expect(within(dialog).getByText(/Difference = cash received from ads/)).toBeVisible();
+  });
+
+  it("computes the difference as ad cash received minus ad revenue earned", () => {
+    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130, advertising: 120 } })).toBe(20);
+    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130 } })).toBeNull();
   });
 
   it("renders the thick sales mix ring for the selected period on the dashboard route", async () => {
@@ -327,29 +344,25 @@ describe("dashboard", () => {
     expect(rows[0]).toHaveTextContent("-15");
     expect(rows[0]).not.toHaveTextContent("-5");
   });
-  it("shows historical evidence separately from explicit experiment success", async () => {
+  it("shows no explanations, tables or history in the experiments card", async () => {
     page();
-    expect(
-      await screen.findByText(
-        "No active experiment. Baseline observations for the first theory appear below.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("row", { name: /Postcard news Postcards/ }),
-    ).toHaveTextContent("-10");
-    const funnel = screen.getByRole("row", { name: /^Postcard news -40/ });
-    expect(funnel).toHaveTextContent("5,000");
-    expect(funnel).toHaveTextContent("1%");
-    expect(funnel).toHaveTextContent("60%");
-    vi.mocked(createDashboardTheory).mockResolvedValue({
-      id: "t",
-      title: "Postcards",
-      startedOn: "2026-11-01",
-      endedOn: null,
-      outcome: null,
+    await screen.findByRole("heading", { name: "Test 2" });
+    for (const gone of [/No active experiment/, /Monthly history/, /Without VP/, /Postcard-only cross-promotion/])
+      expect(screen.queryByText(gone)).toBeNull();
+    expect(screen.queryByRole("row", { name: /Postcard news Postcards/ })).toBeNull();
+    vi.mocked(getDashboardTheories).mockResolvedValue({
+      canManage: true,
+      tests: [
+        {
+          id: "t",
+          title: "Postcards",
+          startedOn: "2026-11-01",
+          endedOn: null,
+          outcome: null,
+        },
+      ],
     });
-    fireEvent.click(screen.getByRole("button", { name: "Start experiment" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    page();
     expect(await screen.findByText("In progress")).toBeInTheDocument();
     vi.mocked(completeDashboardTheory).mockResolvedValue({
       id: "t",
@@ -365,6 +378,22 @@ describe("dashboard", () => {
     expect(
       screen.getByRole("button", { name: "Completed (1)" }),
     ).toBeInTheDocument();
+  });
+  it("shows the grid picture and opens its channels on click", async () => {
+    page();
+    const grid = await screen.findByRole("button", { name: /Postcard grid/ });
+    expect(grid).toHaveTextContent("100");
+    expect(grid).toHaveTextContent("Left (excl. VP joiners)");
+    expect(grid).toHaveTextContent("Natural change");
+    expect(grid).toHaveTextContent("-40");
+    expect(grid).toHaveTextContent("50");
+    expect(grid).toHaveTextContent("-10");
+    expect(grid).toHaveTextContent("In the red after VP");
+    expect(screen.queryByTestId("theory-network-channels")).toBeNull();
+    fireEvent.click(grid);
+    const channels = await screen.findByTestId("theory-network-channels");
+    expect(channels).toHaveTextContent("Postcard news");
+    expect(grid).toHaveAttribute("aria-expanded", "true");
   });
   it("shows summary errors without hiding the other sections", async () => {
     vi.mocked(getDashboardSummary)

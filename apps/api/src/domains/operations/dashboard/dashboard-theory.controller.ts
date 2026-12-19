@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { IsIn, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
@@ -32,6 +40,15 @@ export class DashboardTheoryController {
   @Get()
   list(@CurrentUser() user: JwtUser) {
     return this.service.list(user.sub);
+  }
+
+  @Get('intake-test')
+  intakeTest(
+    @CurrentUser() user: JwtUser,
+    @Query('channels') channels?: string,
+    @Query('since') since?: string,
+  ) {
+    return this.service.intakeTest(user.sub, channels, since);
   }
 
   @Post()

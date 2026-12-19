@@ -102,23 +102,3 @@ export function completedComparisonEnd(range: ComparisonRange, now: Date) {
   const dayStart = parse(day(end), end);
   return +end === +dayStart + DAY - 1 ? end : new Date(+dayStart - 1);
 }
-
-export function comparisonMonthRanges(earliest: Date | null, now = new Date()) {
-  if (!earliest) return [];
-  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const beginning = new Date(
-    Date.UTC(earliest.getUTCFullYear(), earliest.getUTCMonth(), 1),
-  );
-  const ranges: ComparisonRange[] = [];
-  for (let offset = 0; offset < 12; offset++) {
-    const from = new Date(
-      Date.UTC(month.getUTCFullYear(), month.getUTCMonth() - offset, 1),
-    );
-    if (from < beginning) break;
-    const end = new Date(
-      Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1) - 1,
-    );
-    ranges.push({ from, to: end < now ? end : now });
-  }
-  return ranges;
-}

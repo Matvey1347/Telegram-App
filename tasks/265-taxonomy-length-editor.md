@@ -4,7 +4,7 @@ title: Вынести редактор длин из AI Posting taxonomy editor
 project: nexeloq
 stage: 1
 origin: owner
-status: accepting
+status: done
 order: 10020
 depends: [263]
 links: docs/agents/REFACTOR_PROGRAM.md

@@ -2,6 +2,7 @@ import type {
   CreateCrossPromotionPlanPayload,
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
+  CrossPromotionSaveReport,
   CrossPromotionPlanKind,
   CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
@@ -158,10 +159,16 @@ export const crossPromotionPlansApi = {
     (await api.post<PublicationConfirmationDelivery>(
       `${basePath}/${id}/send-to-bot`, undefined, silentFeedbackConfig,
     )).data,
+  /** Saves a started promotion; new future partner posts are scheduled in Telegram by the same call. */
   updateCompleted: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-  ) => (await api.patch<CrossPromotionPlan>(`${basePath}/${id}`, payload)).data,
+  ) =>
+    (
+      await api.patch<
+        CrossPromotionPlan & { saveReport?: CrossPromotionSaveReport }
+      >(`${basePath}/${id}`, payload)
+    ).data,
   updateDetails: async (
     id: string,
     details: UpdateCrossPromotionPlanDetails,

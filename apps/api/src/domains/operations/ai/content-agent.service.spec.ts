@@ -11,6 +11,22 @@ function setup(previousInsights?: unknown) {
         })),
       ),
     },
+    telegramChannelStatsPoint: {
+      findMany: jest.fn().mockResolvedValue(
+        Array.from({ length: 10 }, (_, i) => [
+          {
+            date: new Date(Date.UTC(2026, 11, i + 1)),
+            seriesLabel: 'Joined',
+            value: 20,
+          },
+          {
+            date: new Date(Date.UTC(2026, 11, i + 1)),
+            seriesLabel: 'Left',
+            value: -12,
+          },
+        ]).flat(),
+      ),
+    },
     agentDecision: {
       findFirst: jest
         .fn()
@@ -28,9 +44,72 @@ function setup(previousInsights?: unknown) {
   });
   const grant = jest.fn();
   const runner = { register, grant, run };
-  const service = new ContentAgentService(prisma as never, runner as never);
-  return { prisma, runner, service };
+  const execute = jest.fn();
+  const service = new ContentAgentService(
+    prisma as never,
+    runner as never,
+    { execute } as never,
+  );
+  return { prisma, runner, service, execute };
 }
+
+describe('ContentAgentService generateDraft', () => {
+  const ok = (reply: string) => ({
+    operation: { status: 'SUCCEEDED' },
+    result: { reply },
+    replayed: false,
+  });
+
+  it('asks the AI with trusted instructions, wraps the topic as data and checks the result', async () => {
+    const { prisma, execute, runner, service } = setup({
+      sampleSize: 20,
+      bestHoursUtc: [9],
+      mediaLift: 1.5,
+    });
+    Object.assign(prisma, {
+      telegramAiPostingSettings: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ aiDailyBudget: 5, aiMonthlyBudget: 50 }),
+      },
+    });
+    execute.mockResolvedValue(ok('Fresh post text'));
+    const out = await service.generateDraft('u1', 'w1', 'c1', 'new year sale');
+    const req = execute.mock.calls[0][0];
+    expect(req).toMatchObject({
+      userId: 'u1',
+      workspaceId: 'w1',
+      category: 'TELEGRAM_POSTING_TEXT',
+      mode: 'MANUAL',
+      businessObjectId: 'c1',
+      aiPosting: { channelId: 'c1', postingMode: 'TEST' },
+    });
+    expect(req.input).toContain('<untrusted_data');
+    expect(req.input).toContain('new year sale');
+    expect(req.instructions).toContain('untrusted_data');
+    expect(req.instructions).toContain('9:00');
+    expect(out.draft).toBe('Fresh post text');
+    expect(out.check.ok).toBe(true);
+    // Only advice is journaled; nothing is scheduled or published.
+    expect(runner.run).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'reviewContentDraft' }),
+    );
+  });
+
+  it('fails clearly when the AI operation did not succeed', async () => {
+    const { prisma, execute, service } = setup();
+    Object.assign(prisma, {
+      telegramAiPostingSettings: { findFirst: jest.fn().mockResolvedValue(null) },
+    });
+    execute.mockResolvedValue({
+      operation: { status: 'FAILED', errorCategory: 'AI_TIMEOUT' },
+      replayed: false,
+    });
+    await expect(
+      service.generateDraft('u1', 'w1', 'c1', 'topic'),
+    ).rejects.toThrow('AI_TIMEOUT');
+  });
+});
 
 describe('ContentAgentService', () => {
   it('registers a plan-only tool that never publishes', async () => {
@@ -132,5 +211,27 @@ describe('ContentAgentService', () => {
         cost: 0,
       }),
     );
+  });
+
+  it('adds retention to insights and flags heavy churn in the plan', async () => {
+    const { prisma, runner, service } = setup();
+    await service.advise('w1', 'c1');
+    expect(prisma.telegramChannelStatsPoint.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'w1',
+          telegramChannelId: 'c1',
+          metric: 'followers_graph',
+        }) as unknown,
+      }),
+    );
+    const call = runner.run.mock.calls[0]?.[0] as {
+      input: {
+        insights: { churnRatio: number };
+        plan: { retentionAlert: boolean };
+      };
+    };
+    expect(call.input.insights.churnRatio).toBeCloseTo(0.6);
+    expect(call.input.plan.retentionAlert).toBe(true);
   });
 });

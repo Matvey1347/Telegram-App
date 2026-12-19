@@ -16,6 +16,7 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import type { ScheduledPost } from './cross-promotion-placement-input';
+import { saveRefusal } from './cross-promotion-save-refusal';
 
 /** A competing plan edit between the read and the write: read again. */
 const PLAN_WRITE_ATTEMPTS = 3;
@@ -54,8 +55,10 @@ export class CrossPromotionPublicationTimeMoveService {
       select: { status: true, placementPostIds: true, publicationPost: true },
     });
     if (!plan) throw new NotFoundException('Cross-promotion plan not found');
-    if (plan.status === 'CANCELLED' || plan.status === 'RESCHEDULING')
-      throw new ConflictException('This promotion is being changed or ended');
+    if (plan.status === 'CANCELLED')
+      throw saveRefusal('CROSS_PROMOTION_PLAN_CANCELLED');
+    if (plan.status === 'RESCHEDULING')
+      throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
     const publication = (
       plan.publicationPost as CrossPromotionPlacementPost
     ).publisherPublications?.find((item) => item.id === publicationId);

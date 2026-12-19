@@ -157,6 +157,14 @@ export function AppShell({ children }: {
   const handleGlobalRefresh = async () => {
     setRefreshing(true);
     try {
+      // The dashboard shows block skeletons while it reloads; no progress alert.
+      if (pathname === "/") {
+        await withFreshApiReads(async () => {
+          await clearRefreshableCache(qc);
+          await reloadWorkspaceData(qc);
+        });
+        return;
+      }
       await withFreshApiReads(async () =>
         runProgressSequence({
           api: { pushToast, setProgress, clearProgress },
@@ -188,10 +196,7 @@ export function AppShell({ children }: {
   };
 
   const activeWorkspaceId = selectedWorkspaceId || workspaces?.[0]?.id || "";
-  useSystemBotWorkspaceSync(activeWorkspaceId, (workspaceId) => {
-    if (workspaces?.some((workspace) => workspace.id === workspaceId))
-      void switchWorkspace(workspaceId);
-  });
+  useSystemBotWorkspaceSync(activeWorkspaceId);
   const activeWorkspace = (workspaces ?? []).find(
     (workspace) => workspace.id === activeWorkspaceId,
   );
