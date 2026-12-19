@@ -546,7 +546,11 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           productsByChannelId={props.productsByChannelId}
           onApplyAll={applyChangesToAllPlacements}
           drafts={placements}
-          onTogglePayment={() => setPaymentOpen((v) => !v)}
+          onTogglePayment={() => {
+            // Closing the transaction editor discards the free choice: no hidden state is saved.
+            if (paymentOpen) setFreeDeal(false);
+            setPaymentOpen(!paymentOpen);
+          }}
           onCreatePayment={
             props.onCreatePayment
               ? async (payload) => {
