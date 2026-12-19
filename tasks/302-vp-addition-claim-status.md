@@ -1,10 +1,10 @@
 ---
-id: 301
+id: 302
 title: ВП: отображение зависшего захвата добавления
 project: nexeloq
 stage: 1
 status: backlog
-order: 301
+order: 302
 depends: [296]
 links: PR #992; ревью R296
 origin: coordinator
