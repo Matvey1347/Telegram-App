@@ -56,4 +56,15 @@ describe("Every error code a user can get has a translation", () => {
         );
     },
   );
+
+  it.each(LOCALES)("has the %s fallback text for an unknown code on VP pages", async (locale) => {
+    const catalogs = await Promise.all(
+      namespacesForPath("/ad-campaigns").map((namespace) =>
+        loadCatalog(locale, namespace),
+      ),
+    );
+    const loaded = Object.assign({}, ...catalogs.map((c) => c.default));
+    expect(loaded["telegram.posts.error.generic"]).toBeTruthy();
+    expect(loaded["common.error.generic"]).toBeTruthy();
+  });
 });

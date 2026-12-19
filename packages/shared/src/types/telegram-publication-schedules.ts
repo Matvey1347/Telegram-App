@@ -106,6 +106,8 @@ export type TelegramPublicationPlanCalendarEvent = {
   /** Subscribers who joined after requests were admitted; absent until observed. */
   observedSubscribers?: number;
   crossPromotionPlanId?: string | null;
+  /** Which day of a multi-day VP this tile is; the views on every tile are the whole VP's. */
+  crossPromotionDay?: { index: number; count: number };
   avatarPresentation?: ResolvedEmoji | null;
   avatarUrl?: string | null;
 };

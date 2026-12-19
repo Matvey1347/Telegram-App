@@ -110,6 +110,9 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "TELEGRAM_POST_CONTENT_REQUIRED",
   "TELEGRAM_POST_INVALID_SCHEDULE",
   "TELEGRAM_POST_SCHEDULE_IN_PAST",
+  "TELEGRAM_POST_SCHEDULE_DUPLICATE",
+  "TELEGRAM_POST_SCHEDULE_IN_PROGRESS",
+  "TELEGRAM_POST_CHANGED_DURING_SCHEDULING",
   "TELEGRAM_PUBLICATION_SLOT_INVALID",
   "TELEGRAM_PUBLICATION_SLOT_OCCUPIED",
   "TELEGRAM_POST_INVALID_TIMEZONE",
@@ -144,6 +147,9 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
   "CROSS_PROMOTION_PLAN_NOT_FOUND",
   "CROSS_PROMOTION_PLAN_HELD",
+  "CROSS_PROMOTION_REMOVAL_UNCONFIRMED",
+  "CROSS_PROMOTION_PLAN_CANCELLED",
+  "CROSS_PROMOTION_PLAN_CHANGED",
   "CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE",
   "CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE",
   "CROSS_PROMOTION_PLAN_INVALID",
@@ -170,6 +176,9 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
   TELEGRAM_POST_CONTENT_REQUIRED: "telegramPosts.errors.contentRequired",
   TELEGRAM_POST_INVALID_SCHEDULE: "telegramPosts.errors.invalidSchedule",
   TELEGRAM_POST_SCHEDULE_IN_PAST: "telegramPosts.errors.scheduleInPast",
+  TELEGRAM_POST_SCHEDULE_DUPLICATE: "telegramPosts.errors.scheduleDuplicate",
+  TELEGRAM_POST_SCHEDULE_IN_PROGRESS: "telegramPosts.errors.scheduleInProgress",
+  TELEGRAM_POST_CHANGED_DURING_SCHEDULING: "telegramPosts.errors.changedDuringScheduling",
   TELEGRAM_PUBLICATION_SLOT_INVALID: "telegramPosts.errors.publicationSlotInvalid",
   TELEGRAM_PUBLICATION_SLOT_OCCUPIED: "telegramPosts.errors.publicationSlotOccupied",
   TELEGRAM_POST_INVALID_TIMEZONE: "telegramPosts.errors.invalidTimezone",
@@ -221,6 +230,12 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
     "telegramPosts.errors.crossPromotionPlanNotFound",
   CROSS_PROMOTION_PLAN_HELD:
     "telegramPosts.errors.crossPromotionPlanHeld",
+  CROSS_PROMOTION_REMOVAL_UNCONFIRMED:
+    "telegramPosts.errors.crossPromotionRemovalUnconfirmed",
+  CROSS_PROMOTION_PLAN_CANCELLED:
+    "telegramPosts.errors.crossPromotionPlanCancelled",
+  CROSS_PROMOTION_PLAN_CHANGED:
+    "telegramPosts.errors.crossPromotionPlanChanged",
   CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE:
     "telegramPosts.errors.crossPromotionPlanBusy",
   CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE:

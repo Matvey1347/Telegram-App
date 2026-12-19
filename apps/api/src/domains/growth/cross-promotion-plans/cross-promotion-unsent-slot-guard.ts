@@ -1,10 +1,10 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
   CrossPromotionChannelPlacementInput,
   CrossPromotionPlacementPost,
 } from '@telegram-system/shared';
-import { badRequest } from '../../../common/http/structured-http-error';
+import { saveRefusal } from './cross-promotion-save-refusal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { ScheduledPost } from './cross-promotion-placement-input';
 import { publisherPlacements } from './cross-promotion-plan-input';
@@ -57,13 +57,30 @@ const instant = (value: string | null | undefined) =>
  * Only that exact value means "unchanged"; any other value, seconds included,
  * is a change the caller asked for.
  */
-const editorKept = (
+export const editorKept = (
   stored: string | null | undefined,
   sent: string | null | undefined,
 ) =>
   instant(sent) === instant(stored) ||
   (stored != null &&
     instant(sent) === Math.floor(Date.parse(stored) / 60_000) * 60_000);
+
+type PostFields = Partial<
+  Pick<
+    CrossPromotionPlacementPost,
+    'title' | 'text' | 'imageUrls' | 'mediaItems' | 'buttonRows'
+  >
+>;
+
+/** What Telegram shows of a post: title, text, media and buttons. */
+export const contentSignature = (post: PostFields | undefined) =>
+  JSON.stringify([
+    post?.title?.trim() ?? '',
+    post?.text ?? '',
+    post?.imageUrls ?? [],
+    post?.mediaItems ?? [],
+    post?.buttonRows ?? [],
+  ]);
 
 const refuse = (reason: string) => new BadRequestException(reason);
 
@@ -166,12 +183,12 @@ export async function checkHistoricalSave(
   dto: CreateCrossPromotionPlanDto,
   now = Date.now(),
   addedLinks: ScheduledPost[] = [],
+  /** Slots whose time or content Telegram already took (`name` = publication:channel). */
+  applied: ReadonlySet<string> = new Set(),
 ): Promise<CreateCrossPromotionPlanDto> {
   // Never release or overwrite a claim held by a running Telegram change.
   if (existing.status === 'RESCHEDULING')
-    throw new ConflictException(
-      'This promotion is being changed in Telegram right now. Try again when it finishes.',
-    );
+    throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
   const storedPost = json<CrossPromotionPlacementPost>(
     existing.publicationPost,
     {} as CrossPromotionPlacementPost,
@@ -224,11 +241,37 @@ export async function checkHistoricalSave(
       Date.parse(placement.scheduledAt) > now,
   );
   const links = json<ScheduledPost[]>(existing.placementPostIds, []);
+  const textFor = (post: CrossPromotionPlacementPost, id: string) =>
+    contentSignature(
+      id === LEGACY_PUBLICATION_ID
+        ? post
+        : post.publisherPublications?.find((item) => item.id === id)?.post,
+    );
+  for (const [key, slot] of stored) {
+    const after = next.get(key);
+    const nextId = legacy
+      ? dto.publicationPost.publisherPublications![0].id
+      : slot.publicationId;
+    if (
+      after &&
+      Date.parse(slot.placement.scheduledAt) > now &&
+      textFor(storedPost, slot.publicationId) !==
+        textFor(publicationPost, nextId) &&
+      slotLinks(links, slot, stored).length === 0
+    )
+      throw saveRefusal('CROSS_PROMOTION_UNSENT_SLOT_CHANGE');
+  }
   const touched = [...stored]
     .filter(([key, slot]) => {
+      if (applied.has(key)) return false;
       const after = next.get(key)?.placement;
+      const nextId = legacy
+        ? dto.publicationPost.publisherPublications![0].id
+        : slot.publicationId;
       return (
         !after ||
+        textFor(storedPost, slot.publicationId) !==
+          textFor(publicationPost, nextId) ||
         instant(after.scheduledAt) !== instant(slot.placement.scheduledAt) ||
         // An earlier deadline could delete a post before it goes out.
         (instant(after.deleteAt) !== instant(slot.placement.deleteAt) &&
@@ -251,11 +294,7 @@ export async function checkHistoricalSave(
       })
     : [];
   if (added || unsent.length || touched.includes('ambiguous'))
-    // The web client shows its own translated text for this code.
-    throw badRequest(
-      'CROSS_PROMOTION_UNSENT_SLOT_CHANGE',
-      "This post has not been published yet, so it can't be moved or removed with this save. Change it in the post's own schedule so Telegram is updated too.",
-    );
+    throw saveRefusal('CROSS_PROMOTION_UNSENT_SLOT_CHANGE');
   // Each stored post keeps the slot it was bound to before this save, by
   // name; a post whose binding was not proven, or whose slot is removed,
   // stays unbound for good. A save never creates a new guess.
@@ -344,8 +383,6 @@ export function rethrowStaleWrite(error: unknown): never {
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2025'
   )
-    throw new ConflictException(
-      'The promotion changed while saving. Reload it and try again.',
-    );
+    throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
   throw error;
 }

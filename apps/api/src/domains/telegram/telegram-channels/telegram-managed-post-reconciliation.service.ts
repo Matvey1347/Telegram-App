@@ -237,6 +237,7 @@ export class TelegramManagedPostReconciliationService {
     postId?: string;
     explicit?: boolean;
     publishedOnly?: boolean;
+    preserveUnresolved?: boolean;
   }) {
     return this.identityService.reconcile({
       ...params,
@@ -344,6 +345,7 @@ export class TelegramManagedPostReconciliationService {
     userId: string,
     channelId: string,
     postId: string,
+    preserveUnresolved = false,
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -352,6 +354,7 @@ export class TelegramManagedPostReconciliationService {
       channelId,
       postId,
       explicit: true,
+      preserveUnresolved,
     });
     this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(
       userId,

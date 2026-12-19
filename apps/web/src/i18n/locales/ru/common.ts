@@ -463,6 +463,8 @@ const common = {
   "workspaceJobs.result.FAILED": "Не выполнено: сделано {completed} из {total}",
   "workspaceJobs.result.CANCELLED": "Остановлено: сделано {completed} из {total}",
   "common.premiumEmoji": "Премиум-эмодзи Telegram",
+  "telegram.posts.error.generic":
+    "Не удалось выполнить действие с публикациями Telegram.",
   "common.error.generic": "Что-то пошло не так. Попробуйте ещё раз.",
   "common.error.server":
     "Сервер не смог выполнить действие. Попробуйте ещё раз.",
@@ -496,6 +498,12 @@ const common = {
     "Укажите корректные дату и время публикации.",
   "telegramPosts.errors.scheduleInPast":
     "Время публикации должно быть в будущем.",
+  "telegramPosts.errors.scheduleDuplicate":
+    "Такой же пост уже запланирован в этот канал на это время. Измените время или текст поста.",
+  "telegramPosts.errors.scheduleInProgress":
+    "Этот пост уже планируется, подождите минуту и проверьте результат.",
+  "telegramPosts.errors.changedDuringScheduling":
+    "Пост изменился во время планирования. Обновите страницу и повторите.",
   "telegramPosts.errors.publicationSlotInvalid":
     "Слот публикации недоступен или не соответствует выбранному времени.",
   "telegramPosts.errors.publicationSlotOccupied":
@@ -551,11 +559,19 @@ const common = {
   "telegramPosts.errors.mediaInvalid":
     "Telegram не удалось обработать изображение.",
   "telegramPosts.errors.crossPromotionUnsentSlotChange":
-    "Этот пост ещё не опубликован, поэтому его нельзя перенести или убрать этим сохранением. Измените его в собственном расписании поста, чтобы Telegram обновился.",
+    "Этот пост ещё не опубликован, поэтому его нельзя изменить этим сохранением. Измените его в собственном расписании поста, чтобы Telegram обновился.",
   "telegramPosts.errors.crossPromotionPlanNotFound":
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
+    "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
+  "telegramPosts.errors.crossPromotionPlanCancelled":
+    "Этот ВП отменён, его больше нельзя редактировать.",
+  "telegramPosts.errors.crossPromotionPlanChanged":
+    "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
+  "telegramPosts.saveReport.partial":
+    "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "ВП сейчас занят другим сохранением. Повторите через минуту.",
   "telegramPosts.errors.crossPromotionNotSchedulable":

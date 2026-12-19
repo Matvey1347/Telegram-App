@@ -6,7 +6,6 @@ import {
 import { Injectable } from '@nestjs/common';
 import {
   TelegramManagedPostIdVerificationStatus,
-  TelegramManagedPostLinkSource,
   TelegramManagedPostOrigin,
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
@@ -29,6 +28,10 @@ import { publishedIdentityMatches } from './managed-post-identity-sequences';
 import type { NativeScheduleEvidence } from './managed-post-missed-native-schedule';
 import { selectPublishedIdentityMatch } from './managed-post-identity-match';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
+import {
+  updateIdentityIfUnchanged,
+  type IdentityWritePost,
+} from './managed-post-identity-write';
 
 export type ManagedPostIdentityMessage = {
   id: string;
@@ -295,39 +298,11 @@ export class TelegramManagedPostIdentityService {
   }
 
   async updateIdentityIfUnchanged(
-    post: {
-      id: string;
-      telegramLinkSource: TelegramManagedPostLinkSource;
-      telegramMessageIds: string[];
-      telegramScheduledMessageIds: string[];
-    },
+    post: IdentityWritePost,
     data: Record<string, unknown>,
     targetDelegate?: unknown,
   ) {
-    if (!this.prisma) return false;
-    const delegate = (targetDelegate ??
-      this.prisma.telegramManagedPost) as unknown as {
-      updateMany?: (
-        args: Record<string, unknown>,
-      ) => Promise<{ count: number }>;
-      update: (args: Record<string, unknown>) => Promise<unknown>;
-    };
-    if (delegate.updateMany) {
-      const result = await delegate.updateMany({
-        where: {
-          id: post.id,
-          telegramLinkSource: post.telegramLinkSource,
-          telegramMessageIds: { equals: post.telegramMessageIds },
-          telegramScheduledMessageIds: {
-            equals: post.telegramScheduledMessageIds,
-          },
-        },
-        data,
-      });
-      return result.count === 1;
-    }
-    await delegate.update({ where: { id: post.id }, data });
-    return true;
+    return updateIdentityIfUnchanged(this.prisma, post, data, targetDelegate);
   }
 
   async repairDependants(params: {

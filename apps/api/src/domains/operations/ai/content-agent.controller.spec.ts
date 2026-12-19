@@ -18,11 +18,14 @@ function setup(channelExists = true, allowed = true) {
   };
   const agent = {
     advise: jest.fn().mockResolvedValue({ action: 'ADVISE' }),
+    generateDraft: jest
+      .fn()
+      .mockResolvedValue({ draft: 'text', check: { ok: true, issues: [] } }),
     checkDraft: jest
       .fn()
       .mockResolvedValue({ check: { ok: true, issues: [] } }),
   };
-  const real = new ContentAgentService(prisma as never, {} as never);
+  const real = new ContentAgentService(prisma as never, {} as never, {} as never);
   const assertChannelInWorkspace = (w: string, c: string) =>
     real.assertChannelInWorkspace(w, c);
   Object.assign(agent, { assertChannelInWorkspace });
@@ -82,5 +85,22 @@ describe('ContentAgentController', () => {
       hasMedia: true,
       scheduledAt: new Date('2026-12-20T09:00:00.000Z'),
     });
+  });
+
+  it('generates a draft for a channel of the caller workspace', async () => {
+    const { agent, controller } = setup();
+    await controller.generateDraft(user, {
+      telegramChannelId: 'c1',
+      topic: 'sale',
+    });
+    expect(agent.generateDraft).toHaveBeenCalledWith('u1', 'w1', 'c1', 'sale');
+  });
+
+  it('does not generate for a channel of another workspace', async () => {
+    const { agent, controller } = setup(false);
+    await expect(
+      controller.generateDraft(user, { telegramChannelId: 'c9', topic: 'x' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(agent.generateDraft).not.toHaveBeenCalled();
   });
 });
