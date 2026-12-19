@@ -24,6 +24,7 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { planHoldTable } from './__fixtures__/plan-hold-table';
 import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor';
 import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { CrossPromotionPlansController } from './cross-promotion-plans.controller';
 import { CrossPromotionPermissionGuard } from './cross-promotion-permission.guard';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
@@ -69,6 +70,7 @@ describe('CrossPromotionPlansController', () => {
       'PATCH :id/publications/:publicationId/channels/:channelId/schedule',
       'PATCH :id/publications/:publicationId/telegram',
       'PATCH :id/publications/:publicationId/times',
+      'POST :id/added-placements',
       'POST :id/merge',
       'POST :id/publications/:publicationId/channels/:channelId/replace-schedule',
       'POST :id/publications/:publicationId/publish-now-stream',
@@ -81,6 +83,7 @@ describe('CrossPromotionPlansController', () => {
     expect(changingRoutes().open).toEqual([
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
+      'POST :id/publish-now-jobs',
       'POST :id/refresh-invite-links',
       // Admission of a job: refused by the job layer while the plan is held.
       'POST :id/reschedule-jobs',
@@ -119,6 +122,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   /** The marks on the plan at the moment its route is working. */
   let heldMeanwhile: string[] = [];
   const scheduling = {
+    addPlacements: jest.fn(() => Promise.resolve({ saved: true })),
     remove: jest.fn(() => {
       heldMeanwhile = holds.rows.map(({ planId }) => planId);
       return Promise.resolve({ removed: true });
@@ -175,6 +179,10 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
         { provide: CrossPromotionPublicationTimeMoveService, useValue: {} },
         CrossPromotionPlanHoldService,
         {
+          provide: WorkspaceAuthorizationService,
+          useValue: { require: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
           provide: CrossPromotionScheduleAdmissionService,
           useValue: admission,
         },
@@ -217,6 +225,19 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       .delete('/cross-promotion-plans/plan-1')
       .expect(200, { removed: true });
     expect(scheduling.remove).toHaveBeenCalledWith('user-1', 'plan-1');
+  });
+
+  it('saves a started plan through the one route that also schedules a new future post', async () => {
+    await http()
+      .patch('/cross-promotion-plans/plan-1')
+      .send({ title: 'x' })
+      .expect(200, { saved: true });
+    expect(scheduling.addPlacements).toHaveBeenCalledWith(
+      'user-1',
+      'plan-1',
+      expect.anything(),
+      expect.any(Function),
+    );
   });
 
   it('marks the plan while its route works and frees it when the route ends, also in failure', async () => {

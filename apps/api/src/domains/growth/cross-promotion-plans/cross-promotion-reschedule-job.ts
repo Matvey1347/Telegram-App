@@ -47,28 +47,35 @@ export class CrossPromotionRescheduleJob implements OnModuleInit {
   onModuleInit() {
     const { prisma, registry, moduleRef, scheduleJob } = this;
     const store = scheduleJob.placementStore();
-    registry.register({
-      kind: 'cross_promotion.reschedule',
-      authorize: () => Promise.resolve(true),
-      exclusive: (item, activate) => activatePlanJob(prisma, item, activate),
-      run: async (context) => {
-        const { workspaceId } = context.job;
-        return this.run(context, {
-          store,
-          remoteDeletion: await resolveForWorkspace(
-            moduleRef,
-            TelegramManagedPostRemoteDeletionService,
-            workspaceId,
-          ),
-          posts: await resolveForWorkspace(
-            moduleRef,
-            TelegramChannelsService,
-            workspaceId,
-          ),
-          schedule: (inner) => scheduleJob.runFor(inner),
-        });
-      },
-    });
+    // The same removal of the old posts; the kind decides how the new ones go
+    // out: scheduled for their times, or published at once.
+    for (const [kind, mode] of [
+      ['cross_promotion.reschedule', undefined],
+      ['cross_promotion.reschedule_publish_now', 'PUBLISH_NOW'],
+    ] as const) {
+      registry.register({
+        kind,
+        authorize: () => Promise.resolve(true),
+        exclusive: (item, activate) => activatePlanJob(prisma, item, activate),
+        run: async (context) => {
+          const { workspaceId } = context.job;
+          return this.run(context, {
+            store,
+            remoteDeletion: await resolveForWorkspace(
+              moduleRef,
+              TelegramManagedPostRemoteDeletionService,
+              workspaceId,
+            ),
+            posts: await resolveForWorkspace(
+              moduleRef,
+              TelegramChannelsService,
+              workspaceId,
+            ),
+            schedule: (inner) => scheduleJob.runFor(inner, mode),
+          });
+        },
+      });
+    }
   }
 
   async run(

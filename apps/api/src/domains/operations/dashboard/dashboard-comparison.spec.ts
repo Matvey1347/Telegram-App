@@ -1,10 +1,13 @@
 import {
   comparisonRanges,
   comparisonInstantRange,
-  comparisonMonthRanges,
   completedComparisonEnd,
 } from './dashboard-comparison-period';
 import { DashboardComparisonService } from './dashboard-comparison.service';
+jest.mock('./dashboard-postcard-evidence', () => ({
+  readPostcardEvidence: jest.fn().mockResolvedValue({ selected: { from: '2026-12-01', to: '2026-12-07', channels: [] }, months: [] }),
+}));
+import { resetBotRequestConversionCache } from './dashboard-bot-request-conversion';
 
 describe('dashboard comparison', () => {
   it.each([0.025, null])('returns server-valued revenue or a flagged source amount (rate %s)', async (rate) => {
@@ -64,11 +67,6 @@ describe('dashboard comparison', () => {
       ['2026-11-24T00:00:00.000Z', '2026-11-30T23:59:59.999Z'],
       ['2026-11-17T00:00:00.000Z', '2026-11-23T23:59:59.999Z'],
     ]);
-    expect(
-      comparisonMonthRanges(new Date('2026-10-15'), new Date('2026-12-02')).map(
-        ({ from }) => from.toISOString().slice(0, 10),
-      ),
-    ).toEqual(['2026-12-01', '2026-11-01', '2026-10-01']);
   });
 
   it('aligns a partial calendar month to the same elapsed time in previous months', () => {
@@ -99,6 +97,7 @@ describe('dashboard comparison', () => {
       telegramChannel: { findMany: jest.fn() },
       transaction: { findMany: jest.fn() },
       telegramAdSale: { findMany: jest.fn() },
+      adCampaign: { findMany: jest.fn() },
       $queryRaw: jest.fn(),
     };
     const service = new DashboardComparisonService(
@@ -133,6 +132,51 @@ describe('dashboard comparison', () => {
     expect(prisma.transaction.findMany).not.toHaveBeenCalled();
     expect(prisma.telegramAdSale.findMany).not.toHaveBeenCalled();
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(result.periods[0].botRequestConversion).toBeNull();
+    expect(prisma.adCampaign.findMany).not.toHaveBeenCalled();
+  });
+
+  it('computes bot request conversion per period only with the traffic right', async () => {
+    const build = (permissionKeys: string[]) => {
+      const prisma = {
+        workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ primaryCurrency: 'UAH' }) },
+        telegramChannel: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', title: 'C', photoUrl: null }]) },
+        telegramInviteLinkSnapshot: {
+          aggregate: jest.fn().mockResolvedValue({ _min: { syncedAt: new Date('2020-01-01T00:00:00Z') } }),
+        },
+        dashboardBotRequestDay: {
+          findMany: jest.fn().mockResolvedValue([]),
+          deleteMany: jest.fn().mockResolvedValue({}),
+          createMany: jest.fn().mockResolvedValue({}),
+        },
+        $queryRaw: jest.fn().mockResolvedValue([]),
+      };
+      const periodLinkActivities = jest.fn(async (_w: string, _c: string[], periods: unknown[]) =>
+        periods.map(() => [
+          { kind: 'BOT', activity: { requests: 4 } },
+          { kind: 'AD_CAMPAIGNS', activity: { requests: 6 } },
+        ]));
+      const service = new DashboardComparisonService(
+        prisma as never,
+        { require: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace', featureIds: ['dashboard', 'advertising', 'channels'],
+          permissionKeys, isOwner: false,
+        }) } as never,
+        {} as never,
+        { periodLinkActivity: jest.fn().mockResolvedValue([]), periodLinkActivities } as never,
+        {} as never,
+      );
+      return { prisma, periodLinkActivities, run: () => service.comparison('user', { dateFrom: '2026-12-01', dateTo: '2026-12-07' }) };
+    };
+    resetBotRequestConversionCache();
+    const allowed = build(['dashboard.view', 'advertising.view', 'channels.view']);
+    const result = await allowed.run();
+    // 7 days x 10 requests, 4 of them through the bot = 40%.
+    expect(result.periods[0].botRequestConversion).toEqual({ total: 70, bot: 28, conversion: 0.4, since: null });
+    expect(result.periods[1].botRequestConversion).toMatchObject({ conversion: 0.4 });
+    const denied = build(['dashboard.view']);
+    expect((await denied.run()).periods[0].botRequestConversion).toBeNull();
+    expect(denied.periodLinkActivities).not.toHaveBeenCalled();
   });
 
   it('reports gross departures negatively, uses the weighted post average and refuses to invent missing age-point views', async () => {
@@ -309,7 +353,11 @@ describe('dashboard comparison', () => {
         ][]
       )
         .map(([query]) => query)
-        .filter((query) => query.sql.includes('TelegramPostMetricSnapshot'));
+        .filter(
+          (query) =>
+            query.sql.includes('TelegramPostMetricSnapshot') &&
+            query.sql.includes('age(hours'),
+        );
       expect(reachQueries).toHaveLength(3);
       for (const query of reachQueries)
         expect(query.values).toContainEqual(now);

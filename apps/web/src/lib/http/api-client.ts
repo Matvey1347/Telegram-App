@@ -1,4 +1,4 @@
-import axios, { type AxiosRequestConfig } from "axios";
+import axios, { AxiosHeaders, type AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from "axios";
 import type { StructuredApiError } from "@telegram-system/shared";
 import { publicWebEnvironment } from "@/config/public-env";
 import {
@@ -199,7 +199,7 @@ api.interceptors.request.use(async (config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   if (typeof window !== "undefined") {
     const workspaceId = localStorage.getItem("selected-workspace-id");
-    if (workspaceId) config.headers["X-Workspace-Id"] = workspaceId;
+    if (workspaceId && !config.headers.has("X-Workspace-Id")) config.headers["X-Workspace-Id"] = workspaceId;
   }
   if (
     String(config.method || "get").toLowerCase() === "get" &&
@@ -322,6 +322,32 @@ api.interceptors.response.use(
         window.location.href = getAuthRedirectPath();
       }
     }
+    if (isStaleWorkspaceDenied(error)) {
+      // The stored workspace is no longer accessible to this user (membership
+      // removed): forget it and retry once so the server picks a valid default.
+      localStorage.removeItem("selected-workspace-id");
+      const retryConfig = { ...error.config, __workspaceRetried: true };
+      retryConfig.headers = AxiosHeaders.from(error.config.headers);
+      retryConfig.headers.delete("X-Workspace-Id");
+      return api.request(retryConfig);
+    }
     return Promise.reject(error);
   },
 );
+
+function isStaleWorkspaceDenied(error: unknown): error is AxiosError & {
+  config: InternalAxiosRequestConfig;
+} {
+  if (typeof window === "undefined" || !axios.isAxiosError(error)) return false;
+  const config = error.config as
+    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean })
+    | undefined;
+  if (!config || config.__workspaceRetried) return false;
+  if (error.response?.status !== 403) return false;
+  const message = (error.response.data as { message?: unknown } | undefined)?.message;
+  if (typeof message !== "string" || !message.includes("Access denied for this workspace")) {
+    return false;
+  }
+  const sent = config.headers?.get?.("X-Workspace-Id");
+  return Boolean(sent) && sent === localStorage.getItem("selected-workspace-id");
+}

@@ -23,9 +23,11 @@ vi.mock(
     CrossPromotionPlanModal: ({
       initial,
       onSubmit,
+      onReplaceAndPublishNow,
     }: {
       initial: { id: string } | null;
       onSubmit: (payload: unknown) => Promise<unknown>;
+      onReplaceAndPublishNow: (payload: unknown) => Promise<unknown>;
     }) => (
       <div>
         VP editor: {initial?.id ?? "loading"}
@@ -37,6 +39,13 @@ vi.mock(
           }
         >
           Save VP
+        </button>
+        <button
+          onClick={() =>
+            onReplaceAndPublishNow({ title: "Spring" }).catch(() => undefined)
+          }
+        >
+          Publish VP now
         </button>
       </div>
     ),
@@ -60,10 +69,14 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   telegramChannelsApi: { select: vi.fn().mockResolvedValue([]) },
 }));
 const rescheduleJob = vi.hoisted(() => vi.fn());
+const publishNowJob = vi.hoisted(() => vi.fn());
 const submitOutcome = vi.hoisted(() => vi.fn());
 vi.mock(
   "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job",
-  () => ({ useCrossPromotionRescheduleJob: () => rescheduleJob }),
+  () => ({
+    useCrossPromotionRescheduleJob: () => rescheduleJob,
+    useCrossPromotionPublishNowJob: () => publishNowJob,
+  }),
 );
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
   crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind] },
@@ -71,7 +84,6 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
     list: vi.fn().mockResolvedValue([{ id: "vp-1" }]),
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
-    replaceAndPublishNow: vi.fn(),
     updatePublicationInTelegram: vi.fn(),
     replacePublicationAndPublishNow: vi.fn(),
   },
@@ -145,6 +157,21 @@ describe("PublicationCalendarEventEditor", () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(rescheduleJob).toHaveBeenCalledExactlyOnceWith("vp-1", {
+      title: "Spring",
+    });
+  });
+
+  it("publishes a VP of the calendar now as a publish-now job and closes the editor", async () => {
+    publishNowJob.mockReset().mockResolvedValue({ id: "job-2" });
+    onClose.mockClear();
+    renderEditor(vpEvent);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Publish VP now" }),
+    );
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(publishNowJob).toHaveBeenCalledExactlyOnceWith("vp-1", {
       title: "Spring",
     });
   });

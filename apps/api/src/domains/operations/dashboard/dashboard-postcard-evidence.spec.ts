@@ -8,7 +8,7 @@ describe('postcard theory observations', () => {
       subscriberChangeForPeriod: jest.fn().mockResolvedValue([]),
     };
     const result = await readPostcardEvidence(
-      {} as never,
+      { mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) }, mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) } } as never,
       traffic as never,
       insights as never,
       'workspace',
@@ -18,7 +18,6 @@ describe('postcard theory observations', () => {
         to: new Date('2026-07-04T23:59:59.999Z'),
       },
       now,
-      false,
       'Europe/Warsaw',
     );
     const start = new Date('2026-06-30T22:00:00Z');
@@ -45,6 +44,21 @@ describe('postcard theory observations', () => {
       to = new Date('2026-11-30T23:59:59.999Z');
     const prisma = {
       telegramChannelAudienceSnapshot: { aggregate: jest.fn() },
+      mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) },
+      mutualPromotionPostDelivery: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            telegramChannelId: 'other',
+            managedPost: { telegramPost: { viewsCount: 400 } },
+            folderPost: { folder: { participants: [{ telegramChannelId: 'control' }, { telegramChannelId: 'other' }] } },
+          },
+          {
+            telegramChannelId: 'control',
+            managedPost: { telegramPost: { viewsCount: 999 } },
+            folderPost: { folder: { participants: [{ telegramChannelId: 'control' }] } },
+          },
+        ]),
+      },
     };
     const traffic = {
       periodLinkActivities: jest.fn().mockResolvedValue([
@@ -63,7 +77,7 @@ describe('postcard theory observations', () => {
           {
             channelId: 'control',
             kind: 'MUTUAL_PROMOTION',
-            activity: { joined: 2, departures: 1 },
+            activity: { joined: 2, departures: 1, requests: 4 },
           },
         ],
       ]),
@@ -99,12 +113,8 @@ describe('postcard theory observations', () => {
       ],
       { from, to },
       new Date('2026-12-01'),
-      false,
     );
-    expect(result.months).toEqual([]);
-    expect(
-      prisma.telegramChannelAudienceSnapshot.aggregate,
-    ).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('months');
     expect(result.selected.channels).toEqual([
       {
         id: 'postcard',
@@ -116,6 +126,9 @@ describe('postcard theory observations', () => {
         botLeft: null,
         vpJoined: null,
         vpLeft: null,
+        vpRequests: null,
+        vpViews: null,
+        funnel: expect.objectContaining({ change: -9, vpRemaining: null, naturalChange: null }),
       },
       {
         id: 'control',
@@ -127,7 +140,38 @@ describe('postcard theory observations', () => {
         botLeft: null,
         vpJoined: 2,
         vpLeft: 1,
+        vpRequests: 4,
+        // Only the delivery in ANOTHER channel counts; its own post is excluded.
+        vpViews: 400,
+        funnel: expect.objectContaining({
+          change: 5,
+          vpRemaining: 1,
+          naturalChange: 4,
+          viewsToRequests: 0.01,
+          requestsToRemaining: 0.25,
+        }),
       },
     ]);
+  });
+
+  it('takes VP requests from VP plan counters when link activity is unobserved', async () => {
+    const prisma = {
+      mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) },
+      mutualPromotionFolderParticipant: {
+        findMany: jest.fn().mockResolvedValue([
+          { telegramChannelId: 'c', inviteRequestedAtStart: 10, inviteRequestedAtEnd: 25 },
+        ]),
+      },
+    };
+    const result = await readPostcardEvidence(
+      prisma as never,
+      { periodLinkActivities: jest.fn().mockResolvedValue([[]]) } as never,
+      { subscriberChangeForPeriod: jest.fn().mockResolvedValue([]) } as never,
+      'w',
+      [{ id: 'c', title: 'Fixture' }],
+      { from: new Date('2026-07-01'), to: new Date('2026-07-04T23:59:59.999Z') },
+      new Date('2026-07-05T10:00:00Z'),
+    );
+    expect(result.selected.channels[0].vpRequests).toBe(15);
   });
 });

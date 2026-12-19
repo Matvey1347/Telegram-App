@@ -23,6 +23,7 @@ export { CustomSelect } from "./custom-select";
 export { StatusPill, Card, Table, EntityCard, PageHeader } from "./surface-primitives";
 export { TooltipBubble, Tooltip } from "./tooltip";
 export { ConfirmDeleteModal } from "./confirm-delete-modal";
+export { ConfirmActionModal } from "./confirm-action-modal";
 export { ErrorState, LoadingState, TableLoadingState, Skeleton, EmptyState } from "./feedback-states";
 export { ToastStack } from "./toast-stack";
 export type { ToastItem } from "./toast-stack";

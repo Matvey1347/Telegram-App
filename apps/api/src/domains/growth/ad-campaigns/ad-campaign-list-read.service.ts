@@ -98,6 +98,7 @@ const CAMPAIGN_LIST_SELECT = {
       name: true,
       url: true,
       joinedCount: true,
+      memberLimit: true,
       requestedCount: true,
       joinedObservedAt: true, requestedObservedAt: true, joinedObserved: true, requestedObserved: true,
       isRevoked: true,

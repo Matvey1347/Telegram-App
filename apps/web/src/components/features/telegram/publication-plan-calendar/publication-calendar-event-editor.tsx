@@ -8,7 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
-import { useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
+import { useCrossPromotionPublishNowJob, useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
 import { CrossPromotionPlanModal } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-modal";
 import {
   accountsApi,
@@ -147,6 +147,7 @@ export function PublicationCalendarEventEditor({
     ]);
   };
   const rescheduleJob = useCrossPromotionRescheduleJob();
+  const publishNowJob = useCrossPromotionPublishNowJob();
   const savePlanMutation = useMutation<
     unknown,
     Error,
@@ -166,11 +167,7 @@ export function PublicationCalendarEventEditor({
   const publishPlanMutation = useMutation({
     mutationFn: (payload: CreateCrossPromotionPlanPayload) => {
       if (!plan) throw new Error("Direct exchange is no longer available.");
-      return crossPromotionPlansApi.replaceAndPublishNow(
-        plan.id,
-        payload,
-        () => undefined,
-      );
+      return publishNowJob(plan.id, payload);
     },
     onSuccess: async () => {
       await refreshPlan();

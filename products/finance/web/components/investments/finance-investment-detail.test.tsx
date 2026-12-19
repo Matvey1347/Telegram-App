@@ -316,7 +316,6 @@ describe("FinanceInvestmentDetailScreen histories", () => {
   it("invalidates portfolio totals when a closed investment is archived", async () => {
     api.get.mockResolvedValue({ ...investment, status: "CLOSED" });
     api.archive.mockResolvedValue({ ...investment, status: "ARCHIVED" });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });

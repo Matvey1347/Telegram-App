@@ -10,8 +10,6 @@ import { sumDisplayMoney } from '../../../common/value-dated-money';
 type Headline = DashboardAdvertisingRevenue & {
   primaryCurrency: string;
   secondaryCurrency: string;
-  revenuePerActiveSubscriber?: number | null;
-  incomeBreakdownForPeriod?: { channels: number };
   expensesBreakdownForPeriod?: { channels: number; other: number };
   investmentBreakdownForPeriod?: {
     origin: string;
@@ -59,7 +57,6 @@ export async function valueDashboardHeadline(
       }))
     ).getRate(currency, target);
   };
-  const recognition = summary.advertisingRevenueRecognitionForPeriod;
   const flow = summary.cashFlowForPeriod;
   const investments = summary.investmentBreakdownForPeriod;
   const expenses = summary.expensesBreakdownForPeriod;
@@ -81,10 +78,7 @@ export async function valueDashboardHeadline(
       0,
     ) ?? 0;
   const hasAggregates =
-    summary.revenuePerActiveSubscriber != null ||
-    summary.incomeBreakdownForPeriod ||
     summary.advertisingRevenueForPeriod != null ||
-    recognition ||
     flow ||
     (investments && expenses);
   const rate = hasAggregates
@@ -120,27 +114,16 @@ export async function valueDashboardHeadline(
       }),
     ));
   return {
-    revenuePerActiveSubscriber:
-      summary.revenuePerActiveSubscriber == null
-        ? undefined
-        : aggregate(summary.revenuePerActiveSubscriber),
-    channelRevenue:
-      summary.incomeBreakdownForPeriod &&
-      aggregate(summary.incomeBreakdownForPeriod.channels),
     advertisingRevenue:
       summary.advertisingRevenueForPeriod == null
         ? undefined
         : aggregate(summary.advertisingRevenueForPeriod),
-    advertisingRecognition: recognition && {
-      confirmed: aggregate(recognition.confirmed),
-      scheduled: aggregate(recognition.scheduled),
-      unallocatedCash: aggregate(recognition.unallocatedCash),
-      ambiguousCash: aggregate(recognition.ambiguousCash),
-    },
     cashFlow: flow && {
       income: aggregate(flow.income),
       expenses: aggregate(flow.expenses),
       net: aggregate(flow.net),
+      advertising:
+        flow.advertising == null ? undefined : aggregate(flow.advertising),
     },
     financeMix: investments &&
       expenses && {

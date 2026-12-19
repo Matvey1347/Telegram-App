@@ -1,11 +1,12 @@
 import { buildCampaignFunnel, retainedAfterAdmission } from '../campaign-funnel';
+import { detectFunnelBottleneck } from '../campaign-bottleneck';
 import { evaluateCreativePerformance } from '../creative-performance';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 
 export async function campaignDetailMetrics(prisma: PrismaService, campaign: any) {
   const links = Array.isArray(campaign.inviteLinks) ? campaign.inviteLinks : campaign.id
-    ? await prisma.telegramInviteLink.findMany({ where: { workspaceId: campaign.workspaceId, adCampaignId: campaign.id }, select: { id: true, joinedCount: true, requestedCount: true, joinedObservedAt: true, requestedObservedAt: true, joinedObserved: true, requestedObserved: true, lastSyncedAt: true } }) : [];
+    ? await prisma.telegramInviteLink.findMany({ where: { workspaceId: campaign.workspaceId, adCampaignId: campaign.id }, select: { id: true, joinedCount: true, memberLimit: true, requestedCount: true, joinedObservedAt: true, requestedObservedAt: true, joinedObserved: true, requestedObserved: true, lastSyncedAt: true } }) : [];
   const windows = campaign.id ? await prisma.adCampaignInviteLinkWindow.findMany({ where: { adCampaignId: campaign.id, inviteLink: { adCampaignId: campaign.id } }, select: { inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true } }) : [];
   const counts = campaignInviteWindowMetrics(links, windows, campaign.startedAt ?? campaign.placementDate);
   const joinedCount = links.length ? counts.joined : Number(campaign.joinedCount ?? 0);
@@ -20,6 +21,7 @@ export async function campaignDetailMetrics(prisma: PrismaService, campaign: any
       costPerNetSubscriber: null,
       funnel: buildCampaignFunnel(funnelInput),
       creativeVerdict: evaluateCreativePerformance(funnelInput),
+      bottleneck: detectFunnelBottleneck({ ...funnelInput, retention7d: campaign.retention7d == null ? null : Number(campaign.retention7d) }),
       attributionSource: 'mtproto_invite_link_usage', periodCountsUnavailable: counts.joined == null || counts.pending == null },
   };
 }

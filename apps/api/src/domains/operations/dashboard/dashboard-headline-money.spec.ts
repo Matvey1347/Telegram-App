@@ -5,7 +5,6 @@ describe('dashboard headline money', () => {
     primaryCurrency: 'UAH',
     secondaryCurrency: 'PLN',
     advertisingRevenueForPeriod: 2_060,
-    revenuePerActiveSubscriber: 123,
     accountBalances: [
       { currency: 'USD', balance: 18, primary: 738, secondary: null },
       { currency: 'EUR', balance: 14, primary: null, secondary: null },
@@ -26,7 +25,6 @@ describe('dashboard headline money', () => {
     });
     expect(result).toMatchObject({
       advertisingRevenue: { amount: '51.5', currency: 'USD' },
-      revenuePerActiveSubscriber: { amount: '3.075', currency: 'USD' },
       accountBalance: [
         { amount: '14', currency: 'EUR', rateUnavailable: true },
         { amount: '18', currency: 'USD' },

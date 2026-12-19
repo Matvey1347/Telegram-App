@@ -2,6 +2,7 @@ import type {
   CreateCrossPromotionPlanPayload,
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
+  CrossPromotionSaveReport,
   CrossPromotionPlanKind,
   CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
@@ -40,13 +41,14 @@ export const crossPromotionPlansApi = {
   scheduleJob: async (
     payload: CreateCrossPromotionPlanPayload,
     idempotencyKey: string,
+    workspaceId?: string,
   ) =>
     (
       await api.post<WorkspaceJobAdmission>(
         `${basePath}/schedule-jobs`,
         payload,
         withFeedback({
-          headers: { "Idempotency-Key": idempotencyKey },
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
           // Accepted is not done: the job's toast reports the posts, and the
           // form shows a refusal itself.
           feedback: { mode: "silent" },
@@ -58,32 +60,37 @@ export const crossPromotionPlansApi = {
     id: string,
     payload: CreateCrossPromotionPlanPayload,
     idempotencyKey: string,
+    workspaceId?: string,
   ) =>
     (
       await api.post<WorkspaceJobAdmission>(
         `${basePath}/${id}/reschedule-jobs`,
         payload,
         withFeedback({
-          headers: { "Idempotency-Key": idempotencyKey },
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
           // Accepted is not done: the job's toast reports the posts.
           feedback: { mode: "silent" },
         }),
       )
     ).data,
-  replaceAndPublishNow: (
+  /** Takes a saved plan and starts the job that republishes it at once. */
+  publishNowJob: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
+    idempotencyKey: string,
+    workspaceId?: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/publish-now-stream`,
-      payload,
-      onProgress,
-    ),
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/publish-now-jobs`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey, ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}) },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   updatePublicationInTelegram: async (
     id: string,
     publicationId: string,
@@ -156,10 +163,16 @@ export const crossPromotionPlansApi = {
     (await api.post<PublicationConfirmationDelivery>(
       `${basePath}/${id}/send-to-bot`, undefined, silentFeedbackConfig,
     )).data,
+  /** Saves a started promotion; new future partner posts are scheduled in Telegram by the same call. */
   updateCompleted: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-  ) => (await api.patch<CrossPromotionPlan>(`${basePath}/${id}`, payload)).data,
+  ) =>
+    (
+      await api.patch<
+        CrossPromotionPlan & { saveReport?: CrossPromotionSaveReport }
+      >(`${basePath}/${id}`, payload)
+    ).data,
   updateDetails: async (
     id: string,
     details: UpdateCrossPromotionPlanDetails,

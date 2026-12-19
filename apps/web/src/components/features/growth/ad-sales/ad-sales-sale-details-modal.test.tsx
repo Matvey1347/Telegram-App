@@ -551,14 +551,9 @@ describe("SaleDetailsModal", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete transaction" }),
     );
-    await user.type(
-      screen.getByPlaceholderText("finance transaction"),
-      "finance transaction",
-    );
+    expect(screen.queryByPlaceholderText("finance transaction")).toBeNull();
     await user.click(screen.getByLabelText("Also clear the deal value"));
-    await user.click(
-      screen.getAllByRole("button", { name: "Delete transaction" })[1],
-    );
+    await user.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
       expect(onDeletePayment).toHaveBeenCalledWith(sale, "payment-1", {
@@ -569,7 +564,7 @@ describe("SaleDetailsModal", () => {
     expect(screen.getByText("No finance transaction linked")).toBeTruthy();
   });
 
-  it("keeps the delete window open with its input and no loader when deleting the linked transaction fails", async () => {
+  it("keeps the delete window open with its option, no loader and an error message when deleting the linked transaction fails", async () => {
     const user = userEvent.setup();
     const onDeletePayment = vi.fn().mockRejectedValue(new Error("Server said no"));
     render(
@@ -590,13 +585,15 @@ describe("SaleDetailsModal", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
     await user.click(screen.getByRole("button", { name: "Delete transaction" }));
-    await user.type(screen.getByPlaceholderText("finance transaction"), "finance transaction");
-    await user.click(screen.getAllByRole("button", { name: "Delete transaction" })[1]);
+    expect(screen.queryByPlaceholderText("finance transaction")).toBeNull();
+    await user.click(screen.getByLabelText("Also clear the deal value"));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(onDeletePayment).toHaveBeenCalled());
     await waitFor(() => expect(document.querySelector("[data-modal-loader]")).toBeNull());
-    expect(screen.getByPlaceholderText("finance transaction")).toHaveValue("finance transaction");
-    expect(screen.getAllByRole("button", { name: "Delete transaction" })[1]).toBeEnabled();
+    expect(await screen.findByText("Server said no")).toBeTruthy();
+    expect(screen.getByLabelText("Also clear the deal value")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
   });
 
   it("creates a transaction inside the deal with automatic allocation and an idempotent retry", async () => {

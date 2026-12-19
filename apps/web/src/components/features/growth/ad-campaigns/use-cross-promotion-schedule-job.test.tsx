@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import {
   useCrossPromotionRescheduleJob,
+  useCrossPromotionPublishNowJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -260,6 +261,24 @@ describe("useCrossPromotionRescheduleJob", () => {
     expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-1" });
   });
 
+  it("starts the publish-now job of a plan and hands it to the shared job layer", async () => {
+    const publishNowJob = vi
+      .spyOn(crossPromotionPlansApi, "publishNowJob")
+      .mockResolvedValue(admitted("job-2"));
+    const { result } = renderHook(() => useCrossPromotionPublishNowJob());
+
+    await expect(result.current("plan-1", form("Spring"))).resolves.toEqual({
+      id: "job-2",
+    });
+
+    expect(publishNowJob).toHaveBeenCalledExactlyOnceWith(
+      "plan-1",
+      form("Spring"),
+      expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
+    );
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-2" });
+  });
+
   it("repeats a lost answer under the same key and a changed form under another", async () => {
     const rescheduleJob = vi
       .spyOn(crossPromotionPlansApi, "rescheduleJob")
@@ -275,4 +294,19 @@ describe("useCrossPromotionRescheduleJob", () => {
     expect(calls[1]).toBe(calls[0]);
     expect(calls[2]).not.toBe(calls[0]);
   });
+});
+
+it("does not register an original workspace job in a newly selected workspace", async () => {
+  track.mockReset();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  let finish!: (value: ReturnType<typeof admitted>) => void;
+  const schedule = vi.spyOn(crossPromotionPlansApi, "scheduleJob").mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  const { result } = renderHook(() => useCrossPromotionScheduleJob());
+  const pending = result.current(form("Spring"), "workspace-a");
+  localStorage.setItem("selected-workspace-id", "workspace-b");
+  finish(admitted("job-a"));
+  await pending;
+  expect(schedule).toHaveBeenCalledWith(form("Spring"), expect.any(String), "workspace-a");
+  expect(track).not.toHaveBeenCalled();
+  localStorage.removeItem("selected-workspace-id");
 });

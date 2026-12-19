@@ -1,6 +1,7 @@
 import type {
   DashboardComparison as DashboardComparisonResponse,
   DashboardRequestPrice,
+  DashboardIntakeTest,
   DashboardPostcardEvidence,
   DashboardTheoryOutcome,
   DashboardTheoryTest,
@@ -23,6 +24,9 @@ export function createDashboardApi(api: AxiosInstance) {
           params,
         })
       ).data,
+    getIntakeTest: async () =>
+      (await api.get<DashboardIntakeTest>("/dashboard/theories/intake-test"))
+        .data,
     getTheories: async () =>
       (await api.get<DashboardTheoryTests>("/dashboard/theories")).data,
     createTheory: async (input: { title: string; startedOn: string }) =>

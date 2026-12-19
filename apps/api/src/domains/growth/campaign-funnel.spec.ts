@@ -1,4 +1,4 @@
-import { buildCampaignFunnel, retainedAfterAdmission } from './campaign-funnel';
+import { aggregateRequestConversion, buildCampaignFunnel, retainedAfterAdmission } from './campaign-funnel';
 
 describe('campaign funnel formulas', () => {
   it('computes costs and conversions on full data', () => {
@@ -37,5 +37,27 @@ describe('campaign funnel formulas', () => {
     expect(retainedAfterAdmission({ estimatedActive: null, joined: 50 })).toBe(50);
     expect(retainedAfterAdmission({ estimatedActive: null, joined: null })).toBeNull();
     expect(retainedAfterAdmission({ estimatedActive: -3, joined: 5 })).toBe(0);
+  });
+
+  describe('aggregateRequestConversion (dashboard bot-request conversion = requests / views)', () => {
+    it('sums only campaigns where views and requests are both known', () => {
+      const r = aggregateRequestConversion([
+        { views: 1000, requests: 50 },
+        { views: 500, requests: 10 },
+        { views: null, requests: 99 },
+        { views: 700, requests: null },
+      ]);
+      expect(r).toEqual({ views: 1500, requests: 60, conversion: 0.04 });
+    });
+
+    it('is no data (null) for empty input, zero views or nothing measured', () => {
+      expect(aggregateRequestConversion([])).toEqual({ views: null, requests: null, conversion: null });
+      expect(aggregateRequestConversion([{ views: 0, requests: 0 }]).conversion).toBeNull();
+      expect(aggregateRequestConversion([{ views: null, requests: 4 }]).conversion).toBeNull();
+    });
+
+    it('keeps real zero conversion distinct from no data', () => {
+      expect(aggregateRequestConversion([{ views: 200, requests: 0 }]).conversion).toBe(0);
+    });
   });
 });

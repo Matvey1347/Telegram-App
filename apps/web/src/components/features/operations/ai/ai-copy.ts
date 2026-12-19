@@ -116,6 +116,21 @@ const keys: Record<string, TranslationKey> = {
     "aiUsage.configuration_could_not_be_loaded",
   "Requests could not be loaded.": "aiUsage.requests_could_not_be_loaded",
   "Sales usage could not be loaded.": "aiUsage.sales_usage_could_not_be_loaded",
+  "Content agent": "contentAgent.k0",
+  "Advice only. Nothing is published or scheduled from this screen.": "contentAgent.k1",
+  "Channel": "contentAgent.k2",
+  "Get plan": "contentAgent.k3",
+  "Best UTC hours": "contentAgent.k4",
+  "Not enough post results yet.": "contentAgent.k5",
+  "Posts with media do better.": "contentAgent.k6",
+  "Subscribers leave often; check content and traffic.": "contentAgent.k7",
+  "Topic": "contentAgent.k8",
+  "Generate draft": "contentAgent.k9",
+  "Draft": "contentAgent.k10",
+  "Check draft": "contentAgent.k11",
+  "Draft is fine.": "contentAgent.k12",
+  "Content agent request failed. Retry.": "contentAgent.k13",
+  "Draft has media": "contentAgent.k14",
 };
 export function useAiText() {
   const i18n = useOptionalI18n();

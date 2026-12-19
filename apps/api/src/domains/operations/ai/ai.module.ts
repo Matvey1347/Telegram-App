@@ -10,9 +10,16 @@ import { AiConfigurationService } from './ai-configuration.service';
 import { AiUsageReadService } from './ai-usage-read.service';
 import { AiUsageRetentionService } from './ai-usage-retention.service';
 import { AiUsageController } from './ai-usage.controller';
+import { AgentDecisionService } from './agent-decision.service';
+import { AgentToolRunner } from './agent-tool-runner';
+import { SalesAgentService } from './sales-agent.service';
+import { ContentAgentService } from './content-agent.service';
+import { ContentAgentController } from './content-agent.controller';
+import { McpController } from './mcp.controller';
+import { McpReadersService } from './mcp-readers.service';
 
 @Module({
-  controllers: [AiUsageController],
+  controllers: [AiUsageController, ContentAgentController, McpController],
   providers: [
     AiDeploymentConfig,
     AiModelRegistry,
@@ -24,7 +31,19 @@ import { AiUsageController } from './ai-usage.controller';
     AiConfigurationService,
     AiUsageReadService,
     AiUsageRetentionService,
+    AgentDecisionService,
+    AgentToolRunner,
+    SalesAgentService,
+    ContentAgentService,
+    McpReadersService,
   ],
-  exports: [AiDeploymentConfig, AiGateway, AiUsageRetentionService],
+  exports: [
+    AiDeploymentConfig,
+    AiGateway,
+    AiUsageRetentionService,
+    AgentDecisionService,
+    AgentToolRunner,
+    SalesAgentService,
+  ],
 })
 export class AiModule {}

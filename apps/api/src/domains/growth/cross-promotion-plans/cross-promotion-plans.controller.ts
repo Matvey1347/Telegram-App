@@ -30,6 +30,7 @@ import {
   UpdateCrossPromotionPlanDetailsDto,
 } from './dto';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
@@ -62,6 +63,7 @@ export class CrossPromotionPlansController {
     private readonly timeMoves: CrossPromotionPublicationTimeMoveService,
     private readonly holds: CrossPromotionPlanHoldService,
     private readonly admission: CrossPromotionScheduleAdmissionService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get()
@@ -110,6 +112,19 @@ export class CrossPromotionPlansController {
     @Body() dto: CreateCrossPromotionPlanDto,
   ) {
     return this.admission.reschedule(user.sub, id, dto, key);
+  }
+
+  /** Takes a saved plan and starts the job that republishes it at once. */
+  @Post(':id/publish-now-jobs')
+  @VpPermission('posts.publish', 'advertising.editAny')
+  @HttpCode(202)
+  admitPublishNow(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.admission.publishNow(user.sub, id, dto, key);
   }
 
   @Post('drafts')
@@ -180,7 +195,23 @@ export class CrossPromotionPlansController {
     @Param('id') id: string,
     @Body() dto: CreateCrossPromotionPlanDto,
   ) {
-    return this.service.updateCompleted(user.sub, id, dto);
+    // New future posts are scheduled in Telegram here too, so a caller never
+    // has to pick between this route and `:id/added-placements`.
+    return this.scheduling.addPlacements(user.sub, id, dto, () =>
+      this.authorization.require(user.sub, 'posts.schedule'),
+    );
+  }
+
+  /** A started plan gets new future partner posts, scheduled in Telegram. */
+  @Post(':id/added-placements')
+  @VpPermission('posts.schedule', 'advertising.editAny')
+  @UseInterceptors(CrossPromotionPlanHold)
+  addPlacements(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.scheduling.addPlacements(user.sub, id, dto);
   }
 
   @Patch(':id/details')

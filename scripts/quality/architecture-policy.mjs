@@ -258,6 +258,14 @@ function importRule(source, specifier, target) {
   return null;
 }
 
+// Modals that legitimately report streaming multi-item progress (bulk imports,
+// folder activation, bulk publication deletion), not a plain create/save/delete.
+export const MODAL_PROGRESS_ALLOWED = new Set([
+  "apps/web/src/components/features/growth/ad-sales/ad-sales-sale-details-dialog.tsx",
+  "apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-folder-modals.tsx",
+  "products/finance/web/components/shared/finance-import-modal.tsx",
+]);
+
 export function inspectArchitectureSource(file, source) {
   const normalizedFile = normalize(file);
   const failures = [];
@@ -301,6 +309,19 @@ export function inspectArchitectureSource(file, source) {
       `${normalizedFile} imports low-level modal draft storage (${lowLevelDraftStorageFunctions.join(
         ", ",
       )}); feature code must use useWorkspaceModalDrafts.`,
+    );
+  }
+
+  if (
+    /(?:modal|dialog)s?\.tsx$/u.test(normalizedFile) &&
+    !/\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(normalizedFile) &&
+    (within(normalizedFile, "apps/web/src") ||
+      within(normalizedFile, "products/finance/web")) &&
+    !MODAL_PROGRESS_ALLOWED.has(normalizedFile) &&
+    /\b(?:startOperation|setProgress)\b/u.test(source)
+  ) {
+    failures.push(
+      `${normalizedFile} calls startOperation/setProgress in a modal; a create/save/delete shows the Modal body loader (loading) and one compact alert (docs/design-system/FORM_PATTERNS.md).`,
     );
   }
 

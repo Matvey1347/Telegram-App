@@ -3,7 +3,7 @@ id: 228
 title: Единый UX сохранения в модалках: финальная проверка и защита от возврата
 project: nexeloq
 stage: 2
-status: queued
+status: done
 order: 228
 depends: [211, 227]
 links: задача 210, задачи 211-227

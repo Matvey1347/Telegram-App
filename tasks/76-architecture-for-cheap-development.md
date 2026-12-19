@@ -25,3 +25,4 @@ estimate: 8
 - Шаг 2, срез 5: чистые хелперы (`channelRef`, `mtprotoChannelReference`, `fallbackAccessMode`, `appendFollowupTextMessageForImagesThenText`, `sourceDisplayName`) из `telegram-channel-access.service.ts` вынесены в `telegram-channel-access.helpers.ts` (696 → 646 строк, методы делегируют, + spec).
 - Шаг 2, срез 6: чистые хелперы и константы недавних иконок из `icon-picker.tsx` вынесены в `icon-picker-utils.ts` (780 → 727 строк, + тест). Кандидат #3 уже фасад, #11 частично; остаются #5, #8–#10, #12–#14 (см. документ).
 - Шаг 2, срез 7: типы, константы и чистые хелперы системного бота из `telegram-source-access.service.ts` вынесены в `telegram-source-access.types.ts` (реэкспорт, 748 → 707 строк, кандидат #9; spec без правок).
+- Шаг 2, срез 8: тип `AiExecutionRequest` и `operationFingerprint` из `ai-admission.service.ts` вынесены в `ai-admission-request.ts` (реэкспорт, 523 → 448 строк, кандидат #13; ai-core и ai-ledger spec зелёные).

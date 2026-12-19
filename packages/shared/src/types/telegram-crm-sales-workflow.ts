@@ -1,4 +1,4 @@
-import type { CrmConversationState } from './telegram-crm';
+import type { CrmConversationState } from './telegram-crm-conversation-state';
 import type { DisplayMoney } from './display-money';
 
 export const CRM_MANUAL_SALES_STATUSES = ['INTERESTED', 'CLOSED', 'DO_NOT_CONTACT', 'HUMAN_REVIEW', 'VIP', 'VP'] as const;

@@ -1032,6 +1032,7 @@ model Workspace {
   dashboardRequestPrice           Decimal?           @db.Decimal(18, 6)
   dashboardRequestPriceCurrency   String?            @db.VarChar(3)
   dashboardTheoryTests DashboardTheoryTest[]
+  botRequestDays                DashboardBotRequestDay[]
   avatarIconId                    String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
@@ -1192,6 +1193,8 @@ model Workspace {
   leadCandidates TelegramLeadCandidate[]
   leadObservations TelegramLeadObservation[]
   aiBudgetPeriods AiBudgetPeriod[]
+  agentAutonomies AgentAutonomy[]
+  agentDecisions AgentDecision[]
   aiUsageDays AiUsageDaily[]
 
   leadQualifications TelegramLeadQualification[]
@@ -1820,6 +1823,7 @@ model TelegramChannel {
   inviteLinks                   TelegramInviteLink[]
   inviteLinkSnapshots           TelegramInviteLinkSnapshot[]
   dailyStats                    TelegramChannelDailyStats[]
+  dailyReach                    TelegramChannelDailyReach[]
   adminLinks                    TelegramChannelAdminLink[]
   sourceAccesses                TelegramChannelSourceAccess[]
   dataSources                   TelegramChannelDataSource[]
@@ -2438,6 +2442,25 @@ model TelegramChannelDailyStats {
   telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
+
+  @@unique([telegramChannelId, date])
+}
+
+/// Per publication day (UTC): views the day's posts had at 24/48/72h. Average = viewsNh / postsNh.
+model TelegramChannelDailyReach {
+  id                String   @id @default(cuid())
+  telegramChannelId String
+  date              DateTime
+  postsCount        Int      @default(0)
+  posts24h          Int      @default(0)
+  views24h          Int      @default(0)
+  posts48h          Int      @default(0)
+  views48h          Int      @default(0)
+  posts72h          Int      @default(0)
+  views72h          Int      @default(0)
+  computedAt        DateTime @default(now()) @updatedAt
+
+  telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   @@unique([telegramChannelId, date])
 }
@@ -4250,6 +4273,9 @@ model CrossPromotionPlan {
   createdByUserId              String
   createdAt                    DateTime                 @default(now())
   updatedAt                    DateTime                 @updatedAt
+  claimType                    String?
+  claimToken                   String?
+  claimPreviousStatus          CrossPromotionPlanStatus?
   /// Incremented by a database trigger on every update; a unique write version.
   revision                     Int                      @default(0)
 
@@ -7537,6 +7563,20 @@ model BotAdAttribution {
   @@index([linkId])
 }
 
+/// Per workspace wall-clock day: join requests on all tracked invite links and the share that
+/// arrived through the System Bot (BOT-kind links). The dashboard sums these ready days (R282).
+model DashboardBotRequestDay {
+  workspaceId   String
+  day           String   @db.VarChar(10)
+  totalRequests Int
+  botRequests   Int
+  computedAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, day])
+}
+
 /// A workspace's explicitly recorded theory experiment; metrics remain derived
 /// from the existing Telegram observation histories.
 model DashboardTheoryTest {
@@ -7551,4 +7591,36 @@ model DashboardTheoryTest {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, endedOn, startedOn])
+}
+
+/// Autonomy level (L0 observe, L1 advise, L2 confirm, L3 act within budget) per agent.
+model AgentAutonomy {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  level String @default("L0") @db.VarChar(2)
+  updatedByUserId String?
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, agentKey])
+}
+
+/// Append-only journal: who (agent), what (tool), why, cost and outcome of every agent decision.
+model AgentDecision {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  tool String @db.VarChar(100)
+  reason String @db.VarChar(1000)
+  input Json?
+  autonomyLevel String @db.VarChar(2)
+  action String @db.VarChar(24)
+  status String @db.VarChar(16)
+  cost Decimal @default(0) @db.Decimal(24, 12)
+  aiOperationId String? @db.VarChar(100)
+  result Json?
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, createdAt, id])
+  @@index([workspaceId, agentKey, createdAt])
 }

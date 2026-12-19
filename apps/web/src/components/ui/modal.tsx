@@ -34,6 +34,8 @@ export function Modal({
   stableHeight = false,
   compactTitle = false,
   loading = false,
+  allowCloseWhileLoading = false,
+  readOnlyReason,
   closeLabel,
 }: PropsWithChildren<{
   open: boolean;
@@ -48,6 +50,8 @@ export function Modal({
   stableHeight?: boolean;
   compactTitle?: boolean;
   loading?: boolean;
+  allowCloseWhileLoading?: boolean;
+  readOnlyReason?: string;
   closeLabel?: string;
 }>) {
   const i18n = useOptionalI18n();
@@ -69,8 +73,8 @@ export function Modal({
   // While an action is running the modal cannot be dismissed, so a save in
   // flight is never abandoned half way.
   useEffect(() => {
-    onCloseRef.current = loading ? () => undefined : onClose;
-  }, [loading, onClose]);
+    onCloseRef.current = loading && !allowCloseWhileLoading ? () => undefined : onClose;
+  }, [loading, allowCloseWhileLoading, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -135,7 +139,7 @@ export function Modal({
       data-modal-overlay="true"
       className="fixed inset-x-0 top-[var(--modal-top,0px)] z-50 flex h-[var(--modal-vh,100dvh)] items-center justify-center bg-black/70 sm:inset-0 sm:h-auto pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pb-4 sm:pl-4 sm:pr-4 sm:pt-4"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !loading) onClose();
+        if (event.target === event.currentTarget && (!loading || allowCloseWhileLoading)) onClose();
       }}
     >
       <div
@@ -151,7 +155,7 @@ export function Modal({
         <div className="mb-1 flex shrink-0 items-center justify-between gap-2 p-3 pb-2 sm:gap-3 sm:p-5 sm:pb-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {leadingHeaderAction ? (
-              <fieldset disabled={loading} className="contents">
+              <fieldset disabled={loading || Boolean(readOnlyReason)} className="contents">
                 {leadingHeaderAction}
               </fieldset>
             ) : null}
@@ -168,7 +172,7 @@ export function Modal({
               {title}
             </h3>
             {headerAction ? (
-              <fieldset disabled={loading} className="contents">
+              <fieldset disabled={loading || Boolean(readOnlyReason)} className="contents">
                 {headerAction}
               </fieldset>
             ) : null}
@@ -177,19 +181,20 @@ export function Modal({
             type="button"
             aria-label={resolvedCloseLabel}
             onClick={onClose}
-            disabled={loading}
+            disabled={loading && !allowCloseWhileLoading}
             className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-neutral-700 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X size={16} />
           </button>
         </div>
+        {readOnlyReason ? <p role="alert" className="mx-3 mb-2 rounded border border-amber-700 bg-amber-950/30 p-2 text-sm text-amber-200 sm:mx-5">{readOnlyReason}</p> : null}
         {/* The loader belongs to this non-scrolling wrapper, not to the scrolled
             content: it stays centered on the visible body and never covers the
             header or footer. */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             style={{ overflowAnchor: "none" }}
-            inert={loading}
+            inert={loading || Boolean(readOnlyReason)}
             className={`min-h-0 min-w-0 flex-1 overscroll-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-5 ${allowOverflow ? "overflow-visible" : "overflow-x-hidden overflow-y-auto"}`}
           >
             {children}
@@ -207,7 +212,7 @@ export function Modal({
         </div>
         {footer ? (
           <footer className="shrink-0 border-t border-neutral-800 bg-neutral-900 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4">
-            <fieldset disabled={loading} className="m-0 min-w-0 border-0 p-0">
+            <fieldset disabled={loading || Boolean(readOnlyReason)} className="m-0 min-w-0 border-0 p-0">
               {footer}
             </fieldset>
           </footer>

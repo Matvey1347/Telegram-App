@@ -68,6 +68,7 @@ export const dashboardKeys = {
   theoryEvidence: (dateFrom: string, dateTo: string) =>
     ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v1"] as const,
   theories: () => ["dashboard-theories"] as const,
+  intakeTest: () => ["dashboard-theories", "intake-test", "v1"] as const,
   summary: (
     rangeMode?: string,
     dateFrom?: string | null,
@@ -125,6 +126,8 @@ export const telegramChannelKeys = {
     channelId: string,
     range: import("@telegram-system/shared").TelegramChannelPerformanceHistoryRange,
   ) => ["telegram-channel-performance-history", channelId, range] as const,
+  periodComparison: (channelId: string) =>
+    ["telegram-channel-period-comparison", channelId] as const,
   financialSummary: (channelId: string, displayCurrency?: string) =>
     ["telegram-channel-financial-summary", channelId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   trafficAttributions: () => ["telegram-channel-traffic-attribution"] as const,
@@ -337,6 +340,7 @@ export const adCampaignKeys = {
     ["ad-campaigns", "list", params] as const,
   admissionViewAnalytics: (campaignId?: string) =>
     ["ad-campaign-admission-view-analytics", campaignId] as const,
+  retention: (campaignId?: string) => ["ad-campaign-retention", campaignId] as const,
   inviteLinkWindows: (campaignId?: string) => ["ad-campaign-invite-windows", campaignId] as const,
   inviteLinkHistory: (campaignId?: string) =>
     ["campaign-invite-link-history", campaignId] as const,

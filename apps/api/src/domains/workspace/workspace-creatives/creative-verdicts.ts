@@ -5,10 +5,13 @@ import {
   evaluateCreativeFromCampaigns,
   type CreativeVerdict,
 } from '../../growth/creative-performance';
+import { creativeBottleneck, type BottleneckResult } from '../../growth/campaign-bottleneck';
 import { retainedAfterAdmission } from '../../growth/campaign-funnel';
 
 export type CreativePerformance = {
   verdict: CreativeVerdict;
+  /** Funnel step that loses most (algorithm only). */
+  bottleneck: BottleneckResult;
   /** Same verdict computed per channel the creative ran in. */
   channels: Array<{ telegramChannelId: string; title: string; verdict: CreativeVerdict }>;
 };
@@ -32,6 +35,7 @@ export async function creativeVerdicts(
       currency: true,
       sourcePostViews: true,
       joinedCount: true,
+      retention7d: true,
       startedAt: true,
       placementDate: true,
       inviteLinks: {
@@ -59,7 +63,7 @@ export async function creativeVerdicts(
     },
   });
   type Funnel = Parameters<typeof evaluateCreativeFromCampaigns>[0][number];
-  const byCreative = new Map<string, Array<Funnel & { channelId: string; channelTitle: string }>>();
+  const byCreative = new Map<string, Array<Funnel & { retention7d: number | null; channelId: string; channelTitle: string }>>();
   for (const row of campaigns) {
     if (!row.workspaceCreativeId) continue;
     const counts = campaignInviteWindowMetrics(
@@ -75,6 +79,7 @@ export async function creativeVerdicts(
       cost: Number(row.price),
       currency: row.currency,
       views: row.sourcePostViews ?? null,
+      retention7d: row.retention7d ?? null,
       requests: counts.pending,
       subscribers: retainedAfterAdmission({ estimatedActive: null, joined }),
     });
@@ -89,6 +94,7 @@ export async function creativeVerdicts(
     for (const c of list) byChannel.set(c.channelId, [...(byChannel.get(c.channelId) ?? []), c]);
     result.set(id, {
       verdict: evaluateCreativeFromCampaigns(list, benchmark),
+      bottleneck: creativeBottleneck(list),
       channels: [...byChannel.entries()].map(([telegramChannelId, rows]) => {
         const cur = new Set(rows.map((c) => c.currency));
         return {

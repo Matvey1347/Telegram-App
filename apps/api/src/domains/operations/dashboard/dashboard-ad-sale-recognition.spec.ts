@@ -70,7 +70,7 @@ describe('advertising recognition', () => {
     ]);
     const cash = dashboardRecognitionRows([row], 'workspace', period(1));
     expect(cash.income).toHaveLength(0);
-    expect(cash.cashFlow).toEqual({ income: 1200, expenses: 0, net: 1200 });
+    expect(cash.cashFlow).toEqual({ income: 1200, expenses: 0, net: 1200, advertising: 1200 });
     const recognition = dashboardRecognitionRows(
       [row],
       'workspace',
@@ -323,7 +323,7 @@ describe('advertising recognition', () => {
     );
     expect(result.income).toHaveLength(0);
     expect(result.expenses).toHaveLength(0);
-    expect(result.cashFlow).toEqual({ income: 1200, expenses: 1200, net: 0 });
+    expect(result.cashFlow).toEqual({ income: 1200, expenses: 1200, net: 0, advertising: 0 });
   });
 
   it('validates exact stored amounts and rates before recognizing the receipt at its separately valued currency amount', () => {
@@ -377,5 +377,26 @@ describe('advertising recognition', () => {
       );
       expect((+dst.lte - +dst.gte + 1) / 3_600_000).toBe(hours);
     }
+  });
+
+  it('reports cash received from ads separately from ad revenue earned by placement date', () => {
+    const row = receipt([allocation(600, 1, day(5))]);
+    const early = dashboardRecognitionRows([row], 'workspace', period(1));
+    expect(early.cashFlow).toMatchObject({ income: 1200, advertising: 1200 });
+    expect(early.breakdown.scheduled).toBe(0);
+    const later = dashboardRecognitionRows([row], 'workspace', period(5));
+    expect(later.cashFlow).toMatchObject({ income: 0, advertising: 0 });
+    expect(later.breakdown.scheduled).toBe(1200);
+  });
+
+  it('keeps non-advertising income out of the advertising cash line', () => {
+    const other = {
+      ...receipt([]),
+      id: 'other',
+      category: 'Other',
+      telegramAdSalePayment: undefined,
+    };
+    const result = dashboardRecognitionRows([other], 'workspace', period(1));
+    expect(result.cashFlow.advertising).toBe(0);
   });
 });

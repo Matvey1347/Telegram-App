@@ -8,6 +8,16 @@ import type {
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueDatedMoney } from '../../../common/value-dated-money';
+import {
+  matchRecoveredPost,
+  recoveryWhere,
+  unlinkedSlots,
+  type RecoverySlot,
+} from '../../../common/vp-placement-recovery';
+import {
+  placementViews,
+  POST_VIEWS_SELECT,
+} from '../../../common/telegram-post-views';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { readCalendarVpInflow } from './telegram-publication-calendar-vp-inflow';
 import type { TelegramPublicationPlanCalendarQueryDto } from './telegram-publication-schedules.dto';
@@ -17,6 +27,14 @@ import {
   publicationScheduleOccurrenceAt,
   publicationScheduleTimeForDisplay,
 } from './telegram-publication-schedule-times';
+
+function postText(
+  post: { text?: unknown; plainText?: unknown } | null | undefined,
+) {
+  const plain =
+    typeof post?.plainText === 'string' ? post.plainText.trim() : '';
+  return plain || (typeof post?.text === 'string' ? post.text.trim() : '');
+}
 
 export async function readTelegramPublicationCalendar(
   prisma: PrismaService,
@@ -90,7 +108,7 @@ export async function readTelegramPublicationCalendar(
             channelId: true,
             selectionMode: true,
             selectedSlots: { select: { slotId: true } },
-            },
+          },
         },
       },
     });
@@ -255,13 +273,15 @@ export async function readTelegramPublicationCalendar(
   const vpPlacements = crossPromotions.flatMap((plan) => {
     const post = plan.publicationPost as {
       iconId?: unknown;
+      text?: unknown;
+      plainText?: unknown;
       publisherPlacements?: Array<{
         telegramChannelId?: unknown;
         scheduledAt?: unknown;
       }>;
       publisherPublications?: Array<{
         id?: unknown;
-        post?: { iconId?: unknown };
+        post?: { iconId?: unknown; text?: unknown; plainText?: unknown };
         placements?: Array<{
           telegramChannelId?: unknown;
           scheduledAt?: unknown;
@@ -275,12 +295,14 @@ export async function readTelegramPublicationCalendar(
               ? publication.id
               : `publisher-publication-${index}`,
           iconId: publication.post?.iconId ?? post?.iconId,
+          text: postText(publication.post ?? post),
           placements: publication.placements ?? [],
         }))
       : [
           {
             publicationId: 'legacy-publisher-publication',
             iconId: post?.iconId,
+            text: postText(post),
             placements:
               post?.publisherPlacements ??
               plan.publisherChannelIds.map((telegramChannelId) => ({
@@ -289,55 +311,106 @@ export async function readTelegramPublicationCalendar(
               })),
           },
         ];
-    return placementGroups.flatMap(({ publicationId, iconId, placements }) =>
-      placements.flatMap((placement) => {
-        const channelId =
-          typeof placement.telegramChannelId === 'string'
-            ? placement.telegramChannelId
-            : null;
-        const scheduledAt =
-          typeof placement.scheduledAt === 'string'
-            ? new Date(placement.scheduledAt)
-            : null;
-        if (
-          !channelId ||
-          !scheduledAt ||
-          !Number.isFinite(scheduledAt.getTime()) ||
-          !channelIdSet.has(channelId) ||
-          scheduledAt < from ||
-          scheduledAt >= to
-        )
-          return [];
-        return [{ plan, publicationId, channelId, scheduledAt, iconId,
-          unambiguous: placements.filter((item) => item.telegramChannelId === channelId).length === 1 }];
-      }),
+    return placementGroups.flatMap(
+      ({ publicationId, iconId, text, placements }) =>
+        placements.flatMap((placement) => {
+          const channelId =
+            typeof placement.telegramChannelId === 'string'
+              ? placement.telegramChannelId
+              : null;
+          const scheduledAt =
+            typeof placement.scheduledAt === 'string'
+              ? new Date(placement.scheduledAt)
+              : null;
+          if (
+            !channelId ||
+            !scheduledAt ||
+            !Number.isFinite(scheduledAt.getTime())
+          )
+            return [];
+          // Totals and the day count cover the whole VP, however much of it is on screen.
+          const visible =
+            channelIdSet.has(channelId) &&
+            scheduledAt >= from &&
+            scheduledAt < to;
+          return [
+            {
+              plan,
+              publicationId,
+              channelId,
+              scheduledAt,
+              iconId,
+              text,
+              visible,
+              unambiguous:
+                placements.filter(
+                  (item) => item.telegramChannelId === channelId,
+                ).length === 1,
+            },
+          ];
+        }),
     );
   });
+  const visiblePlacements = vpPlacements.filter(({ visible }) => visible);
   const publicationGroupKey = (planId: string, publicationId: string) =>
     `${planId}:${publicationId}`;
   // Read only persisted observations for linked publisher deliveries. Group albums
   // as one placement (maximum message count), then sum observed placements.
-  const links = vpPlacements.flatMap(({ plan, publicationId, channelId, scheduledAt, unambiguous }) => {
-    if (scheduledAt.getTime() > Date.now() || !Array.isArray(plan.placementPostIds)) return [];
-    return plan.placementPostIds.flatMap((raw) => {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
-      const link = raw as { publicationId?: unknown; telegramChannelId?: unknown; managedPostId?: unknown };
-      const matchesPublication = link.publicationId === publicationId ||
-        (publicationId === 'legacy-publisher-publication' && link.publicationId == null);
-      return matchesPublication && link.telegramChannelId === channelId && typeof link.managedPostId === 'string'
-        ? [{ key: publicationGroupKey(plan.id, publicationId), channelId, scheduledAt, unambiguous, managedPostId: link.managedPostId }]
-        : [];
-    });
-  });
+  const links = vpPlacements.flatMap(
+    ({ plan, publicationId, channelId, scheduledAt, unambiguous }) => {
+      if (
+        scheduledAt.getTime() > Date.now() ||
+        !Array.isArray(plan.placementPostIds)
+      )
+        return [];
+      return plan.placementPostIds.flatMap((raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+        const link = raw as {
+          publicationId?: unknown;
+          telegramChannelId?: unknown;
+          managedPostId?: unknown;
+        };
+        const matchesPublication =
+          link.publicationId === publicationId ||
+          (publicationId === 'legacy-publisher-publication' &&
+            link.publicationId == null);
+        return matchesPublication &&
+          link.telegramChannelId === channelId &&
+          typeof link.managedPostId === 'string'
+          ? [
+              {
+                key: publicationGroupKey(plan.id, publicationId),
+                planId: plan.id,
+                channelId,
+                scheduledAt,
+                unambiguous,
+                managedPostId: link.managedPostId,
+              },
+            ]
+          : [];
+      });
+    },
+  );
   const managedIds = [...new Set(links.map((link) => link.managedPostId))];
   // Suppress the whole response's view counts when either batch exceeds its
   // budget; returning a partial sum would imply complete observation.
-  const managedPosts = managedIds.length && managedIds.length <= 500 ? await prisma.telegramManagedPost.findMany({
-    where: { workspaceId, id: { in: managedIds } },
-    select: { id: true, telegramChannelId: true, telegramMessageIds: true, scheduledAt: true },
-  }) : [];
+  const managedPosts =
+    managedIds.length && managedIds.length <= 500
+      ? await prisma.telegramManagedPost.findMany({
+          where: { workspaceId, id: { in: managedIds } },
+          select: {
+            id: true,
+            telegramChannelId: true,
+            telegramMessageIds: true,
+            scheduledAt: true,
+          },
+        })
+      : [];
   const managedById = new Map(managedPosts.map((post) => [post.id, post]));
-  const postKeys: Array<{ telegramChannelId: string; telegramMessageId: string }> = [];
+  const postKeys: Array<{
+    telegramChannelId: string;
+    telegramMessageId: string;
+  }> = [];
   let withinMessageBudget = managedIds.length <= 500;
   for (const post of managedPosts) {
     if (postKeys.length + post.telegramMessageIds.length > 1000) {
@@ -345,22 +418,46 @@ export async function readTelegramPublicationCalendar(
       break;
     }
     for (const telegramMessageId of post.telegramMessageIds)
-      postKeys.push({ telegramChannelId: post.telegramChannelId, telegramMessageId });
+      postKeys.push({
+        telegramChannelId: post.telegramChannelId,
+        telegramMessageId,
+      });
   }
-  const observedPosts = withinMessageBudget && postKeys.length ? await prisma.telegramPost.findMany({
-    where: { workspaceId, OR: postKeys },
-    select: { telegramChannelId: true, telegramMessageId: true, viewsCount: true },
-  }) : [];
-  const viewsByMessage = new Map<string, number | null>(observedPosts.map((post) =>
-    [`${post.telegramChannelId}:${post.telegramMessageId}`, post.viewsCount] as const));
+  const observedPosts =
+    withinMessageBudget && postKeys.length
+      ? await prisma.telegramPost.findMany({
+          where: { workspaceId, OR: postKeys },
+          select: {
+            telegramChannelId: true,
+            telegramMessageId: true,
+            ...POST_VIEWS_SELECT,
+          },
+        })
+      : [];
+  const viewsByMessage = new Map<string, number | null>(
+    observedPosts.map(
+      (post) =>
+        [
+          `${post.telegramChannelId}:${post.telegramMessageId}`,
+          placementViews(post),
+        ] as const,
+    ),
+  );
   const viewsByPublication = new Map<string, number>();
   const countedMessages = new Map<string, Set<string>>();
   for (const link of links) {
     const managed = managedById.get(link.managedPostId);
-    if (!managed || managed.telegramChannelId !== link.channelId ||
-        (managed.scheduledAt ? managed.scheduledAt.getTime() !== link.scheduledAt.getTime() : !link.unambiguous)) continue;
-    const counted = countedMessages.get(link.key) ?? new Set<string>();
-    countedMessages.set(link.key, counted);
+    if (
+      !managed ||
+      managed.telegramChannelId !== link.channelId ||
+      (managed.scheduledAt
+        ? managed.scheduledAt.getTime() !== link.scheduledAt.getTime()
+        : !link.unambiguous)
+    )
+      continue;
+    // One message counts once per VP, whichever publication links it; an album stays one placement.
+    const counted = countedMessages.get(link.planId) ?? new Set<string>();
+    countedMessages.set(link.planId, counted);
     const values: number[] = [];
     for (const messageId of managed.telegramMessageIds) {
       const messageKey = `${link.channelId}:${messageId}`;
@@ -369,13 +466,93 @@ export async function readTelegramPublicationCalendar(
       const value = viewsByMessage.get(messageKey);
       if (value != null) values.push(value);
     }
-    if (values.length) viewsByPublication.set(link.key,
-      (viewsByPublication.get(link.key) ?? 0) + Math.max(...values));
+    if (values.length)
+      viewsByPublication.set(
+        link.key,
+        (viewsByPublication.get(link.key) ?? 0) + Math.max(...values),
+      );
+  }
+  // Placements whose managed post has no message id yet are found by exact
+  // text, channel and time, the same way as in the promotion list.
+  const now = Date.now();
+  const slotsByPlan = new Map<string, Array<RecoverySlot & { key: string }>>();
+  for (const {
+    plan,
+    publicationId,
+    channelId,
+    scheduledAt,
+    text,
+  } of vpPlacements) {
+    if (!text || scheduledAt.getTime() > now) continue;
+    slotsByPlan.set(plan.id, [
+      ...(slotsByPlan.get(plan.id) ?? []),
+      {
+        key: publicationGroupKey(plan.id, publicationId),
+        publicationId,
+        telegramChannelId: channelId,
+        instant: scheduledAt.getTime(),
+        text,
+      },
+    ]);
+  }
+  const lostSlots = [...slotsByPlan].flatMap(([planId, slots]) => {
+    const linked = [
+      ...new Map(
+        links
+          .filter((link) => link.planId === planId)
+          .map((link) => [link.managedPostId, link] as const),
+      ).values(),
+    ].flatMap((link) => {
+      const managed = managedById.get(link.managedPostId);
+      return managed?.telegramMessageIds.length
+        ? [
+            {
+              publicationId: link.key.slice(planId.length + 1),
+              telegramChannelId: link.channelId,
+              at: managed.scheduledAt?.getTime() ?? null,
+            },
+          ]
+        : [];
+    });
+    return unlinkedSlots(slots, linked).map((slot) => ({ ...slot, planId }));
+  });
+  if (lostSlots.length && lostSlots.length <= 100) {
+    const recovered = await prisma.telegramPost.findMany({
+      where: { workspaceId, OR: lostSlots.map(recoveryWhere) },
+      select: {
+        telegramChannelId: true,
+        telegramMessageId: true,
+        text: true,
+        postDate: true,
+        ...POST_VIEWS_SELECT,
+      },
+    });
+    for (const slot of lostSlots) {
+      const counted = countedMessages.get(slot.planId) ?? new Set<string>();
+      countedMessages.set(slot.planId, counted);
+      const match = matchRecoveredPost(slot, recovered, counted);
+      const value = match ? placementViews(match) : null;
+      if (!match) continue;
+      counted.add(`${match.telegramChannelId}:${match.telegramMessageId}`);
+      if (value != null)
+        viewsByPublication.set(
+          slot.key,
+          (viewsByPublication.get(slot.key) ?? 0) + value,
+        );
+    }
   }
   const pastPlans = crossPromotions.filter((plan) =>
-    vpPlacements.some((item) => item.plan.id === plan.id && item.scheduledAt.getTime() <= Date.now()));
-  const inflowByPlan = await readCalendarVpInflow(prisma, workspaceId, pastPlans);
-  const vpIconIds = vpPlacements.flatMap(({ iconId }) =>
+    visiblePlacements.some(
+      (item) =>
+        item.plan.id === plan.id && item.scheduledAt.getTime() <= Date.now(),
+    ),
+  );
+  const inflowByPlan = await readCalendarVpInflow(
+    prisma,
+    workspaceId,
+    pastPlans,
+  );
+  const vpIconIds = visiblePlacements.flatMap(({ iconId }) =>
     typeof iconId === 'string' ? [iconId] : [],
   );
   const icons = vpIconIds.length
@@ -389,6 +566,27 @@ export async function readTelegramPublicationCalendar(
   const iconsById = new Map(icons.map((icon) => [icon.id, icon]));
   // Show the earliest delivery in each channel group so test placements and
   // their observations stay separate from live placements.
+  // One VP is one card however many days and placements it has: every tile
+  // carries the sum of all its placements, and says which day of the run it is.
+  const localDay = (date: Date) => {
+    const { year, month, day } = publicationScheduleLocalDateParts(
+      date,
+      dateFormatter,
+    );
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  };
+  const viewsByPlan = new Map<string, number>();
+  for (const [key, views] of viewsByPublication) {
+    const planId = key.slice(0, key.indexOf(':'));
+    viewsByPlan.set(planId, (viewsByPlan.get(planId) ?? 0) + views);
+  }
+  const vpDaysByPlan = new Map<string, string[]>();
+  for (const { plan, scheduledAt } of vpPlacements) {
+    const days = vpDaysByPlan.get(plan.id) ?? [];
+    const day = localDay(scheduledAt);
+    if (!days.includes(day)) days.push(day);
+    vpDaysByPlan.set(plan.id, days.sort());
+  }
   const vpEventsByPublication = new Map<
     string,
     TelegramPublicationPlanCalendarEvent
@@ -399,8 +597,8 @@ export async function readTelegramPublicationCalendar(
     channelId,
     scheduledAt,
     iconId,
-  } of vpPlacements) {
-    const key = publicationGroupKey(plan.id, publicationId);
+  } of visiblePlacements) {
+    const key = `${publicationGroupKey(plan.id, publicationId)}:${localDay(scheduledAt)}`;
     const event: TelegramPublicationPlanCalendarEvent = {
       id: `${plan.id}:${publicationId}:${channelId}:${scheduledAt.toISOString()}`,
       channelId,
@@ -409,7 +607,11 @@ export async function readTelegramPublicationCalendar(
       kind: 'VP',
       slotId: null,
       crossPromotionPlanId: plan.id,
-      observedViews: viewsByPublication.get(key),
+      crossPromotionDay: {
+        index: vpDaysByPlan.get(plan.id)!.indexOf(localDay(scheduledAt)) + 1,
+        count: vpDaysByPlan.get(plan.id)!.length,
+      },
+      observedViews: viewsByPlan.get(plan.id),
       observedRequests: inflowByPlan.get(plan.id)?.requests ?? undefined,
       observedSubscribers: inflowByPlan.get(plan.id)?.joined ?? undefined,
       avatarPresentation: iconToResolvedEmoji(
@@ -428,27 +630,49 @@ export async function readTelegramPublicationCalendar(
     if (!sale.financeSkipped) deals.set(telegramAdSaleId, sale);
   }
   const dealAmounts = currency
-    ? await valueDatedMoney(currencyConversion, workspaceId, currency, [...deals].flatMap(([id, sale]) => {
-        const amount = sale.externalAgreedAmount ?? (
-          sale.placements.every((item) => item.currency === sale.settlementCurrency)
-            ? sale.placements.reduce<Prisma.Decimal | null>(
-                (total, item) => total?.add(item.agreedPrice) ?? item.agreedPrice,
-                null,
-              )
-            : null
-        );
-        return amount == null ? [] : [{
-          id, amount: amount.toString(), currency: sale.settlementCurrency, date: sale.createdAt,
-        }];
-      }))
+    ? await valueDatedMoney(
+        currencyConversion,
+        workspaceId,
+        currency,
+        [...deals].flatMap(([id, sale]) => {
+          const amount =
+            sale.externalAgreedAmount ??
+            (sale.placements.every(
+              (item) => item.currency === sale.settlementCurrency,
+            )
+              ? sale.placements.reduce<Prisma.Decimal | null>(
+                  (total, item) =>
+                    total?.add(item.agreedPrice) ?? item.agreedPrice,
+                  null,
+                )
+              : null);
+          return amount == null
+            ? []
+            : [
+                {
+                  id,
+                  amount: amount.toString(),
+                  currency: sale.settlementCurrency,
+                  date: sale.createdAt,
+                },
+              ];
+        }),
+      )
     : undefined;
   const placementAmounts = currency
-    ? await valueDatedMoney(currencyConversion, workspaceId, currency, placements
-        .filter((placement) => !placement.sale.financeSkipped)
-        .map((placement) => ({
-          id: placement.id, amount: placement.agreedPrice.toString(),
-          currency: placement.currency, date: placement.sale.createdAt,
-        })))
+    ? await valueDatedMoney(
+        currencyConversion,
+        workspaceId,
+        currency,
+        placements
+          .filter((placement) => !placement.sale.financeSkipped)
+          .map((placement) => ({
+            id: placement.id,
+            amount: placement.agreedPrice.toString(),
+            currency: placement.currency,
+            date: placement.sale.createdAt,
+          })),
+      )
     : undefined;
   const rawEvents: TelegramPublicationPlanCalendarEvent[] = [
     ...placements.map((placement) => {
