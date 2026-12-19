@@ -69,9 +69,7 @@ describe('CrossPromotionScheduleAdmissionService.publishNow', () => {
     };
     for (const placement of claimed.publicationPost.publisherPlacements) {
       expect(Date.parse(placement.scheduledAt)).toBeGreaterThanOrEqual(before);
-      expect(Date.parse(placement.scheduledAt)).toBeLessThanOrEqual(
-        Date.now(),
-      );
+      expect(Date.parse(placement.scheduledAt)).toBeLessThanOrEqual(Date.now());
     }
     expect(plans.claimRescheduling.mock.calls[0][3]).toBe(DB);
     expect(jobs.admit).toHaveBeenCalledWith(

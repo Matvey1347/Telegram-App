@@ -1,6 +1,10 @@
-import { ModuleRef } from '@nestjs/core';
-import type { WorkspaceJobRunContext } from '../../operations/workspace-jobs/workspace-job-registry.service';
-import { WorkspaceJobRegistry } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import type { ModuleRef } from '@nestjs/core';
+import type {
+  WorkspaceJobRegistry,
+  WorkspaceJobRunContext,
+} from '../../operations/workspace-jobs/workspace-job-registry.service';
+import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
+import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import { CrossPromotionRescheduleJob } from './cross-promotion-reschedule-job';
 
 const context = {
@@ -14,21 +18,44 @@ const context = {
   progress: jest.fn(() => Promise.resolve()),
 } as unknown as WorkspaceJobRunContext;
 
-function register() {
+/** The real handler of each kind, with stand-ins for storage and Telegram. */
+function world(deletionFailed = 0) {
+  const calls: string[] = [];
   const store = {
-    // A plan already cleaned: the job goes straight to creating posts.
     cleanupState: jest.fn().mockResolvedValue({
-      status: 'DRAFT',
-      revision: 1,
-      placements: [],
-      remotePostIds: [],
+      status: 'RESCHEDULING',
+      revision: 7,
+      placements: [{ telegramChannelId: 'c1', managedPostId: 'live-post' }],
+      remotePostIds: ['live-post'],
+      inFlightPostIds: [],
+    }),
+    finishCleanup: jest.fn(() => {
+      calls.push('finishCleanup');
+      return Promise.resolve(true);
     }),
   };
   const scheduleJob = {
     placementStore: () => store,
-    runFor: jest.fn().mockResolvedValue({ status: 'SUCCEEDED' }),
+    runFor: jest.fn((_c: unknown, mode?: string) => {
+      calls.push(`schedule:${mode}`);
+      return Promise.resolve({ status: 'SUCCEEDED' });
+    }),
   };
-  const registered = new Map<
+  const remoteDeletion = {
+    deletePublishedManagedPosts: jest.fn(() => {
+      calls.push('deleteRemote');
+      return Promise.resolve({ failed: deletionFailed, results: [] });
+    }),
+  };
+  const providers = new Map<unknown, unknown>([
+    [TelegramManagedPostRemoteDeletionService, remoteDeletion],
+    [TelegramChannelsService, { deleteManagedPost: jest.fn() }],
+  ]);
+  const moduleRef = {
+    registerRequestByContextId: jest.fn(),
+    resolve: (provider: unknown) => Promise.resolve(providers.get(provider)),
+  } as unknown as ModuleRef;
+  const handlers = new Map<
     string,
     { run: (c: WorkspaceJobRunContext) => Promise<unknown> }
   >();
@@ -36,46 +63,50 @@ function register() {
     register: (entry: {
       kind: string;
       run: (c: WorkspaceJobRunContext) => Promise<unknown>;
-    }) => registered.set(entry.kind, entry),
+    }) => handlers.set(entry.kind, entry),
   } as unknown as WorkspaceJobRegistry;
-  const moduleRef = {
-    registerRequestByContextId: jest.fn(),
-    resolve: jest.fn().mockResolvedValue({}),
-  } as unknown as ModuleRef;
-  const job = new CrossPromotionRescheduleJob(
+  new CrossPromotionRescheduleJob(
     {} as never,
     registry,
     moduleRef,
     scheduleJob as never,
-  );
-  return { job, scheduleJob, registered };
+  ).onModuleInit();
+  return { handlers, scheduleJob, calls };
 }
 
 describe('CrossPromotionRescheduleJob kinds', () => {
-  it('continues into scheduling for the reschedule kind', async () => {
-    const { job, scheduleJob, registered } = register();
-    job.onModuleInit();
-    // The ports are resolved per workspace; only the continuation matters.
-    jest.spyOn(job, 'run').mockImplementation((_c, ports) =>
-      ports.schedule(context),
-    );
+  it('removes the old posts, then publishes the new ones at once', async () => {
+    const { handlers, calls } = world();
 
-    await registered.get('cross_promotion.reschedule')?.run(context);
+    await expect(
+      handlers.get('cross_promotion.reschedule_publish_now')?.run(context),
+    ).resolves.toEqual({ status: 'SUCCEEDED' });
 
-    expect(scheduleJob.runFor).toHaveBeenCalledWith(context, undefined);
+    expect(calls).toEqual([
+      'deleteRemote',
+      'finishCleanup',
+      'schedule:PUBLISH_NOW',
+    ]);
   });
 
-  it('continues into publishing at once for the publish-now kind', async () => {
-    const { job, scheduleJob, registered } = register();
-    job.onModuleInit();
-    jest.spyOn(job, 'run').mockImplementation((_c, ports) =>
-      ports.schedule(context),
-    );
+  it('publishes nothing while the old posts are not confirmed removed', async () => {
+    const { handlers, scheduleJob } = world(1);
 
-    await registered
-      .get('cross_promotion.reschedule_publish_now')
-      ?.run(context);
+    await expect(
+      handlers.get('cross_promotion.reschedule_publish_now')?.run(context),
+    ).resolves.toEqual({
+      status: 'FAILED',
+      errorCode: 'CROSS_PROMOTION_CLEANUP_FAILED',
+    });
 
-    expect(scheduleJob.runFor).toHaveBeenCalledWith(context, 'PUBLISH_NOW');
+    expect(scheduleJob.runFor).not.toHaveBeenCalled();
+  });
+
+  it('keeps the reschedule kind on the scheduling mode', async () => {
+    const { handlers, calls } = world();
+
+    await handlers.get('cross_promotion.reschedule')?.run(context);
+
+    expect(calls.at(-1)).toBe('schedule:undefined');
   });
 });
