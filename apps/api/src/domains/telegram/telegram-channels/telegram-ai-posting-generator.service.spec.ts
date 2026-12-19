@@ -315,6 +315,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     }));
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
+      { require: jest.fn().mockResolvedValue({}) } as never,
     );
 
     await expect(controller.generateInBackground({ sub: 'user-1' } as never, 'channel-1', { count: 1 }))
@@ -339,6 +340,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     prisma.telegramAiPostingTestRun.findFirst.mockResolvedValueOnce({ id: 'active-run', version: 1, status: 'RUNNING', updatedAt: new Date(), publications: { background: true } });
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
+      { require: jest.fn().mockResolvedValue({}) } as never,
     );
 
     await expect(controller.generateInBackground({ sub: 'user-1' } as never, 'channel-1', { count: 1 }))
@@ -379,6 +381,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     });
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
+      { require: jest.fn().mockResolvedValue({}) } as never,
     );
     const settled = new Promise<unknown>((resolve) => {
       prisma.telegramAiPostingTestRun.update.mockImplementationOnce(async (args) => {
