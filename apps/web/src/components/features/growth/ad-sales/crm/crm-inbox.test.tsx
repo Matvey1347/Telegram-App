@@ -14,6 +14,7 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmInbox } from "./crm-inbox";
+import { CrmNavigation } from "./crm-navigation";
 
 const navigation = vi.hoisted(() => ({
   query: "",
@@ -183,6 +184,22 @@ describe("CrmInbox", () => {
       nextCursor: null,
       hasMore: false,
     });
+  });
+
+  it("shows the same unread conversation count in navigation and the inbox filter", async () => {
+    vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 3, unread: 2,
+      statuses: { UNCLASSIFIED: 3, INTERESTED: 0, CLOSED: 0, HUMAN_REVIEW: 0, NO_REPLY: 0, SCHEDULED: 0, VIP: 0, VP: 0 }, tags: [] });
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [listed("a", "First unread"), listed("b", "Second unread")], nextCursor: null, hasMore: false });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <CrmNavigation canViewInbox canViewSales />
+      <CrmInbox canManage canSendManual canViewSales conversationId={null} peerId={null} />
+    </QueryClientProvider>);
+    expect(await screen.findByRole("link", { name: /Inbox 2/ })).toContainElement(screen.getByTitle("Unread conversations"));
+    expect(screen.getByRole("button", { name: /Непрочитанные 2/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Непрочитанные 2/ }));
+    await waitFor(() => expect(listCrmInboxConversations).toHaveBeenCalledWith(expect.objectContaining({ filter: "UNREAD" }), null, expect.any(AbortSignal)));
+    expect(await screen.findAllByRole("option")).toHaveLength(2);
   });
 
   it("starts loading messages while the conversation detail is pending", async () => {

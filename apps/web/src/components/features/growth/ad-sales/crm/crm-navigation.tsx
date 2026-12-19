@@ -20,6 +20,8 @@ import { useQuery } from "@tanstack/react-query";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
 import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
+import { getCrmInboxFacets } from "@/lib/features/growth/crm-inbox-api";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmPermissions } from "./crm-permissions";
 import { useLayoutEffect, useRef } from "react";
 
@@ -44,14 +46,12 @@ export function CrmNavigation({
   canViewInbox,
   canViewSales,
   canViewSettings,
-  inboxUnread,
   inboxLayout = false,
   threadOpen = false,
 }: {
   canViewInbox?: boolean;
   canViewSales?: boolean;
   canViewSettings?: boolean;
-  inboxUnread?: number;
   inboxLayout?: boolean;
   threadOpen?: boolean;
 }) {
@@ -89,6 +89,7 @@ export function CrmNavigation({
     pathname.startsWith("/ad-sales/clients");
   const showInbox =
     canViewInbox ?? (permissions.canViewOwn || permissions.canViewAll);
+  const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), enabled: showInbox, staleTime: 60_000 });
   const showLeads = leadAccess(me.data?.workspace.access).view;
   useLayoutEffect(() => {
     const container = tabsRef.current;
@@ -121,9 +122,9 @@ export function CrmNavigation({
           >
             <Inbox size={16} />
             <span>{ru ? "Входящие" : "Inbox"}</span>
-            {inboxUnread ? (
-              <span className="rounded-full bg-blue-500/20 px-1.5 text-xs text-blue-200">
-                {inboxUnread}
+            {facets.data?.unread ? (
+              <span title={ru ? "Непрочитанные диалоги" : "Unread conversations"} className="rounded-full bg-blue-500/20 px-1.5 text-xs text-blue-200">
+                {facets.data.unread}
               </span>
             ) : null}
           </Link>
