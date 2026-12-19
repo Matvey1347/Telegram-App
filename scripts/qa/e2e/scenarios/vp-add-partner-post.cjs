@@ -70,12 +70,27 @@ module.exports = {
     // 1. Moving the still-scheduled post goes through Telegram (one result per
     // channel). Whether the offline workspace accepts it or reports a failure,
     // the screen speaks in words and the save request was made.
+    const seeded = await stored();
+    const waitingPost = await db.telegramManagedPost.findFirstOrThrow({ where: { workspaceId: ctx.workspaceId, title: ctx.marker + ' waiting' } });
     await open();
     await timeField(1).fill('23:50');
     await page.getByRole('button', { name: 'Update', exact: true }).click();
     await eventually(async () => requests, (list) => list.some((line) => line.startsWith('PATCH ')), 'the move save request');
     await page.waitForTimeout(1500);
     noRawKeys(await page.locator('body').innerText());
+    // Step 2 starts from the seeded plan, whatever step 1 did to it.
+    await db.crossPromotionPlan.update({
+      where: { id: plan.id },
+      data: {
+        status: seeded.status, publicationPost: seeded.publicationPost, placementPostIds: seeded.placementPostIds,
+        scheduledAt: seeded.scheduledAt, nextDueAt: seeded.nextDueAt, revision: seeded.revision,
+        claimType: null, claimToken: null, claimPreviousStatus: null,
+      },
+    });
+    await db.telegramManagedPost.update({
+      where: { id: waitingPost.id },
+      data: { scheduledAt: waitingPost.scheduledAt, scheduleTargetAt: waitingPost.scheduleTargetAt, status: waitingPost.status },
+    });
     requests.length = 0;
 
     // 2. Add partner post: the one save route takes it (the server schedules it,
