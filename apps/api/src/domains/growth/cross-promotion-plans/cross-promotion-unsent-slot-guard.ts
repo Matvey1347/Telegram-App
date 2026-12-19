@@ -57,13 +57,30 @@ const instant = (value: string | null | undefined) =>
  * Only that exact value means "unchanged"; any other value, seconds included,
  * is a change the caller asked for.
  */
-const editorKept = (
+export const editorKept = (
   stored: string | null | undefined,
   sent: string | null | undefined,
 ) =>
   instant(sent) === instant(stored) ||
   (stored != null &&
     instant(sent) === Math.floor(Date.parse(stored) / 60_000) * 60_000);
+
+type PostFields = Partial<
+  Pick<
+    CrossPromotionPlacementPost,
+    'title' | 'text' | 'imageUrls' | 'mediaItems' | 'buttonRows'
+  >
+>;
+
+/** What Telegram shows of a post: title, text, media and buttons. */
+export const contentSignature = (post: PostFields | undefined) =>
+  JSON.stringify([
+    post?.title?.trim() ?? '',
+    post?.text ?? '',
+    post?.imageUrls ?? [],
+    post?.mediaItems ?? [],
+    post?.buttonRows ?? [],
+  ]);
 
 const refuse = (reason: string) => new BadRequestException(reason);
 
@@ -166,6 +183,8 @@ export async function checkHistoricalSave(
   dto: CreateCrossPromotionPlanDto,
   now = Date.now(),
   addedLinks: ScheduledPost[] = [],
+  /** Slots whose time or content Telegram already took (`name` = publication:channel). */
+  applied: ReadonlySet<string> = new Set(),
 ): Promise<CreateCrossPromotionPlanDto> {
   // Never release or overwrite a claim held by a running Telegram change.
   if (existing.status === 'RESCHEDULING')
@@ -223,9 +242,11 @@ export async function checkHistoricalSave(
   );
   const links = json<ScheduledPost[]>(existing.placementPostIds, []);
   const textFor = (post: CrossPromotionPlacementPost, id: string) =>
-    id === LEGACY_PUBLICATION_ID
-      ? post.text
-      : post.publisherPublications?.find((item) => item.id === id)?.post.text;
+    contentSignature(
+      id === LEGACY_PUBLICATION_ID
+        ? post
+        : post.publisherPublications?.find((item) => item.id === id)?.post,
+    );
   for (const [key, slot] of stored) {
     const after = next.get(key);
     const nextId = legacy
@@ -242,6 +263,7 @@ export async function checkHistoricalSave(
   }
   const touched = [...stored]
     .filter(([key, slot]) => {
+      if (applied.has(key)) return false;
       const after = next.get(key)?.placement;
       const nextId = legacy
         ? dto.publicationPost.publisherPublications![0].id

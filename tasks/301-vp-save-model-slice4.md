@@ -3,7 +3,7 @@ id: 301
 title: ВП: единая модель сохранения, срез 4 — перенос и правка содержимого неотправленных слотов, отчёт в UI
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 301
 depends: [300]
 links: cross-promotion-plans; docs/telegram/CROSS_PROMOTION_SAVE_MODEL.md

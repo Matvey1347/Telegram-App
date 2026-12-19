@@ -105,6 +105,7 @@ export function classifyPlanSave(
       .map((link) => `${link.publicationId}:${link.telegramChannelId}`),
   );
   const operations: SaveOperation[] = [];
+  let noSafeMove = false;
   for (const [key, slot] of after) {
     const before = stored.get(key);
     const ref = {
@@ -116,11 +117,15 @@ export function classifyPlanSave(
       continue;
     }
     const unsent = unsentKeys.has(key);
-    if (!sameInstant(before.scheduledAt, slot.scheduledAt))
+    if (!sameInstant(before.scheduledAt, slot.scheduledAt)) {
       operations.push({ kind: "move", ...ref, unsent });
+      // A slot whose time has passed without a send (failed) cannot be moved in place.
+      if (unsent && Date.parse(before.scheduledAt) <= now) noSafeMove = true;
+    }
     else if (!sameInstant(before.deleteAt, slot.deleteAt)) {
       // An earlier deadline could delete a post before it goes out.
       const early = Boolean(slot.deleteAt) && Date.parse(slot.deleteAt!) <= now;
+      if (early && unsent) noSafeMove = true;
       operations.push({ kind: early ? "move" : "edit-meta", ...ref, unsent });
     }
     if (before.post !== slot.post)
@@ -141,20 +146,24 @@ export function classifyPlanSave(
   // Nothing has been published: the job that replaces every post is safe.
   if (plan.status === "DRAFT" || !(Date.parse(plan.scheduledAt) <= now))
     return { route: "RESCHEDULE_ALL", operations };
-  const unsentChange = operations.some(
-    ({ kind, unsent }) => unsent && kind === "move",
-  );
-  if (unsentChange)
+  // A time move or a content edit of a future slot goes through Telegram on
+  // the added-placements route; only an earlier deadline or a slot already past its time has no safe path.
+  if (noSafeMove)
     return {
       route: "REFUSE",
       operations,
       refusal: "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
     };
-  // The server deletes a removed future slot's post in Telegram (per channel
+  // The server changes the post of a future slot in Telegram (per channel
   // result) on the same route that schedules a new future slot.
   return {
     route: operations.some(
-      ({ kind, unsent }) => unsent && (kind === "add" || kind === "remove"),
+      ({ kind, unsent }) =>
+        unsent &&
+        (kind === "add" ||
+          kind === "remove" ||
+          kind === "move" ||
+          kind === "edit-content"),
     )
       ? "ADD_PLACEMENTS"
       : "SAVE_HISTORY",

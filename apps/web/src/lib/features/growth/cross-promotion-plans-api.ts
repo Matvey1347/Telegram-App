@@ -2,6 +2,7 @@ import type {
   CreateCrossPromotionPlanPayload,
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
+  CrossPromotionSaveReport,
   CrossPromotionPlanKind,
   CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
@@ -162,7 +163,12 @@ export const crossPromotionPlansApi = {
   updateCompleted: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
-  ) => (await api.patch<CrossPromotionPlan>(`${basePath}/${id}`, payload)).data,
+  ) =>
+    (
+      await api.patch<
+        CrossPromotionPlan & { saveReport?: CrossPromotionSaveReport }
+      >(`${basePath}/${id}`, payload)
+    ).data,
   updateDetails: async (
     id: string,
     details: UpdateCrossPromotionPlanDetails,
