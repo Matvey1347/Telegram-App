@@ -49,6 +49,7 @@ async function seedStartedPlan(ctx) {
 const noRawKeys = (text) => assert.doesNotMatch(text, /telegramPosts\.|CROSS_PROMOTION_/, 'the screen must show words, never a translation key or an error code');
 
 module.exports = {
+  seedStartedPlan,
   slug: 'vp-add', fixtures: {},
   name: 'VP: Add partner post and Update on a started VP; refusals are in words, never a key',
   async run(ctx) {
@@ -67,23 +68,17 @@ module.exports = {
     const timeField = (index) => page.getByText('Time for all').nth(index).locator('xpath=..').locator('input:visible').first();
     const stored = () => db.crossPromotionPlan.findUniqueOrThrow({ where: { id: plan.id } });
 
-    // 1. Moving the still-scheduled post must be refused in the user's words.
-    await open();
-    await timeField(1).fill('23:50');
-    await page.getByRole('button', { name: 'Update', exact: true }).click();
-    await page.getByText(/has not been published yet/).first().waitFor();
-    noRawKeys(await page.locator('body').innerText());
-    const afterMove = await stored();
-    assert.equal(afterMove.revision, plan.revision, 'a refused move must not write the plan');
-
-    // 2. Add partner post: the one save route takes it (the server schedules it,
+    // Add partner post: the one save route takes it (the server schedules it,
     // which an offline workspace cannot do); nothing may be left half-made.
     await open();
     await page.getByRole('button', { name: 'Add partner post' }).click();
     await timeField(2).fill('23:55');
+    // The new post needs an ad format of its own (the form blocks saving without one).
+    await page.getByText('Format for all').nth(2).locator('xpath=..').locator('button').first().click();
+    await page.getByText('E2E fixed', { exact: true }).last().click();
     await page.getByRole('button', { name: 'Write manually' }).last().click();
-    await page.getByText('Post title').last().locator('xpath=..').locator('input').first().fill(ctx.marker + ' third');
-    await page.getByPlaceholder('Write or edit the Telegram post…').last().fill(ctx.marker + ' third');
+    await page.getByText('Post title').nth(2).locator('xpath=..').locator('input').first().fill(ctx.marker + ' third');
+    await page.getByPlaceholder('Write or edit the Telegram post…').nth(2).fill(ctx.marker + ' third');
     await page.getByRole('button', { name: 'Update', exact: true }).click();
     await eventually(async () => requests, (list) => list.some((line) => line.startsWith('PATCH ')), 'the save request');
     await page.waitForTimeout(1500);

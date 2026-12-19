@@ -570,6 +570,8 @@ const common = {
     "Этот ВП отменён, его больше нельзя редактировать.",
   "telegramPosts.errors.crossPromotionPlanChanged":
     "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
+  "telegramPosts.saveReport.partial":
+    "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "ВП сейчас занят другим сохранением. Повторите через минуту.",
   "telegramPosts.errors.crossPromotionNotSchedulable":
