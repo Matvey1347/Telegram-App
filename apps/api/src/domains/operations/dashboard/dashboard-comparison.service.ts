@@ -79,7 +79,12 @@ export class DashboardComparisonService {
 
   async comparison(
     userId: string,
-    input: { dateFrom?: string; dateTo?: string; displayCurrency?: string },
+    input: {
+      dateFrom?: string;
+      dateTo?: string;
+      displayCurrency?: string;
+      includeSales?: string;
+    },
   ): Promise<DashboardComparison> {
     const context = await this.authorization.require(userId, 'dashboard.view');
     const workspaceId = context.workspaceId;
@@ -202,6 +207,7 @@ export class DashboardComparisonService {
           price,
           access,
           now,
+          input.includeSales !== 'false',
         ),
       );
     }
@@ -318,6 +324,7 @@ export class DashboardComparisonService {
     price: number | null,
     access: DashboardReadAccess,
     now: Date,
+    includeSales: boolean,
   ): Promise<DashboardComparisonPeriod> {
     const channelIds = channels.map(({ id }) => id);
     const calendarNow = dashboardWallClock(now, timezone);
@@ -381,7 +388,7 @@ export class DashboardComparisonService {
         // when their age point occurs after that cohort's period end.
         now,
       ),
-      access.sales
+      access.sales && includeSales
         ? readComparisonSales(
             this.prisma,
             workspaceId,
