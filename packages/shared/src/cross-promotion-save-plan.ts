@@ -142,7 +142,7 @@ export function classifyPlanSave(
   if (plan.status === "DRAFT" || !(Date.parse(plan.scheduledAt) <= now))
     return { route: "RESCHEDULE_ALL", operations };
   const unsentChange = operations.some(
-    ({ kind, unsent }) => unsent && (kind === "move" || kind === "remove"),
+    ({ kind, unsent }) => unsent && kind === "move",
   );
   if (unsentChange)
     return {
@@ -150,8 +150,12 @@ export function classifyPlanSave(
       operations,
       refusal: "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
     };
+  // The server deletes a removed future slot's post in Telegram (per channel
+  // result) on the same route that schedules a new future slot.
   return {
-    route: operations.some(({ kind, unsent }) => kind === "add" && unsent)
+    route: operations.some(
+      ({ kind, unsent }) => unsent && (kind === "add" || kind === "remove"),
+    )
       ? "ADD_PLACEMENTS"
       : "SAVE_HISTORY",
     operations,
