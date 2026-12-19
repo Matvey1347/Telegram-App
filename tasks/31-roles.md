@@ -31,4 +31,5 @@ estimate: 6
 - Срез 10 (PR #933, влит): `workspace-creatives` (создание → `advertising.create`, удаление → `advertising.deleteAny`); `support` уже закрыт `scope()`.
 - Срез 11: аудит CRM, lead-discovery и ad-sales (2026-12-19): права там проверяются в сервисах (`adSales.crm.*`, `adSales.leads.*`, `adSales.sales.*`, `requireSale/requireCreate`), контроллерные «пробелы» были ложными. Реальная дыра одна: `POST telegram-ad-sales/quotes` пишет снимок цены без проверки, теперь `adSales.sales.create`.
 - Срез 12: `telegram-post-batches` (создание, импорт, отправка → `posts.create`/`posts.editAny`, удаление → `posts.deleteAny`) и `telegram-publication-schedules` (создание, правка, удаление, назначение каналу → `channels.editAny`). Проверка только на HTTP-контроллерах: воркеры публикации, claims и дедлайны не затронуты.
-- Осталось: ai-posting (контроллеры rhythm/autopilot/performance/основной); затем UI: скрытие кнопок записи для инвестора на экранах каналов, постов, промо, CRM.
+- Срез 13: ai-posting (настройки, импорт, генерация, тестовые прогоны, ритм, классификация эффективности): создание/генерация → `posts.create`, правка/очистка/ревью → `posts.editAny`. Анализ канала, референсов и автопилот уже закрыты в сервисах.
+- Осталось: UI — скрытие кнопок записи для инвестора на экранах каналов, постов, промо, CRM (по одному экрану за срез, через `workspaceCan`).
