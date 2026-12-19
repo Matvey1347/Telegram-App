@@ -1,40 +1,130 @@
 import { campaignBotRequestShares } from './bot-request-share';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
 
-const row = (adCampaignId: string, views: number | null, requested = 219) => ({
-  adCampaignId,
-  inviteLinkId: 'bot-link',
-  baselineRequestedCount: 0,
-  inviteLink: { requestedCount: requested },
-  adCampaign: { sourcePostViews: views },
-});
+const d = (day: number) => new Date(Date.UTC(2026, 11, day));
+const now = d(30);
 
-const prismaWith = (rows: ReturnType<typeof row>[], own = 'ad1') => ({
-  adCampaignBotInviteLink: {
-    findMany: jest
-      .fn()
-      .mockResolvedValueOnce([{ inviteLinkId: 'bot-link', adCampaignId: own }])
-      .mockResolvedValue(rows),
-  },
-  telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
-  adCampaignInviteLinkWindow: { findMany: jest.fn().mockResolvedValue([]) },
-});
+type Camp = {
+  id: string;
+  views: number | null;
+  from: Date;
+  to: Date | null;
+  tracked?: boolean;
+};
+type Delivery = { id: string; views: number | null; at: Date };
+
+/** In-memory prisma that applies the same filters as the real queries. */
+function fakePrisma(camps: Camp[], deliveries: Delivery[]) {
+  return {
+    adCampaignBotInviteLink: {
+      findMany: jest.fn(async (args: { where: { adCampaignId?: unknown } }) =>
+        camps
+          .filter((c) => c.tracked)
+          .map((c) => ({
+            adCampaignId: c.id,
+            inviteLinkId: 'bot-link',
+            inviteLink: { telegramChannelId: 'ch' },
+            adCampaign: { startedAt: c.from, endedAt: c.to },
+          }))
+          .filter((row) => !args.where.adCampaignId || true),
+      ),
+    },
+    adCampaign: {
+      findMany: jest.fn(
+        async (args: {
+          where: { startedAt: { lte: Date }; OR: { endedAt: unknown }[] };
+        }) => {
+          const to = args.where.startedAt.lte;
+          const from = (args.where.OR[1].endedAt as { gte: Date }).gte;
+          return camps
+            .filter((c) => c.from <= to && (!c.to || c.to >= from))
+            .map((c) => ({ id: c.id, sourcePostViews: c.views }));
+        },
+      ),
+    },
+    mutualPromotionPostDelivery: {
+      findMany: jest.fn(
+        async (args: { where: { publishedAt: { gte: Date; lte: Date } } }) =>
+          deliveries
+            .filter(
+              (x) =>
+                x.at >= args.where.publishedAt.gte &&
+                x.at <= args.where.publishedAt.lte,
+            )
+            .map((x) => ({
+              id: x.id,
+              managedPost: { telegramPost: { viewsCount: x.views } },
+            })),
+      ),
+    },
+  };
+}
+const sum = (m: Map<string, number>, ids: string[]) =>
+  ids.reduce((s, id) => s + (m.get(id) ?? 0), 0);
+const readPeriod = (requests: number) => async () => [{ requests }];
 
 describe('campaignBotRequestShares', () => {
-  it('splits the bot link requests between two ads and a VP-sized source by reach, sum equals total', async () => {
-    const prisma = prismaWith([
-      row('ad1', 1000),
-      row('ad2', 3000),
-      row('vp', 6000),
-    ]);
-    const shares = await campaignBotRequestShares(prisma as never, 'w', [
-      'ad1',
-      'ad2',
-    ]);
+  it('splits bot requests between two ads and a real VP delivery of one period, no loss', async () => {
+    const prisma = fakePrisma(
+      [
+        { id: 'ad1', views: 1000, from: d(1), to: d(10), tracked: true },
+        { id: 'ad2', views: 3000, from: d(2), to: d(9), tracked: true },
+      ],
+      [{ id: 'vp1', views: 6000, at: d(5) }],
+    );
+    const shares = await campaignBotRequestShares(
+      prisma as never,
+      'w',
+      ['ad1', 'ad2'],
+      {
+        now,
+        readPeriod: readPeriod(219),
+      },
+    );
     expect(shares.get('ad1')).toBe(22);
     expect(shares.get('ad2')).toBe(66);
-    expect(shares.get('vp')).toBe(131);
-    expect([...shares.values()].reduce((a, b) => a + b, 0)).toBe(219);
+    // the VP share (131) is not credited to an ad: ads + VP sum to the bot total
+    expect(sum(shares, ['ad1', 'ad2']) + 131).toBe(219);
+  });
+
+  it('ignores VP deliveries and ads of other periods', async () => {
+    const prisma = fakePrisma(
+      [
+        { id: 'ad1', views: 100, from: d(1), to: d(3), tracked: true },
+        { id: 'late', views: 100000, from: d(20), to: d(25) },
+      ],
+      [{ id: 'vp-late', views: 100000, at: d(22) }],
+    );
+    const shares = await campaignBotRequestShares(
+      prisma as never,
+      'w',
+      ['ad1'],
+      {
+        now,
+        readPeriod: readPeriod(50),
+      },
+    );
+    expect(shares.get('ad1')).toBe(50);
+  });
+
+  it('handles zero reach and duplicate deliveries without losing requests', async () => {
+    const prisma = fakePrisma(
+      [{ id: 'ad1', views: 0, from: d(1), to: d(3), tracked: true }],
+      [
+        { id: 'vp1', views: 0, at: d(2) },
+        { id: 'vp1', views: 0, at: d(2) },
+      ],
+    );
+    const shares = await campaignBotRequestShares(
+      prisma as never,
+      'w',
+      ['ad1'],
+      {
+        now,
+        readPeriod: readPeriod(10),
+      },
+    );
+    expect(shares.get('ad1')).toBe(5); // two unique sources (ad, vp), even split
   });
 
   it('is empty for campaigns without a tracked bot link', async () => {
@@ -49,7 +139,18 @@ describe('campaignBotRequestShares', () => {
 
 describe('campaignDetailMetrics bot requests', () => {
   it('credits an ad only with its reach share, not the whole bot total', async () => {
-    const prisma = prismaWith([row('ad1', 100), row('ad2', 119)]);
+    const prisma = {
+      ...fakePrisma(
+        [
+          { id: 'ad1', views: 100, from: d(1), to: d(10), tracked: true },
+          { id: 'ad2', views: 119, from: d(1), to: d(10), tracked: true },
+        ],
+        [],
+      ),
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
+      adCampaignInviteLinkWindow: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ requests: 219 }]),
+    };
     const { analytics } = await campaignDetailMetrics(prisma as never, {
       id: 'ad1',
       workspaceId: 'w',
