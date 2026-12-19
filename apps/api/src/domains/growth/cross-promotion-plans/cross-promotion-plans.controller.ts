@@ -114,6 +114,19 @@ export class CrossPromotionPlansController {
     return this.admission.reschedule(user.sub, id, dto, key);
   }
 
+  /** Takes a saved plan and starts the job that republishes it at once. */
+  @Post(':id/publish-now-jobs')
+  @VpPermission('posts.publish', 'advertising.editAny')
+  @HttpCode(202)
+  admitPublishNow(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.admission.publishNow(user.sub, id, dto, key);
+  }
+
   @Post('drafts')
   @VpPermission('advertising.create')
   saveDraft(
