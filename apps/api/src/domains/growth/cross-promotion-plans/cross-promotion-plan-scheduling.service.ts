@@ -132,7 +132,7 @@ export class CrossPromotionPlanSchedulingService {
       // Last Telegram step: delete the removed future posts, one result per
       // channel. The plan only forgets a slot whose deletion Telegram
       // confirmed; the rest stay in it, and the report says which.
-      const report = await this.deleteUnsentSlots(userId, removals);
+      const report = await this.deleteUnsentSlots(userId, id, claim.revision, removals);
       const saved = await this.plans.updateCompleted(
         userId,
         id,
@@ -157,10 +157,20 @@ export class CrossPromotionPlanSchedulingService {
    * already gone counts as removed (a retry after a partial result); any
    * other failure, including an unclear one, leaves the slot in the plan.
    */
-  private async deleteUnsentSlots(userId: string, removals: UnsentRemoval[]) {
+  private async deleteUnsentSlots(
+    userId: string,
+    id: string,
+    revision: number,
+    removals: UnsentRemoval[],
+  ) {
     const removed: UnsentRemoval[] = [];
     const failed: Array<UnsentRemoval & { error: string }> = [];
     for (const slot of removals) {
+      // Fence: a deletion cannot be undone, so each one needs the claim still held.
+      if (!(await this.plans.claimedSnapshot(userId, id, revision))) {
+        failed.push({ ...slot, error: 'The save was taken over by another request' });
+        continue;
+      }
       try {
         await this.telegramChannels.deleteManagedPost(
           userId,
@@ -174,7 +184,7 @@ export class CrossPromotionPlanSchedulingService {
         else
           failed.push({
             ...slot,
-            error: error instanceof Error ? error.message : 'Telegram did not confirm the deletion',
+            error: 'Telegram did not confirm the deletion',
           });
       }
     }

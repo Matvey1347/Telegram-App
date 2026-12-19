@@ -735,8 +735,27 @@ describe('CrossPromotionPlanSchedulingService', () => {
         const third = savedPublications(plans).find(({ id }) => id === 'third');
         expect(third?.placements.map((item) => item.telegramChannelId)).toEqual(['channel-1']);
         expect(result).toMatchObject({
-          saveReport: { removed: [{ managedPostId: 'p2' }], failed: [{ managedPostId: 'p1', error: 'Telegram unavailable' }] },
+          saveReport: { removed: [{ managedPostId: 'p2' }], failed: [{ managedPostId: 'p1', error: 'Telegram did not confirm the deletion' }] },
         });
+      });
+
+      it('never puts a raw Telegram error text into the report', async () => {
+        const { service, telegram } = arrange();
+        telegram.deleteManagedPost.mockRejectedValue(new Error('session=SECRET'));
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(JSON.stringify(result)).not.toContain('SECRET');
+      });
+
+      it('stops deleting once the claim was taken over, and keeps those slots', async () => {
+        const { service, plans, telegram } = arrange();
+        plans.claimedSnapshot.mockResolvedValueOnce(stored).mockResolvedValue(null);
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ saveReport: { removed: [], failed: [{ managedPostId: 'p1' }, { managedPostId: 'p2' }] } });
       });
 
       it('treats a post that is already gone as removed, so a retry finishes the job', async () => {
