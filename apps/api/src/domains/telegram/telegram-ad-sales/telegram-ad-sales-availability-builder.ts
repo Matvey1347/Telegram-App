@@ -150,9 +150,18 @@ export function buildAdSalesAvailability(input: AvailabilityBuildInput) {
   const managedByChannel = groupByChannel(input.managedOrganicPosts);
   const placementsByChannel = groupByChannel(input.placements);
   const slots: Array<
-    { channelId: string; date: string; existingPlacement: ({
-      id: string; saleId: string; dealKind?: 'PLACEMENT' | 'LEADS'; financeSkipped: boolean;
-    } & Record<string, unknown>) | null } & Record<string, unknown>
+    {
+      channelId: string;
+      date: string;
+      existingPlacement:
+        | ({
+            id: string;
+            saleId: string;
+            dealKind?: 'PLACEMENT' | 'LEADS';
+            financeSkipped: boolean;
+          } & Record<string, unknown>)
+        | null;
+    } & Record<string, unknown>
   > = [];
   const summaries: Array<{
     channelId: string;
