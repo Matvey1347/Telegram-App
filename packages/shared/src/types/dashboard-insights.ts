@@ -177,6 +177,8 @@ export type DashboardPostcardEvidence = {
     startSubscribers: number | null;
     endSubscribers: number | null;
     botJoined: number | null;
+    /** Telegram follower graph, complete days only. */
+    departures?: number | null;
     botLeft: number | null;
     vpJoined: number | null;
     vpLeft: number | null;

@@ -148,6 +148,8 @@ function Metrics({ summary, ru }: { summary: TheoryNetworkSummary; ru: boolean }
     unknown: ru ? "Нет данных для итога" : "Not enough data",
   }[summary.verdict];
   const cells = [
+    [ru ? "Отписалось за полные дни" : "Unsubscribed on complete days", num(summary.departures)],
+    [ru ? "Заявок на ВП" : "VP requests", num(summary.requests)],
     [ru ? "На начало периода" : "At period start", num(summary.start)],
     [
       ru ? "Отписалось (без впуска после ВП)" : "Left (excl. VP joiners)",
@@ -159,11 +161,10 @@ function Metrics({ summary, ru }: { summary: TheoryNetworkSummary; ru: boolean }
         : "Natural change (excl. VP joiners)",
       num(summary.naturalChange, true),
     ],
-    [ru ? "Заявок на ВП" : "VP requests", num(summary.requests)],
   ];
   return (
     <div className="space-y-3">
-      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
         {cells.map(([label, value]) => (
           <div key={label}>
             <dt className="text-xs text-neutral-400">{label}</dt>

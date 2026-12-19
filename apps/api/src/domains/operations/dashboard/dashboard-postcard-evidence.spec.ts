@@ -19,9 +19,11 @@ describe('postcard theory observations', () => {
       },
       now,
       'Europe/Warsaw',
+      new Map([['channel', 17]]),
     );
     const start = new Date('2026-06-30T22:00:00Z');
     expect(result.selected).toMatchObject({
+      channels: [{ id: 'channel', departures: 17 }],
       from: '2026-07-01',
       to: '2026-07-04',
     });
@@ -124,6 +126,7 @@ describe('postcard theory observations', () => {
         endSubscribers: 91,
         botJoined: null,
         botLeft: null,
+        departures: null,
         vpJoined: null,
         vpLeft: null,
         vpRequests: null,
@@ -138,6 +141,7 @@ describe('postcard theory observations', () => {
         endSubscribers: 155,
         botJoined: null,
         botLeft: null,
+        departures: null,
         vpJoined: 2,
         vpLeft: 1,
         vpRequests: 4,

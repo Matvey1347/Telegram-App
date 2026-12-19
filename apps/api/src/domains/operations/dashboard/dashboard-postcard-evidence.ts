@@ -25,6 +25,7 @@ export async function readPostcardEvidence(
   selected: ComparisonRange,
   now: Date,
   timezone = 'UTC',
+  departures?: ReadonlyMap<string, number | null>,
 ) {
   const ids = channels.map(({ id }) => id);
   const calendarNow = dashboardWallClock(now, timezone);
@@ -108,6 +109,7 @@ export async function readPostcardEvidence(
           startSubscribers,
           endSubscribers,
           botJoined: source('BOT', 'joined'),
+          departures: departures?.get(id) ?? null,
           botLeft: source('BOT', 'departures'),
           vpJoined,
           vpLeft,
