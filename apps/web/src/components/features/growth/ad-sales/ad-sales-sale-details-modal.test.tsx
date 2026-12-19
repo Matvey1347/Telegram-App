@@ -181,6 +181,35 @@ describe("SaleDetailsModal", () => {
     ).toHaveAttribute("href", "https://t.me/example/42");
   });
 
+  it("keeps the placement edit button inside the row on a narrow screen", () => {
+    render(
+      <SaleDetailsModal
+        open
+        onClose={vi.fn()}
+        sale={sale}
+        accounts={[]}
+        channels={[{ id: "channel-1", title: "Psychology", photoUrl: null } as never]}
+        productsByChannelId={{ "channel-1": [{ id: "format-1", name: "1/24" } as never] }}
+        settings={undefined}
+        rates={undefined}
+        onSave={vi.fn()}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const edit = screen.getByRole("button", { name: "Edit placement Psychology" });
+    const row = edit.parentElement as HTMLElement;
+    const card = row.parentElement as HTMLElement;
+    const list = card.parentElement as HTMLElement;
+    // A bare `grid` sizes its single column by min-content and overflows the modal; the column must be shrinkable.
+    expect(list.className).toContain("grid-cols-1");
+    expect(list.className).toContain("min-w-0");
+    expect(card.className).toContain("min-w-0");
+    expect(row.className).toContain("min-w-0");
+    expect(row.firstElementChild?.className).toContain("flex-1");
+    expect(edit.className).toContain("shrink-0");
+  });
+
   it("keeps placement publication actions out of the editor", async () => {
     const user = userEvent.setup();
     const scheduledSale = JSON.parse(JSON.stringify(sale)) as {
