@@ -15,7 +15,7 @@ export function createDashboardApi(api: AxiosInstance) {
     getComparison: async (params: { dateFrom: string; dateTo: string; displayCurrency?: string }) =>
       (
         await api.get<DashboardComparisonResponse>("/dashboard/comparison", {
-          params,
+          params: { ...params, includeSales: false },
         })
       ).data,
     getTheoryEvidence: async (params: { dateFrom: string; dateTo: string }) =>

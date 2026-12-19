@@ -236,31 +236,12 @@ describe("dashboard", () => {
     expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130 } })).toBeNull();
   });
 
-  it("renders the thick sales mix ring for the selected period on the dashboard route", async () => {
-    vi.mocked(getDashboardComparison).mockImplementation(async (period) => ({
-      ...comparison,
-      periods: comparison.periods.map((entry, index) =>
-        index === 0 && period.dateFrom === currentCalendarWeekPeriod().dateFrom
-          ? { ...entry, sales: null }
-          : entry,
-      ),
-    }));
+  it("omits the advertising sales block while retaining channel performance", async () => {
     page();
-    const ring = await screen.findByRole("region", {
-      name: "Where the ad was sold",
-    });
-    expect(within(ring).getByText("60%")).toBeVisible();
-    expect(within(ring).getByText("40%")).toBeVisible();
-    expect(ring.querySelectorAll('path[data-segment][stroke-width="26"]')).toHaveLength(2);
-    expect(screen.queryByText("Other expense categories")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Current week" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("region", {
-        name: "Where the ad was sold",
-      })).not.toBeInTheDocument();
-    });
-    expect(await screen.findByRole("row", { name: /Repeat clients/ })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Channel performance" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Advertising sales" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Where the ad was sold" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: /Repeat clients/ })).not.toBeInTheDocument();
   });
 
   it("renders the capital and spending rings from the selected headline on the dashboard route", async () => {
@@ -325,9 +306,6 @@ describe("dashboard", () => {
     expect(
       screen.getAllByRole("row", { name: /Average reach · 48h/ })[0],
     ).toHaveTextContent("—");
-    expect(
-      screen.getByRole("row", { name: /Repeat clients/ }),
-    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Current week" }));
     await waitFor(() =>
       expect(getDashboardComparison).toHaveBeenLastCalledWith(
