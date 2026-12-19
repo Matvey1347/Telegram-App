@@ -564,6 +564,8 @@ const common = {
     "This promotion is cancelled and can no longer be edited.",
   "telegramPosts.errors.crossPromotionPlanChanged":
     "The promotion changed while you were editing. Reload it and try again.",
+  "telegramPosts.saveReport.partial":
+    "Saved, but Telegram did not confirm {failed} of {total} channel changes. Those slots keep their previous time or text; save again to retry.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "The promotion is busy right now. Try again in a moment.",
   "telegramPosts.errors.crossPromotionNotSchedulable":

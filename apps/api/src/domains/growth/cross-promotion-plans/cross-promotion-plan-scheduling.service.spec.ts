@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import { NotFoundException } from '@nestjs/common';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 
@@ -110,6 +111,8 @@ function setup() {
     replacePublicationChannelPlacement: jest
       .fn()
       .mockResolvedValue({ ...plan, status: 'SCHEDULED' }),
+    unsentChanges: jest.fn().mockResolvedValue({ moves: [], edits: [] }),
+    workspaceIdOf: jest.fn().mockResolvedValue('workspace-1'),
     unsentAdditions: jest.fn().mockResolvedValue([]),
     unsentRemovals: jest.fn().mockResolvedValue([]),
     claimedSnapshot: jest.fn().mockResolvedValue(null),
@@ -159,13 +162,16 @@ function setup() {
   const remoteDeletion = {
     deletePublishedManagedPosts: jest.fn(),
   };
+  const moves = { request: jest.fn().mockResolvedValue({ state: 'PENDING' }) };
   return {
     service: new CrossPromotionPlanSchedulingService(
       plans as never,
       telegram as never,
       systemPostGroups as never,
       remoteDeletion as never,
+      moves as never,
     ),
+    moves,
     plans,
     telegram,
     systemPostGroups,
@@ -181,6 +187,12 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('lets Nest resolve every dependency (none is a type-only import)', () => {
+    const types = Reflect.getMetadata('design:paramtypes', CrossPromotionPlanSchedulingService) as unknown[];
+    expect(types).toHaveLength(5);
+    expect(types.every((type) => typeof type === 'function' && type !== Object)).toBe(true);
   });
 
   it('does not persist a new time while updating an existing Telegram publication', async () => {
@@ -775,6 +787,99 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
         expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
         expect(plans.releaseAddition).toHaveBeenCalled();
+      });
+    });
+
+    describe('moving and editing future slots', () => {
+      const future = '2099-09-16T08:00:00.000Z';
+      const later = '2099-09-17T08:00:00.000Z';
+      const stored = {
+        publicationPost: {
+          ...started.publicationPost,
+          publisherPublications: [
+            { id: 'third', post, placements: [slot('channel-1', future), slot('channel-2', future)] },
+          ],
+        },
+        placementPostIds: [
+          { publicationId: 'third', telegramChannelId: 'channel-1', managedPostId: 'p1' },
+          { publicationId: 'third', telegramChannelId: 'channel-2', managedPostId: 'p2' },
+        ],
+      };
+      const form = (changedPost: typeof post, at: string) => ({
+        ...started,
+        publicationPost: {
+          ...started.publicationPost,
+          publisherPublications: [
+            { id: 'third', post: changedPost, placements: [slot('channel-1', at), slot('channel-2', at)] },
+          ],
+        },
+      });
+      const ref = (c: string, p: string) => ({ publicationId: 'third', telegramChannelId: c, managedPostId: p });
+      const arrange = (moves: unknown[], edits: unknown[]) => {
+        const ctx = setup();
+        ctx.plans.unsentChanges.mockResolvedValue({ moves, edits });
+        ctx.plans.claimedSnapshot.mockResolvedValue(stored);
+        return ctx;
+      };
+      const saved = (plans: ReturnType<typeof setup>['plans']) =>
+        plans.updateCompleted.mock.calls[0][2].publicationPost.publisherPublications[0];
+
+      it('moves and edits through Telegram, then records both and reports each channel', async () => {
+        const { service, plans, telegram, moves } = arrange(
+          [
+            { ...ref('channel-1', 'p1'), from: new Date(future), to: new Date(later) },
+            { ...ref('channel-2', 'p2'), from: new Date(future), to: new Date(later) },
+          ],
+          [ref('channel-1', 'p1'), ref('channel-2', 'p2')],
+        );
+
+        const result = await service.addPlacements('user-1', 'plan-1', form({ ...post, text: 'New' }, later));
+
+        expect(moves.request).toHaveBeenCalledWith({
+          workspaceId: 'workspace-1', postId: 'p1', from: new Date(future), to: new Date(later),
+        });
+        expect(telegram.updateManagedPost).toHaveBeenCalledTimes(2);
+        expect(saved(plans).post.text).toBe('New');
+        expect(saved(plans).placements.map((item: { scheduledAt: string }) => item.scheduledAt)).toEqual([later, later]);
+        expect(plans.updateCompleted.mock.calls[0][3].applied).toEqual(
+          new Set(['third:channel-1', 'third:channel-2']),
+        );
+        expect(result).toMatchObject({ saveReport: { moved: [{}, {}], edited: [{}, {}], failed: [] } });
+      });
+
+      it('keeps the stored time of a channel Telegram refused to move, and the stored text after a failed edit', async () => {
+        const { service, plans, telegram, moves } = arrange(
+          [
+            { ...ref('channel-1', 'p1'), from: new Date(future), to: new Date(later) },
+            { ...ref('channel-2', 'p2'), from: new Date(future), to: new Date(later) },
+          ],
+          [ref('channel-1', 'p1'), ref('channel-2', 'p2')],
+        );
+        moves.request.mockRejectedValueOnce(new Error('session=SECRET'));
+        telegram.updateManagedPost.mockRejectedValueOnce(new Error('down'));
+
+        const result = await service.addPlacements('user-1', 'plan-1', form({ ...post, text: 'New' }, later));
+
+        expect(saved(plans).placements.map((item: { scheduledAt: string }) => item.scheduledAt)).toEqual([future, later]);
+        expect(saved(plans).post.text).toBe('Text');
+        expect(plans.updateCompleted.mock.calls[0][3].applied).toEqual(new Set(['third:channel-2']));
+        expect(result).toMatchObject({
+          saveReport: { failed: [{ action: 'move', managedPostId: 'p1' }, { action: 'edit', managedPostId: 'p1' }] },
+        });
+        expect(JSON.stringify(result)).not.toContain('SECRET');
+      });
+
+      it('changes nothing in Telegram when another change of the save is unsafe', async () => {
+        const { service, plans, telegram, moves } = arrange(
+          [{ ...ref('channel-1', 'p1'), from: new Date(future), to: new Date(later) }],
+          [ref('channel-1', 'p1')],
+        );
+        plans.preflightAddition.mockRejectedValueOnce(new Error('unsafe change'));
+
+        await expect(service.addPlacements('user-1', 'plan-1', form(post, later))).rejects.toThrow('unsafe change');
+
+        expect(moves.request).not.toHaveBeenCalled();
+        expect(telegram.updateManagedPost).not.toHaveBeenCalled();
       });
     });
 

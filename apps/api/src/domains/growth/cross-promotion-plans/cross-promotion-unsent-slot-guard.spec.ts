@@ -286,6 +286,19 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     );
   });
 
+  it.each([
+    ['title', { title: 'Other title' }],
+    ['media', { imageUrls: ['https://example.com/a.png'] }],
+    ['buttons', { buttonRows: [[{ text: 'Go', url: 'https://t.me/x' }]] }],
+  ])('refuses a changed %s of a post Telegram still holds', async (_name, change) => {
+    const { save } = historicalPlan('SCHEDULED');
+    const edited = { ...publication('second', 'publisher-1', future), post: { ...content, ...change } };
+
+    await expect(save([first, edited])).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_UNSENT_SLOT_CHANGE' },
+    });
+  });
+
   it('allows a text correction to a published publication', async () => {
     const { save } = historicalPlan('SCHEDULED');
     const corrected = {

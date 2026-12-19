@@ -157,6 +157,30 @@ export type CrossPromotionPublicationTimesMoveRequest = {
   to: string;
 };
 
+/** One slot of a save report: a channel's post of one publication. */
+export type CrossPromotionSaveReportSlot = {
+  publicationId: string;
+  telegramChannelId: string;
+  managedPostId: string;
+};
+
+/**
+ * What Telegram confirmed for the unsent slots of a save (`PATCH :id`): the
+ * plan records only confirmed changes; `failed` slots keep their previous
+ * time or content and need a retry. `action` is absent on a failed removal.
+ */
+export type CrossPromotionSaveReport = {
+  removed?: CrossPromotionSaveReportSlot[];
+  moved?: CrossPromotionSaveReportSlot[];
+  edited?: CrossPromotionSaveReportSlot[];
+  failed: Array<
+    CrossPromotionSaveReportSlot & {
+      action?: "move" | "edit";
+      error: string;
+    }
+  >;
+};
+
 /** The move of one channel's post. MOVED: Telegram shows the new time; PENDING: still converging. */
 export type CrossPromotionPublicationChannelMove = {
   telegramChannelId: string;

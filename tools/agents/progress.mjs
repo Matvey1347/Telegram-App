@@ -23,6 +23,7 @@ export const STATUSES = {
   accepting: { label: "на проде, идёт проверка агентом", color: "#4a90d9" },
   in_progress: { label: "в работе", color: "#e0a526" },
   queued: { label: "в очереди", color: "#c9ced6" },
+  backlog: { label: "в бэклоге", color: "#c9ced6" },
   blocked: { label: "заблокировано: 2 раунда ревью без мержа или блокер", color: "#e05a4f" },
 };
 export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
