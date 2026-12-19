@@ -36,11 +36,8 @@ export class DashboardController {
     const keys = [
       'primaryCurrency',
       'activeSubscribersEstimate',
-      'revenuePerActiveSubscriber',
       'incomeForPeriod',
-      'incomeBreakdownForPeriod',
       'advertisingRevenueForPeriod',
-      'advertisingRevenueRecognitionForPeriod',
       'cashFlowForPeriod',
       'totalBalancePrimary',
       'accountBalances',

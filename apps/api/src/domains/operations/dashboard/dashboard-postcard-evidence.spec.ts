@@ -8,7 +8,7 @@ describe('postcard theory observations', () => {
       subscriberChangeForPeriod: jest.fn().mockResolvedValue([]),
     };
     const result = await readPostcardEvidence(
-      { mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) } } as never,
+      { mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) }, mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) } } as never,
       traffic as never,
       insights as never,
       'workspace',
@@ -18,7 +18,6 @@ describe('postcard theory observations', () => {
         to: new Date('2026-07-04T23:59:59.999Z'),
       },
       now,
-      false,
       'Europe/Warsaw',
     );
     const start = new Date('2026-06-30T22:00:00Z');
@@ -45,6 +44,7 @@ describe('postcard theory observations', () => {
       to = new Date('2026-11-30T23:59:59.999Z');
     const prisma = {
       telegramChannelAudienceSnapshot: { aggregate: jest.fn() },
+      mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) },
       mutualPromotionPostDelivery: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -113,12 +113,8 @@ describe('postcard theory observations', () => {
       ],
       { from, to },
       new Date('2026-12-01'),
-      false,
     );
-    expect(result.months).toEqual([]);
-    expect(
-      prisma.telegramChannelAudienceSnapshot.aggregate,
-    ).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('months');
     expect(result.selected.channels).toEqual([
       {
         id: 'postcard',
@@ -156,5 +152,26 @@ describe('postcard theory observations', () => {
         }),
       },
     ]);
+  });
+
+  it('takes VP requests from VP plan counters when link activity is unobserved', async () => {
+    const prisma = {
+      mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) },
+      mutualPromotionFolderParticipant: {
+        findMany: jest.fn().mockResolvedValue([
+          { telegramChannelId: 'c', inviteRequestedAtStart: 10, inviteRequestedAtEnd: 25 },
+        ]),
+      },
+    };
+    const result = await readPostcardEvidence(
+      prisma as never,
+      { periodLinkActivities: jest.fn().mockResolvedValue([[]]) } as never,
+      { subscriberChangeForPeriod: jest.fn().mockResolvedValue([]) } as never,
+      'w',
+      [{ id: 'c', title: 'Fixture' }],
+      { from: new Date('2026-07-01'), to: new Date('2026-07-04T23:59:59.999Z') },
+      new Date('2026-07-05T10:00:00Z'),
+    );
+    expect(result.selected.channels[0].vpRequests).toBe(15);
   });
 });

@@ -463,6 +463,8 @@ const common = {
   "workspaceJobs.result.FAILED": "Не выполнено: сделано {completed} из {total}",
   "workspaceJobs.result.CANCELLED": "Остановлено: сделано {completed} из {total}",
   "common.premiumEmoji": "Премиум-эмодзи Telegram",
+  "telegram.posts.error.generic":
+    "Не удалось выполнить действие с публикациями Telegram.",
   "common.error.generic": "Что-то пошло не так. Попробуйте ещё раз.",
   "common.error.server":
     "Сервер не смог выполнить действие. Попробуйте ещё раз.",
@@ -482,6 +484,112 @@ const common = {
   "notifications.settings.autopilotEvents.PLANNING_OR_PUBLICATION_FAILURE": "Ошибка планирования или публикации",
   "notifications.settings.autopilotEvents.WEEKLY_REPLENISHMENT": "Успешное недельное пополнение",
   "notifications.settings.autopilotEvents.WEEKLY_REPORT": "Еженедельный отчёт по каналам",
+  "telegramPosts.errors.channelNotFound":
+    "Этот Telegram-канал больше не существует.",
+  "telegramPosts.errors.postNotFound": "Эта публикация больше не существует.",
+  "telegramPosts.errors.groupNotFound":
+    "Эта группа публикаций больше не существует.",
+  "telegramPosts.errors.titleRequired": "Укажите внутреннее название.",
+  "telegramPosts.errors.assignedMemberRequired":
+    "Назначьте участника рабочего пространства.",
+  "telegramPosts.errors.contentRequired":
+    "Добавьте текст для Telegram или хотя бы одно изображение.",
+  "telegramPosts.errors.invalidSchedule":
+    "Укажите корректные дату и время публикации.",
+  "telegramPosts.errors.scheduleInPast":
+    "Время публикации должно быть в будущем.",
+  "telegramPosts.errors.scheduleDuplicate":
+    "Такой же пост уже запланирован в этот канал на это время. Измените время или текст поста.",
+  "telegramPosts.errors.scheduleInProgress":
+    "Этот пост уже планируется, подождите минуту и проверьте результат.",
+  "telegramPosts.errors.changedDuringScheduling":
+    "Пост изменился во время планирования. Обновите страницу и повторите.",
+  "telegramPosts.errors.publicationSlotInvalid":
+    "Слот публикации недоступен или не соответствует выбранному времени.",
+  "telegramPosts.errors.publicationSlotOccupied":
+    "Этот слот уже занят другой публикацией.",
+  "telegramPosts.errors.invalidTimezone": "Выбран некорректный часовой пояс.",
+  "telegramPosts.errors.alreadyInTargetChannel":
+    "Публикация уже находится в выбранном канале.",
+  "telegramPosts.errors.groupAlreadyInTargetChannel":
+    "Группа уже находится в выбранном канале.",
+  "telegramPosts.errors.imageUnavailable":
+    "Не удалось загрузить изображение. Проверьте ссылку или загрузите изображение заново и повторите попытку.",
+  "telegramPosts.errors.publishFailed":
+    "Telegram не смог опубликовать эту публикацию.",
+  "telegramPosts.errors.importRowInvalid":
+    "Строка импорта содержит некорректные данные.",
+  "telegramPosts.errors.notEditable": "Эту публикацию нельзя изменить.",
+  "telegramPosts.errors.notScheduled": "Эта публикация не запланирована.",
+  "telegramPosts.errors.batchLimitExceeded":
+    "Для одной операции выбрано слишком много публикаций.",
+  "telegramPosts.errors.imagesNotEditable":
+    "После отправки или планирования изображения изменить нельзя.",
+  "telegramPosts.errors.mediaNotReplaceable":
+    "Медиа этой публикации нельзя заменить в Telegram.",
+  "telegramPosts.errors.publishSourceUnavailable":
+    "Подключите аккаунт или бота с правом публикации в этом канале.",
+  "telegramPosts.errors.otherBotEditRefused":
+    "Бот, отправивший этот пост, недоступен, а другой бот не смог его изменить. Текст и кнопки остались прежними: верните права отправившему боту или опубликуйте пост заново.",
+  "telegramPosts.errors.otherBotEditPartial":
+    "Telegram обновил часть поста через другого бота, но отклонил остальное. Пост в Telegram теперь отличается от приложения: верните права отправившему боту или опубликуйте пост заново.",
+  "telegramPosts.errors.telegramReferenceMissing":
+    "Не найдена ссылка на сообщение Telegram.",
+  "telegramPosts.errors.plannerRangeInvalid":
+    "Указан некорректный период планирования.",
+  "telegramPosts.errors.plannerNoAssignments":
+    "Планировщик не создал ни одного назначения.",
+  "telegramPosts.errors.plannerFormatNotFound":
+    "Формат планировщика больше не существует.",
+  "telegramPosts.errors.plannerSlotNotFound":
+    "Слот планировщика больше не существует.",
+  "telegramPosts.errors.calendarRangeInvalid":
+    "Выберите корректный диапазон дат календаря.",
+  "telegramPosts.errors.calendarRangeTooLarge":
+    "Выбранный диапазон календаря слишком большой.",
+  "telegramPosts.errors.manualLinkBlocked":
+    "К этой публикации нельзя прикрепить ссылку Telegram.",
+  "telegramPosts.errors.linkInvalid":
+    "Введите корректную ссылку на публикацию Telegram.",
+  "telegramPosts.errors.linkChannelMismatch":
+    "Эта ссылка Telegram относится к другому каналу.",
+  "telegramPosts.errors.mediaUrlInvalid": "Некорректная ссылка на изображение.",
+  "telegramPosts.errors.mediaEmpty": "Изображение пустое.",
+  "telegramPosts.errors.mediaTooLarge": "Изображение слишком большое.",
+  "telegramPosts.errors.mediaInvalid":
+    "Telegram не удалось обработать изображение.",
+  "telegramPosts.errors.crossPromotionUnsentSlotChange":
+    "Этот пост ещё не опубликован, поэтому его нельзя изменить этим сохранением. Измените его в собственном расписании поста, чтобы Telegram обновился.",
+  "telegramPosts.errors.crossPromotionPlanNotFound":
+    "Этого ВП больше нет.",
+  "telegramPosts.errors.crossPromotionPlanHeld":
+    "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
+    "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
+  "telegramPosts.errors.crossPromotionPlanCancelled":
+    "Этот ВП отменён, его больше нельзя редактировать.",
+  "telegramPosts.errors.crossPromotionPlanChanged":
+    "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
+  "telegramPosts.saveReport.partial":
+    "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
+  "telegramPosts.errors.crossPromotionPlanBusy":
+    "ВП сейчас занят другим сохранением. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionNotSchedulable":
+    "Публикации этого ВП не удалось запланировать.",
+  "telegramPosts.errors.crossPromotionPlanInvalid":
+    "Проверьте поля ВП: часть данных неверна.",
+  "telegramPosts.errors.crossPromotionPlacementFailed":
+    "Не удалось запланировать пост в Telegram.",
+  "telegramPosts.errors.crossPromotionPlacementNeedsCheck":
+    "Пост остался вне ВП. Проверьте расписание канала.",
+  "telegramPosts.errors.crossPromotionPlacementNotScheduled":
+    "Пост не запланирован. Сохраните ВП ещё раз.",
+  "telegramPosts.errors.crossPromotionScheduleFailed":
+    "Не удалось запланировать ВП. Повторите попытку.",
+  "telegramPosts.errors.crossPromotionCleanupFailed":
+    "Не удалось убрать старые посты из Telegram. Повторите попытку.",
+  "telegramPosts.errors.crossPromotionStreamRetired":
+    "Страница устарела. Обновите её и повторите.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;

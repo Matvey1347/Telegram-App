@@ -40,7 +40,6 @@ import {
   isDashboardAdvertisingRevenueTransaction,
   isDashboardBalanceAdjustmentTransaction,
   isDashboardInvestmentTransaction,
-  revenuePerActiveSubscriber,
 } from './dashboard-financial-metrics';
 import {
   canReadChannelBreakEven,
@@ -205,7 +204,6 @@ export class DashboardService {
       income: periodRevenueTransactions,
       expenses: periodExpenseTransactions,
       other: otherTransactions,
-      breakdown: advertisingRevenueRecognitionForPeriod,
       cashFlow: cashFlowForPeriod,
     } = recognition;
     const periodInvestmentTransactions = otherTransactions.filter(
@@ -455,10 +453,6 @@ export class DashboardService {
       const latest = channel.audienceSnapshots[0];
       return sum + Number(latest?.activeSubscribersEstimate ?? 0);
     }, 0);
-    const incomePerActiveSubscriber = revenuePerActiveSubscriber(
-      cashFlowBreakdown.income.channels,
-      activeSubscribersEstimate,
-    );
     const anomalousChannelsCount = ownChannels.filter(
       (channel) => channel.audienceSnapshots[0]?.hasExternalTrafficAnomaly,
     ).length;
@@ -491,12 +485,9 @@ export class DashboardService {
       primaryCurrency: workspace.primaryCurrency,
       secondaryCurrency: workspace.secondaryCurrency,
       incomeForPeriod: income,
-      advertisingRevenueRecognitionForPeriod,
       cashFlowForPeriod,
-      incomeBreakdownForPeriod: cashFlowBreakdown.income,
       excludedBalanceAdjustmentsForPeriod:
         cashFlowBreakdown.excludedBalanceAdjustments,
-      revenuePerActiveSubscriber: incomePerActiveSubscriber,
       expensesForPeriod: expenses,
       expensesBreakdownForPeriod: cashFlowBreakdown.expenses,
       spendingMix,

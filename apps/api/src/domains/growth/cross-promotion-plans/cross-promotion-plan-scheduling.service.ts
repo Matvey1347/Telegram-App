@@ -1,7 +1,9 @@
 import {
   BadRequestException,
-  ConflictException,
+  HttpStatus,
   Injectable,
+  Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
@@ -18,9 +20,23 @@ import {
 } from './cross-promotion-placement-input';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
+import { restoreSlots, unsentRemovals, type UnsentRemoval } from './cross-promotion-unsent-removal';
+import { unsentChanges, restoreUnapplied } from './cross-promotion-unsent-changes';
+import { applyUnsentChanges } from './cross-promotion-unsent-changes-apply';
+import { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
+import { rollbackPlacements } from './cross-promotion-placement-rollback';
+import { StructuredHttpException } from '../../../common/http/structured-http-error';
+
+const removalUnconfirmed = () =>
+  new StructuredHttpException(HttpStatus.CONFLICT, {
+    code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED',
+    message:
+      'Telegram could not confirm removal. The promotion was kept; please try again.',
+  });
 
 @Injectable()
 export class CrossPromotionPlanSchedulingService {
+  private readonly logger = new Logger(CrossPromotionPlanSchedulingService.name);
   private readonly placementPublisher: CrossPromotionPlacementPublisher;
   private readonly replacement: CrossPromotionPlacementReplacement;
 
@@ -29,6 +45,7 @@ export class CrossPromotionPlanSchedulingService {
     private readonly telegramChannels: TelegramChannelsService,
     private readonly systemPostGroups: TelegramSystemPostGroupsService,
     private readonly remoteDeletion: TelegramManagedPostRemoteDeletionService,
+    private readonly moves: TelegramManagedPostMoveRequestService,
   ) {
     this.placementPublisher = new CrossPromotionPlacementPublisher(
       plans,
@@ -43,8 +60,207 @@ export class CrossPromotionPlanSchedulingService {
     );
   }
 
+  /**
+   * The one save of a started plan: `PATCH :id` and `:id/added-placements`
+   * both land here, so a client never has to guess the route (its clock or a
+   * stale copy of the plan cannot turn a new future post into a refusal).
+   * Saves a plan that already started with new future partner posts. Each new
+   * slot gets its Telegram post scheduled first (the ordinary scheduling path,
+   * only for the added slots); the plan then records them. Sent publications
+   * and the schedule of every other post are not touched, and the unsent-slot
+   * guard still refuses moving or removing any of them.
+   */
+  async addPlacements(
+    userId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+    /** Called before the first post is scheduled: refuses a caller who may not schedule. */
+    authorize?: () => Promise<unknown>,
+  ) {
+    const pending = await this.plans.unsentChanges(userId, id, dto);
+    if (
+      !(await this.plans.unsentAdditions(userId, id, dto)).length &&
+      !(await this.plans.unsentRemovals(userId, id, dto)).length &&
+      !pending.moves.length &&
+      !pending.edits.length
+    )
+      return this.plans.updateCompleted(userId, id, dto);
+    await authorize?.();
+    await this.plans.validateForScheduling(userId, dto);
+    // One request at a time: a repeat (double click, retry) is refused here,
+    // before it can schedule a second post for the same slot.
+    const claim = await this.plans.claimAddition(userId, id);
+    const created: ScheduledPost[] = [];
+    try {
+      // Under the claim: a request that finished meanwhile already stored its slot.
+      const added = await this.plans.unsentAdditions(userId, id, dto);
+      // Removed future slots are read under the claim, then put back for the
+      // check: every other change of the save is validated before any post
+      // is created or deleted.
+      const snapshot = await this.plans.claimedSnapshot(userId, id, claim.revision);
+      const removals = snapshot ? unsentRemovals(snapshot, dto, Date.now()) : [];
+      const changes = snapshot ? unsentChanges(snapshot, dto, Date.now()) : { moves: [], edits: [] };
+      const changed = changes.moves.length + changes.edits.length > 0;
+      if (added.length || removals.length || changed) {
+        await this.plans.preflightAddition(
+          userId,
+          id,
+          snapshot ? restoreUnapplied(snapshot, restoreSlots(snapshot, dto, removals), changes) : dto,
+          claim,
+          added,
+        );
+      }
+      if (added.length) {
+        const keys = new Set(
+          added.map((slot) => `${slot.publicationId}:${slot.placement.telegramChannelId}`),
+        );
+        const publisherOnlyAdded = publisherPublications(dto)
+          .map((publication) => ({
+            ...publication,
+            placements: publication.placements.filter((placement) =>
+              keys.has(`${publication.id}:${placement.telegramChannelId}`),
+            ),
+          }))
+          .filter((publication) => publication.placements.length);
+        await this.placementPublisher.schedulePosts(
+          userId,
+          {
+            ...dto,
+            publicationPost: {
+              ...dto.publicationPost,
+              publisherPublications: publisherOnlyAdded,
+            },
+          },
+          created,
+          () => undefined,
+          added.length,
+          new AbortController().signal,
+          false,
+        );
+      }
+      // Last Telegram step: delete the removed future posts, one result per
+      // channel. The plan only forgets a slot whose deletion Telegram
+      // confirmed; the rest stay in it, and the report says which.
+      const report = await this.deleteUnsentSlots(userId, id, claim.revision, removals);
+      const done = changed
+        ? await this.applyChanges(userId, id, claim.revision, changes, dto)
+        : undefined;
+      const saved = await this.plans.updateCompleted(
+        userId,
+        id,
+        snapshot
+          ? restoreUnapplied(snapshot, restoreSlots(snapshot, dto, report.failed), {
+              moves: done?.failed.filter((item) => item.action === 'move'),
+              edits: done?.failed.filter((item) => item.action === 'edit'),
+            })
+          : dto,
+        {
+          links: created,
+          claim,
+          ...(done && {
+            applied: new Set(
+              [...done.moved, ...done.edited].map(
+                (slot) => `${slot.publicationId}:${slot.telegramChannelId}`,
+              ),
+            ),
+          }),
+        },
+      );
+      return removals.length || changed
+        ? { ...saved, saveReport: { ...report, ...done, failed: [...report.failed, ...(done?.failed ?? [])] } }
+        : saved;
+    } catch (error) {
+      // The plan never recorded these posts: leave none of them in Telegram.
+      const retained = await rollbackPlacements(this.telegramChannels, userId, created);
+      if (retained.length)
+        this.logger.error(
+          `Posts of an unrecorded partner post could not be removed: ${retained.map((post) => post.managedPostId).join(', ')}`,
+        );
+      await this.plans.releaseAddition(userId, id, claim).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Moves and edits the Telegram posts of changed future slots, one result per channel. */
+  private async applyChanges(
+    userId: string,
+    id: string,
+    revision: number,
+    changes: ReturnType<typeof unsentChanges>,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
+    const workspaceId = await this.plans.workspaceIdOf(userId);
+    const next = publisherPublications(dto);
+    return applyUnsentChanges(changes, {
+      held: async () => Boolean(await this.plans.claimedSnapshot(userId, id, revision)),
+      move: async ({ managedPostId, from, to }) => {
+        await this.moves.request({ workspaceId, postId: managedPostId, from, to });
+      },
+      edit: async ({ publicationId, telegramChannelId, managedPostId }) => {
+        const publication = next.find((item) => item.id === publicationId)!;
+        const placement = publication.placements.find(
+          (item) => item.telegramChannelId === telegramChannelId,
+        );
+        await this.telegramChannels.updateManagedPost(
+          userId,
+          telegramChannelId,
+          managedPostId,
+          managedPostPayload(dto, publication.post, placement),
+        );
+      },
+    });
+  }
+
+  /**
+   * Deletes the Telegram posts of removed future slots. A post that is
+   * already gone counts as removed (a retry after a partial result); any
+   * other failure, including an unclear one, leaves the slot in the plan.
+   */
+  private async deleteUnsentSlots(
+    userId: string,
+    id: string,
+    revision: number,
+    removals: UnsentRemoval[],
+  ) {
+    const removed: UnsentRemoval[] = [];
+    const failed: Array<UnsentRemoval & { error: string }> = [];
+    for (const slot of removals) {
+      // Fence: a deletion cannot be undone, so each one needs the claim still held.
+      if (!(await this.plans.claimedSnapshot(userId, id, revision))) {
+        failed.push({ ...slot, error: 'The save was taken over by another request' });
+        continue;
+      }
+      try {
+        await this.telegramChannels.deleteManagedPost(
+          userId,
+          slot.telegramChannelId,
+          slot.managedPostId,
+          { onlyUnpublished: true },
+        );
+        removed.push(slot);
+      } catch (error) {
+        if (error instanceof NotFoundException) removed.push(slot);
+        else
+          failed.push({
+            ...slot,
+            error: 'Telegram did not confirm the deletion',
+          });
+      }
+    }
+    return { removed, failed };
+  }
+
   async remove(userId: string, id: string) {
     const context = await this.plans.removalContext(userId, id);
+    for (const post of context.overdueNativePosts ?? []) {
+      try {
+        await this.telegramChannels.verifyManagedPostTelegramId(
+          userId, post.telegramChannelId, post.id, true,
+        );
+      } catch {
+        throw removalUnconfirmed();
+      }
+    }
     if (context.remotePostIds.length) {
       const result = await this.remoteDeletion.deletePublishedManagedPosts({
         workspaceId: context.workspaceId,
@@ -52,9 +268,7 @@ export class CrossPromotionPlanSchedulingService {
         exactNativeSchedules: true,
       });
       if (result.failed) {
-        throw new ConflictException(
-          'Telegram could not confirm removal of all linked posts. The promotion was kept so the cancellation can be retried.',
-        );
+        throw removalUnconfirmed();
       }
     }
     return this.plans.remove(userId, id);

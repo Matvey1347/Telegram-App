@@ -51,6 +51,8 @@ export * from "./types/telegram-custom-emoji";
 export * from "./types/editor-shortcuts";
 export * from "./types/mutual-promotion-folders";
 export * from "./types/cross-promotion-plans";
+export * from "./cross-promotion-save-plan";
+export * from "./cross-promotion-save-refusals";
 export * from "./types/telegram-channel-message-templates";
 export * from "./title-template";
 export * from "./telegram-spoilers";
@@ -97,6 +99,7 @@ export type {
 } from './types/publication-notifications';
 
 export type * from "./types/dashboard-theory";
+export type * from "./types/dashboard-intake-test";
 
 export type { TransactionAdSalePayment } from "./types/finance-ad-sale-payment";
 export * from "./nexeloq-icons";

@@ -1,0 +1,84 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { DashboardComparison } from "@telegram-system/shared";
+import { DashboardChannelRating } from "./dashboard-channel-rating";
+
+const m = (o: object) => ({
+  earned: null,
+  unsubscribed: null,
+  reach24: null,
+  reach48: null,
+  reach72: null,
+  requestPrice: 1,
+  breakEvenInvestment: null,
+  ...o,
+});
+const period = (rows: Record<string, object>) => ({
+  from: "",
+  to: "",
+  overall: m({}),
+  sales: null,
+  channels: Object.entries(rows).map(([id, o]) => ({
+    id,
+    title: id,
+    photoUrl: null,
+    metrics: m(o),
+  })),
+});
+const data = (cur: Record<string, object>, prev: Record<string, object>) =>
+  ({
+    currency: "UAH",
+    periods: [period(cur), period(prev)],
+    postcardTheory: {
+      selected: { from: "", to: "", channels: [] },
+      months: [],
+    },
+  }) as unknown as DashboardComparison;
+
+describe("DashboardChannelRating", () => {
+  it("lists a channel without any measurement last with the reason", () => {
+    render(<DashboardChannelRating data={data({ a: {} }, { a: {} })} />);
+    expect(screen.getByText(/No measurements for the period/)).toBeTruthy();
+  });
+
+  it("scores a sparse-history channel from the estimate and marks it", () => {
+    const d = data({ a: {} }, { a: {} });
+    d.periods[0].channels[0].estimate = {
+      startSubscribers: 1000,
+      left: 10,
+      joined: 0,
+      observedDays: 5,
+      totalDays: 30,
+      reach: 120,
+    };
+    d.periods[1].channels[0].estimate = {
+      startSubscribers: 1000,
+      left: null,
+      joined: null,
+      observedDays: 0,
+      totalDays: 30,
+      reach: 100,
+    };
+    render(<DashboardChannelRating data={d} />);
+    expect(screen.getByText(/Estimated from incomplete history/)).toBeTruthy();
+    expect(screen.queryByText(/No measurements/)).toBeNull();
+  });
+
+  it("shows best, worst and the class of every channel", () => {
+    render(
+      <DashboardChannelRating
+        data={data(
+          {
+            Top: { reach72: 150, earned: 300, breakEvenInvestment: 50 },
+            Low: { reach72: 50, earned: 10, breakEvenInvestment: 400 },
+          },
+          { Top: { reach72: 100 }, Low: { reach72: 100 } },
+        )}
+      />,
+    );
+    expect(screen.getByText("Best")).toBeTruthy();
+    expect(screen.getByText("Worst")).toBeTruthy();
+    expect(screen.getByText("Main: keep sending traffic")).toBeTruthy();
+    expect(screen.getByText("Top up with overflow only")).toBeTruthy();
+  });
+});

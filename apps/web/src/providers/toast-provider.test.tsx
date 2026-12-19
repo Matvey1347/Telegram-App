@@ -255,6 +255,32 @@ describe("ToastProvider", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows an owner-facing refusal in plain words, without code or correlation id", async () => {
+    renderWithProviders(<div />);
+
+    const send = (phase: "start" | "error", extra = {}) =>
+      window.dispatchEvent(
+        new CustomEvent(API_MUTATION_EVENT, {
+          detail: { id: "vp-save", title: "Save", phase, ...extra },
+        }),
+      );
+    act(() => {
+      send("start");
+      send("error", {
+        message: "A publication that has not been sent yet cannot be moved",
+        code: "CROSS_PROMOTION_UNSENT_SLOT_CHANGE",
+        correlationId: "corr-9",
+      });
+    });
+
+    // The test has no translation catalog: the key proves the text is translated.
+    expect(
+      await screen.findByText("telegramPosts.errors.crossPromotionUnsentSlotChange"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Correlation ID/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/CROSS_PROMOTION_UNSENT_SLOT_CHANGE/)).not.toBeInTheDocument();
+  });
+
   it("two parallel operations do not mix", async () => {
     renderWithProviders(<OperationHarness />);
 

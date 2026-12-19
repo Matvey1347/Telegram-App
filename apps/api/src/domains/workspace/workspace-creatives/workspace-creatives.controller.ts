@@ -23,12 +23,16 @@ import {
   CreateCreativeDto,
   CreativeListDto,
 } from './workspace-creatives.dto';
+import { WorkspaceAuthorizationService } from '../workspace-authorization/workspace-authorization.service';
 import { WorkspaceCreativesService } from './workspace-creatives.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('workspace-creatives/:workspaceId')
 export class WorkspaceCreativesController {
-  constructor(private readonly service: WorkspaceCreativesService) {}
+  constructor(
+    private readonly service: WorkspaceCreativesService,
+    private readonly authorization: WorkspaceAuthorizationService,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -61,12 +65,13 @@ export class WorkspaceCreativesController {
       },
     }),
   )
-  create(
+  async create(
     @CurrentUser() user: JwtUser,
     @Param('workspaceId') workspaceId: string,
     @Body() dto: CreateCreativeDto,
     @UploadedFile() file?: Express.Multer.File,
   ) {
+    await this.authorization.require(user.sub, 'advertising.create');
     return this.service.create(user.sub, workspaceId, dto, file);
   }
 
@@ -99,6 +104,7 @@ export class WorkspaceCreativesController {
     @Param('workspaceId') workspaceId: string,
     @Param('id') id: string,
   ) {
+    await this.authorization.require(user.sub, 'advertising.deleteAny');
     await this.service.remove(user.sub, workspaceId, id);
   }
 }

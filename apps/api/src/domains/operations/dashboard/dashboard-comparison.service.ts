@@ -9,6 +9,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
+import { readBotRequestConversion } from './dashboard-bot-request-conversion';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
 import {
   dashboardReadAccess,
@@ -23,6 +24,7 @@ import {
   requestedComparisonRange,
   type ComparisonRange,
 } from './dashboard-comparison-period';
+import { readChannelEstimates } from './dashboard-comparison-estimate';
 import {
   readAudienceMovement,
   readReachObservations,
@@ -153,7 +155,6 @@ export class DashboardComparisonService {
           channels,
           requestedComparisonRange(input, calendarNow),
           now,
-          true,
           timezone,
         )
       : {
@@ -162,7 +163,6 @@ export class DashboardComparisonService {
             to: comparisonDate(ranges[0].to),
             channels: [],
           },
-          months: [],
         };
     const result = { currency, periods, postcardTheory };
     const target = input.displayCurrency;
@@ -240,7 +240,6 @@ export class DashboardComparisonService {
         channels,
         range,
         now,
-        false,
         timezone,
       )
     ).selected;
@@ -281,10 +280,11 @@ export class DashboardComparisonService {
         },
         channels: channels.map((channel) => ({ ...channel, metrics: unknown })),
         sales: null,
+        botRequestConversion: null,
       };
     }
     const instantRange = comparisonInstantRange(range, timezone, now);
-    const [financial, movement, reachRows, sales] = await Promise.all([
+    const [financial, movement, reachRows, sales, botRequestConversion, estimates] = await Promise.all([
       access.finance
         ? this.financial(
             workspaceId,
@@ -320,6 +320,22 @@ export class DashboardComparisonService {
             access.finance,
           )
         : null,
+      access.traffic
+        ? readBotRequestConversion(
+            { prisma: this.prisma, traffic: this.traffic },
+            { workspaceId, channelIds, range, timezone, now },
+          )
+        : null,
+      completedEnd >= range.from
+        ? readChannelEstimates(
+            this.prisma,
+            workspaceId,
+            channelIds,
+            { from: range.from, to: completedEnd },
+            instantRange,
+            now,
+          )
+        : new Map(),
     ]);
     const rows = channels.map(({ id, title, photoUrl }) => {
       const followers = movement.find((row) => row.channelId === id);
@@ -347,6 +363,7 @@ export class DashboardComparisonService {
           ? { type: 'image' as const, id, url: photoUrl, name: title }
           : null,
         metrics,
+        estimate: estimates.get(id),
       };
     });
     const losses = measuredSum(rows.map(({ metrics }) => metrics.unsubscribed));
@@ -374,6 +391,7 @@ export class DashboardComparisonService {
         breakEvenInvestment: replenishment.value,
       },
       sales,
+      botRequestConversion,
     };
   }
 

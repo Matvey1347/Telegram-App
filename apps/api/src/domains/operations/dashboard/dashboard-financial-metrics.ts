@@ -166,10 +166,3 @@ export function isDashboardInvestmentTransaction(
     )
   );
 }
-
-export function revenuePerActiveSubscriber(
-  revenue: number,
-  activeSubscribers: number,
-) {
-  return activeSubscribers > 0 ? revenue / activeSubscribers : null;
-}
