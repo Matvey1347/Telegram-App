@@ -322,8 +322,8 @@ export class DashboardComparisonService {
         : null,
       access.traffic
         ? readBotRequestConversion(
-            { prisma: this.prisma, traffic: this.traffic },
-            { workspaceId, channelIds, range, timezone, now },
+            this.prisma,
+            { workspaceId, range, timezone, now },
           )
         : null,
       completedEnd >= range.from

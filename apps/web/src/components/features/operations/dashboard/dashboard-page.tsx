@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { DashboardRequestPrice } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Megaphone, WalletCards } from "lucide-react";
@@ -135,11 +135,12 @@ function DashboardPageContent() {
             onRetry={() => void summary.refetch()}
           />
         )}
-        <DashboardBotConversion
-          periods={comparison.data?.periods}
-          loading={comparison.isLoading}
-        />
-        <DashboardOverview data={summary.data} />
+        <DashboardOverview data={summary.data}>
+          <DashboardBotConversion
+            periods={comparison.data?.periods}
+            loading={comparison.isLoading}
+          />
+        </DashboardOverview>
         {summary.data?.displayMoney?.financeMix && (
           <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
         )}
@@ -181,8 +182,13 @@ function DashboardPageContent() {
   );
 }
 
-export function DashboardOverview({ data }: { data?: DashboardSummary }) {
-  return data ? <DashboardMetrics data={data} /> : null;
+export function DashboardOverview({ data, children }: { data?: DashboardSummary; children?: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere]">
+      {data && <DashboardMetrics data={data} />}
+      {children}
+    </div>
+  );
 }
 
 function DashboardMetrics({ data }: { data: DashboardSummary }) {
@@ -200,7 +206,7 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
   const headline = data.displayMoney;
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <>
       {data.advertisingRevenueForPeriod !== undefined && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
@@ -228,7 +234,7 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
           </div>
         </Card>
       )}
-    </div>
+    </>
   );
 }
 
