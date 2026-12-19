@@ -16,3 +16,5 @@ estimate: 5
 Срез 3: адаптеры `McpReadersService` (каналы, кампании, сделки; фильтр по workspace, take, без секретных полей) и HTTP-вход `POST /operations/ai/mcp` (JwtAuthGuard + `operations.manageAi`, workspace из сессии). Осталось: инструменты публикаций и метрик, токен для агентов разработки (не пользовательский JWT).
 
 Срез 4: инструменты `list_publications` (без названия, текста поста и ошибок) и `list_channel_metrics` (дневные метрики каналов workspace). Осталось: токен для агентов разработки (не пользовательский JWT).
+
+Срез 5: `POST /operations/ai/mcp-agent` для агентов разработки: статический Bearer-токен `MCP_AGENT_TOKEN` (≥16 символов, сравнение через sha256+timingSafeEqual) и единственный workspace `MCP_AGENT_WORKSPACE_ID` только из env; без обоих переменных вход закрыт (401). Те же пять read-инструментов. Осталось: выдать токен в Railway и подключить агентов (ops).
