@@ -259,6 +259,28 @@ describe("dashboard", () => {
     expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("No data");
   });
 
+  it("shows server-valued amounts in the display currency, never raw primary-currency numbers", () => {
+    render(<DashboardOverview data={{
+      ...cashData(7500, 13000),
+      primaryCurrency: "UAH",
+      displayMoney: {
+        advertisingRevenue: { amount: "180", currency: "USD" },
+        cashFlow: { income: { amount: "1", currency: "USD" }, expenses: { amount: "312", currency: "USD" }, net: { amount: "0", currency: "USD" } },
+      },
+    } as unknown as DashboardSummary} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(card).toHaveTextContent("312.00 $");
+    expect(card).toHaveTextContent("180.00 $");
+    expect(card).not.toHaveTextContent("13,000");
+    expect(screen.getByTestId("cash-difference")).toHaveTextContent("-132.00 $");
+  });
+
+  it("labels the refill estimate with the comparison currency, not the primary one", () => {
+    render(<DashboardOverview data={{ ...cashData(7500, 13000), primaryCurrency: "UAH" }} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("300.00 $");
+    expect(screen.getByTestId("recovery-requests")).not.toHaveTextContent("₴");
+  });
+
   it("labels the card in Russian", () => {
     render(
       <I18nProvider initialLocale="ru">

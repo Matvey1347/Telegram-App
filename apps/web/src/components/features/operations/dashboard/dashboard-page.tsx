@@ -139,7 +139,7 @@ function DashboardPageContent() {
           periods={comparison.data?.periods}
           loading={comparison.isLoading}
         />
-        <DashboardOverview data={summary.data} comparison={comparison.data?.periods[0]} />
+        <DashboardOverview data={summary.data} comparison={comparison.data?.periods[0]} comparisonCurrency={comparison.data?.currency} />
         {summary.data?.displayMoney?.financeMix && (
           <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
         )}
@@ -181,11 +181,11 @@ function DashboardPageContent() {
   );
 }
 
-export function DashboardOverview({ data, comparison }: { data?: DashboardSummary; comparison?: DashboardComparisonPeriod }) {
-  return data ? <DashboardMetrics data={data} comparison={comparison} /> : null;
+export function DashboardOverview({ data, comparison, comparisonCurrency }: { data?: DashboardSummary; comparison?: DashboardComparisonPeriod; comparisonCurrency?: string }) {
+  return data ? <DashboardMetrics data={data} comparison={comparison} comparisonCurrency={comparisonCurrency} /> : null;
 }
 
-function DashboardMetrics({ data, comparison }: { data: DashboardSummary; comparison?: DashboardComparisonPeriod }) {
+function DashboardMetrics({ data, comparison, comparisonCurrency }: { data: DashboardSummary; comparison?: DashboardComparisonPeriod; comparisonCurrency?: string }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const primaryCurrency = data.primaryCurrency ?? "USD";
   const money = (
@@ -212,7 +212,7 @@ function DashboardMetrics({ data, comparison }: { data: DashboardSummary; compar
           </div>
         </Card>
       )}
-      <DashboardCashDifference data={data} comparison={comparison} />
+      <DashboardCashDifference data={data} comparison={comparison} comparisonCurrency={comparisonCurrency} />
       {data.accountBalances && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">

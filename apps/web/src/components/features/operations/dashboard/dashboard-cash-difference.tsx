@@ -36,17 +36,21 @@ export function channelRecovery(
   };
 }
 
+/** Server-valued money wins (already in the display currency); the raw value is only a fallback. */
 function plain(value: number, valued: DisplayMoney | undefined, currency: string) {
   const money = valued ?? { amount: String(value), currency };
-  return <DisplayMoneyAmount money={{ ...money, amount: String(value) }} compact={false} />;
+  return <DisplayMoneyAmount money={money} compact={false} />;
 }
 
 export function DashboardCashDifference({
   data,
   comparison,
+  comparisonCurrency,
 }: {
   data: DashboardSummary;
   comparison?: DashboardComparisonPeriod;
+  /** Currency of the comparison response (the selected display currency). */
+  comparisonCurrency?: string;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [open, setOpen] = useState(false);
@@ -92,7 +96,10 @@ export function DashboardCashDifference({
         className={`tabular-nums text-4xl font-semibold tracking-tight sm:text-5xl ${tone}`}
       >
         {shown > 0 ? "+" : ""}
-        {plain(shown, valuedEarned, currency)}
+        <DisplayMoneyAmount
+          money={{ ...(valuedEarned ?? { currency }), amount: String(shown) }}
+          compact={false}
+        />
       </div>
       <dl className="mt-4 space-y-2 text-sm">
         {row(ru ? "Расходы" : "Money spent", plain(cash.expenses, valuedSpent, currency))}
@@ -111,8 +118,8 @@ export function DashboardCashDifference({
           ru ? "Залить, чтобы восстановить" : "To refill",
           recovery?.requests != null && recovery.cost != null
             ? ru
-              ? <>≈ {recovery.requests.toLocaleString("ru-RU")} заявок · {plain(recovery.cost, undefined, currency)}</>
-              : <>≈ {recovery.requests.toLocaleString("en-US")} requests · {plain(recovery.cost, undefined, currency)}</>
+              ? <>≈ {recovery.requests.toLocaleString("ru-RU")} заявок · {plain(recovery.cost, undefined, comparisonCurrency ?? currency)}</>
+              : <>≈ {recovery.requests.toLocaleString("en-US")} requests · {plain(recovery.cost, undefined, comparisonCurrency ?? currency)}</>
             : noData,
           "recovery-requests",
         )}
