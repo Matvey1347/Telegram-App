@@ -13,7 +13,6 @@ import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegra
 import {
   managedPostPayload,
   publisherPublications,
-  publisherScheduleTimes,
   withImmediatePublisherTimes,
   type Progress,
   type ScheduledPost,
@@ -272,79 +271,6 @@ export class CrossPromotionPlanSchedulingService {
       }
     }
     return this.plans.remove(userId, id);
-  }
-
-  async replaceAndPublishNow(
-    userId: string,
-    id: string,
-    dto: CreateCrossPromotionPlanDto,
-    onProgress: Progress,
-    signal: AbortSignal,
-  ) {
-    const now = new Date().toISOString();
-    const immediate = withImmediatePublisherTimes(dto, now);
-    const total = publisherScheduleTimes(immediate).length + 2;
-    const createdPosts: ScheduledPost[] = [];
-    onProgress(
-      { phase: 'VALIDATING', message: 'Validating replacement publication' },
-      0,
-      total,
-    );
-    await this.plans.validateForScheduling(userId, immediate);
-    const previous = await this.plans.placementsForReschedule(userId, id);
-    const context = await this.plans.removalContext(userId, id);
-    try {
-      await this.replacement.deletePublishedWithProgress({
-        workspaceId: context.workspaceId,
-        managedPostIds: context.remotePostIds,
-        onProgress,
-        total,
-        failureFallback: 'Existing Telegram posts could not be deleted',
-      });
-      await this.plans.markRescheduling(
-        userId,
-        id,
-        'Replacing published posts',
-      );
-      await this.replacement.deleteUnpublished(
-        userId,
-        previous,
-        context.remotePostIds,
-        signal,
-      );
-      await this.placementPublisher.publishPostsNow(
-        userId,
-        immediate,
-        createdPosts,
-        onProgress,
-        total,
-        signal,
-      );
-      const saved = await this.plans.replaceScheduled(
-        userId,
-        id,
-        immediate,
-        createdPosts,
-        'ACTIVE',
-      );
-      onProgress(
-        { phase: 'SAVING', message: 'Replacement published', success: true },
-        total,
-        total,
-      );
-      return saved;
-    } catch (error) {
-      await this.replacement.rollbackAndMark(
-        userId,
-        id,
-        createdPosts,
-        onProgress,
-        total,
-        error,
-        'Replacement failed',
-      );
-      throw error;
-    }
   }
 
   async updatePublicationInTelegram(
