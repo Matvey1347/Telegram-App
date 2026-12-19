@@ -136,6 +136,12 @@ export type DashboardComparisonPeriod = {
     avatarPresentation?: ResolvedEmoji | null;
     metrics: DashboardComparisonMetrics;
     estimate?: DashboardComparisonChannelEstimate;
+    /** Card CPM and target CPA in dashboard currency; subscribers are a capacity proxy. */
+    ratingInputs?: {
+      cpm: number | null;
+      targetCpa: number | null;
+      subscribers: number | null;
+    };
   }>;
   sales: {
     sold: number;

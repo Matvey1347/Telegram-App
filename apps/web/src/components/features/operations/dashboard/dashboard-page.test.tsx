@@ -164,6 +164,15 @@ function page() {
   return { ...result, rerenderPage: () => result.rerender(app()) };
 }
 describe("dashboard", () => {
+  it("places bot conversion fourth in the responsive headline grid", async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValueOnce({ ...summary, cashFlowForPeriod: { income: 100, expenses: 0, net: 100, advertising: 100 } });
+    page();
+    const card = (await screen.findByRole("heading", { name: "Bot request conversion" })).parentElement;
+    const grid = screen.getByRole("heading", { name: "Advertising sales revenue" }).parentElement!.parentElement!;
+    expect(grid.children[3]).toBe(card);
+    expect(grid).toHaveClass("grid-cols-1", "md:grid-cols-2", "xl:grid-cols-4");
+  });
+
   it("shows server-valued headline amounts and marks original balances with a missing rate", () => {
     render(<DashboardOverview data={{
       ...summary,

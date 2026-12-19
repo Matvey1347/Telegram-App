@@ -42,7 +42,16 @@ import {
   dashboardWallClock,
 } from './dashboard-ad-sale-recognition';
 
-type Channel = { id: string; title: string; photoUrl: string | null };
+type Channel = {
+  id: string;
+  title: string;
+  photoUrl: string | null;
+  ratingInputs?: {
+    cpm: number | null;
+    targetCpa: number | null;
+    subscribers: number | null;
+  };
+};
 const measuredSum = (values: (number | null)[]) => {
   const measured = values.filter((value) => value != null);
   return {
@@ -80,7 +89,7 @@ export class DashboardComparisonService {
       context.isOwner,
     );
     const now = new Date();
-    const [workspace, channels] = await Promise.all([
+    const [workspace, channelRows] = await Promise.all([
       this.prisma.workspace.findUniqueOrThrow({
         where: { id: workspaceId },
         select: {
@@ -101,7 +110,20 @@ export class DashboardComparisonService {
               archivedAt: null,
               adminLinks: { some: { workspaceId } },
             },
-            select: { id: true, title: true, photoUrl: true },
+            select: {
+              id: true,
+              title: true,
+              photoUrl: true,
+              currentSubscribersCount: true,
+              ...(canReadChannelBreakEven(access)
+                ? {
+                    adBaseCpm: true,
+                    adBaseCurrency: true,
+                    targetCpa: true,
+                    kpiCurrency: true,
+                  }
+                : {}),
+            },
             orderBy: { title: 'asc' },
           })
         : Promise.resolve([]),
@@ -110,11 +132,46 @@ export class DashboardComparisonService {
     const calendarNow = dashboardWallClock(now, timezone);
     const ranges = comparisonRanges(input, calendarNow);
     const currency = workspace.primaryCurrency;
-    let preparedRates: ReturnType<CurrencyConversionService['prepareRateSource']> | undefined;
+    let preparedRates:
+      | ReturnType<CurrencyConversionService['prepareRateSource']>
+      | undefined;
     const rates = () =>
-      (preparedRates ??= this.conversion.prepareRateSource(workspaceId, undefined, {
-        refreshMissing: false,
-      }));
+      (preparedRates ??= this.conversion.prepareRateSource(
+        workspaceId,
+        undefined,
+        {
+          refreshMissing: false,
+        },
+      ));
+    const channels: Channel[] = await Promise.all(
+      channelRows.map(async (row) => {
+        const financial = row as typeof row & {
+          adBaseCpm?: Prisma.Decimal | null;
+          adBaseCurrency?: string;
+          targetCpa?: Prisma.Decimal | null;
+          kpiCurrency?: string;
+        };
+        const value = async (
+          amount: Prisma.Decimal | null | undefined,
+          source: string | undefined,
+        ) => {
+          if (amount == null || !source) return null;
+          return source === currency
+            ? Number(amount)
+            : (await rates()).convertCurrency(Number(amount), source, currency);
+        };
+        return {
+          id: row.id,
+          title: row.title,
+          photoUrl: row.photoUrl,
+          ratingInputs: {
+            cpm: await value(financial.adBaseCpm, financial.adBaseCurrency),
+            targetCpa: await value(financial.targetCpa, financial.kpiCurrency),
+            subscribers: row.currentSubscribersCount ?? null,
+          },
+        };
+      }),
+    );
     let price: number | null = null;
     if (
       canReadChannelBreakEven(access) &&
@@ -125,7 +182,9 @@ export class DashboardComparisonService {
       price =
         workspace.dashboardRequestPriceCurrency === currency
           ? amount
-          : await (await rates()).convertCurrency(
+          : await (
+              await rates()
+            ).convertCurrency(
               amount,
               workspace.dashboardRequestPriceCurrency,
               currency,
@@ -195,6 +254,11 @@ export class DashboardComparisonService {
         channels: period.channels.map((channel) => ({
           ...channel,
           metrics: valueMetrics(channel.metrics),
+          ratingInputs: channel.ratingInputs && {
+            ...channel.ratingInputs,
+            cpm: convert(channel.ratingInputs.cpm),
+            targetCpa: convert(channel.ratingInputs.targetCpa),
+          },
         })),
         sales: period.sales && {
           ...period.sales,
@@ -300,7 +364,14 @@ export class DashboardComparisonService {
       };
     }
     const instantRange = comparisonInstantRange(range, timezone, now);
-    const [financial, movement, reachRows, sales, botRequestConversion, estimates] = await Promise.all([
+    const [
+      financial,
+      movement,
+      reachRows,
+      sales,
+      botRequestConversion,
+      estimates,
+    ] = await Promise.all([
       access.finance
         ? this.financial(
             workspaceId,
@@ -338,8 +409,8 @@ export class DashboardComparisonService {
         : null,
       access.traffic
         ? readBotRequestConversion(
-            { prisma: this.prisma, traffic: this.traffic },
-            { workspaceId, channelIds, range, timezone, now },
+            this.prisma,
+            { workspaceId, range, timezone, now },
           )
         : null,
       completedEnd >= range.from
@@ -353,7 +424,7 @@ export class DashboardComparisonService {
           )
         : new Map(),
     ]);
-    const rows = channels.map(({ id, title, photoUrl }) => {
+    const rows = channels.map(({ id, title, photoUrl, ratingInputs }) => {
       const followers = movement.find((row) => row.channelId === id);
       const samples = reachRows.filter((row) => row.channelId === id);
       const loss =
@@ -375,6 +446,7 @@ export class DashboardComparisonService {
         id,
         title,
         photoUrl,
+        ratingInputs,
         avatarPresentation: photoUrl
           ? { type: 'image' as const, id, url: photoUrl, name: title }
           : null,

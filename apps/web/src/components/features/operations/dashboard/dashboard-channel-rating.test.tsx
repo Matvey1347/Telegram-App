@@ -38,7 +38,7 @@ const data = (cur: Record<string, object>, prev: Record<string, object>) =>
 describe("DashboardChannelRating", () => {
   it("lists a channel without any measurement last with the reason", () => {
     render(<DashboardChannelRating data={data({ a: {} }, { a: {} })} />);
-    expect(screen.getByText(/No measurements for the period/)).toBeTruthy();
+    expect(screen.getByText(/Insufficient subscriber data/)).toBeTruthy();
   });
 
   it("scores a sparse-history channel from the estimate and marks it", () => {
@@ -69,8 +69,8 @@ describe("DashboardChannelRating", () => {
       <DashboardChannelRating
         data={data(
           {
-            Top: { reach72: 150, earned: 300, breakEvenInvestment: 50 },
-            Low: { reach72: 50, earned: 10, breakEvenInvestment: 400 },
+            Top: { reach72: 150, earned: 300, breakEvenInvestment: 50, unsubscribed: 0 },
+            Low: { reach72: 50, earned: 10, breakEvenInvestment: 400, unsubscribed: 0 },
           },
           { Top: { reach72: 100 }, Low: { reach72: 100 } },
         )}

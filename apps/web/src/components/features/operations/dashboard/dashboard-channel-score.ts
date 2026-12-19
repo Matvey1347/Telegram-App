@@ -12,17 +12,28 @@ import type {
  * Strict metrics come first; when they are null the sparse-history estimate
  * (`channel.estimate`, scaled from the observed days) fills in and the part
  * is marked in `estimated`.
- *  - views     30%  change of average reach versus the previous period:
+ *  - views     30 points of weight: change of average reach versus the previous period:
  *                   -50% -> 0, +50% -> 100
- *  - payback   30%  ad revenue / money needed to replace net subscriber
+ *  - payback   30  ad revenue / money needed to replace net subscriber
  *                   loss: 0x -> 0, PAYBACK_FULL (3x) and above -> 100
- *  - unsub     25%  share of opening subscribers who left: 0% -> 100,
+ *  - unsub     25  share of opening subscribers who left: 0% -> 100,
  *                   UNSUB_ZERO (20%) and above -> 0
- *  - price     15%  replacement cost per 1000 opening subscribers, relative
+ *  - price     15  replacement cost per 1000 opening subscribers, relative
  *                   to the costliest channel: 0 -> 100, costliest -> 0
+ *  - placement 15 card CPM relative to the highest CPM
+ *  - cpa       15 dashboard request price relative to channel target CPA
+ *  - capacity  30 audience size as a rough capacity proxy (25,000 -> 100)
  * Class: score >= MAIN_SCORE is "main" (keep investing), the rest "overflow".
  */
-export const SCORE_WEIGHTS = { views: 30, payback: 30, unsub: 25, price: 15 };
+export const SCORE_WEIGHTS = {
+  views: 30,
+  payback: 30,
+  unsub: 25,
+  price: 15,
+  placement: 15,
+  cpa: 15,
+  capacity: 30,
+};
 export const MIN_PARTS = 1;
 export const MAIN_SCORE = 60;
 export const PAYBACK_FULL = 3;
@@ -42,6 +53,11 @@ export type ChannelScore = {
     payback: number | null;
     unsubShare: number | null;
     costPer1000: number | null;
+    cpm: number | null;
+    placementCost: number | null;
+    requestPrice: number | null;
+    targetCpa: number | null;
+    subscribers: number | null;
   };
   /** Parts computed from the estimate (sparse history), not strict metrics. */
   estimated: ChannelPartKey[];
@@ -82,8 +98,13 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
     if (strictLost == null && lost != null) estimated.push("unsub");
     const unsubShare = base && lost != null ? lost / base : null;
     let cost = m.breakEvenInvestment;
-    if (cost == null && lost != null && m.requestPrice != null) {
-      cost = Math.max(0, lost - (est?.joined ?? 0)) * m.requestPrice;
+    if (
+      cost == null &&
+      lost != null &&
+      est?.joined != null &&
+      m.requestPrice != null
+    ) {
+      cost = Math.max(0, lost - est.joined) * m.requestPrice;
       estimated.push("payback", "price");
     }
     const payback =
@@ -95,11 +116,41 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
             ? PAYBACK_FULL
             : null;
     const costPer1000 = base && cost != null ? (cost / base) * 1000 : null;
-    return { channel, viewsChange, payback, unsubShare, costPer1000, estimated };
+    const {
+      cpm = null,
+      targetCpa = null,
+      subscribers = null,
+    } = channel.ratingInputs ?? {};
+    return {
+      channel,
+      viewsChange,
+      payback,
+      unsubShare,
+      costPer1000,
+      estimated,
+      hasMovement: lost != null,
+      cpm,
+      targetCpa,
+      subscribers,
+      reach: reachOf(m) ?? channel.estimate?.reach ?? null,
+    };
   });
   const maxCost = Math.max(0, ...rows.map((r) => r.costPer1000 ?? 0));
+  const maxCpm = Math.max(0, ...rows.map((r) => r.cpm ?? 0));
   const scored = rows.map(
-    ({ channel, viewsChange, payback, unsubShare, costPer1000, estimated }) => {
+    ({
+      channel,
+      viewsChange,
+      payback,
+      unsubShare,
+      costPer1000,
+      estimated,
+      hasMovement,
+      cpm,
+      targetCpa,
+      subscribers,
+      reach,
+    }) => {
       const parts: ChannelScore["parts"] = {
         views:
           viewsChange == null
@@ -116,13 +167,26 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
             : maxCost === 0
               ? 100
               : clamp(100 - (costPer1000 / maxCost) * 100),
+        placement:
+          cpm == null || maxCpm <= 0 ? null : clamp(100 - (cpm / maxCpm) * 100),
+        cpa:
+          targetCpa == null ||
+          targetCpa <= 0 ||
+          channel.metrics.requestPrice == null
+            ? null
+            : clamp(
+                (100 * targetCpa) /
+                  Math.max(channel.metrics.requestPrice, targetCpa),
+              ),
+        capacity:
+          subscribers == null ? null : clamp((subscribers / 25000) * 100),
       };
       const present = (Object.keys(parts) as ChannelPartKey[]).filter(
         (k) => parts[k] != null,
       );
       const weight = present.reduce((s, k) => s + SCORE_WEIGHTS[k], 0);
       const score =
-        present.length < MIN_PARTS
+        !hasMovement || present.length < MIN_PARTS
           ? null
           : Math.round(
               present.reduce((s, k) => s + parts[k]! * SCORE_WEIGHTS[k], 0) /
@@ -134,7 +198,18 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
         avatar: channel.avatarPresentation,
         score,
         parts,
-        raw: { viewsChange, payback, unsubShare, costPer1000 },
+        raw: {
+          viewsChange,
+          payback,
+          unsubShare,
+          costPer1000,
+          cpm,
+          placementCost:
+            cpm != null && reach != null ? (cpm * reach) / 1000 : null,
+          requestPrice: channel.metrics.requestPrice,
+          targetCpa,
+          subscribers,
+        },
         estimated,
         klass: score == null ? null : score >= MAIN_SCORE ? "main" : "overflow",
         rank: null,
