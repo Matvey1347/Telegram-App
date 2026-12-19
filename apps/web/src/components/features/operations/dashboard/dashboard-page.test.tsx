@@ -12,6 +12,7 @@ import type { DashboardComparison } from "@telegram-system/shared";
 import {
   getDashboardSummary,
   getDashboardComparison,
+  setDashboardRequestPrice,
   getDashboardTheoryEvidence,
   getDashboardTheories,
   getDashboardIntakeTest,
@@ -254,6 +255,8 @@ describe("dashboard", () => {
   it("estimates unsubscribes and the inflow needed to restore the channel", () => {
     expect(channelRecovery({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })).toEqual({ unsubscribed: 40, requests: 30, cost: 300 });
     expect(channelRecovery({ unsubscribed: -5, requestPrice: null, breakEvenInvestment: null })).toEqual({ unsubscribed: 5, requests: null, cost: null });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: 0, breakEvenInvestment: 300 })).toEqual({ unsubscribed: 5, requests: null, cost: null });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: 0, breakEvenInvestment: 0 })?.requests).toBeNull();
     expect(channelRecovery({ unsubscribed: null, requestPrice: 10, breakEvenInvestment: null })).toBeNull();
     expect(channelRecovery(undefined)).toBeNull();
   });
@@ -288,6 +291,38 @@ describe("dashboard", () => {
     render(<DashboardOverview data={{ ...cashData(7500, 13000), primaryCurrency: "UAH" }} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
     expect(screen.getByTestId("recovery-requests")).toHaveTextContent("300.00 $");
     expect(screen.getByTestId("recovery-requests")).not.toHaveTextContent("₴");
+  });
+
+  it("shows the refill estimate as no-data for a zero request price, never Infinity or NaN", () => {
+    render(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 0, breakEvenInvestment: 300 })} />);
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("40");
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("No data");
+    expect(screen.getByTestId("operating-cash-flow")).not.toHaveTextContent(/Infinity|NaN/);
+  });
+
+  it("recomputes the refill estimate after the saved request price changes", async () => {
+    let price = 10;
+    vi.mocked(setDashboardRequestPrice).mockImplementation(async (next) => {
+      price = next.amount;
+      return next;
+    });
+    vi.mocked(getDashboardSummary).mockImplementation(async () => ({
+      ...cashData(7500, 13000),
+      canEditDashboardRequestPrice: true,
+      dashboardRequestPrice: { amount: price, currency: "USD" },
+    }));
+    vi.mocked(getDashboardComparison).mockImplementation(async () => ({
+      ...comparison,
+      periods: comparison.periods.map((entry, index) =>
+        index === 0 ? comparisonPeriod({ unsubscribed: -40, requestPrice: price, breakEvenInvestment: 300 }) : entry,
+      ),
+    }));
+    page();
+    expect(await screen.findByText(/≈ 30 requests/)).toBeVisible();
+    const input = await screen.findByDisplayValue("10");
+    fireEvent.change(input, { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/≈ 15 requests/)).toBeVisible();
   });
 
   it("labels the card in Russian", () => {

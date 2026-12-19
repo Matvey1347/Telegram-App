@@ -73,9 +73,11 @@ function DashboardPageContent() {
     const workspace = localStorage.getItem("selected-workspace-id");
     const saved = await setDashboardRequestPrice(price);
     if (localStorage.getItem("selected-workspace-id") === workspace) {
-      await queryClient.invalidateQueries({
-        queryKey: dashboardKeys.summary(),
-      });
+      // The refill estimate in the cash-flow card is priced by the comparison read model.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() }),
+        queryClient.invalidateQueries({ queryKey: dashboardKeys.comparisonRoot() }),
+      ]);
     }
     return saved;
   };
