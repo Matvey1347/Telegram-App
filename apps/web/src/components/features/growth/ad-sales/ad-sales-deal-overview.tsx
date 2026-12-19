@@ -98,7 +98,9 @@ export function DealOverview(props: {
   sellerMemberId: string;
   buyerContact: string;
   returnField: React.ReactNode;
-  freeField?: React.ReactNode;
+  freeDeal?: boolean;
+  refundsPaidDeal?: boolean;
+  onFreeDeal?: (free: boolean) => void;
   selectedAdvertiserId: string | null;
   selectedClient: { id: string; displayName: string; telegramUsername?: string | null; photoUrl?: string | null } | null;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
@@ -175,7 +177,6 @@ export function DealOverview(props: {
           </FormField>
         </div>
         {props.returnField}
-        {props.freeField}
         {props.sale.externalChannelOwner && (
           <p className="text-sm text-neutral-300">External channels · {props.sale.externalChannelOwner}</p>
         )}
@@ -346,6 +347,9 @@ export function DealOverview(props: {
         onCreatePayment={props.onCreatePayment}
         onChangeCurrency={props.onChangeCurrency}
         onDeletePayment={props.onDeletePayment}
+        freeDeal={props.freeDeal}
+        refundsPaidDeal={props.refundsPaidDeal}
+        onFreeDeal={props.onFreeDeal}
         paymentTimezone={props.paymentTimezone}
         channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
       />
