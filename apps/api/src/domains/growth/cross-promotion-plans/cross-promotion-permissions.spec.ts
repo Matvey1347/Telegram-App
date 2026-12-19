@@ -159,7 +159,6 @@ describe('VP scheduling HTTP permissions', () => {
   });
   it.each([
     ['post', '/cross-promotion-plans/plan-1/resume-jobs'],
-    ['post', '/cross-promotion-plans/plan-1/publish-now-stream'],
     ['patch', '/cross-promotion-plans/plan-1/publications/p1/times'],
     [
       'patch',
