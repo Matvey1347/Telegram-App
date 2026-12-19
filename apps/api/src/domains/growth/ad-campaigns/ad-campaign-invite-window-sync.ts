@@ -18,14 +18,16 @@ export async function ensureDefaultCampaignInviteWindows(
     where: {
       workspaceId, telegramChannelId: { in: channelIds }, isRevoked: false,
       adCampaignId: { not: null }, adCampaign: { endedAt: null },
-      campaignWindows: { none: {} },
     },
     select: {
       id: true,
+      campaignWindows: { select: { adCampaignId: true } },
       adCampaign: { select: { id: true, startedAt: true, placementDate: true, workspace: { select: { timezone: true } } } },
     },
   });
-  const data = links.flatMap(({ id, adCampaign }) => {
+  const data = links.flatMap(({ id, adCampaign, campaignWindows }) => {
+    // A window left from a previous campaign must not block this campaign's default window.
+    if (adCampaign && campaignWindows.some((w) => w.adCampaignId === adCampaign.id)) return [];
     const start = adCampaign?.startedAt ?? adCampaign?.placementDate;
     if (!adCampaign || !start) return [];
     const timezone = adCampaign.workspace.timezone;

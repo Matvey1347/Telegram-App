@@ -4,7 +4,7 @@ describe('ensureDefaultCampaignInviteWindows', () => {
   it('creates a window from the campaign start day for links that have none', async () => {
     const findMany = jest.fn().mockResolvedValue([
       {
-        id: 'link-1',
+        id: 'link-1', campaignWindows: [{ adCampaignId: 'old-camp' }],
         adCampaign: {
           id: 'camp-1',
           startedAt: new Date('2026-11-12T22:30:00Z'),
@@ -13,7 +13,7 @@ describe('ensureDefaultCampaignInviteWindows', () => {
         },
       },
       {
-        id: 'link-2',
+        id: 'link-2', campaignWindows: [],
         adCampaign: { id: 'camp-2', startedAt: null, placementDate: null, workspace: { timezone: 'UTC' } },
       },
     ]);
@@ -24,7 +24,7 @@ describe('ensureDefaultCampaignInviteWindows', () => {
 
     expect(findMany.mock.calls[0][0].where).toMatchObject({
       workspaceId: 'ws-1', telegramChannelId: { in: ['ch-1'] }, isRevoked: false,
-      adCampaign: { endedAt: null }, campaignWindows: { none: {} },
+      adCampaign: { endedAt: null },
     });
     expect(createMany).toHaveBeenCalledWith({
       data: [{
@@ -33,6 +33,17 @@ describe('ensureDefaultCampaignInviteWindows', () => {
       }],
       skipDuplicates: true,
     });
+  });
+
+  it('skips links that already have a window of the same campaign', async () => {
+    const findMany = jest.fn().mockResolvedValue([{
+      id: 'link-3', campaignWindows: [{ adCampaignId: 'camp-3' }],
+      adCampaign: { id: 'camp-3', startedAt: new Date('2026-11-12T10:00:00Z'), placementDate: null, workspace: { timezone: 'UTC' } },
+    }]);
+    const createMany = jest.fn();
+    const prisma = { telegramInviteLink: { findMany }, adCampaignInviteLinkWindow: { createMany } };
+    expect(await ensureDefaultCampaignInviteWindows(prisma as never, 'ws-1', ['ch-1'])).toBe(0);
+    expect(createMany).not.toHaveBeenCalled();
   });
 
   it('does nothing without channels', async () => {
