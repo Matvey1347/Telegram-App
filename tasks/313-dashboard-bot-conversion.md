@@ -3,7 +3,7 @@ id: 313
 title: Дашборд — все заявки в знаменателе конверсии в бота и четвёртая карточка
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 313
 depends: [282]
 links: слова владельца 2026-12-19
