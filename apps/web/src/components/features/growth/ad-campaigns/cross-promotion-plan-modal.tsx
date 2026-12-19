@@ -12,6 +12,7 @@ import type {
   CreateCrossPromotionPlanPayload,
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
+  CrossPromotionSaveReport,
   CrossPromotionPlanKind,
   TelegramChannelNetworkOption,
   TelegramAdProduct,
@@ -35,6 +36,7 @@ import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
+import { summarizeSaveReport } from "./cross-promotion-save-report";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
@@ -561,7 +563,10 @@ export function CrossPromotionPlanModal({
       } else if (unifiedEdit && !scheduleChanged && !outgoingChanged && initial.status !== "COMPLETED" && onApplyPublicationEdits && initial.publicationPost.publisherPublications?.length) {
         await onApplyPublicationEdits(changedIds, payload);
       } else {
-        await onSubmit(payload, workspaceId);
+        const saved = await onSubmit(payload, workspaceId);
+        // Part of the save did not reach Telegram: keep what was entered so the
+        // same save can be repeated for the rest.
+        if (summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport).partial) return;
       }
       drafts.clearCurrentDraft();
       };
