@@ -3,7 +3,7 @@ id: 287
 title: ВП: единая модель сохранения, срез 1 — аудит, классификатор изменений, каталог отказов
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 287
 depends: [286]
 links: cross-promotion-plans; docs/telegram/CROSS_PROMOTION_SAVE_MODEL.md
@@ -35,3 +35,5 @@ estimate: 3
 3. Двойной клик «Сохранить» → второй запрос отказывает с текстом «ВП сейчас изменяется».
 
 Регрессии: `cross-promotion-plan-save-mode.test.ts` (строки матрицы), `cross-promotion-save-refusal.spec.ts`, `cross-promotion-unsent-slot-guard.spec.ts`, `toast-provider.test.tsx`.
+
+проверено: 2026-12-19 UTC, версия API a77b832567267a09b0aae0f18179d498f1ee3a3e (содержит bf860eb5b, R287), область «Test», каналы «Test 2» (публикатор) и «Test Hi Bot» (вход Test Agent, вызовы API, не окно UI). ВП `ZZ-287-20261219` (plan cpsc102cc5708963fcf81f086): первая публикация 21:59Z отправлена, вторая в Telegram. (1) PATCH плана с новым будущим постом: 200, пост запланирован (managed post SCHEDULED), статус ВП ACTIVE; единственный 409 `CROSS_PROMOTION_PLAN_CHANGED` один раз сразу после отправки первого поста (гонка с обновлением ревизии), повтор прошёл. (2) перенос и правка текста не отправленного слота вместе с добавлением теперь сохраняются (200, `saveReport.moved`): текст отказа из сценария заменён срезами 298–301, отказ `UNSENT_SLOT_CHANGE` в этом пути не воспроизводится. (3) двойной одновременный PATCH: второй запрос 409 `CROSS_PROMOTION_PLAN_HELD` («Этот ВП сейчас изменяется» в ru-каталоге веба), первый 200, сохранён один слот (дважды). Один раз победивший запрос получил 400 `TELEGRAM_POST_PUBLISH_FAILED` с сырым текстом Prisma («Transaction not found»), слот не сохранён, остался осиротевший managed post FAILED: вынесено в задачу 303. Очистка: ВП удалён DELETE плана, ZZ-287 в списке планов 0, managed-посты плана 404 (ID: cmxuyhd1l00150con71a8o0ii, cmxuyhirw00180coniskqgx5p, cmxuyog0l002p0con427tgy6k, cmxuypbh6002y0conek06a5xz, cmxuyq08i00390con87welett, cmxuyqwu900070cmobr4ud6or, cmxuyr6fw000c0cmocbfhilxx). НЕ удалён: осиротевший FAILED-пост cmxuyqgsy003h0coni82203y4 в «Test 2» (DELETE даёт 500, в Telegram не отправлялся). Окно ±30 минут от публикаций соблюдено (21:55–22:15Z). Не проверено через UI.
