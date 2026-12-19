@@ -1431,11 +1431,21 @@ describe("SaleDetailsModal", () => {
     ]);
   });
 
-  it("saves a zero payment and zero prices when the free placement switch is on", async () => {
+  it("has no free switch in the deal form, only in the finance transaction editor", async () => {
+    const user = userEvent.setup();
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={vi.fn()} onAction={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Free placement" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Free" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    expect(screen.getByRole("button", { name: "Free" })).toBeVisible();
+  });
+
+  it("saves a zero payment and zero prices when the free switch of the finance transaction is on", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
-    await user.click(screen.getByRole("button", { name: "Free placement" }));
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
     expect(screen.getByText(/Payments will be set to 0/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
