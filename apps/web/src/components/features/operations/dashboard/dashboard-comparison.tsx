@@ -10,7 +10,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   ChartNoAxesCombined,
-  ShoppingCart,
 } from "lucide-react";
 import { Card, FormField, Select } from "@/components/ui/primitives";
 import { formatFinanceAmount } from "@/lib/features/finance/money";
@@ -22,7 +21,6 @@ import {
   toneClass,
 } from "./dashboard-metric-direction";
 import { DashboardRequestPriceInput } from "./dashboard-request-price-input";
-import { DashboardSalesDestinationChart } from "./dashboard-sales-destination-chart";
 
 type Metric = {
   key: keyof DashboardComparisonMetrics;
@@ -248,14 +246,6 @@ export function DashboardComparison({
         (period) => getMetrics(period)?.[metric.key] ?? null,
       ),
     }));
-  const selectedPeriodSales = data.periods[0]?.sales;
-  const salesFields = [
-    ["sold", "Продано реклам", "Ads sold", false],
-    ["internal", "Внутренние размещения", "Internal placements", false],
-    ["external", "Внешние размещения", "External placements", false],
-    ["averageCheck", "Средний чек", "Average check", true],
-    ["repeatClients", "Повторные клиенты", "Repeat clients", false],
-  ] as const;
   return (
     <>
       <Card className="space-y-4">
@@ -333,31 +323,6 @@ export function DashboardComparison({
             : "Unsubscribes are actual departures, always negative or zero. Break-even investment is the cost of replacing net audience decline at the currently saved request price for every period. Reach uses measured posts only."}
         </p>
       </Card>
-      {data.periods.some((period) => period.sales) && (
-        <Card className="space-y-4">
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-            <ShoppingCart size={18} className="text-sky-300" />
-            {ru ? "Продажи рекламы" : "Advertising sales"}
-          </h2>
-          {selectedPeriodSales && (
-            <DashboardSalesDestinationChart
-              external={selectedPeriodSales.external}
-              internal={selectedPeriodSales.internal}
-            />
-          )}
-          <ComparisonTable
-            rows={salesFields.map(([key, labelRu, labelEn, money]) => ({
-              key,
-              label: ru ? labelRu : labelEn,
-              money,
-              values: data.periods.map((period) => period.sales?.[key] ?? null),
-            }))}
-            periods={data.periods}
-            currency={data.currency}
-            ru={russian}
-          />
-        </Card>
-      )}
     </>
   );
 }
