@@ -128,7 +128,7 @@ export class ContentAgentService implements OnModuleInit {
       retentionAlert: (insights.churnRatio ?? 0) >= CHURN_ALERT_RATIO,
     };
     const hours = insights.bestHoursUtc.map((h) => `${h}:00`).join(', ');
-    return this.runner.run({
+    const decision = await this.runner.run({
       workspaceId,
       agentKey: CONTENT_AGENT_KEY,
       tool: CONTENT_PLAN_TOOL,
@@ -139,6 +139,8 @@ export class ContentAgentService implements OnModuleInit {
       budgetLeft: null,
       input: { insights, plan } as unknown as Prisma.InputJsonValue,
     });
+    // At L1 the runner only journals; the plan is returned so a screen can show it.
+    return { plan, decision };
   }
 
   /** Checks a draft against the last learned insights; advice only, the draft is never changed or sent. */
@@ -178,7 +180,10 @@ export class ContentAgentService implements OnModuleInit {
     telegramChannelId: string,
     topic: string,
   ) {
-    const insights = await this.previousInsights(workspaceId, telegramChannelId);
+    const insights = await this.previousInsights(
+      workspaceId,
+      telegramChannelId,
+    );
     const budget = await this.prisma.telegramAiPostingSettings.findFirst({
       where: { workspaceId, telegramChannelId },
       select: { aiDailyBudget: true, aiMonthlyBudget: true },
@@ -190,7 +195,9 @@ export class ContentAgentService implements OnModuleInit {
       insights?.mediaLift && insights.mediaLift > 1
         ? 'Posts with media performed better: write a caption that fits an image.'
         : '',
-      hours ? `Best publishing hours (UTC) were ${hours}; do not mention them.` : '',
+      hours
+        ? `Best publishing hours (UTC) were ${hours}; do not mention them.`
+        : '',
       UNTRUSTED_DATA_RULE,
     ]
       .filter(Boolean)
