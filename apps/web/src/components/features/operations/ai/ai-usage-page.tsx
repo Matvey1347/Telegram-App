@@ -32,7 +32,7 @@ export function AiUsagePage() {
   });
   const workspaceId = me.data?.workspace.id ?? "";
   const permissions = aiPermissions(me.data?.workspace.access);
-  const activeTab = permissions.view ? tab : "config";
+  const activeTab = permissions.view || tab === "content" ? tab : "config";
   const scopedFilter = { ...filter, workspaceId };
   const query = useQuery({
     queryKey: aiKeys.usage(workspaceId, scopedFilter),

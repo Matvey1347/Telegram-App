@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/select";
@@ -13,6 +13,14 @@ import {
 } from "@/lib/features/operations/ai-api";
 import { useAiText } from "./ai-copy";
 
+type Snapshot = {
+  channel: string;
+  version: number;
+  topic: string;
+  text: string;
+  hasMedia: boolean;
+};
+
 /** Advice-only screen for the content agent: plan, draft generation and draft check. */
 export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
   const t = useAiText();
@@ -22,6 +30,12 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
   const [hasMedia, setHasMedia] = useState(false);
   const [plan, setPlan] = useState<ContentAgentPlan | null>(null);
   const [check, setCheck] = useState<ContentDraftCheckView | null>(null);
+  // Answers that arrive after the channel or draft changed must not overwrite newer state.
+  const channelRef = useRef("");
+  const draftVersion = useRef(0);
+  const isCurrent = (snap: { channel: string; version: number }) =>
+    channelRef.current === snap.channel &&
+    draftVersion.current === snap.version;
   const channels = useQuery({
     queryKey: telegramChannelKeys.list(false, true),
     queryFn: telegramChannelsApi.list,
@@ -29,26 +43,44 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
     staleTime: 300_000,
     refetchOnWindowFocus: false,
   });
+  const snapshot = () => ({
+    channel: channelId,
+    version: draftVersion.current,
+    topic,
+    text,
+    hasMedia,
+  });
   const advise = useMutation({
-    mutationFn: () => contentAgentApi.advise(channelId),
-    onSuccess: (data) => setPlan(data.plan),
+    mutationFn: (snap: Snapshot) =>
+      contentAgentApi.advise(snap.channel).then((data) => ({ data, snap })),
+    onSuccess: ({ data, snap }) => {
+      if (channelRef.current === snap.channel) setPlan(data.plan);
+    },
   });
   const generate = useMutation({
-    mutationFn: () =>
-      contentAgentApi.generateDraft({ telegramChannelId: channelId, topic }),
-    onSuccess: (data) => {
+    mutationFn: (snap: Snapshot) =>
+      contentAgentApi
+        .generateDraft({ telegramChannelId: snap.channel, topic: snap.topic })
+        .then((data) => ({ data, snap })),
+    onSuccess: ({ data, snap }) => {
+      if (!isCurrent(snap)) return;
+      draftVersion.current += 1;
       setText(data.draft);
       setCheck(data.check);
     },
   });
   const verify = useMutation({
-    mutationFn: () =>
-      contentAgentApi.checkDraft({
-        telegramChannelId: channelId,
-        text,
-        hasMedia,
-      }),
-    onSuccess: (data) => setCheck(data.check),
+    mutationFn: (snap: Snapshot) =>
+      contentAgentApi
+        .checkDraft({
+          telegramChannelId: snap.channel,
+          text: snap.text,
+          hasMedia: snap.hasMedia,
+        })
+        .then((data) => ({ data, snap })),
+    onSuccess: ({ data, snap }) => {
+      if (isCurrent(snap)) setCheck(data.check);
+    },
   });
   if (!canManage)
     return (
@@ -67,6 +99,8 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
         <Select
           value={channelId}
           onChange={(event) => {
+            channelRef.current = event.target.value;
+            draftVersion.current += 1;
             setChannelId(event.target.value);
             setPlan(null);
             setCheck(null);
@@ -82,7 +116,7 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
       </label>
       <Button
         disabled={!channelId || advise.isPending}
-        onClick={() => advise.mutate()}
+        onClick={() => advise.mutate(snapshot())}
       >
         {t("Get plan")}
       </Button>
@@ -110,7 +144,7 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
         </label>
         <Button
           disabled={!channelId || !topic.trim() || generate.isPending}
-          onClick={() => generate.mutate()}
+          onClick={() => generate.mutate(snapshot())}
         >
           {t("Generate draft")}
         </Button>
@@ -122,6 +156,7 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
           maxLength={20000}
           value={text}
           onChange={(e) => {
+            draftVersion.current += 1;
             setText(e.target.value);
             setCheck(null);
           }}
@@ -132,6 +167,7 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
           type="checkbox"
           checked={hasMedia}
           onChange={(e) => {
+            draftVersion.current += 1;
             setHasMedia(e.target.checked);
             setCheck(null);
           }}
@@ -141,7 +177,7 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
       <Button
         variant="secondary"
         disabled={!channelId || verify.isPending}
-        onClick={() => verify.mutate()}
+        onClick={() => verify.mutate(snapshot())}
       >
         {t("Check draft")}
       </Button>

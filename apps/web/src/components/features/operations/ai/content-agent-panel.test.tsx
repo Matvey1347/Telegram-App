@@ -77,3 +77,29 @@ describe("ContentAgentPanel", () => {
     });
   });
 });
+
+describe("ContentAgentPanel stale answers", () => {
+  it("drops a check result when the draft changed while it was running", async () => {
+    let resolve!: (value: unknown) => void;
+    mocks.checkDraft.mockReturnValue(new Promise((r) => (resolve = r)));
+    mount();
+    await waitFor(() => expect(mocks.list).toHaveBeenCalled());
+    fireEvent.click(
+      screen.getByRole("button", { expanded: false, name: /Channel|—/ }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Main" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check draft" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Draft" }), {
+      target: { value: "new" },
+    });
+    resolve({
+      check: {
+        ok: false,
+        issues: [{ code: "X", severity: "error", message: "Old result" }],
+      },
+    });
+    await waitFor(() => expect(mocks.checkDraft).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("Old result")).toBeNull();
+  });
+});
