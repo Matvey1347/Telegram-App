@@ -231,27 +231,10 @@ export class CrossPromotionPlansController {
     throw retiredStreamRoute(':id/reschedule-jobs');
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post(':id/publish-now-stream')
-  @VpPermission('posts.publish', 'advertising.editAny')
-  @UseInterceptors(CrossPromotionPlanHold)
-  replaceAndPublishNow(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: CreateCrossPromotionPlanDto,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.publish_now_stream',
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.replaceAndPublishNow(
-          user.sub,
-          id,
-          dto,
-          onProgress,
-          signal,
-        ),
-    });
+  retiredPublishNowStream() {
+    throw retiredStreamRoute(':id/publish-now-jobs');
   }
 
   @Patch(':id/publications/:publicationId/telegram')
