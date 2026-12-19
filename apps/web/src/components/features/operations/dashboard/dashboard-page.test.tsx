@@ -21,7 +21,8 @@ import {
 } from "@/lib/api";
 import DashboardRoute from "@/app/(internal)/page";
 import { DashboardOverview } from "./dashboard-page";
-import { cashDifference } from "./dashboard-cash-difference";
+import { channelRecovery, operatingResult } from "./dashboard-cash-difference";
+import { I18nProvider } from "@/providers/i18n-provider";
 import {
   currentCalendarMonthPeriod,
   currentCalendarWeekPeriod,
@@ -32,6 +33,7 @@ vi.mock("@/components/layout/app-shell", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
+  usePathname: () => "/",
 }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
@@ -204,27 +206,70 @@ describe("dashboard", () => {
       displayCurrency: "USD",
     }));
   });
-  it("shows one big cash-vs-earned difference and explains it in a modal", () => {
-    render(<DashboardOverview data={{
-      ...summary,
-      advertisingRevenueForPeriod: 8533.86,
-      cashFlowForPeriod: { income: 7500, expenses: 100, net: 7400, advertising: 7253.86 },
-    }} />);
-    const big = screen.getByTestId("cash-difference");
-    expect(big).toHaveTextContent("-1,280.00");
-    expect(big.className).toContain("text-rose-300");
-    for (const gone of ["Money received", "Net operating cash flow", "of which advertising"])
-      expect(screen.queryByText(gone)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "How the difference is calculated" }));
-    const dialog = screen.getByRole("dialog");
-    for (const text of ["Money received", "of which advertising", "Money spent", "Net operating cash flow"])
-      expect(within(dialog).getByText(text)).toBeVisible();
-    expect(within(dialog).getByText(/Difference = cash received from ads/)).toBeVisible();
+  const cashData = (earned: number, expenses: number) => ({
+    ...summary,
+    advertisingRevenueForPeriod: earned,
+    cashFlowForPeriod: { income: 9999, expenses, net: 9999 - expenses, advertising: 1 },
+  });
+  const comparisonPeriod = (overall: Partial<DashboardComparison["periods"][number]["overall"]>) => ({
+    ...comparison.periods[0],
+    overall: { ...comparison.periods[0].overall, ...overall },
   });
 
-  it("computes the difference as ad cash received minus ad revenue earned", () => {
-    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130, advertising: 120 } })).toBe(20);
-    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130 } })).toBeNull();
+  it("shows earned minus spent as one big result with the formula in a modal", () => {
+    render(<DashboardOverview data={cashData(7500, 13000)} />);
+    const big = screen.getByTestId("cash-difference");
+    expect(big).toHaveTextContent("-5,500.00");
+    expect(big.className).toContain("text-rose-300");
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(within(card).getByText("Money spent")).toBeVisible();
+    expect(within(card).getByText("Ad revenue earned")).toBeVisible();
+    for (const gone of ["Money received", "Net operating cash flow", "of which advertising", "Difference"])
+      expect(screen.queryByText(gone)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "How the result is calculated" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Result = ad revenue earned − expenses/)).toBeVisible();
+  });
+
+  it("shows a positive result in green", () => {
+    render(<DashboardOverview data={cashData(9000, 4000)} />);
+    expect(screen.getByTestId("cash-difference")).toHaveTextContent("+5,000.00");
+    expect(screen.getByTestId("cash-difference").className).toContain("text-emerald-300");
+  });
+
+  it("computes the result as ad revenue earned minus expenses", () => {
+    expect(operatingResult({ advertisingRevenueForPeriod: 7500, cashFlowForPeriod: { income: 0, expenses: 13000, net: 0 } })).toBe(-5500);
+    expect(operatingResult({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: undefined })).toBeNull();
+    expect(operatingResult({ advertisingRevenueForPeriod: undefined, cashFlowForPeriod: { income: 0, expenses: 1, net: 0 } })).toBeNull();
+  });
+
+  it("estimates unsubscribes and the inflow needed to restore the channel", () => {
+    expect(channelRecovery({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })).toEqual({ unsubscribed: 40, requests: 30, cost: 300 });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: null, breakEvenInvestment: null })).toEqual({ unsubscribed: 5, requests: null, cost: null });
+    expect(channelRecovery({ unsubscribed: null, requestPrice: 10, breakEvenInvestment: null })).toBeNull();
+    expect(channelRecovery(undefined)).toBeNull();
+  });
+
+  it("renders unsubscribes and the amount to restore, or an explicit no-data note", () => {
+    const { rerender } = render(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} />);
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(within(card).getByText("Unsubscribes")).toBeVisible();
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("40");
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("30");
+    rerender(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: null })} />);
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("No data");
+  });
+
+  it("labels the card in Russian", () => {
+    render(
+      <I18nProvider initialLocale="ru">
+        <DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} />
+      </I18nProvider>,
+    );
+    const card = screen.getByTestId("operating-cash-flow");
+    for (const text of ["Расходы", "Заработано с рекламы", "Отписки"]) expect(within(card).getByText(text)).toBeVisible();
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("30");
+    fireEvent.click(screen.getByRole("button", { name: "Как считается результат" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Результат = заработано с рекламы − расходы/)).toBeVisible();
   });
 
   it("renders the thick sales mix ring for the selected period on the dashboard route", async () => {

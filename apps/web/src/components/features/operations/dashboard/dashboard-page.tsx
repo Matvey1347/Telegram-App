@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { DashboardRequestPrice } from "@telegram-system/shared";
+import type { DashboardComparisonPeriod, DashboardRequestPrice } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Megaphone, WalletCards } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
@@ -139,7 +139,7 @@ function DashboardPageContent() {
           periods={comparison.data?.periods}
           loading={comparison.isLoading}
         />
-        <DashboardOverview data={summary.data} />
+        <DashboardOverview data={summary.data} comparison={comparison.data?.periods[0]} />
         {summary.data?.displayMoney?.financeMix && (
           <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
         )}
@@ -181,11 +181,11 @@ function DashboardPageContent() {
   );
 }
 
-export function DashboardOverview({ data }: { data?: DashboardSummary }) {
-  return data ? <DashboardMetrics data={data} /> : null;
+export function DashboardOverview({ data, comparison }: { data?: DashboardSummary; comparison?: DashboardComparisonPeriod }) {
+  return data ? <DashboardMetrics data={data} comparison={comparison} /> : null;
 }
 
-function DashboardMetrics({ data }: { data: DashboardSummary }) {
+function DashboardMetrics({ data, comparison }: { data: DashboardSummary; comparison?: DashboardComparisonPeriod }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const primaryCurrency = data.primaryCurrency ?? "USD";
   const money = (
@@ -212,7 +212,7 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
           </div>
         </Card>
       )}
-      <DashboardCashDifference data={data} />
+      <DashboardCashDifference data={data} comparison={comparison} />
       {data.accountBalances && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
