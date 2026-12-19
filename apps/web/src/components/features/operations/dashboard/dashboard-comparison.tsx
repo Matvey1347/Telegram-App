@@ -10,14 +10,17 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   ChartNoAxesCombined,
-  ShoppingCart,
 } from "lucide-react";
 import { Card, FormField, Select } from "@/components/ui/primitives";
 import { formatFinanceAmount } from "@/lib/features/finance/money";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
+import {
+  deltaTone,
+  directionHint,
+  toneClass,
+} from "./dashboard-metric-direction";
 import { DashboardRequestPriceInput } from "./dashboard-request-price-input";
-import { DashboardSalesDestinationChart } from "./dashboard-sales-destination-chart";
 
 type Metric = {
   key: keyof DashboardComparisonMetrics;
@@ -47,6 +50,8 @@ const METRICS: Metric[] = [
 
 type ComparisonRow = {
   key: string;
+  /** Present for metrics with a known good direction; colours the delta. */
+  metricKey?: keyof DashboardComparisonMetrics;
   label: string;
   values: (number | null)[];
   money?: boolean;
@@ -158,7 +163,19 @@ function ComparisonTable({
                       </span>
                     )}
                     {delta != null && (
-                      <span className="mt-1 flex items-center justify-end gap-1 text-xs text-neutral-400">
+                      <span
+                        data-testid={`delta-${row.key}-${index}`}
+                        title={
+                          row.metricKey
+                            ? directionHint(row.metricKey, ru)
+                            : undefined
+                        }
+                        className={`mt-1 flex items-center justify-end gap-1 text-xs ${
+                          row.metricKey
+                            ? toneClass(deltaTone(row.metricKey, delta))
+                            : "text-neutral-400"
+                        }`}
+                      >
                         {delta > 0 ? (
                           <ArrowUpRight size={13} aria-hidden />
                         ) : delta < 0 ? (
@@ -212,6 +229,7 @@ export function DashboardComparison({
   ) =>
     METRICS.map((metric) => ({
       key: metric.key,
+      metricKey: metric.key,
       label: ru ? metric.ru : metric.en,
       money: metric.money,
       coverage:
@@ -228,14 +246,6 @@ export function DashboardComparison({
         (period) => getMetrics(period)?.[metric.key] ?? null,
       ),
     }));
-  const selectedPeriodSales = data.periods[0]?.sales;
-  const salesFields = [
-    ["sold", "Продано реклам", "Ads sold", false],
-    ["internal", "Внутренние размещения", "Internal placements", false],
-    ["external", "Внешние размещения", "External placements", false],
-    ["averageCheck", "Средний чек", "Average check", true],
-    ["repeatClients", "Повторные клиенты", "Repeat clients", false],
-  ] as const;
   return (
     <>
       <Card className="space-y-4">
@@ -247,8 +257,8 @@ export function DashboardComparison({
             </h2>
             <p className="mt-1 text-sm text-neutral-400">
               {ru
-                ? "Три сопоставимых периода. Рекламная выручка учитывается по датам размещений, включая оплаченные запланированные размещения. Под значением — изменение к предыдущему. «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
-                : "Three comparable periods. Advertising revenue follows placement dates, including scheduled paid placements. Each value shows its change versus the preceding period. A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
+                ? "Три сопоставимых периода. Рекламная выручка учитывается по датам размещений, включая оплаченные запланированные размещения. Под значением — изменение к предыдущему: зелёное — к лучшему, красное — к худшему (для цены заявки и вложений рост красный). «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
+                : "Three comparable periods. Advertising revenue follows placement dates, including scheduled paid placements. Each value shows its change versus the preceding period; green is a good change, red a bad one (for cost metrics a rise is red). A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
             </p>
           </div>
           <DashboardRequestPriceInput
@@ -313,31 +323,6 @@ export function DashboardComparison({
             : "Unsubscribes are actual departures, always negative or zero. Break-even investment is the cost of replacing net audience decline at the currently saved request price for every period. Reach uses measured posts only."}
         </p>
       </Card>
-      {data.periods.some((period) => period.sales) && (
-        <Card className="space-y-4">
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-            <ShoppingCart size={18} className="text-sky-300" />
-            {ru ? "Продажи рекламы" : "Advertising sales"}
-          </h2>
-          {selectedPeriodSales && (
-            <DashboardSalesDestinationChart
-              external={selectedPeriodSales.external}
-              internal={selectedPeriodSales.internal}
-            />
-          )}
-          <ComparisonTable
-            rows={salesFields.map(([key, labelRu, labelEn, money]) => ({
-              key,
-              label: ru ? labelRu : labelEn,
-              money,
-              values: data.periods.map((period) => period.sales?.[key] ?? null),
-            }))}
-            periods={data.periods}
-            currency={data.currency}
-            ru={russian}
-          />
-        </Card>
-      )}
     </>
   );
 }

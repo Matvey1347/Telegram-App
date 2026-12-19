@@ -74,7 +74,6 @@ describe('CrossPromotionPlansController', () => {
       'POST :id/merge',
       'POST :id/publications/:publicationId/channels/:channelId/replace-schedule',
       'POST :id/publications/:publicationId/publish-now-stream',
-      'POST :id/publish-now-stream',
     ]);
   });
 
@@ -84,6 +83,8 @@ describe('CrossPromotionPlansController', () => {
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
       'POST :id/publish-now-jobs',
+      // Retired: answers 410 and touches nothing.
+      'POST :id/publish-now-stream',
       'POST :id/refresh-invite-links',
       // Admission of a job: refused by the job layer while the plan is held.
       'POST :id/reschedule-jobs',
@@ -266,13 +267,13 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     busy.set('plan-1', 'job-7');
 
     await http()
-      .post('/cross-promotion-plans/plan-1/publish-now-stream')
+      .post('/cross-promotion-plans/plan-1/publications/p1/publish-now-stream')
       .expect('Content-Type', /json/)
       .expect(409, refusal('job-7'));
     expect(stream.stream).not.toHaveBeenCalled();
 
     await http()
-      .post('/cross-promotion-plans/plan-2/publish-now-stream')
+      .post('/cross-promotion-plans/plan-2/publications/p1/publish-now-stream')
       .expect(200, { stream: true });
   });
 
@@ -281,6 +282,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       ['/cross-promotion-plans/schedule-stream', 'schedule-jobs'],
       ['/cross-promotion-plans/plan-1/resume-stream', ':id/resume-jobs'],
       ['/cross-promotion-plans/plan-1/schedule-stream', ':id/reschedule-jobs'],
+      ['/cross-promotion-plans/plan-1/publish-now-stream', ':id/publish-now-jobs'],
     ]) {
       await http()
         .post(path)
