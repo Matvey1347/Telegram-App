@@ -131,6 +131,11 @@ const keys: Record<string, TranslationKey> = {
   "Draft is fine.": "contentAgent.k12",
   "Content agent request failed. Retry.": "contentAgent.k13",
   "Draft has media": "contentAgent.k14",
+  "Text is empty": "contentAgent.m0",
+  "Text is longer than the Telegram limit": "contentAgent.m1",
+  "Publish at the best UTC hours if you can": "contentAgent.m2",
+  "Posts with media get more views in this channel": "contentAgent.m3",
+  "Channels could not be loaded.": "contentAgent.m4",
 };
 export function useAiText() {
   const i18n = useOptionalI18n();
