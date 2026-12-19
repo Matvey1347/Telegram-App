@@ -114,7 +114,7 @@ export class TelegramPostBatchesController {
     @Param('postId') postId: string,
     @Body() dto: ImportTelegramPostBatchPostDto,
   ) {
-    await this.authorization.require(user.sub, 'posts.create');
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.command.importPost(user.sub, id, postId, dto);
   }
 
