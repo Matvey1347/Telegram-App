@@ -25,6 +25,10 @@ test("rejects unknown status, project and missing fields", () => {
   assert.throws(() => parseTask("---\nid: 1\n---\n"), /missing title/);
 });
 
+test("accepts backlog tasks", () => {
+  assert.equal(parseTask(task({ status: "backlog" })).status, "backlog");
+});
+
 test("repository tasks load and the roadmap table is in sync", () => {
   const tasks = loadTasks();
   assert.ok(tasks.some((t) => t.project === "groshly"));

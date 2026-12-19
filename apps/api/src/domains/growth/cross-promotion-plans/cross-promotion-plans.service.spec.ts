@@ -272,7 +272,7 @@ describe('CrossPromotionPlansService', () => {
     );
     const first = await service.claimRescheduling('user-1', plan.id, payload);
     await expect(service.claimRescheduling('user-1', plan.id)).rejects.toThrow(
-      'already being changed',
+      'being changed right now',
     );
     now.mockReturnValue(Date.now() + 5 * 60_000 + 1);
     const edited = {
@@ -309,9 +309,9 @@ describe('CrossPromotionPlansService', () => {
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(plan as never);
     await expect(
       service.placementsForReschedule('user-1', plan.id),
-    ).rejects.toThrow('This promotion is already being rescheduled');
+    ).rejects.toThrow('This promotion is being changed right now');
     await expect(service.claimRescheduling('user-1', plan.id)).rejects.toThrow(
-      'already being changed',
+      'being changed right now',
     );
     await expect(
       service.claimRescheduling('user-1', plan.id, edited),

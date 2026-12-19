@@ -1,9 +1,6 @@
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { saveRefusal } from './cross-promotion-save-refusal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import type { CreateCrossPromotionPlanDto } from './dto';
@@ -39,7 +36,10 @@ export type CompletedSaveAddition = {
   claim?: {
     previousStatus: 'SCHEDULED' | 'ACTIVE' | 'COMPLETED';
     revision: number;
+    token: string;
   };
+  /** Slots (`publication:channel`) whose time or content Telegram already took. */
+  applied?: ReadonlySet<string>;
 };
 
 /** Corrects history in the database only; unsent publications keep Telegram's schedule (guard). */
@@ -62,6 +62,8 @@ export async function saveCompletedPlan(
       publicationPost: true,
       publisherChannelIds: true,
       revision: true,
+      claimType: true,
+      claimToken: true,
     },
   });
   if (!existing) throw new NotFoundException('Cross-promotion plan not found');
@@ -69,18 +71,17 @@ export async function saveCompletedPlan(
   if (
     claim &&
     existing.status === 'RESCHEDULING' &&
-    existing.revision === claim.revision
+    existing.revision === claim.revision &&
+    existing.claimType === 'ADDITION' &&
+    existing.claimToken === claim.token
   )
     existing.status = claim.previousStatus;
-  else if (addition.links.length)
+  else if (claim || addition.links.length)
     // Posts were scheduled for a claim that is gone: never record them.
-    throw new ConflictException(
-      'The promotion changed while saving. Reload it and try again.',
-    );
-  if (
-    existing.status === 'CANCELLED' ||
-    existing.scheduledAt.getTime() > Date.now()
-  ) {
+    throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
+  if (existing.status === 'CANCELLED')
+    throw saveRefusal('CROSS_PROMOTION_PLAN_CANCELLED');
+  if (existing.scheduledAt.getTime() > Date.now()) {
     throw new BadRequestException(
       'Only historical promotions can be updated without rescheduling',
     );
@@ -104,6 +105,7 @@ export async function saveCompletedPlan(
     dto,
     Date.now(),
     addition.links,
+    addition.applied,
   );
   const normalized = await validatePlanInput(prisma, workspaceId, dto);
   const nextDeletionAt = nextPublisherDeletionAt(dto.publicationPost);
@@ -152,7 +154,16 @@ export async function saveCompletedPlan(
     },
   );
   const write = prisma.crossPromotionPlan.update({
-    where: { id, revision: existing.revision },
+    where: {
+      id,
+      workspaceId,
+      revision: existing.revision,
+      ...(claim && {
+        status: 'RESCHEDULING',
+        claimType: 'ADDITION',
+        claimToken: claim.token,
+      }),
+    },
     data: {
       advertiserId: dto.advertiserId || null,
       partnerTelegramUsername: dto.partnerTelegramUsername?.trim() || null,
@@ -165,6 +176,11 @@ export async function saveCompletedPlan(
       baselineTargetCounters,
       trackingEndsAt: dto.trackingEndsAt ? new Date(dto.trackingEndsAt) : null,
       status: remainsActive ? 'ACTIVE' : 'COMPLETED',
+      ...(claim && {
+        claimType: null,
+        claimToken: null,
+        claimPreviousStatus: null,
+      }),
       nextDueAt: nextDeletionAt,
       lastError: null,
     },

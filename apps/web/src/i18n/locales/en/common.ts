@@ -169,6 +169,21 @@ const common = {
   "aiUsage.copy.83": "Usage could not be loaded. Check the date range and retry.",
   "aiUsage.configuration_could_not_be_loaded": "Configuration could not be loaded.",
   "aiUsage.requests_could_not_be_loaded": "Requests could not be loaded.",
+  "contentAgent.k0": "Content agent",
+  "contentAgent.k1": "Advice only. Nothing is published or scheduled from this screen.",
+  "contentAgent.k2": "Channel",
+  "contentAgent.k3": "Get plan",
+  "contentAgent.k4": "Best UTC hours",
+  "contentAgent.k5": "Not enough post results yet.",
+  "contentAgent.k6": "Posts with media do better.",
+  "contentAgent.k7": "Subscribers leave often; check content and traffic.",
+  "contentAgent.k8": "Topic",
+  "contentAgent.k9": "Generate draft",
+  "contentAgent.k10": "Draft",
+  "contentAgent.k11": "Check draft",
+  "contentAgent.k12": "Draft is fine.",
+  "contentAgent.k13": "Content agent request failed. Retry.",
+  "contentAgent.k14": "Draft has media",
   "aiUsage.sales_usage_could_not_be_loaded": "Sales usage could not be loaded.",
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
@@ -462,6 +477,8 @@ const common = {
   "workspaceJobs.result.FAILED": "Not completed: {completed} of {total} done",
   "workspaceJobs.result.CANCELLED": "Stopped: {completed} of {total} done",
   "common.premiumEmoji": "Telegram Premium emoji",
+  "telegram.posts.error.generic":
+    "Could not complete this Telegram posts action.",
   "common.error.generic": "Something went wrong. Please try again.",
   "common.error.server":
     "The server could not complete this action. Please try again.",
@@ -493,6 +510,12 @@ const common = {
     "Enter a valid publication date and time.",
   "telegramPosts.errors.scheduleInPast":
     "Publication time must be in the future.",
+  "telegramPosts.errors.scheduleDuplicate":
+    "An identical post is already scheduled for this channel at this time. Change the time or the text.",
+  "telegramPosts.errors.scheduleInProgress":
+    "This post is already being scheduled. Wait a minute and check the result.",
+  "telegramPosts.errors.changedDuringScheduling":
+    "The post changed while it was being scheduled. Refresh the page and try again.",
   "telegramPosts.errors.publicationSlotInvalid":
     "The publication slot is unavailable or does not match the selected time.",
   "telegramPosts.errors.publicationSlotOccupied":
@@ -545,11 +568,19 @@ const common = {
   "telegramPosts.errors.mediaTooLarge": "An image is too large.",
   "telegramPosts.errors.mediaInvalid": "Telegram could not process an image.",
   "telegramPosts.errors.crossPromotionUnsentSlotChange":
-    "This post has not been published yet, so it can't be moved or removed with this save. Change it in the post's own schedule so Telegram is updated too.",
+    "This post has not been published yet, so it can't be changed with this save. Change it in the post's own schedule so Telegram is updated too.",
   "telegramPosts.errors.crossPromotionPlanNotFound":
     "This promotion no longer exists.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "This promotion is being changed right now. Try again in a moment.",
+  "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
+    "Telegram could not confirm removal. The promotion was kept; please try again.",
+  "telegramPosts.errors.crossPromotionPlanCancelled":
+    "This promotion is cancelled and can no longer be edited.",
+  "telegramPosts.errors.crossPromotionPlanChanged":
+    "The promotion changed while you were editing. Reload it and try again.",
+  "telegramPosts.saveReport.partial":
+    "Saved, but Telegram did not confirm {failed} of {total} channel changes. Those slots keep their previous time or text; save again to retry.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "The promotion is busy right now. Try again in a moment.",
   "telegramPosts.errors.crossPromotionNotSchedulable":

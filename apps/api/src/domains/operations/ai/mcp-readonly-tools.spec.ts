@@ -5,6 +5,8 @@ const readers = (): McpReaders => ({
   listChannels: jest.fn().mockResolvedValue([{ id: 'c1' }]),
   listAdCampaigns: jest.fn().mockResolvedValue([{ id: 'k1' }]),
   listDeals: jest.fn().mockResolvedValue([]),
+  listPublications: jest.fn().mockResolvedValue([]),
+  listChannelMetrics: jest.fn().mockResolvedValue([]),
 });
 
 const call = (server: McpReadonlyServer, name: string, args = {}) =>
@@ -30,9 +32,19 @@ describe('registerMcpReadTools', () => {
     const names = (list?.result as { tools: { name: string }[] }).tools.map(
       (t) => t.name,
     );
-    expect(names).toEqual(['list_channels', 'list_ad_campaigns', 'list_deals']);
+    expect(names).toEqual([
+      'list_channels',
+      'list_ad_campaigns',
+      'list_deals',
+      'list_publications',
+      'list_channel_metrics',
+    ]);
     await call(server, 'list_channels', { limit: 5 });
     expect(r.listChannels).toHaveBeenCalledWith('w1', { limit: 5 });
+    await call(server, 'list_publications');
+    expect(r.listPublications).toHaveBeenCalledWith('w1', { limit: 20 });
+    await call(server, 'list_channel_metrics', { limit: 9 });
+    expect(r.listChannelMetrics).toHaveBeenCalledWith('w1', { limit: 9 });
   });
 
   it('caps the page size and rejects a workspace argument', async () => {

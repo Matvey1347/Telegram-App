@@ -56,6 +56,7 @@ function historicalPlan(
     scheduledAt: new Date(past),
     updatedAt: new Date(1),
     revision: 1,
+    claimType: 'ADDITION', claimToken: 'test-token',
     baselineTargetCounters: [],
     publisherChannelIds: ['publisher-1'],
     publicationPost: {
@@ -133,7 +134,7 @@ function historicalPlan(
       publicationPost: { ...content, publisherPublications },
     } as never, {
       links: addedLinks,
-      ...(claimed && addedLinks.length > 0 && { claim: { previousStatus: 'SCHEDULED' as const, revision: 1 } }),
+      ...(claimed && addedLinks.length > 0 && { claim: { previousStatus: 'SCHEDULED' as const, revision: 1, token: 'test-token' } }),
     });
   return { save, prisma, current, service };
 }
@@ -141,6 +142,189 @@ function historicalPlan(
 const first = publication('first', 'publisher-1', past);
 
 describe('updateCompleted keeps unsent publications in Telegram', () => {
+
+  it('refuses to record a scheduled post after another request takes the claim', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      status: 'RESCHEDULING', claimToken: 'new-owner',
+    });
+    await expect(save([first, publication('new', 'publisher-1', future)], [link('new-post', 'new')]))
+      .rejects.toMatchObject({ response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' } });
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['move', 'remove', 'edit'])(
+    'preflights an added slot with an unsafe %s before scheduling',
+    async (change) => {
+      const { service } = historicalPlan('SCHEDULED', {
+        status: 'RESCHEDULING',
+      });
+      const existing = publication('second', 'publisher-1', future);
+      const changed =
+        change === 'move'
+          ? publication('second', 'publisher-1', later)
+          : { ...existing, post: { ...content, text: 'Changed' } };
+      const added = publication('third', 'publisher-1', later);
+      const dto = {
+        kind: 'DIRECT_MUTUAL',
+        title: 'Promotion',
+        publisherChannelIds: ['publisher-1'],
+        partnerChannelIds: [],
+        targets: [],
+        scheduledAt: past,
+        publicationPost: {
+          ...content,
+          publisherPublications: [
+            first,
+            ...(change === 'remove' ? [] : [changed]),
+            added,
+          ],
+        },
+      };
+      await expect(
+        service.preflightAddition(
+          'user-1',
+          'plan-1',
+          dto as never,
+          { previousStatus: 'SCHEDULED', revision: 1, token: 'test-token' },
+          [{ publicationId: 'third', placement: added.placements[0] }],
+        ),
+      ).rejects.toThrow(BadRequestException);
+    },
+  );
+
+  it('preflights a future addition when existing slots are unchanged', async () => {
+    const { service } = historicalPlan('SCHEDULED', { status: 'RESCHEDULING' });
+    const added = publication('third', 'publisher-1', later);
+    const dto = {
+      kind: 'DIRECT_MUTUAL',
+      title: 'Promotion',
+      publisherChannelIds: ['publisher-1'],
+      partnerChannelIds: [],
+      targets: [],
+      scheduledAt: past,
+      publicationPost: {
+        ...content,
+        publisherPublications: [
+          first,
+          publication('second', 'publisher-1', future),
+          added,
+        ],
+      },
+    };
+    await expect(
+      service.preflightAddition(
+        'user-1',
+        'plan-1',
+        dto as never,
+        { previousStatus: 'SCHEDULED', revision: 1, token: 'test-token' },
+        [{ publicationId: 'third', placement: added.placements[0] }],
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses preflight when the addition claim is no longer current', async () => {
+    const { service, prisma } = historicalPlan('SCHEDULED');
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(null as never);
+
+    await expect(
+      service.preflightAddition(
+        'user-1',
+        'plan-1',
+        {} as never,
+        { previousStatus: 'SCHEDULED', revision: 1, token: 'test-token' },
+        [],
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+  });
+
+  it.each(['SCHEDULED', 'PUBLISHING', 'FAILED'])(
+    'does not silently save edited text for a %s publication',
+    async (status) => {
+      const { save, prisma } = historicalPlan(status);
+      const edited = {
+        ...publication('second', 'publisher-1', future),
+        post: { ...content, text: 'Edited partner content' },
+      };
+
+      await expect(save([first, edited])).rejects.toThrow(BadRequestException);
+      expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses edited future text when its post binding is missing', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      placementPostIds: [link('post-first', 'first')],
+    });
+    const edited = {
+      ...publication('second', 'publisher-1', future),
+      post: { ...content, text: 'Edited partner content' },
+    };
+
+    await expect(save([first, edited])).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it('saves corrected text for a historical slot without a Telegram post', async () => {
+    const second = publication('second', 'publisher-1', past);
+    const { save, prisma } = historicalPlan('FAILED', {
+      publicationPost: { ...content, publisherPublications: [first, second] },
+      placementPostIds: [link('post-first', 'first')],
+    });
+    const edited = { ...second, post: { ...content, text: 'Changed' } };
+
+    await expect(save([first, edited])).resolves.toBeDefined();
+    expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          publicationPost: expect.objectContaining({
+            publisherPublications: expect.arrayContaining([edited]),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    ['title', { title: 'Other title' }],
+    ['media', { imageUrls: ['https://example.com/a.png'] }],
+    ['buttons', { buttonRows: [[{ text: 'Go', url: 'https://t.me/x' }]] }],
+  ])('refuses a changed %s of a post Telegram still holds', async (_name, change) => {
+    const { save } = historicalPlan('SCHEDULED');
+    const edited = { ...publication('second', 'publisher-1', future), post: { ...content, ...change } };
+
+    await expect(save([first, edited])).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_UNSENT_SLOT_CHANGE' },
+    });
+  });
+
+  it('allows a text correction to a published publication', async () => {
+    const { save } = historicalPlan('SCHEDULED');
+    const corrected = {
+      ...first,
+      post: { ...content, text: 'Corrected history' },
+    };
+
+    await expect(
+      save([corrected, publication('second', 'publisher-1', future)]),
+    ).resolves.toBeDefined();
+  });
+
+  it('refuses edited text on an implicit legacy unsent publication', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      publicationPost: { ...content },
+      placementPostIds: [link('post-second')],
+    });
+    const edited = {
+      ...publication('editor-id', 'publisher-1', past),
+      post: { ...content, text: 'Edited legacy text' },
+    };
+
+    await expect(save([edited])).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
   it.each(['SCHEDULED', 'PUBLISHING', 'FAILED'])(
     'refuses to move a %s publication only in the database',
     async (status) => {

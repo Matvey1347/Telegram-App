@@ -3,7 +3,7 @@ id: 285
 title: Аккаунт владельца самопроизвольно переключается на workspace Test
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 285
 depends: []
 links: hotfix; system-bot
@@ -19,3 +19,5 @@ estimate: 1
 
 Данные на проде (выполнит координатор, не агент): вернуть `currentWorkspaceId` подключений владельца на Business:
 `update "TelegramSystemBotConnection" set "currentWorkspaceId" = '<Business id>' where "userId" = '<owner id>';`
+
+проверено: 2026-12-18 UTC, версия f847e70f9581 (содержит fef6db30f, PR #965), на проде открыт workspace Business владельца: после загрузки, события focus/visibilitychange и перехода /settings → /telegram-bots выбранный workspace остался Business (id cmptsyujx…), на Test не переключился; тестовых данных не создавалось. Не проверено: сценарий повторного подключения бота (confirmLink) — нужен Telegram-клиент, покрыт регрессионным тестом PR.

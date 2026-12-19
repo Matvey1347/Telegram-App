@@ -978,9 +978,16 @@ guard: после проверки входа, до проверки тела з
       повторно не отправляет: `CROSS_PROMOTION_PLACEMENT_NEEDS_CHECK`,
       `retryable: false`. Отката созданных постов, как у потока, нет: итог
       `PARTIAL` называет неудачные каналы.
-    - 12б: маршрут приёма (удаление старых сообщений через вид
-      `cross_promotion.reschedule`, затем публикация), 12в: web, 12г:
-      удаление `publish-now-stream`.
+    - 12б (сделано): `POST /cross-promotion-plans/:id/publish-now-jobs`
+      (202, право `posts.publish` и `advertising.editAny`). Допуск как у
+      `reschedule-jobs`, но времена запроса заменяются моментом допуска
+      (прошедшее время не отказ, `deadlineAt` пуст); вид
+      `cross_promotion.reschedule_publish_now` удаляет старые сообщения, как
+      `cross_promotion.reschedule`, и продолжает режимом `PUBLISH_NOW`.
+    - 12в (сделано): web («Replace now» в модалке ВП и в календаре) идёт
+      через `publishNowJob` и общий слой заданий; метод потока
+      `replaceAndPublishNow` в web удалён.
+    - 12г: удаление `publish-now-stream` (410) и мёртвого кода сервиса.
 13. **ВП: обновление поста партнёра.**
 
 Второй этап, по одному разделу на PR: посты и группы; единый импорт и импорт

@@ -3,7 +3,7 @@ id: 278
 title: Дашборд: рейтинг каналов, куда гнать заявки (score 0-100, основной / докачивать переливом)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10042
 depends: [277, 107, 111]
 links: слова владельца 2026-12-18; docs/dashboard/CHANNEL_RATING.md

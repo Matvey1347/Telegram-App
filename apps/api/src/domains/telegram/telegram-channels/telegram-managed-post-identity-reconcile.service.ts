@@ -41,6 +41,7 @@ export class TelegramManagedPostIdentityReconcileService {
     postId?: string;
     explicit?: boolean;
     publishedOnly?: boolean;
+    preserveUnresolved?: boolean;
     loadRemote: (channelId: string, posts: any[]) => Promise<IdentityHistory>;
     repairDependants: (
       workspaceId: string,
@@ -210,6 +211,15 @@ export class TelegramManagedPostIdentityReconcileService {
             (id, index) => id === post.telegramMessageIds[index],
           );
         const checkedAt = new Date();
+        if (
+          params.preserveUnresolved &&
+          (!match ||
+            (post.telegramLinkSource === TelegramManagedPostLinkSource.MANUAL &&
+              !currentIdsMatch))
+        ) {
+          result.skipped += 1;
+          continue;
+        }
         if (post.telegramLinkSource === TelegramManagedPostLinkSource.MANUAL) {
           const verification = currentIdsMatch
             ? TelegramManagedPostIdVerificationStatus.VERIFIED

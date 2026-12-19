@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { summarizeSaveReport } from "./cross-promotion-save-report";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
   CreateCrossPromotionPlanPayload,
@@ -38,9 +39,10 @@ import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-f
 import { PromoFormModal } from "./promo-form-modal";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
-import { shouldUpdateHistoricalPromotion } from "./cross-promotion-plan-save-mode";
+import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
 import {
   useCrossPromotionRescheduleJob,
+  useCrossPromotionPublishNowJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -98,6 +100,7 @@ function CrossPromotionPlansContent({
   const scheduleJob = useCrossPromotionScheduleJob();
   const resumeJob = useCrossPromotionResumeJob();
   const rescheduleJob = useCrossPromotionRescheduleJob();
+  const publishNowJob = useCrossPromotionPublishNowJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
     const folderId = searchParams.get("folderId");
     if (folderId) return { kind: "detail", folderId };
@@ -188,16 +191,22 @@ function CrossPromotionPlansContent({
   };
   const saveMutation = useMutation({
     mutationFn: async ({ payload, workspaceId, plan }: { payload: CreateCrossPromotionPlanPayload; workspaceId?: string; plan: CrossPromotionPlan | null }) => {
-      // A new plan is created by a server job, which no closed page stops.
-      if (!plan) return workspaceId ? scheduleJob(payload, workspaceId) : scheduleJob(payload);
-      // The server saves a started promotion and schedules any new future
-      // partner post in Telegram in this one call.
-      if (shouldUpdateHistoricalPromotion(plan)) return crossPromotionPlansApi.updateCompleted(plan.id, payload);
-      // Replacing the posts of a saved plan is a server job as well.
-      return workspaceId ? rescheduleJob(plan.id, payload, workspaceId) : rescheduleJob(plan.id, payload);
+      switch (crossPromotionSavePath(plan, payload)) {
+        // A new plan is created by a server job, which no closed page stops.
+        case "SCHEDULE_NEW":
+          return workspaceId ? scheduleJob(payload, workspaceId) : scheduleJob(payload);
+        // The server saves a started promotion and schedules any new future
+        // partner post in Telegram in this one call.
+        case "SAVE_STARTED":
+          return crossPromotionPlansApi.updateCompleted(plan!.id, payload);
+        // Replacing the posts of a saved plan is a server job as well.
+        case "RESCHEDULE_ALL":
+          return workspaceId ? rescheduleJob(plan!.id, payload, workspaceId) : rescheduleJob(plan!.id, payload);
+      }
     },
-    onSuccess: async (_result, { workspaceId }) => {
+    onSuccess: async (result, { workspaceId }) => {
       if (workspaceId && localStorage.getItem("selected-workspace-id") !== workspaceId) return;
+      const report = summarizeSaveReport(result && "saveReport" in result ? result.saveReport : undefined);
       void Promise.all([
         qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
         qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
@@ -207,6 +216,17 @@ function CrossPromotionPlansContent({
           queryKey: telegramChannelKeys.trafficAttributions(),
         }),
       ]).catch(() => undefined);
+      if (report.partial) {
+        // Part of the save did not reach Telegram: keep the form open with
+        // what the user entered; saving again repeats only what is still
+        // different from Telegram (the server compares with its own state).
+        pushToast(
+          i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
+            `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
+          "error",
+        );
+        return;
+      }
       setOpen(false);
       setEditingPlan(null);
     },
@@ -252,11 +272,7 @@ function CrossPromotionPlansContent({
   const replaceAndPublishNowMutation = useMutation({
     mutationFn: async (payload: CreateCrossPromotionPlanPayload) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      return crossPromotionPlansApi.replaceAndPublishNow(
-        editingPlan.id,
-        payload,
-        () => undefined,
-      );
+      return publishNowJob(editingPlan.id, payload);
     },
     onSuccess: async () => {
       await Promise.all([

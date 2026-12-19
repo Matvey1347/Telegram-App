@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { storedUnsentChanges } from './cross-promotion-plan-queries';
 import { Prisma } from '@prisma/client';
 import type {
   CrossPromotionPlacementPost,
@@ -382,6 +383,34 @@ export class CrossPromotionPlansService {
     return this.workspace(userId).then((ws) => this.placements.unsentAdditions(ws, id, dto));
   }
 
+  unsentRemovals(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
+    return this.workspace(userId).then((ws) => this.placements.unsentRemovals(ws, id, dto));
+  }
+
+  unsentChanges(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
+    return this.workspace(userId).then((ws) => storedUnsentChanges(this.prisma, ws, id, dto));
+  }
+
+  workspaceIdOf(userId: string) {
+    return this.workspace(userId);
+  }
+
+  claimedSnapshot(userId: string, id: string, revision: number) {
+    return this.workspace(userId).then((ws) => this.placements.claimedSnapshot(ws, id, revision));
+  }
+
+  preflightAddition(
+    userId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+    claim: NonNullable<CompletedSaveAddition['claim']>,
+    added: Awaited<ReturnType<CrossPromotionPlanPlacementStore['unsentAdditions']>>,
+  ) {
+    return this.workspace(userId).then((ws) =>
+      this.placements.preflightAddition(ws, id, dto, claim, added),
+    );
+  }
+
   claimAddition(userId: string, id: string) {
     return this.workspace(userId).then((ws) => this.placements.claimAddition(ws, id));
   }
@@ -684,9 +713,31 @@ export class CrossPromotionPlansService {
           { telegramRemoteStatus: 'AUTO_DELETED' },
         ],
       },
-      select: { id: true },
+      select: {
+        id: true,
+        telegramChannelId: true,
+        origin: true,
+        status: true,
+        scheduleMode: true,
+        scheduledAt: true,
+        telegramMessageIds: true,
+      },
     });
-    return { workspaceId, remotePostIds: remotePosts.map((post) => post.id) };
+    return {
+      workspaceId,
+      remotePostIds: remotePosts.map((post) => post.id),
+      overdueNativePosts: remotePosts
+        .filter(
+          (post) =>
+            post.origin === 'SYSTEM' &&
+            post.status === 'SCHEDULED' &&
+            post.scheduleMode === 'TELEGRAM_NATIVE' &&
+            post.scheduledAt &&
+            post.scheduledAt <= new Date() &&
+            post.telegramMessageIds.length === 0,
+        )
+        .map(({ id, telegramChannelId }) => ({ id, telegramChannelId })),
+    };
   }
 }
 

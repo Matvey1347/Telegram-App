@@ -170,6 +170,21 @@ const common = {
   "aiUsage.copy.83": "Не удалось загрузить расходы. Проверьте период и повторите.",
   "aiUsage.configuration_could_not_be_loaded": "Не удалось загрузить настройки.",
   "aiUsage.requests_could_not_be_loaded": "Не удалось загрузить запросы.",
+  "contentAgent.k0": "Агент контента",
+  "contentAgent.k1": "Только советы. С этого экрана ничего не публикуется и не планируется.",
+  "contentAgent.k2": "Канал",
+  "contentAgent.k3": "Получить план",
+  "contentAgent.k4": "Лучшие часы (UTC)",
+  "contentAgent.k5": "Пока мало результатов постов.",
+  "contentAgent.k6": "Посты с медиа показывают лучше.",
+  "contentAgent.k7": "Подписчики часто уходят; проверьте контент и трафик.",
+  "contentAgent.k8": "Тема",
+  "contentAgent.k9": "Сгенерировать черновик",
+  "contentAgent.k10": "Черновик",
+  "contentAgent.k11": "Проверить черновик",
+  "contentAgent.k12": "С черновиком всё в порядке.",
+  "contentAgent.k13": "Запрос к агенту контента не удался. Повторите.",
+  "contentAgent.k14": "Черновик с медиа",
   "aiUsage.sales_usage_could_not_be_loaded": "Не удалось загрузить расходы на продажи.",
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
@@ -463,6 +478,8 @@ const common = {
   "workspaceJobs.result.FAILED": "Не выполнено: сделано {completed} из {total}",
   "workspaceJobs.result.CANCELLED": "Остановлено: сделано {completed} из {total}",
   "common.premiumEmoji": "Премиум-эмодзи Telegram",
+  "telegram.posts.error.generic":
+    "Не удалось выполнить действие с публикациями Telegram.",
   "common.error.generic": "Что-то пошло не так. Попробуйте ещё раз.",
   "common.error.server":
     "Сервер не смог выполнить действие. Попробуйте ещё раз.",
@@ -496,6 +513,12 @@ const common = {
     "Укажите корректные дату и время публикации.",
   "telegramPosts.errors.scheduleInPast":
     "Время публикации должно быть в будущем.",
+  "telegramPosts.errors.scheduleDuplicate":
+    "Такой же пост уже запланирован в этот канал на это время. Измените время или текст поста.",
+  "telegramPosts.errors.scheduleInProgress":
+    "Этот пост уже планируется, подождите минуту и проверьте результат.",
+  "telegramPosts.errors.changedDuringScheduling":
+    "Пост изменился во время планирования. Обновите страницу и повторите.",
   "telegramPosts.errors.publicationSlotInvalid":
     "Слот публикации недоступен или не соответствует выбранному времени.",
   "telegramPosts.errors.publicationSlotOccupied":
@@ -551,11 +574,19 @@ const common = {
   "telegramPosts.errors.mediaInvalid":
     "Telegram не удалось обработать изображение.",
   "telegramPosts.errors.crossPromotionUnsentSlotChange":
-    "Этот пост ещё не опубликован, поэтому его нельзя перенести или убрать этим сохранением. Измените его в собственном расписании поста, чтобы Telegram обновился.",
+    "Этот пост ещё не опубликован, поэтому его нельзя изменить этим сохранением. Измените его в собственном расписании поста, чтобы Telegram обновился.",
   "telegramPosts.errors.crossPromotionPlanNotFound":
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
+    "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
+  "telegramPosts.errors.crossPromotionPlanCancelled":
+    "Этот ВП отменён, его больше нельзя редактировать.",
+  "telegramPosts.errors.crossPromotionPlanChanged":
+    "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
+  "telegramPosts.saveReport.partial":
+    "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "ВП сейчас занят другим сохранением. Повторите через минуту.",
   "telegramPosts.errors.crossPromotionNotSchedulable":

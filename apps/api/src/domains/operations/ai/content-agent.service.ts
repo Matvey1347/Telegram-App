@@ -1,7 +1,15 @@
-import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { randomUUID } from 'node:crypto';
 import { AgentToolRunner } from './agent-tool-runner';
+import { AiGateway } from './ai-gateway';
+import { UNTRUSTED_DATA_RULE, wrapUntrusted } from './untrusted-content';
 import {
   analyzePostResults,
   analyzeRetention,
@@ -30,6 +38,7 @@ export class ContentAgentService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly runner: AgentToolRunner,
+    private readonly gateway: AiGateway,
   ) {}
 
   onModuleInit() {
@@ -119,7 +128,7 @@ export class ContentAgentService implements OnModuleInit {
       retentionAlert: (insights.churnRatio ?? 0) >= CHURN_ALERT_RATIO,
     };
     const hours = insights.bestHoursUtc.map((h) => `${h}:00`).join(', ');
-    return this.runner.run({
+    const decision = await this.runner.run({
       workspaceId,
       agentKey: CONTENT_AGENT_KEY,
       tool: CONTENT_PLAN_TOOL,
@@ -130,6 +139,8 @@ export class ContentAgentService implements OnModuleInit {
       budgetLeft: null,
       input: { insights, plan } as unknown as Prisma.InputJsonValue,
     });
+    // At L1 the runner only journals; the plan is returned so a screen can show it.
+    return { plan, decision };
   }
 
   /** Checks a draft against the last learned insights; advice only, the draft is never changed or sent. */
@@ -157,5 +168,67 @@ export class ContentAgentService implements OnModuleInit {
       } as unknown as Prisma.InputJsonValue,
     });
     return { check, decision };
+  }
+
+  /**
+   * Writes a draft text with the AI from the learned insights. The result is only checked and
+   * returned: publication stays with task 7 and a person.
+   */
+  async generateDraft(
+    userId: string,
+    workspaceId: string,
+    telegramChannelId: string,
+    topic: string,
+  ) {
+    const insights = await this.previousInsights(
+      workspaceId,
+      telegramChannelId,
+    );
+    const budget = await this.prisma.telegramAiPostingSettings.findFirst({
+      where: { workspaceId, telegramChannelId },
+      select: { aiDailyBudget: true, aiMonthlyBudget: true },
+    });
+    const hours = insights?.bestHoursUtc.map((h) => `${h}:00`).join(', ');
+    const instructions = [
+      'Write one Telegram channel post draft about the topic. Reply with the post text only.',
+      'Keep it under 1000 characters; no hashtags spam, no invented facts.',
+      insights?.mediaLift && insights.mediaLift > 1
+        ? 'Posts with media performed better: write a caption that fits an image.'
+        : '',
+      hours
+        ? `Best publishing hours (UTC) were ${hours}; do not mention them.`
+        : '',
+      UNTRUSTED_DATA_RULE,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const result = await this.gateway.execute({
+      userId,
+      workspaceId,
+      mode: 'MANUAL',
+      category: 'TELEGRAM_POSTING_TEXT',
+      operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
+      businessObjectId: telegramChannelId,
+      aiPosting: {
+        channelId: telegramChannelId,
+        postingMode: 'TEST',
+        dailyBudget: budget?.aiDailyBudget?.toString(),
+        monthlyBudget: budget?.aiMonthlyBudget?.toString(),
+      },
+      instructions,
+      input: wrapUntrusted('topic', topic),
+    });
+    const reply = (result.result as { reply?: unknown } | undefined)?.reply;
+    if (result.operation.status !== 'SUCCEEDED' || typeof reply !== 'string')
+      throw new BadGatewayException(
+        result.operation.errorCategory ?? 'CONTENT_AGENT_DRAFT_FAILED',
+      );
+    const draft = reply.trim();
+    const { check, decision } = await this.checkDraft(
+      workspaceId,
+      telegramChannelId,
+      { text: draft, hasMedia: false },
+    );
+    return { draft, check, decision };
   }
 }

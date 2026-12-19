@@ -59,6 +59,8 @@ export type ChannelPeer = {
   status: string;
   scheduledAt: Date | null;
   telegramMessageIds: string[];
+  telegramRemoteStatus?: string;
+  lastTelegramSyncedAt?: Date | null;
 };
 
 /**
@@ -99,6 +101,8 @@ export async function loadChannelPeers(
       status: true,
       scheduledAt: true,
       telegramMessageIds: true,
+      telegramRemoteStatus: true,
+      lastTelegramSyncedAt: true,
     },
   });
   return new Map(rows.map((row) => [row.id, row]));
@@ -136,7 +140,10 @@ export function unclaimedMatch<T extends IdentityMatch & { bySlot?: true }>(
     if (
       peer.id === post.id ||
       !peer.scheduledAt ||
-      peer.status === TelegramManagedPostStatus.DRAFT
+      peer.status === TelegramManagedPostStatus.DRAFT ||
+      (peer.telegramRemoteStatus === 'AUTO_DELETED' &&
+        peer.lastTelegramSyncedAt &&
+        peer.lastTelegramSyncedAt < peer.scheduledAt)
     ) {
       continue;
     }
