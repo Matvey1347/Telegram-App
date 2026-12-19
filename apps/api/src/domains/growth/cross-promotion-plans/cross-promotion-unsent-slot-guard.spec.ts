@@ -56,6 +56,7 @@ function historicalPlan(
     scheduledAt: new Date(past),
     updatedAt: new Date(1),
     revision: 1,
+    claimType: 'ADDITION', claimToken: 'test-token',
     baselineTargetCounters: [],
     publisherChannelIds: ['publisher-1'],
     publicationPost: {
@@ -133,7 +134,7 @@ function historicalPlan(
       publicationPost: { ...content, publisherPublications },
     } as never, {
       links: addedLinks,
-      ...(claimed && addedLinks.length > 0 && { claim: { previousStatus: 'SCHEDULED' as const, revision: 1 } }),
+      ...(claimed && addedLinks.length > 0 && { claim: { previousStatus: 'SCHEDULED' as const, revision: 1, token: 'test-token' } }),
     });
   return { save, prisma, current, service };
 }
@@ -141,6 +142,16 @@ function historicalPlan(
 const first = publication('first', 'publisher-1', past);
 
 describe('updateCompleted keeps unsent publications in Telegram', () => {
+
+  it('refuses to record a scheduled post after another request takes the claim', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      status: 'RESCHEDULING', claimToken: 'new-owner',
+    });
+    await expect(save([first, publication('new', 'publisher-1', future)], [link('new-post', 'new')]))
+      .rejects.toMatchObject({ response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' } });
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
   it.each(['move', 'remove', 'edit'])(
     'preflights an added slot with an unsafe %s before scheduling',
     async (change) => {
@@ -174,7 +185,7 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
           'user-1',
           'plan-1',
           dto as never,
-          { previousStatus: 'SCHEDULED', revision: 1 },
+          { previousStatus: 'SCHEDULED', revision: 1, token: 'test-token' },
           [{ publicationId: 'third', placement: added.placements[0] }],
         ),
       ).rejects.toThrow(BadRequestException);
@@ -205,7 +216,7 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
         'user-1',
         'plan-1',
         dto as never,
-        { previousStatus: 'SCHEDULED', revision: 1 },
+        { previousStatus: 'SCHEDULED', revision: 1, token: 'test-token' },
         [{ publicationId: 'third', placement: added.placements[0] }],
       ),
     ).resolves.toBeUndefined();
@@ -220,7 +231,7 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
         'user-1',
         'plan-1',
         {} as never,
-        { previousStatus: 'SCHEDULED', revision: 1 },
+        { previousStatus: 'SCHEDULED', revision: 1, token: 'test-token' },
         [],
       ),
     ).rejects.toMatchObject({
