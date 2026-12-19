@@ -83,6 +83,7 @@ describe('CrossPromotionPlansController', () => {
     expect(changingRoutes().open).toEqual([
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
+      'POST :id/publish-now-jobs',
       'POST :id/refresh-invite-links',
       // Admission of a job: refused by the job layer while the plan is held.
       'POST :id/reschedule-jobs',
