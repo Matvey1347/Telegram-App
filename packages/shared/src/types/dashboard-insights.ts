@@ -136,6 +136,8 @@ export type DashboardComparisonPeriod = {
     avatarPresentation?: ResolvedEmoji | null;
     metrics: DashboardComparisonMetrics;
     estimate?: DashboardComparisonChannelEstimate;
+    /** Measured channel request price of the period (campaign spend / joined), dashboard currency. */
+    actualRequestPrice?: number | null;
     /** Card CPM and target CPA in dashboard currency; subscribers are a capacity proxy. */
     ratingInputs?: {
       cpm: number | null;
