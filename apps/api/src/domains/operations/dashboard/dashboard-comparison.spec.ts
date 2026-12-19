@@ -60,6 +60,41 @@ describe('dashboard comparison', () => {
     }
   });
 
+  it('skips the sales breakdown when the dashboard does not request it', async () => {
+    const prisma = {
+      workspace: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ primaryCurrency: 'USD' }),
+      },
+      telegramAdSale: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new DashboardComparisonService(
+      prisma as never,
+      {
+        require: jest.fn().mockResolvedValue({
+          workspaceId: 'w',
+          featureIds: ['adSales.sales'],
+          permissionKeys: ['adSales.sales.view'],
+        }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const result = await service.comparison('user', {
+      dateFrom: '2026-10-01',
+      dateTo: '2026-10-07',
+      includeSales: 'false',
+    });
+    expect(prisma.telegramAdSale.findMany).not.toHaveBeenCalled();
+    expect(result.periods.every((period) => period.sales === null)).toBe(true);
+    const legacy = await service.comparison('user', {
+      dateFrom: '2026-10-01',
+      dateTo: '2026-10-07',
+    });
+    expect(prisma.telegramAdSale.findMany).toHaveBeenCalledTimes(3);
+    expect(legacy.periods[0].sales?.sold).toBe(0);
+  });
+
   it('uses three disjoint periods of identical inclusive length across a month boundary', () => {
     const result = comparisonRanges(
       { dateFrom: '2026-12-01', dateTo: '2026-12-07' },
