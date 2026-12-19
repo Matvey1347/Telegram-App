@@ -23,9 +23,10 @@ describe('ensureDefaultCampaignInviteWindows', () => {
     await ensureDefaultCampaignInviteWindows(prisma as never, 'ws-1', ['ch-1']);
 
     expect(findMany.mock.calls[0][0].where).toMatchObject({
-      workspaceId: 'ws-1', telegramChannelId: { in: ['ch-1'] }, isRevoked: false,
+      workspaceId: 'ws-1', telegramChannelId: { in: ['ch-1'] },
       adCampaign: { endedAt: null },
     });
+    expect(findMany.mock.calls[0][0].where).not.toHaveProperty('isRevoked');
     expect(createMany).toHaveBeenCalledWith({
       data: [{
         adCampaignId: 'camp-1', inviteLinkId: 'link-1', fromDate: '2026-11-13',

@@ -3,7 +3,7 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import { utcDateKey } from '../../telegram/telegram-ad-sales/domain/timezone';
 
 /**
- * Campaign links without a window would credit everything the link admitted
+ * Campaign links (revoked ones too: their counters still feed the metrics) without a window would credit everything the link admitted
  * before the ad (all-time counter). Give each such link a default window that
  * starts on the campaign start day, so the daily refresh counts only joins
  * since the ad. Existing windows (owner-configured) are never touched.
@@ -16,7 +16,7 @@ export async function ensureDefaultCampaignInviteWindows(
   if (!channelIds.length) return 0;
   const links = await prisma.telegramInviteLink.findMany({
     where: {
-      workspaceId, telegramChannelId: { in: channelIds }, isRevoked: false,
+      workspaceId, telegramChannelId: { in: channelIds },
       adCampaignId: { not: null }, adCampaign: { endedAt: null },
     },
     select: {
@@ -61,7 +61,7 @@ export async function loadDueCampaignInviteWindows(
     JOIN "AdCampaign" c ON c.id = w."adCampaignId"
     JOIN "TelegramInviteLink" l ON l.id = w."inviteLinkId" AND l."adCampaignId" = c.id
     WHERE c."workspaceId" = ${workspaceId} AND c."endedAt" IS NULL
-      AND l."workspaceId" = ${workspaceId} AND l."isRevoked" = false
+      AND l."workspaceId" = ${workspaceId}
       AND l."telegramChannelId" IN (${Prisma.join(channelIds)})
       AND COALESCE(w."lastAttemptAt", w."computedAt", 'epoch'::timestamp) <= ${cutoff}
     ORDER BY l."telegramChannelId", COALESCE(w."lastAttemptAt", w."computedAt", 'epoch'::timestamp), l.id
