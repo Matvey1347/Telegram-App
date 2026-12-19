@@ -20,6 +20,8 @@ export async function readChannelRequestPrices(
     where: {
       ...campaignPeriodWhere(workspaceId, range.from, range.to),
       telegramChannelId: { in: channelIds },
+      // Planned, cancelled and archived campaigns carry no incurred spend.
+      status: { in: ['active', 'finished'] },
     },
     select: {
       telegramChannelId: true,

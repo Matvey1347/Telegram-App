@@ -20,4 +20,17 @@ describe('channel request price from campaigns', () => {
     expect(result.get('b')).toBeNull();
     expect(result.get('c')).toBeNull();
   });
+
+  it('counts only active and finished campaigns as incurred spend', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    await readChannelRequestPrices(
+      { adCampaign: { findMany } } as never,
+      'w',
+      ['a'],
+      range,
+    );
+    expect(findMany.mock.calls[0][0].where.status).toEqual({
+      in: ['active', 'finished'],
+    });
+  });
 });
