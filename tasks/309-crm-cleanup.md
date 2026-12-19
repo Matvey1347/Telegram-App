@@ -3,7 +3,7 @@ id: 309
 title: CRM: убрать Аналитику, Календарь, Add client и подпись под заголовком
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 309
 depends: []
 links: слова владельца 2026-12-19; соседняя 310 (перенос «Поиск рекламодателей»)
