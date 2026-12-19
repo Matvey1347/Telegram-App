@@ -7,6 +7,11 @@ import { DashboardComparisonService } from './dashboard-comparison.service';
 jest.mock('./dashboard-postcard-evidence', () => ({
   readPostcardEvidence: jest.fn().mockResolvedValue({ selected: { from: '2026-12-01', to: '2026-12-07', channels: [] }, months: [] }),
 }));
+jest.mock('./dashboard-request-links', () => ({
+  ...jest.requireActual<typeof import('./dashboard-request-links')>('./dashboard-request-links'),
+  requestActivities: jest.fn(),
+}));
+import { requestActivities } from './dashboard-request-links';
 import { resetBotRequestConversionCache } from './dashboard-bot-request-conversion';
 
 describe('dashboard comparison', () => {
@@ -151,11 +156,11 @@ describe('dashboard comparison', () => {
         },
         $queryRaw: jest.fn().mockResolvedValue([]),
       };
-      const periodLinkActivities = jest.fn(async (_w: string, _c: string[], periods: unknown[]) =>
+      const activities = jest.mocked(requestActivities).mockReset().mockImplementation((_db, _w, _c, periods) => Promise.resolve(
         periods.map(() => [
           { kind: 'BOT', activity: { requests: 4 } },
-          { kind: 'AD_CAMPAIGNS', activity: { requests: 6 } },
-        ]));
+          { kind: 'OTHER', activity: { requests: 6 } },
+        ])));
       const service = new DashboardComparisonService(
         prisma as never,
         { require: jest.fn().mockResolvedValue({
@@ -163,10 +168,10 @@ describe('dashboard comparison', () => {
           permissionKeys, isOwner: false,
         }) } as never,
         {} as never,
-        { periodLinkActivity: jest.fn().mockResolvedValue([]), periodLinkActivities } as never,
+        { periodLinkActivity: jest.fn().mockResolvedValue([]) } as never,
         {} as never,
       );
-      return { prisma, periodLinkActivities, run: () => service.comparison('user', { dateFrom: '2026-12-01', dateTo: '2026-12-07' }) };
+      return { prisma, activities, run: () => service.comparison('user', { dateFrom: '2026-12-01', dateTo: '2026-12-07' }) };
     };
     resetBotRequestConversionCache();
     const allowed = build(['dashboard.view', 'advertising.view', 'channels.view']);
@@ -176,7 +181,7 @@ describe('dashboard comparison', () => {
     expect(result.periods[1].botRequestConversion).toMatchObject({ conversion: 0.4 });
     const denied = build(['dashboard.view']);
     expect((await denied.run()).periods[0].botRequestConversion).toBeNull();
-    expect(denied.periodLinkActivities).not.toHaveBeenCalled();
+    expect(denied.activities).not.toHaveBeenCalled();
   });
 
   it('reports gross departures negatively, uses the weighted post average and refuses to invent missing age-point views', async () => {
