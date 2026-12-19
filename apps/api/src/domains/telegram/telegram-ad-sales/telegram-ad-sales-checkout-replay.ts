@@ -33,6 +33,13 @@ export function normalizeCheckoutPayment(
 }
 
 export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
+  if (dto.dealKind === 'LEADS') {
+    const priced = dto.placements.some((item) => (item.agreedPrice ?? 0) !== 0);
+    if (dto.priceAllocation || priced) {
+      throw new BadRequestException('Lead deals require unpriced placements');
+    }
+    return dto.placements.map(() => 0);
+  }
   if (dto.priceAllocation?.mode !== 'PROPORTIONAL_BY_AUDIENCE') {
     return dto.placements.map((placement) => placement.agreedPrice);
   }
@@ -119,6 +126,7 @@ export function assertCheckoutReplayMatches(
       existing.notes === (dto.payment.notes?.trim() || null)
     : sale.financeSkipped === true && !payments.length;
   if (
+    (sale.dealKind ?? 'PLACEMENT') !== (dto.dealKind ?? 'PLACEMENT') ||
     sale.settlementCurrency !== dto.settlementCurrency ||
     (sale.externalChannelOwner ?? null) !==
       (dto.externalChannelOwner?.trim() || null) ||

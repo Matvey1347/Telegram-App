@@ -43,7 +43,8 @@ export type AdSaleModalProps = {
     advertiserTelegram?: string;
     advertiserContact?: string;
     notes?: string;
-    origin: TelegramAdSaleOrigin;
+    dealKind?: "LEADS";
+    origin?: TelegramAdSaleOrigin;
     assignedMemberId?: string | null;
     financeSkipped: boolean;
     accountId?: string;

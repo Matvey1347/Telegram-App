@@ -46,6 +46,7 @@ export function isExternalAdSaleClientContact(value: string) {
 }
 
 export type TelegramAdSaleCheckoutRequest = {
+  dealKind?: "PLACEMENT" | "LEADS";
   externalChannelOwner?: string;
   advertiserId?: string | null;
   createAdvertiser?: boolean;

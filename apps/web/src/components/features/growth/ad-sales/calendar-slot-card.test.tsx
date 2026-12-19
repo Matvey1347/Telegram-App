@@ -5,6 +5,7 @@ import { CalendarSlotCard } from "./calendar-slot-card";
 describe("CalendarSlotCard", () => {
   it.each([
     [undefined, "Agreed 175 USD"],
+    [undefined, "Leads"],
     [{ amount: "7000", currency: "UAH" }, "Agreed 7,000 UAH"],
   ])("renders the agreed price and hides technical slot labels", (displayAgreedPrice, expected) => {
     render(
@@ -28,6 +29,7 @@ describe("CalendarSlotCard", () => {
           currency: "USD",
           existingPlacement: {
             id: "placement-1",
+            dealKind: expected === "Leads" ? "LEADS" : "PLACEMENT",
             saleId: "sale-1",
             status: "PUBLISHED",
             displayAgreedPrice,
@@ -37,7 +39,8 @@ describe("CalendarSlotCard", () => {
         }}
         advertiserName="Acme"
         saleTitle="August package"
-        paymentStatus="PAID"
+        financeSkipped={expected === "Leads"}
+        paymentStatus={expected === "Leads" ? "UNPAID" : "PAID"}
         agreedPrice="175"
         agreedCurrency="USD"
       />,
@@ -45,7 +48,7 @@ describe("CalendarSlotCard", () => {
 
     expect(screen.getByText("Ad placement")).toBeTruthy();
     expect(screen.getByText("Acme")).toBeTruthy();
-    expect(screen.getByText("Paid")).toBeTruthy();
+    if (expected !== "Leads") expect(screen.getByText("Paid")).toBeTruthy();
     expect(screen.getByText(expected)).toBeTruthy();
     if (displayAgreedPrice) expect(screen.queryByText("Agreed 175 USD")).toBeNull();
     expect(screen.queryByText("Product")).toBeNull();

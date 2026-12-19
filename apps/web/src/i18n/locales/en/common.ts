@@ -1,6 +1,7 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const common = {
+  "adSale.leads": "Leads",
   "adSale.uncertain": "The sale may have been created. Check the sales list.",
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",

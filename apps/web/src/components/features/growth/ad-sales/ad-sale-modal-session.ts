@@ -73,6 +73,7 @@ export function useAdSaleModalSession(
     networkPricing,
   }: AdSalePlacementSession,
 ) {
+  const [leads, setLeads] = useState(false);
   const [externalSale, setExternalSale] = useState(false);
   const [externalChannelOwner, setExternalChannelOwner] = useState("");
   const [externalAmount, setExternalAmount] = useState("");
@@ -130,7 +131,7 @@ export function useAdSaleModalSession(
         ]
       : [];
     return {
-      externalSale: false, externalChannelOwner: "", externalAmount: "",
+      leads: false, externalSale: false, externalChannelOwner: "", externalAmount: "",
       advertiserTelegram: initialAdvertiser?.telegramUsername ?? "",
       advertiserContact:
         initialAdvertiser?.telegramUsername ??
@@ -178,6 +179,7 @@ export function useAdSaleModalSession(
       storedDraft?: WorkspaceFormDraft<AdSaleModalDraft>,
     ) => {
       initialDraftRef.current = storedDraft ? null : draft;
+      setLeads(draft.leads ?? false);
       setExternalSale(draft.externalSale ?? false);
       setExternalChannelOwner(draft.externalChannelOwner ?? "");
       setExternalAmount(draft.externalAmount ?? "");
@@ -219,7 +221,7 @@ export function useAdSaleModalSession(
 
   const currentDraft = useMemo<AdSaleModalDraft>(
     () => ({
-      externalSale, externalChannelOwner, externalAmount,
+      leads, externalSale, externalChannelOwner, externalAmount,
       advertiserTelegram,
       advertiserContact,
       selectedAdvertiserId,
@@ -238,7 +240,7 @@ export function useAdSaleModalSession(
       networkTotalPrice: networkPricing.totalPrice,
     }),
     [
-      externalSale, externalChannelOwner, externalAmount,
+      leads, externalSale, externalChannelOwner, externalAmount,
       accountId, paymentDate, paymentTime,
       advertiserContact,
       advertiserTelegram,
@@ -301,7 +303,7 @@ export function useAdSaleModalSession(
   }, [accounts, assignedMemberId, open]);
 
   return {
-    externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram,
     setAdvertiserTelegram,
     advertiserContact,

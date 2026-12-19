@@ -2,6 +2,7 @@ import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
 import { expandAdSaleDateRange } from "@/lib/features/growth/ad-sales-bulk-date-builder";
 import type { SalePlacementDraft } from "./ad-sale-types";
 export type AdSaleModalDraft = {
+  leads?: boolean;
   externalSale?: boolean;
   externalChannelOwner?: string;
   externalAmount?: string;
@@ -37,6 +38,7 @@ export function normalizeAdSaleModalDraft(
   }));
   return {
     ...(draft as AdSaleModalDraft),
+    leads: draft.leads === true,
     externalSale: draft.externalSale === true,
     externalChannelOwner: draft.externalChannelOwner ?? "",
     externalAmount: draft.externalAmount ?? "",

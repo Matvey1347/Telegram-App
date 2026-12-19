@@ -1,5 +1,6 @@
 "use client";
 
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { TelegramAdSaleComputedPaymentStatus } from "@telegram-system/shared";
 import { CheckCircle2, CircleDashed, Clock3 } from "lucide-react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
@@ -53,6 +54,7 @@ export function CalendarSlotCard({
   agreedCurrency?: string | null;
   onClick?: () => void;
 }) {
+  const leadsLabel = useOptionalI18n()?.t("adSale.leads") ?? "Leads";
   const interactive = Boolean(onClick);
   const displayPrice = slot.existingPlacement?.displayAgreedPrice;
   return (
@@ -79,7 +81,7 @@ export function CalendarSlotCard({
             </span>
             {financeSkipped ? (
               <span className="rounded-full border border-emerald-400/40 bg-emerald-950/50 px-2 py-1 text-emerald-200">
-                Free
+                {slot.existingPlacement.dealKind === "LEADS" ? leadsLabel : "Free"}
               </span>
             ) : paymentStatus ? (
               <span className="rounded-full border border-current/20 px-2 py-1">
