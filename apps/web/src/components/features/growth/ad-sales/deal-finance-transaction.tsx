@@ -73,6 +73,14 @@ export function DealFinanceTransaction({
       setChanging(false);
     }
   };
+  const freeToggle = onFreeDeal ? (
+    <ToggleRow
+      checked={freeDeal}
+      onChange={onFreeDeal}
+      label="Free"
+      description={refundsPaidDeal ? "Payments will be set to 0 and placement prices become 0. Money and accounts are not converted." : "Placement prices become 0, no payment needed."}
+    />
+  ) : null;
   return (
     <section className="rounded-xl border border-neutral-800 bg-neutral-950/45 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -113,14 +121,7 @@ export function DealFinanceTransaction({
           <p className="text-xs text-neutral-400">{onChangeCurrency
             ? `The deal is in ${dealCurrency}. Choosing an account in another currency changes the currency of the whole deal after you confirm; amounts are never converted.`
             : `Use an account in the deal currency (${dealCurrency}). Cross-currency allocations require separate review; there is no implicit currency conversion.`}</p>
-          {onFreeDeal ? (
-            <ToggleRow
-              checked={freeDeal}
-              onChange={onFreeDeal}
-              label="Free"
-              description={refundsPaidDeal ? "Payments will be set to 0 and placement prices become 0. Money and accounts are not converted." : "Placement prices become 0, no payment needed."}
-            />
-          ) : null}
+          {freeToggle}
           {pending ? (
             <div className="space-y-3 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-100">
               <p>Change the deal currency from {dealCurrency} to {pending.currency}? Amounts stay the same; there is no conversion.</p>
@@ -158,16 +159,17 @@ export function DealFinanceTransaction({
             </button>
           )) : null}
         </div>
-      ) : open && onCreatePayment ? (
-        <div className="mt-4 border-t border-neutral-800 pt-4">
-          <RegisterPaymentForm
+      ) : open && (onCreatePayment || onFreeDeal) ? (
+        <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
+          {freeToggle}
+          {onCreatePayment ? <RegisterPaymentForm
             sale={sale}
             accounts={accounts}
             defaultCurrency={sale.settlementCurrency}
             paymentTimezone={paymentTimezone}
             onCancel={onToggle}
             onSubmit={onCreatePayment}
-          />
+          /> : null}
         </div>
       ) : null}
     </section>

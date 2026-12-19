@@ -1456,6 +1456,23 @@ describe("SaleDetailsModal", () => {
     expect(screen.queryByText(/greater than zero/)).toBeNull();
   });
 
+  it("offers the free switch for a deal without a payment and saves zero prices with no payment", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const unpaid = { ...(sale as object), payments: [] } as unknown as typeof sale;
+    render(<SaleDetailsModal open onClose={vi.fn()} sale={unpaid} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create finance transaction" }));
+    await user.click(screen.getByRole("button", { name: "Free" }));
+    expect(screen.getByText(/no payment needed/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(unpaid, expect.objectContaining({
+      placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
+      payments: [],
+      freeDeal: true,
+    })));
+    expect(screen.queryByText(/greater than zero/)).toBeNull();
+  });
+
   it("still rejects zeroing a recorded payment when the free switch is off", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
