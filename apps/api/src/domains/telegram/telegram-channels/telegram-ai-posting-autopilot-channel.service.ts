@@ -24,6 +24,8 @@ import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
+/** An owner batch of N may spend up to this many generation attempts to end with N saved drafts. */
+const BATCH_ATTEMPT_FACTOR = 2;
 
 @Injectable()
 export class TelegramAiPostingAutopilotChannelService {
@@ -243,9 +245,10 @@ export class TelegramAiPostingAutopilotChannelService {
     await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
     const remaining = slots.filter((slot) => !attemptedSlots.has(slot.scheduledAt));
     const stockAfterScheduling = readyBefore - summary.scheduled;
-    // A batch request ignores the stock cap: exactly N fresh drafts in one run.
+    // A batch request ignores the stock cap and aims at N fresh drafts; rejected attempts are replaced
+    // until N are saved or the attempt budget (twice N) is spent.
     const requested = batchRequest > 0
-      ? batchRequest
+      ? batchRequest * BATCH_ATTEMPT_FACTOR
       : needsRefill
         ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
         : 0;
@@ -280,9 +283,12 @@ export class TelegramAiPostingAutopilotChannelService {
                 break;
               }
             }
+            const missing = batchRequest > 0 ? batchRequest - freshIds.length : amount - attempted;
+            if (missing <= 0) break;
             const count = Math.min(
               MAX_TELEGRAM_AI_POSTING_BATCH_SIZE,
               amount - attempted,
+              missing,
             );
             attempted += count;
             const readyBeforeBatch = freshIds.length;
