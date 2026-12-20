@@ -211,7 +211,7 @@
 | 323 | Nexeloq | 1 | CRM: режим «Изменить» и массовые действия над чатами | проверено на проде | слова владельца 2026-12-20 | — |
 | 324 | Nexeloq | 1 | CRM — чат как в Telegram: цитата ответа, обои, стеклянная панель ввода | на проде, идёт проверка агентом | слова владельца 2026-12-20 | — |
 | 325 | Nexeloq | 1 | Стабилизировать тест invite-sync при FLOOD_WAIT | проверено на проде | слова владельца 2026-12-19 | — |
-| 330 | Nexeloq | 1 | Санитизация formattedHtml в превью постов (stored XSS, frontend-01) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01 | — |
+| 330 | Nexeloq | 1 | Санитизация formattedHtml в превью постов (stored XSS, frontend-01) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01 | — |
 | 331 | Nexeloq | 1 | Проводки: сохранять курс при правке и проверять положительный курс (backend-01, backend-05) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-01, backend-05 | — |
 | 332 | Nexeloq | 1 | Проводки: версия записи при параллельном PATCH и очистка участника (backend-19, backend-06) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-19, backend-06 | 331 |
 | 333 | Nexeloq | 1 | Проводки и счета: запрет переноса между валютами и потери начальной суммы (backend-02, backend-04) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-02, backend-04 | 331 |
@@ -251,6 +251,11 @@
 | 367 | Nexeloq | 1 | formattedHtml: серверная валидация поля (frontend-01, серверная часть) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01 | 366 |
 | 368 | Nexeloq | 1 | Автопилот: 90-дневная очистка независимо от запуска (database-08) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-08 | 367 |
 | 369 | Nexeloq | 1 | Зависимости: дерево транспорта Telegram и claims (security-01, отдельный срез) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | 368 |
+| 370 | Nexeloq | 1 | SSRF при скачивании медиа публикации (security-02) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-02 (high) | — |
+| 371 | Nexeloq | 1 | Ограничение попыток входа (security-03) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-03 (high) | — |
+| 372 | Nexeloq | 1 | Токен сессии в HttpOnly cookie вместо localStorage (security-05, срез после 350) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md | 350 |
+| 373 | Nexeloq | 1 | Проверка изображений по содержимому: promo (security-06, срез 1) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | — |
+| 374 | Nexeloq | 1 | Проверка изображений по содержимому: icons (security-06, срез 2) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | 373 |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |

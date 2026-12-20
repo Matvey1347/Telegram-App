@@ -4,7 +4,7 @@ title: Санитизация formattedHtml в превью постов (stored
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 330
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01
