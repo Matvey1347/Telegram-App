@@ -91,23 +91,25 @@ describe("departures without VP leavers", () => {
   });
   it("sums the grid from channels", () => {
     const s = summarizeTheoryChannels([
-      ch("A", { botLeft: 120, vpLeft: 40 }),
-      ch("B", { botLeft: 30, vpLeft: 10 }),
+      ch("A", { departures: 157, botLeft: 120, vpLeft: 40 }),
+      ch("B", { departures: 35, botLeft: 30, vpLeft: 10 }),
     ]);
     expect(s.left).toBe(100);
+    expect(s.departures).toBe(192);
   });
 });
 
 describe("groupTheoryNetworks", () => {
   const channels = [ch("A"), ch("B"), ch("C", { isPostcard: false })];
 
-  it("keeps only postcard channels of each network that has some", () => {
+  it("uses every member of Листівки even without a postcard posting profile", () => {
     const groups = groupTheoryNetworks(channels, [
-      { id: "n1", name: "Листовки", channels: [{ id: "A" }, { id: "B" }, { id: "C" }] },
+      { id: "n1", name: "Листівки", channels: [{ id: "A" }, { id: "B" }, { id: "C" }] },
       { id: "n2", name: "Другая", channels: [{ id: "C" }] },
     ]);
     expect(groups).toHaveLength(1);
-    expect(groups[0].channels.map((c) => c.id)).toEqual(["A", "B"]);
+    expect(groups[0].channels.map((c) => c.id)).toEqual(["A", "B", "C"]);
+    expect(summarizeTheoryChannels(groups[0].channels).requests).toBe(960);
   });
 
   it("shows only the Листовки grid, never All or VP", () => {

@@ -136,6 +136,8 @@ export type DashboardComparisonPeriod = {
     avatarPresentation?: ResolvedEmoji | null;
     metrics: DashboardComparisonMetrics;
     estimate?: DashboardComparisonChannelEstimate;
+    /** Measured channel request price of the period (campaign spend / joined), dashboard currency. */
+    actualRequestPrice?: number | null;
     /** Card CPM and target CPA in dashboard currency; subscribers are a capacity proxy. */
     ratingInputs?: {
       cpm: number | null;
@@ -183,6 +185,8 @@ export type DashboardPostcardEvidence = {
     startSubscribers: number | null;
     endSubscribers: number | null;
     botJoined: number | null;
+    /** Telegram follower graph, complete days only. */
+    departures?: number | null;
     botLeft: number | null;
     vpJoined: number | null;
     vpLeft: number | null;

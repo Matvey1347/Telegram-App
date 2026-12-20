@@ -6,6 +6,16 @@ export function normalizeTelegramUsername(value?: string | null) {
   return normalized || null;
 }
 
+export const unpaidLeads = {
+  dealKind: 'LEADS',
+  status: { not: 'CANCELLED' },
+  payments: { none: { status: 'ACTIVE' } },
+  placements: {
+    some: { status: { notIn: ['CANCELLED', 'MISSED'] } },
+    every: { agreedPrice: 0 },
+  },
+} satisfies Prisma.TelegramAdSaleWhereInput;
+
 export function buildTelegramAdSaleListWhere(
   workspaceId: string,
   query: TelegramAdSalesQueryDto,
@@ -63,6 +73,7 @@ export function buildTelegramAdSaleListWhere(
   return {
     workspaceId,
     ...(query.status ? { status: query.status } : {}),
+    ...(query.unpaidLeads ? unpaidLeads : {}),
     ...(advertiserFilter && searchFilter
       ? { AND: [advertiserFilter, searchFilter] }
       : (advertiserFilter ?? searchFilter ?? {})),

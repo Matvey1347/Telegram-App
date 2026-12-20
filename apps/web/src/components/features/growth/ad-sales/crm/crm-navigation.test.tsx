@@ -33,7 +33,9 @@ describe("CrmNavigation", () => {
     );
     expect(screen.queryByRole("link", { name: "All contacts" })).toBeNull();
     expect(screen.queryByText("Follow-up")).toBeNull();
-    expect(screen.getByRole("link", { name: "Analytics" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Deals" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Analytics" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Calendar" })).toBeNull();
   });
 
   it("does not expose tabs that the member cannot access", () => {

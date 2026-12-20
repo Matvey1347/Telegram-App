@@ -226,6 +226,7 @@ export class TelegramAdSaleDisplayQueryDto {
 }
 
 export class TelegramAdSalesQueryDto extends PaginationQueryDto {
+  @IsOptional() @IsIn(['true']) unpaidLeads?: string;
   @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
   @IsOptional() @IsEnum(TelegramAdSaleStatus) status?: TelegramAdSaleStatus;
   @IsOptional() @IsString() advertiserId?: string;

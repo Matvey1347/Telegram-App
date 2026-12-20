@@ -5,7 +5,6 @@ const CRM_TAB_PATHS = {
   inbox: "/ad-sales/inbox",
   leads: "/ad-sales/leads",
   sales: "/ad-sales/sales",
-  calendar: "/ad-sales/calendar",
 } as const;
 
 export type CrmRememberedTab = keyof typeof CRM_TAB_PATHS;
@@ -20,7 +19,6 @@ export function crmTabFromPathname(pathname: string): CrmRememberedTab | null {
   if (pathname.startsWith("/ad-sales/inbox")) return "inbox";
   if (pathname.startsWith("/ad-sales/leads")) return "leads";
   if (pathname.startsWith("/ad-sales/sales")) return "sales";
-  if (pathname.startsWith("/ad-sales/calendar")) return "calendar";
   if (pathname === "/ad-sales" || pathname.startsWith("/ad-sales/contacts") || pathname.startsWith("/ad-sales/clients")) return "contacts";
   return null;
 }

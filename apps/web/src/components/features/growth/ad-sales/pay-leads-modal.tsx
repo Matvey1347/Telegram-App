@@ -1,0 +1,261 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import type { TelegramAdSaleListItem } from "@telegram-system/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Modal, Input, Select } from "@/components/ui/primitives";
+import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
+import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
+import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
+import { useModalAction } from "@/hooks/use-modal-action";
+import { useI18n } from "@/providers/i18n-provider";
+import { accountKeys } from "@/lib/query-keys";
+import { accountsApi, telegramAdSalesApi } from "@/lib/api";
+import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
+import { adSaleClientLabel } from "./ad-sales-sales-tab";
+import { buildPayLeadsPayload, payLeadsSummary } from "./pay-leads-model";
+
+type Form = {
+  accountId: string;
+  paidAt: string;
+  unitPrice: string;
+  counts: Record<string, string>;
+};
+
+function normalizeForm(value: unknown, fallback: Form): Form {
+  if (!value || typeof value !== "object") return fallback;
+  const v = value as Partial<Form>;
+  const counts: Record<string, string> = {};
+  for (const [id, raw] of Object.entries(v.counts ?? {}))
+    if (typeof raw === "string") counts[id] = raw;
+  return {
+    accountId:
+      typeof v.accountId === "string" ? v.accountId : fallback.accountId,
+    paidAt: typeof v.paidAt === "string" ? v.paidAt : fallback.paidAt,
+    unitPrice: typeof v.unitPrice === "string" ? v.unitPrice : "",
+    counts,
+  };
+}
+
+const localNow = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
+
+/** «Оплатили заявки»: one price per lead, a count per unpaid lead deal, one receipt per deal. */
+export function PayLeadsModal({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  const accounts = useQuery({
+    queryKey: accountKeys.accounts(),
+    queryFn: accountsApi.list,
+    staleTime: 60_000,
+  });
+  const queryClient = useQueryClient();
+  const action = useModalAction();
+  const active = (accounts.data ?? []).filter((account) => account.isActive);
+  const initial = useCallback(
+    (): Form => ({
+      accountId: "",
+      paidAt: localNow(),
+      unitPrice: "",
+      counts: {},
+    }),
+    [],
+  );
+  const [form, setForm] = useState<Form>(initial);
+  const { paidAt, unitPrice, counts } = form;
+  const accountId = form.accountId || active[0]?.id || "";
+  const normalize = useCallback(
+    (value: unknown) => normalizeForm(value, initial()),
+    [initial],
+  );
+  const workspaceId = selectedWorkspaceDraftScope();
+  const drafts = useWorkspaceModalDrafts<Form>({
+    namespace: "ad-sales:pay-leads",
+    workspaceId,
+    schemaVersion: 1,
+    open: true,
+    enabled: true,
+    value: form,
+    createInitialValue: initial,
+    normalize,
+    onRestore: setForm,
+    isMeaningful: (value) =>
+      value.unitPrice.trim() !== "" ||
+      Object.values(value.counts).some((count) => count.trim() !== ""),
+    previewFor: (value) => ({
+      title: t("adSale.unfinished"),
+      subtitle: value.unitPrice ? t("adSale.draftPrice", { price: value.unitPrice }) : undefined,
+    }),
+  });
+  const currency = active.find((a) => a.id === accountId)?.currency ?? "";
+  const unpaid = useQuery({
+    queryKey: ["telegram-ad-sales", "unpaid-leads"],
+    queryFn: async () => {
+      const items: TelegramAdSaleListItem[] = [];
+      for (let page = 1; page <= 50; page += 1) {
+        const result = await telegramAdSalesApi.listSalesPage({
+          unpaidLeads: "true",
+          page,
+          pageSize: 100,
+        });
+        items.push(...result.items);
+        if (!result.pagination?.hasNextPage) break;
+      }
+      return items;
+    },
+    staleTime: 0,
+  });
+  const deals = (unpaid.data ?? []).filter(
+    (sale) => sale.settlementCurrency === currency,
+  );
+  const dealIds = new Set(deals.map((sale) => sale.id));
+  const scoped = Object.fromEntries(
+    Object.entries(counts).filter(([id]) => dealIds.has(id)),
+  );
+  const summary = payLeadsSummary(unitPrice, scoped);
+  const submit = async () => {
+    const result = await action.run(
+      async () => {
+        await telegramAdSalesApi.payLeads(
+          buildPayLeadsPayload({
+            accountId,
+            currency,
+            paidAt: new Date(paidAt).toISOString(),
+            unitPrice,
+            counts: scoped,
+          }),
+        );
+        await invalidateTelegramAdSalesDerivedQueries(queryClient, {
+          availability: true,
+          analytics: true,
+          finance: true,
+          recognition: true,
+        });
+        await queryClient.invalidateQueries({
+          queryKey: ["telegram-ad-sales"],
+        });
+      },
+      { successMessage: t("adSale.paymentSaved") },
+    );
+    if (result.status === "success") {
+      drafts.clearCurrentDraft();
+      onClose();
+    }
+  };
+  return (
+    <Modal
+      open
+      loading={action.pending}
+      onClose={onClose}
+      title={t("adSale.payLeads")}
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span
+            className="text-sm text-neutral-300"
+            data-testid="pay-leads-total"
+          >
+            {summary.quantity} × {unitPrice || "0"} = {summary.total} {currency}
+          </span>
+          <Button
+            type="button"
+            loading={action.pending}
+            disabled={summary.invalid || !currency || !paidAt || unpaid.isError || accounts.isError}
+            onClick={() => void submit()}
+          >
+            {t("adSale.recordPayment")}
+          </Button>
+        </div>
+      }
+    >
+      {drafts.pendingDrafts.length ? (
+        <ModalDraftPicker
+          drafts={drafts.pendingDrafts}
+          onContinue={drafts.continueDraft}
+          onDelete={drafts.deleteDraft}
+          onCreateNew={drafts.createNewDraft}
+        />
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Select
+              aria-label={t("adSale.account")}
+              value={accountId}
+              onChange={(event) =>
+                setForm((f) => ({ ...f, accountId: event.target.value }))
+              }
+            >
+              {active.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name} ({account.currency})
+                </option>
+              ))}
+            </Select>
+            <Input
+              type="datetime-local"
+              aria-label={t("adSale.paidDate")}
+              value={paidAt}
+              onChange={(event) =>
+                setForm((f) => ({ ...f, paidAt: event.target.value }))
+              }
+            />
+            <Input
+              inputMode="decimal"
+              aria-label={t("adSale.pricePerLead")}
+              placeholder={`${t("adSale.pricePerLead")}${currency ? `, ${currency}` : ""}`}
+              value={unitPrice}
+              onChange={(event) =>
+                setForm((f) => ({ ...f, unitPrice: event.target.value }))
+              }
+            />
+          </div>
+          <p className="mt-3 text-sm text-neutral-400">{t("adSale.paymentHint")}</p>
+          <ul className="mt-4 space-y-2">
+            {deals.map((sale) => (
+              <li
+                key={sale.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-950 p-3"
+              >
+                <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-sm text-white">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-blue-500"
+                    checked={Boolean(counts[sale.id]?.trim())}
+                    onChange={(event) => {
+                      const count = event.target.checked ? "1" : "";
+                      setForm((f) => ({ ...f, counts: { ...f.counts, [sale.id]: count } }));
+                    }}
+                  />
+                  <span className="break-words">{adSaleClientLabel(sale)}</span>
+                </label>
+                <Input
+                  inputMode="numeric"
+                  aria-label={`${t("adSale.leads")}: ${adSaleClientLabel(sale)}`}
+                  placeholder={t("adSale.leads")}
+                  className="w-24 shrink-0"
+                  value={counts[sale.id] ?? ""}
+                  onChange={(event) =>
+                    setForm((f) => ({
+                      ...f,
+                      counts: { ...f.counts, [sale.id]: event.target.value },
+                    }))
+                  }
+                />
+              </li>
+            ))}
+            {accounts.isError || unpaid.isError ? (
+              <li role="alert">{t("adSale.paymentError")}</li>
+            ) : accounts.isLoading || unpaid.isLoading ? (
+              <li role="status">{t("common.loading")}</li>
+            ) : !active.length ? (
+              <li>{t("adSale.noAccount")}</li>
+            ) : !deals.length ? (
+              <li>{t("adSale.noLeads", { currency })}</li>
+            ) : null}
+          </ul>
+        </>
+      )}
+    </Modal>
+  );
+}

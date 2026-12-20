@@ -493,6 +493,31 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
   });
 
+  it('reserves leads at zero without an account or payment', async () => {
+    const { service, prisma, tx } = setup();
+    const dto = checkoutDto();
+    const request = plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+      ...dto,
+      dealKind: 'LEADS',
+      payment: undefined,
+      idempotencyKey: 'leads-1',
+      placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+    });
+    expect(validateSync(request, { whitelist: true })).toEqual([]);
+    await service.create('user-1', request);
+    expect(tx.telegramAdSale.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          dealKind: 'LEADS',
+          financeSkipped: true,
+        }),
+      }),
+    );
+    expect(prisma.account.findFirst).not.toHaveBeenCalled();
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    expect(tx.transaction.create).not.toHaveBeenCalled();
+  });
+
   it('creates a finance-skipped checkout without a payment', async () => {
     const { service, prisma, tx, expectedSale } = setup();
     const { payment: _payment, ...reservation } = checkoutDto();

@@ -391,7 +391,9 @@ export function CalendarTab(props: {
                           const isFree = Boolean(
                             details.placement?.financeSkipped,
                           );
-                          const dealRevenue = isFree ? "" : saleDetails(deal.entries.map(({ slot }) => slot))
+                          const dealRevenue = isFree
+                            ? details.placement?.dealKind === "LEADS" ? i18n?.t("adSale.leads") ?? "Leads" : "Free"
+                            : saleDetails(deal.entries.map(({ slot }) => slot))
                             .filter(({ currency }) => currency).map(amountLabel).join(" · ");
                           const dealLabel =
                             details.placement?.advertiserName ||
@@ -402,7 +404,7 @@ export function CalendarTab(props: {
                               key={deal.saleId}
                               type="button"
                               onClick={() => props.onOpenSale(deal.saleId)}
-                              title={`${dealLabel} · ${deal.entries.length} placement${deal.entries.length === 1 ? "" : "s"}${isFree ? " · Free" : ` · ${dealRevenue}`}`}
+                              title={`${dealLabel} · ${deal.entries.length} placement${deal.entries.length === 1 ? "" : "s"} · ${dealRevenue}`}
                               className="flex w-full items-center gap-1.5 rounded-md border border-sky-800/70 bg-sky-950/20 px-1.5 py-1 text-left text-[10px] font-medium text-sky-100 transition hover:border-sky-500"
                             >
                               {details.placement
@@ -433,7 +435,7 @@ export function CalendarTab(props: {
                                   : ""}
                               </span>
                               <span className="ml-auto shrink-0 whitespace-nowrap text-[9px] opacity-80">
-                                {isFree ? "Free" : dealRevenue}
+                                {dealRevenue}
                               </span>
                             </button>
                           );
