@@ -47,6 +47,7 @@ type Channel = {
   id: string;
   title: string;
   photoUrl: string | null;
+  channelStatsSyncEnabled?: boolean;
   ratingInputs?: {
     cpm: number | null;
     targetCpa: number | null;
@@ -121,6 +122,7 @@ export class DashboardComparisonService {
               title: true,
               photoUrl: true,
               currentSubscribersCount: true,
+              syncIncludeChannelStats: true,
               ...(canReadChannelBreakEven(access)
                 ? {
                     adBaseCpm: true,
@@ -170,6 +172,7 @@ export class DashboardComparisonService {
           id: row.id,
           title: row.title,
           photoUrl: row.photoUrl,
+          channelStatsSyncEnabled: row.syncIncludeChannelStats,
           ratingInputs: {
             cpm: await value(financial.adBaseCpm, financial.adBaseCurrency),
             targetCpa: await value(financial.targetCpa, financial.kpiCurrency),
@@ -440,7 +443,8 @@ export class DashboardComparisonService {
           })
         : new Map<string, number | null>(),
     ]);
-    const rows = channels.map(({ id, title, photoUrl, ratingInputs }) => {
+    const rows = channels.map((channel) => {
+      const { id, title, photoUrl, ratingInputs, channelStatsSyncEnabled } = channel;
       const followers = movement.find((row) => row.channelId === id);
       const samples = reachRows.filter((row) => row.channelId === id);
       const loss =
@@ -462,6 +466,7 @@ export class DashboardComparisonService {
         id,
         title,
         photoUrl,
+        channelStatsSyncEnabled,
         ratingInputs,
         avatarPresentation: photoUrl
           ? { type: 'image' as const, id, url: photoUrl, name: title }

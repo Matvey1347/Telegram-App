@@ -1,4 +1,7 @@
-import type { TelegramPublicationSlotOccurrence } from '@telegram-system/shared';
+import {
+  MAX_TELEGRAM_AI_POSTING_BATCH_SIZE,
+  type TelegramPublicationSlotOccurrence,
+} from '@telegram-system/shared';
 import {
   publicationScheduleLocalDateFormatter,
   publicationScheduleLocalDateParts,
@@ -20,6 +23,23 @@ export const AUTOPILOT_STOCK_CAP = 150;
 export const AUTOPILOT_RESTART_STOCK_RATIO = 2 / 3;
 export const autopilotRestartThreshold = (target: number) =>
   Math.floor(target * AUTOPILOT_RESTART_STOCK_RATIO);
+
+/**
+ * An owner-requested batch: generate exactly this many drafts in one run, even
+ * above the stock cap, and send one report. Stored in the run summary so it
+ * needs no schema change and is cleared when the run's result replaces it.
+ */
+export function readAutopilotBatchRequest(summary: unknown): number {
+  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) return 0;
+  const request = (summary as { batchRequest?: unknown }).batchRequest;
+  const count = request && typeof request === 'object'
+    ? (request as { count?: unknown }).count
+    : undefined;
+  return typeof count === 'number' && Number.isInteger(count) &&
+    count >= 1 && count <= MAX_TELEGRAM_AI_POSTING_BATCH_SIZE
+    ? count
+    : 0;
+}
 
 type ChannelScope = { workspaceId: string; telegramChannelId: string };
 
