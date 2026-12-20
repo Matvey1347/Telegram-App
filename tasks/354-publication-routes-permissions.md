@@ -4,7 +4,7 @@ title: Публикационные маршруты: права posts.publish, 
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 354
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-05
@@ -32,3 +32,8 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Результат
+
+- PR #1189. Локальная приёмка (2026-12-20, одноразовая БД `e2e_zz354_20261220` на Docker PostgreSQL `localhost:5433`, API на :4354, маркер `ZZ-354-20261220`): участник с DENY `posts.publish` и `posts.create` получает 403 на оба dispatch и на `recovery-transport`; участник с DENY `posts.schedule` получает 403 на `reset-scheduled-to-drafts` и `recovery-transport`; владелец проходит везде. Созданные workspace, роли и пользователи удалены, БД снесена, отсутствие проверено.
+- После мержа: проверка `version` из `/api/health` и открытия приложения (дымовая проверка прода), `done` ставит проверяющий.
