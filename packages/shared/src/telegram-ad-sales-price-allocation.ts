@@ -64,6 +64,16 @@ export function allocateTelegramAdSalesTotalPrice(
     remainderOrder[index].minorUnits += 1;
     unallocated -= 1;
   }
+  // Enforce the 0.01 minimum: each zeroed share takes one minor unit from the
+  // currently largest share (ties: earliest in input order), keeping the sum.
+  for (const target of base) {
+    if (target.minorUnits > 0) continue;
+    const donor = base.reduce((best, candidate) =>
+      candidate.minorUnits > best.minorUnits ? candidate : best,
+    );
+    donor.minorUnits -= 1;
+    target.minorUnits += 1;
+  }
   return base.map((target) => ({
     key: target.key,
     amount: target.minorUnits / 100,
