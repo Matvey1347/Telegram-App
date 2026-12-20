@@ -4,10 +4,10 @@ title: AI Posting автопилот: пакет из 10 черновиков о
 project: nexeloq
 stage: 3
 origin: owner
-status: in_progress
+status: accepting
 order: 9421
 depends: []
-links: чат владельца 2026-12-20; PR см. ниже
+links: чат владельца 2026-12-20; PR #1173
 estimate: 2
 ---
 
