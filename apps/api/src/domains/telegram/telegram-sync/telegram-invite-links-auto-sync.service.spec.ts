@@ -555,7 +555,13 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   });
 
   it('keeps rate-limited channels due and delays the continuation past the FLOOD_WAIT', async () => {
-    const { mtproto, service } = setup([channel('a'), channel('b')], []);
+    const now = Date.now();
+    const budget = new InviteLinkDiscoveryBudget(
+      { ...INVITE_DISCOVERY_LIMITS, minCallGapMs: 0 },
+      () => now,
+      () => Promise.resolve(),
+    );
+    const { mtproto, service } = setup([channel('a'), channel('b')], [], budget);
     mtproto.getAllChannelInviteLinks.mockRejectedValueOnce(
       Object.assign(new Error('FLOOD_WAIT_1800'), { seconds: 1800 }),
     );

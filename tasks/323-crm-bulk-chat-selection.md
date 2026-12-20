@@ -3,7 +3,7 @@ id: 323
 title: CRM: режим «Изменить» и массовые действия над чатами
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 323
 depends: []
 links: слова владельца 2026-12-20
@@ -25,3 +25,5 @@ estimate: 3
 Срез 1 влит в #1089, срез 2 в #1096. Режим выбора, long-press с haptic (без iOS-хака),
 массовое «Прочитать» и удаление с безопасным повтором (UNKNOWN сверяется по
 сохранённому operationId). Приёмка локальная: компонентные тесты на моках.
+
+проверено: 2026-12-20 UTC, версия d2df37f0f9cb25c5be56b95019131947a9be77dd (api и web health = коммит #1096, содержит #1089), vitest apps/web: haptics, conversation-list-selection, crm-inbox (режим «Изменить», long-press+haptic, «Прочитать», удаление с повтором UNKNOWN), use-crm-chat-selection: 65 тестов зелёные; приёмка локальная, тестовых данных на проде не создавалось.
