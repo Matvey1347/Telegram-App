@@ -94,17 +94,13 @@ export function createTelegramAdSalesApi({
           workspaceId ? { ...silentFeedbackConfig, headers: { "X-Workspace-Id": workspaceId } } : silentFeedbackConfig,
         )
       ).data,
-    payLeads: async (payload: {
-      sales: { saleId: string; count: number }[];
-      accountId: string; currency: string; paidAt: string; unitPrice: number;
-    }) => { await api.post("/telegram-ad-sales/pay-leads", payload); },
     listSalesPage: async (
       params?: PaginationParams & {
-        unpaidLeads?: "true";
         status?: string;
         advertiserId?: string;
         search?: string;
         displayCurrency?: string;
+        unpaidLeads?: "true";
       },
       signal?: AbortSignal,
     ) =>
@@ -486,6 +482,15 @@ export function createTelegramAdSalesApi({
           payload,
         )
       ).data,
+    /** One receipt per lead deal in a single DB transaction; all or nothing. */
+    payLeads: async (payload: {
+      accountId: string;
+      currency: string;
+      paidAt: string;
+      unitPrice: number;
+      sales: { saleId: string; count: number }[];
+    }) =>
+      (await api.post("/telegram-ad-sales/pay-leads", payload)).data,
     createPayment: async (
       saleId: string,
       payload: Record<string, unknown>,

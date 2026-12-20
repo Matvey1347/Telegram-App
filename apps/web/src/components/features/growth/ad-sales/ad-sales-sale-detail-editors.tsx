@@ -1,6 +1,5 @@
 "use client";
 
-import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useEffect, useMemo, useState } from "react";
 import type {
   TelegramAdProduct,
@@ -479,11 +478,9 @@ export function PaymentEditor(props: {
   payment: PaymentDraft;
   accounts: Account[];
   onChange: (p: Partial<PaymentDraft>) => void;
-  amountLabel?: string;
   showNotes?: boolean;
   showDateTime?: boolean;
 }) {
-  const t = useOptionalI18n()?.t;
   const options = useMemo(
     () =>
       props.accounts
@@ -498,7 +495,7 @@ export function PaymentEditor(props: {
   );
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <FormField label={t?.("adSale.account") ?? "Account"}>
+      <FormField label="Account">
         <CustomSelect
           value={props.payment.accountId}
           onChange={(accountId) => {
@@ -510,26 +507,26 @@ export function PaymentEditor(props: {
           }}
           options={options}
           placeholder={
-            options.length ? t?.("adSale.chooseAccount") ?? "Select account" : t?.("adSale.noAccount") ?? "No accounts available"
+            options.length ? "Select account" : "No accounts available"
           }
         />
       </FormField>
-      <FormField label={props.amountLabel ?? "Amount"}>
+      <FormField label="Amount">
         <CurrencyAmountInput
-          aria-label={`${props.amountLabel ?? "Amount"} (${props.payment.currency})`}
+          aria-label={`Amount (${props.payment.currency})`}
           value={props.payment.amount}
           inputMode="decimal"
           currency={props.payment.currency}
           onChange={(e) => props.onChange({ amount: e.target.value })}
         />
       </FormField>
-      {props.showDateTime !== false ? <><FormField label={t?.("adSale.paidDate") ?? "Paid date"}>
+      {props.showDateTime !== false ? <><FormField label="Paid date">
         <DateInput
           value={props.payment.paidDate}
           onChange={(e) => props.onChange({ paidDate: e.target.value })}
         />
       </FormField>
-      <FormField label={t?.("adSale.paidTime") ?? "Paid time"}>
+      <FormField label="Paid time">
         <TimeInput
           value={props.payment.paidTime}
           onChange={(e) => props.onChange({ paidTime: e.target.value })}

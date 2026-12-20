@@ -58,16 +58,6 @@ function page(items: TelegramAdSale[], pageNumber: number, totalItems = items.le
 }
 
 describe("telegram-ad-sales cache reconciliation", () => {
-  it("refreshes unpaid leads without inserting ordinary deals", () => {
-    const client = new QueryClient();
-    const key = telegramAdSalesKeys.list({ unpaidLeads: "true" });
-    const cached = page([], 1);
-    client.setQueryData(key, cached);
-    reconcileTelegramAdSaleCache(client, { type: "create", sale: sale("ordinary") });
-    expect(client.getQueryData(key)).toEqual(cached);
-    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
-  });
-
   it("keeps server search and page two as distinct list scopes", () => {
     const firstPage = telegramAdSalesKeys.list({ page: 1, pageSize: 50, search: "Acme" });
     const matchingSecondPage = telegramAdSalesKeys.list({ page: 2, pageSize: 50, search: "Acme" });

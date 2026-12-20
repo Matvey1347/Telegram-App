@@ -7,15 +7,13 @@ import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
 import { type TelegramAdAvailabilitySlot } from "@telegram-system/shared";
 import { AppShell } from "@/components/layout/app-shell";
-import { accountKeys, authKeys, networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
+import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { Button, PageHeader } from "@/components/ui/primitives";
-import { crmPermissions } from "./crm/crm-permissions";
-import { LeadPaymentModal } from "./lead-payment-modal";
-import { useI18n } from "@/providers/i18n-provider";
 import { AdSaleModal } from "@/components/features/growth/ad-sales/ad-sale-modal";
 import { AdSalesWorkspaceHero } from "@/components/features/growth/ad-sales/ad-sales-workspace-hero";
 import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-calendar-tab";
+import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
@@ -61,8 +59,6 @@ function LegacyAdSalesPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
-  const { t } = useI18n();
-  const [payLeads, setPayLeads] = useState(false);
   const saleAction = useModalAction();
   const tab = routeTabFromPathname(pathname);
 
@@ -76,6 +72,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(
     requestedSaleId,
   );
+  const [payLeadsOpen, setPayLeadsOpen] = useState(false);
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
     () => searchParams.get("open") === "sell",
   );
@@ -120,10 +117,10 @@ const { data: settings } = useQuery({
     queryFn: currenciesApi.getSettings,
   });
   const { data: me } = useQuery({
-    queryKey: authKeys.me(),
+    queryKey: ["auth", "me"],
     queryFn: authApi.me,
     staleTime: 5 * 60 * 1000,
-    enabled: tab === "sales" || shouldLoadAdSalesWorkspaceTimezone(
+    enabled: shouldLoadAdSalesWorkspaceTimezone(
       tab,
       adSaleModalOpen,
       Boolean(selectedSaleId),
@@ -147,10 +144,10 @@ const { data: settings } = useQuery({
     () => networksQuery.data ?? [],
     [networksQuery.data],
   );
-  const { data: accounts = [], isLoading: loadingAccounts } = useQuery({
-    queryKey: accountKeys.accounts(),
+  const { data: accounts = [] } = useQuery({
+    queryKey: ["accounts"],
     queryFn: accountsApi.list,
-    enabled: payLeads || adSaleModalOpen || Boolean(selectedSaleId),
+    enabled: adSaleModalOpen || Boolean(selectedSaleId),
     staleTime: 60 * 1000,
   });
   const systemBotConnectionQuery = useQuery({
@@ -586,11 +583,6 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         subtitle="See every available and booked advertising slot across your Telegram channels."
         action={
           <div className="flex flex-wrap items-center gap-2">
-            {tab === "sales" && crmPermissions(me?.workspace.access).canRegisterPayment && (
-              <Button variant="secondary" loading={payLeads && loadingAccounts} onClick={() => setPayLeads(true)}>
-                {t("adSale.payLeads")}
-              </Button>
-            )}
             <Button
               className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap"
               onClick={() => {
@@ -605,10 +597,6 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         }
       />
 
-      {payLeads && !loadingAccounts && (
-        <LeadPaymentModal key={me?.workspace.id} accounts={accounts}
-          timezone={workspaceTimezone} onClose={() => setPayLeads(false)} />
-      )}
       <CrmNavigation />
       {tab === "calendar" ? (
         <AdSalesWorkspaceHero
@@ -669,6 +657,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           settings={settings}
           rates={rates}
           onOpenSale={setSelectedSaleId}
+          onPayLeads={() => setPayLeadsOpen(true)}
           onDeleteSale={async (sale) => {
             // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
             await saleAction.run(
@@ -693,6 +682,9 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
             );
           }}
         />
+      ) : null}
+      {payLeadsOpen ? (
+        <PayLeadsModal onClose={() => setPayLeadsOpen(false)} />
       ) : null}
       <AdSalesCheckoutDialogs
         adSaleModalOpen={adSaleModalOpen}
