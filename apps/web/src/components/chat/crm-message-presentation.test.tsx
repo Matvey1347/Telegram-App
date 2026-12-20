@@ -113,4 +113,23 @@ describe("CRM reply quote", () => {
     fireEvent.click(quote);
     expect(quote).toHaveAttribute("aria-expanded", "true");
   });
+
+  it("expands the quote through a real thread when the original is not in the loaded history", () => {
+    render(<ChatThread presentation="telegram" capabilities={readOnly} messages={[base]} />);
+    const quote = screen.getByRole("button", { name: /Quoted original text/ });
+    fireEvent.click(quote);
+    expect(quote).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("jumps instead of expanding when the original is loaded", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(<ChatThread presentation="telegram" capabilities={readOnly} messages={[
+      { ...base, id: "original", direction: "incoming", text: "Quoted original text", replyTo: null }, base,
+    ]} />);
+    const quote = screen.getAllByRole("button", { name: /Quoted original text/ })[0]!;
+    fireEvent.click(quote);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(quote).toHaveAttribute("aria-expanded", "false");
+  });
 });

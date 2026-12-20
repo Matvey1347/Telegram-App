@@ -165,8 +165,10 @@ export function ChatThread({
                 capabilities={capabilities}
                 actions={{ ...actions, onJumpToReply: (id) => {
                   const original = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).find((item) => item.dataset.messageId === id);
-                  if (original) { original.scrollIntoView({ block: "center", behavior: "smooth" }); original.tabIndex = -1; original.focus({ preventScroll: true }); }
-                  else actions?.onJumpToReply?.(id);
+                  if (original) { original.scrollIntoView({ block: "center", behavior: "smooth" }); original.tabIndex = -1; original.focus({ preventScroll: true }); return true; }
+                  if (!actions?.onJumpToReply) return false;
+                  actions.onJumpToReply(id);
+                  return true;
                 } }}
                 actionsOpen={activeActionsId === actionId}
                 onActionsOpenChange={actions || !contextMenuOnly ? (open) => setActiveActionsId((current) => open ? actionId : current === actionId ? null : current) : undefined}
