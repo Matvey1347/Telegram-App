@@ -37,8 +37,19 @@ const data = (cur: Record<string, object>, prev: Record<string, object>) =>
 
 describe("DashboardChannelRating", () => {
   it("lists a channel without any measurement last with the reason", () => {
-    render(<DashboardChannelRating data={data({ a: {} }, { a: {} })} />);
-    expect(screen.getByText(/Insufficient subscriber data/)).toBeTruthy();
+    const d = data({ a: {} }, { a: {} });
+    d.periods[0].from = "2026-12-01";
+    d.periods[0].to = "2026-12-10";
+    render(<DashboardChannelRating data={d} />);
+    expect(screen.getByText(/No daily subscriber departure data.*2026-12-01.*2026-12-10/)).toBeTruthy();
+    expect(screen.queryByText(/enable channel statistics sync/i)).toBeNull();
+  });
+
+  it("explains when channel statistics synchronization is disabled", () => {
+    const d = data({ a: {} }, { a: {} });
+    Object.assign(d.periods[0].channels[0], { channelStatsSyncEnabled: false });
+    render(<DashboardChannelRating data={d} />);
+    expect(screen.getByText(/Channel statistics sync is disabled/)).toBeTruthy();
   });
 
   it("scores a sparse-history channel from the estimate and marks it", () => {
