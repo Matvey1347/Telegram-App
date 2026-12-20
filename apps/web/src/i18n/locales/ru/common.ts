@@ -1,6 +1,12 @@
 import en from "@/i18n/locales/en/common";
 
 const common = {
+  "adSale.receiptChanges": "Сумма платежа изменится при сохранении.",
+  "adSale.dealKind": "Тип сделки",
+  "adSale.placement": "Размещение",
+  "adSale.leadCount": "Количество заявок",
+  "adSale.invalidPricing": "Укажите положительную цену и целое число заявок.",
+  "adSale.separatePricing": "Сохраните изменения платежа или цены размещения отдельно.",
   "adSale.payLeads": "Оплатили заявки",
   "adSale.recordPayment": "Записать оплату",
   "adSale.paymentSaved": "Оплата записана.",

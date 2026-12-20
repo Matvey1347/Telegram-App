@@ -3,10 +3,10 @@ id: 306
 title: Перевод существующих сделок на цену за заявку
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 306
 depends: [304, 305]
-links: слова владельца 2026-12-19, #1060
+links: слова владельца 2026-12-19; issue #1060; API #1061
 origin: owner
 estimate: 4
 ---

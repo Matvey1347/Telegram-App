@@ -1,6 +1,12 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const common = {
+  "adSale.receiptChanges": "Payment amount will change when you save.",
+  "adSale.dealKind": "Deal type",
+  "adSale.placement": "Placement",
+  "adSale.leadCount": "Lead count",
+  "adSale.invalidPricing": "Enter a positive price and a whole number of leads.",
+  "adSale.separatePricing": "Save payment or placement price changes separately.",
   "adSale.payLeads": "Leads paid",
   "adSale.recordPayment": "Record payment",
   "adSale.paymentSaved": "Payment recorded.",
