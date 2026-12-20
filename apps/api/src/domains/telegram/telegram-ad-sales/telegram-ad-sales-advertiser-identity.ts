@@ -185,6 +185,12 @@ export async function createAdvertiserActivity(
   });
 }
 
+const COMPLETED_SALE_STATUSES: ReadonlySet<TelegramAdSaleStatus> = new Set([
+  TelegramAdSaleStatus.CONFIRMED,
+  TelegramAdSaleStatus.IN_PROGRESS,
+  TelegramAdSaleStatus.COMPLETED,
+]);
+
 export async function recalculateAdvertiserStats(
   operations: Pick<TelegramAdSalesOperations, 'prisma'>,
   workspaceId: string,
@@ -197,44 +203,41 @@ export async function recalculateAdvertiserStats(
       advertiserId,
       status: { not: TelegramAdSaleStatus.CANCELLED },
     },
-    include: {
-      placements: true,
+    select: {
+      status: true,
+      createdAt: true,
+      placements: { select: { agreedPrice: true } },
       payments: {
         where: { status: { not: TelegramAdSalePaymentStatus.VOIDED } },
+        select: { amount: true, amountInPrimaryCurrency: true },
       },
     },
     orderBy: { createdAt: 'asc' },
   });
   const totalSalesCount = sales.length;
-  const completedSales = sales.filter(
-    (sale) =>
-      sale.status === TelegramAdSaleStatus.CONFIRMED ||
-      sale.status === TelegramAdSaleStatus.IN_PROGRESS ||
-      sale.status === TelegramAdSaleStatus.COMPLETED,
-  );
-  const completedSalesCount = completedSales.length;
-  const customerSales = sales.filter((sale) => {
-    if (completedSales.includes(sale)) return true;
-    const agreedTotal = sale.placements.reduce(
-      (sum, placement) => sum.add(decimal(placement.agreedPrice ?? 0)),
-      decimal(0),
-    );
-    const paidTotal = sale.payments.reduce((sum, payment) => sum.add(decimal(payment.amount)), decimal(0));
-    return agreedTotal.greaterThan(0) && paidTotal.greaterThanOrEqualTo(agreedTotal);
-  });
-  const totalPlacementsCount = sales.reduce((sum, sale) => sum + sale.placements.length, 0);
-  const totalRevenue = sales.reduce(
-    (sum, sale) =>
-      sum.add(
-        sale.payments.reduce(
-          (paymentSum, payment) => paymentSum.add(payment.amountInPrimaryCurrency),
-          decimal(0),
-        ),
-      ),
-    decimal(0),
-  );
+  let completedSalesCount = 0;
+  let totalPlacementsCount = 0;
+  let totalRevenue = decimal(0);
+  const purchaseDates: Date[] = [];
+  for (const sale of sales) {
+    const isCompleted = COMPLETED_SALE_STATUSES.has(sale.status);
+    if (isCompleted) completedSalesCount += 1;
+    totalPlacementsCount += sale.placements.length;
+    let agreedTotal = decimal(0);
+    for (const placement of sale.placements) {
+      agreedTotal = agreedTotal.add(decimal(placement.agreedPrice ?? 0));
+    }
+    let paidTotal = decimal(0);
+    for (const payment of sale.payments) {
+      paidTotal = paidTotal.add(decimal(payment.amount));
+      totalRevenue = totalRevenue.add(payment.amountInPrimaryCurrency);
+    }
+    if (isCompleted || (agreedTotal.greaterThan(0) && paidTotal.greaterThanOrEqualTo(agreedTotal))) {
+      purchaseDates.push(sale.createdAt);
+    }
+  }
   const averageOrderValue = totalSalesCount ? totalRevenue.div(totalSalesCount) : decimal(0);
-  const purchaseDates = customerSales.map((sale) => sale.createdAt).sort((a, b) => a.getTime() - b.getTime());
+  purchaseDates.sort((a, b) => a.getTime() - b.getTime());
   const firstPurchaseAt = purchaseDates[0] ?? null;
   const lastPurchaseAt = purchaseDates[purchaseDates.length - 1] ?? null;
   const repeatCustomerAt = purchaseDates[1] ?? null;
