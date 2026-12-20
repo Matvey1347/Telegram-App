@@ -83,3 +83,7 @@ send-journal) зелёные; `sender-failover.postgres.integration.spec` в CI 
 прод-приёмку по `ENGINEERING_RULES.md#acceptance-local-first` и ставит `done`.
 Проверка прав до дедлайна (PR 5 плана), переход после 429 и кнопки к сообщению другого
 бота вынесены в задачу 9163, это усиление сверх критериев ROADMAP 7.
+
+### Приёмка — 2026-12-20
+
+Версия деплоя 2026-12-20 16:30 UTC: api, www и groshly health = 9cddd5fc16885cb88495f2ecc705901e21231f0c; www и groshly открываются (HTTP 200). Локально (одноразовая PostgreSQL 17 вне репо, схема через db push плюс CHECK из миграций, после прогона остановлена и удалена): sender-failover.postgres, send-journal.postgres (20 тестов), publishing-source, publisher-source, dispatcher, alerts зелёные: смена отправителя основной → резерв → MTProto, `ACKED`-часть не повторяется, `SENDERS_EXHAUSTED`. Снятие прав у ботов на прод-канале не выполнялось (нельзя менять права ботов и MTProto владельца); принято по acceptance-local-first.

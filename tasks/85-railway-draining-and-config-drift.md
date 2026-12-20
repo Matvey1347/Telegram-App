@@ -3,7 +3,7 @@ id: 85
 title: Railway: окно остановки при деплое около 0 с и расхождение живого конфига с railway.json
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 8
 depends: []
 links: PR #90, PR #337, продолжение — задача 97
