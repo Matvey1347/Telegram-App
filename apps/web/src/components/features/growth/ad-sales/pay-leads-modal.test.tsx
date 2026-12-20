@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PayLeadsModal } from "./pay-leads-modal";
@@ -8,7 +8,11 @@ const api = vi.hoisted(() => ({
   listSalesPage: vi.fn(),
   payLeads: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api, apiErrorMessage: String, withQuietApiFeedback: (c: unknown) => c }));
+vi.mock("@/lib/api", () => ({
+  telegramAdSalesApi: api,
+  apiErrorMessage: String,
+  withQuietApiFeedback: (c: unknown) => c,
+}));
 vi.mock("@/lib/features/growth/telegram-ad-sales-query", () => ({
   invalidateTelegramAdSalesDerivedQueries: vi.fn(),
 }));
@@ -30,6 +34,8 @@ const accounts = [
 ] as never;
 
 describe("PayLeadsModal", () => {
+  beforeEach(() => localStorage.clear());
+
   it("loads every page of unpaid lead deals", async () => {
     api.listSalesPage
       .mockResolvedValueOnce({
@@ -50,6 +56,29 @@ describe("PayLeadsModal", () => {
     expect(api.listSalesPage.mock.calls[1][0]).toMatchObject({ page: 2 });
   });
 
+  it("keeps unfinished input as a local draft after closing", async () => {
+    localStorage.clear();
+    api.listSalesPage.mockReset();
+    api.listSalesPage.mockResolvedValue({
+      items: [],
+      pagination: { hasNextPage: false },
+    });
+    const view = () => (
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal accounts={accounts} onClose={vi.fn()} />
+      </QueryClientProvider>
+    );
+    const first = render(view());
+    fireEvent.change(screen.getByLabelText("Price per lead"), {
+      target: { value: "7" },
+    });
+    await waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
+    first.unmount();
+    render(view());
+    await screen.findByText("Unfinished leads payment");
+    expect(screen.queryByLabelText("Price per lead")).toBeNull();
+  });
+
   it("shows only same-currency deals, a live total, and posts one payment", async () => {
     api.listSalesPage.mockReset();
     api.listSalesPage.mockResolvedValue({
@@ -66,9 +95,15 @@ describe("PayLeadsModal", () => {
     );
     await screen.findByText("Ann");
     expect(screen.queryByText("Bob")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "2.5" } });
-    fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "4" } });
-    expect(screen.getByTestId("pay-leads-total").textContent).toContain("10.00 EUR");
+    fireEvent.change(screen.getByLabelText("Price per lead"), {
+      target: { value: "2.5" },
+    });
+    fireEvent.change(screen.getByLabelText("Leads: Ann"), {
+      target: { value: "4" },
+    });
+    expect(screen.getByTestId("pay-leads-total").textContent).toContain(
+      "10.00 EUR",
+    );
     fireEvent.click(screen.getByText("Record payment"));
     await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(1));
     expect(api.payLeads.mock.calls[0][0]).toMatchObject({
