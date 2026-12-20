@@ -3,7 +3,7 @@ id: 160
 title: Groshly: переделать форму «Додати повернення» в общем расходе
 project: groshly
 stage: 1
-status: accepting
+status: done
 order: 5
 depends: []
 links: owner wish 2026-12-15
@@ -14,3 +14,7 @@ estimate: 3
 
 ## Приёмка
 Код в main (#532, 39f6a9cc). Локально: vitest shared-refund-row, shared-expense-breakdown(+rows), groshly-special-transactions (51 тест) зелёные, данные не создавались. Осталось: prod smoke после деплоя finance_web (на 2026-12-15 прод на 7b938cd6, коммита #532 ещё нет).
+
+## Приёмка — 2026-12-20
+
+Проверено: 2026-12-20 UTC, версия 9cddd5fc16885cb88495f2ecc705901e21231f0c; health API, Nexeloq web и Groshly: ok, коммит PR входит в версию деплоя. Локально finance-web: 107 файлов, 687 тестов прошли; три e2e на одноразовой PostgreSQL 17 прошли, база удалена. shared-refund-row, shared-expense-breakdown и shared-expense-breakdown-rows (13 тестов); e2e частичного возврата прошёл. Полный сценарий формы общего расхода на тестовом аккаунте не выполнялся. Данные на проде не создавались. Принято по совокупности проверок решением координатора.
