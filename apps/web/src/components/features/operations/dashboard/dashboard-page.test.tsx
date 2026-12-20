@@ -12,6 +12,7 @@ import type { DashboardComparison } from "@telegram-system/shared";
 import {
   getDashboardSummary,
   getDashboardComparison,
+  setDashboardRequestPrice,
   getDashboardTheoryEvidence,
   getDashboardTheories,
   getDashboardIntakeTest,
@@ -22,7 +23,8 @@ import {
 } from "@/lib/api";
 import DashboardRoute from "@/app/(internal)/page";
 import { DashboardOverview } from "./dashboard-page";
-import { cashDifference } from "./dashboard-cash-difference";
+import { channelRecovery, operatingResult } from "./dashboard-cash-difference";
+import { I18nProvider } from "@/providers/i18n-provider";
 import {
   currentCalendarMonthPeriod,
   currentCalendarWeekPeriod,
@@ -33,6 +35,7 @@ vi.mock("@/components/layout/app-shell", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
+  usePathname: () => "/",
 }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
@@ -218,27 +221,126 @@ describe("dashboard", () => {
       displayCurrency: "USD",
     }));
   });
-  it("shows one big cash-vs-earned difference and explains it in a modal", () => {
-    render(<DashboardOverview data={{
-      ...summary,
-      advertisingRevenueForPeriod: 8533.86,
-      cashFlowForPeriod: { income: 7500, expenses: 100, net: 7400, advertising: 7253.86 },
-    }} />);
-    const big = screen.getByTestId("cash-difference");
-    expect(big).toHaveTextContent("-1,280.00");
-    expect(big.className).toContain("text-rose-300");
-    for (const gone of ["Money received", "Net operating cash flow", "of which advertising"])
-      expect(screen.queryByText(gone)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "How the difference is calculated" }));
-    const dialog = screen.getByRole("dialog");
-    for (const text of ["Money received", "of which advertising", "Money spent", "Net operating cash flow"])
-      expect(within(dialog).getByText(text)).toBeVisible();
-    expect(within(dialog).getByText(/Difference = cash received from ads/)).toBeVisible();
+  const cashData = (earned: number, expenses: number) => ({
+    ...summary,
+    advertisingRevenueForPeriod: earned,
+    cashFlowForPeriod: { income: 9999, expenses, net: 9999 - expenses, advertising: 1 },
+  });
+  const comparisonPeriod = (overall: Partial<DashboardComparison["periods"][number]["overall"]>) => ({
+    ...comparison.periods[0],
+    overall: { ...comparison.periods[0].overall, ...overall },
   });
 
-  it("computes the difference as ad cash received minus ad revenue earned", () => {
-    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130, advertising: 120 } })).toBe(20);
-    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130 } })).toBeNull();
+  it("shows earned minus spent as one big result with the formula in a modal", () => {
+    render(<DashboardOverview data={cashData(7500, 13000)} />);
+    const big = screen.getByTestId("cash-difference");
+    expect(big).toHaveTextContent("-5,500.00");
+    expect(big.className).toContain("text-rose-300");
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(within(card).getByText("Money spent")).toBeVisible();
+    expect(within(card).getByText("Ad revenue earned")).toBeVisible();
+    for (const gone of ["Money received", "Net operating cash flow", "of which advertising", "Difference"])
+      expect(screen.queryByText(gone)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "How the result is calculated" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Result = ad revenue earned − expenses/)).toBeVisible();
+  });
+
+  it("shows a positive result in green", () => {
+    render(<DashboardOverview data={cashData(9000, 4000)} />);
+    expect(screen.getByTestId("cash-difference")).toHaveTextContent("+5,000.00");
+    expect(screen.getByTestId("cash-difference").className).toContain("text-emerald-300");
+  });
+
+  it("computes the result as ad revenue earned minus expenses", () => {
+    expect(operatingResult({ advertisingRevenueForPeriod: 7500, cashFlowForPeriod: { income: 0, expenses: 13000, net: 0 } })).toBe(-5500);
+    expect(operatingResult({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: undefined })).toBeNull();
+    expect(operatingResult({ advertisingRevenueForPeriod: undefined, cashFlowForPeriod: { income: 0, expenses: 1, net: 0 } })).toBeNull();
+  });
+
+  it("estimates unsubscribes and the inflow needed to restore the channel", () => {
+    expect(channelRecovery({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })).toEqual({ unsubscribed: 40, requests: 30, cost: 300 });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: null, breakEvenInvestment: null })).toEqual({ unsubscribed: 5, requests: null, cost: null });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: 0, breakEvenInvestment: 300 })).toEqual({ unsubscribed: 5, requests: null, cost: null });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: 0, breakEvenInvestment: 0 })?.requests).toBeNull();
+    expect(channelRecovery({ unsubscribed: null, requestPrice: 10, breakEvenInvestment: null })).toBeNull();
+    expect(channelRecovery(undefined)).toBeNull();
+  });
+
+  it("renders unsubscribes and the amount to restore, or an explicit no-data note", () => {
+    const { rerender } = render(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} />);
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(within(card).getByText("Unsubscribes")).toBeVisible();
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("40");
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("30");
+    rerender(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: null })} />);
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("No data");
+  });
+
+  it("shows server-valued amounts in the display currency, never raw primary-currency numbers", () => {
+    render(<DashboardOverview data={{
+      ...cashData(7500, 13000),
+      primaryCurrency: "UAH",
+      displayMoney: {
+        advertisingRevenue: { amount: "180", currency: "USD" },
+        cashFlow: { income: { amount: "1", currency: "USD" }, expenses: { amount: "312", currency: "USD" }, net: { amount: "0", currency: "USD" } },
+      },
+    } as unknown as DashboardSummary} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(card).toHaveTextContent("312.00 $");
+    expect(card).toHaveTextContent("180.00 $");
+    expect(card).not.toHaveTextContent("13,000");
+    expect(screen.getByTestId("cash-difference")).toHaveTextContent("-132.00 $");
+  });
+
+  it("labels the refill estimate with the comparison currency, not the primary one", () => {
+    render(<DashboardOverview data={{ ...cashData(7500, 13000), primaryCurrency: "UAH" }} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("300.00 $");
+    expect(screen.getByTestId("recovery-requests")).not.toHaveTextContent("₴");
+  });
+
+  it("shows the refill estimate as no-data for a zero request price, never Infinity or NaN", () => {
+    render(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 0, breakEvenInvestment: 300 })} />);
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("40");
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("No data");
+    expect(screen.getByTestId("operating-cash-flow")).not.toHaveTextContent(/Infinity|NaN/);
+  });
+
+  it("recomputes the refill estimate after the saved request price changes", async () => {
+    let price = 10;
+    vi.mocked(setDashboardRequestPrice).mockImplementation(async (next) => {
+      price = next.amount;
+      return next;
+    });
+    vi.mocked(getDashboardSummary).mockImplementation(async () => ({
+      ...cashData(7500, 13000),
+      canEditDashboardRequestPrice: true,
+      dashboardRequestPrice: { amount: price, currency: "USD" },
+    }));
+    vi.mocked(getDashboardComparison).mockImplementation(async () => ({
+      ...comparison,
+      periods: comparison.periods.map((entry, index) =>
+        index === 0 ? comparisonPeriod({ unsubscribed: -40, requestPrice: price, breakEvenInvestment: 300 }) : entry,
+      ),
+    }));
+    page();
+    expect(await screen.findByText(/≈ 30 requests/)).toBeVisible();
+    const input = await screen.findByDisplayValue("10");
+    fireEvent.change(input, { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/≈ 15 requests/)).toBeVisible();
+  });
+
+  it("labels the card in Russian", () => {
+    render(
+      <I18nProvider initialLocale="ru">
+        <DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} />
+      </I18nProvider>,
+    );
+    const card = screen.getByTestId("operating-cash-flow");
+    for (const text of ["Расходы", "Заработано с рекламы", "Отписки"]) expect(within(card).getByText(text)).toBeVisible();
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("30");
+    fireEvent.click(screen.getByRole("button", { name: "Как считается результат" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Результат = заработано с рекламы − расходы/)).toBeVisible();
   });
 
   it("omits the advertising sales block while retaining channel performance", async () => {
