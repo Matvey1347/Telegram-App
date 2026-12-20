@@ -1,6 +1,6 @@
 # Tenant isolation: tenant-finance (незавершённое ревью)
 
-Всего: 82; ограничено ранее: 5; не из HTTP: 22; подтверждённых дыр: 0; не разобрано: 55. Отсутствие подтверждённых дыр не означает их отсутствия.
+Всего: 82; ограничено ранее или до использования: 13; не из HTTP: 24; подтверждённых дыр: 0; не разобрано: 45. Отсутствие подтверждённых дыр не означает их отсутствия.
 
 Проверка основана на исходном списке инвентаризации; остальные цепочки вызовов ещё не прослежены. Для связанных транзакций инвестиций необходимо отдельно подтвердить целостность связи.
 
@@ -32,13 +32,13 @@
 | `products/finance/api/chat-flows/finance-chat-flow.service.ts:524` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/chat-flows/finance-chat-flow.service.ts:539` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/chat-flows/finance-chat-flow.service.ts:551` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-proposal.service.ts:101` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-proposal.service.ts:123` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-proposal.service.ts:140` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-proposal.service.ts:149` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-proposal.service.ts:189` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-proposal.service.ts:218` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-proposal.service.ts:280` | Не разобрано: цепочка вызовов не прослежена. |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:101` | Ограничено после чтения до использования: belongsToInput проверяет profileId и идентичность (finance-proposal.service.ts:104,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:123` | Ограничено после чтения до использования: belongsToInput проверяет profileId (finance-proposal.service.ts:126,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:140` | Ограничено ранее: proposal проверен belongsToInput по profileId (finance-proposal.service.ts:123–127,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:149` | Ограничено ранее: proposal проверен belongsToInput по profileId (finance-proposal.service.ts:123–127,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:189` | Ограничено ранее: proposal проверен belongsToInput по profileId (finance-proposal.service.ts:123–127,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:218` | Ограничено после чтения до использования: belongsToInput проверяет profileId (finance-proposal.service.ts:221,289); POST entry/:token/revise, finance-ultimate.controller.ts:173. |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:280` | Ограничено ранее: candidate проверен belongsToInput по profileId (finance-proposal.service.ts:218–222,289); POST entry/:token/revise, finance-ultimate.controller.ts:173. |
 | `products/finance/api/chat-flows/finance-proposal.service.ts:424` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/identity/finance-consumer-session.service.ts:150` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/identity/finance-consumer-transfer.service.ts:88` | Не разобрано: цепочка вызовов не прослежена. |
@@ -83,8 +83,8 @@
 | `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:324` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:395` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/obligations/regular-payments/finance-regular-payment.service.ts:321` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/planning/finance-reminder-delivery.service.ts:16` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/planning/finance-reminder-delivery.service.ts:44` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/portability/finance-import.service.ts:340` | Не разобрано: цепочка вызовов не прослежена. |
+| `products/finance/api/planning/finance-reminder-delivery.service.ts:16` | Не из HTTP: вызывается обработчиком доставленной очереди, telegram-bot-delivery.service.ts:365,453. |
+| `products/finance/api/planning/finance-reminder-delivery.service.ts:44` | Не из HTTP: вызывается обработчиком доставленной очереди, telegram-bot-delivery.service.ts:365,453. |
+| `products/finance/api/portability/finance-import.service.ts:340` | Ограничено ранее: receipt выбран по id и profileId в той же транзакции (finance-import.service.ts:305); POST imports/:importId/rollback с profileId сессии, finance-import.controller.ts:132. |
 | `products/finance/api/ultimate/finance-ultimate.service.ts:234` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/ultimate/finance-ultimate.service.ts:316` | Не разобрано: цепочка вызовов не прослежена. |
