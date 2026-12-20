@@ -55,7 +55,7 @@ export function telegramAiPostingPlanPrompt(
     goal: rubric?.goal?.slice(0, 180),
     length: lengths.length === 1 ? lengths[0].name : undefined,
   }));
-  const assignments = slots.some(({ sphere, rubric, length, visual }) => sphere || rubric || length || visual)
+  const assignments = (slots.some(({ sphere, rubric, length }) => sphere || rubric || length) || directions.some(Boolean))
     ? `Treat the assigned subsphere as the required main subject, with the parent sphere as context. Use the assigned rubric and plan a topic that fits its length and visual direction. Choose different core problems, situations and reader actions across the batch. Treat two posts about the same practical outcome (such as better sleep) as too similar even if the angle or object differs. If the assignment calls for a real portrait or documented interface, name the specific person or product so a verifiable image can be found. For a quotation or portrait, vary public figures across batches and never choose a person already featured in the supplied recent posts or test batches. Consider people from different countries, professions and eras when the rubric calls for a portrait. Use verifiable quotations and follow the channel’s author preferences. A quote can use a landscape, still life, illustration or metaphor instead of the author’s likeness. Respect the assigned visual form. For an assigned morning encouragement format, plan a brief original wish and a simple photo tied to its mood or scene. Return in that order, with no length or format prefixes. ASSIGNMENTS: ${JSON.stringify(slots)}.`
     : lengthPolicy;
   const formInstruction = directions.some(Boolean)
