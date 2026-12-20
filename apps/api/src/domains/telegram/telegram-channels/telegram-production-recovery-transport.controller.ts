@@ -14,6 +14,8 @@ import {
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { WorkspaceService } from '../../../common/workspace.service';
+import { WorkspaceRole } from '@prisma/client';
 import { TelegramProductionRecoveryTransportDto } from './telegram-production-recovery-transport.dto';
 import { TelegramOperatorSendDto } from './telegram-operator-send.dto';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
@@ -27,6 +29,7 @@ export class TelegramProductionRecoveryTransportController {
     private readonly transport: TelegramProductionRecoveryTransportService,
     private readonly operator: TelegramOperatorSendService,
     private readonly groups: TelegramPostGroupsService,
+    private readonly workspace: WorkspaceService,
   ) {}
 
   @Post(':id/repair-post-groups')
@@ -77,6 +80,8 @@ export class TelegramProductionRecoveryTransportController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
+    // MTProto profile, queue and history belong to the workspace owner only.
+    await this.workspace.requireWorkspaceRole(user.sub, [WorkspaceRole.owner]);
     const cancellation = new AbortController();
     const abort = () => {
       if (!response.writableEnded) cancellation.abort();
