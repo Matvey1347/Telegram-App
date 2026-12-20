@@ -1,5 +1,6 @@
 "use client";
 
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useEffect, useRef, useState } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { Bot, MoreVertical, Pencil, Trash2 } from "lucide-react";
@@ -91,6 +92,7 @@ export function SalesTab(props: {
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
   embedded?: boolean;
 }) {
+  const leadsLabel = useOptionalI18n()?.t("adSale.leads") ?? "Leads";
   const [menuSaleId, setMenuSaleId] = useState<string | null>(null);
   const [deleteSale, setDeleteSale] = useState<TelegramAdSaleListItem | null>(
     null,
@@ -236,7 +238,7 @@ export function SalesTab(props: {
                       </td>
                       <td className="px-4 py-3">
                         <div className="space-y-2">
-                          <AdSaleOriginPreview origin={sale.origin} />
+                          {sale.dealKind === "LEADS" ? leadsLabel : <AdSaleOriginPreview origin={sale.origin} />}
                           {soldBy ? (
                             <div className="flex items-center gap-2">
                               <IconAvatar
@@ -269,7 +271,7 @@ export function SalesTab(props: {
                       <td className="px-4 py-3 text-right">
                         {sale.financeSkipped ? (
                           <span className="text-sm font-semibold text-emerald-300">
-                            Free
+                            {sale.dealKind === "LEADS" ? "—" : "Free"}
                           </span>
                         ) : sale.displayReceived ? (
                           sale.displayReceived.map((money) => (

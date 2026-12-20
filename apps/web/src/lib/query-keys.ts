@@ -63,6 +63,8 @@ export const telegramAdSalesKeys = {
 };
 
 export const dashboardKeys = {
+  /** Prefix of every comparison query (all periods and currencies). */
+  comparisonRoot: () => ["dashboard-summary", "comparison"] as const,
   comparison: (dateFrom: string, dateTo: string, displayCurrency?: string) =>
     ["dashboard-summary", "comparison", dateFrom, dateTo, "v2", ...(displayCurrency ? [displayCurrency] : [])] as const,
   theoryEvidence: (dateFrom: string, dateTo: string) =>
