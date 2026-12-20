@@ -3,10 +3,10 @@ id: 9268
 title: Tenant isolation: Stripe webhook раскрывает наличие конфигурации по configId
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 3
 depends: []
-links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая)
+links: https://github.com/Matvey1347/Telegram-App/issues/1155 аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая)
 origin: agent
 estimate: 2
 ---

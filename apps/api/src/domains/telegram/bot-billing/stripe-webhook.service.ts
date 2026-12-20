@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   BotBillingProvider,
   BotSubscriptionStatus,
@@ -51,6 +47,10 @@ type StripeObject = Stripe.Event.Data.Object & {
   };
 };
 
+function invalidWebhook() {
+  return new BadRequestException('Invalid Stripe webhook signature');
+}
+
 @Injectable()
 export class StripeWebhookService {
   constructor(
@@ -63,8 +63,7 @@ export class StripeWebhookService {
     signature: string | undefined,
     rawBody: Buffer | undefined,
   ) {
-    if (!signature || !rawBody)
-      throw new BadRequestException('Missing Stripe signature or raw body');
+    if (!signature || !rawBody) throw invalidWebhook();
     const config = await this.prisma.botBillingProviderConfig.findFirst({
       where: { id: configId, provider: BotBillingProvider.STRIPE },
     });
@@ -73,29 +72,32 @@ export class StripeWebhookService {
       !config.webhookSecretIv ||
       !config.webhookSecretAuthTag
     )
-      throw new NotFoundException('Stripe webhook endpoint is not configured');
-    const webhookSecret = this.encryption.decrypt({
-      encrypted: config.webhookSecretEncrypted,
-      iv: config.webhookSecretIv,
-      authTag: config.webhookSecretAuthTag,
-    });
-    const apiKey =
-      config.secretKeyEncrypted && config.secretKeyIv && config.secretKeyAuthTag
-        ? this.encryption.decrypt({
-            encrypted: config.secretKeyEncrypted,
-            iv: config.secretKeyIv,
-            authTag: config.secretKeyAuthTag,
-          })
-        : 'webhook-signature-verifier';
+      throw invalidWebhook();
     let event: Stripe.Event;
+    let apiKey: string;
     try {
+      const webhookSecret = this.encryption.decrypt({
+        encrypted: config.webhookSecretEncrypted,
+        iv: config.webhookSecretIv,
+        authTag: config.webhookSecretAuthTag,
+      });
+      apiKey =
+        config.secretKeyEncrypted &&
+        config.secretKeyIv &&
+        config.secretKeyAuthTag
+          ? this.encryption.decrypt({
+              encrypted: config.secretKeyEncrypted,
+              iv: config.secretKeyIv,
+              authTag: config.secretKeyAuthTag,
+            })
+          : 'webhook-signature-verifier';
       event = new Stripe(apiKey).webhooks.constructEvent(
         rawBody,
         signature,
         webhookSecret,
       );
     } catch {
-      throw new BadRequestException('Invalid Stripe webhook signature');
+      throw invalidWebhook();
     }
     if (event.livemode !== (config.mode === 'LIVE'))
       throw new BadRequestException(
