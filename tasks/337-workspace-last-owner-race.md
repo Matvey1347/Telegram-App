@@ -4,7 +4,7 @@ title: Workspace: гонка при удалении и понижении по�
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 337
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-database.md database-01
@@ -28,6 +28,8 @@ estimate: 4
 ## Приёмка
 
 Локально по ENGINEERING_RULES#acceptance-local-first: Docker PostgreSQL `localhost:5433`, бейдж LOCAL DATABASE, уникальные порты, записи с уникальным маркером, ID записаны и удалены, отсутствие проверено. Локально в тестовом workspace с двумя владельцами выполнить два параллельных удаления: одно получает отказ, владелец остаётся. После мержа только дешёвая проверка прода: `version` из `/api/health` содержит коммит PR, приложение открывается; записи на проде только в workspace Test под Test Agent, если они вообще нужны.
+
+проверено: 2026-12-20 UTC, версия 5ef4490ed634a4a38d16a01c9ee1f3e599acee0f, API и web содержат merge-коммит PR #1133; приложение открылось под Agent Test в workspace Test, preflight подтвердил два тестовых канала. Записи на проде не создавались. Локальная проверка гонки и очистка описаны в PR #1133.
 
 ## Рамки
 
