@@ -19,8 +19,11 @@ Verifier-агенты входят в прод Groshly (`https://groshly.nexeloq
 4. `storageState` пишется атомарно (временный файл 0600, rename) в
    `~/.config/nexeloq-agents/groshly-test-storage.json`; путь внутри репозитория
    и symlink отклоняются. Вывод: `OK, залогинен как тестовый админ <имя>`.
-5. Отправленное сообщение с токеном удаляется через CRM
-   (`message-actions` DELETE с revoke), чтобы токен не оставался в истории.
+5. Сообщение с токеном удаляется через CRM (`message-actions` DELETE с revoke) в
+   `finally`, даже если закрытие браузера или отправка упали: удаление должно
+   вернуть `CONFIRMED`; при неопределённой отправке чат сверяется и удаляется
+   собственная команда по точному тексту. Любой сбой очистки даёт `WARNING` и
+   код выхода 1.
 
 Доверенные значения (тестовый username, workspace Test, бот `Groshly_bot` и его
 Telegram id, origin сайта и API) зашиты в скрипте: `.env.users` не может

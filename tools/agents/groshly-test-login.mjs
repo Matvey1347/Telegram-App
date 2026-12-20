@@ -164,8 +164,18 @@ async function call(fetchImpl, env, path, init = {}, token) {
   return res.json();
 }
 
-/** Logs in as Test Agent, checks the target chat, then sends `/start finlogin_<token>`. */
-export async function sendStart(fetchImpl, env, { token }, trusted = TRUSTED) {
+/**
+ * Logs in as Test Agent, checks the target chat, then sends `/start finlogin_<token>`.
+ * `state` is filled step by step so cleanup knows what may have been sent even
+ * when the POST outcome is unknown (timeout / network error).
+ */
+export async function sendStart(
+  fetchImpl,
+  env,
+  { token },
+  state = {},
+  trusted = TRUSTED,
+) {
   const { accessToken } = await call(fetchImpl, env, "/auth/login", {
     method: "POST",
     body: JSON.stringify({ email: env.email, password: env.password }),
@@ -191,6 +201,9 @@ export async function sendStart(fetchImpl, env, { token }, trusted = TRUSTED) {
     throw bad(
       "No Test workspace CRM chat between the test admin and the Groshly bot",
     );
+  state.conversationId = chat.id;
+  state.accessToken = accessToken;
+  state.command = `/start finlogin_${token}`;
   const sent = await call(
     fetchImpl,
     env,
@@ -198,23 +211,24 @@ export async function sendStart(fetchImpl, env, { token }, trusted = TRUSTED) {
     {
       method: "POST",
       body: JSON.stringify({
-        text: `/start finlogin_${token}`,
+        text: state.command,
         clientIdempotencyKey: `groshly-login-${randomUUID()}`,
       }),
     },
     accessToken,
   );
-  return { conversationId: chat.id, messageId: sent.message.id, accessToken };
+  state.messageId = sent.message.id;
+  return state;
 }
 
-/** Removes the command (and its token) from CRM history and Telegram. */
-export async function deleteSent(
+async function deleteMessage(
   fetchImpl,
   env,
-  { conversationId, messageId, accessToken },
+  { conversationId, accessToken },
+  messageId,
 ) {
   const operationId = `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`;
-  await call(
+  const result = await call(
     fetchImpl,
     env,
     `/telegram-crm/conversations/${conversationId}/message-actions`,
@@ -229,6 +243,49 @@ export async function deleteSent(
     },
     accessToken,
   );
+  if (result?.status !== "CONFIRMED")
+    throw bad(`CRM did not confirm the delete of message ${messageId}`);
+}
+
+/**
+ * Removes our command (and its token) from CRM history and Telegram. Known id: delete it.
+ * Unknown outcome of the send: find our own command in the chat by exact text and delete it.
+ */
+export async function cleanupSent(fetchImpl, env, state) {
+  if (!state?.conversationId) return;
+  let ids = [state.messageId];
+  if (!state.messageId) {
+    const list = await call(
+      fetchImpl,
+      env,
+      `/telegram-crm/conversations/${state.conversationId}/messages?pageSize=30`,
+      {},
+      state.accessToken,
+    );
+    const rows = list.items ?? list.data ?? list.messages ?? [];
+    ids = rows
+      .filter((m) => m.text === state.command && m.direction !== "INBOUND")
+      .map((m) => m.id);
+  }
+  for (const id of ids) await deleteMessage(fetchImpl, env, state, id);
+}
+
+/** Always runs both steps; returns what went wrong (no secrets) so the caller can exit non-zero. */
+export async function finalize({ closeBrowser, cleanup }) {
+  const problems = [];
+  try {
+    await closeBrowser();
+  } catch {
+    problems.push("browser close failed (temporary profile may remain)");
+  }
+  try {
+    await cleanup();
+  } catch (e) {
+    problems.push(
+      `login command cleanup failed: ${publicMessage(e)}; delete the finlogin message in the Test CRM chat by hand`,
+    );
+  }
+  return problems;
 }
 
 async function main() {
@@ -241,8 +298,7 @@ async function main() {
   const env = parseTestEnv(readFileSync(envFile, "utf8"));
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ channel: "chrome", headless: true }); // fresh profile, removed on close
-  let sent = null;
-  let cleanupFailed = false;
+  const sent = {};
   try {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -261,7 +317,7 @@ async function main() {
       throw bad("Challenge came from an unexpected origin");
     const challenge = botFromLoginUrl((await challengeRes.json()).loginUrl);
     await page.locator("a.groshly-login-button").click({ timeout: 30_000 }); // starts approval polling
-    sent = await sendStart(fetch, env, challenge);
+    await sendStart(fetch, env, challenge, sent);
     const sessionUrl = challengeRes
       .url()
       .replace(/auth\/browser-challenge$/, "auth/session");
@@ -282,19 +338,13 @@ async function main() {
       `OK, залогинен как тестовый админ ${profile.telegramUser.displayName}`,
     );
   } finally {
-    await browser.close();
-    if (sent) {
-      try {
-        await deleteSent(fetch, env, sent);
-      } catch {
-        cleanupFailed = true;
-        console.error(
-          `CLEANUP FAILED: delete CRM message ${sent.messageId} in conversation ${sent.conversationId} (contains a used login token)`,
-        );
-      }
-    }
+    const problems = await finalize({
+      closeBrowser: () => browser.close(),
+      cleanup: () => cleanupSent(fetch, env, sent),
+    });
+    for (const p of problems) console.error(`WARNING: ${p}`);
+    if (problems.length) process.exitCode = 1;
   }
-  if (cleanupFailed) process.exitCode = 1;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

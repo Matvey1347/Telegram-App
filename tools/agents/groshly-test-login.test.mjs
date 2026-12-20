@@ -17,6 +17,8 @@ import {
   TRUSTED,
   assertTestAdmin,
   botFromLoginUrl,
+  cleanupSent,
+  finalize,
   parseTestEnv,
   persistIfTestAdmin,
   pickChat,
@@ -219,4 +221,101 @@ test("saveStorage refuses symlinks and repository paths", () => {
     /inside a repository/,
   );
   assert.equal(existsSync(join(repo, "sub/s.json")), false);
+});
+
+// Cleanup of the finlogin message (review round 2).
+const cmd = "/start finlogin_tok123";
+function crm({
+  del = { status: "CONFIRMED" },
+  listed = [],
+  sendFails = false,
+} = {}) {
+  const calls = [];
+  const fn = async (url, init = {}) => {
+    const path = url.replace(TRUSTED.api, "");
+    calls.push({ path, method: init.method ?? "GET", body: init.body });
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (path === "/auth/login") return ok({ accessToken: "jwt" });
+    if (path.startsWith("/telegram-crm/inbox")) return ok({ items: [row()] });
+    if (path.endsWith("/message-actions"))
+      return typeof del === "function" ? del() : ok(del);
+    if (path.includes("/messages?")) return ok({ items: listed });
+    if (sendFails) throw new Error("network down after POST");
+    return ok({ message: { id: "msg-1" } });
+  };
+  return {
+    fn,
+    calls,
+    deletes: () => calls.filter((c) => c.path.endsWith("/message-actions")),
+  };
+}
+
+test("delete not confirmed by CRM is an error, not silence", async () => {
+  for (const del of [{ status: "FAILED" }, { status: "UNKNOWN" }, {}]) {
+    const c = crm({ del });
+    const state = {};
+    await sendStart(c.fn, parsed, { token: "tok123" }, state);
+    await assert.rejects(cleanupSent(c.fn, parsed, state), /did not confirm/);
+  }
+  const http = crm({
+    del: async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ message: "tok123" }),
+    }),
+  });
+  const state = {};
+  await sendStart(http.fn, parsed, { token: "tok123" }, state);
+  const err = await cleanupSent(http.fn, parsed, state).catch((e) => e);
+  assert.match(err.message, /-> 500/);
+  assert.equal(err.message.includes("tok123"), false);
+});
+
+test("uncertain send: the chat is checked and our own command is deleted", async () => {
+  const c = crm({
+    sendFails: true,
+    listed: [
+      { id: "mine", text: cmd, direction: "OUTBOUND" },
+      { id: "other", text: "hello", direction: "OUTBOUND" },
+      { id: "inbound", text: cmd, direction: "INBOUND" },
+    ],
+  });
+  const state = {};
+  await assert.rejects(sendStart(c.fn, parsed, { token: "tok123" }, state));
+  assert.equal(state.messageId, undefined);
+  await cleanupSent(c.fn, parsed, state);
+  assert.deepEqual(
+    c.deletes().map((d) => JSON.parse(d.body).messageId),
+    ["mine"],
+  );
+});
+
+test("nothing was sent (failed before the chat was chosen): no cleanup calls", async () => {
+  const c = crm();
+  await cleanupSent(c.fn, parsed, {});
+  assert.equal(c.calls.length, 0);
+});
+
+test("browser close failure does not skip the cleanup; both problems are reported", async () => {
+  let cleaned = false;
+  const problems = await finalize({
+    closeBrowser: async () => {
+      throw new Error("close boom SECRET");
+    },
+    cleanup: async () => {
+      cleaned = true;
+    },
+  });
+  assert.equal(cleaned, true);
+  assert.equal(problems.length, 1);
+  const both = await finalize({
+    closeBrowser: async () => {
+      throw new Error("x");
+    },
+    cleanup: async () => {
+      throw new LoginError("CRM did not confirm the delete of message m");
+    },
+  });
+  assert.equal(both.length, 2);
+  assert.equal(both.join().includes("SECRET"), false);
 });
