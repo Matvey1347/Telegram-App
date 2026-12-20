@@ -83,5 +83,6 @@ export type ChatMessageActions = {
   onQuickReact?: (message: ChatMessage, emoji: string) => void;
   forwardRecipients?: (message: ChatMessage, dismiss: () => void) => ReactNode;
   onForward?: (message: ChatMessage) => void;
-  onJumpToReply?: (messageId: string) => void;
+  /** Return false when the original is unavailable so the quote expands in place. */
+  onJumpToReply?: (messageId: string) => boolean | void;
 };
