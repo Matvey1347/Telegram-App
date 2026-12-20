@@ -154,7 +154,7 @@ export function DealOverview(props: {
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
-        <div className="grid min-w-0 gap-3 xl:grid-cols-3 xl:items-end">
+        <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-3 xl:items-end">
           <CrmClientField
             contact={props.buyerContact}
             selectedAdvertiserId={props.selectedAdvertiserId}
@@ -216,7 +216,7 @@ export function DealOverview(props: {
             <AdSalePostMetrics className="mt-1 justify-end" sale={props.sale} />
           </div>
         </div>
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
           {props.sale.placements.map((placement) => {
             const draft = props.drafts.find((item) => item.id === placement.id);
             const linked = hasLinkedPlacementPost(placement);
@@ -242,11 +242,11 @@ export function DealOverview(props: {
                   props.onPlacement(p.id);
                 }
               }}
-              className="cursor-pointer rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2.5 text-left transition hover:border-neutral-700"
+              className="min-w-0 cursor-pointer rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2.5 text-left transition hover:border-neutral-700"
             >
-              <div className="flex justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 truncate font-medium text-white">
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2 truncate font-medium text-white">
                     <TelegramEntityAvatar
                       imageUrl={
                         props.channels.get(p.telegramChannelId)?.photoUrl
@@ -273,7 +273,7 @@ export function DealOverview(props: {
                   }}
                 />
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 break-words text-xs">
                 <span className="inline-flex items-center gap-1.5 text-neutral-500">
                   <CalendarDays size={13} className="shrink-0" aria-hidden="true" />
                   {placementRunWindow(p) ??
