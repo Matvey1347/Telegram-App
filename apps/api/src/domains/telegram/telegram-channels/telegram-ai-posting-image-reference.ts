@@ -143,6 +143,10 @@ export function telegramAiPostingWatermarkBounds(
   return { size, ringSize, left, top };
 }
 
+/**
+ * Liquid Glass watermark: a frosted disc (the photo under it blurred and lifted),
+ * a diagonal glass sheen, a bright specular rim, a soft drop shadow, and the round avatar on top.
+ */
 export async function addTelegramAiPostingAvatarWatermark(
   imageBytes: Buffer,
   avatarBytes: Buffer,
@@ -155,34 +159,63 @@ export async function addTelegramAiPostingAvatarWatermark(
   const width = metadata.width ?? 1024;
   const height = metadata.height ?? 1024;
   const { size, ringSize, left, top } = telegramAiPostingWatermarkBounds(width, height, sizePercent, xPercent, yPercent);
+  const glassSize = Math.min(ringSize, width - left, height - top);
   const opacity = Math.min(100, Math.max(10, opacityPercent)) / 100;
-  const avatar = await sharp(avatarBytes, { limitInputPixels: 40_000_000 })
-    .rotate()
-    .resize(size, size, { fit: 'cover' })
-    .png()
-    .toBuffer();
-  const mask = Buffer.from(
-    `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg"><circle cx="${size / 2}" cy="${size / 2}" r="${size / 2}" fill="white"/></svg>`,
+  // The avatar sits inside a visibly frosted rim.
+  const avatarSize = Math.round(glassSize * 0.74);
+  const inset = Math.round((glassSize - avatarSize) / 2);
+  const radius = glassSize / 2;
+  const circle = (diameter: number) => Buffer.from(
+    `<svg width="${diameter}" height="${diameter}" xmlns="http://www.w3.org/2000/svg"><circle cx="${diameter / 2}" cy="${diameter / 2}" r="${diameter / 2}" fill="white"/></svg>`,
   );
-  const roundAvatar = await sharp(avatar)
-    .composite([{ input: mask, blend: 'dest-in' }])
-    .png()
-    .toBuffer();
-  const ring = Buffer.from(
-    `<svg width="${ringSize}" height="${ringSize}" xmlns="http://www.w3.org/2000/svg"><circle cx="${ringSize / 2}" cy="${ringSize / 2}" r="${size / 2 + 3}" fill="white" fill-opacity="${opacity}"/></svg>`,
+  const roundAvatar = await sharp(
+    await sharp(avatarBytes, { limitInputPixels: 40_000_000 }).rotate().resize(avatarSize, avatarSize, { fit: 'cover' }).png().toBuffer(),
+  ).composite([{ input: circle(avatarSize), blend: 'dest-in' }]).png().toBuffer();
+  const frosted = await sharp(
+    await sharp(imageBytes)
+      .extract({ left, top, width: glassSize, height: glassSize })
+      .blur(Math.max(2, glassSize / 14))
+      .modulate({ brightness: 1.12, saturation: 1.35 })
+      .png()
+      .toBuffer(),
+  ).composite([{ input: circle(glassSize), blend: 'dest-in' }]).png().toBuffer();
+  const sheen = Buffer.from(
+    `<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="white" stop-opacity="0.5"/><stop offset="0.45" stop-color="white" stop-opacity="0.1"/>
+          <stop offset="0.55" stop-color="white" stop-opacity="0.04"/><stop offset="1" stop-color="white" stop-opacity="0.3"/>
+        </linearGradient>
+        <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="white" stop-opacity="0.95"/><stop offset="0.5" stop-color="white" stop-opacity="0.25"/>
+          <stop offset="1" stop-color="white" stop-opacity="0.7"/>
+        </linearGradient>
+      </defs>
+      <circle cx="${radius}" cy="${radius}" r="${radius}" fill="url(#sheen)"/>
+      <circle cx="${radius}" cy="${radius}" r="${radius - 0.8}" fill="none" stroke="url(#rim)" stroke-width="1.6"/>
+      <path d="M ${radius * 0.34} ${radius * 0.5} A ${radius * 0.8} ${radius * 0.8} 0 0 1 ${radius * 0.95} ${radius * 0.2}" fill="none" stroke="white" stroke-opacity="0.75" stroke-width="${Math.max(1.2, glassSize / 40)}" stroke-linecap="round"/>
+    </svg>`,
   );
-  const opacityMask = Buffer.from(
-    `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white" fill-opacity="${opacity}"/></svg>`,
-  );
-  const fadedAvatar = await sharp(roundAvatar)
-    .composite([{ input: opacityMask, blend: 'dest-in' }])
-    .png()
-    .toBuffer();
-  return sharp(imageBytes)
+  const glass = await sharp(frosted)
     .composite([
-      { input: ring, left, top },
-      { input: fadedAvatar, left: left + 4, top: top + 4 },
+      { input: sheen },
+      { input: roundAvatar, left: inset, top: inset },
+      { input: Buffer.from(`<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg"><circle cx="${radius}" cy="${radius}" r="${avatarSize / 2 + 0.5}" fill="none" stroke="white" stroke-opacity="0.55" stroke-width="1"/></svg>`) },
+      { input: Buffer.from(`<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white" fill-opacity="${opacity}"/></svg>`), blend: 'dest-in' },
     ])
-    .jpeg({ quality: 90, mozjpeg: true })
+    .png()
     .toBuffer();
+  const layers: sharp.OverlayOptions[] = [];
+  const pad = Math.round(glassSize * 0.18);
+  if (left >= pad && top >= pad && left + glassSize + pad <= width && top + glassSize + pad <= height) {
+    layers.push({
+      input: await sharp(Buffer.from(
+        `<svg width="${glassSize + 2 * pad}" height="${glassSize + 2 * pad}" xmlns="http://www.w3.org/2000/svg"><circle cx="${radius + pad}" cy="${radius + pad + pad * 0.25}" r="${radius}" fill="black" fill-opacity="${0.3 * opacity}"/></svg>`,
+      )).blur(Math.max(1, pad / 2)).png().toBuffer(),
+      left: left - pad,
+      top: top - pad,
+    });
+  }
+  layers.push({ input: glass, left, top });
+  return sharp(imageBytes).composite(layers).jpeg({ quality: 90, mozjpeg: true }).toBuffer();
 }
