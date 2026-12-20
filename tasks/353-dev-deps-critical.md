@@ -1,0 +1,34 @@
+---
+id: 353
+title: Зависимости разработки: critical-группы (security-02)
+project: nexeloq
+stage: 1
+origin: agent
+status: queued
+order: 353
+depends: [351]
+links: аудит 2026-12-20: docs/audits/2026-12-20-security.md security-02
+estimate: 3
+---
+
+# Зависимости разработки: critical-группы (security-02)
+
+## Находка
+
+- security-02 (medium, security): пять дополнительных critical GHSA только в development (`pnpm-lock.yaml:4005`, `:5891`, `:6165`).
+
+## Что исправить
+
+- Обновить инструменты группами по прямому родителю, до 80 рукописных строк на PR; убедиться, что production-выборка не расширилась.
+
+## Регрессионный тест
+
+- Чистая установка с `--frozen-lockfile`, запуск инструмента в CI, сравнение обеих выборок после обновления.
+
+## Приёмка
+
+Локально по ENGINEERING_RULES#acceptance-local-first: Docker PostgreSQL `localhost:5433`, бейдж LOCAL DATABASE, уникальные порты, записи с уникальным маркером, ID записаны и удалены, отсутствие проверено. Локально: `pnpm install --frozen-lockfile`, lint/build/test по затронутому инструменту, сравнение выборок. После мержа только дешёвая проверка прода: `version` из `/api/health` содержит коммит PR, приложение открывается; записи на проде только в workspace Test под Test Agent, если они вообще нужны.
+
+## Рамки
+
+Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.

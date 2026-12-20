@@ -1,0 +1,34 @@
+---
+id: 354
+title: Публикационные маршруты: права posts.publish, posts.schedule и роль владельца (telegram-publication-05)
+project: nexeloq
+stage: 1
+origin: agent
+status: queued
+order: 354
+depends: []
+links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-05
+estimate: 2
+---
+
+# Публикационные маршруты: права posts.publish, posts.schedule и роль владельца (telegram-publication-05)
+
+## Находка
+
+- telegram-publication-05 (medium, security): `telegram-post-batches.controller.ts:60-65,121-127` (dispatch требует `posts.create`/`posts.editAny`, одиночная публикация требует `posts.publish`), `telegram-managed-post-recovery.controller.ts:40-52` (`reset-scheduled-to-drafts` без проверки, сосед `reschedule-all` требует `posts.schedule`), `telegram-production-recovery-transport.controller.ts:72-98` (любой участник читает профиль MTProto-аккаунта, очередь и историю; `operator-send` требует владельца).
+
+## Что исправить
+
+- `posts.publish` на оба dispatch, `posts.schedule` на `reset-scheduled-to-drafts`, роль владельца на `recovery-transport`. До 40 строк плюс тесты. Только HTTP-вход: claims и транспорт не затронуты, gate не нужен; прогнать тесты пакетов публикации.
+
+## Регрессионный тест
+
+- 403 для роли без нужного права на каждом из маршрутов; роль с правом проходит.
+
+## Приёмка
+
+Локально по ENGINEERING_RULES#acceptance-local-first: Docker PostgreSQL `localhost:5433`, бейдж LOCAL DATABASE, уникальные порты, записи с уникальным маркером, ID записаны и удалены, отсутствие проверено. Локально: пользователь с DENY на `posts.publish` и с `posts.create` получает 403 на dispatch пакетов; владелец проходит. После мержа только дешёвая проверка прода: `version` из `/api/health` содержит коммит PR, приложение открывается; записи на проде только в workspace Test под Test Agent, если они вообще нужны.
+
+## Рамки
+
+Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
