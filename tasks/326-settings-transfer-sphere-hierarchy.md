@@ -4,7 +4,7 @@ title: Перенос настроек канала: сферы с родите�
 project: nexeloq
 stage: 2
 origin: agent
-status: queued
+status: accepting
 order: 326
 depends: [190]
 links: повтор задачи 190; scripts/production/ai-posting-settings-transfer.mjs

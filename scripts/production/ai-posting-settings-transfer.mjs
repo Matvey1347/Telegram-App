@@ -86,29 +86,62 @@ const canonical = (value) =>
       : JSON.stringify(value ?? null);
 export const contentHash = (value) =>
   createHash("sha256").update(canonical(value)).digest("hex");
-/** Prod assigns fresh ids to the spheres, rubrics and lengths it recreates on every save, so after a write
- * the content is compared without the ids of list rows (names, order and all other fields still count). */
-const rowsWithoutIds = (value) =>
-  Array.isArray(value)
-    ? value.map((item) =>
-        item && typeof item === "object" && !Array.isArray(item)
-          ? Object.fromEntries(
-              Object.entries(item).filter(([key]) => key !== "id"),
-            )
-          : item,
-      )
-    : value;
-const sameContent = (a, b) =>
-  contentHash(
-    Object.fromEntries(
-      Object.entries(a).map(([k, v]) => [k, rowsWithoutIds(v)]),
-    ),
-  ) ===
-  contentHash(
-    Object.fromEntries(
-      Object.entries(b).map(([k, v]) => [k, rowsWithoutIds(v)]),
-    ),
+/** Prod re-saves the spheres, rubrics and lengths (it may assign other ids and returns the rows sorted by name),
+ * so after a write the content is compared by meaning: row ids are dropped, references between rows
+ * (parentId, sphereId, lengthIds, mediaPreferenceId) are replaced by the name of the referenced row and the
+ * spheres, rubrics and lengths are compared as sets (prod returns them sorted by itself; the order of
+ * mediaPreferences and everything else still counts). */
+const unorderedLists = new Set(["spheres", "rubrics", "lengths"]);
+const idLists = ["mediaPreferences", "spheres", "rubrics", "lengths"];
+const normalizeContent = (config) => {
+  const names = {};
+  for (const key of idLists)
+    names[key] = new Map(
+      (Array.isArray(config[key]) ? config[key] : []).map((row) => [
+        row?.id,
+        row?.name,
+      ]),
+    );
+  // A subsphere is identified by its parent's name plus its own, so equal names under different parents stay distinct.
+  const plainNames = new Map(names.spheres);
+  const parentName = (row) =>
+    row?.parentId == null ? "" : (plainNames.get(row.parentId) ?? row.parentId);
+  const sphereRows = new Map(
+    (Array.isArray(config.spheres) ? config.spheres : []).map((row) => [
+      row?.id,
+      row,
+    ]),
   );
+  for (const [id, row] of sphereRows)
+    names.spheres.set(id, `${parentName(row)}/${row?.name}`);
+  const ref = (key, id) => (id == null ? null : (names[key].get(id) ?? id));
+  const refs = {
+    spheres: { parentId: "spheres", mediaPreferenceId: "mediaPreferences" },
+    rubrics: { sphereId: "spheres" },
+  };
+  const out = {};
+  for (const [key, value] of Object.entries(config)) {
+    if (!idLists.includes(key) || !Array.isArray(value)) {
+      out[key] = value;
+      continue;
+    }
+    const rows = value.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+      const { id: _id, ...row } = item;
+      for (const [field, target] of Object.entries(refs[key] ?? {}))
+        if (Object.hasOwn(row, field)) row[field] = ref(target, row[field]);
+      if (key === "rubrics" && Array.isArray(row.lengthIds))
+        row.lengthIds = row.lengthIds.map((id) => ref("lengths", id)).sort();
+      return row;
+    });
+    out[key] = unorderedLists.has(key)
+      ? rows.sort((x, y) => (canonical(x) < canonical(y) ? -1 : 1))
+      : rows;
+  }
+  return out;
+};
+const sameContent = (a, b) =>
+  contentHash(normalizeContent(a)) === contentHash(normalizeContent(b));
 
 export function transferConfiguration(prod, source) {
   const next = { ...prod };
