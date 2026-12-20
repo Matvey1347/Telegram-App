@@ -38,26 +38,25 @@ export class ScheduledTaskAutomaticEligibility {
   }
 
   async refreshWorkspace(workspaceId: string) {
-    const [eligibleChannels, inviteChannels, eligibleCrmAccounts] =
-      await Promise.all([
-        this.prisma.telegramChannel.count({
-          where: { workspaceId, isActive: true, autoSyncEnabled: true },
-        }),
-        // While the rollout flag is off the task is always disarmed.
-        inviteLinkDiscoveryEnabled()
-          ? inviteLinkAutoSyncChannelWhere(this.prisma, workspaceId).then(
-              (where) => this.prisma.telegramChannel.count({ where }),
-            )
-          : 0,
-        this.prisma.telegramUserAccountIntegration.count({
-          where: {
-            workspaceId,
-            isActive: true,
-            status: 'connected',
-            crmSyncEnabled: true,
-          },
-        }),
-      ]);
+    // Recovery may wait on a table lock. Never occupy several publication
+    // pool connections with simultaneous eligibility queries for one workspace.
+    const eligibleChannels = await this.prisma.telegramChannel.count({
+      where: { workspaceId, isActive: true, autoSyncEnabled: true },
+    });
+    const inviteChannels = inviteLinkDiscoveryEnabled()
+      ? await this.prisma.telegramChannel.count({
+          where: await inviteLinkAutoSyncChannelWhere(this.prisma, workspaceId),
+        })
+      : 0;
+    const eligibleCrmAccounts =
+      await this.prisma.telegramUserAccountIntegration.count({
+        where: {
+          workspaceId,
+          isActive: true,
+          status: 'connected',
+          crmSyncEnabled: true,
+        },
+      });
     await this.refreshKeys(
       workspaceId,
       CHANNEL_AUTO_SYNC_KEYS,
