@@ -1,6 +1,7 @@
 import 'reflect-metadata';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
+import { saveRefusal } from './cross-promotion-save-refusal';
 
 const payload = {
   kind: 'DIRECT_MUTUAL' as const,
@@ -834,7 +835,7 @@ describe('CrossPromotionPlanSchedulingService', () => {
       plans.unsentAdditions.mockResolvedValue([addedThird]);
       plans.claimAddition
         .mockResolvedValueOnce({ previousStatus: 'ACTIVE', revision: 7 })
-        .mockRejectedValueOnce(new Error('already being changed'));
+        .mockRejectedValueOnce(saveRefusal('CROSS_PROMOTION_PLAN_HELD'));
 
       const results = await Promise.allSettled([
         service.addPlacements('user-1', 'plan-1', started),
@@ -842,6 +843,9 @@ describe('CrossPromotionPlanSchedulingService', () => {
       ]);
 
       expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected']);
+      expect(results[1]).toMatchObject({
+        reason: { response: { code: 'CROSS_PROMOTION_PLAN_HELD', message: expect.not.stringContaining('Prisma') } },
+      });
       expect(telegram.createManagedPost).toHaveBeenCalledTimes(1);
       expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
       expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
@@ -887,6 +891,22 @@ describe('CrossPromotionPlanSchedulingService', () => {
       expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
         'user-1', 'channel-1', 'post-1', { rollback: true },
       );
+    });
+
+    it('does not expose a database failure returned while scheduling a new slot', async () => {
+      const { service, plans, telegram } = setup();
+      plans.unsentAdditions.mockResolvedValue([addedThird]);
+      telegram.scheduleManagedPost.mockRejectedValueOnce(new BadRequestException({
+        code: 'TELEGRAM_POST_PUBLISH_FAILED',
+        message: 'prisma.telegramManagedPostScheduleAdmission.deleteMany(): Transaction not found',
+      }));
+
+      await expect(service.addPlacements('user-1', 'plan-1', started)).rejects.toMatchObject({
+        response: {
+          code: 'TELEGRAM_POST_PUBLISH_FAILED',
+          message: 'Telegram could not schedule this post. Check its status before trying again.',
+        },
+      });
     });
 
     it('removes the new post when the plan refuses to record it', async () => {

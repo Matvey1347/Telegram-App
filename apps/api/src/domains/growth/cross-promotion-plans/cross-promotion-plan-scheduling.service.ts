@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   HttpStatus,
   Injectable,
   Logger,
@@ -176,6 +177,18 @@ export class CrossPromotionPlanSchedulingService {
           `Posts of an unrecorded partner post could not be removed: ${retained.map((post) => post.managedPostId).join(', ')}`,
         );
       await this.plans.releaseAddition(userId, id, claim).catch(() => undefined);
+      if (error instanceof HttpException) {
+        const response = error.getResponse();
+        if (
+          typeof response === 'object' &&
+          'code' in response &&
+          response.code === 'TELEGRAM_POST_PUBLISH_FAILED'
+        )
+          throw new BadRequestException({
+            code: 'TELEGRAM_POST_PUBLISH_FAILED',
+            message: 'Telegram could not schedule this post. Check its status before trying again.',
+          });
+      }
       throw error;
     }
   }
