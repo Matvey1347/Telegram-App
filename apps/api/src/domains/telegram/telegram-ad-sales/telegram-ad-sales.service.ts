@@ -44,9 +44,6 @@ import {
   CreateTelegramAdvertiserDto,
   CreateTelegramAdSaleDto,
   CreateTelegramAdSalePlacementDto,
-  CreateTelegramAdSalePaymentDto,
-  ConvertDealDto,
-  PayLeadsDto,
   CreatePlacementManagedPostDto,
   PublishPlacementDto,
   RecommendTelegramAdPolicyDto,
@@ -64,15 +61,12 @@ import {
   TelegramAdvertisersQueryDto,
   UpdateTelegramAdChannelPricingDto,
   UpdateTelegramAdSalesMemberPreferencesDto,
-  UpdateTelegramAdSalePaymentDto,
   UpdateTelegramAdvertiserContactDto,
   UpdateTelegramAdvertiserDto,
   UpdateTelegramAdPolicyDto,
   UpdateTelegramAdProductDto,
   UpdateTelegramAdSaleDto,
   UpdateTelegramAdSalePlacementDto,
-  ChangeTelegramAdSaleCurrencyDto,
-  VoidTelegramAdSalePaymentDto,
 } from './dto';
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
 import { TelegramAdSalesAvailabilityReader } from './telegram-ad-sales-availability-reader';
@@ -91,13 +85,13 @@ import * as performanceAnalytics from './telegram-ad-sales-performance-analytics
 import * as advertiserManagement from './telegram-ad-sales-advertiser-management';
 import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
-import * as payments from './telegram-ad-sales-payments';
+import { TelegramAdSalesPaymentsService } from './telegram-ad-sales-payments.service';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
 @Injectable()
-export class TelegramAdSalesService {
-  private readonly operations: TelegramAdSalesOperations;
+export class TelegramAdSalesService extends TelegramAdSalesPaymentsService {
+  protected readonly operations: TelegramAdSalesOperations;
   private readonly pricingReader: TelegramAdSalesPricingReader;
   private readonly availabilityReader: TelegramAdSalesAvailabilityReader;
   private readonly inventoryReader: TelegramAdSalesInventoryReader;
@@ -126,6 +120,7 @@ export class TelegramAdSalesService {
     @Optional()
     private readonly crmAuthorization?: TelegramCrmLegacyAuthorizationService,
   ) {
+    super();
     this.operations = this.createOperations();
     this.pricingReader = new TelegramAdSalesPricingReader(prisma);
     this.inventoryReader = new TelegramAdSalesInventoryReader(
@@ -590,27 +585,6 @@ export class TelegramAdSalesService {
   }
   updatePlacement(userId: string, saleId: string, placementId: string, dto: UpdateTelegramAdSalePlacementDto) {
     return placementEditing.updatePlacement(this.operations, userId, saleId, placementId, dto);
-  }
-  convertDeal(userId: string, saleId: string, dto: ConvertDealDto) {
-    return payments.convertDeal(this.operations, userId, saleId, dto);
-  }
-  payLeads(userId: string, dto: PayLeadsDto, memberId?: string) {
-    return payments.payLeads(this.operations, userId, dto, memberId);
-  }
-  createPayment(userId: string, saleId: string, dto: CreateTelegramAdSalePaymentDto) {
-    return payments.createPayment(this.operations, userId, saleId, dto);
-  }
-  listPayments(userId: string, saleId: string) {
-    return payments.listPayments(this.operations, userId, saleId);
-  }
-  updatePayment(userId: string, saleId: string, paymentId: string, dto: UpdateTelegramAdSalePaymentDto) {
-    return payments.updatePayment(this.operations, userId, saleId, paymentId, dto);
-  }
-  changeSaleCurrency(userId: string, saleId: string, dto: ChangeTelegramAdSaleCurrencyDto) {
-    return payments.changeSaleCurrency(this.operations, userId, saleId, dto);
-  }
-  voidPayment(userId: string, saleId: string, paymentId: string, dto: VoidTelegramAdSalePaymentDto) {
-    return payments.voidPayment(this.operations, userId, saleId, paymentId, dto);
   }
   createManagedPostFromPlacement(userId: string, saleId: string, placementId: string, dto: CreatePlacementManagedPostDto) {
     return placementEditing.createManagedPostFromPlacement(this.operations, userId, saleId, placementId, dto);
