@@ -12,10 +12,17 @@ export const TELEGRAM_AI_POSTING_RUBRIC_WINDOW = 24;
 /** A rubric used in this many latest selections (two days of four posts) is skipped while any other fits. */
 export const TELEGRAM_AI_POSTING_RUBRIC_COOLDOWN = 8;
 
-/** History arrives newest first; the selection expects oldest first, with the current batch appended after it. */
+/**
+ * The selection expects oldest first. Saved-draft usage arrives newest first; test runs arrive newest run first with their
+ * publications already in ascending order. Runs are placed after the saved drafts, so the current batch lands last.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function telegramAiPostingChronologicalUses(...newestFirst: any[][]): any[] {
-  return newestFirst.flat().reverse();
+export function telegramAiPostingChronologicalUses(inventoryNewestFirst: any[], runs: Array<{ runIndex: number; use: any }>): any[] {
+  const byRun = runs
+    .map((entry, order) => ({ ...entry, order }))
+    .sort((left, right) => right.runIndex - left.runIndex || left.order - right.order)
+    .map(({ use }) => use);
+  return [...inventoryNewestFirst].reverse().concat(byRun);
 }
 
 export function telegramAiPostingEditorialSelection(
@@ -48,7 +55,7 @@ export function telegramAiPostingEditorialSelection(
       if (id) lastUsed.set(id, index);
     });
     const oldest = Math.min(...tied.map(({ id }) => lastUsed.get(id) ?? -1));
-    const available = tied.filter(({ id }) => (lastUsed.get(id) ?? -1) === oldest);
+    const available = field === 'rubric' ? tied.filter(({ id }) => (lastUsed.get(id) ?? -1) === oldest) : tied;
     return available[offset % available.length] ?? null;
   };
   const spheres = (

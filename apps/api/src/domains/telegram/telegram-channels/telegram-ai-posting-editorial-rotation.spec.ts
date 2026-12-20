@@ -43,11 +43,24 @@ describe('AI Posting editorial rotation', () => {
     expect(morning.filter((id) => id === 'quote').length).toBeLessThanOrEqual(Math.ceil(morning.length / 3) + 1);
   });
 
-  it('turns newest-first history into oldest-first order, so the last used format is really the latest one', () => {
-    const history = [{ rubric: { id: 'quote' } }, { rubric: { id: 'wish' } }]; // quote is the newest
-    const chronological = telegramAiPostingChronologicalUses(history, []);
-    expect(chronological.map((item) => item.rubric.id)).toEqual(['wish', 'quote']);
-    const selection = telegramAiPostingEditorialSelection(config, 0, 0, chronological);
+  it('orders saved drafts and test runs oldest first, keeping publications inside a run ascending', () => {
+    const inventory = [{ rubric: { id: 'inv-new' } }, { rubric: { id: 'inv-old' } }]; // newest first
+    const runs = [
+      { runIndex: 0, use: { rubric: { id: 'new-run-a' } } }, // newest run, publication 0
+      { runIndex: 0, use: { rubric: { id: 'new-run-b' } } }, // newest run, publication 1
+      { runIndex: 1, use: { rubric: { id: 'old-run-a' } } },
+      { runIndex: 1, use: { rubric: { id: 'old-run-b' } } },
+    ];
+    expect(telegramAiPostingChronologicalUses(inventory, runs).map((item) => item.rubric.id)).toEqual([
+      'inv-old', 'inv-new', 'old-run-a', 'old-run-b', 'new-run-a', 'new-run-b',
+    ]);
+    // The latest used format is therefore the newest one, and the picker moves away from it.
+    const history = telegramAiPostingChronologicalUses([], [
+      { runIndex: 0, use: { rubric: { id: 'quote' } } },
+      { runIndex: 1, use: { rubric: { id: 'wish' } } },
+    ]);
+    expect(history.map((item) => item.rubric.id)).toEqual(['wish', 'quote']);
+    const selection = telegramAiPostingEditorialSelection(config, 0, 0, history);
     expect(selection.lengths[0].id).toBe('ultra-short');
     expect(selection.rubric?.id).not.toBe('quote');
   });
