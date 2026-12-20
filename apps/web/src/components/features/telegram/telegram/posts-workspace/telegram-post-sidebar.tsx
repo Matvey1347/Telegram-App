@@ -24,7 +24,7 @@ import { getManagedPostDisplayNumber } from "@/lib/features/telegram/telegram-po
 import { PostStatusIcon } from "@/components/features/telegram/telegram/managed-post-presentation";
 import { ManagedPostTelegramIdentityIndicator } from "@/components/features/telegram/telegram/managed-post-telegram-link";
 import { formatDateTime } from "@/lib/date-format";
-import { ManagedPostSelectionActions } from "@/components/features/telegram/telegram/managed-post-selection-actions";
+import { hasUncertainPublication, ManagedPostSelectionActions } from "@/components/features/telegram/telegram/managed-post-selection-actions";
 import {
   isBrokenPublishedPost,
   remoteStatusKey,
@@ -492,6 +492,11 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
                                         : t(managedPostStatusKey(post.status))}
                                   </span>
                                 ) : null}
+                                {hasUncertainPublication(post) ? (
+                                  <span className="block whitespace-normal text-[11px] text-amber-300">
+                                    {t("telegram.posts.remoteStatus.uncertainPublication")}
+                                  </span>
+                                ) : null}
                               </span>
                             </div>
                             {!post.readOnlyTelegramPost ? (
@@ -514,7 +519,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
                                 <MoveRight size={14} />
                               </button>
                             ) : null}
-                            {!post.readOnlyTelegramPost ? (
+                            {!post.readOnlyTelegramPost && !hasUncertainPublication(post) ? (
                               <button
                                 type="button"
                                 aria-label={t(

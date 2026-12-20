@@ -91,6 +91,7 @@ const messages = {
   "telegramPosts.status.failed": "Ошибка",
   "telegram.posts.status.synced": "Синхронизировано",
   "telegram.posts.remoteStatus.unknown": "Статус в Telegram неизвестен",
+  "telegram.posts.remoteStatus.uncertainPublication": "Результат отправки неизвестен. Перед удалением нужна сверка с Telegram.",
   "telegram.posts.remoteStatus.missing": "Не найдено в Telegram",
   "telegram.posts.remoteStatus.broken": "Ссылка на Telegram не работает",
   "telegram.posts.remoteStatus.autoDeleted":
