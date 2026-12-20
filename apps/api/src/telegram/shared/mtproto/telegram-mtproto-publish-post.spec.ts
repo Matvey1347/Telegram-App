@@ -108,6 +108,54 @@ function harness(messages: Api.TypeMessage[] = [rawMessage()]) {
 }
 
 describe('prepared native schedule replacement', () => {
+  it('cancels the first scheduled part when the next part fails', async () => {
+    const h = harness();
+    h.params.replacement = undefined;
+    h.params.imageUrls = [];
+    h.params.textHtmlParts = ['first', 'second'];
+    h.deps.sendText
+      .mockResolvedValueOnce({ id: 203 })
+      .mockRejectedValueOnce(new Error('send failed'));
+    h.invoke.mockImplementation((request) => {
+      if (request instanceof Api.messages.DeleteScheduledMessages)
+        return Promise.resolve(
+          new Api.UpdateShort({
+            date: 1,
+            update: new Api.UpdateDeleteScheduledMessages({
+              peer: new Api.PeerChannel({ channelId: returnBigInt(42) }),
+              messages: [203],
+            }),
+          }),
+        );
+      return Promise.reject(new Error('unexpected RPC'));
+    });
+
+    await expect(publishTelegramPost(h.deps, h.params)).rejects.toThrow(
+      'send failed',
+    );
+    expect(h.invoke).toHaveBeenCalledWith(
+      expect.objectContaining({
+        className: 'messages.DeleteScheduledMessages',
+        peer,
+        id: [203],
+      }),
+    );
+  });
+
+  it('reports the scheduled media ID when cleanup cannot be confirmed', async () => {
+    const h = harness();
+    h.params.replacement = undefined;
+    h.params.followupHtmlParts = ['followup'];
+    h.deps.sendText.mockRejectedValueOnce(new Error('send failed'));
+
+    await expect(publishTelegramPost(h.deps, h.params)).rejects.toThrow(
+      'Telegram scheduled parts require reconciliation: 202; cleanup failed',
+    );
+    expect(h.invoke).toHaveBeenCalledWith(
+      expect.objectContaining({ id: [202] }),
+    );
+  });
+
   it('does not publish when the resolved broadcast channel no longer grants posting rights', async () => {
     const h = harness();
     h.params.replacement = undefined;

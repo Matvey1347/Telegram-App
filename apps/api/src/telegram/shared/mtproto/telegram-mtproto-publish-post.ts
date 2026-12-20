@@ -215,47 +215,71 @@ export function publishTelegramPost(
         checkpoint();
       }
       const messageIds: string[] = [];
-      if (files.length) {
-        const peer = entity as Parameters<TelegramClient['sendFile']>[0];
-        const result =
-          files.length > 1
-            ? await client.sendFile(peer, {
-                file: files,
-                caption: captionSourceHtml
-                  ? [telegramHtmlToGramJsAlbumHtml(captionSourceHtml)]
-                  : [''],
-                parseMode: 'html',
-                scheduleDate: schedule,
-                progressCallback: (progress) =>
-                  params.onUploadProgress?.(Math.round(progress * 100)),
-              })
-            : await client.sendFile(peer, {
-                file: files[0],
-                caption: caption!.text,
-                formattingEntities: caption!.entities,
-                parseMode: false,
-                scheduleDate: schedule,
-                progressCallback: (progress) =>
-                  params.onUploadProgress?.(Math.round(progress * 100)),
-              });
-        const sentMessages = (
-          Array.isArray(result) ? result : [result]
-        ) as Array<{ id?: number }>;
-        for (const message of sentMessages)
-          if (message?.id != null) messageIds.push(String(message.id));
-        for (const part of params.followupHtmlParts ?? []) {
-          checkpoint();
-          const message = await deps.sendText(client, entity, part, schedule);
-          if (message?.id != null) messageIds.push(String(message.id));
+      try {
+        if (files.length) {
+          const peer = entity as Parameters<TelegramClient['sendFile']>[0];
+          const result =
+            files.length > 1
+              ? await client.sendFile(peer, {
+                  file: files,
+                  caption: captionSourceHtml
+                    ? [telegramHtmlToGramJsAlbumHtml(captionSourceHtml)]
+                    : [''],
+                  parseMode: 'html',
+                  scheduleDate: schedule,
+                  progressCallback: (progress) =>
+                    params.onUploadProgress?.(Math.round(progress * 100)),
+                })
+              : await client.sendFile(peer, {
+                  file: files[0],
+                  caption: caption!.text,
+                  formattingEntities: caption!.entities,
+                  parseMode: false,
+                  scheduleDate: schedule,
+                  progressCallback: (progress) =>
+                    params.onUploadProgress?.(Math.round(progress * 100)),
+                });
+          const sentMessages = (
+            Array.isArray(result) ? result : [result]
+          ) as Array<{ id?: number }>;
+          for (const message of sentMessages)
+            if (message?.id != null) messageIds.push(String(message.id));
+          for (const part of params.followupHtmlParts ?? []) {
+            checkpoint();
+            const message = await deps.sendText(client, entity, part, schedule);
+            if (message?.id != null) messageIds.push(String(message.id));
+          }
+        } else {
+          for (const part of params.textHtmlParts ?? [params.html]) {
+            checkpoint();
+            const message = await deps.sendText(client, entity, part, schedule);
+            if (message?.id != null) messageIds.push(String(message.id));
+          }
         }
-      } else {
-        for (const part of params.textHtmlParts ?? [params.html]) {
-          checkpoint();
-          const message = await deps.sendText(client, entity, part, schedule);
-          if (message?.id != null) messageIds.push(String(message.id));
+        return messageIds;
+      } catch (error) {
+        if (schedule && messageIds.length) {
+          try {
+            checkpoint();
+            const peer =
+              resolved?.peer ?? (await client.getInputEntity(entity as never));
+            checkpoint();
+            const deletion = await client.invoke(
+              new Api.messages.DeleteScheduledMessages({
+                peer,
+                id: messageIds.map(Number),
+              }),
+            );
+            assertScheduledCancellationAck(deletion, peer, messageIds);
+          } catch (cleanupError) {
+            throw new Error(
+              `Telegram scheduled parts require reconciliation: ${messageIds.join(', ')}; cleanup failed`,
+              { cause: cleanupError },
+            );
+          }
         }
+        throw error;
       }
-      return messageIds;
     },
   });
 }
