@@ -206,14 +206,23 @@ export async function addTelegramAiPostingAvatarWatermark(
     .png()
     .toBuffer();
   const layers: sharp.OverlayOptions[] = [];
+  // Soft drop shadow, cropped to the photo so it still shows when the badge sits near an edge.
   const pad = Math.round(glassSize * 0.18);
-  if (left >= pad && top >= pad && left + glassSize + pad <= width && top + glassSize + pad <= height) {
+  const shadowSide = glassSize + 2 * pad;
+  const destLeft = Math.max(0, left - pad);
+  const destTop = Math.max(0, top - pad);
+  const cropLeft = destLeft - (left - pad);
+  const cropTop = destTop - (top - pad);
+  const cropWidth = Math.min(shadowSide - cropLeft, width - destLeft);
+  const cropHeight = Math.min(shadowSide - cropTop, height - destTop);
+  if (cropWidth > 0 && cropHeight > 0) {
+    const shadow = await sharp(Buffer.from(
+      `<svg width="${shadowSide}" height="${shadowSide}" xmlns="http://www.w3.org/2000/svg"><circle cx="${radius + pad}" cy="${radius + pad + pad * 0.25}" r="${radius}" fill="black" fill-opacity="${0.3 * opacity}"/></svg>`,
+    )).blur(Math.max(1, pad / 2)).png().toBuffer();
     layers.push({
-      input: await sharp(Buffer.from(
-        `<svg width="${glassSize + 2 * pad}" height="${glassSize + 2 * pad}" xmlns="http://www.w3.org/2000/svg"><circle cx="${radius + pad}" cy="${radius + pad + pad * 0.25}" r="${radius}" fill="black" fill-opacity="${0.3 * opacity}"/></svg>`,
-      )).blur(Math.max(1, pad / 2)).png().toBuffer(),
-      left: left - pad,
-      top: top - pad,
+      input: await sharp(shadow).extract({ left: cropLeft, top: cropTop, width: cropWidth, height: cropHeight }).png().toBuffer(),
+      left: destLeft,
+      top: destTop,
     });
   }
   layers.push({ input: glass, left, top });

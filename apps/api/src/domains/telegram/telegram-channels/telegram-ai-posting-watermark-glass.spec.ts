@@ -50,6 +50,15 @@ describe('AI Posting Liquid Glass watermark', () => {
     expect(centre.data[0]).toBeGreaterThan(centre.data[2] + 60);
   });
 
+  it('keeps a soft shadow next to the badge even when it sits in the corner of a 1024px photo', async () => {
+    const white = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: { r: 255, g: 255, b: 255 } } }).jpeg().toBuffer();
+    const bounds = telegramAiPostingWatermarkBounds(1024, 1024, 12, 100, 100);
+    const output = await addTelegramAiPostingAvatarWatermark(white, await avatar(), 12, 100, 100, 100);
+    // Just below the glass disc the white photo is darkened by the shadow.
+    const below = await region(output, bounds.left + Math.round(bounds.ringSize / 2) - 2, bounds.top + bounds.ringSize + 2, 4);
+    expect(Math.min(...Array.from(below.data))).toBeLessThan(250);
+  });
+
   it('draws nothing visible at 10 percent opacity beyond a faint badge and never throws at the image edge', async () => {
     const base = await checkerboard(120, 90);
     for (const [x, y] of [[0, 0], [100, 100], [0, 100], [100, 0]])
