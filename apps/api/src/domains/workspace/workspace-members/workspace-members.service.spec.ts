@@ -255,9 +255,12 @@ describe('WorkspaceMembersService create identity', () => {
       },
     };
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       workspaceMember: {
         update: jest.fn().mockResolvedValue(saved),
         findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({ role: WorkspaceRole.member }),
+        count: jest.fn().mockResolvedValue(2),
       },
       telegramUserAccountIntegration: {
         findMany: jest.fn().mockResolvedValue([]),
