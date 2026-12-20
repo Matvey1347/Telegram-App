@@ -3,7 +3,7 @@ id: 58
 title: MCP-сервер Nexeloq для агентов (только чтение)
 project: nexeloq
 stage: 3
-status: accepting
+status: done
 order: 107
 depends: [9]
 links: 
@@ -22,3 +22,5 @@ estimate: 5
 ## Приёмка — 2026-12-20
 
 На проде API: 9cddd5fc16885cb88495f2ecc705901e21231f0c содержит срезы MCP до PR #1045; endpoint mcp-agent без авторизации отвечает 401. Локально прошли тесты MCP readers, read-only инструментов и HTTP-контроллеров, включая конфигурацию агентского доступа. Реальный агентский токен и подключение к продовому workspace не проверялись; выдача токена и подключение агентов остаются операционной задачей.
+
+проверено: 2026-12-20 UTC, версия aba3ede07b535ccc4446708a71c790983fc7fd40 (содержит #1045), прод API: /operations/ai/mcp и /mcp-agent без токена и с неверным токеном дают 401; вход Test Agent в workspace Test, `POST /operations/ai/mcp` initialize и tools/list (5 инструментов), tools/call list_channels, list_publications, list_channel_metrics, list_deals, list_ad_campaigns возвращают только данные Test (Test Hi Bot, Test 2), без секретов, публикации без названия и текста; данных не создавалось. Реальный MCP_AGENT_TOKEN не выдан (ops), агентский вход проверен только как закрытый.
