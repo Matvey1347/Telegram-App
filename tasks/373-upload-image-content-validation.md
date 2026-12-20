@@ -4,7 +4,7 @@ title: Проверка изображений по содержимому: prom
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 373
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium)
