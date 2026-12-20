@@ -286,4 +286,25 @@ describe('readBotRequestConversion', () => {
     await read('2026-12-10', '2026-12-12', NOW, undefined, 'Europe/Warsaw');
     expect(activities.mock.calls.length).toBe(calls + 1);
   });
+
+  it('recomputes in the new zone after a restart with stored UTC totals', async () => {
+    const { read, activities } = setup(
+      () => [row('BOT', 1), row('OTHER', 1)],
+      '2026-12-19T23:30:00',
+    );
+    expect((await read('2026-12-10', '2026-12-20', LATER)).since).toBe(
+      '2026-12-19',
+    );
+    resetBotRequestConversionCache();
+    const calls = activities.mock.calls.length;
+    const warsaw = await read(
+      '2026-12-10',
+      '2026-12-20',
+      LATER,
+      undefined,
+      'Europe/Warsaw',
+    );
+    expect(warsaw.since).toBe('2026-12-20');
+    expect(activities.mock.calls.length).toBeGreaterThan(calls);
+  });
 });
