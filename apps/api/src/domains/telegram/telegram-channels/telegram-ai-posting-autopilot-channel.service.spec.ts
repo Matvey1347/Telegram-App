@@ -333,6 +333,42 @@ describe('AI Posting Autopilot channel execution', () => {
       .resolves.toMatchObject({ generated: 40, readyDrafts: 150, topUpPending: false });
   });
 
+  it('generates exactly the requested ten drafts above the 150 cap in one batch and clears the request', async () => {
+    const { service, prisma, calendar, generator, testRuns } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
+      autopilotLastSummary: { batchRequest: { count: 10 } },
+    });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    let stock = 145;
+    prisma.telegramManagedPost.count.mockImplementation(() => Promise.resolve(stock));
+    generator.generate.mockReset().mockImplementation((_user, _channel, count: number) => {
+      stock += count;
+      return Promise.resolve({ generated: Array.from({ length: count }, () => ({ imageUrl: 's', mediaReadiness: 'READY' })),
+        failures: [], runId: 't', version: 1 });
+    });
+    testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
+      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: `b-${index}` })) }));
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(result).toMatchObject({ generated: 10, readyDrafts: 155, topUpPending: false, errors: [] });
+    expect(result).not.toHaveProperty('batchRequest');
+    expect(generator.generate).toHaveBeenCalledTimes(1);
+    expect(generator.generate.mock.calls[0][2]).toBe(10);
+  });
+
+  it('ignores a malformed batch request and a batch request in review-only mode', async () => {
+    for (const [mode, summary] of [['AUTOPILOT', { batchRequest: { count: 11 } }], ['REVIEW', { batchRequest: { count: 10 } }]] as const) {
+      const { service, prisma, calendar, generator } = make();
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        id: 'settings', mode, aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60, autopilotLastSummary: summary,
+      });
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+      prisma.telegramManagedPost.count.mockResolvedValue(150);
+      await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 0 });
+      expect(generator.generate).not.toHaveBeenCalled();
+    }
+  });
+
   it('is idempotent: a run at stock at or above the restart threshold generates nothing', async () => {
     for (const stock of [150, 139, 100]) {
       const { service, prisma, calendar, generator } = make();
