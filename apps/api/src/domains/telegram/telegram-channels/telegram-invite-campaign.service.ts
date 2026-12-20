@@ -84,7 +84,8 @@ export class TelegramInviteCampaignService {
     });
     if (!campaign) return null;
     const links = await this.prisma.telegramInviteLink.findMany({
-      where: { adCampaignId: campaignId },
+      // A historic link of another workspace never feeds this campaign.
+      where: { adCampaignId: campaignId, workspaceId: campaign.workspaceId },
       select: { joinedCount: true, requestedCount: true },
     });
     const joinedCount = sumInviteLinkJoinedSubscribers(links);
