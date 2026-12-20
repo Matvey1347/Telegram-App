@@ -87,7 +87,7 @@ export function AiPostingTestConsole({
   }, [channelId, requestedCount]);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<Record<string, string>>({});
-  const [historyIndex, setHistoryIndex] = useState<number | null>(null);
+  const [historySelection, setHistorySelection] = useState<{ runId: string; slotIndex: number } | null>(null);
   const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
   const [acceptedRun, setAcceptedRun] = useState<(TestRun & { channelId: string }) | null>(null);
   const runs = useQuery({
@@ -110,7 +110,7 @@ export function AiPostingTestConsole({
         publications: [], failures: [], feedback: [],
       });
       setGenerationProgress(null);
-      setHistoryIndex(null);
+      setHistorySelection(null);
       await client.invalidateQueries({ queryKey: aiPostingTestRunKeys(channelId).runs });
     },
   });
@@ -238,7 +238,7 @@ export function AiPostingTestConsole({
     onSuccess: async () => {
       setAcceptedRun(null);
       setGenerationProgress(null);
-      setHistoryIndex(null);
+      setHistorySelection(null);
       await client.invalidateQueries({
         queryKey: aiPostingTestRunKeys(channelId).runs,
       });
@@ -396,16 +396,23 @@ export function AiPostingTestConsole({
     const run = entry.id === trackedRun?.id ? trackedRun : entry;
     return telegramAiPostingRunSlots(run).map((_, slotIndex) => ({ run, slotIndex }));
   });
-  const latestRun = historySlots[0]?.run;
+  const latestEntry = runList[0];
+  const latestRun = latestEntry && (latestEntry.id === trackedRun?.id ? trackedRun : latestEntry);
   const latestProcessing = latestRun?.status === "RUNNING" || latestRun?.status === "SYNCING";
   // Until the reader pages manually, follow the newest run: its first finished slot while it still works.
   const followedIndex = latestRun && latestProcessing
     ? Math.max(0, telegramAiPostingRunSlots(latestRun).findIndex(({ publicationIndex }) => publicationIndex !== undefined))
     : 0;
-  const currentHistoryIndex = Math.min(historyIndex ?? followedIndex, Math.max(0, historySlots.length - 1));
+  const selectedIndex = historySelection
+    ? historySlots.findIndex(({ run, slotIndex }) => run.id === historySelection.runId && slotIndex === historySelection.slotIndex)
+    : -1;
+  const followedPosition = Math.max(0, historySlots.findIndex(({ run }) => run.id === latestRun?.id)) + followedIndex;
+  const currentHistoryIndex = Math.min(selectedIndex >= 0 ? selectedIndex : followedPosition, Math.max(0, historySlots.length - 1));
   const historySlot = historySlots[currentHistoryIndex];
+  const slotlessActive = latestRun && latestProcessing && !telegramAiPostingRunSlots(latestRun).length &&
+    historySlot?.run.id !== latestRun.id ? [latestRun] : [];
   const displayedRuns = historySlot
-    ? [historySlot.run]
+    ? [...slotlessActive, historySlot.run]
     : runList.filter((run, index) => index === 0 || run.id === trackedRun?.id || run.id === pendingRun?.id);
   return (
     <div className="space-y-4" aria-labelledby="ai-posting-test-title">
@@ -464,7 +471,10 @@ export function AiPostingTestConsole({
             slotIndex: historySlot.slotIndex,
             index: currentHistoryIndex,
             count: historySlots.length,
-            onChange: setHistoryIndex,
+            onChange: (index: number) => {
+              const target = historySlots[index];
+              if (target) setHistorySelection({ runId: target.run.id, slotIndex: target.slotIndex });
+            },
           }}
           onStop={run.canStop ? () => stopRun.mutate(run.id) : undefined}
           stopPending={stopRun.isPending}
