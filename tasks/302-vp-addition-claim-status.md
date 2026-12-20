@@ -3,7 +3,7 @@ id: 302
 title: ВП: отображение зависшего захвата добавления
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 302
 depends: [296]
 links: слова владельца 2026-12-19; PR #992; ревью R296
