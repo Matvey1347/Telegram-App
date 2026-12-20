@@ -1,42 +1,807 @@
 # Аудит изоляции арендаторов — 2026-12-20
 
-**Незавершённый аудит.** Снимок исходников: `68c0bb3748857c42f27942d6712141826b72dce8` (origin/main). Статическая инвентаризация: **864 объявленных вариантов маршрута** (863 методов контроллеров; один метод объявляет два пути), **9 проверено до Prisma**, **4 маршрута с недостатком охвата**, **126 без явного @UseGuards**. Не проверено до Prisma: **855**, поимённо отмечены «не проверен» ниже. Это не заключение о безопасности всего приложения.
+**Аудит не завершён.** База исходников: `68c0bb3748857c42f27942d6712141826b72dce8` (origin/main на момент начала). Автоматическая инвентаризация нашла **3416** вызовов-кандидатов Prisma в исходниках и тестах, из них **763 подозрительных** (552 в нетестовых файлах, 211 в тестах). Из подозрительных: **0 подтверждённых дыр**, **32 проверены и ограничены владельцем**, **731 не разобраны** (520 нетестовых, 211 тестовых). Все неразобранные перечислены ниже. Ноль подтверждённых дыр не является заключением об отсутствии уязвимостей в непроверенном коде.
 
-Оба недостатка — отсутствие tenant-предиката в самой мутации при существующей предварительной проверке; обход этой проверки и фактический доступ к чужим данным **не доказаны**. Отсутствие декоратора не означает отсутствия авторизации. Классификация severity относится к глубине защиты, а не к доказанной эксплуатации.
+Инвентарь HTTP ниже содержит **864** объявленных варианта маршрута, из них цепочка до Prisma ранее прослежена для 9; **855** не прослежены полностью. На **126** вариантах нет явного `@UseGuards`, что не означает публичности.
 
 ## Метод и границы
 
-TypeScript AST: исходники `apps/api/src/**/*.ts` и `products/finance/api/**/*.ts`, кроме `*.spec.ts` и `*.test.ts`; классы с `@Controller`, методы с `@Get/Post/Put/Patch/Delete/Head/Options/All/Sse`, с разворачиванием массива путей. Префикс `/api` добавлен по `apps/api/src/main.ts:75`, `apps/api/src/maintenance/production-recovery.bootstrap.ts:19` и `apps/standalone/finance/api/src/create-finance-app.ts:17`. SSE обозначен как GET. Перечень показывает объявления, а не доказанный список одновременно доступных маршрутов: recovery и обычный host могут регистрировать разные контроллеры. Не учитываются динамическая регистрация, сторонние библиотеки, псевдонимы импортов декораторов и маршруты вне заданных каталогов; соответствие регистрации модулей не проверено.
+Скрипт [tenant-prisma-inventory.cjs](../../tools/audit/tenant-prisma-inventory.cjs) использует TypeScript compiler API и `apps/api/prisma/schema.prisma`. После установки зависимостей репозитория запустить из корня: `node tools/audit/tenant-prisma-inventory.cjs > /tmp/tenant-prisma.ndjson`. Каждая строка — файл, строка, функция, предполагаемая модель, метод, ключи условия, флаги неполного разбора и классификация. Исходные значения запросов не выводятся. Запросы в тестах перечислены отдельно. `findFirstOrThrow` также включён. Проверка скрипта: `node --test tools/audit/tenant-prisma-inventory.test.cjs`.
 
-В таблице показаны все декораторы уровня класса и метода, кроме `@Controller` и самого HTTP-декоратора. «Источник/параметры» — механические подсказки из тела метода, а не доказанная цепочка авторизации; пустое значение не доказывает публичность. Для двух проверенных контроллеров добавлен прослеженный источник идентичности. `не проверен` означает, что цепочка до Prisma либо публичное назначение ещё не проверены полностью, даже если на неё косвенно указывает название. Методики статического извлечения и таблицы не заменяют ревью всех ветвей, DTO и связанных ID. Прод-системы, секреты и тесты не использовались.
+Подозрительные: модель схемы имеет прямой `workspaceId` или `profileId`, в статически найденных ключах есть `id` либо уникальный ключ и нет `workspaceId/profileId/ownerId/userId`. Это эвристика, а не определение уязвимости: tenant может быть ограничен отношением, spread, существующей проверкой или доверенным фоновым контекстом. Присутствие ключа в `OR` или в непроверенном выражении также не доказывает защиты. Вызовы с неразрешённым `where` и без найденного уникального ключа находятся в категории `unknown-where`, а не исключаются как безопасные; вызовы без уникального ключа — `unscoped-nonunique`.
 
-## Подтверждённые недостатки охвата
+Скрипт распознаёт модель по имени Prisma delegate и простому локальному alias, не выполняет typecheck, не прослеживает импортированные alias, динамические обращения к модели, raw SQL и переименованные вызовы функций. Совпадающее имя свойства может дать ложное срабатывание; потому итог — список кандидатов, а не доказанная полнота всех запросов Prisma. Схема host finance и регистрация модулей отдельно не проверены. Из остальных вызовов 302 имеют неизвестное условие, 85 не содержат обнаруженного tenant или уникального ключа, 1910 содержат tenant-ключ без проверки логики, 356 относятся к моделям без прямого поля. Эти категории не входят в 731 и также требуют отдельного анализа.
 
-### tenant-01 — low / security: Promo-мутации без workspace-предиката
+Prod-системы и секреты не использовались.
 
-- Места: `apps/api/src/domains/growth/promos/promos.service.ts:333`, `:369`, `:374`; маршруты PATCH `/api/promos/:id`, DELETE `/api/promos/:id`, PATCH `/api/promos/:id/archive`.
-- Факт: `findOne` сначала читает `{id, workspaceId}` с проверкой видимости (`:241`); затем `update`, `delete` и `setArchived` мутируют по одному `id`. Передача чужого ID напрямую отклоняется предварительной проверкой; существующий код сам по себе не доказывает доступ к другому workspace.
-- Сценарий проверки: сделать в изолированном тесте записи двух workspace и выполнить все три операции с чужим ID; дополнительно проверить, что запись выполняется с тем же `workspaceId`, который использовался при проверке, включая имитацию изменения владельца между preflight и мутацией. Возможность такого изменения владельца в работающем приложении не установлена.
-- Исправление: передавать проверенный `workspaceId` и исходные ограничения видимости в условие мутации; корректно обрабатывать отсутствие совпадений; добавить регрессионные тесты на оба workspace и промежуток между проверкой и записью. Оценка ≤300 строк. Риск публикации: прямо claims/ScheduleAdmission/transport не затрагивает; влияние использования промо в публикации проверить при реализации.
+## Подтверждённые дыры
+
+В разобранных вызовах не подтверждены. Прежние пункты `tenant-01` и `tenant-02` были недостатками глубины защиты, но в обоих случаях предварительный запрос ограничивает владельца. Они не учитываются как доказанные дыры. Добавление tenant-предиката непосредственно в мутацию остаётся возможным усилением; сценарий смены владельца между preflight и записью не доказан.
+
+## Проверено: ограничение по владельцу есть
+
+Таблица описывает проверенное ограничение входного ресурса, не утверждая отсутствие всех возможных гонок и ошибок на маршруте.
+
+| Вызов | Модель / метод | Где ограничен ресурс и цепочка от контроллера |
+|---|---|---|
+| `apps/api/src/domains/finance/accounts/accounts.service.ts:497` | Account.update | AccountsController → update/remove: `accounts.service.ts:387,565`, `id + workspaceId` и requireOwnOrAny. |
+| `apps/api/src/domains/finance/accounts/accounts.service.ts:580` | Account.update | AccountsController → update/remove: `accounts.service.ts:387,565`, `id + workspaceId` и requireOwnOrAny. |
+| `apps/api/src/domains/finance/finance-categories/finance-categories.service.ts:417` | TransactionCategory.update | FinanceCategoriesController → update/remove: `finance-categories.service.ts:392,442`, `id + workspaceId`; роль finance.manage. |
+| `apps/api/src/domains/finance/finance-categories/finance-categories.service.ts:462` | TransactionCategory.update | FinanceCategoriesController → update/remove: `finance-categories.service.ts:392,442`, `id + workspaceId`; роль finance.manage. |
+| `apps/api/src/domains/finance/transactions/transactions.service.ts:453` | Transaction.update | TransactionsController → update/remove: `transactions.service.ts:303,495`, `id + workspaceId`, requireOwnOrAny. |
+| `apps/api/src/domains/finance/transactions/transactions.service.ts:531` | Transaction.update | TransactionsController → update/remove: `transactions.service.ts:303,495`, `id + workspaceId`, requireOwnOrAny. |
+| `apps/api/src/domains/finance/transfers/transfers.service.ts:304` | Transfer.update | TransfersController → update/remove: `transfers.service.ts:260,327`, `id + workspaceId`, requireOwnOrAny. |
+| `apps/api/src/domains/finance/transfers/transfers.service.ts:340` | Transfer.update | TransfersController → update/remove: `transfers.service.ts:260,327`, `id + workspaceId`, requireOwnOrAny. |
+| `apps/api/src/domains/growth/promos/promos.service.ts:333` | Promo.update | PromosController → findOne: `promos.service.ts:241`, `id + workspaceId` и видимость. |
+| `apps/api/src/domains/growth/promos/promos.service.ts:371` | Promo.delete | PromosController → findOne: `promos.service.ts:241`, `id + workspaceId` и видимость. |
+| `apps/api/src/domains/growth/promos/promos.service.ts:376` | Promo.update | PromosController → findOne: `promos.service.ts:241`, `id + workspaceId` и видимость. |
+| `apps/api/src/domains/telegram/telegram-bot-ads/bot-ads.service.ts:264` | TelegramChannel.findFirst | BotAdsController → createLink или вызов из сервиса; runtime проверяет workspace: `bot-ads.service.ts:66,240,273,411`, channelScope добавляет workspaceId. |
+| `apps/api/src/domains/telegram/telegram-channels/channel-avatar-emoji.service.ts:25` | TelegramChannel.findFirst | ChannelAvatarEmojiController → managed: `channel-avatar-emoji.service.ts:23`, `channel-avatar-emoji-ownership.ts:10`, workspaceId включён в spread. |
+| `apps/api/src/domains/telegram/telegram-support/support-tickets.service.ts:139` | TelegramSupportTicket.findFirst | SupportController → list/thread: `support.controller.ts:88,118`, role scope; `support-tickets.service.ts:132,166,200`, workspaceId включён в spread. |
+| `apps/api/src/domains/telegram/telegram-support/support-tickets.service.ts:210` | TelegramSupportMessage.findFirst | SupportController → list/thread: `support.controller.ts:88,118`, role scope; `support-tickets.service.ts:132,166,200`, workspaceId включён в spread. |
+| `apps/api/src/domains/workspace/workspace-roles/workspace-roles.service.ts:262` | WorkspaceRoleDefinition.findUniqueOrThrow | WorkspaceRolesController.update → requireOwner и roleInWorkspace; updateMany по workspace и version, затем чтение того же id: `workspace-roles.service.ts:222,236`. |
+| `products/finance/api/catalog/finance-core.service.ts:348` | FinanceAccount.update | FinanceController → соответствующая операция: `finance.controller.ts:511,530,557,564`; `finance-core.service.ts:333,378,553,603`: профиль включён в предыдущее чтение. |
+| `products/finance/api/catalog/finance-core.service.ts:383` | FinanceAccount.update | FinanceController → соответствующая операция: `finance.controller.ts:511,530,557,564`; `finance-core.service.ts:333,378,553,603`: профиль включён в предыдущее чтение. |
+| `products/finance/api/catalog/finance-core.service.ts:584` | FinanceCategory.update | FinanceController → соответствующая операция: `finance.controller.ts:511,530,557,564`; `finance-core.service.ts:333,378,553,603`: профиль включён в предыдущее чтение. |
+| `products/finance/api/catalog/finance-core.service.ts:608` | FinanceCategory.update | FinanceController → соответствующая операция: `finance.controller.ts:511,530,557,564`; `finance-core.service.ts:333,378,553,603`: профиль включён в предыдущее чтение. |
+| `products/finance/api/catalog/finance-obligation-archive-guards.ts:64` | FinanceAccount.update | FinanceController.archiveAccount → FinanceCoreService.archiveAccount → archiveFinanceAccount: `finance.controller.ts:521`, `finance-obligation-archive-guards.ts:45`: профиль включён в чтение. |
+| `products/finance/api/investments/finance-investment.service.ts:366` | FinanceInvestment.update | FinanceInvestmentController.archive → investmentForWrite: `finance-investment.controller.ts:146`, `finance-investment.service.ts:360,381`, `id + profileId`. |
+| `products/finance/api/obligations/debts/finance-debt.service.ts:170` | FinanceDebt.update | FinanceDebtController.create/update: `finance-debt.controller.ts:40,80`; запись долга создаётся с profileId перед обновлением либо читается и обновляется по профилю до повторного чтения (`finance-debt.service.ts:115,441,490`). |
+| `products/finance/api/obligations/debts/finance-debt.service.ts:517` | FinanceDebt.findUniqueOrThrow | FinanceDebtController.create/update: `finance-debt.controller.ts:40,80`; запись долга создаётся с profileId перед обновлением либо читается и обновляется по профилю до повторного чтения (`finance-debt.service.ts:115,441,490`). |
+| `products/finance/api/transfers/finance-transfer.service.ts:110` | FinanceTransfer.update | FinanceController.updateTransfer/removeTransfer → FinanceTransferService: `finance.controller.ts:641,649`, `finance-transfer.service.ts:96,188`: `id + profileId` до обновления. |
+| `products/finance/api/transfers/finance-transfer.service.ts:198` | FinanceTransfer.update | FinanceController.updateTransfer/removeTransfer → FinanceTransferService: `finance.controller.ts:641,649`, `finance-transfer.service.ts:96,188`: `id + profileId` до обновления. |
+| `products/finance/api/ultimate/finance-assistant-chats.service.ts:50` | FinanceAssistantChat.findFirst | FinanceAssistantChatsController / FinanceUltimateController → session identity; `finance-assistant-chats.service.ts:17,48,61,70,78,86,117`: relation profileScope или предварительный get. |
+| `products/finance/api/ultimate/finance-assistant-chats.service.ts:63` | FinanceAssistantChat.upsert | FinanceAssistantChatsController / FinanceUltimateController → session identity; `finance-assistant-chats.service.ts:17,48,61,70,78,86,117`: relation profileScope или предварительный get. |
+| `products/finance/api/ultimate/finance-assistant-chats.service.ts:72` | FinanceAssistantChat.updateMany | FinanceAssistantChatsController / FinanceUltimateController → session identity; `finance-assistant-chats.service.ts:17,48,61,70,78,86,117`: relation profileScope или предварительный get. |
+| `products/finance/api/ultimate/finance-assistant-chats.service.ts:80` | FinanceAssistantChat.updateMany | FinanceAssistantChatsController / FinanceUltimateController → session identity; `finance-assistant-chats.service.ts:17,48,61,70,78,86,117`: relation profileScope или предварительный get. |
+| `products/finance/api/ultimate/finance-assistant-chats.service.ts:88` | FinanceAssistantChat.deleteMany | FinanceAssistantChatsController / FinanceUltimateController → session identity; `finance-assistant-chats.service.ts:17,48,61,70,78,86,117`: relation profileScope или предварительный get. |
+| `products/finance/api/ultimate/finance-assistant-chats.service.ts:127` | FinanceAssistantChat.update | FinanceAssistantChatsController / FinanceUltimateController → session identity; `finance-assistant-chats.service.ts:17,48,61,70,78,86,117`: relation profileScope или предварительный get. |
+
+## Не разобрано: подозрительные вызовы
+
+Ровно 731 строк: их не следует считать ни дырами, ни безопасными. `test` — тестовые исходники, `src` — прочие исходники; вызовы фоновых обработчиков могут не иметь HTTP-контроллера.
+
+| Файл:строка | Функция | Модель / метод | Ключи where | Тип |
+|---|---|---|---|---|
+| `apps/api/src/domains/finance/finance-categories/finance-categories.service.ts:236` | FinanceCategoriesService.ensureSystemCategories | TransactionCategory.deleteMany | id, in | src |
+| `apps/api/src/domains/finance/finance-categories/finance-categories.service.ts:288` | FinanceCategoriesService.ensureSystemCategories | TransactionCategory.update | id | src |
+| `apps/api/src/domains/finance/finance-categories/finance-categories.service.ts:322` | FinanceCategoriesService.ensureSystemCategories | TransactionCategory.update | id | src |
+| `apps/api/src/domains/finance/investments/investments.service.ts:271` | InvestmentsService.update | Transaction.update | id | src |
+| `apps/api/src/domains/finance/investments/investments.service.ts:288` | InvestmentsService.update | Investment.update | id | src |
+| `apps/api/src/domains/finance/investments/investments.service.ts:336` | InvestmentsService.remove | Transaction.delete | id | src |
+| `apps/api/src/domains/finance/investments/investments.service.ts:338` | InvestmentsService.remove | Investment.delete | id | src |
+| `apps/api/src/domains/finance/transactions/transaction-investment-sync.service.ts:43` | TransactionInvestmentSyncService.syncContribution | Investment.upsert | transactionId | src |
+| `apps/api/src/domains/finance/transactions/transaction-investment-sync.service.ts:54` | TransactionInvestmentSyncService.removeContribution | Investment.deleteMany | origin, transactionId | src |
+| `apps/api/src/domains/growth/ad-campaigns/ad-campaign-admission-analytics.service.ts:237` | AdCampaignAdmissionAnalyticsService.createBatchAndPoints | AdCampaignAdmissionBatch.findUnique | batchFingerprint | src |
+| `apps/api/src/domains/growth/ad-campaigns/ad-campaign-admission-analytics.service.ts:388` | AdCampaignAdmissionAnalyticsService.reconcileChannelBatchWindows | AdCampaignAdmissionBatch.update | id | src |
+| `apps/api/src/domains/growth/ad-campaigns/ad-campaign-admission-analytics.service.ts:468` | AdCampaignAdmissionAnalyticsService.createViewPointsForBatch | AdCampaignAdmissionBatch.findUnique | id | src |
+| `apps/api/src/domains/growth/ad-campaigns/ad-campaigns.service.ts:205` | AdCampaignsService.syncExpenseTransaction | Transaction.upsert | adCampaignId | src |
+| `apps/api/src/domains/growth/ad-campaigns/ad-campaigns.service.ts:608` | AdCampaignsService.remove | AdCampaign.delete | id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-addition-claim.postgres.integration.spec.ts:91` | <module> | CrossPromotionPlan.update | id | test |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-addition-claim.postgres.integration.spec.ts:110` | <module> | CrossPromotionPlan.update | id | test |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-addition-claim.postgres.integration.spec.ts:145` | <module> | CrossPromotionPlan.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-addition-claim.postgres.integration.spec.ts:161` | <module> | CrossPromotionPlan.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-addition-claim.postgres.integration.spec.ts:166` | <module> | CrossPromotionPlan.update | id | test |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service.ts:105` | CrossPromotionPlanLifecycleService.processDueActions | CrossPromotionPlan.updateMany | botPublicationConfirmedAt, id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service.ts:218` | CrossPromotionPlanLifecycleService.processDueActions | CrossPromotionPlan.update | id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service.ts:240` | CrossPromotionPlanLifecycleService.processDueActions | CrossPromotionPlan.update | id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service.ts:263` | CrossPromotionPlanLifecycleService.processDueActions | CrossPromotionPlan.update | id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plan-placement.store.ts:123` | CrossPromotionPlanPlacementStore.savePlacements | CrossPromotionPlan.update | id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plan-placement.store.ts:631` | CrossPromotionPlanPlacementStore.replacePublicationChannelPlacement | CrossPromotionPlan.update | id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.service.ts:559` | CrossPromotionPlansService.mergeHistorical | CrossPromotionPlan.update | id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.service.ts:590` | CrossPromotionPlansService.mergeHistorical | CrossPromotionPlan.delete | id | src |
+| `apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.service.ts:692` | CrossPromotionPlansService.remove | CrossPromotionPlan.delete | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-activation.service.ts:97` | MutualPromotionActivationService.activate | MutualPromotionFolder.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-activation.service.ts:269` | MutualPromotionActivationService.activate | MutualPromotionFolder.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-activation.service.ts:384` | MutualPromotionActivationService.activate | MutualPromotionPostDelivery.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-bot-notification.service.ts:33` | MutualPromotionBotNotificationService.sendScheduledOnce | MutualPromotionFolder.updateMany | id, scheduledBotConfirmationSentAt | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-bot-notification.service.ts:37` | MutualPromotionBotNotificationService.sendScheduledOnce | MutualPromotionFolder.updateMany | id, scheduledBotConfirmationSentAt | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-bot-notification.service.ts:49` | MutualPromotionBotNotificationService.sendPublishedOnce | MutualPromotionFolderPost.findUnique | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-bot-notification.service.ts:92` | MutualPromotionBotNotificationService.sendPublishedOnce | MutualPromotionFolderPost.updateMany | id, publishedBotConfirmationSentAt | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-boundary.service.ts:36` | MutualPromotionBoundaryService.captureStart | MutualPromotionFolder.updateMany | id, status | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-boundary.service.ts:61` | MutualPromotionBoundaryService.captureFinal | MutualPromotionFolder.updateMany | id, notIn, status (неполно) | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-command.service.ts:93` | MutualPromotionCommandService.refreshInviteLinkData | MutualPromotionFolderParticipant.updateMany | baselineCapturedAt, id, inviteJoinedAtStart | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-command.service.ts:273` | MutualPromotionCommandService.update | MutualPromotionFolder.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-command.service.ts:326` | MutualPromotionCommandService.updateTitle | MutualPromotionFolder.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-command.service.ts:530` | MutualPromotionCommandService.removePost | MutualPromotionFolderPost.delete | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-command.service.ts:537` | MutualPromotionCommandService.removePost | MutualPromotionFolderPost.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-command.service.ts:584` | MutualPromotionCommandService.cancel | MutualPromotionFolder.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-command.service.ts:656` | MutualPromotionCommandService.remove | MutualPromotionFolder.delete | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-expense.service.ts:117` | MutualPromotionExpenseService.createForFolder | MutualPromotionFolderParticipant.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-expense.service.ts:187` | MutualPromotionExpenseService.sync | MutualPromotionFolder.findUnique | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-expense.service.ts:206` | MutualPromotionExpenseService.sync | Transaction.upsert | mutualPromotionParticipantId | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-invite-link-edit.service.ts:95` | MutualPromotionInviteLinkEditService.update | MutualPromotionFolderParticipant.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:109` | MutualPromotionLifecycleService.processDueActions | MutualPromotionWorkItem.updateMany | OR, id, in, leaseExpiresAt, lte, nextAttemptAt, status (неполно) | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:130` | MutualPromotionLifecycleService.processDueActions | MutualPromotionWorkItem.findMany | id, in, status (неполно) | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:207` | MutualPromotionLifecycleService.reconcilePublishedDeliveries | MutualPromotionPostDelivery.updateMany | id, in, status (неполно) | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:245` | MutualPromotionLifecycleService.runOne | MutualPromotionWorkItem.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:262` | MutualPromotionLifecycleService.runOne | MutualPromotionWorkItem.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:284` | MutualPromotionLifecycleService.publishPost | MutualPromotionFolder.findUnique | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:296` | MutualPromotionLifecycleService.publishPost | MutualPromotionPostDelivery.findMany | folderPostId, in, managedPostId, not, status (неполно) | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:321` | MutualPromotionLifecycleService.publishPost | MutualPromotionPostDelivery.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:340` | MutualPromotionLifecycleService.publishPost | MutualPromotionPostDelivery.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:359` | MutualPromotionLifecycleService.publishPost | MutualPromotionPostDelivery.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:439` | MutualPromotionLifecycleService.finishFolder | MutualPromotionPostDelivery.updateMany | id, in | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:445` | MutualPromotionLifecycleService.finishFolder | MutualPromotionPostDelivery.updateMany | id, in | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:467` | MutualPromotionLifecycleService.finishFolder | MutualPromotionPostDelivery.updateMany | id, in | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:473` | MutualPromotionLifecycleService.finishFolder | MutualPromotionPostDelivery.updateMany | id, in | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:492` | MutualPromotionLifecycleService.finishFolder | MutualPromotionFolder.findUnique | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.service.ts:496` | MutualPromotionLifecycleService.finishFolder | MutualPromotionFolder.update | id | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.utils.ts:42` | refreshMutualPromotionFolderDueTimes | MutualPromotionFolder.updateMany | id, nextDueAt, not | src |
+| `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-lifecycle.utils.ts:75` | attemptMutualPromotionConfirmation | MutualPromotionFolderPost.updateMany | id, publishedBotConfirmationSentAt | src |
+| `apps/api/src/domains/identity/account/account-profile-avatar.ts:25` | saveGlobalProfileAvatar | Icon.update | id | src |
+| `apps/api/src/domains/operations/ai/agent-decision.service.ts:89` | AgentDecisionService.complete | AgentDecision.update | id | src |
+| `apps/api/src/domains/operations/ai/ai-admission.service.ts:409` | AiAdmissionService.admitOperation | AiBudgetPeriod.update | id | src |
+| `apps/api/src/domains/operations/ai/ai-local-sync.postgres.spec.ts:77` | <module> | AiOperation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/operations/ai/ai-local-sync.postgres.spec.ts:102` | <module> | AiOperation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/operations/ai/ai-local-sync.ts:65` | syncAiOperation | AiOperation.update | id | src |
+| `apps/api/src/domains/operations/ai/ai-local-sync.ts:81` | syncAiOperation | AiOperation.update | id | src |
+| `apps/api/src/domains/operations/ai/ai-local-sync.ts:120` | syncAiOperation | AiOperation.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/operations/ai/ai-local-sync.ts:132` | syncAiOperation | AiOperation.update | id | src |
+| `apps/api/src/domains/operations/ai/ai-media-budget.integration.spec.ts:66` | <module> | AiOperation.update | id | test |
+| `apps/api/src/domains/operations/ai/ai-settlement.service.ts:35` | AiSettlementService.settle | AiOperation.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/operations/ai/ai-settlement.service.ts:96` | AiSettlementService.settle | AiOperation.update | id | src |
+| `apps/api/src/domains/operations/ai/ai-settlement.service.ts:176` | AiSettlementService.reconcile | AiOperation.update | id | src |
+| `apps/api/src/domains/operations/ai/ai-usage-finance-receipts.postgres.integration.spec.ts:247` | <module> | AiUsageEvent.findMany | id, in | test |
+| `apps/api/src/domains/operations/ai/ai-usage-finance-receipts.postgres.integration.spec.ts:254` | <module> | AiUsageEvent.deleteMany | id, in | test |
+| `apps/api/src/domains/operations/ai/ai-usage-finance-receipts.postgres.integration.spec.ts:412` | <module> | TelegramChannel.deleteMany | id, in (неполно) | test |
+| `apps/api/src/domains/operations/dashboard/dashboard-insights-read.postgres.integration.spec.ts:218` | <module> | TelegramAdSalePlacement.update | id | test |
+| `apps/api/src/domains/operations/dashboard/dashboard-insights-read.postgres.integration.spec.ts:226` | <module> | Transaction.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/operations/dashboard/dashboard-insights-read.postgres.integration.spec.ts:231` | <module> | Transaction.update | id | test |
+| `apps/api/src/domains/operations/dashboard/dashboard-insights-read.postgres.integration.spec.ts:448` | <module> | TelegramInviteLink.update | id | test |
+| `apps/api/src/domains/operations/icons/icons.service.ts:132` | IconsService.createEmoji | Icon.update | id | src |
+| `apps/api/src/domains/operations/icons/icons.service.ts:292` | IconsService.remove | Icon.delete | id | src |
+| `apps/api/src/domains/operations/notifications/ai-posting-autopilot-delivery.ts:56` | dispatchDueAutopilotNotifications | TelegramAiPostingNotificationDelivery.updateMany | OR, attempts, claimExpiresAt, id, in, lt, lte, status (неполно) | src |
+| `apps/api/src/domains/operations/notifications/ai-posting-autopilot-delivery.ts:86` | dispatchDueAutopilotNotifications | OperationsNotification.findFirst | id | src |
+| `apps/api/src/domains/operations/notifications/ai-posting-autopilot-delivery.ts:119` | dispatchDueAutopilotNotifications | TelegramAiPostingNotificationDelivery.updateMany | claimOwner, id | src |
+| `apps/api/src/domains/operations/notifications/ai-posting-autopilot-delivery.ts:134` | dispatchDueAutopilotNotifications | TelegramAiPostingNotificationDelivery.updateMany | claimOwner, id | src |
+| `apps/api/src/domains/operations/notifications/ai-posting-autopilot-notifications.service.ts:254` | AiPostingAutopilotNotificationsService.notify | TelegramAiPostingNotificationDelivery.updateMany | OR, claimExpiresAt, id, in, lte, status (неполно) | src |
+| `apps/api/src/domains/operations/notifications/ai-posting-autopilot-notifications.service.ts:293` | AiPostingAutopilotNotificationsService.notify | TelegramAiPostingNotificationDelivery.updateMany | claimOwner, id | src |
+| `apps/api/src/domains/operations/notifications/ai-posting-autopilot-notifications.service.ts:307` | AiPostingAutopilotNotificationsService.notify | TelegramAiPostingNotificationDelivery.updateMany | claimOwner, id | src |
+| `apps/api/src/domains/operations/notifications/channel-reminder-delivery.service.ts:95` | ChannelReminderDeliveryService.deliver | OperationsNotification.update | id | src |
+| `apps/api/src/domains/operations/notifications/operations-notification-due.service.ts:41` | OperationsNotificationDueService.processDueBatch | OperationsNotification.findMany | id, in | src |
+| `apps/api/src/domains/operations/notifications/operations-notification-due.service.ts:62` | OperationsNotificationDueService.processDueBatch | OperationsNotification.findMany | id, in | src |
+| `apps/api/src/domains/operations/notifications/operations-notification-due.service.ts:90` | OperationsNotificationDueService.processDueBatch | OperationsNotification.deleteMany | id, in | src |
+| `apps/api/src/domains/operations/notifications/operations-notification-publisher.service.ts:55` | OperationsNotificationPublisherService.publishBatch | OperationsNotification.findMany | expiresAt, gt, id, in, lte, not, publishedAt, readAt | src |
+| `apps/api/src/domains/operations/notifications/operations-web-push.service.ts:148` | OperationsWebPushService.prepare | OperationsNotification.findMany | expiresAt, gt, id, in, lte, not, operationsNotificationPreference, publishedAt, pushAttemptedAt, readAt, recipient, webPushEnabled (неполно) | src |
+| `apps/api/src/domains/operations/scheduled-tasks/due-task-schedule.ts:99` | DueTaskSchedule.tryRefresh | ScheduledTaskConfig.updateMany | OR, enabled, id, lte, scheduledClaimExpiresAt, updatedAt | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-automatic-eligibility.ts:105` | ScheduledTaskAutomaticEligibility.refreshKeys | ScheduledTaskConfig.updateMany | autoDisarmed, enabled, id, updatedAt | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-lock.service.ts:37` | ScheduledTaskLockService.acquire | ScheduledTaskLease.updateMany | expiresAt, lockKey, lt | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts:44` | ScheduledTaskRunnerService.executeScheduledOccurrence | ScheduledTaskConfig.updateMany | OR, enabled, id, lt, nextScheduledRunAt, scheduledClaimExpiresAt, updatedAt | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts:62` | ScheduledTaskRunnerService.executeScheduledOccurrence | ScheduledTaskRun.findUnique | scheduledFor, scheduledTaskConfigId, scheduledTaskConfigId_scheduledFor | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts:75` | ScheduledTaskRunnerService.executeScheduledOccurrence | ScheduledTaskRun.update | id | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts:102` | ScheduledTaskRunnerService.releaseClaim | ScheduledTaskConfig.updateMany | id, scheduledClaimOwner | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts:209` | ScheduledTaskRunnerService.executeClaimed | ScheduledTaskRun.update | id | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts:240` | ScheduledTaskRunnerService.renewClaim | ScheduledTaskConfig.updateMany | id, nextScheduledRunAt, scheduledClaimOwner | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-wake-timer.ts:41` | ScheduledTaskWakeTimer.scheduleNext | ScheduledTaskConfig.findFirst | OR, enabled, id, in, lte, nextScheduledRunAt, not, notIn, scheduledClaimExpiresAt, scheduledClaimOwner, taskKey | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-task-wake-timer.ts:56` | ScheduledTaskWakeTimer.scheduleNext | ScheduledTaskConfig.findFirst | enabled, gt, id, in, nextScheduledRunAt, not, notIn, scheduledClaimExpiresAt, scheduledClaimOwner, taskKey | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:159` | start | TelegramManagedPost.updateMany | id | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:164` | start | ScheduledTaskConfig.updateMany | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:224` | swapSystemConfig | ScheduledTaskConfig.findUnique | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:227` | swapSystemConfig | ScheduledTaskConfig.deleteMany | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:242` | swapSystemConfig | ScheduledTaskConfig.deleteMany | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:305` | <module> | ScheduledTaskConfig.update | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:314` | <module> | ScheduledTaskConfig.findUnique | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:423` | <module> | ScheduledTaskConfig.findUnique | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:464` | <module> | ScheduledTaskConfig.deleteMany | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:468` | <module> | TelegramManagedPost.deleteMany | id | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:475` | <module> | ScheduledTaskConfig.deleteMany | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:578` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:589` | <module> | ScheduledTaskConfig.deleteMany | lockKey | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks-startup.postgres.integration.spec.ts:590` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks.service.ts:302` | ScheduledTasksService.tick | ScheduledTaskConfig.findMany | OR, enabled, id, lt, lte, nextScheduledRunAt, notIn, scheduledClaimExpiresAt (неполно) | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks.service.ts:456` | ScheduledTasksService.updateForMembership | ScheduledTaskConfig.updateMany | OR, id, lt, scheduledClaimExpiresAt, updatedAt | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks.service.ts:474` | ScheduledTasksService.updateForMembership | ScheduledTaskConfig.update | id | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks.service.ts:643` | ScheduledTasksService.upsertDefault | ScheduledTaskConfig.upsert | lockKey | src |
+| `apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks.service.ts:675` | ScheduledTasksService.configFor | ScheduledTaskConfig.findUnique | lockKey | src |
+| `apps/api/src/domains/operations/trash/trash.service.ts:271` | TrashService.restore | FinanceAccount.updateMany | archivedAt, gt, id, profile | src |
+| `apps/api/src/domains/operations/trash/trash.service.ts:276` | TrashService.restore | FinanceTransaction.updateMany | deletedAt, gt, id, profile | src |
+| `apps/api/src/domains/operations/trash/trash.service.ts:281` | TrashService.restore | FinanceCategory.updateMany | archivedAt, gt, id, profile | src |
+| `apps/api/src/domains/operations/trash/trash.service.ts:286` | TrashService.restore | FinanceTransfer.updateMany | deletedAt, gt, id, profile | src |
+| `apps/api/src/domains/operations/workspace-jobs/workspace-job-retention.service.ts:45` | WorkspaceJobRetentionService.cleanup | WorkspaceJob.deleteMany | id, in (неполно) | src |
+| `apps/api/src/domains/operations/workspace-jobs/workspace-job-runner.service.ts:263` | WorkspaceJobRunner.cancelWaiting | WorkspaceJob.updateMany | cancelRequestedAt, id, not, status | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:81` | BotBillingCheckout.createStripeCheckout | TelegramBotUser.findFirst | botIntegrationId, id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:239` | BotBillingCheckout.createStripeCheckout | BotSubscription.delete | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:322` | BotBillingCheckout.syncCouponToStripe | BotCoupon.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:342` | BotBillingCheckout.setStripeAutoRenewal | BotSubscription.findFirst | botIntegrationId, id, in, is, provider, providerSubscription, source, status, telegramBotUserId (неполно) | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:374` | BotBillingCheckout.setStripeAutoRenewal | BotSubscription.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:392` | BotBillingCheckout.changeStripePlan | BotSubscription.findFirst | OR, botIntegrationId, cancelAtPeriodEnd, checkoutExpiresAt, confirmedPaidThrough, currentPeriodEnd, gt, id, is, mode, provider, providerSubscription, source, status, telegramBotUserId | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:631` | BotBillingCheckout.createStarsCheckout | BotSubscription.delete | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:649` | BotBillingCheckout.validateStarsPreCheckout | BotSubscription.findFirst | botIntegrationId, id, source, status, telegramBotUserId | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:684` | BotBillingCheckout.processStarsPayment | BotSubscription.findFirst | amountMinor, botIntegrationId, id, source, telegramBotUserId | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-checkout.ts:709` | BotBillingCheckout.processStarsPayment | BotSubscription.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-provider-settings.ts:268` | BotBillingProviderSettings.saveProviderConfig | BotBillingProviderConfig.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-provider-settings.ts:299` | BotBillingProviderSettings.saveProviderConfig | BotBillingProviderConfig.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-provider-settings.ts:316` | BotBillingProviderSettings.saveProviderConfig | BotBillingProviderConfig.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-provider-settings.ts:327` | BotBillingProviderSettings.saveProviderConfig | BotBillingProviderConfig.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing-provider-settings.ts:357` | BotBillingProviderSettings.assertFinanceStripeOverrideCanChange | TelegramBotIntegration.findUnique | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing.service.ts:129` | BotBillingService.rejectFinanceCatalogMutation | TelegramBotIntegration.findFirst | applicationType, id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing.service.ts:368` | BotBillingService.catalog | TelegramBotIntegration.findUnique | id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing.service.ts:634` | BotBillingService.createCoupon | TelegramBotIntegration.findFirst | applicationType, id | src |
+| `apps/api/src/domains/telegram/bot-billing/bot-billing.service.ts:642` | BotBillingService.createCoupon | BotCoupon.delete | id | src |
+| `apps/api/src/domains/telegram/bot-billing/fixed-billing-catalog.ts:26` | reconcileFixedBillingCatalog | TelegramBotIntegration.findFirst | applicationType, id | src |
+| `apps/api/src/domains/telegram/bot-billing/fixed-billing-catalog.ts:64` | reconcileFixedBillingCatalog | BotSubscriptionPlan.findUnique | botIntegrationId, botIntegrationId_code, code | src |
+| `apps/api/src/domains/telegram/bot-billing/fixed-billing-catalog.ts:69` | reconcileFixedBillingCatalog | BotSubscriptionPlan.upsert | botIntegrationId, botIntegrationId_code, code | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-billing.provider.ts:30` | StripeBillingProvider.resolvedConfig | TelegramBotIntegration.findUnique | id | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-billing.provider.ts:240` | StripeBillingProvider.customer | BotProviderCustomer.findUnique | botIntegrationId, botIntegrationId_telegramBotUserId_provider_mode, mode, provider, telegramBotUserId | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-billing.provider.ts:278` | StripeBillingProvider.customer | BotProviderCustomer.upsert | botIntegrationId, botIntegrationId_telegramBotUserId_provider_mode, mode, provider, telegramBotUserId | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-webhook.service.ts:68` | StripeWebhookService.receive | BotBillingProviderConfig.findFirst | id, provider | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-webhook.service.ts:108` | StripeWebhookService.receive | BotSubscription.findUnique | id | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-webhook.service.ts:234` | StripeWebhookService.receive | BotSubscription.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-webhook.service.ts:278` | StripeWebhookService.receive | BotSubscription.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-webhook.service.ts:323` | StripeWebhookService.receive | BotSubscription.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-webhook.service.ts:332` | StripeWebhookService.receive | BotSubscription.update | id | src |
+| `apps/api/src/domains/telegram/bot-billing/stripe-webhook.service.ts:345` | StripeWebhookService.receive | BotSubscription.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-placement-lifecycle.service.ts:56` | TelegramAdPlacementLifecycleService.reconcilePublishedPlacements | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-placement-metrics.ts:41` | reconcileTelegramAdPlacementMetrics | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sale-bot-notification.service.ts:70` | TelegramAdSaleBotNotificationService.sendPublishedOnce | TelegramAdSale.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sale-bot-notification.service.ts:90` | TelegramAdSaleBotNotificationService.sendPublishedOnce | TelegramAdSale.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-advertiser-identity.ts:241` | recalculateAdvertiserStats | TelegramAdvertiser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-advertiser-management.ts:194` | createAdvertiser | TelegramAdvertiser.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-advertiser-management.ts:229` | createAdvertiser | TelegramAdvertiser.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-advertiser-management.ts:267` | updateAdvertiser | TelegramAdvertiser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-advertiser-management.ts:320` | updateAdvertiser | TelegramAdvertiser.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-advertiser-management.ts:341` | archiveAdvertiser | TelegramAdvertiser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-advertiser-management.ts:362` | restoreAdvertiser | TelegramAdvertiser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-advertiser-management.ts:450` | setPrimaryAdvertiserContact | TelegramAdvertiserContact.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:169` | fixture | TelegramAdSalePlacement.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:223` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:249` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:278` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:281` | <module> | Transaction.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:405` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:425` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:490` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:493` | <module> | Transaction.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:523` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-allocation-order.postgres.integration.spec.ts:550` | <module> | TelegramAdSalePlacement.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-bulk.service.ts:186` | TelegramAdSalesBulkService.create | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-catalog-and-policy.ts:188` | updateChannelPricing | TelegramChannel.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-catalog-and-policy.ts:365` | updateProduct | TelegramAdProduct.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-catalog-and-policy.ts:406` | deactivateProduct | TelegramAdProduct.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-catalog-and-policy.ts:418` | getAdSalesMemberPreferences | TelegramAdSalesMemberPreferences.findUnique | workspaceMemberId | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-catalog-and-policy.ts:481` | updateAdSalesMemberPreferences | TelegramAdSalesMemberPreferences.upsert | workspaceMemberId | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-catalog-and-policy.ts:525` | upsertPolicy | TelegramAdSchedulePolicy.upsert | telegramChannelId | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-checkout.service.ts:673` | TelegramAdSalesCheckoutService.createReservation | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-crm-contact-methods.ts:145` | updateCrmContactMethod | TelegramAdvertiserContact.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-crm-settings.service.ts:86` | TelegramAdSalesCrmSettingsService.getCrmMemberSettings | TelegramAdCrmMemberSettings.findUnique | workspaceMemberId | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-crm-settings.service.ts:112` | TelegramAdSalesCrmSettingsService.updateCrmMemberSettings | TelegramAdCrmMemberSettings.upsert | workspaceMemberId | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-drafts.service.ts:56` | TelegramAdSalesDraftsService.update | TelegramAdSaleDraft.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-inventory-snapshots.ts:219` | saveInventorySnapshot | TelegramAdInventoryDailySnapshot.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-lifecycle-records.ts:68` | cancelAdSaleRecords | TelegramAdSale.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:325` | <module> | Account.update | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:333` | <module> | Account.update | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:430` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:459` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:492` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:544` | <module> | TelegramAdSalePayment.findUnique | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:558` | <module> | Transaction.findUnique | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:591` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:690` | <module> | TelegramAdSalePayment.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-payments.postgres.integration.spec.ts:697` | <module> | TelegramAdSalePlacement.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-deletion.ts:109` | deletePublishedPlacement | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-deletion.ts:115` | deletePublishedPlacement | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-deletion.ts:200` | retryDeletion | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-deletion.ts:247` | processDueDeletionBatch | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-deletion.ts:264` | processDueDeletionBatch | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-editing.ts:314` | updatePlacement | TelegramAdSalePlacement.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-editing.ts:354` | updatePlacement | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-editing.ts:499` | attachManagedPost | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-editing.ts:551` | attachManagedPost | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-placement-editing.ts:598` | detachManagedPost | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-publication-lifecycle.ts:121` | schedulePlacement | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-publication-lifecycle.ts:132` | schedulePlacement | TelegramAdSale.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-publication-lifecycle.ts:326` | cancelPlacement | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-publication-lifecycle.ts:472` | completePermanentPlacement | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-publication-lifecycle.ts:565` | reconcileSale | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-publication-lifecycle.ts:594` | saleMetrics | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-sale-records.ts:411` | reserveSale | TelegramAdSalePlacement.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-sale-records.ts:419` | reserveSale | TelegramAdSale.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-sale-records.ts:423` | reserveSale | TelegramAdSale.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-sale-records.ts:469` | confirmSale | TelegramAdSale.update | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-sale-records.ts:473` | confirmSale | TelegramAdSale.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-ad-sales/telegram-advertiser-checkout-resolver.service.ts:106` | TelegramAdvertiserCheckoutResolverService.resolve | TelegramAdvertiser.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-bot-ads/bot-ad-placement-create.ts:129` | createBotAdPlacements | TelegramChannel.findMany | id, in (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-bot-ads/bot-ads.postgres.integration.spec.ts:134` | <module> | TelegramBotUser.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-bot-ads/bot-ads.postgres.integration.spec.ts:164` | <module> | TelegramBotUser.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-bot-ads/bot-ads.postgres.integration.spec.ts:192` | <module> | TelegramBotUser.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-delivery-writer.ts:55` | TelegramBotDeliveryWriterService.enqueueInTransaction | TelegramBotDelivery.upsert | botIntegrationId, botIntegrationId_idempotencyKey, idempotencyKey | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-delivery.service.ts:109` | TelegramBotDeliveryService.enqueueSendMessage | TelegramBotDelivery.upsert | botIntegrationId, botIntegrationId_idempotencyKey, idempotencyKey | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-delivery.service.ts:248` | TelegramBotDeliveryService.claimDueDeliveryBatch | TelegramBotDelivery.findMany | AND, id, in, lockedAt, lockedUntil, status (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-delivery.service.ts:344` | TelegramBotDeliveryService.send | TelegramBotDelivery.updateMany | id, status | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-delivery.service.ts:420` | TelegramBotDeliveryService.markFailedDelivery | TelegramBotDelivery.updateMany | id, status | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-delivery.service.ts:436` | TelegramBotDeliveryService.markFailedDelivery | TelegramBotUser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-local-development.service.ts:191` | TelegramBotLocalDevelopmentService.stop | TelegramBotRuntimeInstance.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-local-development.service.ts:285` | TelegramBotLocalDevelopmentService.refreshChangedFinanceKeyboards | TelegramBotRuntimeInstance.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-local-development.service.ts:350` | TelegramBotLocalDevelopmentService.replaceLifecycleMessage | TelegramBotUser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-profile.service.ts:65` | TelegramBotProfileService.sync | TelegramBotRuntimeInstance.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-profile.service.ts:104` | TelegramBotProfileService.update | TelegramBotRuntimeInstance.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-profile.service.ts:111` | TelegramBotProfileService.avatar | TelegramBotRuntimeInstance.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-profile.service.ts:132` | TelegramBotProfileService.runtime | TelegramBotRuntimeInstance.findUnique | botIntegrationId, botIntegrationId_environment, environment | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime-refresh.service.ts:84` | TelegramBotRuntimeRefreshService.refresh | TelegramBotRuntimeInstance.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime-registry.service.ts:59` | TelegramBotRuntimeRegistryService.resolve | TelegramBotRuntimeInstance.findFirst | environment, id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:110` | TelegramBotRuntimeService.configureRuntime | TelegramBotIntegration.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:137` | TelegramBotRuntimeService.configureRuntime | TelegramBotRuntimeInstance.upsert | botIntegrationId, botIntegrationId_environment, environment | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:232` | TelegramBotRuntimeService.enableRuntime | TelegramBotRuntimeInstance.updateMany | environment, id, runtimeStatus, runtimeTransitionStartedAt | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:267` | TelegramBotRuntimeService.enableRuntime | TelegramBotRuntimeInstance.updateMany | environment, id, runtimeStatus, runtimeTransitionStartedAt | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:302` | TelegramBotRuntimeService.enableRuntime | TelegramBotRuntimeInstance.updateMany | environment, id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:332` | TelegramBotRuntimeService.disableRuntime | TelegramBotRuntimeInstance.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:367` | TelegramBotRuntimeService.removeRuntime | TelegramBotRuntimeInstance.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:397` | TelegramBotRuntimeService.reconcilePresentation | TelegramBotRuntimeInstance.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:461` | TelegramBotRuntimeService.reconcileStartupRuntime | TelegramBotRuntimeInstance.updateMany | environment, id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:556` | TelegramBotRuntimeService.recoverTransition | TelegramBotRuntimeInstance.updateMany | id, runtimeTransitionStartedAt | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:598` | TelegramBotRuntimeService.recoverTransition | TelegramBotRuntimeInstance.updateMany | id, runtimeTransitionStartedAt | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:650` | TelegramBotRuntimeService.findRuntime | TelegramBotRuntimeInstance.findUnique | botIntegrationId, botIntegrationId_environment, environment | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:661` | TelegramBotRuntimeService.runtimeWithBot | TelegramBotRuntimeInstance.findUnique | botIntegrationId, botIntegrationId_environment, environment | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:747` | TelegramBotRuntimeService.markError | TelegramBotRuntimeInstance.findFirst | environment, id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-runtime.service.ts:762` | TelegramBotRuntimeService.markError | TelegramBotRuntimeInstance.updateMany | environment, id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-users.service.ts:85` | TelegramBotUsersService.upsertActor | TelegramBotUser.findUnique | botIntegrationId, botIntegrationId_telegramUserId, telegramUserId | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-users.service.ts:126` | TelegramBotUsersService.upsertActor | TelegramBotUser.findUnique | botIntegrationId, botIntegrationId_telegramUserId, telegramUserId | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-users.service.ts:164` | TelegramBotUsersService.upsertActor | TelegramBotUser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-webhook-dispatch.ts:71` | dispatchTelegramBotWebhook | TelegramBotUpdateLog.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-webhook-dispatch.ts:90` | dispatchTelegramBotWebhook | TelegramBotUpdateLog.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-webhook-dispatch.ts:131` | claimUpdate | TelegramBotUpdateLog.findUnique | runtimeInstanceId, runtimeInstanceId_updateId, updateId | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bot-webhook-dispatch.ts:143` | claimUpdate | TelegramBotUpdateLog.updateMany | id, lt, status, updatedAt | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bots.service.ts:306` | TelegramBotsService.create | TelegramBotIntegration.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bots.service.ts:311` | TelegramBotsService.create | TelegramBotIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bots.service.ts:339` | TelegramBotsService.update | TelegramBotIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bots.service.ts:389` | TelegramBotsService.switchApplication | TelegramBotRuntimeInstance.findUnique | botIntegrationId, botIntegrationId_environment, environment | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bots.service.ts:401` | TelegramBotsService.switchApplication | TelegramBotIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-bots/core/telegram-bots.service.ts:424` | TelegramBotsService.switchApplication | TelegramBotIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channel-message-templates/telegram-channel-message-templates.service.ts:261` | TelegramChannelMessageTemplatesService.update | TelegramChannelMessageTemplate.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channel-networks/telegram-channel-networks.service.ts:635` | TelegramChannelNetworksService.update | TelegramChannelNetwork.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channel-networks/telegram-channel-networks.service.ts:673` | TelegramChannelNetworksService.remove | TelegramChannelNetwork.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/channel-avatar-emoji-processor.service.ts:52` | ChannelAvatarEmojiProcessorService.enqueueInitial | TelegramChannel.updateMany | avatarEmojiIconId, avatarEmojiRetryAt, avatarEmojiStatus, id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/channel-avatar-emoji-processor.service.ts:73` | ChannelAvatarEmojiProcessorService.enqueue | TelegramChannel.findFirst | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/channel-avatar-emoji-processor.service.ts:79` | ChannelAvatarEmojiProcessorService.enqueue | TelegramChannel.updateMany | OR, avatarEmojiRetryAt, avatarEmojiStatus, id, lte, not (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/channel-avatar-emoji-processor.service.ts:108` | ChannelAvatarEmojiProcessorService.process | TelegramChannel.findFirst | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/channel-avatar-emoji-processor.service.ts:123` | ChannelAvatarEmojiProcessorService.process | TelegramChannel.updateMany | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/channel-avatar-emoji-processor.service.ts:241` | ChannelAvatarEmojiProcessorService.process | TelegramChannel.findFirst | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot-channel.service.ts:171` | TelegramAiPostingAutopilotChannelService.run | TelegramManagedPost.findMany | id, notIn (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot-channel.service.ts:380` | TelegramAiPostingAutopilotChannelService.stage | TelegramAiPostingAutopilotRun.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:127` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingSettings.updateMany | OR, autopilotEnabled, autopilotLeaseExpiresAt, autopilotNextRunAt, id, in, lte, mode (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:164` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingSettings.updateMany | autopilotEnabled, autopilotLeaseOwner, id, in, mode (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:193` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingSettings.updateMany | autopilotLeaseOwner, id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:197` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingAutopilotRun.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:208` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingSettings.updateMany | autopilotEnabled, autopilotLeaseExpiresAt, autopilotLeaseOwner, gt, id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:240` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingSettings.updateMany | autopilotLeaseOwner, id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:244` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingAutopilotRun.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:257` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingAutopilotRun.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:275` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingAutopilotRun.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts:296` | TelegramAiPostingAutopilotService.processDueBatch | TelegramAiPostingSettings.updateMany | autopilotEnabled, autopilotLeaseOwner, id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-content-model.service.ts:110` | TelegramAiPostingContentModelService.replace | TelegramAiPostingIdea.upsert | telegramChannelId | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-generation-store.ts:71` | createTelegramAiPostingGenerationRun | TelegramAiPostingTestRun.findFirst | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-generator.service.ts:157` | TelegramAiPostingGeneratorService.generate | TelegramAiPostingTestRun.update | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-generator.service.ts:188` | TelegramAiPostingGeneratorService.generate | TelegramAiPostingTestRun.update | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-performance.service.ts:110` | TelegramAiPostingPerformanceService.classifyPosts | TelegramPost.findMany | id, in, telegramChannelId | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-progress.ts:117` | recoverInterruptedAiPostingRun | TelegramAiPostingTestRun.updateMany | id, status, updatedAt, version (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-progress.ts:129` | readTelegramAiPostingRunProgress | TelegramAiPostingTestRun.findFirst | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-structure.postgres.spec.ts:372` | <module> | TelegramAiPostingRubric.delete | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting.service.ts:446` | TelegramAiPostingService.save | TelegramAiPostingSettings.upsert | telegramChannelId | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-broadcast-stats.service.ts:97` | TelegramBroadcastStatsService.syncBroadcastStatsForWorkspace | TelegramChannelStatsSnapshot.upsert | snapshotDate, telegramChannelId, telegramChannelId_snapshotDate | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-broadcast-stats.service.ts:132` | TelegramBroadcastStatsService.syncBroadcastStatsForWorkspace | TelegramChannelStatsPoint.upsert | date, metric, series, telegramChannelId, telegramChannelId_metric_series_date | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-access.service.ts:620` | TelegramChannelAccessService.refreshMtprotoAccountCapabilities | TelegramUserAccountIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-analytics.service.ts:35` | TelegramChannelAnalyticsService.findChannelById | TelegramChannel.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-catalog.service.ts:59` | TelegramChannelCatalogService.postSyncLimitForChannel | TelegramChannel.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-import-preparation.service.ts:222` | TelegramChannelImportPreparationService.markInvalidSession | TelegramUserAccountIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-import.service.ts:282` | TelegramChannelImportService.importChannel | TelegramChannel.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-insights.service.ts:162` | TelegramChannelInsightsService.updateAdAnalysis | TelegramChannelAdAnalysis.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-insights.service.ts:202` | TelegramChannelInsightsService.deleteAdAnalysis | TelegramChannelAdAnalysis.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-insights.service.ts:284` | TelegramChannelInsightsService.updatePostManualMetrics | TelegramPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-lifecycle.service.ts:355` | TelegramChannelLifecycleService.remove | TelegramChannel.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-channel-sync.orchestrator.ts:67` | TelegramChannelSyncOrchestrator.syncNow | TelegramChannel.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-content-hypotheses.service.ts:312` | TelegramContentHypothesesService.update | TelegramContentHypothesis.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-invite-attribution.service.ts:55` | TelegramInviteAttributionService.reattributeWorkspaceInviteLinks | TelegramInviteLink.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-invite-campaign.service.ts:82` | TelegramInviteCampaignService.recalculateCampaignMetricsById | AdCampaign.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-invite-campaign.service.ts:91` | TelegramInviteCampaignService.recalculateCampaignMetricsById | AdCampaign.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-invite-link-maintenance.service.ts:201` | TelegramInviteLinkMaintenanceService.refreshInactive | TelegramChannel.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-invite-link-maintenance.service.ts:246` | TelegramInviteLinkMaintenanceService.remapTemplateOverrides | TelegramChannelMessageTemplate.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-invite-persistence.service.ts:225` | TelegramInvitePersistenceService.persistInviteLinkWithoutRequestedCountRaw | TelegramInviteLink.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-command.service.ts:111` | TelegramManagedPostCommandService.reorderManagedPostSidebar | PostGroup.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-command.service.ts:115` | TelegramManagedPostCommandService.reorderManagedPostSidebar | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-deletion.postgres.integration.spec.ts:125` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-delivery-dispatcher.service.ts:333` | TelegramManagedPostDeliveryDispatcherService.run | TelegramManagedPost.updateMany | deliveryClaimOwner, id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-history.service.ts:233` | TelegramManagedPostHistoryService.restoreManagedPostRevision | TelegramManagedPost.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-identity-reconcile.service.ts:97` | TelegramManagedPostIdentityReconcileService.reconcile | TelegramManagedPost.updateMany | OR, id, lte, telegramIdLastCheckedAt, telegramIdVerificationStatus | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-identity-reconcile.service.ts:383` | TelegramManagedPostIdentityReconcileService.reconcile | TelegramManagedPost.updateMany | equals, id, telegramLinkSource, telegramMessageIds | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-identity-reconcile.service.ts:392` | TelegramManagedPostIdentityReconcileService.reconcile | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-links.service.ts:121` | TelegramManagedPostLinksService.setManagedPostTelegramUrl | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-links.service.ts:152` | TelegramManagedPostLinksService.setManagedPostTelegramUrl | TelegramManagedPost.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-links.service.ts:203` | TelegramManagedPostLinksService.setManagedPostTelegramUrl | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-links.service.ts:232` | TelegramManagedPostLinksService.setManagedPostTelegramUrl | TelegramManagedPost.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-move.service.ts:166` | TelegramManagedPostMoveService.moveManagedPostInternal | TelegramManagedPost.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-move.service.ts:189` | TelegramManagedPostMoveService.moveManagedPostInternal | TelegramManagedPost.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-move.service.ts:401` | TelegramManagedPostMoveService.movePostGroup | PostGroup.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-native-recovery.store.ts:75` | TelegramManagedPostNativeRecoveryStore.prepare | TelegramManagedPostNativeRecovery.findUnique | postId | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-native-recovery.store.ts:134` | TelegramManagedPostNativeRecoveryStore.prepare | TelegramManagedPostNativeRecovery.findUniqueOrThrow | postId | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publication.service.ts:751` | TelegramManagedPostPublicationService.returnManagedPostToDraft | TelegramManagedPost.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publisher.service.ts:266` | TelegramManagedPostPublisherService.publishManagedPost | TelegramManagedPost.update | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publisher.service.ts:550` | TelegramManagedPostPublisherService.publishManagedPost | TelegramManagedPost.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-reconciliation.service.ts:134` | TelegramManagedPostReconciliationService.deleteDueManagedPosts | TelegramManagedPost.updateMany | deleteAt, id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-remote-deletion.service.ts:446` | TelegramManagedPostRemoteDeletionService.resolveNativeScheduledPosts | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-remote-sync.service.ts:251` | TelegramManagedPostRemoteSyncService.syncManagedPosts | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-remote-sync.service.ts:313` | TelegramManagedPostRemoteSyncService.syncManagedPosts | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-rescheduler.service.ts:270` | TelegramManagedPostReschedulerService.rescheduleChannelScheduledPosts | TelegramManagedPost.updateMany | AND, OR, deliveryClaimExpiresAt, deliveryClaimOwner, id, in, is, lte, nativeRecovery, none, notIn, scheduleTargetAt, sendOperations, status, updatedAt (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-admission.ts:143` | releaseManagedPostSchedule | TelegramManagedPostScheduleAdmission.deleteMany | postId | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-admission.ts:157` | persistLocalManagedPostSchedule | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:63` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:140` | <module> | TelegramManagedPostNativeRecovery.deleteMany | postId | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:181` | <module> | TelegramManagedPostNativeRecovery.findUniqueOrThrow | postId | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:191` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:215` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:222` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:252` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:280` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:315` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:424` | <module> | TelegramManagedPost.delete | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:463` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:476` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:490` | <module> | TelegramManagedPost.deleteMany | id, in (неполно) | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:553` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:559` | <module> | TelegramManagedPost.delete | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:568` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:579` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:584` | <module> | TelegramManagedPost.delete | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:596` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:601` | <module> | TelegramManagedPost.delete | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.postgres.integration.spec.ts:656` | <module> | TelegramManagedPost.deleteMany | id, in | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.service.ts:120` | TelegramManagedPostScheduleIntentService.convergeDue | TelegramManagedPost.findMany | id, lte, notIn, scheduleCheckAt (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.service.ts:279` | TelegramManagedPostScheduleIntentService.later | TelegramManagedPost.updateMany | id, scheduleIntentRevision | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.service.ts:311` | TelegramManagedPostScheduleIntentService.accountBusy | TelegramManagedPost.findFirst | OR, deliveryAttemptCount, deliveryClaimExpiresAt, deliveryNextAttemptAt, gt, id, not, scheduleMode, scheduledAt, sourceId, sourceType, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.service.ts:411` | TelegramManagedPostScheduleIntentService.pass | TelegramManagedPost.updateMany | deliveryClaimOwner, id, scheduleIntentRevision, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-schedule-intent.service.ts:427` | TelegramManagedPostScheduleIntentService.pass | TelegramManagedPostNativeRecovery.updateMany | postId, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-scheduled-reset.service.ts:80` | TelegramManagedPostScheduledResetService.resetChannelScheduledPosts | TelegramManagedPost.findMany | id, in (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-scheduled-reset.service.ts:129` | TelegramManagedPostScheduledResetService.resetChannelScheduledPosts | TelegramManagedPost.updateMany | deliveryClaimOwner, equals, id, scheduleMode, scheduledAt, sourceId, sourceType, telegramScheduledMessageIds (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:124` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:128` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:143` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:153` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:198` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:209` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:242` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:267` | <module> | TelegramManagedPost.delete | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:324` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:369` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:402` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:434` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:472` | <module> | TelegramManagedPostSendOperation.findUniqueOrThrow | ordinal, postId, postId_ordinal | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:521` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:529` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:533` | <module> | TelegramManagedPostSendOperation.update | ordinal, postId, postId_ordinal | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:571` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:619` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:636` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:685` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:695` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:706` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:734` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:742` | <module> | PostGroup.delete | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:748` | <module> | TelegramChannel.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:752` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:817` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:943` | <module> | TelegramManagedPost.update | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.postgres.integration.spec.ts:1037` | <module> | TelegramInviteLink.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.service.ts:228` | TelegramManagedPostSendJournalService.begin | TelegramManagedPostSendOperation.updateMany | OR, id, in, lte, retryAt, status (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.service.ts:253` | TelegramManagedPostSendJournalService.confirmed | TelegramManagedPostSendOperation.updateMany | id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.service.ts:266` | TelegramManagedPostSendJournalService.confirmed | TelegramManagedPostSendOperation.findFirst | equals, id, messageIds, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.service.ts:284` | TelegramManagedPostSendJournalService.rejected | TelegramManagedPostSendOperation.updateMany | id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.service.ts:301` | TelegramManagedPostSendJournalService.unknown | TelegramManagedPostSendOperation.updateMany | id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-send-journal.service.ts:458` | TelegramManagedPostSendJournalService.runOperation | TelegramManagedPostSendOperation.updateMany | id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-operator-send.service.ts:115` | TelegramOperatorSendService.send | TelegramManagedPostSendOperation.updateMany | id, in, relayStartedAt, status (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-operator-send.service.ts:124` | TelegramOperatorSendService.send | TelegramManagedPostSendOperation.updateMany | id, relayStartedAt, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-overdue-post-alert.service.ts:171` | TelegramOverduePostAlertService.processOverdue | TelegramManagedPostOverdueAlert.updateMany | postId, reasonKey | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-overdue-post-alert.service.ts:183` | TelegramOverduePostAlertService.processOverdue | TelegramManagedPostOverdueAlert.updateMany | postId, reasonKey, sentAt | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-overdue-post-alert.service.ts:280` | TelegramOverduePostAlertService.reserve | TelegramManagedPostOverdueAlert.updateMany | postId, reasonKey, retryAt, sentAt | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-claim-lease.service.ts:47` | TelegramPostBatchClaimLeaseService.renew | TelegramPostBatchDelivery.updateMany | claimExpiresAt, claimOwner, gt, id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-command.service.ts:228` | TelegramPostBatchCommandService.update | TelegramPostBatchPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-command.service.ts:297` | TelegramPostBatchCommandService.addPost | TelegramPostBatch.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-dispatch.service.ts:244` | TelegramPostBatchDispatchService.dispatch | TelegramPostBatch.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-import.service.ts:260` | TelegramPostBatchImportService.importPost | TelegramPostBatchPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-lifecycle.service.ts:103` | TelegramPostBatchLifecycleService.claimPublish | TelegramPostBatchDelivery.updateMany | OR, claimExpiresAt, id, in, lte, nextAttemptAt, scheduledAt, status (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-lifecycle.service.ts:185` | TelegramPostBatchLifecycleService.claimDeletion | TelegramPostBatchDelivery.updateMany | OR, claimExpiresAt, deleteAt, id, lte, nextAttemptAt, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-lifecycle.service.ts:247` | TelegramPostBatchLifecycleService.claimedRows | TelegramPostBatchDelivery.findMany | claimOwner, id, in | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-lifecycle.service.ts:301` | TelegramPostBatchLifecycleService.markPublished | TelegramPostBatchDelivery.updateMany | claimOwner, id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-lifecycle.service.ts:351` | TelegramPostBatchLifecycleService.markFailure | TelegramPostBatchDelivery.updateMany | claimOwner, id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-lifecycle.service.ts:368` | TelegramPostBatchLifecycleService.transitionTerminal | TelegramPostBatchDelivery.updateMany | claimOwner, id, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-status.service.ts:53` | TelegramPostBatchStatusService.refreshMany | TelegramPostBatch.findMany | id, in, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-status.service.ts:113` | TelegramPostBatchStatusService.updateStatus | TelegramPostBatch.updateMany | id, in, status | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-calendar-planner.service.ts:146` | TelegramPostCalendarPlannerService.updateFormat | TelegramPostPlannerFormat.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-calendar-planner.service.ts:169` | TelegramPostCalendarPlannerService.deleteFormat | TelegramPostPlannerFormat.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-calendar-planner.service.ts:249` | TelegramPostCalendarPlannerService.updateSlot | TelegramPostPlannerSlot.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-calendar-planner.service.ts:274` | TelegramPostCalendarPlannerService.deleteSlot | TelegramPostPlannerSlot.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-group.store.ts:122` | TelegramPostGroupStore.ensureAdvertiseSystemGroup | PostGroup.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-group.store.ts:154` | TelegramPostGroupStore.ensureAdvertiseSystemGroup | PostGroup.upsert | systemKey, telegramChannelId, telegramChannelId_systemKey | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-group.store.ts:203` | TelegramPostGroupStore.ensureSystemBotPostsGroup | PostGroup.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-group.store.ts:219` | TelegramPostGroupStore.ensureSystemBotPostsGroup | PostGroup.upsert | systemKey, telegramChannelId, telegramChannelId_systemKey | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-group.store.ts:264` | TelegramPostGroupStore.ensureMutualPromotionSystemGroup | PostGroup.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-group.store.ts:284` | TelegramPostGroupStore.ensureMutualPromotionSystemGroup | PostGroup.upsert | systemKey, telegramChannelId, telegramChannelId_systemKey | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-group.store.ts:402` | TelegramPostGroupStore.ensureTelegramImportedSystemGroup | PostGroup.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-group.store.ts:412` | TelegramPostGroupStore.ensureTelegramImportedSystemGroup | PostGroup.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-groups.service.ts:371` | TelegramPostGroupsService.createPostGroup | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-groups.service.ts:467` | TelegramPostGroupsService.updatePostGroup | PostGroup.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-groups.service.ts:509` | TelegramPostGroupsService.deletePostGroup | PostGroup.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-groups.service.ts:549` | TelegramPostGroupsService.addPostsToGroup | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-groups.service.ts:591` | TelegramPostGroupsService.removePostFromGroup | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-groups.service.ts:630` | TelegramPostGroupsService.reorderPostGroup | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-media-backfill.service.ts:108` | TelegramPostMediaBackfillService.migrateManagedPostDataUrls | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-media-backfill.service.ts:228` | TelegramPostMediaBackfillService.backfillSynchronizedPosts | TelegramPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-metrics.service.ts:395` | TelegramPostMetricsService.persistPostMetrics | TelegramPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-metrics.service.ts:448` | TelegramPostMetricsService.persistPostMetrics | TelegramPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-post-performance-recompute.ts:69` | recomputeTelegramPostPerformanceBatch | TelegramPost.findMany | id, in | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-production-recovery-transport.service.ts:370` | TelegramProductionRecoveryTransportService.claimedPost | TelegramManagedPost.findFirst | deliveryClaimExpiresAt, deliveryClaimOwner, gt, id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-publication-schedules.service.ts:196` | TelegramPublicationSchedulesService.update | TelegramPublicationSchedule.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-publication-schedules.service.ts:227` | TelegramPublicationSchedulesService.update | TelegramPublicationSchedule.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-publication-schedules.service.ts:297` | TelegramPublicationSchedulesService.assign | TelegramChannelPublicationScheduleAssignment.upsert | channelId | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-publisher-rights-precheck.service.ts:202` | TelegramPublisherRightsPrecheckService.checkChannel | TelegramChannel.findFirst | id, isActive | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-remote-scheduled-post-import.service.ts:207` | TelegramRemoteScheduledPostImportService.syncRemoteScheduledManagedPosts | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-remote-scheduled-post-import.service.ts:256` | TelegramRemoteScheduledPostImportService.syncRemoteScheduledManagedPosts | TelegramManagedPost.update | id | src |
+| `apps/api/src/domains/telegram/telegram-channels/telegram-unified-import.service.ts:412` | TelegramUnifiedImportService.apply | TelegramContentHypothesis.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-analysis-executor.integration.spec.ts:296` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-analysis-executor.integration.spec.ts:301` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-analysis-routing.ts:257` | routeLeadAnalysis | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-analysis-routing.ts:283` | routeLeadAnalysis | TelegramLeadAnalysisQueue.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-analysis-routing.ts:294` | routeLeadAnalysis | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-analysis-routing.ts:307` | routeLeadAnalysis | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-analysis-routing.ts:324` | routeLeadAnalysis | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-analysis-routing.ts:347` | routeLeadAnalysis | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-candidate.service.ts:90` | TelegramLeadCandidateService.reviewObservation | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-candidate.service.ts:223` | TelegramLeadCandidateService.review | TelegramLeadCandidate.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-candidate.service.ts:261` | TelegramLeadCandidateService.review | TelegramLeadCandidate.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-contact-resolver.integration.spec.ts:219` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-contact-resolver.integration.spec.ts:234` | <module> | TelegramLeadCandidate.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-contact-resolver.integration.spec.ts:238` | <module> | TelegramLeadCandidate.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-contact-resolver.integration.spec.ts:250` | <module> | TelegramLeadCandidate.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-contact-resolver.integration.spec.ts:270` | <module> | TelegramLeadCandidate.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-contact-resolver.integration.spec.ts:275` | <module> | TelegramLeadCandidate.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-contact-resolver.integration.spec.ts:279` | <module> | TelegramLeadCandidate.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:273` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:280` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:329` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:345` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:353` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:387` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:407` | <module> | AiOperation.update | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:413` | <module> | AiOperation.findUnique | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:450` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:501` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:522` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:539` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:545` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:554` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:585` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:595` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:755` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:764` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:820` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:869` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:907` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:943` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-durable-ai.integration.spec.ts:968` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-load.integration.spec.ts:122` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-material-candidate.ts:80` | createLeadMaterialCandidate | TelegramLeadAnalysisQueue.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-material-candidate.ts:179` | createLeadMaterialCandidate | TelegramLeadAnalysisQueue.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-material-candidate.ts:188` | createLeadMaterialCandidate | TelegramLeadAnalysisQueue.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-material-candidate.ts:262` | createLeadMaterialCandidate | TelegramLeadAnalysisQueue.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-material-candidate.ts:373` | createLeadMaterialCandidate | TelegramLeadCandidate.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-material-candidate.ts:468` | createLeadMaterialCandidate | TelegramLeadCandidate.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-material-candidate.ts:481` | createLeadMaterialCandidate | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-media-pilot-candidate.ts:100` | saveMediaPilotCandidate | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-media-pilot-service.integration.spec.ts:244` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-media-pilot-service.integration.spec.ts:250` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-media-pilot-service.integration.spec.ts:257` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-media-pilot-service.integration.spec.ts:357` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-media-pilot.service.ts:279` | TelegramLeadMediaPilotService.run | TelegramLeadObservation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-metadata-refresh.integration.spec.ts:97` | <module> | TelegramLeadObservation.update | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-metadata-refresh.integration.spec.ts:113` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-metadata-refresh.integration.spec.ts:160` | <module> | TelegramLeadObservation.update | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-metadata-refresh.integration.spec.ts:173` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:113` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:340` | <module> | TelegramLeadAnalysisQueue.findUnique | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:350` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:434` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:441` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:449` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:452` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:476` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:483` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:523` | <module> | TelegramLeadAnalysisQueue.update | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:540` | <module> | TelegramLeadAnalysisQueue.findMany | id, in (неполно) | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:557` | <module> | TelegramLeadObservation.findMany | id, in (неполно) | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:594` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:603` | <module> | TelegramLeadObservation.update | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:607` | <module> | TelegramLeadAnalysisQueue.update | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:614` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-pipeline.integration.spec.ts:873` | <module> | TelegramLeadSource.update | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-promotion-persistence.ts:50` | persistLeadPromotion | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-promotion-persistence.ts:242` | persistLeadPromotion | TelegramLeadPromotion.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-promotion-persistence.ts:280` | persistLeadPromotion | TelegramLeadPromotion.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-promotion-persistence.ts:288` | persistLeadPromotion | TelegramLeadPromotion.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:56` | <module> | TelegramLeadSource.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:203` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:206` | <module> | AiOperation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:210` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:233` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:237` | <module> | TelegramLeadCandidate.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:259` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:264` | <module> | AiOperation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:267` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:283` | <module> | TelegramLeadAnalysisQueue.update | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:292` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:297` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-selected-acceptance.integration.spec.ts:325` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-text-media.integration.spec.ts:212` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-text-media.integration.spec.ts:218` | <module> | TelegramLeadAnalysisQueue.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-text-media.integration.spec.ts:244` | <module> | TelegramLeadCandidate.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-text-media.integration.spec.ts:276` | <module> | TelegramLeadObservation.findUniqueOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-ui-queue.integration.spec.ts:206` | <module> | TelegramLeadObservation.findFirstOrThrow | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-account-session.service.ts:62` | TelegramCrmAccountSessionService.find | TelegramUserAccountIntegration.findFirst | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-batch-store.service.ts:235` | TelegramCrmBatchStoreService.applyUpdates | TelegramCrmPeer.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-batch-store.service.ts:270` | TelegramCrmBatchStoreService.applyUpdates | TelegramCrmConversation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-batch-store.service.ts:413` | TelegramCrmBatchStoreService.importHistory | TelegramCrmConversation.findUnique | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-batch-store.service.ts:429` | TelegramCrmBatchStoreService.importHistory | TelegramCrmConversation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-batch-store.service.ts:508` | TelegramCrmBatchStoreService.advanceCheckpoint | TelegramCrmAccountSyncState.findUnique | mtprotoAccountId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-batch-store.service.ts:527` | TelegramCrmBatchStoreService.advanceCheckpoint | TelegramCrmAccountSyncState.upsert | mtprotoAccountId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-chat-receipts.service.ts:99` | TelegramCrmChatReceipts.finish | TelegramCrmChatOperation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-chat-store.service.ts:43` | TelegramCrmChatStore.confirmed | TelegramCrmDeletedMessage.findUnique | mtprotoAccountId, mtprotoAccountId_telegramMessageId, telegramMessageId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-chat-store.service.ts:54` | TelegramCrmChatStore.confirmed | TelegramCrmMessage.findUnique | conversationId, conversationId_telegramMessageId, telegramMessageId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-chat-store.service.ts:91` | TelegramCrmChatStore.confirmed | TelegramCrmMessage.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-contact-command.service.ts:61` | TelegramCrmContactCommandService.create | TelegramAdvertiser.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-contact-command.service.ts:187` | TelegramCrmContactCommandService.update | TelegramAdvertiser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-contact-command.service.ts:254` | TelegramCrmContactCommandService.setReplyAlertMuted | TelegramAdvertiser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-contact-command.service.ts:292` | TelegramCrmContactCommandService.setArchiveState | TelegramAdvertiser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-contact-merge.service.ts:204` | TelegramCrmContactMergeService.merge | TelegramAdvertiser.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-contact-merge.service.ts:313` | TelegramCrmContactMergeService.merge | TelegramAdvertiser.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-contact-read.service.ts:99` | TelegramCrmContactReadService.list | TelegramAdvertiser.findMany | id, in (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-contact-read.service.ts:187` | TelegramCrmContactReadService.list | Icon.findMany | id, in | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-conversation-attach.service.ts:113` | TelegramCrmConversationAttachService.ensureTelegramContact | TelegramAdvertiserContact.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-conversation-deletion.service.ts:220` | TelegramCrmConversationDeletion.checkpoint | TelegramCrmChatOperation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-conversation-deletion.service.ts:245` | TelegramCrmConversationDeletion.finalize | TelegramCrmChatOperation.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-conversation-deletion.service.ts:348` | TelegramCrmConversationDeletion.finalize | TelegramCrmChatOperation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-copilot.service.ts:292` | TelegramCrmCopilotService.generate | TelegramCrmAiDraft.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-copilot.service.ts:315` | TelegramCrmCopilotService.generate | TelegramCrmAiDraft.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-copilot.service.ts:346` | TelegramCrmCopilotService.generate | TelegramCrmAiDraft.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-folder-sync.ts:155` | syncCrmDialogFolders | TelegramCrmFolder.updateMany | id, in, isActive (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-inbox-command.service.ts:88` | TelegramCrmInboxCommandService.promote | TelegramAdvertiser.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-inbox-read.service.ts:96` | TelegramCrmInboxReadService.list | TelegramCrmPeer.findMany | id, in (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-initial-sync.service.ts:163` | TelegramCrmInitialSyncService.execute | TelegramCrmAccountSyncState.upsert | mtprotoAccountId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-initial-sync.service.ts:295` | TelegramCrmInitialSyncService.execute | TelegramCrmAccountSyncState.update | mtprotoAccountId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-legacy-peer.ts:26` | syncLegacyCrmPeer | TelegramCrmPeer.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-legacy-peer.ts:64` | syncLegacyCrmPeer | TelegramCrmPeer.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-manual-send.service.ts:260` | TelegramCrmManualSendService.send | TelegramCrmDeletedMessage.findUnique | mtprotoAccountId, mtprotoAccountId_telegramMessageId, telegramMessageId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-manual-send.service.ts:268` | TelegramCrmManualSendService.send | TelegramCrmMessage.findUnique | clientIdempotencyKey, conversationId, conversationId_clientIdempotencyKey | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-manual-send.service.ts:285` | TelegramCrmManualSendService.send | TelegramCrmMessage.findUnique | conversationId, conversationId_telegramMessageId, telegramMessageId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-manual-send.service.ts:314` | TelegramCrmManualSendService.send | TelegramCrmMessage.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-manual-send.service.ts:450` | TelegramCrmManualSendService.findReplay | TelegramCrmMessage.findUnique | clientIdempotencyKey, conversationId, conversationId_clientIdempotencyKey | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-message-batch-writer.service.ts:176` | TelegramCrmMessageBatchWriter.store | TelegramCrmMessage.findMany | id, in | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-message-store.service.ts:45` | TelegramCrmMessageStoreService.store | TelegramCrmDeletedMessage.findUnique | mtprotoAccountId, mtprotoAccountId_telegramMessageId, telegramMessageId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-message-store.service.ts:77` | TelegramCrmMessageStoreService.store | TelegramCrmConversation.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-message-store.service.ts:87` | TelegramCrmMessageStoreService.store | TelegramCrmMessage.findUnique | conversationId, conversationId_telegramMessageId, telegramMessageId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-peer.service.ts:93` | TelegramCrmPeerService.upsertInTransaction | TelegramCrmPeer.update | id | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-recovery.service.ts:61` | TelegramCrmRecoveryService.recover | TelegramCrmAccountSyncState.findUnique | mtprotoAccountId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-recovery.service.ts:219` | TelegramCrmRecoveryService.writeFailure | TelegramCrmAccountSyncState.upsert | mtprotoAccountId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-recovery.service.ts:242` | TelegramCrmRecoveryService.markReimportRequired | TelegramCrmAccountSyncState.upsert | mtprotoAccountId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-recovery.service.ts:268` | TelegramCrmRecoveryService.setMarker | TelegramCrmAccountSyncState.upsert | mtprotoAccountId | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-tag-deletion.postgres.spec.ts:62` | <module> | TelegramAdvertiserTag.findUnique | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-tag-deletion.postgres.spec.ts:63` | <module> | TelegramAdvertiserTag.findUnique | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-tag-deletion.postgres.spec.ts:95` | <module> | TelegramAdvertiserTag.delete | id | test |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-workspace-export.service.ts:152` | TelegramCrmWorkspaceExportService.clientRecords | TelegramAdvertiser.findMany | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-crm/telegram-crm-workspace-export.service.ts:234` | TelegramCrmWorkspaceExportService.conversationRecords | TelegramCrmConversation.findMany | id (неполно) | src |
+| `apps/api/src/domains/telegram/telegram-custom-emoji/telegram-custom-emoji.service.ts:237` | TelegramCustomEmojiService.importPack | TelegramCustomEmojiPack.update | id | src |
+| `apps/api/src/domains/telegram/telegram-support/support-tickets.service.ts:332` | SupportTicketsService.receive | TelegramSupportTicket.update | id | src |
+| `apps/api/src/domains/telegram/telegram-support/support-tickets.service.ts:384` | SupportTicketsService.receive | TelegramSupportMessage.update | id | src |
+| `apps/api/src/domains/telegram/telegram-support/support-tickets.service.ts:490` | SupportTicketsService.reply | TelegramSupportMessage.findUnique | replyId, ticketId, ticketId_replyId | src |
+| `apps/api/src/domains/telegram/telegram-support/support-tickets.service.ts:528` | SupportTicketsService.reply | TelegramSupportMessage.update | id | src |
+| `apps/api/src/domains/telegram/telegram-support/support-tickets.service.ts:583` | SupportTicketsService.changeMessage | TelegramSupportMessage.update | deletedAt, id | src |
+| `apps/api/src/domains/telegram/telegram-sync/daily-analytics-sync.service.ts:158` | DailyAnalyticsSyncService.runDailyAnalyticsSync | AdCampaign.update | id | src |
+| `apps/api/src/domains/telegram/telegram-sync/daily-analytics-sync.service.ts:179` | DailyAnalyticsSyncService.runDailyAnalyticsSync | DailyAnalyticsSyncRun.update | id | src |
+| `apps/api/src/domains/telegram/telegram-sync/daily-analytics-sync.service.ts:204` | DailyAnalyticsSyncService.runDailyAnalyticsSync | DailyAnalyticsSyncRun.update | id | src |
+| `apps/api/src/domains/telegram/telegram-system-bot/telegram-system-bot-finance.service.ts:269` | TelegramSystemBotFinanceService.confirm | TelegramSystemBotFinanceDraft.findFirst | connectionId, id | src |
+| `apps/api/src/domains/telegram/telegram-system-bot/telegram-system-bot-finance.service.ts:295` | TelegramSystemBotFinanceService.confirm | TelegramSystemBotFinanceDraft.updateMany | connectionId, id, status | src |
+| `apps/api/src/domains/telegram/telegram-system-bot/telegram-system-bot-finance.service.ts:365` | TelegramSystemBotFinanceService.confirm | TelegramSystemBotFinanceDraft.update | id | src |
+| `apps/api/src/domains/telegram/telegram-system-bot/telegram-system-bot-finance.service.ts:383` | TelegramSystemBotFinanceService.cancel | TelegramSystemBotFinanceDraft.findFirst | connectionId, id | src |
+| `apps/api/src/domains/telegram/telegram-system-bot/telegram-system-bot-finance.service.ts:387` | TelegramSystemBotFinanceService.cancel | TelegramSystemBotFinanceDraft.updateMany | connectionId, id, status | src |
+| `apps/api/src/domains/telegram/telegram-system-bot/telegram-system-bot-finance.service.ts:452` | TelegramSystemBotFinanceService.requirePendingDraft | TelegramSystemBotFinanceDraft.findFirst | connectionId, id | src |
+| `apps/api/src/domains/telegram/telegram-system-bot/telegram-system-bot-finance.service.ts:465` | TelegramSystemBotFinanceService.updatePending | TelegramSystemBotFinanceDraft.update | id | src |
+| `apps/api/src/domains/telegram/telegram-system-bot/telegram-system-bot-finance.service.ts:475` | TelegramSystemBotFinanceService.completeDraft | TelegramSystemBotFinanceDraft.update | id | src |
+| `apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-capability-refresh.service.ts:82` | TelegramUserAccountCapabilityRefreshService.refreshOne | TelegramUserAccountIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-capability-refresh.service.ts:122` | TelegramUserAccountCapabilityRefreshService.refreshOne | TelegramUserAccountIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-dialog-sync.ts:147` | syncTelegramUserAccountDialogs | TelegramUserAccountIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-account-removal.service.ts:73` | TelegramUserAccountRemovalService.remove | TelegramUserAccountIntegration.delete | id | src |
+| `apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-accounts.service.ts:277` | TelegramUserAccountsService.update | TelegramUserAccountIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-accounts.service.ts:286` | TelegramUserAccountsService.update | TelegramUserAccountIntegration.update | id | src |
+| `apps/api/src/domains/telegram/telegram-user-accounts/telegram-user-accounts.service.ts:563` | TelegramUserAccountsService.check | TelegramUserAccountIntegration.update | id | src |
+| `apps/api/src/domains/workspace/workspace-members/workspace-members.service.ts:504` | WorkspaceMembersService.create | WorkspaceMember.findUniqueOrThrow | id | src |
+| `apps/api/src/domains/workspace/workspace-members/workspace-members.service.ts:663` | WorkspaceMembersService.update | WorkspaceMember.update | id | src |
+| `apps/api/src/domains/workspace/workspace-members/workspace-members.service.ts:684` | WorkspaceMembersService.update | WorkspaceMember.update | id | src |
+| `apps/api/src/domains/workspace/workspace-members/workspace-members.service.ts:734` | WorkspaceMembersService.remove | WorkspaceMember.delete | id | src |
+| `apps/api/src/domains/workspace/workspace-roles/workspace-roles.service.ts:341` | WorkspaceRolesService.remove | WorkspaceRoleDefinition.delete | id | src |
+| `apps/api/src/maintenance/production-operator-publication.postgres.integration.spec.ts:94` | <module> | TelegramManagedPost.deleteMany | id | test |
+| `apps/api/src/maintenance/production-operator-publication.postgres.integration.spec.ts:158` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/maintenance/production-operator-publication.postgres.integration.spec.ts:173` | <module> | TelegramManagedPost.findUniqueOrThrow | id | test |
+| `apps/api/src/maintenance/production-operator-publication.postgres.integration.spec.ts:198` | <module> | TelegramAdSalePlacement.update | id | test |
+| `apps/api/src/maintenance/production-operator-publication.postgres.integration.spec.ts:200` | <module> | TelegramAdSalePlacement.findUniqueOrThrow | id | test |
+| `apps/api/src/telegram/shared/imports/telegram-source-access.service.ts:124` | TelegramSourceAccessService.upsertAccess | TelegramChannelSourceAccess.upsert | channelId, channelId_sourceId_sourceType, sourceId, sourceType | src |
+| `products/finance/api/ai/finance-ai-analytics.service.ts:174` | FinanceAiAnalyticsService.interpret | AiUsageEvent.update | id | src |
+| `products/finance/api/ai/finance-ai-analytics.service.ts:324` | FinanceAiAnalyticsService.routeAssistantMessage | AiUsageEvent.update | id | src |
+| `products/finance/api/ai/finance-ai-config.service.ts:148` | FinanceAiConfigService.save | AiProviderConfig.update | id | src |
+| `products/finance/api/ai/finance-ai-config.service.ts:247` | FinanceAiConfigService.validateConfig | AiProviderConfig.update | id | src |
+| `products/finance/api/ai/finance-ai-credential.service.ts:15` | FinanceAiCredentialService.key | TelegramBotIntegration.findUnique | applicationType, id | src |
+| `products/finance/api/ai/finance-ai.provider.ts:575` | FinanceAiProviderService.extract | AiUsageEvent.update | id | src |
+| `products/finance/api/branding/finance-bot-branding.service.ts:43` | FinanceBotBrandingService.onModuleInit | TelegramBotRuntimeInstance.update | id | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:204` | FinanceChatFlowService.cancelFlow | FinanceChatFlow.updateMany | id, status | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:225` | FinanceChatFlowService.bindMessage | FinanceChatFlow.update | id | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:315` | FinanceChatFlowService.consumeCallback | FinanceChatFlow.updateMany | id, status | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:451` | FinanceChatFlowService.confirm | FinanceChatFlow.updateMany | id, status, step | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:464` | FinanceChatFlowService.confirm | FinanceChatFlow.updateMany | id, status | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:484` | FinanceChatFlowService.confirm | FinanceChatFlow.updateMany | id, status | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:497` | FinanceChatFlowService.persistStart | FinanceChatFlow.upsert | botIntegrationId, botIntegrationId_telegramBotUserId, telegramBotUserId | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:524` | FinanceChatFlowService.active | FinanceChatFlow.findUnique | botIntegrationId, botIntegrationId_telegramBotUserId, telegramBotUserId | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:539` | FinanceChatFlowService.active | FinanceChatFlow.update | id | src |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:551` | FinanceChatFlowService.move | FinanceChatFlow.update | id | src |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:101` | FinanceProposalService.confirm | FinancePendingProposal.findUnique | tokenHash | src |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:123` | FinanceProposalService.confirm | FinancePendingProposal.findUnique | tokenHash | src |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:140` | FinanceProposalService.confirm | FinancePendingProposal.updateMany | expiresAt, gt, id, status | src |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:149` | FinanceProposalService.confirm | FinancePendingProposal.findUnique | id | src |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:189` | FinanceProposalService.confirm | FinancePendingProposal.update | id | src |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:218` | FinanceProposalService.revise | FinancePendingProposal.findUnique | tokenHash | src |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:280` | FinanceProposalService.revise | FinancePendingProposal.updateMany | expiresAt, gt, id, status | src |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:424` | FinanceProposalService.cancel | FinancePendingProposal.updateMany | botIntegrationId, status, telegramBotUserId, tokenHash | src |
+| `products/finance/api/identity/finance-consumer-session.service.ts:150` | FinanceConsumerSessionService.ttlSeconds | TelegramBotIntegration.findUniqueOrThrow | id | src |
+| `products/finance/api/identity/finance-consumer-transfer.service.ts:88` | FinanceConsumerTransferService.consume | FinanceConsumerTransfer.findUnique | tokenHash | src |
+| `products/finance/api/identity/finance-consumer-transfer.service.ts:111` | FinanceConsumerTransferService.consume | FinanceConsumerTransfer.updateMany | consumedAt, expiresAt, gt, id, tokenHash | src |
+| `products/finance/api/identity/finance-context.service.ts:103` | FinanceContextService.selectedRuntime | TelegramBotIntegration.findFirst | applicationType, id, isActive | src |
+| `products/finance/api/identity/finance-context.service.ts:144` | FinanceContextService.resolveIdentity | TelegramBotUser.findUnique | botIntegrationId, botIntegrationId_telegramUserId, telegramUserId | src |
+| `products/finance/api/identity/finance-context.service.ts:173` | FinanceContextService.resolveIdentity | TelegramBotUser.update | id | src |
+| `products/finance/api/investments/finance-investment-current.ts:28` | refreshInvestmentCurrent | FinanceInvestment.update | id | src |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:134` | syncLinkedInvestmentEdit | FinanceInvestmentCashFlow.update | id | src |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:143` | syncLinkedInvestmentEdit | FinanceInvestment.update | id | src |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:170` | removeLinkedInvestmentTransaction | FinanceInvestmentCashFlow.delete | id | src |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:171` | removeLinkedInvestmentTransaction | FinanceTransaction.update | id | src |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:176` | removeLinkedInvestmentTransaction | FinanceInvestment.update | id | src |
+| `products/finance/api/obligations/debts/finance-debt-growth-removal.ts:163` | reverseFinanceExpenseGrowths | FinanceDebtGrowth.update | id | src |
+| `products/finance/api/obligations/debts/finance-debt-settlement.ts:240` | settleFinanceDebt | FinanceDebt.findUniqueOrThrow | id | src |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:196` | assertState | FinanceDebt.findUniqueOrThrow | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:431` | <module> | FinanceAccount.update | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:530` | <module> | FinanceAccount.findUniqueOrThrow | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:588` | <module> | FinanceAccount.findUniqueOrThrow | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:657` | <module> | FinanceDebt.delete | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:660` | <module> | FinanceTransaction.delete | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:763` | <module> | FinanceAccount.update | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:765` | <module> | FinanceAccount.update | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:809` | <module> | TelegramBotUser.update | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:812` | <module> | FinanceDebt.update | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:832` | <module> | FinanceDebt.findUnique | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:864` | <module> | FinanceDebt.findUniqueOrThrow | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:885` | <module> | FinanceTransaction.findUnique | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:888` | <module> | FinanceDebt.findUniqueOrThrow | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:904` | <module> | FinanceAccount.update | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:953` | <module> | FinanceDebt.delete | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:954` | <module> | FinanceDebt.update | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:979` | <module> | FinanceTransaction.findUnique | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1004` | <module> | FinanceDebt.findUnique | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1049` | <module> | FinanceAccount.update | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1053` | <module> | FinanceDebt.delete | id | test |
+| `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1240` | <module> | FinanceDebt.findUnique | id | test |
+| `products/finance/api/obligations/debts/finance-debt.service.ts:359` | FinanceDebtService.createSharedExpense | FinanceDebt.findUniqueOrThrow | id | src |
+| `products/finance/api/obligations/debts/finance-debt.service.ts:610` | FinanceDebtService.refreshDebtReminder | FinanceDebt.findUniqueOrThrow | id | src |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:265` | FinanceRegularPaymentConfirmationService.applyFutureAmount | FinanceRecurringPaymentOccurrence.updateMany | futureAmountAppliedAt, id | src |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:271` | FinanceRegularPaymentConfirmationService.applyFutureAmount | FinanceRecurringPayment.findUniqueOrThrow | id | src |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:324` | FinanceRegularPaymentConfirmationService.duplicateInTransaction | FinanceRecurringPaymentOccurrence.findUnique | advancesSchedule, recurringPaymentId, recurringPaymentId_scheduledFor_advancesSchedule, scheduledFor | src |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:395` | FinanceRegularPaymentConfirmationService.advanceSchedule | FinanceRecurringPayment.findUniqueOrThrow | id | src |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment.service.ts:321` | FinanceRegularPaymentService.claimUpdate | FinanceRecurringPayment.findUniqueOrThrow | id | src |
+| `products/finance/api/planning/finance-reminder-delivery.service.ts:16` | FinanceReminderDeliveryService.scheduleNext | FinanceReminder.findFirst | enabled, id | src |
+| `products/finance/api/planning/finance-reminder-delivery.service.ts:44` | FinanceReminderDeliveryService.scheduleNext | FinanceReminder.updateMany | enabled, id, nextOccurrenceAt | src |
+| `products/finance/api/portability/finance-import.service.ts:340` | FinanceImportService.rollback | FinanceDataImportReceipt.update | id | src |
+| `products/finance/api/ultimate/finance-ultimate.service.ts:234` | FinanceUltimateService.message | AiUsageEvent.update | id | src |
+| `products/finance/api/ultimate/finance-ultimate.service.ts:316` | FinanceUltimateService.answer | AiUsageEvent.update | id | src |
 
 ## Groshly / products/finance
 
-### tenant-02 — low / security: архивирование инвестиции без profile-предиката
+Проверенные вызовы Finance приведены в таблице выше; прочие вызовы обозначены своими путями в таблице непроверенного. Сессионный `profileId` поступает через `FinanceConsumerRequestService.authenticate` и `FinanceConsumerSessionService.fromRequest`. Дальнейший разбор должен проверять связанные ID из DTO и защиту всех ветвей, а не только наличие сессии.
 
-- Места: `products/finance/api/investments/finance-investment.controller.ts:146`, `products/finance/api/investments/finance-investment.service.ts:360`, `:366`, `:381`; POST `/api/finance-bots/:botId/investments/:id/archive`.
-- Факт: контроллер получает `profileId` из сессии, `investmentForWrite` сначала выбирает `{id, profileId}`, после чего `update` использует только `{id: investmentId}`. Прямой вызов с чужим ID предварительная проверка отклоняет; обход и фактическое изменение чужой инвестиции не доказаны.
-- Сценарий проверки: в изолированном тесте попытаться архивировать ID другого профиля и проверить, что непосредственно запрос обновления содержит `profileId`; отдельно сымитировать изменение владельца между чтением и записью. Возможность такого изменения владельца штатным API не установлена.
-- Исправление: включить `profileId` и желаемое состояние `CLOSED` в атомарную запись с обработкой отсутствия совпадения; добавить тесты двух профилей и конкурентного изменения. Оценка ≤300 строк. Риск публикации ads/ВП: не затрагивает claims/ScheduleAdmission/transport.
+## Маршруты без guard
 
-Проверенные пути Finance: PATCH инвестиции ограничен `{id, profileId, status, version}` на записи; detail, cash-flows и valuations ограничены профилем при чтении (`finance-investment.service.ts:98,127`, `finance-investment-read.service.ts:46,64,86,108`). Остальные Finance-маршруты в таблице не проверены, несмотря на наличие сессионной проверки в ряде контроллеров.
-
-## Маршруты без явного guard
-
-Число выше относится только к синтаксическому отсутствию `@UseGuards` на классе и методе. Например, FinanceInvestmentController вызывает `requests.authenticate`, затем проверяет `profileId`; этот маршрутный класс не является публичным лишь из-за отсутствия guard. У `GET /api/health` и `GET /api/telegram-operator-contract` контроллеры возвращают публичные служебные сведения. Видеопоток CRM предъявляет отдельный ограниченный ticket и повторяет проверку доступа (`telegram-crm-video.controller.ts:93`). Локальная синхронизация Finance ограничена LOCAL и отдельным управляющим секретом (`finance-local-development.service.ts:134`). Webhook-контроллеры принимают входные подписи или специальные заголовки; их полная обработка и корректность назначения здесь не проверены. Отсутствие глобального guard в просмотренных основных модулях не исключает другие механизмы в host или middleware. Все остальные маршруты без guard остаются на индивидуальную проверку.
-
-## Гипотезы и ограничения
-
-Нет подтверждения, что workspaceId Promo или profileId инвестиции могут штатно измениться между preflight и мутацией; поэтому сценарий межарендаторского доступа через эти промежутки — гипотеза, не доказанный дефект доступа. Приоритет последующей проверки — непрослеженные мутирующие маршруты, включая связанные ID в DTO, затем чтения, курсоры, webhook и guard-less маршруты. Пункты R264–R267 в `docs/agents/REFACTOR_PROGRAM.md` здесь не дублируются.
+Синтаксическое отсутствие `@UseGuards` не доказывает публичность. Например, FinanceInvestmentController проверяет сессию в контроллере; CRM video stream использует ticket и проверку доступа; локальная синхронизация Finance ограничена LOCAL и отдельным управляющим секретом. Публичные health и operator-contract возвращают служебные сведения. Полная индивидуальная оценка остальных маршрутов без guard не выполнена.
 
 ## Инвентарь маршрутов и непроверенное
 
@@ -109,9 +874,9 @@ TypeScript AST: исходники `apps/api/src/**/*.ts` и `products/finance/a
 | PUT | `/api/mutual-promotion-folders/:id/participants/:participantId/expense` | `apps/api/src/domains/growth/mutual-promotion-folders/mutual-promotion-folders.controller.ts:191` MutualPromotionFoldersController.upsertExpense | class UseGuards(JwtAuthGuard, CrossPromotionPermissionGuard); VpFolderPermission('advertising.editAny') | @CurrentUser(), @Param('id'), @Param('participantId'), @Body() | не проверен |
 | POST | `/api/promos` | `apps/api/src/domains/growth/promos/promos.controller.ts:34` PromosController.create | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Body(); CurrentUser.sub → workspace membership | не проверен |
 | POST | `/api/promos/upload-image` | `apps/api/src/domains/growth/promos/promos.controller.ts:41` PromosController.uploadImage | class UseGuards(JwtAuthGuard); HttpCode(200); UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 }, })) | @CurrentUser(); CurrentUser.sub → workspace membership | не проверен |
-| PATCH | `/api/promos/:id/archive` | `apps/api/src/domains/growth/promos/promos.controller.ts:57` PromosController.archive | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Param('id'), @Body('archived'); CurrentUser.sub → workspace membership | tenant-01 |
-| PATCH | `/api/promos/:id` | `apps/api/src/domains/growth/promos/promos.controller.ts:68` PromosController.update | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Param('id'), @Body(); CurrentUser.sub → workspace membership | tenant-01 |
-| DELETE | `/api/promos/:id` | `apps/api/src/domains/growth/promos/promos.controller.ts:76` PromosController.remove | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Param('id'); CurrentUser.sub → workspace membership | tenant-01 |
+| PATCH | `/api/promos/:id/archive` | `apps/api/src/domains/growth/promos/promos.controller.ts:57` PromosController.archive | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Param('id'), @Body('archived'); CurrentUser.sub → workspace membership | preflight проверен |
+| PATCH | `/api/promos/:id` | `apps/api/src/domains/growth/promos/promos.controller.ts:68` PromosController.update | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Param('id'), @Body(); CurrentUser.sub → workspace membership | preflight проверен |
+| DELETE | `/api/promos/:id` | `apps/api/src/domains/growth/promos/promos.controller.ts:76` PromosController.remove | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Param('id'); CurrentUser.sub → workspace membership | preflight проверен |
 | PATCH | `/api/account/me` | `apps/api/src/domains/identity/account/account.controller.ts:28` AccountController.updateMe | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Body() | не проверен |
 | PATCH | `/api/account/locale` | `apps/api/src/domains/identity/account/account.controller.ts:33` AccountController.updateLocale | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Body() | не проверен |
 | PATCH | `/api/account/password` | `apps/api/src/domains/identity/account/account.controller.ts:38` AccountController.updatePassword | class UseGuards(JwtAuthGuard) | @CurrentUser(), @Body() | не проверен |
@@ -552,7 +1317,7 @@ TypeScript AST: исходники `apps/api/src/**/*.ts` и `products/finance/a
 | POST | `/api/finance-bots/:botId/investments/:id/cash-flows` | `products/finance/api/investments/finance-investment.controller.ts:94` FinanceInvestmentController.recordCashFlow | — | @Param('botId'), @Param('id'), @Req(), @Body(), this.profileId; this.profileId → requests.authenticate → session.profileId | не проверен |
 | POST | `/api/finance-bots/:botId/investments/:id/valuations` | `products/finance/api/investments/finance-investment.controller.ts:122` FinanceInvestmentController.recordValuation | — | @Param('botId'), @Param('id'), @Req(), @Body(), this.profileId; this.profileId → requests.authenticate → session.profileId | не проверен |
 | POST | `/api/finance-bots/:botId/investments/:id/close` | `products/finance/api/investments/finance-investment.controller.ts:136` FinanceInvestmentController.close | — | @Param('botId'), @Param('id'), @Req(), @Body(), this.profileId; this.profileId → requests.authenticate → session.profileId | не проверен |
-| POST | `/api/finance-bots/:botId/investments/:id/archive` | `products/finance/api/investments/finance-investment.controller.ts:146` FinanceInvestmentController.archive | — | @Param('botId'), @Param('id'), @Req(), this.profileId; this.profileId → requests.authenticate → session.profileId | tenant-02 |
+| POST | `/api/finance-bots/:botId/investments/:id/archive` | `products/finance/api/investments/finance-investment.controller.ts:146` FinanceInvestmentController.archive | — | @Param('botId'), @Param('id'), @Req(), this.profileId; this.profileId → requests.authenticate → session.profileId | preflight проверен |
 | POST | `/api/finance-bots/:botId/debts` | `products/finance/api/obligations/debts/finance-debt.controller.ts:39` FinanceDebtController.create | — | @Param('botId'), @Req(), @Body(), this.requests.authenticate, profileId | не проверен |
 | POST | `/api/finance-bots/:botId/debts/shared-expense` | `products/finance/api/obligations/debts/finance-debt.controller.ts:49` FinanceDebtController.createSharedExpense | — | @Param('botId'), @Req(), @Body(), this.requests.authenticate, profileId | не проверен |
 | PATCH | `/api/finance-bots/:botId/debts/shared-expense/:transactionId` | `products/finance/api/obligations/debts/finance-debt.controller.ts:59` FinanceDebtController.updateSharedExpense | — | @Param('botId'), @Param('transactionId'), @Req(), @Body(), this.requests.authenticate, profileId | не проверен |
@@ -909,15 +1674,17 @@ TypeScript AST: исходники `apps/api/src/**/*.ts` и `products/finance/a
 | GET | `/api/finance-bots/:botId/ultimate/chats/:chatId` | `products/finance/api/ultimate/finance-assistant-chats.controller.ts:40` FinanceAssistantChatsController.get | — | @Param('botId'), @Param('chatId', ParseUUIDPipe), @Req() | не проверен |
 | GET | `/api/finance-bots/:botId/ultimate/chats/:chatId/turns` | `products/finance/api/ultimate/finance-assistant-chats.controller.ts:61` FinanceAssistantChatsController.turns | — | @Param('botId'), @Param('chatId', ParseUUIDPipe), @Req(), @Query() | не проверен |
 
-## Приоритет исправлений и продолжения
+## Приоритеты продолжения
 
-1. tenant-01: защитить запись Promo тем же workspace и видимостью, что и предварительное чтение; регрессионный тест двух workspace.
-2. tenant-02: атомарно ограничить архивирование инвестиции профилем и состоянием; регрессионный тест двух профилей.
+1. Проследить неразобранные нетестовые вызовы до контроллеров или фоновых доверенных источников, начав с мутаций, и зафиксировать проверку владельца или подтверждённый сценарий нарушения.
+2. Разобрать `unknown-where` и `unscoped-nonunique`, отношения и составные условия, затем оставшиеся тестовые вызовы.
+3. Проверить все guard-less маршруты и входящие ID в DTO. При необходимости фиксировать фактические дыры отдельными находками с регрессионными тестами.
+4. Tenant-предикат в мутациях Promo и Finance investment — необязательное усиление после оценки гонок; публикационное ядро менять только с `PUBLICATION_RELIABILITY` gate.
 
-Подтверждены только два пункта; дополнять список до десяти неподтверждёнными дефектами нельзя. Затем проследить остальные 855 маршрутов по таблице, отдельно оценить каждый без guard.
+Подтверждённых дыр пока нет; заполнять топ-10 выдуманными находками нельзя. Пункты R264–R267 из `docs/agents/REFACTOR_PROGRAM.md` не дублируются.
 
 ## Ничего не найдено в проверенных классах
 
-- Чтение отдельного Promo через `findOne`: запрос ограничен workspace и видимостью канала.
-- PATCH инвестиции: проверка профиля присутствует в чтении и непосредственно в `updateMany`.
-- Чтение инвестиции, её cash flows и valuations: фильтры включают profileId; чужая инвестиция отклоняется preflight. Проверка не распространяется на непроверенные маршруты, прочие ID в теле запросов и прочие классы.
+- Прямой вызов с чужим ID в отмеченных операциях Promo, Finance accounts/categories/transfers/investments/debts и workspace finance accounts/categories/transactions/transfers отклоняется предварительной проверкой workspace/profile.
+- Отмеченные операции Assistant Chats ограничивают выборку отношением профиля или предварительной проверкой чата.
+- Эти выводы ограничены перечисленными 32 вызовами и не распространяются на неразобранные запросы и маршруты.
