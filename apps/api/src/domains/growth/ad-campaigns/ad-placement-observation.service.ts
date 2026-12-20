@@ -1,7 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 
-export type AdPlacementEvidenceSource = 'PUBLIC_FORWARD' | 'SEARCH' | 'MANUAL_LINK';
+import type {
+  AdPlacementObservationItem,
+  AdPlacementObservations,
+} from '@telegram-system/shared';
+import type { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
+import {
+  createPaginatedResponse,
+  normalizePagination,
+} from '../../../common/pagination/pagination.utils';
+
+export type AdPlacementEvidenceSource = AdPlacementObservationItem['source'];
 
 export interface RecordAdPlacementObservation {
   adCampaignId: string;
@@ -40,11 +50,49 @@ export class AdPlacementObservationService {
     });
   }
 
-  listForCampaign(workspaceId: string, adCampaignId: string) {
-    return this.prisma.adPlacementObservation.findMany({
-      where: { workspaceId, adCampaignId },
-      orderBy: [{ messageDate: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
-      select: { id: true, source: true, observedChannelTgId: true, observedMessageId: true, messageDate: true, firstObservedAt: true, lastObservedAt: true, availability: true },
+  async listForCampaign(
+    workspaceId: string,
+    adCampaignId: string,
+    query?: PaginationQueryDto,
+  ): Promise<AdPlacementObservations> {
+    const campaign = await this.prisma.adCampaign.findFirst({
+      where: { id: adCampaignId, workspaceId },
+      select: { id: true },
     });
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const pagination = normalizePagination(query);
+    const where = { workspaceId, adCampaignId };
+    const [rows, total] = await Promise.all([
+      this.prisma.adPlacementObservation.findMany({
+        where,
+        skip: pagination.skip,
+        take: pagination.take,
+        orderBy: [
+          { messageDate: { sort: 'desc', nulls: 'last' } },
+          { id: 'asc' },
+        ],
+        select: {
+          id: true,
+          source: true,
+          observedChannelTgId: true,
+          observedMessageId: true,
+          messageDate: true,
+          firstObservedAt: true,
+          lastObservedAt: true,
+          availability: true,
+        },
+      }),
+      this.prisma.adPlacementObservation.count({ where }),
+    ]);
+    const items = rows.map((row) => ({
+      ...row,
+      messageDate: row.messageDate?.toISOString() ?? null,
+      firstObservedAt: row.firstObservedAt.toISOString(),
+      lastObservedAt: row.lastObservedAt.toISOString(),
+    }));
+    return {
+      coverage: 'UNKNOWN',
+      ...createPaginatedResponse(items, total, pagination),
+    };
   }
 }

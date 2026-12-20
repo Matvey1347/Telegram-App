@@ -3,20 +3,27 @@ import { AdPlacementObservationService } from './ad-placement-observation.servic
 
 describe('AdPlacementObservationService', () => {
   const now = new Date('2026-12-16T10:00:00.000Z');
-  let prisma: any;
+  let prisma: {
+    adCampaign: { findFirst: jest.Mock };
+    adPlacementObservation: Record<
+      'count' | 'upsert' | 'updateMany' | 'findMany',
+      jest.Mock
+    >;
+  };
   let service: AdPlacementObservationService;
 
   beforeEach(() => {
     prisma = {
       adCampaign: { findFirst: jest.fn().mockResolvedValue({ id: 'c' }) },
       adPlacementObservation: {
+        count: jest.fn().mockResolvedValue(0),
         upsert: jest.fn().mockResolvedValue({ id: 'o' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findMany: jest.fn().mockResolvedValue([]),
       },
     };
     jest.useFakeTimers().setSystemTime(now);
-    service = new AdPlacementObservationService(prisma);
+    service = new AdPlacementObservationService(prisma as never);
   });
 
   afterEach(() => jest.useRealTimers());
@@ -68,6 +75,61 @@ describe('AdPlacementObservationService', () => {
       where: { workspaceId: 'w', observedChannelTgId: '-1001', observedMessageId: 7 },
       data: { availability: 'UNAVAILABLE', lastObservedAt: now },
     });
+  });
+
+  it('distinguishes unknown coverage from a missing or foreign campaign', async () => {
+    await expect(service.listForCampaign('w', 'c')).resolves.toMatchObject({
+      coverage: 'UNKNOWN',
+      items: [],
+    });
+    prisma.adCampaign.findFirst.mockResolvedValue(null);
+    await expect(service.listForCampaign('other', 'c')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(prisma.adCampaign.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { workspaceId: 'other', id: 'c' } }),
+    );
+    expect(prisma.adPlacementObservation.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('pages only observed messages and preserves unavailable evidence without guessing a date', async () => {
+    prisma.adPlacementObservation.count.mockResolvedValue(2);
+    prisma.adPlacementObservation.findMany.mockResolvedValue([
+      {
+        id: 'm',
+        observedChannelTgId: '-1002',
+        observedMessageId: 3,
+        messageDate: null,
+        firstObservedAt: now,
+        lastObservedAt: now,
+        source: 'SEARCH',
+        availability: 'UNAVAILABLE',
+      },
+    ]);
+    const result = await service.listForCampaign('w', 'c', {
+      page: 2,
+      pageSize: 1,
+    });
+    expect(result).toMatchObject({
+      coverage: 'UNKNOWN',
+      pagination: { totalItems: 2, page: 2, hasNextPage: false },
+      items: [
+        {
+          observedChannelTgId: '-1002',
+          observedMessageId: 3,
+          source: 'SEARCH',
+          availability: 'UNAVAILABLE',
+          messageDate: null,
+          lastObservedAt: '2026-12-16T10:00:00.000Z',
+        },
+      ],
+    });
+    expect(prisma.adPlacementObservation.count).toHaveBeenCalledWith({
+      where: { workspaceId: 'w', adCampaignId: 'c' },
+    });
+    expect(prisma.adPlacementObservation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 1, take: 1 }),
+    );
   });
 
   it('lists a campaign only within its workspace, newest message first', async () => {
