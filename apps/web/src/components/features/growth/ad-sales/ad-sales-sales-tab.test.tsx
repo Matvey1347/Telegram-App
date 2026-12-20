@@ -244,9 +244,11 @@ describe("SalesTab", () => {
     finish();
   });
 
-  it("collapses multiple placements for one channel into a scheduled range", () => {
+  it.each([false, true])("shows the scheduled range and correct label (leads: %s)", (leads) => {
     const sale = {
       id: "sale-range",
+      dealKind: leads ? "LEADS" : "PLACEMENT",
+      financeSkipped: leads,
       advertiserName: "Range buyer",
       advertiserTelegramSnapshot: null,
       advertiserTelegram: null,
@@ -255,7 +257,7 @@ describe("SalesTab", () => {
       settlementCurrency: "UAH",
       origin: "DIRECT",
       assignedMember: null,
-      totalPaidAmount: "300",
+      totalPaidAmount: leads ? "0" : "300",
       outstandingAmount: "0",
       payments: [],
       createdAt: "2026-08-01T10:00:00.000Z",
@@ -298,6 +300,7 @@ describe("SalesTab", () => {
       />,
     );
 
+    expect(screen.getByText(leads ? "Leads" : "Money received")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Show 1 placement channels"));
     expect(screen.getAllByText("Mentor Self-development")).toHaveLength(1);
     expect(screen.getByText("5 placements")).toBeTruthy();

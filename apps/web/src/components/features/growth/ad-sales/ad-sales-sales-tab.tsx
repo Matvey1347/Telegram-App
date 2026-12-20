@@ -1,5 +1,6 @@
 "use client";
 
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useEffect, useRef, useState } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { Bot, MoreVertical, Pencil, Trash2 } from "lucide-react";
@@ -12,6 +13,7 @@ import { Pagination } from "@/components/ui/pagination";
 import {
   EmptyState,
   ErrorState,
+  Button,
   ConfirmDeleteModal,
   Input,
   TableLoadingState,
@@ -89,8 +91,11 @@ export function SalesTab(props: {
   rates: Awaited<ReturnType<typeof currenciesApi.listLatestRates>> | undefined;
   onOpenSale: (saleId: string) => void;
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
+  onPayLeads?: () => void;
   embedded?: boolean;
 }) {
+  const i18n = useOptionalI18n();
+  const leadsLabel = i18n?.t("adSale.leads") ?? "Leads";
   const [menuSaleId, setMenuSaleId] = useState<string | null>(null);
   const [deleteSale, setDeleteSale] = useState<TelegramAdSaleListItem | null>(
     null,
@@ -144,13 +149,20 @@ export function SalesTab(props: {
               Complete sales history, independent of the slot calendar period.
             </p>
           </div>
-          <Input
-            value={props.search}
-            onChange={(event) => props.onSearchChange(event.target.value)}
-            placeholder="Search client"
-            aria-label="Search deals"
-            className="w-full sm:w-72"
-          />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {props.onPayLeads ? (
+              <Button type="button" onClick={props.onPayLeads}>
+                {i18n?.t("adSale.payLeads") ?? "Leads paid"}
+              </Button>
+            ) : null}
+            <Input
+              value={props.search}
+              onChange={(event) => props.onSearchChange(event.target.value)}
+              placeholder="Search client"
+              aria-label="Search deals"
+              className="w-full sm:w-72"
+            />
+          </div>
         </div>
       ) : null}
 
@@ -236,7 +248,7 @@ export function SalesTab(props: {
                       </td>
                       <td className="px-4 py-3">
                         <div className="space-y-2">
-                          <AdSaleOriginPreview origin={sale.origin} />
+                          {sale.dealKind === "LEADS" ? leadsLabel : <AdSaleOriginPreview origin={sale.origin} />}
                           {soldBy ? (
                             <div className="flex items-center gap-2">
                               <IconAvatar
@@ -269,7 +281,7 @@ export function SalesTab(props: {
                       <td className="px-4 py-3 text-right">
                         {sale.financeSkipped ? (
                           <span className="text-sm font-semibold text-emerald-300">
-                            Free
+                            {sale.dealKind === "LEADS" ? "—" : "Free"}
                           </span>
                         ) : sale.displayReceived ? (
                           sale.displayReceived.map((money) => (

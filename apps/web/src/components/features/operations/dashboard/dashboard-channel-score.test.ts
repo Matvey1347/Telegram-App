@@ -82,6 +82,27 @@ describe("scoreChannels", () => {
     expect(postcards.parts.capacity).toBeLessThan(women.parts.capacity!);
     expect(postcards.parts.cpa).toBeLessThan(women.parts.cpa!);
   });
+  it("prefers the channel's measured request price over the dashboard-wide one", () => {
+    const d = data(
+      { postcards: { requestPrice: 9, unsubscribed: 0 }, women: { requestPrice: 9, unsubscribed: 0 } },
+      {},
+      {},
+    );
+    Object.assign(d.periods[0].channels[0], {
+      ratingInputs: { cpm: null, targetCpa: 5, subscribers: null },
+      actualRequestPrice: 5,
+    });
+    Object.assign(d.periods[0].channels[1], {
+      ratingInputs: { cpm: null, targetCpa: 5, subscribers: null },
+    });
+    const rows = scoreChannels(d);
+    const measured = rows.find((r) => r.id === "postcards")!;
+    const fallback = rows.find((r) => r.id === "women")!;
+    expect(measured.parts.cpa).toBe(100);
+    expect(measured.raw.actualRequestPrice).toBe(5);
+    expect(fallback.parts.cpa).toBeCloseTo(55.56, 1);
+    expect(fallback.raw.actualRequestPrice).toBeNull();
+  });
   const good: M = {
     reach72: 150,
     earned: 300,

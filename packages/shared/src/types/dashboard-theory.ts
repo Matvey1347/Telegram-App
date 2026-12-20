@@ -10,5 +10,6 @@ export type DashboardTheoryTest = {
 
 export type DashboardTheoryTests = {
   canManage: boolean;
+  vpTestId?: string;
   tests: DashboardTheoryTest[];
 };

@@ -10,6 +10,7 @@ import {
 } from './telegram-ad-sales-sale-projections';
 import {
   createPayment,
+  payLeads,
   updatePayment,
   voidPayment,
 } from './telegram-ad-sales-payments';
@@ -84,7 +85,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
     await Promise.all([db?.$disconnect(), second?.$disconnect()]);
   });
 
-  it('admits one idempotent receipt and atomically resolves a competing note edit and reversal', async () => {
+  async function fixture() {
     const marker = randomUUID();
     const user = await db.user.create({
       data: {
@@ -101,6 +102,12 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       },
     });
     const workspaceId = workspace.id;
+    const cleanup = async () => {
+      await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
+      await db.transaction.deleteMany({ where: { workspaceId } });
+      await db.workspace.delete({ where: { id: workspaceId } });
+      await db.user.delete({ where: { id: user.id } });
+    };
     try {
       const account = await db.account.create({
         data: { workspaceId, name: 'QA cash', currency: 'PLN' },
@@ -117,21 +124,22 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         data: { workspaceId, title: 'Synthetic test channel' },
       });
       const paidAt = new Date('2026-12-01T10:00:00Z');
+      const placementData = {
+        workspaceId,
+        telegramAdSaleId: sale.id,
+        telegramChannelId: channel.id,
+        status: 'RESERVED',
+        scheduledAt: new Date('2026-12-03T12:00:00Z'),
+        timezone: 'Europe/Warsaw',
+        pricingMode: 'MANUAL',
+        expectedViews: 100,
+        recommendedPrice: 100,
+        minimumPrice: 100,
+        agreedPrice: 100,
+        currency: 'PLN',
+      } as const;
       const placement = await db.telegramAdSalePlacement.create({
-        data: {
-          workspaceId,
-          telegramAdSaleId: sale.id,
-          telegramChannelId: channel.id,
-          status: 'RESERVED',
-          scheduledAt: new Date('2026-12-03T12:00:00Z'),
-          timezone: 'Europe/Warsaw',
-          pricingMode: 'MANUAL',
-          expectedViews: 100,
-          recommendedPrice: 100,
-          minimumPrice: 100,
-          agreedPrice: 100,
-          currency: 'PLN',
-        },
+        data: placementData,
       });
       await db.transactionCategory.createMany({
         data: [
@@ -149,12 +157,12 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
           },
         ],
       });
-      const creationGate = rendezvous();
       const operationSet = (
         client: PrismaClient,
         gate?: () => Promise<void>,
       ) => ({
         prisma: client as PrismaService,
+        invalidateAvailabilityCache: () => undefined,
         workspace: () => Promise.resolve(workspaceId),
         getSaleDetails: (workspaceId: string, saleId: string) =>
           client.telegramAdSale.findFirstOrThrow({
@@ -176,6 +184,116 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
           });
         },
       });
+      return {
+        workspaceId,
+        user,
+        account,
+        sale,
+        placement,
+        placementData,
+        paidAt,
+        marker,
+        operationSet,
+        cleanup,
+      };
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
+  }
+
+  it('prices unpaid leads atomically and converts each receipt once', async () => {
+    const f = await fixture();
+    const { workspaceId } = f;
+    const operations = f.operationSet(db);
+    try {
+      const sales = await Promise.all(
+        [2, 3].map(async (count) => {
+          const lead = await db.telegramAdSale.create({
+            data: {
+              workspaceId,
+              dealKind: 'LEADS',
+              financeSkipped: true,
+              advertiserName: 'Buyer',
+              settlementCurrency: 'PLN',
+            },
+          });
+          await db.telegramAdSalePlacement.create({
+            data: {
+              ...f.placementData,
+              telegramAdSaleId: lead.id,
+              agreedPrice: 0,
+            },
+          });
+          return { saleId: lead.id, count };
+        }),
+      );
+      const dto = {
+        sales,
+        unitPrice: 1.25,
+        currency: 'PLN',
+        accountId: f.account.id,
+        paidAt: f.paidAt.toISOString(),
+      };
+      await expect(
+        payLeads(operations, f.user.id, { ...dto, currency: 'USD' }),
+      ).rejects.toThrow();
+      await expect(
+        payLeads(operations, f.user.id, {
+          ...dto,
+          sales: [sales[0], { ...sales[1], saleId: f.sale.id }],
+        }),
+      ).rejects.toThrow();
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(0);
+      expect(
+        await db.telegramAdSalePlacement.count({
+          where: { workspaceId, agreedPrice: 0 },
+        }),
+      ).toBe(2);
+      await expect(
+        payLeads(operations, f.user.id, dto, 'other-member'),
+      ).rejects.toThrow();
+      await payLeads(operations, f.user.id, dto);
+      await expect(payLeads(operations, f.user.id, dto)).rejects.toThrow();
+      const rows = await db.transaction.findMany({
+        where: { workspaceId },
+        orderBy: { amount: 'asc' },
+      });
+      expect(
+        rows.map((r) => [
+          r.amount.toNumber(),
+          r.amountInPrimaryCurrency.toNumber(),
+        ]),
+      ).toEqual([
+        [2.5, 0.625],
+        [3.75, 0.9375],
+      ]);
+      const placements = await db.telegramAdSalePlacement.findMany({
+        where: { workspaceId, sale: { dealKind: 'LEADS' } },
+        orderBy: { agreedPrice: 'asc' },
+      });
+      expect(placements.map((p) => p.agreedPrice.toNumber())).toEqual([
+        2.5, 3.75,
+      ]);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('admits one idempotent receipt and atomically resolves a competing note edit and reversal', async () => {
+    const {
+      workspaceId,
+      user,
+      account,
+      sale,
+      placement,
+      paidAt,
+      marker,
+      operationSet,
+      cleanup,
+    } = await fixture();
+    try {
+      const creationGate = rendezvous();
       const dto = {
         accountId: account.id,
         amount: 100,
@@ -507,10 +625,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       expect(scheduledPlacement.scheduledAt).toEqual(nextSchedule);
       expect(scheduledPlacement.agreedPrice.toNumber()).toBe(100);
     } finally {
-      await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
-      await db.transaction.deleteMany({ where: { workspaceId } });
-      await db.workspace.delete({ where: { id: workspaceId } });
-      await db.user.delete({ where: { id: user.id } });
+      await cleanup();
     }
   }, 30_000);
 });

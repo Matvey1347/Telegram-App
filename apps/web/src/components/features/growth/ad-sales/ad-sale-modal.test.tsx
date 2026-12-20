@@ -713,6 +713,25 @@ describe("AdSaleModal", () => {
     );
   });
 
+  it("creates a lead deal without origin, price or payment and restores paid mode", async () => {
+    const onSubmit = vi.fn().mockResolvedValue({});
+    renderModal({ onSubmit });
+    const leads = screen.getByRole("button", { name: "Leads" });
+    fireEvent.click(leads);
+    expect(screen.queryByText("Sale origin")).toBeNull();
+    expect(screen.queryByText("Payment and financial tracking")).toBeNull();
+    expect(screen.queryByText("Channel sale price")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "My channels" }));
+    expect(screen.getByText("Financial account")).toBeTruthy();
+    fireEvent.click(leads);
+    fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      dealKind: "LEADS", financeSkipped: true, accountId: undefined,
+      origin: undefined, paymentAmount: undefined, placements: [{ agreedPrice: 0 }],
+    });
+  });
+
   it("creates a free deal without showing finance fields or submitting a payment", async () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit });

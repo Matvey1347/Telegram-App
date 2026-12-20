@@ -19,7 +19,6 @@ import { accountApi, authApi } from "@/lib/api";
 import { accountKeys, authKeys } from "@/lib/query-keys";
 import { crmPermissions } from "./crm-permissions";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
-import { CrmCreateClientDialog } from "./crm-create-client-dialog";
 import { CrmAnalytics } from "./crm-analytics";
 import { CrmAdSaleLauncher } from "./crm-ad-sale-launcher";
 import { useCrmInboxRealtime } from "@/lib/features/growth/use-crm-inbox-realtime";
@@ -32,7 +31,6 @@ export function CrmWorkspace({
 }) {
   const router = useRouter();
   const i18n = useOptionalI18n();
-  const [addingClient, setAddingClient] = useState(false);
   const [addingSale, setAddingSale] = useState(false);
   const me = useQuery({
     queryKey: authKeys.me(),
@@ -66,7 +64,9 @@ export function CrmWorkspace({
         ? "CRM analytics"
         : surface.kind === "settings"
           ? (i18n?.t("crm.settings.nav") ?? "Settings")
-          : "CRM contacts";
+          : i18n?.locale === "ru"
+            ? "Клиенты"
+            : "Clients";
   const subtitle =
     surface.kind === "inbox"
       ? "Telegram conversations, clients and follow-up."
@@ -75,7 +75,7 @@ export function CrmWorkspace({
         : surface.kind === "settings"
           ? (i18n?.t("crm.settings.description") ??
             "Manage Telegram accounts and CRM import settings.")
-          : "Customer relationships and account-specific Telegram conversations.";
+          : undefined;
   if (!me.data)
     return (
       <AppShell>
@@ -96,15 +96,9 @@ export function CrmWorkspace({
         {surface.kind !== "inbox" && <div>
           <PageHeader
             title={title}
-            subtitle={`${subtitle}${unread.data?.total ? ` ${unread.data.total} unread.` : ""}`}
+            subtitle={subtitle}
             action={
               <div className="flex flex-wrap gap-2">
-                {surface.kind === "contacts" &&
-                (permissions.canEditOwn || permissions.canEditAll) ? (
-                  <Button className="h-11" onClick={() => setAddingClient(true)}>
-                    <Plus size={18} /> Add client
-                  </Button>
-                ) : null}
                 <Button className="h-11" onClick={() => setAddingSale(true)}>
                   <Plus size={18} /> Sell ad
                 </Button>
@@ -162,11 +156,6 @@ export function CrmWorkspace({
         <CrmAdSaleLauncher
           open={addingSale}
           onClose={() => setAddingSale(false)}
-        />
-        <CrmCreateClientDialog
-          open={addingClient}
-          onClose={() => setAddingClient(false)}
-          canEditAll={permissions.canEditAll}
         />
       </CrmTagCreationProvider>
   );

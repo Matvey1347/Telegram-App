@@ -21,7 +21,8 @@ import type {
  *  - price     15  replacement cost per 1000 opening subscribers, relative
  *                   to the costliest channel: 0 -> 100, costliest -> 0
  *  - placement 15 card CPM relative to the highest CPM
- *  - cpa       15 dashboard request price relative to channel target CPA
+ *  - cpa       15 channel request price (measured from campaigns, else the
+ *                   dashboard-wide price) relative to channel target CPA
  *  - capacity  30 audience size as a rough capacity proxy (25,000 -> 100)
  * Class: score >= MAIN_SCORE is "main" (keep investing), the rest "overflow".
  */
@@ -56,6 +57,8 @@ export type ChannelScore = {
     cpm: number | null;
     placementCost: number | null;
     requestPrice: number | null;
+    /** Measured per-channel price (campaign spend / joined); null when unmeasured. */
+    actualRequestPrice: number | null;
     targetCpa: number | null;
     subscribers: number | null;
   };
@@ -172,11 +175,15 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
         cpa:
           targetCpa == null ||
           targetCpa <= 0 ||
-          channel.metrics.requestPrice == null
+          (channel.actualRequestPrice ?? channel.metrics.requestPrice) == null
             ? null
             : clamp(
                 (100 * targetCpa) /
-                  Math.max(channel.metrics.requestPrice, targetCpa),
+                  Math.max(
+                    (channel.actualRequestPrice ??
+                      channel.metrics.requestPrice)!,
+                    targetCpa,
+                  ),
               ),
         capacity:
           subscribers == null ? null : clamp((subscribers / 25000) * 100),
@@ -207,6 +214,7 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
           placementCost:
             cpm != null && reach != null ? (cpm * reach) / 1000 : null,
           requestPrice: channel.metrics.requestPrice,
+          actualRequestPrice: channel.actualRequestPrice ?? null,
           targetCpa,
           subscribers,
         },

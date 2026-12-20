@@ -5,9 +5,7 @@ import Link from "next/link";
 import { CrmAiUsage } from "@/components/features/operations/ai/crm-ai-usage";
 import { usePathname } from "next/navigation";
 import {
-  CalendarRange,
   CircleDollarSign,
-  ChartNoAxesCombined,
   Users,
   Inbox,
   Settings2,
@@ -33,8 +31,6 @@ import styles from "./crm-navigation.module.css";
 const primary = [
   ["nav.contacts", "/ad-sales", Users],
   ["nav.deals", "/ad-sales/sales", CircleDollarSign],
-  ["nav.calendar", "/ad-sales/calendar", CalendarRange],
-  ["nav.analytics", "/ad-sales/analytics", ChartNoAxesCombined],
 ] as const;
 
 export function CrmNavigation({
@@ -57,8 +53,6 @@ export function CrmNavigation({
   const navRu = {
     "nav.contacts": "Клиенты",
     "nav.deals": "Сделки",
-    "nav.calendar": "Календарь",
-    "nav.analytics": "Аналитика",
   } as const;
   const pathname = usePathname();
   const { workspace: authWorkspace } = useAuth();
@@ -126,9 +120,7 @@ export function CrmNavigation({
         {primary
           .filter(
             ([copyKey]) =>
-              !["nav.deals", "nav.calendar", "nav.analytics"].includes(
-                copyKey,
-              ) || showSales,
+              copyKey !== "nav.deals" || showSales,
           )
           .map(([copyKey, href, Icon]) => {
             const active =

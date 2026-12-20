@@ -61,7 +61,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   });
   // prettier-ignore
   const {
-    externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
@@ -85,7 +85,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     setPlacements,
     networkPricing,
   });
-  const financeSkipped = !externalSale && skipPlacementFinance;
+  const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
   const effectiveChannelIds = useMemo(
     () =>
@@ -348,7 +348,8 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
             ? normalizedContact
             : advertiserTelegram.trim() || undefined,
         advertiserContact: normalizedContact || undefined,
-        origin: saleOrigin,
+        ...(leads ? { dealKind: "LEADS" as const } : {}),
+        origin: leads ? undefined : saleOrigin,
         assignedMemberId: assignedMemberId || null,
         financeSkipped,
         accountId: financeSkipped ? undefined : accountId,
@@ -439,7 +440,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     );
   // prettier-ignore
   return {
-    externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,

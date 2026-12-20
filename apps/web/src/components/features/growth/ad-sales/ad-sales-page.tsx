@@ -13,6 +13,7 @@ import { Button, PageHeader } from "@/components/ui/primitives";
 import { AdSaleModal } from "@/components/features/growth/ad-sales/ad-sale-modal";
 import { AdSalesWorkspaceHero } from "@/components/features/growth/ad-sales/ad-sales-workspace-hero";
 import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-calendar-tab";
+import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
@@ -71,6 +72,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(
     requestedSaleId,
   );
+  const [payLeadsOpen, setPayLeadsOpen] = useState(false);
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
     () => searchParams.get("open") === "sell",
   );
@@ -107,7 +109,7 @@ useEffect(() => {
       pathname.startsWith("/ad-sales/pricing") ||
       pathname.startsWith("/ad-sales/analytics")
     ) {
-      router.replace(tabRouteMap.calendar);
+      router.replace(tabRouteMap.sales);
     }
   }, [pathname, router]);
 const { data: settings } = useQuery({
@@ -354,6 +356,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         advertiserName: payload.advertiserName,
         advertiserTelegram: payload.advertiserTelegram,
         advertiserContact: payload.advertiserContact,
+        dealKind: payload.dealKind,
         origin: payload.origin,
         settlementCurrency: payload.paymentCurrency,
         assignedMemberId: payload.assignedMemberId,
@@ -654,6 +657,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           settings={settings}
           rates={rates}
           onOpenSale={setSelectedSaleId}
+          onPayLeads={() => setPayLeadsOpen(true)}
           onDeleteSale={async (sale) => {
             // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
             await saleAction.run(
@@ -678,6 +682,9 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
             );
           }}
         />
+      ) : null}
+      {payLeadsOpen ? (
+        <PayLeadsModal onClose={() => setPayLeadsOpen(false)} />
       ) : null}
       <AdSalesCheckoutDialogs
         adSaleModalOpen={adSaleModalOpen}
