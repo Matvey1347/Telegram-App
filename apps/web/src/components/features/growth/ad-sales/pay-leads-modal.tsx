@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal, Input, Select } from "@/components/ui/primitives";
 import { useModalAction } from "@/hooks/use-modal-action";
@@ -33,11 +34,22 @@ export function PayLeadsModal({
   const currency = active.find((a) => a.id === accountId)?.currency ?? "";
   const unpaid = useQuery({
     queryKey: ["telegram-ad-sales", "unpaid-leads"],
-    queryFn: () =>
-      telegramAdSalesApi.listSalesPage({ unpaidLeads: "true", page: 1, pageSize: 100 }),
+    queryFn: async () => {
+      const items: TelegramAdSaleListItem[] = [];
+      for (let page = 1; page <= 50; page += 1) {
+        const result = await telegramAdSalesApi.listSalesPage({
+          unpaidLeads: "true",
+          page,
+          pageSize: 100,
+        });
+        items.push(...result.items);
+        if (!result.pagination?.hasNextPage) break;
+      }
+      return items;
+    },
     staleTime: 0,
   });
-  const deals = (unpaid.data?.items ?? []).filter(
+  const deals = (unpaid.data ?? []).filter(
     (sale) => sale.settlementCurrency === currency,
   );
   const dealIds = new Set(deals.map((sale) => sale.id));

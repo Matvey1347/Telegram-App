@@ -30,7 +30,28 @@ const accounts = [
 ] as never;
 
 describe("PayLeadsModal", () => {
+  it("loads every page of unpaid lead deals", async () => {
+    api.listSalesPage
+      .mockResolvedValueOnce({
+        items: [{ id: "s1", advertiserName: "Ann", settlementCurrency: "EUR" }],
+        pagination: { hasNextPage: true },
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: "s3", advertiserName: "Cid", settlementCurrency: "EUR" }],
+        pagination: { hasNextPage: false },
+      });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal accounts={accounts} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Cid");
+    expect(screen.getByText("Ann")).toBeTruthy();
+    expect(api.listSalesPage.mock.calls[1][0]).toMatchObject({ page: 2 });
+  });
+
   it("shows only same-currency deals, a live total, and posts one payment", async () => {
+    api.listSalesPage.mockReset();
     api.listSalesPage.mockResolvedValue({
       items: [
         { id: "s1", advertiserName: "Ann", settlementCurrency: "EUR" },
