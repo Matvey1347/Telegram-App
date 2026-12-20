@@ -733,9 +733,15 @@ export class WorkspaceMembersService {
   async remove(userId: string, memberId: string) {
     const current = await this.requireManager(userId);
     return this.prisma.$transaction(async (tx) => {
-      // Serialise owner-changing writes per workspace: count and write must
-      // not interleave with another owner removal/demotion.
-      await this.lockWorkspace(tx, current.workspaceId);
+      // Only owner removal can break the last-owner invariant: serialise
+      // those per workspace; ordinary members are deleted without the lock.
+      const target = await tx.workspaceMember.findFirst({
+        where: { id: memberId, workspaceId: current.workspaceId },
+        select: { role: true },
+      });
+      if (target?.role === WorkspaceRole.owner) {
+        await this.lockWorkspace(tx, current.workspaceId);
+      }
       const actor = await tx.workspaceMember.findFirst({
         where: {
           workspaceId: current.workspaceId,
@@ -768,6 +774,15 @@ export class WorkspaceMembersService {
           throw new ForbiddenException('Cannot remove the last owner');
       }
 
+      if (target?.role !== WorkspaceRole.owner) {
+        // Promoted to owner since the unlocked read: never delete unlocked.
+        const removed = await tx.workspaceMember.deleteMany({
+          where: { id: memberId, role: { not: WorkspaceRole.owner } },
+        });
+        if (!removed.count)
+          throw new ConflictException('Member role changed, retry');
+        return member;
+      }
       return tx.workspaceMember.delete({ where: { id: memberId } });
     });
   }

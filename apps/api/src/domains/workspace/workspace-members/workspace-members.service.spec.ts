@@ -312,4 +312,50 @@ describe('WorkspaceMembersService create identity', () => {
       expect.objectContaining({ id: 'role-reviewer', name: 'Reviewer' }),
     );
   });
+
+  describe('WorkspaceMembersService remove locking', () => {
+    const build = (targetRole: WorkspaceRole) => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        workspaceMember: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce({ role: targetRole })
+            .mockResolvedValue({ id: 'm1', role: targetRole }),
+          count: jest.fn().mockResolvedValue(2),
+          delete: jest.fn().mockResolvedValue({ id: 'm1' }),
+          deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const prisma = {
+        $transaction: jest.fn((cb: (client: typeof tx) => unknown) => cb(tx)),
+      };
+      const workspaceService = {
+        requireWorkspaceRole: jest
+          .fn()
+          .mockResolvedValue({ workspaceId: 'w1', role: WorkspaceRole.owner }),
+      };
+      return {
+        tx,
+        service: new WorkspaceMembersService(
+          prisma as never,
+          workspaceService as never,
+        ),
+      };
+    };
+
+    it('does not lock the workspace when removing an ordinary member', async () => {
+      const { service, tx } = build(WorkspaceRole.member);
+      await service.remove('u1', 'm1');
+      expect(tx.$queryRaw).not.toHaveBeenCalled();
+      expect(tx.workspaceMember.deleteMany).toHaveBeenCalled();
+    });
+
+    it('locks the workspace before removing an owner', async () => {
+      const { service, tx } = build(WorkspaceRole.owner);
+      await service.remove('u1', 'm1');
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.workspaceMember.delete).toHaveBeenCalled();
+    });
+  });
 });
