@@ -16,3 +16,13 @@ it("clears the persisted query cache when the API answers 401", async () => {
   await expect(api.get("/auth/me")).rejects.toBeTruthy();
   expect(localStorage.getItem(QUERY_PERSIST_STORAGE_KEY)).toBeNull();
 });
+
+it("does not re-persist the cache once the session is gone", async () => {
+  const { sessionGatedStorage } = await import("@/providers/query-provider");
+  const gated = sessionGatedStorage(localStorage);
+  gated.setItem("k", "v");
+  expect(localStorage.getItem("k")).toBeNull();
+  localStorage.setItem("telegram_system_access_token", "t");
+  gated.setItem("k", "v");
+  expect(localStorage.getItem("k")).toBe("v");
+});

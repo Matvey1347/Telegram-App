@@ -252,4 +252,20 @@ describe("WorkspaceMembersSection", () => {
     await user.click(await screen.findByRole("button", { name: "Remove member" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith("member-2"));
   });
+
+  it("keeps the dialog open when removing a member fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(workspaceMembersApi, "list").mockResolvedValue([
+      { id: "member-1", role: "owner", isCurrentUser: true, isHidden: false, user: { name: "Alice", email: "a@example.com" }, assignedTelegramUserAccounts: [] },
+      { id: "member-2", role: "member", isCurrentUser: false, isHidden: false, user: { name: "Bob", email: "b@example.com" }, assignedTelegramUserAccounts: [] },
+    ] as never);
+    const remove = vi.spyOn(workspaceMembersApi, "remove").mockRejectedValue(new Error("boom"));
+    renderSection();
+    await user.click(await screen.findByRole("tab", { name: /Other members/ }));
+    await user.click(await screen.findByRole("button", { name: "Actions for Bob" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove member" }));
+    await user.click(await screen.findByRole("button", { name: "Remove member" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
 });

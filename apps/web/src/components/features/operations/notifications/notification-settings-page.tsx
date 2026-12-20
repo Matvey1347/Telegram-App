@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, ExternalLink, Link2, Link2Off, RefreshCw, UsersRound } from "lucide-react";
@@ -33,6 +34,7 @@ export function NotificationSettingsPage() {
   const queryClient = useQueryClient();
   const [groupLink, setGroupLink] = useState<LinkCode | null>(null);
   const [accountLink, setAccountLink] = useState<LinkCode | null>(null);
+  const t = useOptionalI18n()?.t;
   const [confirmDisconnect, setConfirmDisconnect] = useState<"account" | "group" | null>(null);
   const me = useQuery({ queryKey: authKeys.me(), queryFn: authApi.me });
   const workspaceId = me.data?.workspace.id ?? "";
@@ -346,9 +348,13 @@ export function NotificationSettingsPage() {
       <ConfirmActionModal
         open={confirmDisconnect !== null}
         onClose={() => setConfirmDisconnect(null)}
-        entityName={confirmDisconnect === "group" ? "отключить группу уведомлений" : "отключить аккаунт уведомлений"}
-        label={confirmDisconnect === "group" ? "Отключить группу" : "Отключить аккаунт"}
-        description="Уведомления перестанут приходить, пока вы не подключите получателя снова."
+        entityName={confirmDisconnect === "group"
+          ? (t?.("common.confirm.disconnectGroup.question") ?? "отключить группу уведомлений")
+          : (t?.("common.confirm.disconnectAccount.question") ?? "отключить аккаунт уведомлений")}
+        label={confirmDisconnect === "group"
+          ? (t?.("common.confirm.disconnectGroup.label") ?? "Отключить группу")
+          : (t?.("common.confirm.disconnectAccount.label") ?? "Отключить аккаунт")}
+        description={t?.("common.confirm.disconnectNotifications.description") ?? "Уведомления перестанут приходить, пока вы не подключите получателя снова."}
         onConfirm={() =>
           confirmDisconnect === "group"
             ? disconnectGroup.mutateAsync()
