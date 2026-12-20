@@ -26,7 +26,7 @@ const ch = (
   id,
   title,
   avatarPresentation: null,
-  admitted: day1 ? 500 : 120,
+  admitted: day1 ? 100 : 20,
   reachedAt: day1 ? "2026-12-01T10:00:00.000Z" : null,
   day1,
   week,
@@ -47,9 +47,17 @@ function show(data: DashboardIntakeTest) {
 describe("IntakeTest", () => {
   beforeEach(() => vi.resetAllMocks());
 
-  it("shows only the channels with progress until every channel reached 500", async () => {
+  it("uses the API sample for the title, progress and comparison headings", async () => {
+    show({ sample: 137, startedAt: "2026-12-02T10:00:00.000Z", missing: [], channels: [ch("a", "Канал", win(1, 1, 1))] });
+    expect(await screen.findByText("Тест: впуск 137 заявок")).toBeTruthy();
+    expect(screen.getByText(/Впущено: 100 \/ 137/)).toBeTruthy();
+    expect(screen.getByText("Первый день после 137 заявок")).toBeTruthy();
+    expect(screen.getByText("Первая неделя после 137 заявок")).toBeTruthy();
+  });
+
+  it("shows only the channels with progress until every channel reached 100", async () => {
     show({
-      sample: 500,
+      sample: 100,
       startedAt: null,
       missing: [],
       channels: [
@@ -58,15 +66,15 @@ describe("IntakeTest", () => {
         ch("c", "Фрейдзона", null),
       ],
     });
-    expect((await screen.findAllByText(/Впущено: 120 \/ 500/)).length).toBe(2);
-    expect(screen.getByText(/Впущено: 500 \/ 500/)).toBeTruthy();
+    expect((await screen.findAllByText(/Впущено: 20 \/ 100/)).length).toBe(2);
+    expect(screen.getByText(/Впущено: 100 \/ 100/)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByText(/стартует автоматически/)).toBeNull();
   });
 
-  it("shows the comparison for the first day and the week once all three reached 500", async () => {
+  it("shows the comparison for the first day and the week once all three reached 100", async () => {
     show({
-      sample: 500,
+      sample: 100,
       startedAt: "2026-12-02T10:00:00.000Z",
       missing: [],
       channels: [
