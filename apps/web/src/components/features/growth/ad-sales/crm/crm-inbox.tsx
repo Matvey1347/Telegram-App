@@ -16,6 +16,8 @@ import { useCrmConversationArchive } from "./use-crm-conversation-archive";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
 import { useCrmChatSelection } from "./use-crm-chat-selection";
+import { CrmBulkBar } from "./crm-bulk-bar";
+import { CrmBulkDeleteDialog } from "./crm-bulk-delete-dialog";
 import type { ConversationSwipeActions } from "@/components/chat/conversation-swipe-row";
 import { CrmInboxPreview } from "./crm-inbox-preview";
 import { crmStatusColumns, crmStatusTone } from "./crm-status-presentation";
@@ -62,6 +64,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     const timer = window.setTimeout(() => setDeletionNotice(null), 5_000);
     return () => window.clearTimeout(timer);
   }, [deletionNotice]);
+  const [bulkChats, setBulkChats] = useState<Array<{ id: string; title: string }> | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), staleTime: 60_000 });
   const fallbackTags = useQuery({
@@ -106,6 +109,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     const unique = new Map((list.data?.pages.flatMap((page) => page.items) ?? []).map((item) => [item.id, item]));
     return [...unique.values()].sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || b.id.localeCompare(a.id));
   }, [list.data]);
+  const selectedItems = useMemo(() => items.filter((item) => selection.ids.has(item.id)), [items, selection.ids]);
   const chatItems = useMemo(() => items.map(toChatConversation), [items]);
   const detail = useQuery({
     queryKey: telegramCrmKeys.conversationDetail(conversationId ?? "none"),
@@ -234,6 +238,9 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         }}
         emptyText="Чатов с такими параметрами нет." errorText="Не удалось загрузить чаты."
         hasMore={!loadAll && list.hasNextPage} loadingMore={list.isFetchingNextPage} onLoadMore={() => void list.fetchNextPage({ cancelRefetch: false })} />
+      {selection.active && <CrmBulkBar selectedCount={selectedItems.length}
+        readTargets={(selectedItems.length ? selectedItems : items).filter((item) => item.unreadCount > 0).map((item) => item.id)}
+        canDelete={canSendManual && selectedItems.every(canEditItem)} onDelete={() => setBulkChats(selectedItems.map((item) => ({ id: item.id, title: crmConversationTitle(item) })))} />}
       </div>
     </div>} thread={conversationId ? <CrmInboxConversation key={conversationId} conversationId={conversationId} peerId={peerId} detailsOpen={detailsOpen}
       canSendManual={canSendManual} displayName={selectedItem ? crmConversationTitle(selectedItem) : undefined} photoUrl={selectedItem?.peer.photoUrl} onBack={back} onOpenDetails={openDetails} /> : <div className="m-auto p-6 text-center"><Inbox size={36} className="mx-auto mb-4 text-neutral-600" /><h2 className="text-lg font-medium text-neutral-200">Your conversations, in one place</h2><p className="mt-2 text-sm text-neutral-500">Choose a conversation to read or reply.</p></div>}
@@ -246,6 +253,12 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu} initialSubmenu={menu.submenu}
       onDelete={canEditMenu && canSendManual ? () => setDeleteTarget({ id: menu.id, title: crmConversationTitle(menuItem) }) : undefined}
       onPreview={() => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
+    {bulkChats && <CrmBulkDeleteDialog chats={bulkChats}
+      onClose={() => setBulkChats(null)} onFinished={(confirmed) => {
+        if (conversationId && confirmed.includes(conversationId)) { navigated.current = false; detailNavigated.current = false; window.history.replaceState(null, "", "/ad-sales/inbox"); }
+        setPreviewId((current) => current && confirmed.includes(current) ? null : current);
+        if (confirmed.length) selection.exit();
+      }} />}
     {deleteTarget && <CrmDeleteConversationDialog key={deleteTarget.id} {...deleteTarget}
       onClose={() => setDeleteTarget(null)} onConfirmed={(state) => {
         if (state === "IGNORED" && conversationId === deleteTarget.id) {
