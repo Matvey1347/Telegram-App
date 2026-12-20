@@ -3,7 +3,7 @@ id: 227
 title: Единый UX сохранения в модалках: Groshly: долги, регулярные платежи, инвестиции, история накоплений
 project: groshly
 stage: 2
-status: accepting
+status: done
 order: 227
 depends: [210]
 links: задача 210 (примитивы), docs/design-system/FORM_PATTERNS.md «Create, save and delete feedback»
@@ -30,3 +30,7 @@ estimate: 3
 
 
 Срез 1 (PR этой ветки): investment-action-modal, investment-editor (+родители), debt-editor. Остаток вынесен в задачу 235. Read-only окна истории (`finance-regular-payment-history`, `finance-savings-history`) правок не требуют.
+
+## Приёмка — 2026-12-20
+
+Проверено: 2026-12-20 UTC, версия 9cddd5fc16885cb88495f2ecc705901e21231f0c; health API, Nexeloq web и Groshly: ok, коммит PR входит в версию деплоя. Локально finance-web: 107 файлов, 687 тестов прошли; три e2e на одноразовой PostgreSQL 17 прошли, база удалена. Компонентные тесты финансового интерфейса прошли в общем прогоне; e2e долга прошёл. Ручная проверка всех состояний окон инвестиций и долга не выполнялась. Данные на проде не создавались. Принято по совокупности проверок решением координатора.
