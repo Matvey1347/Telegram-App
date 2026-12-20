@@ -148,6 +148,18 @@ describe('TelegramCrmInitialSyncService', () => {
 
     await service.run('user-1', 'account-1');
 
+    const where = {
+      mtprotoAccountId_workspaceId: {
+        mtprotoAccountId: 'account-1',
+        workspaceId: 'workspace-1',
+      },
+    };
+    expect(
+      callArgument(prisma.telegramCrmAccountSyncState.upsert),
+    ).toMatchObject({ where });
+    expect(
+      callArgument(prisma.telegramCrmAccountSyncState.update),
+    ).toMatchObject({ where });
     expect(events.emit.mock.calls.map(([event]) => event.phase)).toEqual([
       'STARTED',
       'RUNNING',
