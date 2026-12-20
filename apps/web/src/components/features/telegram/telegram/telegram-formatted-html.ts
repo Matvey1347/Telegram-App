@@ -1,3 +1,5 @@
+import { sanitizeTelegramHtml } from "./telegram-html-sanitizer";
+
 const escapeHtml = (value: string) =>
   value
     .replace(/&/g, "&amp;")
@@ -6,7 +8,7 @@ const escapeHtml = (value: string) =>
     .replace(/"/g, "&quot;");
 
 export function normalizeTelegramFormattedHtml(html: string, copyCodeLabel: string) {
-  return html
+  return sanitizeTelegramHtml(html)
     .replace(
       /<blockquote\s+expandable(?:=(['"])?.*?\1)?\s*>/gi,
       '<blockquote class="expandable">',
