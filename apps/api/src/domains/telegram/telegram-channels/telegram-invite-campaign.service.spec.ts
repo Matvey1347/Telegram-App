@@ -52,4 +52,23 @@ describe('TelegramInviteCampaignService.recalculateCampaignMetricsById', () => {
     expect(prisma.adCampaign.update).not.toHaveBeenCalled();
     expect(prisma.telegramInviteLink.findMany).not.toHaveBeenCalled();
   });
+  it('detach of a workspace B link leaves campaign A untouched', async () => {
+    const { prisma, service } = build();
+    (prisma as any).telegramInviteLink.findFirst = jest
+      .fn()
+      .mockResolvedValue({ id: 'l1', adCampaignId: 'c1' });
+    const persistence = {
+      updateInviteLinkWithRequestedCountFallback: jest
+        .fn()
+        .mockResolvedValue({ id: 'l1' }),
+    };
+    const support = { workspace: jest.fn().mockResolvedValue('B') };
+    const detaching = new TelegramInviteCampaignService(
+      prisma as never,
+      support as never,
+      persistence as never,
+    );
+    await detaching.detachInviteLinkCampaign('user-b', 'l1');
+    expect(prisma.adCampaign.update).not.toHaveBeenCalled();
+  });
 });
