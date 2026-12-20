@@ -3,12 +3,17 @@ import { BadRequestException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreateTransactionDto, UpdateTransactionDto } from './dto';
+import { TransactionInvestmentSyncService } from './transaction-investment-sync.service';
 import { TransactionsService } from './transactions.service';
 
 const category = { id: 'cat-1', type: 'income', key: 'other', name: 'Other' };
 const date = new Date('2026-12-01T00:00:00.000Z');
 
-function makeService(accountCurrency = 'USD', primaryCurrency = 'UAH') {
+function makeService(
+  accountCurrency = 'USD',
+  primaryCurrency = 'UAH',
+  policyCategory = category,
+) {
   const existing = {
     id: 'tx-1',
     workspaceId: 'ws-1',
@@ -64,7 +69,7 @@ function makeService(accountCurrency = 'USD', primaryCurrency = 'UAH') {
     { getRate } as never,
     { ensureSystemCategories: jest.fn() } as never,
     undefined,
-    { validate: jest.fn().mockResolvedValue(category) } as never,
+    { validate: jest.fn().mockResolvedValue(policyCategory) } as never,
     sync,
   );
   return { prisma, service, getRate, sync };
@@ -144,6 +149,46 @@ describe('transaction exchange rate', () => {
   });
 });
 
+describe('linked investment contribution', () => {
+  it('copies the preserved rate and equivalent to the contribution', async () => {
+    const { prisma, service } = makeService('USD', 'UAH', {
+      ...category,
+      key: 'investment',
+    });
+    const investment = { upsert: jest.fn() };
+    Object.assign(prisma, { investment });
+    const row = {
+      id: 'tx-1',
+      workspaceId: 'ws-1',
+      accountId: 'account-1',
+      memberId: 'member-1',
+      amount: 100,
+      currency: 'USD',
+      exchangeRateToPrimary: 40,
+      amountInPrimaryCurrency: 4000,
+      date,
+      description: 'new',
+    };
+    prisma.transaction.update.mockImplementation(
+      (input: { data: Record<string, unknown> }) =>
+        Promise.resolve({ ...row, ...input.data }),
+    );
+    Object.assign(service, {
+      transactionInvestmentSync: new TransactionInvestmentSyncService(),
+    });
+    prisma.transaction.findFirst.mockResolvedValue({
+      ...(await prisma.transaction.findFirst()),
+      memberId: 'member-1',
+    });
+    await service.update('u', 'tx-1', { description: 'new' });
+    const call = investment.upsert.mock.calls[0] as [
+      { update: Record<string, unknown> },
+    ];
+    expect(call[0].update.exchangeRateToPrimary).toBe(40);
+    expect(call[0].update.amountInPrimaryCurrency).toBe(4000);
+  });
+});
+
 describe('transaction DTO exchange rate', () => {
   const errors = (cls: new () => object, rate: unknown) =>
     validateSync(
@@ -164,6 +209,7 @@ describe('transaction DTO exchange rate', () => {
       expect(errors(cls, -1)).not.toEqual([]);
       expect(errors(cls, 1)).toEqual([]);
       expect(errors(cls, 0.025)).toEqual([]);
+      expect(errors(cls, null)).not.toEqual([]);
       expect(errors(cls, undefined)).toEqual([]);
     },
   );
