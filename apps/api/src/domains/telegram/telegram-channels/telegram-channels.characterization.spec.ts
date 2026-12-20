@@ -198,7 +198,7 @@ describe('TelegramChannelsService characterization seams', () => {
         syncIncludeManagedPosts: true,
         syncIncludeAudienceSnapshot: true,
       };
-      service['findOne'].mockResolvedValue(saved);
+      (service['findOne'] as jest.Mock).mockResolvedValue(saved);
       service['resolveSyncSelection'].mockReturnValue({
         syncIncludePublicInfo: false,
         syncIncludeInviteLinks: false,
