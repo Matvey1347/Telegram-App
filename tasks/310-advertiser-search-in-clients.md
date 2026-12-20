@@ -3,7 +3,7 @@ id: 310
 title: CRM: поиск рекламодателей внутри клиентов
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 310
 depends: []
 links: слова владельца 2026-12-19; issue #1033
