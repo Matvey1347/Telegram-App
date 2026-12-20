@@ -4,7 +4,7 @@ title: Дашборд, метрики по каналам: зелёный/кра
 project: nexeloq
 stage: 1
 origin: owner
-status: accepting
+status: done
 order: 316
 depends: []
 links: слова владельца 2026-12-19, PR #1030
