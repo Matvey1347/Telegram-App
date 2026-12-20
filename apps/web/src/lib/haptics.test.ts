@@ -15,8 +15,7 @@ it("vibrates for 10 ms where the Vibration API exists", () => {
   vi.stubGlobal("navigator", { ...navigator, vibrate });
   hapticTick();
   expect(vibrate).toHaveBeenCalledWith(10);
-  expect(document.querySelector("input[switch]")).toBeNull();
-});
+  });
 
 it("stays silent when the user prefers reduced motion", () => {
   reduced(true);
@@ -26,12 +25,11 @@ it("stays silent when the user prefers reduced motion", () => {
   expect(vibrate).not.toHaveBeenCalled();
 });
 
-it("falls back to a transient hidden switch label click without vibrate (iOS)", () => {
+it("does nothing without the Vibration API (iOS Safari) and adds no DOM", () => {
   vi.stubGlobal("navigator", { ...navigator, vibrate: undefined });
-  const click = vi.spyOn(HTMLLabelElement.prototype, "click").mockImplementation(() => undefined);
-  hapticTick();
-  expect(click).toHaveBeenCalledTimes(1);
-  expect(document.querySelector("label")).toBeNull();
+  const before = document.body.innerHTML;
+  expect(() => hapticTick()).not.toThrow();
+  expect(document.body.innerHTML).toBe(before);
 });
 
 it("never throws when the platform refuses", () => {

@@ -45,3 +45,36 @@ it("toggles the focused row with Space while selecting", () => {
   fireEvent.keyDown(screen.getByLabelText("Conversation list"), { key: " " });
   expect(onToggle).toHaveBeenCalledWith("a");
 });
+
+it("keeps a real keyboard path: one tab stop, arrows move focus to the row, Space toggles it", () => {
+  vi.useRealTimers();
+  const onToggle = vi.fn();
+  render(<ConversationList items={items} onSelect={vi.fn()}
+    selection={{ active: true, selectedIds: new Set(["b"]), onToggle, onLongPress: vi.fn() }} />);
+  const [first, second] = screen.getAllByRole("checkbox");
+  expect(first).toHaveAttribute("tabindex", "0");
+  expect(second).toHaveAttribute("tabindex", "-1");
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowDown" });
+  expect(second).toHaveFocus();
+  expect(second).toHaveAttribute("aria-checked", "true");
+  fireEvent.keyDown(second, { key: " " });
+  expect(onToggle).toHaveBeenCalledWith("b");
+});
+
+it("ignores a touch that scrolls away and never opens the chat after a long press", () => {
+  const onLongPress = vi.fn();
+  const onSelect = vi.fn();
+  render(<ConversationList items={items} onSelect={onSelect}
+    selection={{ active: false, selectedIds: new Set(), onToggle: vi.fn(), onLongPress }} />);
+  const row = screen.getAllByRole("option")[0];
+  touch(row, "pointerdown");
+  fireEvent(row, Object.assign(new Event("pointermove", { bubbles: true }), { pointerType: "touch", isPrimary: true, clientX: 5, clientY: 60 }));
+  act(() => { vi.advanceTimersByTime(600); });
+  expect(onLongPress).not.toHaveBeenCalled();
+  touch(row, "pointerdown");
+  act(() => { vi.advanceTimersByTime(500); });
+  expect(onLongPress).toHaveBeenCalledWith("a");
+  fireEvent.click(row);
+  expect(onSelect).not.toHaveBeenCalled();
+});

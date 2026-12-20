@@ -133,6 +133,13 @@ export function ConversationList({
     return () => window.clearTimeout(timer);
   }, [preloadPages, error, hasMore, loadingMore, onLoadMore, items.length]);
 
+  useEffect(() => {
+    if (!selecting || !focusedId) return;
+    const index = items.findIndex((item) => item.id === focusedId);
+    const row = listRef.current?.querySelector<HTMLElement>(`[id="${listId}-${index}"]`);
+    if (row && row !== row.ownerDocument.activeElement) row.focus({ preventScroll: true });
+  }, [selecting, focusedId, items, listId, start, end]);
+
   const changeSwipe = (nextId: string | null) => {
     const listbox = listRef.current;
     const focused = listbox?.ownerDocument.activeElement;
@@ -211,7 +218,7 @@ export function ConversationList({
           role={selecting ? "group" : "listbox"}
           aria-label="Conversation list"
           aria-activedescendant={!selecting && activeIndex >= start && activeIndex < end ? `${listId}-${activeIndex}` : undefined}
-          tabIndex={0}
+          tabIndex={selecting && activeIndex >= start && activeIndex < end ? -1 : 0}
           onKeyDown={navigate}
           className="relative outline-offset-[-2px]"
           style={{ height: items.length * rowHeight }}
@@ -231,7 +238,8 @@ export function ConversationList({
                   aria-checked={selecting ? checked : undefined}
                   aria-posinset={index + 1}
                   aria-setsize={items.length}
-                  tabIndex={-1}
+                  tabIndex={selecting && index === activeIndex ? 0 : -1}
+                  onFocus={selecting ? () => setFocusedId(item.id) : undefined}
                   onPointerDown={selection || onContextMenu || onPreview ? (event) => {
                     if (selecting) return;
                     const point = { x: event.clientX, y: event.clientY };

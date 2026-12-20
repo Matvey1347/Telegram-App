@@ -13,6 +13,8 @@ import Link from "next/link";
 import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 import { CrmConversationMenu } from "./crm-conversation-menu";
 import { useCrmConversationArchive } from "./use-crm-conversation-archive";
+import { authApi } from "@/lib/api";
+import { authKeys } from "@/lib/query-keys";
 import { useCrmChatSelection } from "./use-crm-chat-selection";
 import type { ConversationSwipeActions } from "@/components/chat/conversation-swipe-row";
 import { CrmInboxPreview } from "./crm-inbox-preview";
@@ -96,7 +98,8 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     tagId: tagId || undefined,
     limit: 100,
   }), [status, tagId, debouncedSearch, unread, archived]);
-  const selection = useCrmChatSelection(JSON.stringify(params));
+  const me = useQuery({ queryKey: authKeys.me(), queryFn: authApi.me, staleTime: 5 * 60_000 });
+  const selection = useCrmChatSelection(`${me.data?.workspace.id ?? ""}|${JSON.stringify(params)}`);
   const loadAll = !archived && !unread && !status && !tagId && !debouncedSearch;
   const list = useCrmInboxConversations(params, loadAll);
   const items = useMemo(() => {

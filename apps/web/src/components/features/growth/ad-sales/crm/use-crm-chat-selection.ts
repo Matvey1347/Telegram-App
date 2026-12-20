@@ -3,14 +3,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { hapticTick } from "@/lib/haptics";
 
+const fresh = (resetKey: string) => ({ resetKey, active: false, ids: new Set<string>() });
+
 /**
- * Telegram-style edit mode for the chat list. `resetKey` (filters, search,
- * workspace) leaves the mode, as does Escape.
+ * Telegram-style edit mode for the chat list. A different `resetKey` (workspace,
+ * filters, search) clears the mode and the selection for good, so returning to an
+ * earlier key never restores it. Escape also leaves the mode.
  */
 export function useCrmChatSelection(resetKey: string) {
-  const [state, setState] = useState({ resetKey, active: false, ids: new Set<string>() });
-  const live = state.resetKey === resetKey ? state : { resetKey, active: false, ids: new Set<string>() };
-  const exit = useCallback(() => setState({ resetKey, active: false, ids: new Set() }), [resetKey]);
+  const [state, setState] = useState(() => fresh(resetKey));
+  let live = state;
+  if (state.resetKey !== resetKey) {
+    live = fresh(resetKey);
+    setState(live);
+  }
+  const exit = useCallback(() => setState(fresh(resetKey)), [resetKey]);
   const toggle = useCallback((id: string) => setState((current) => {
     const ids = new Set(current.resetKey === resetKey ? current.ids : []);
     if (!ids.delete(id)) ids.add(id);
