@@ -3,6 +3,8 @@ import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { describe, expect, it, vi } from "vitest";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { formatDateTime } from "@/lib/date-format";
+import { I18nProvider } from "@/providers/i18n-provider";
+import russianAds from "@/i18n/locales/ru/ad-sales/common";
 
 vi.mock("@/providers/workspace-jobs-provider", () => ({
   useWorkspaceJob: () => ({ job: null }),
@@ -436,6 +438,20 @@ describe("CrossPromotionPlanCard", () => {
     ).toBeInTheDocument();
     if (!screen.queryByText("Delete")) openMenu();
     expect(screen.getByText("Continue scheduling")).toBeInTheDocument();
+  });
+
+  it("warns about an interrupted addition without offering to continue scheduling", () => {
+    render(<CrossPromotionPlanCard plan={{ ...plan, status: "DRAFT", lastError: "Scheduling was interrupted", additionInterrupted: true }} onEdit={vi.fn()} onDelete={vi.fn()} onResume={vi.fn()} />);
+    expect(screen.getByText(/may have been sent to Telegram/i)).toBeInTheDocument();
+    expect(screen.queryByText("This placement was not scheduled.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: `Actions for ${plan.title}` }));
+    expect(screen.queryByText("Continue scheduling")).not.toBeInTheDocument();
+  });
+
+  it("shows the interrupted-addition warning in Russian", () => {
+    render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": russianAds }}><CrossPromotionPlanCard plan={{ ...plan, additionInterrupted: true }} onEdit={vi.fn()} onDelete={vi.fn()} /></I18nProvider>);
+    expect(screen.getByRole("alert")).toHaveTextContent("Пост мог уйти в Telegram");
+    expect(screen.getByRole("alert")).toHaveTextContent("повтор недоступен до сверки");
   });
 
   it("has no move-time or refresh-invite-links items in the actions menu (R255)", () => {
