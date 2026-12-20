@@ -33,7 +33,7 @@ import {
   telegramAiPostingGenerationErrorReasons,
   telegramAiPostingSourceDiagnosticsFromError,
 } from './telegram-ai-posting-generation-outcome';
-import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingEditorialSelection, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
+import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingChronologicalUses, telegramAiPostingEditorialSelection, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
 import {
   telegramAiPostingPlanningContextText,
   telegramAiPostingPlanPrompt,
@@ -334,7 +334,7 @@ export class TelegramAiPostingGeneratorService {
         take: 8,
         select: { publications: true },
       })) ?? [];
-    const previousDrafts = previousRuns.flatMap((previousRun) => {
+    const previousDrafts = previousRuns.flatMap((previousRun, runIndex) => {
       const decoded = decodeAiPostingRunPublications(previousRun.publications);
       return decoded.publications.flatMap((value) => {
         if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -347,6 +347,7 @@ export class TelegramAiPostingGeneratorService {
             text: typeof post.text === 'string' ? post.text.slice(0, 500) : '',
             imageSearchQuery: typeof post.imageSearchQuery === 'string' ? post.imageSearchQuery.slice(0, 120) : '',
             editorialMetadata: post.editorialMetadata,
+            runIndex,
           },
         ];
       });
@@ -407,10 +408,12 @@ export class TelegramAiPostingGeneratorService {
     };
     const { invoke } = createTelegramAiPostingInvocation({ ...invocationContext, operations: planningOperations });
     try {
-      const recent = previousDrafts.flatMap(({ editorialMetadata }) =>
-        editorialMetadata && typeof editorialMetadata === 'object' ? [editorialMetadata] : [],
+      const recent = telegramAiPostingChronologicalUses(
+        inventory?.usage ?? [],
+        previousDrafts.flatMap(({ editorialMetadata, runIndex }) =>
+          editorialMetadata && typeof editorialMetadata === 'object' ? [{ runIndex, use: editorialMetadata }] : [],
+        ),
       );
-      recent.push(...(inventory?.usage ?? []));
       const postcardProfile = telegramAiPostingPostcardProfile(channel?.title);
       const isPostcard = Boolean(postcardProfile);
       const holidayRubric = isPostcard && Array.isArray(generationConfig.rubrics)
