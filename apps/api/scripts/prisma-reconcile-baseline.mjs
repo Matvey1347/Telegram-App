@@ -320,16 +320,35 @@ async function finishFreshInstall(client) {
 }
 
 async function bootstrapFreshDatabase(client) {
-  console.log('Applying the squashed schema baseline to the fresh database...');
+  const resumed = await tableExists(client, freshInstallMarkerTable);
   await client.query(
     `CREATE TABLE IF NOT EXISTS "${freshInstallMarkerTable}" (started_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
   );
-  runPrisma([
-    'db',
-    'execute',
-    '--file',
-    resolve(apiDir, 'prisma/migrations', baselineMigration, 'migration.sql'),
-  ]);
+  if (resumed && (await tableExists(client, 'Workspace'))) {
+    // The baseline runs in one transaction, so its tables exist only if it
+    // committed completely; re-running the SQL would fail.
+    console.log('Baseline SQL already committed; recording it...');
+    await verifyPartialRemoteImportIndex(client);
+  } else {
+    console.log(
+      'Applying the squashed schema baseline to the fresh database...',
+    );
+    const baselineSql = readFileSync(
+      resolve(apiDir, 'prisma/migrations', baselineMigration, 'migration.sql'),
+      'utf8',
+    );
+    await client.query('BEGIN');
+    try {
+      await client.query(baselineSql);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  }
+  if (process.env.PRISMA_BASELINE_TEST_ABORT_AFTER_EXECUTE === '1') {
+    throw new Error('Simulated interruption after baseline execute.');
+  }
   runPrisma(['migrate', 'resolve', '--applied', baselineMigration]);
   // Test-only seam to reproduce an interruption right after the baseline resolve.
   if (process.env.PRISMA_BASELINE_TEST_ABORT_AFTER_RESOLVE === '1') {
