@@ -1,6 +1,19 @@
 import en from "@/i18n/locales/en/common";
 
 const common = {
+  "adSale.payLeads": "Оплатили заявки",
+  "adSale.pricePerLead": "Цена за заявку",
+  "adSale.recordPayment": "Записать оплату",
+  "adSale.noLeads": "Нет неоплаченных сделок на заявки",
+  "adSale.leadError": "Проверьте сделки, счёт и валюту и повторите попытку.",
+  "adSale.totalLeads": "Итого",
+  "adSale.selectedLeads": "Выбрано сделок · {count}",
+  "adSale.account": "Счёт",
+  "adSale.chooseAccount": "Выберите счёт",
+  "adSale.noAccount": "Нет активных счетов",
+  "adSale.paidDate": "Дата оплаты",
+  "adSale.paidTime": "Время оплаты",
+  "adSale.paymentHint": "Выберите счёт в валюте сделки. Для каждой сделки будет создано отдельное поступление.",
   "adSale.leads": "Заявки",
   "adSale.uncertain": "Сделка могла быть создана — проверьте список сделок.",
   "adSale.viewSales": "Открыть список сделок",

@@ -193,7 +193,7 @@ export function reconcileTelegramAdSaleCache(
       continue;
     }
 
-    if (params.search?.trim()) {
+    if (params.search?.trim() || params.unpaidLeads) {
       void queryClient.invalidateQueries({ queryKey, exact: true });
       continue;
     }

@@ -6,7 +6,7 @@ stage: 1
 status: in_progress
 order: 305
 depends: [304]
-links: слова владельца 2026-12-19
+links: слова владельца 2026-12-19; PR #1055
 origin: owner
 estimate: 5
 ---

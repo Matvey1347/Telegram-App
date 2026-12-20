@@ -1,6 +1,19 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const common = {
+  "adSale.payLeads": "Record lead payment",
+  "adSale.pricePerLead": "Price per lead",
+  "adSale.recordPayment": "Record payment",
+  "adSale.noLeads": "No unpaid lead deals",
+  "adSale.leadError": "Check selected deals, account and currency, then retry.",
+  "adSale.totalLeads": "Total",
+  "adSale.selectedLeads": "Selected deals · {count}",
+  "adSale.account": "Account",
+  "adSale.chooseAccount": "Select account",
+  "adSale.noAccount": "No active accounts",
+  "adSale.paidDate": "Paid date",
+  "adSale.paidTime": "Paid time",
+  "adSale.paymentHint": "Choose an account in the deal currency. One receipt will be recorded per deal.",
   "adSale.leads": "Leads",
   "adSale.uncertain": "The sale may have been created. Check the sales list.",
   "adSale.viewSales": "View sales",
