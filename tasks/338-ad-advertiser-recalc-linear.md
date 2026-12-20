@@ -4,7 +4,7 @@ title: Реклама: линейный пересчёт рекламодате�
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 338
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-11
