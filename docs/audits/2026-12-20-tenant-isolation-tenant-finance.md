@@ -1,37 +1,37 @@
-# Tenant isolation: tenant-finance (незавершённое ревью)
+# Tenant isolation: tenant-finance
 
-Всего: 82; ограничено ранее или до использования: 21; не из HTTP: 24; подтверждённых дыр: 0; не разобрано: 37. Отсутствие подтверждённых дыр не означает их отсутствия.
+Всего: 82; ограничено ранее или до использования: 55; не из HTTP: 27; подтверждённых дыр: 0; не разобрано: 0. Отсутствие подтверждённых дыр не означает их отсутствия.
 
-Проверка основана на исходном списке инвентаризации; остальные цепочки вызовов ещё не прослежены. Для связанных транзакций инвестиций необходимо отдельно подтвердить целостность связи.
+Проверка основана на исходном списке инвентаризации. Для связанных записей учитывается их происхождение из ранее ограниченной выборки; проверка не доказывает целостность уже повреждённых данных.
 
 | Вызов | Статус |
 |---|---|
 | `apps/api/src/domains/finance/finance-categories/finance-categories.service.ts:236` | Ограничено ранее: ID получены из выборки по workspaceId в finance-categories.service.ts:210. |
 | `apps/api/src/domains/finance/finance-categories/finance-categories.service.ts:288` | Ограничено ранее: выборка по workspaceId в finance-categories.service.ts:118. |
 | `apps/api/src/domains/finance/finance-categories/finance-categories.service.ts:322` | Ограничено ранее: выборка по workspaceId в finance-categories.service.ts:118. |
-| `apps/api/src/domains/finance/investments/investments.service.ts:271` | Не разобрано: цепочка вызовов не прослежена. |
+| `apps/api/src/domains/finance/investments/investments.service.ts:271` | Не из HTTP: InvestmentsController предоставляет только GET списка, а другие потребители InvestmentsService отсутствуют (investments.controller.ts:9–16; investments.module.ts:9). Связанная транзакция создаётся вместе с инвестицией в workspace: investments.service.ts:154,176. |
 | `apps/api/src/domains/finance/investments/investments.service.ts:288` | Ограничено ранее: investment.findFirst по id и workspaceId и requireOwnOrAny в investments.service.ts:208. |
-| `apps/api/src/domains/finance/investments/investments.service.ts:336` | Не разобрано: цепочка вызовов не прослежена. |
+| `apps/api/src/domains/finance/investments/investments.service.ts:336` | Не из HTTP: InvestmentsController предоставляет только GET списка, а другие потребители InvestmentsService отсутствуют (investments.controller.ts:9–16; investments.module.ts:9). Связанная транзакция создаётся вместе с инвестицией в workspace: investments.service.ts:154,176. |
 | `apps/api/src/domains/finance/investments/investments.service.ts:338` | Ограничено ранее: investment.findFirst по id и workspaceId и requireOwnOrAny в investments.service.ts:318. |
-| `apps/api/src/domains/finance/transactions/transaction-investment-sync.service.ts:43` | Не разобрано: цепочка вызовов не прослежена. |
-| `apps/api/src/domains/finance/transactions/transaction-investment-sync.service.ts:54` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ai/finance-ai-analytics.service.ts:174` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ai/finance-ai-analytics.service.ts:324` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ai/finance-ai-config.service.ts:148` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ai/finance-ai-config.service.ts:247` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ai/finance-ai-credential.service.ts:15` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ai/finance-ai.provider.ts:575` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/branding/finance-bot-branding.service.ts:43` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:204` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:225` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:315` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:451` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:464` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:484` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:497` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:524` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:539` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/chat-flows/finance-chat-flow.service.ts:551` | Не разобрано: цепочка вызовов не прослежена. |
+| `apps/api/src/domains/finance/transactions/transaction-investment-sync.service.ts:43` | Ограничено ранее: POST/PATCH transactions, transactions.controller.ts:31,40; создаваемая транзакция привязана к workspace, изменяемая найдена по id и workspaceId и проверена requireOwnOrAny (transactions.service.ts:253,303,319,480). |
+| `apps/api/src/domains/finance/transactions/transaction-investment-sync.service.ts:54` | Ограничено ранее: PATCH/DELETE transactions, transactions.controller.ts:40,47; транзакция найдена по id и workspaceId и проверена requireOwnOrAny (transactions.service.ts:303,319,495,512,529). |
+| `products/finance/api/ai/finance-ai-analytics.service.ts:174` | Ограничено ранее: reservationId создаётся сервером для идентичности сессии в finance-ultimate.service.ts:251,292; POST ultimate/ask, finance-ultimate.controller.ts:36–50. |
+| `products/finance/api/ai/finance-ai-analytics.service.ts:324` | Ограничено ранее: reservationId создаётся сервером для идентичности сессии в finance-ultimate.service.ts:64,170; POST ultimate/message, finance-ultimate.controller.ts:63–72. |
+| `products/finance/api/ai/finance-ai-config.service.ts:148` | Ограничено ранее: owner/admin и выбор config по workspaceId в finance-ai-config.service.ts:113,121; PATCH telegram-bots/finance/ai-config или :botId/finance/ai-config, finance-ai-config.controller.ts:29,41. |
+| `products/finance/api/ai/finance-ai-config.service.ts:247` | Ограничено ранее: validate/validateWorkspace выбирают config по workspaceId и проверяют owner/admin, finance-ai-config.service.ts:28,166,203; POST validate, finance-ai-config.controller.ts:35,54. |
+| `products/finance/api/ai/finance-ai-credential.service.ts:15` | Ограничено ранее: botIntegrationId поступает из сессии контроллера ultimate (finance-ultimate.controller.ts:53–61,197) либо контекста бота; конфигурация выбирается по workspaceId найденного бота, finance-ai-credential.service.ts:15–25. |
+| `products/finance/api/ai/finance-ai.provider.ts:575` | Ограничено ранее: reservation создаётся сервером для profileId и идентичности бота в finance-ai.provider.ts:505,520 и finance-entitlement.service.ts:264; POST ultimate/entry, finance-ultimate.controller.ts:53–61, либо обработчик бота. |
+| `products/finance/api/branding/finance-bot-branding.service.ts:43` | Не из HTTP: onModuleInit выполняет внутреннюю сверку runtime выбранной среды (finance-bot-branding.service.ts:28–35). |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:204` | Ограничено ранее: active проверяет profileId вместе с botIntegrationId и telegramBotUserId в finance-chat-flow.service.ts:523–537; ID берётся из результата. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176,230. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:225` | Ограничено ранее: active проверяет profileId вместе с botIntegrationId и telegramBotUserId в finance-chat-flow.service.ts:523–537; ID берётся из результата. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176,230. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:315` | Ограничено ранее: active проверяет profileId вместе с botIntegrationId и telegramBotUserId в finance-chat-flow.service.ts:523–537; ID берётся из результата. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176,230. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:451` | Ограничено ранее: active проверяет profileId вместе с botIntegrationId и telegramBotUserId в finance-chat-flow.service.ts:523–537; ID берётся из результата. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176,230. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:464` | Ограничено ранее: active проверяет profileId вместе с botIntegrationId и telegramBotUserId в finance-chat-flow.service.ts:523–537; ID берётся из результата. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176,230. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:484` | Ограничено ранее: active проверяет profileId вместе с botIntegrationId и telegramBotUserId в finance-chat-flow.service.ts:523–537; ID берётся из результата. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176,230. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:497` | Ограничено ранее: составной ключ бота и Telegram user; профиль получен сервером из пары этих идентичностей (finance-bot.service.ts:78–105,176), upsert finance-chat-flow.service.ts:497. Вход: Telegram webhook telegram-bot-runtime.controller.ts:29. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:524` | Ограничено после чтения до использования: active сравнивает profileId и проверяет botIntegrationId и telegramBotUserId, finance-chat-flow.service.ts:523–537. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:539` | Ограничено ранее: active проверяет profileId вместе с botIntegrationId и telegramBotUserId в finance-chat-flow.service.ts:523–537; ID берётся из результата. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176,230. |
+| `products/finance/api/chat-flows/finance-chat-flow.service.ts:551` | Ограничено ранее: active проверяет profileId вместе с botIntegrationId и telegramBotUserId в finance-chat-flow.service.ts:523–537; ID берётся из результата. Telegram webhook telegram-bot-runtime.controller.ts:29 → finance-bot.service.ts:78–105,176,230. |
 | `products/finance/api/chat-flows/finance-proposal.service.ts:101` | Ограничено после чтения до использования: belongsToInput проверяет profileId и идентичность (finance-proposal.service.ts:104,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
 | `products/finance/api/chat-flows/finance-proposal.service.ts:123` | Ограничено после чтения до использования: belongsToInput проверяет profileId (finance-proposal.service.ts:126,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
 | `products/finance/api/chat-flows/finance-proposal.service.ts:140` | Ограничено ранее: proposal проверен belongsToInput по profileId (finance-proposal.service.ts:123–127,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
@@ -39,19 +39,19 @@
 | `products/finance/api/chat-flows/finance-proposal.service.ts:189` | Ограничено ранее: proposal проверен belongsToInput по profileId (finance-proposal.service.ts:123–127,289); POST entry/:token/confirm, finance-ultimate.controller.ts:156. |
 | `products/finance/api/chat-flows/finance-proposal.service.ts:218` | Ограничено после чтения до использования: belongsToInput проверяет profileId (finance-proposal.service.ts:221,289); POST entry/:token/revise, finance-ultimate.controller.ts:173. |
 | `products/finance/api/chat-flows/finance-proposal.service.ts:280` | Ограничено ранее: candidate проверен belongsToInput по profileId (finance-proposal.service.ts:218–222,289); POST entry/:token/revise, finance-ultimate.controller.ts:173. |
-| `products/finance/api/chat-flows/finance-proposal.service.ts:424` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/identity/finance-consumer-session.service.ts:150` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/identity/finance-consumer-transfer.service.ts:88` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/identity/finance-consumer-transfer.service.ts:111` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/identity/finance-context.service.ts:103` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/identity/finance-context.service.ts:144` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/identity/finance-context.service.ts:173` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/investments/finance-investment-current.ts:28` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:134` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:143` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:170` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:171` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:176` | Не разобрано: цепочка вызовов не прослежена. |
+| `products/finance/api/chat-flows/finance-proposal.service.ts:424` | Ограничено при запросе: tokenHash и botIntegrationId + telegramBotUserId сессии, finance-proposal.service.ts:424; POST ultimate/entry/:token/cancel получает идентичность из requests.authenticate, finance-ultimate.controller.ts:184–191. Идентичность связывает профиль с ботом и пользователем. |
+| `products/finance/api/identity/finance-consumer-session.service.ts:150` | Ограничено ранее: используется серверная идентичность полученного контекста при выдаче сессии, finance-consumer-session.service.ts:48–49; POST auth получает контекст из проверенных Telegram-данных (finance.controller.ts:204–222). Читается только TTL бота. |
+| `products/finance/api/identity/finance-consumer-transfer.service.ts:88` | Ограничено до использования: вход по одноразовому токену, созданному для profileId аутентифицированной сессии (finance-consumer-transfer.service.ts:30,43); после чтения проверяются botIntegrationId, срок и однократное применение (строки 103–123). POST/GET auth/transfer, finance.controller.ts:348–377. |
+| `products/finance/api/identity/finance-consumer-transfer.service.ts:111` | Ограничено ранее: transfer выбран по токену и проверен botIntegrationId; updateMany требует тот же tokenHash, срок и неиспользованный статус (finance-consumer-transfer.service.ts:88–123). POST/GET auth/transfer, finance.controller.ts:348–377. |
+| `products/finance/api/identity/finance-context.service.ts:103` | Ограничено до использования: выбирается публично заданный активный Finance-бот и runtime текущей среды; до выдачи профиля fromInitData проверяет Telegram-данные (finance-context.service.ts:38–51,92–133; POST auth finance.controller.ts:204). Запрос нужен для самого входа. |
+| `products/finance/api/identity/finance-context.service.ts:144` | Ограничено ранее: Telegram user выбирается по выбранному боту и проверенному Telegram user id после проверки данных входа (finance-context.service.ts:38–51,137–149; POST auth finance.controller.ts:204). |
+| `products/finance/api/identity/finance-context.service.ts:173` | Ограничено ранее: existingUser выбран по боту и проверенному Telegram user id (finance-context.service.ts:38–51,144); POST auth finance.controller.ts:204. |
+| `products/finance/api/investments/finance-investment-current.ts:28` | Ограничено ранее: вызывающие пути выбирают investment по profileId: finance-investment-cash-flow.service.ts:105,147; finance-investment-valuation.service.ts:69,90; finance-investment.service.ts:282–287; связанные транзакции — finance-investment-transaction-mutation.ts:30,67. Контроллеры finance-investment.controller.ts и finance.controller.ts. |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:134` | Ограничено ранее: transaction выбран по id и profileId и его вложенный cashFlow получен из этой записи, finance-ledger.service.ts:383–412; инвестиция дополнительно выбрана по id и profileId, finance-investment-transaction-mutation.ts:113. PATCH transactions/:id, finance.controller.ts:598. |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:143` | Ограничено ранее: инвестиция найдена по id и profileId в finance-investment-transaction-mutation.ts:113; PATCH transactions/:id, finance.controller.ts:598. |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:170` | Ограничено ранее: transaction найден по id и profileId и повторно прочитан в транзакции, finance-investment-transaction-mutation.ts:30,67,168; DELETE transactions/:id, finance.controller.ts:611. |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:171` | Ограничено ранее: current выбран по id и profileId, finance-investment-transaction-mutation.ts:67,168; DELETE transactions/:id, finance.controller.ts:611. |
+| `products/finance/api/ledger/finance-investment-transaction-mutation.ts:176` | Ограничено ранее: investmentId получен из cashFlow транзакции, найденной по id и profileId, finance-investment-transaction-mutation.ts:30,67,168; DELETE transactions/:id, finance.controller.ts:611. |
 | `products/finance/api/obligations/debts/finance-debt-growth-removal.ts:163` | Ограничено ранее: ID выбран с profileId в finance-debt-growth-removal.ts:139. |
 | `products/finance/api/obligations/debts/finance-debt-settlement.ts:240` | Ограничено ранее: успешный updateMany по id и profileId в finance-debt-settlement.ts:227; POST settle в finance-debt.controller.ts:113. |
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:196` | Не из HTTP: вызов в интеграционном тесте. |
@@ -77,7 +77,7 @@
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1053` | Не из HTTP: вызов в интеграционном тесте. |
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1240` | Не из HTTP: вызов в интеграционном тесте. |
 | `products/finance/api/obligations/debts/finance-debt.service.ts:359` | Ограничено ранее: успешный updateMany по id и profileId в finance-debt.service.ts:353. |
-| `products/finance/api/obligations/debts/finance-debt.service.ts:610` | Не разобрано: цепочка вызовов не прослежена. |
+| `products/finance/api/obligations/debts/finance-debt.service.ts:610` | Ограничено ранее: debtId передаётся из growths, выбранных по profileId и transactionId и подтверждённых updateMany по profileId (finance-debt-growth-removal.ts:139–157); вызывается из remove/shared expense, finance-debt.service.ts:539–597; маршруты finance-debt.controller.ts. |
 | `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:265` | Ограничено ранее: occurrence выбран по id, recurringPaymentId и profileId в finance-regular-payment-confirmation.service.ts:234; контроллер finance-regular-payment.controller.ts:116. |
 | `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:271` | Ограничено ранее: payment выбран и обновлён по id и profileId в finance-regular-payment-confirmation.service.ts:228,255; контроллер finance-regular-payment.controller.ts:116. |
 | `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:324` | Ограничено ранее: recurringPayment выбран по id и profileId в finance-regular-payment-confirmation.service.ts:51,300; occurrence выбирается по его ID и дате. Контроллер finance-regular-payment.controller.ts:104. |
@@ -86,5 +86,5 @@
 | `products/finance/api/planning/finance-reminder-delivery.service.ts:16` | Не из HTTP: вызывается обработчиком доставленной очереди, telegram-bot-delivery.service.ts:365,453. |
 | `products/finance/api/planning/finance-reminder-delivery.service.ts:44` | Не из HTTP: вызывается обработчиком доставленной очереди, telegram-bot-delivery.service.ts:365,453. |
 | `products/finance/api/portability/finance-import.service.ts:340` | Ограничено ранее: receipt выбран по id и profileId в той же транзакции (finance-import.service.ts:305); POST imports/:importId/rollback с profileId сессии, finance-import.controller.ts:132. |
-| `products/finance/api/ultimate/finance-ultimate.service.ts:234` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/ultimate/finance-ultimate.service.ts:316` | Не разобрано: цепочка вызовов не прослежена. |
+| `products/finance/api/ultimate/finance-ultimate.service.ts:234` | Ограничено ранее: reservation создан для идентичности сессии в finance-ultimate.service.ts:64; его ID серверный, не из запроса. POST ultimate/message, finance-ultimate.controller.ts:63–72. |
+| `products/finance/api/ultimate/finance-ultimate.service.ts:316` | Ограничено ранее: reservation создан для идентичности сессии в finance-ultimate.service.ts:251; его ID серверный. POST ultimate/ask, finance-ultimate.controller.ts:36–50. |
