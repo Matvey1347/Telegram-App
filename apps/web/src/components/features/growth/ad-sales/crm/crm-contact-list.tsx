@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download, LayoutGrid, Columns3 } from "lucide-react";
+import { Download } from "lucide-react";
 import {
   useQuery,
 } from "@tanstack/react-query";
@@ -56,9 +56,11 @@ export { CrmContactCard } from "./crm-contact-card";
 export function CrmContactList({
   initialContactId,
   initialConversationId,
+  view = "board",
 }: {
   initialContactId?: string;
   initialConversationId?: string;
+  view?: "board" | "cards";
 } = {}) {
   const router = useRouter();
   const pathname = usePathname();
@@ -66,7 +68,6 @@ export function CrmContactList({
   const [deepInfoOpen,setDeepInfoOpen] = useState(!!initialContactId && !initialConversationId);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search.trim());
-  const [view, setView] = useState<"board" | "cards">("board");
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [segment, setSegment] = useState<CrmContactSegment>("ALL");
   const [exportError, setExportError] = useState<string | null>(null);
@@ -321,10 +322,6 @@ export function CrmContactList({
             {exporting ? "Exporting…" : "Export"}
           </Button>
         </div>
-      </div>
-      <div role="group" aria-label="Вид списка клиентов" className="mb-3 flex gap-2">
-        <Button variant={view === "board" ? "primary" : "secondary"} aria-pressed={view === "board"} onClick={() => setView("board")}><Columns3 size={16} />Доска</Button>
-        <Button variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => setView("cards")}><LayoutGrid size={16} />Карточки</Button>
       </div>
       {exportError ? <p className="mb-3 text-sm text-rose-300">{exportError}</p> : null}
       {showContactsSkeleton ? <CrmContactsSkeleton count={12} /> : null}
