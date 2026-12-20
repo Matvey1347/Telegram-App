@@ -3,7 +3,7 @@ id: 322
 title: Продолжения суточной синхронизации ссылок Telegram
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 322
 depends: [321]
 links: слова владельца 2026-12-19; решение координатора 2026-12-20
