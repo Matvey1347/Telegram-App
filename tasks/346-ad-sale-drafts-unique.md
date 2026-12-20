@@ -4,7 +4,7 @@ title: Черновики продаж: уникальность (workspace, а�
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 346
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-database.md database-03
