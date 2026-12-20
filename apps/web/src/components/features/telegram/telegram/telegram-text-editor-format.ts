@@ -195,6 +195,10 @@ function serializeNode(node: Node): string {
 
   if (tag === "br") return "\n";
 
+  if ((tag === "button" || tag === "img") && element.dataset.externalImage) {
+    return `![${element.dataset.imageAlt ?? ""}](${element.dataset.externalImage})`;
+  }
+
   if (tag === "span" && element.dataset.telegramCustomEmojiId) {
     const documentId = element.dataset.telegramCustomEmojiId;
     const alt = element.dataset.alt || element.textContent || "";

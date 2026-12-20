@@ -315,6 +315,37 @@ describe('TelegramBotRuntimeService environment isolation', () => {
     });
   });
 
+  it.each([
+    null,
+    TelegramBotRuntimeStatus.DISABLED,
+    TelegramBotRuntimeStatus.ACTIVE,
+  ])(
+    'hides runtime status %s from unauthenticated webhooks',
+    async (runtimeStatus) => {
+      const production = TelegramBotRuntimeEnvironment.PRODUCTION;
+      environment.current.mockReturnValue(production);
+      registry.resolve.mockResolvedValue(
+        runtimeStatus && {
+          runtime: { ...runtime('foreign', production), runtimeStatus },
+          token: 'foreign-token',
+        },
+      );
+
+      await expect(
+        service.handleWebhook('foreign', 'wrong', { update_id: 1 }),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: {
+          statusCode: 403,
+          error: 'Forbidden',
+          message: 'Invalid Telegram webhook secret',
+        },
+      });
+      expect(prisma.telegramBotUpdateLog.create).not.toHaveBeenCalled();
+      expect(dispatcher.dispatch).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects a LOCAL runtime id in a PRODUCTION process before dispatch', async () => {
     environment.current.mockReturnValue(
       TelegramBotRuntimeEnvironment.PRODUCTION,
@@ -323,7 +354,7 @@ describe('TelegramBotRuntimeService environment isolation', () => {
 
     await expect(
       service.handleWebhook('local-1', 'secret', { update_id: 1 }),
-    ).rejects.toThrow('runtime not found');
+    ).rejects.toThrow('Invalid Telegram webhook secret');
     expect(registry.resolve).toHaveBeenCalledWith(
       'local-1',
       TelegramBotRuntimeEnvironment.PRODUCTION,
@@ -397,7 +428,9 @@ describe('TelegramBotRuntimeService environment isolation', () => {
 
     expect(api.deleteWebhook).not.toHaveBeenCalled();
     expect(prisma.telegramBotRuntimeInstance.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: expect.objectContaining({ botId: '456' }) }),
+      expect.objectContaining({
+        update: expect.objectContaining({ botId: '456' }),
+      }),
     );
     expect(registry.refresh).toHaveBeenCalledWith(production.id, mode);
   });
@@ -406,14 +439,18 @@ describe('TelegramBotRuntimeService environment isolation', () => {
     const mode = TelegramBotRuntimeEnvironment.PRODUCTION;
     environment.current.mockReturnValue(mode);
     prisma.telegramBotIntegration.findUnique.mockResolvedValue(bot);
-    prisma.telegramBotRuntimeInstance.findUnique.mockResolvedValue(runtime('runtime-prod', mode));
+    prisma.telegramBotRuntimeInstance.findUnique.mockResolvedValue(
+      runtime('runtime-prod', mode),
+    );
     api.getMe.mockRejectedValueOnce(new Error('Unauthorized'));
 
-    await expect(service.configureRuntime({
-      botIntegrationId: bot.id,
-      environment: mode,
-      token: 'invalid-token',
-    })).rejects.toThrow('Unauthorized');
+    await expect(
+      service.configureRuntime({
+        botIntegrationId: bot.id,
+        environment: mode,
+        token: 'invalid-token',
+      }),
+    ).rejects.toThrow('Unauthorized');
     expect(api.deleteWebhook).not.toHaveBeenCalled();
     expect(prisma.telegramBotRuntimeInstance.upsert).not.toHaveBeenCalled();
   });

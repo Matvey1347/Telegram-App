@@ -4,7 +4,7 @@ title: Реклама: минимальная доля 0,01 в распреде�
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 342
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-12
