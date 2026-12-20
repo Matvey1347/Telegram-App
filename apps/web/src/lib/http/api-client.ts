@@ -7,6 +7,7 @@ import {
   getAuthRedirectPath,
   rememberAuthReturnTo,
 } from "../features/identity/auth";
+import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { resolveBrowserApiBase } from "./api-base";
 import { productionActionHeaders } from "./production-confirmation";
 import { createHttpTransport, createRequestCorrelationId } from "./transport";
@@ -317,6 +318,7 @@ api.interceptors.response.use(
       typeof window !== "undefined"
     ) {
       clearAccessToken();
+      clearPersistedQueryCache();
       if (!["/login", "/register"].includes(window.location.pathname)) {
         rememberAuthReturnTo();
         window.location.href = getAuthRedirectPath();

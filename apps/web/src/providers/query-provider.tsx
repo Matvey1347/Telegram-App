@@ -13,6 +13,7 @@ import {
   shouldRetryQuery,
 } from "@/lib/http/development-query-retry";
 import { publicWebEnvironment } from "@/config/public-env";
+import { getAccessToken } from "@/lib/features/identity/auth";
 import { accountKeys, workspaceKeys } from "@/lib/query-keys";
 
 const PERSISTED_QUERY_KEYS = [
@@ -129,6 +130,21 @@ const workspaceScopedQueryKeys = new Set<string>([
 ]);
 
 export const QUERY_PERSIST_STORAGE_KEY = "telegram-system-react-query-cache";
+
+/** Storage that refuses writes without a session, so the throttled persister
+ * cannot re-save the cache right after a 401 cleared it. */
+export function sessionGatedStorage(storage: Storage): Storage {
+  return {
+    get length() { return storage.length; },
+    clear: () => storage.clear(),
+    key: (index) => storage.key(index),
+    getItem: (key) => storage.getItem(key),
+    removeItem: (key) => storage.removeItem(key),
+    setItem: (key, value) => {
+      if (getAccessToken()) storage.setItem(key, value);
+    },
+  };
+}
 
 export function clearPersistedQueryCache() {
   if (typeof window === "undefined") return;
@@ -313,7 +329,7 @@ export function QueryProvider({ children }: PropsWithChildren) {
     typeof window === "undefined" || publicWebEnvironment.liveMode
       ? null
       : createSyncStoragePersister({
-          storage: window.localStorage,
+          storage: sessionGatedStorage(window.localStorage),
           key: QUERY_PERSIST_STORAGE_KEY,
           throttleTime: 1_000,
         }),
