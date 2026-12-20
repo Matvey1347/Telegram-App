@@ -347,9 +347,13 @@ describe('scheduled task registry executors', () => {
     ).toMatchObject({
       scope: 'WORKSPACE_OPERATION',
       group: { key: 'TELEGRAM' },
-      defaultSchedule: { frequency: 'INTERVAL', intervalMinutes: 360 },
+      defaultSchedule: {
+        frequency: 'DAILY',
+        time: '23:00',
+        timezone: 'Europe/Warsaw',
+      },
       scheduleEditable: true,
-      supportedFrequencies: ['INTERVAL'],
+      supportedFrequencies: ['DAILY', 'INTERVAL'],
     });
     expect(
       definitions.find((item) => item.key === 'telegram.crm.sync'),

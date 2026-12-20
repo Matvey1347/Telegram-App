@@ -47,6 +47,18 @@ beforeEach(() => {
 });
 
 describe("ScheduledTasksPage dialogs", () => {
+  it("shows the most recent synchronization result in the task list", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const resultSummary = "Checked invite links of 1/1 channels; 1 new links, 1 updated links, 0 skipped links.";
+    client.setQueryData(scheduledTaskKeys.list(), { items: [{ ...task, lastRun: {
+      id: "run", taskKey: task.key, workspaceId: task.workspaceId, scheduledFor: null,
+      trigger: "SCHEDULED", startedAt: "2026-12-20T01:00:00Z", finishedAt: null,
+      status: "SUCCESS", durationMs: 100, resultSummary, error: null, createdAt: "2026-12-20T01:00:00Z",
+    } }] });
+    render(<QueryClientProvider client={client}><ScheduledTasksPage /></QueryClientProvider>);
+    expect(screen.getByText(resultSummary)).toBeInTheDocument();
+  });
+
   it("does not mount modal workflows until the user opens one", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

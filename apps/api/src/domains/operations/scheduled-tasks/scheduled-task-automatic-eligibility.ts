@@ -95,6 +95,14 @@ export class ScheduledTaskAutomaticEligibility {
       // update is conditional on the snapshot, so a manual disable made in
       // the meantime is kept.
       for (const config of configs) {
+        const oldSchedule = config.schedule as ScheduledTaskSchedule;
+        const migrateInviteSchedule =
+          taskKeys.includes(INVITE_LINKS_SYNC_KEY) &&
+          oldSchedule.frequency === 'INTERVAL' &&
+          oldSchedule.intervalMinutes === 360;
+        const schedule: ScheduledTaskSchedule = migrateInviteSchedule
+          ? { frequency: 'DAILY', time: '23:00', timezone: 'Europe/Warsaw' }
+          : oldSchedule;
         await this.prisma.scheduledTaskConfig.updateMany({
           where: {
             id: config.id,
@@ -105,10 +113,8 @@ export class ScheduledTaskAutomaticEligibility {
           data: {
             enabled: true,
             autoDisarmed: false,
-            nextScheduledRunAt: computeNextRunAt(
-              config.schedule as ScheduledTaskSchedule,
-              new Date(),
-            ),
+            ...(migrateInviteSchedule ? { schedule } : {}),
+            nextScheduledRunAt: computeNextRunAt(schedule, new Date()),
           },
         });
       }

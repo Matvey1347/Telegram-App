@@ -43,7 +43,7 @@ integration('Invite-link discovery with real PostgreSQL', () => {
       prisma as never,
       {
         bestMtprotoAccountId: () => Promise.resolve(accountId),
-        connectedAccount: () => Promise.resolve({ id: accountId }),
+        connectedAccount: () => Promise.resolve({ id: accountId, mtprotoPublishingEnabled: false }),
         accountCredentials: () => ({}),
         mtprotoChannelReference: () => ({}),
       } as never,
@@ -124,6 +124,7 @@ integration('Invite-link discovery with real PostgreSQL', () => {
           apiHashIv: 'fixture',
           apiHashAuthTag: 'fixture',
           status: 'connected',
+          mtprotoPublishingEnabled: false,
           sessionEncrypted: 'fixture',
           sessionIv: 'fixture',
           sessionAuthTag: 'fixture',

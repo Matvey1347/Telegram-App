@@ -167,6 +167,20 @@ describe('ScheduledTaskAutomaticEligibility', () => {
           args.where.id === 'invite-config' && args.data.enabled,
       );
       expect(rearmed).toBe(verb === 'arms');
+      if (verb === 'arms') {
+        expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              enabled: true,
+              schedule: {
+                frequency: 'DAILY',
+                time: '23:00',
+                timezone: 'Europe/Warsaw',
+              },
+            }),
+          }),
+        );
+      }
     },
   );
 });
