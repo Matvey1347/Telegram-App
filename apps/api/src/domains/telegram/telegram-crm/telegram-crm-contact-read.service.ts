@@ -185,7 +185,10 @@ export class TelegramCrmContactReadService {
       this.listTagFacets(access.workspaceId, facetWhere),
       crossPromotionIconIds.length
         ? this.prisma.icon.findMany({
-            where: { id: { in: crossPromotionIconIds } },
+            where: {
+              id: { in: crossPromotionIconIds },
+              OR: [{ workspaceId: access.workspaceId }, { workspaceId: null }],
+            },
             select: {
               id: true,
               type: true,

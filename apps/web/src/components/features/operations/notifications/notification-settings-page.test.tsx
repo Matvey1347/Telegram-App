@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authApi, telegramSystemBotApi } from "@/lib/api";
 import { NotificationSettingsPage } from "./notification-settings-page";
@@ -137,5 +137,49 @@ describe("NotificationSettingsPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Действия с группой уведомлений" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Подключить группу" }));
     expect(await screen.findByText("/connect_workspace@prod_bot abcdefghijklmnopqrstuv")).toBeInTheDocument();
+  });
+
+  it("disconnects the account only after confirmation", async () => {
+    vi.mocked(telegramSystemBotApi.notificationGroup).mockResolvedValue({
+      connected: false, chatTitle: null, botUsername: "nexeloq_bot",
+    });
+    vi.mocked(telegramSystemBotApi.notificationAccount).mockResolvedValue({
+      connected: true, telegramUsername: "primary_admin", displayName: "@primary_admin",
+      telegramUserId: "12345", botUsername: "nexeloq_bot",
+    });
+    vi.mocked(telegramSystemBotApi.disconnectNotificationAccount).mockResolvedValue(undefined as never);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Действия с аккаунтом уведомлений" }));
+    await waitFor(() => expect(telegramSystemBotApi.notificationAccount).toHaveBeenCalled());
+    await screen.findByText("@primary_admin");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Отключить аккаунт" }));
+    expect(telegramSystemBotApi.disconnectNotificationAccount).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Отключить аккаунт" }));
+    await waitFor(() =>
+      expect(telegramSystemBotApi.disconnectNotificationAccount).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("disconnects the group only after confirmation", async () => {
+    vi.mocked(telegramSystemBotApi.notificationGroup).mockResolvedValue({
+      connected: true, chatTitle: "Operations alerts", botUsername: "nexeloq_bot",
+    });
+    vi.mocked(telegramSystemBotApi.notificationAccount).mockResolvedValue({
+      connected: false, telegramUsername: null, displayName: null, telegramUserId: null, botUsername: "nexeloq_bot",
+    });
+    vi.mocked(telegramSystemBotApi.disconnectNotificationGroup).mockResolvedValue(undefined as never);
+    renderPage();
+
+    await screen.findByText("Operations alerts");
+    fireEvent.click(await screen.findByRole("button", { name: /Действия с группой/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Отключить группу" }));
+    expect(telegramSystemBotApi.disconnectNotificationGroup).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Отключить группу" }));
+    await waitFor(() =>
+      expect(telegramSystemBotApi.disconnectNotificationGroup).toHaveBeenCalledTimes(1),
+    );
   });
 });

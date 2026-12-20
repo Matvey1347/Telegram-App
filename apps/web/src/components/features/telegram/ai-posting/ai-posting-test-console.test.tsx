@@ -399,6 +399,17 @@ describe("AiPostingTestConsole", () => {
     expect(screen.getByText("Идея: An older topic")).toBeInTheDocument();
   });
 
+  it("keeps the generate and clear buttons on one non-wrapping row", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [previewRun()] });
+    renderWithProviders(<AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />);
+    const clear = await screen.findByRole("button", { name: "Очистить" });
+    const generate = screen.getByRole("button", { name: "Сгенерировать" });
+    const row = generate.parentElement as HTMLElement;
+    expect(row).toHaveClass("flex-nowrap");
+    expect(row).toContainElement(clear);
+    expect(clear.parentElement).toHaveClass("flex-nowrap");
+  });
+
   it("shows one publication at a time and navigates the batch", async () => {
     const run = previewRun(undefined, {
       costs: {
