@@ -161,16 +161,22 @@ export function DashboardChannelRating({
                         : `${row.raw.placementCost.toFixed(2)} ${data.currency}`}
                     </p>
                     <p>
-                      {text(
-                        "Общая цена заявки дашборда / цель CPA канала",
-                        "Dashboard-wide request price / channel CPA target",
-                      )}
-                      : {row.raw.requestPrice ?? "—"} /{" "}
+                      {row.raw.actualRequestPrice != null
+                        ? text(
+                            "Цена заявки канала (реклама за период) / цель CPA канала",
+                            "Channel request price (period ads) / channel CPA target",
+                          )
+                        : text(
+                            "Общая цена заявки дашборда / цель CPA канала",
+                            "Dashboard-wide request price / channel CPA target",
+                          )}
+                      : {row.raw.actualRequestPrice ?? row.raw.requestPrice ?? "—"} /{" "}
                       {row.raw.targetCpa ?? "—"} {data.currency}.{" "}
-                      {text(
-                        "Цена заявки не измерена по каналу.",
-                        "The request price is not measured per channel.",
-                      )}
+                      {row.raw.actualRequestPrice == null &&
+                        text(
+                          "По каналу нет измеренной цены заявки: рекламы с приходом за период нет.",
+                          "No measured request price for this channel: no ads with joins in the period.",
+                        )}
                     </p>
                     <p>
                       {text("Подписчики сейчас", "Current subscribers")}:{" "}
