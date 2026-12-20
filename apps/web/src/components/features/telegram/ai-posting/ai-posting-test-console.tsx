@@ -428,9 +428,10 @@ export function AiPostingTestConsole({
         onCountChange={setRequestedCount}
         onGenerate={startGeneration}
         historyAction={runList.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-nowrap items-center gap-2">
             <Button
               variant="danger"
+              className="!px-3"
               disabled={
                 clearRuns.isPending ||
                 generate.isPending ||

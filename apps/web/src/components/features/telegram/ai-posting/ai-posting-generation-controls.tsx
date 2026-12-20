@@ -30,8 +30,8 @@ export function AiPostingGenerationControls({
             Тестирование AI Posting
           </h2>
         </div>
-        <div className="flex w-full flex-wrap items-end gap-2">
-          <label className="w-24 text-xs text-neutral-400">
+        <div className="flex w-full flex-nowrap items-end gap-2">
+          <label className="w-16 shrink-0 text-xs text-neutral-400">
             Число постов
             <Input
               aria-label="Число публикаций"
@@ -44,6 +44,7 @@ export function AiPostingGenerationControls({
             />
           </label>
           <Button
+            className="!px-3"
             onClick={onGenerate}
             disabled={pending || busy || !settingsReady}
           >
@@ -53,7 +54,7 @@ export function AiPostingGenerationControls({
               </>
             ) : "Сгенерировать"}
           </Button>
-          {historyAction && <div className="ml-auto">{historyAction}</div>}
+          {historyAction && <div className="ml-auto shrink-0">{historyAction}</div>}
         </div>
       </Card>
       {!settingsReady && (
