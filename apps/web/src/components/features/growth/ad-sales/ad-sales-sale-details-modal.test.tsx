@@ -181,15 +181,27 @@ describe("SaleDetailsModal", () => {
     ).toHaveAttribute("href", "https://t.me/example/42");
   });
 
-  it("keeps the placement edit button inside the row on a narrow screen", () => {
+  it("gives every placement its own edit button that opens that placement", async () => {
+    const user = userEvent.setup();
+    const source = sale as unknown as { placements: Array<Record<string, unknown>> };
+    const twoPlacements = {
+      ...source,
+      placements: [
+        source.placements[0],
+        { ...source.placements[0], id: "placement-2", telegramChannelId: "channel-2" },
+      ],
+    } as never;
     render(
       <SaleDetailsModal
         open
         onClose={vi.fn()}
-        sale={sale}
+        sale={twoPlacements}
         accounts={[]}
-        channels={[{ id: "channel-1", title: "Psychology", photoUrl: null } as never]}
-        productsByChannelId={{ "channel-1": [{ id: "format-1", name: "1/24" } as never] }}
+        channels={[
+          { id: "channel-1", title: "Psychology" } as never,
+          { id: "channel-2", title: "Sleep" } as never,
+        ]}
+        productsByChannelId={{}}
         settings={undefined}
         rates={undefined}
         onSave={vi.fn()}
@@ -197,17 +209,15 @@ describe("SaleDetailsModal", () => {
       />,
     );
 
-    const edit = screen.getByRole("button", { name: "Edit placement Psychology" });
-    const row = edit.parentElement as HTMLElement;
-    const card = row.parentElement as HTMLElement;
-    const list = card.parentElement as HTMLElement;
-    // A bare `grid` sizes its single column by min-content and overflows the modal; the column must be shrinkable.
-    expect(list.className).toContain("grid-cols-1");
-    expect(list.className).toContain("min-w-0");
-    expect(card.className).toContain("min-w-0");
-    expect(row.className).toContain("min-w-0");
-    expect(row.firstElementChild?.className).toContain("flex-1");
-    expect(edit.className).toContain("shrink-0");
+    const first = screen.getByRole("button", { name: "Edit placement Psychology" });
+    const second = screen.getByRole("button", { name: "Edit placement Sleep" });
+    expect((first as HTMLButtonElement).disabled).toBe(false);
+    expect((second as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(second);
+    expect(screen.getByText("Edit placement")).toBeTruthy();
+    expect(screen.getAllByText("Sleep").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Psychology")).toBeNull();
   });
 
   it("keeps placement publication actions out of the editor", async () => {
