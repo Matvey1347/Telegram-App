@@ -3,8 +3,8 @@ id: 325
 title: Перенос настроек канала: сферы с родителем (повтор задачи 190)
 project: nexeloq
 stage: 2
-origin: owner
-status: ready
+origin: agent
+status: queued
 order: 325
 depends: [190]
 links: повтор задачи 190; scripts/production/ai-posting-settings-transfer.mjs
