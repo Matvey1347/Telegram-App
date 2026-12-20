@@ -1,0 +1,21 @@
+---
+id: 9315
+title: CRM runtime: подключить очередь в manager (STRUCT-27)
+project: nexeloq
+stage: 2
+status: queued
+order: 10460
+depends: [9314]
+links: docs/audits/2026-12-20-structure.md STRUCT-27
+origin: agent
+estimate: 2
+---
+Рефакторинг из docs/audits/2026-12-20-structure.md, STRUCT-27. Файлы: apps/api/src/domains/telegram/telegram-crm/telegram-crm-runtime-manager.service.ts:82,155,291,569.
+
+Шаг: Wiring очереди в существующий manager (≤300 строк); lifecycle и lease сохранить.
+
+Тесты до/после: Reconnect, shutdown, потеря lease, порядок до/после; риск потери событий и гонок.
+
+Один PR ≤300 handwritten строк, поведение не меняется, тест до и после, регрессионный тест; сначала characterization test, потом перенос (tdd).
+
+Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
