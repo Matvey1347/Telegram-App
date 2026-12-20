@@ -88,6 +88,21 @@ describe('TelegramChannelLifecycleService system groups', () => {
       },
       data: { currency: 'UAH' },
     });
+    update.mockClear();
+    await service.update('user-1', 'channel-1', {
+      autoSyncEnabled: true,
+      postSyncLimit: 750,
+    });
+    const calls = update.mock.calls as unknown as Array<[{ data: Record<string, unknown> }]>;
+    const data = calls[0][0].data;
+    expect(data).toMatchObject({ autoSyncEnabled: true, postSyncLimit: 750 });
+    for (const field of [
+      'syncIncludeChannelStats',
+      'syncIncludeAudienceSnapshot',
+      'syncIncludePostMetrics',
+    ]) {
+      expect(data[field]).toBeUndefined();
+    }
   });
 
   it('allows a CPM-only update when the channel keeps an unavailable legacy emoji', async () => {

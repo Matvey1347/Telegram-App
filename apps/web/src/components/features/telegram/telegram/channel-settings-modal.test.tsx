@@ -369,6 +369,13 @@ describe("ChannelSettingsModal", () => {
       "channel-1",
       expect.objectContaining({ postSyncLimit: 750 }),
     );
+    for (const field of [
+      "syncIncludePublicInfo", "syncIncludeInviteLinks", "syncIncludeHistoricalPosts",
+      "syncIncludePostMetrics", "syncIncludeOlderPosts", "syncIncludeChannelStats",
+      "syncIncludeManagedPosts", "syncIncludeAudienceSnapshot",
+    ]) {
+      expect(mocks.updateQuiet.mock.calls[0][1]).not.toHaveProperty(field);
+    }
   });
 
   it("shows the body loader while saving and keeps the window open with data on error", async () => {

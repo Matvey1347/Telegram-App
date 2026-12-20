@@ -185,7 +185,7 @@ describe('TelegramChannelsService characterization seams', () => {
       expect(result.status).not.toBe('success');
     });
 
-    it('saves the selected post count with the per-channel sync scope', async () => {
+    it('does not save a one-off sync scope even from an older client', async () => {
       const { service, updateChannel } = setupSync();
       service['syncHistorical'] = jest.fn().mockResolvedValue({
         imported: 0,
@@ -204,10 +204,7 @@ describe('TelegramChannelsService characterization seams', () => {
         postLimit: 75,
       });
 
-      expect(updateChannel).toHaveBeenCalledWith({
-        where: { id: 'channel' },
-        data: expect.objectContaining({ postSyncLimit: 75 }),
-      });
+      expect(updateChannel).not.toHaveBeenCalled();
       expect(service['syncHistorical']).toHaveBeenCalledWith(
         'user',
         'channel',
