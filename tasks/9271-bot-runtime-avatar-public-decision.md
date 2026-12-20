@@ -1,17 +1,17 @@
 ---
 id: 9271
-title: Tenant isolation: публичный аватар runtime по ссылке без авторизации (ждёт решения владельца)
+title: Доступ к аватару бота только для участников его workspace
 project: nexeloq
 stage: 1
 status: in_progress
 order: 6
 depends: []
-links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (условная дыра, низкая); ждёт решения владельца: публичный ли аватар
+links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md; PR #1205
 origin: agent
 estimate: 2
 ---
 
-# Tenant isolation: публичный аватар runtime по ссылке без авторизации (ждёт решения владельца)
+# Доступ к аватару бота только для участников его workspace
 
 ## Решение владельца
 
