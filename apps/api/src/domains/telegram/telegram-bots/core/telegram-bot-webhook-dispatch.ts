@@ -142,6 +142,7 @@ async function claimUpdate(
     });
     if (!log) throw error;
     if (log.status === TelegramBotUpdateStatus.FAILED) {
+      if (log.attempts >= MAX_UPDATE_ATTEMPTS) return { log, duplicate: true };
       const retried = await prisma.telegramBotUpdateLog.updateMany({
         where: {
           id: log.id,
@@ -155,7 +156,11 @@ async function claimUpdate(
           error: null,
         },
       });
-      return { log, duplicate: retried.count !== 1 };
+      if (retried.count !== 1) {
+        // Another delivery won the retry and is processing it right now.
+        throw new ServiceUnavailableException('Telegram update is in progress');
+      }
+      return { log, duplicate: false };
     }
     if (log.status !== TelegramBotUpdateStatus.PROCESSING) {
       return { log, duplicate: true };

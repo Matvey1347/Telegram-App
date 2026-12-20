@@ -532,6 +532,7 @@ describe('TelegramBotRuntimeService environment isolation', () => {
       prisma.telegramBotUpdateLog.findUnique.mockResolvedValue({
         id: 'log-1',
         status: TelegramBotUpdateStatus.FAILED,
+        attempts: 1,
       });
       prisma.telegramBotUpdateLog.updateMany.mockResolvedValue({ count: 1 });
       dispatcher.dispatch
@@ -563,13 +564,28 @@ describe('TelegramBotRuntimeService environment isolation', () => {
       );
     });
 
+    it('answers 5xx when another delivery wins the FAILED retry', async () => {
+      prisma.telegramBotUpdateLog.create.mockRejectedValue(duplicate());
+      prisma.telegramBotUpdateLog.findUnique.mockResolvedValue({
+        id: 'log-1',
+        status: TelegramBotUpdateStatus.FAILED,
+        attempts: 1,
+      });
+      prisma.telegramBotUpdateLog.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.handleWebhook('local-1', 'webhook-secret', { update_id: 9 }),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(dispatcher.dispatch).not.toHaveBeenCalled();
+    });
+
     it('keeps FAILED after the retry limit without dispatching', async () => {
       prisma.telegramBotUpdateLog.create.mockRejectedValue(duplicate());
       prisma.telegramBotUpdateLog.findUnique.mockResolvedValue({
         id: 'log-1',
         status: TelegramBotUpdateStatus.FAILED,
+        attempts: 3,
       });
-      prisma.telegramBotUpdateLog.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
         service.handleWebhook('local-1', 'webhook-secret', { update_id: 9 }),

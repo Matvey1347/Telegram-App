@@ -220,7 +220,12 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
                 : {}),
             },
           });
-        if (reclaimed.count !== 1) return { status: 'DUPLICATE' };
+        if (reclaimed.count !== 1) {
+          // Another worker owns the new attempt: redeliver later.
+          throw new ServiceUnavailableException(
+            'System bot update in progress',
+          );
+        }
         logId = existing.id;
       } else {
         throw error;
