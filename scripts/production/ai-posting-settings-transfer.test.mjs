@@ -436,14 +436,14 @@ test("a rollback that only reorders list items is not a match", async () => {
   const { io } = fakeProd({
     configuration: {
       style: "old",
-      spheres: [
-        { id: "s1", name: "Ранок" },
-        { id: "s0", name: "Ніч" },
+      mediaPreferences: [
+        { id: "m1", name: "Фото" },
+        { id: "m0", name: "Відео" },
       ],
     },
     normalize: (value) => ({
       ...value,
-      spheres: [...(value.spheres ?? [])].reverse(),
+      mediaPreferences: [...(value.mediaPreferences ?? [])].reverse(),
     }),
   });
   const { snapshotPath } = await run({ command: "diff", ...base }, io);
@@ -654,4 +654,60 @@ test("rollback after a failed read-back relies on the version when the receipt o
   );
   assert.equal(rolled.code, 0);
   assert.equal(state.configuration.style, before.style);
+});
+
+test("a source with a UUID parent, a child sphere and a rubric verifies after prod re-saves it sorted and under new ids", async () => {
+  const parent = "3f2a9c1e-8b7d-4e6a-9d10-5c4b3a2f1e00";
+  const child = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const { state, io } = fakeProd({
+    normalize: (value) => {
+      const ids = new Map(
+        (value.spheres ?? []).map((item) => [item.id, `p-${item.id}`]),
+      );
+      return {
+        ...value,
+        // prod returns spheres sorted by name with the child's parentId pointing at the re-assigned parent id
+        spheres: [...(value.spheres ?? [])]
+          .map((item) => ({
+            ...item,
+            id: ids.get(item.id),
+            ...("parentId" in item && {
+              parentId: item.parentId ? ids.get(item.parentId) : null,
+            }),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        rubrics: (value.rubrics ?? []).map((item) => ({
+          ...item,
+          id: `p-${item.id}`,
+          sphereId: ids.get(item.sphereId) ?? null,
+        })),
+      };
+    },
+  });
+  state.files.set("settings.json", {
+    configuration: {
+      style: "new",
+      spheres: [
+        { id: child, parentId: parent, name: "Дочірня" },
+        { id: parent, parentId: null, name: "Яр" },
+      ],
+      rubrics: [{ id: "r1", name: "Рубрика", sphereId: child }],
+    },
+  });
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  const applied = await run(
+    { command: "apply", ...base, snapshot: snapshotPath, ownerApproved: true },
+    io,
+  );
+  assert.equal(applied.code, 0);
+  const rolled = await run(
+    {
+      command: "rollback",
+      ...base,
+      receipt: applied.receiptPath,
+      ownerApproved: true,
+    },
+    io,
+  );
+  assert.equal(rolled.code, 0);
 });

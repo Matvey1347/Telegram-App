@@ -29,4 +29,56 @@ describe('TelegramAiPostingContentModelService', () => {
       { rubrics: [{ name: 'Useful rubric' }] },
     )).rejects.toThrow('AI_POSTING_RUBRIC_INVALID');
   });
+  it('stores spheres and rubrics under channel-scoped ids so ids copied from another database cannot collide', async () => {
+    const tx = {
+      telegramAiPostingIdea: { upsert: jest.fn() },
+      telegramAiPostingRubric: { deleteMany: jest.fn(), create: jest.fn() },
+      telegramAiPostingSphere: { deleteMany: jest.fn(), createMany: jest.fn() },
+      telegramAiPostingLength: { deleteMany: jest.fn(), createMany: jest.fn() },
+    } as any;
+    const parent = '11111111-1111-4111-8111-111111111111';
+    const child = '22222222-2222-4222-8222-222222222222';
+
+    await new TelegramAiPostingContentModelService().replace(tx, 'workspace', 'channel', {
+      spheres: [
+        { id: child, parentId: parent, name: 'Child', tier: 'SECONDARY' },
+        { id: parent, parentId: null, name: 'Parent', tier: 'PRIMARY' },
+      ],
+      rubrics: [{ id: 'r1', name: 'Rubric', sphereId: child }],
+    });
+
+    const created = tx.telegramAiPostingSphere.createMany.mock.calls.flatMap(([call]: any) => call.data);
+    expect(created.map((row: any) => [row.id, row.parentId])).toEqual([
+      [`channel::${parent}`, null],
+      [`channel::${child}`, `channel::${parent}`],
+    ]);
+    expect(tx.telegramAiPostingRubric.create.mock.calls[0][0].data).toMatchObject({
+      id: 'channel::r1',
+      sphereId: `channel::${child}`,
+    });
+  });
+
+  it('reads scoped ids back as the ids the settings were saved with', async () => {
+    const prisma = {
+      telegramAiPostingIdea: { findFirst: jest.fn().mockResolvedValue(null) },
+      telegramAiPostingSphere: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'channel::p', parentId: null, name: 'P', workspaceId: 'w', telegramChannelId: 'channel' },
+          { id: 'channel::c', parentId: 'channel::p', name: 'C', workspaceId: 'w', telegramChannelId: 'channel' },
+          { id: 'legacy', parentId: 'legacy-parent', name: 'L', workspaceId: 'w', telegramChannelId: 'channel' },
+        ]),
+      },
+      telegramAiPostingLength: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramAiPostingRubric: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'channel::r', sphereId: 'channel::c', name: 'R', lengths: [], workspaceId: 'w', telegramChannelId: 'channel' },
+        ]),
+      },
+    } as any;
+    const result = await new TelegramAiPostingContentModelService().read('w', 'channel', prisma);
+    expect(result.spheres.map((s: any) => [s.id, s.parentId])).toEqual([
+      ['p', null], ['c', 'p'], ['legacy', 'legacy-parent'],
+    ]);
+    expect(result.rubrics.map((r: any) => [r.id, r.sphereId])).toEqual([['r', 'c']]);
+  });
 });
