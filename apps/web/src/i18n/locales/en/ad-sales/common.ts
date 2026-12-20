@@ -53,6 +53,7 @@ const messages = {
   "ads.vp_peak_requests": "Peak requests",
   "ads.vp_joined_via_link": "Joined via link",
   "ads.promotion_posts_kept": "Posts remain published",
+  "ads.vp_addition_interrupted": "Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation.",
   "ads.promotion_type": "Promotion type",
   "ads.promotion_mutual_title": "Mutual promotion",
   "ads.promotion_mutual_help": "Exchange promotion with another channel or partner.",

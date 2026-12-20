@@ -61,6 +61,34 @@ describe('CrossPromotionPlanReadService', () => {
       expect((await service.shape('workspace-1', plan as never)).status).toBe(
         'SCHEDULED',
       );
+      const staleAddition = await service.shape('workspace-1', {
+        ...plan,
+        status: 'RESCHEDULING',
+        claimType: 'ADDITION',
+        lastError: null,
+      } as never);
+      expect(staleAddition).toMatchObject({
+        additionInterrupted: true,
+        status: 'DRAFT',
+      });
+      const activeAddition = await service.shape('workspace-1', {
+        ...plan,
+        status: 'RESCHEDULING',
+        claimType: 'ADDITION',
+        lastError: null,
+        updatedAt: new Date(),
+      } as never);
+      expect(activeAddition.additionInterrupted).toBe(false);
+      expect(
+        (
+          await service.shape('workspace-1', {
+            ...plan,
+            status: 'RESCHEDULING',
+            claimType: 'RESCHEDULING',
+            lastError: null,
+          } as never)
+        ).additionInterrupted,
+      ).toBe(false);
       const interrupted = await service.shape('workspace-1', {
         ...plan, status: 'RESCHEDULING', title: 'Edited promotion', lastError: null,
       } as never);

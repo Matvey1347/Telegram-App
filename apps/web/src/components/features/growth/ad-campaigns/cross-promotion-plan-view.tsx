@@ -14,6 +14,7 @@ import type { Promo, TelegramChannel, TelegramInviteLinkOption } from "@/lib/api
 import { Button, FormError, LoadingState, Modal, ModalBackButton } from "@/components/ui/primitives";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import {
   resolveTelegramChannelScopeIds,
   TelegramChannelScopeSelector,
@@ -118,6 +119,7 @@ export function CrossPromotionPlanView({
   publicationHasTelegramMessage: Record<string, boolean>;
   partnerLinkTitle: string;
 }) {
+  const i18n = useOptionalI18n();
   const [mySideOpen, setMySideOpen] = useState(true);
   const [partnerSideOpen, setPartnerSideOpen] = useState(true);
   const [publisherPostOpen, setPublisherPostOpen] = useState<Record<string, boolean>>({});
@@ -269,13 +271,15 @@ export function CrossPromotionPlanView({
       title={crossPromotionModalTitle(mode, kind)}
       loading={botFlow.sendStatus === "working" || saving || savingDraft}
       allowCloseWhileLoading={allowCloseWhileLoading && botFlow.sendStatus !== "working" && !savingDraft}
-      readOnlyReason={readOnlyReason}
+      readOnlyReason={initial?.additionInterrupted
+        ? i18n?.t("ads.vp_addition_interrupted") ?? "Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation."
+        : readOnlyReason}
       leadingHeaderAction={
         onBack && !saving && !savingDraft ? <ModalBackButton label="Back to promotion types" onClick={onBack} /> : null
       }
       size="xl"
       compactTitle
-      footer={!loading && (mode === "edit" || initial || !drafts.pendingDrafts.length) ? actions : undefined}
+      footer={!initial?.additionInterrupted && !loading && (mode === "edit" || initial || !drafts.pendingDrafts.length) ? actions : undefined}
     >
       {loading ? (
         <LoadingState />

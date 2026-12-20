@@ -577,6 +577,10 @@ export class CrossPromotionPlanReadService {
             );
       return {
         ...row,
+        additionInterrupted:
+          row.status === 'RESCHEDULING' &&
+          row.claimType === 'ADDITION' &&
+          row.updatedAt.getTime() < now - RESCHEDULING_TIMEOUT_MS,
         status: interruptedReschedule
           ? 'DRAFT'
           : historicalDraft || trackingEnded

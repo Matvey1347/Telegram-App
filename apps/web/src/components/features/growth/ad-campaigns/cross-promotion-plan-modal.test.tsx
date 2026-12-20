@@ -111,6 +111,13 @@ async function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: ()
   return { onSaveDraft, onSubmit, onClose };
 }
 
+it("shows an interrupted addition as read-only pending Telegram reconciliation", async () => {
+  const { onSubmit } = await renderSavedPlan({ ...savedPlan, additionInterrupted: true });
+  expect(screen.getByRole("alert")).toHaveTextContent(/may have been sent to Telegram/i);
+  expect(screen.queryByRole("button", { name: /update|activate and schedule|save draft/i })).not.toBeInTheDocument();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
 it("saves edits to the same server draft without scheduling", async () => {
   const { onSaveDraft, onSubmit, onClose } = await renderSavedPlan(savedPlan);
 
