@@ -131,4 +131,33 @@ integration('Last owner invariant with real PostgreSQL', () => {
     expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
     expect(await ownersLeft()).toBe(1);
   });
+
+  it('removing an ordinary member does not wait for the workspace lock', async () => {
+    const [a, c] = [await makeUser('a'), await makeUser('c')];
+    await addMember(a.id, 'owner');
+    const mc = await addMember(c.id, 'member');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    // Another connection holds the workspace row lock for the whole check.
+    const holder = clients[0].$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Workspace" WHERE "id" = ${workspaceId} FOR UPDATE`;
+        locked();
+        await held;
+      },
+      { timeout: 15_000 },
+    );
+    await lockTaken;
+    const outcome = await Promise.race([
+      service(clients[1], async () => undefined, 'owner')
+        .remove(a.id, mc.id)
+        .then(() => 'removed'),
+      new Promise((resolve) => setTimeout(() => resolve('waited'), 3_000)),
+    ]);
+    release();
+    await holder;
+    expect(outcome).toBe('removed');
+  });
 });
