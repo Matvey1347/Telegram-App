@@ -6,8 +6,7 @@ import type { DashboardPostcardEvidence } from "@telegram-system/shared";
  * one missing channel value makes that total null.
  *
  * - start / end: subscribers at period start / end.
- * - naturalChange: signed net change (end - start - VP joiners who stayed), not a count of departures: no total-departure data per channel exists, so VP leavers never
- *   count as natural departures.
+ * - naturalChange: signed net change (end - start - VP joiners who stayed).
  * - requests: VP requests made in the period.
  * - change = end - start; verdict "plus" when the grid grew after VP.
  */
@@ -16,6 +15,7 @@ export type TheoryNetworkSummary = {
   end: number | null;
   /** Departures excluding people VP admitted: botLeft - vpLeft per channel. */
   left: number | null;
+  departures: number | null;
   naturalChange: number | null;
   requests: number | null;
   change: number | null;
@@ -49,6 +49,7 @@ export function summarizeTheoryChannels(
     start,
     end,
     left: total(channels.map(channelLeft)),
+    departures: total(channels.map((c) => c.departures ?? null)),
     naturalChange: total(channels.map((c) => c.funnel.naturalChange)),
     requests: total(channels.map((c) => c.vpRequests)),
     change,
@@ -62,20 +63,19 @@ export type TheoryNetworkGroup = {
   channels: Channel[];
 };
 
-const LISTOVKI_NETWORK = /листовк|postcard/i;
+const LISTOVKI_NETWORK = /лист[оі]в[ко]|postcard/i;
 
 /** Test 1 shows only the "Листовки" grid (found by name); never All/VP. */
 export function groupTheoryNetworks(
   channels: Channel[],
   networks: Array<{ id: string; name: string; channels: Array<{ id: string }> }>,
 ): TheoryNetworkGroup[] {
-  const postcards = channels.filter((channel) => channel.isPostcard);
   return networks
     .filter((network) => LISTOVKI_NETWORK.test(network.name))
     .map((network) => ({
       id: network.id,
       name: network.name,
-      channels: postcards.filter((channel) =>
+      channels: channels.filter((channel) =>
         network.channels.some((member) => member.id === channel.id),
       ),
     }))

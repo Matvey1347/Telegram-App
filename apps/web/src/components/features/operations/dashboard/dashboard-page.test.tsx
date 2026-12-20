@@ -17,6 +17,7 @@ import {
   getDashboardIntakeTest,
   telegramChannelNetworksApi,
   completeDashboardTheory,
+  setDashboardTheoryStart,
   type DashboardSummary,
 } from "@/lib/api";
 import DashboardRoute from "@/app/(internal)/page";
@@ -41,6 +42,7 @@ vi.mock("@/lib/api", () => ({
   getDashboardIntakeTest: vi.fn(),
   telegramChannelNetworksApi: { listOptions: vi.fn() },
   completeDashboardTheory: vi.fn(),
+  setDashboardTheoryStart: vi.fn(),
   setDashboardRequestPrice: vi.fn(),
 }));
 const { display } = vi.hoisted(() => ({
@@ -54,6 +56,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceValuationCurrency: () => display.currency,
 }));
 
+const vp = { id: "v", title: "ВП только в Листівках", startedOn: "2026-11-12", endedOn: null, outcome: null };
 const summary = {
   primaryCurrency: "UAH",
   incomeForPeriod: 2460,
@@ -98,6 +101,7 @@ const comparison: DashboardComparison = {
           startSubscribers: 100,
           endSubscribers: 90,
           botJoined: 12,
+          departures: 68,
           botLeft: 4,
           vpJoined: 40,
           vpLeft: 10,
@@ -142,7 +146,8 @@ beforeEach(() => {
   });
   vi.mocked(getDashboardTheories).mockResolvedValue({
     canManage: true,
-    tests: [],
+    vpTestId: vp.id,
+    tests: [{ ...vp, id: "other", title: "Other", startedOn: "2026-11-30" }, vp],
   });
   vi.mocked(telegramChannelNetworksApi.listOptions).mockResolvedValue([
     { id: "n1", name: "Postcard grid", channels: [{ id: "ch1" }] },
@@ -331,12 +336,37 @@ describe("dashboard", () => {
     expect(rows[0]).toHaveTextContent("-15");
     expect(rows[0]).not.toHaveTextContent("-5");
   });
+  it("uses the saved VP start through today and reloads after correction", async () => {
+    vi.mocked(setDashboardTheoryStart).mockResolvedValue({ ...vp, startedOn: "2026-11-16" });
+    page();
+    await screen.findByRole("heading", { name: "Cross-promotion only in Listivky" });
+    expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({dateFrom: "2026-11-12", dateTo: "2026-12-02"});
+    fireEvent.click(screen.getByRole("button", {name: "Select Start date"}));
+    fireEvent.click(screen.getByRole("button", {name: "16"}));
+    fireEvent.click(screen.getByRole("button", {name: "Save start"}));
+    await waitFor(() => expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({dateFrom: "2026-11-16", dateTo: "2026-12-02"}));
+    expect(setDashboardTheoryStart).toHaveBeenCalledWith("v", "2026-11-16");
+  });
+  it("shows both Russian test names to a viewer without date controls", async () => {
+    vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: false, tests: [vp] });
+    const provider = await import("@/providers/i18n-provider");
+    const locale = vi.spyOn(provider, "useOptionalI18n").mockReturnValue({locale:"ru", t: (key: string) => key} as ReturnType<typeof provider.useOptionalI18n>);
+    try {
+      page();
+      await screen.findByRole("heading", {name:"ВП только в Листівках"});
+      expect(screen.getByText("Тест: впуск 500 заявок")).toBeInTheDocument();
+      expect(screen.getByText("Тест: текущий 1")).toBeInTheDocument();
+      expect(screen.queryByText("Сохранить начало")).toBeNull();
+    } finally { locale.mockRestore(); }
+  });
   it("shows no explanations, tables or history in the experiments card", async () => {
     page();
-    await screen.findByRole("heading", { name: "Test 2" });
+    await screen.findByRole("heading", { name: "Test: Admit 500 requests" });
     for (const gone of [/No active experiment/, /Monthly history/, /Without VP/, /Postcard-only cross-promotion/])
       expect(screen.queryByText(gone)).toBeNull();
     expect(screen.queryByRole("row", { name: /Postcard news Postcards/ })).toBeNull();
+  });
+  it("completes the selected experiment", async () => {
     vi.mocked(getDashboardTheories).mockResolvedValue({
       canManage: true,
       tests: [
@@ -370,6 +400,7 @@ describe("dashboard", () => {
     page();
     const grid = await screen.findByRole("button", { name: /Postcard grid/ });
     expect(grid).toHaveTextContent("100");
+    expect(grid).toHaveTextContent("Unsubscribed on complete days68");
     expect(grid).toHaveTextContent("Left (excl. VP joiners)");
     expect(grid).toHaveTextContent("Natural change");
     expect(grid).toHaveTextContent("-40");
@@ -380,6 +411,7 @@ describe("dashboard", () => {
     fireEvent.click(grid);
     const channels = await screen.findByTestId("theory-network-channels");
     expect(channels).toHaveTextContent("Postcard news");
+    expect(channels).toHaveTextContent("Unsubscribed on complete days68");
     expect(grid).toHaveAttribute("aria-expanded", "true");
   });
   it("shows summary errors without hiding the other sections", async () => {

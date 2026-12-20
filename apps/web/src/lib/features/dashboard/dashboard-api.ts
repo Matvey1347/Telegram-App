@@ -31,6 +31,10 @@ export function createDashboardApi(api: AxiosInstance) {
       (await api.get<DashboardTheoryTests>("/dashboard/theories")).data,
     createTheory: async (input: { title: string; startedOn: string }) =>
       (await api.post<DashboardTheoryTest>("/dashboard/theories", input)).data,
+    setTheoryStart: async (id: string, startedOn: string) =>
+      (await api.post<DashboardTheoryTest>(
+        `/dashboard/theories/${encodeURIComponent(id)}/start`, { startedOn },
+      )).data,
     completeTheory: async (
       id: string,
       input: { endedOn: string; outcome: DashboardTheoryOutcome },

@@ -222,6 +222,14 @@ export class DashboardComparisonService {
           requestedComparisonRange(input, calendarNow),
           now,
           timezone,
+          new Map(
+            periods[0].channels.map(({ id, metrics }) => [
+              id,
+              metrics.unsubscribed == null
+                ? null
+                : Math.abs(metrics.unsubscribed),
+            ]),
+          ),
         )
       : {
           selected: {
@@ -303,6 +311,13 @@ export class DashboardComparisonService {
       select: { id: true, title: true },
       orderBy: { title: 'asc' },
     });
+    const movement = await readAudienceMovement(
+      this.prisma,
+      context.workspaceId,
+      channels.map(({ id }) => id),
+      range,
+      dashboardWallClock(now, timezone),
+    );
     return (
       await readPostcardEvidence(
         this.prisma,
@@ -313,6 +328,7 @@ export class DashboardComparisonService {
         range,
         now,
         timezone,
+        new Map(movement.map(({ channelId, left }) => [channelId, left])),
       )
     ).selected;
   }
