@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { PayLeadsModal } from "./pay-leads-modal";
 
 const api = vi.hoisted(() => ({
   listSalesPage: vi.fn(),
+  accounts: vi.fn(),
   payLeads: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
   telegramAdSalesApi: api,
+  accountsApi: { list: api.accounts },
   apiErrorMessage: String,
   withQuietApiFeedback: (c: unknown) => c,
 }));
@@ -31,10 +35,14 @@ vi.mock("@/hooks/use-modal-action", () => ({
 
 const accounts = [
   { id: "acc", name: "Main", currency: "EUR", isActive: true },
-] as never;
+];
 
 describe("PayLeadsModal", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    api.accounts.mockResolvedValue(accounts);
+    api.payLeads.mockClear();
+  });
 
   it("loads every page of unpaid lead deals", async () => {
     api.listSalesPage
@@ -48,7 +56,7 @@ describe("PayLeadsModal", () => {
       });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal accounts={accounts} onClose={vi.fn()} />
+        <PayLeadsModal onClose={vi.fn()} />
       </QueryClientProvider>,
     );
     await screen.findByText("Cid");
@@ -65,7 +73,7 @@ describe("PayLeadsModal", () => {
     });
     const view = () => (
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal accounts={accounts} onClose={vi.fn()} />
+        <PayLeadsModal onClose={vi.fn()} />
       </QueryClientProvider>
     );
     const first = render(view());
@@ -90,7 +98,7 @@ describe("PayLeadsModal", () => {
     const onClose = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <PayLeadsModal accounts={accounts} onClose={onClose} />
+        <PayLeadsModal onClose={onClose} />
       </QueryClientProvider>,
     );
     await screen.findByText("Ann");
@@ -113,5 +121,35 @@ describe("PayLeadsModal", () => {
       sales: [{ saleId: "s1", count: 4 }],
     });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("loads accounts on first open and pays two checked deals in Russian", async () => {
+    api.listSalesPage.mockResolvedValue({
+      items: ["Ann", "Bob", "Cid"].map(id => ({
+        id, advertiserName: id, settlementCurrency: "EUR",
+      })),
+    });
+    render(
+      <I18nProvider initialLocale="ru">
+        <QueryClientProvider client={new QueryClient()}>
+          <PayLeadsModal onClose={vi.fn()} />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    expect(await screen.findByText("Main (EUR)")).toBeTruthy();
+    expect(api.accounts).toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Цена за заявку"), { target: { value: "1,25" } });
+    for (const [name, value] of [["Ann", "2"], ["Bob", "3"]]) {
+      fireEvent.click(await screen.findByRole("checkbox", { name }));
+      fireEvent.change(screen.getByLabelText(`Заявки: ${name}`), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole("checkbox", { name: "Cid" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Cid" }));
+    expect(screen.getByTestId("pay-leads-total").textContent).toContain("6.25 EUR");
+    fireEvent.click(screen.getByText("Записать оплату"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledWith(expect.objectContaining({
+      accountId: "acc", unitPrice: 1.25, currency: "EUR",
+      sales: [{ saleId: "Ann", count: 2 }, { saleId: "Bob", count: 3 }],
+    })));
   });
 });

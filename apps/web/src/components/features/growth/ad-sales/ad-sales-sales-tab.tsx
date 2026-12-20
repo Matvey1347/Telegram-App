@@ -94,7 +94,8 @@ export function SalesTab(props: {
   onPayLeads?: () => void;
   embedded?: boolean;
 }) {
-  const leadsLabel = useOptionalI18n()?.t("adSale.leads") ?? "Leads";
+  const i18n = useOptionalI18n();
+  const leadsLabel = i18n?.t("adSale.leads") ?? "Leads";
   const [menuSaleId, setMenuSaleId] = useState<string | null>(null);
   const [deleteSale, setDeleteSale] = useState<TelegramAdSaleListItem | null>(
     null,
@@ -151,7 +152,7 @@ export function SalesTab(props: {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             {props.onPayLeads ? (
               <Button type="button" onClick={props.onPayLeads}>
-                Leads paid
+                {i18n?.t("adSale.payLeads") ?? "Leads paid"}
               </Button>
             ) : null}
             <Input

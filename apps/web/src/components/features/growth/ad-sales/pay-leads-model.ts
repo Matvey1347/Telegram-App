@@ -1,7 +1,7 @@
 export type PayLeadsCounts = Record<string, string>;
 
 export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
-  const price = Number(unitPrice);
+  const price = Number(unitPrice.replace(",", "."));
   const priceCents = Math.round(price * 100);
   const priceOk =
     Number.isFinite(price) && price > 0 && Math.abs(price * 100 - priceCents) < 1e-6;
@@ -10,7 +10,7 @@ export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
   for (const [saleId, raw] of Object.entries(counts)) {
     if (raw.trim() === "") continue;
     const count = Number(raw);
-    if (Number.isInteger(count) && count > 0) rows.push({ saleId, count });
+    if (Number.isInteger(count) && count > 0 && count <= 2147483647) rows.push({ saleId, count });
     else badCount = true;
   }
   const quantity = rows.reduce((sum, row) => sum + row.count, 0);
@@ -20,7 +20,7 @@ export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
     quantity,
     totalCents,
     total: (totalCents / 100).toFixed(2),
-    invalid: !priceOk || badCount || rows.length === 0,
+    invalid: !priceOk || badCount || rows.length === 0 || rows.length > 100 || !Number.isSafeInteger(totalCents),
   };
 }
 
@@ -35,7 +35,7 @@ export function buildPayLeadsPayload(input: {
     accountId: input.accountId,
     currency: input.currency,
     paidAt: input.paidAt,
-    unitPrice: Number(input.unitPrice),
+    unitPrice: Number(input.unitPrice.replace(",", ".")),
     sales: payLeadsSummary(input.unitPrice, input.counts).rows,
   };
 }

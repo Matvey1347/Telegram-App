@@ -1,6 +1,18 @@
 import en from "@/i18n/locales/en/common";
 
 const common = {
+  "adSale.payLeads": "Оплатили заявки",
+  "adSale.recordPayment": "Записать оплату",
+  "adSale.paymentSaved": "Оплата записана.",
+  "adSale.unfinished": "Незавершённая оплата заявок",
+  "adSale.draftPrice": "Цена {price}",
+  "adSale.account": "Счёт",
+  "adSale.paidDate": "Дата оплаты",
+  "adSale.pricePerLead": "Цена за заявку",
+  "adSale.noLeads": "Нет неоплаченных сделок на заявки в {currency}.",
+  "adSale.noAccount": "Нет активных счетов",
+  "adSale.paymentError": "Не удалось загрузить данные для оплаты.",
+  "adSale.paymentHint": "Для каждой выбранной сделки будет создано отдельное поступление.",
   "adSale.leads": "Заявки",
   "adSale.uncertain": "Сделка могла быть создана — проверьте список сделок.",
   "adSale.viewSales": "Открыть список сделок",
