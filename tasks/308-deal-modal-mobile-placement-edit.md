@@ -3,7 +3,7 @@ id: 308
 title: Модалка сделки на узком экране: кнопки редактирования каналов не обрезаются
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 308
 depends:
 links: слова владельца 2026-12-19
