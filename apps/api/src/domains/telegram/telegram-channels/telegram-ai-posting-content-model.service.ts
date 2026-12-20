@@ -138,14 +138,19 @@ export class TelegramAiPostingContentModelService {
       batch.forEach((item) => { created.add(item.id); pending.delete(item.id); });
     }
     for (const rubric of rubrics) {
+      // The rubric row first, then its length links as a plain bulk insert: no nested write that depends on the parent insert's returned key.
+      const rubricId = dbLengthId(rubric.id);
       await tx.telegramAiPostingRubric.create({
         data: {
-          id: dbLengthId(rubric.id), workspaceId, telegramChannelId: channelId,
+          id: rubricId, workspaceId, telegramChannelId: channelId,
           sphereId: rubric.sphereId ? dbLengthId(rubric.sphereId) : null, name: rubric.name, emoji: rubric.emoji,
           description: rubric.description, goal: rubric.goal,
-          lengths: { create: rubric.lengthIds.map((lengthId) => ({ lengthId: dbLengthId(lengthId) })) },
         },
       });
+      if (rubric.lengthIds.length)
+        await tx.telegramAiPostingRubricLength.createMany({
+          data: rubric.lengthIds.map((lengthId) => ({ rubricId, lengthId: dbLengthId(lengthId) })),
+        });
     }
   }
 
