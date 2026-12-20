@@ -231,7 +231,7 @@
 | 347 | Nexeloq | 1 | Черновики продаж: FK на workspace и очистка сирот (database-05) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-05 | 346 |
 | 348 | Nexeloq | 1 | Web: очистка кеша запросов при 401 и подтверждение разрушающих действий (frontend-07, frontend-04) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-07, frontend-04 | — |
 | 349 | Nexeloq | 1 | Next-хосты: заголовки безопасности, CSP сначала Report-Only (frontend-03) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-03 | — |
-| 350 | Nexeloq | 1 | Выход: серверный отзыв сессии и вызов из logout() (frontend-02, срез 1) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-02 | 330 |
+| 350 | Nexeloq | 1 | Выход: серверный отзыв сессии и вызов из logout() (frontend-02, срез 1) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-02 | 330 |
 | 351 | Nexeloq | 1 | Зависимости production: состав сборок и первая critical-группа (security-01, срез 1) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | — |
 | 352 | Nexeloq | 1 | Зависимости production: оставшиеся critical-группы (security-01, срез 2) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | 351 |
 | 353 | Nexeloq | 1 | Зависимости разработки: critical-группы (security-02) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-02 | 351 |
