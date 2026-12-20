@@ -257,7 +257,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       onClose={() => setBulkChats(null)} onFinished={(confirmed) => {
         if (conversationId && confirmed.includes(conversationId)) { navigated.current = false; detailNavigated.current = false; window.history.replaceState(null, "", "/ad-sales/inbox"); }
         setPreviewId((current) => current && confirmed.includes(current) ? null : current);
-        if (confirmed.length) selection.exit();
+        if (confirmed.length) selection.remove(confirmed);
       }} />}
     {deleteTarget && <CrmDeleteConversationDialog key={deleteTarget.id} {...deleteTarget}
       onClose={() => setDeleteTarget(null)} onConfirmed={(state) => {

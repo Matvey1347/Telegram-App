@@ -257,6 +257,7 @@ const common = {
   "crmInbox.select.count": "Выбрано: {count}",
   "crmInbox.bulk.deleteTitle": "Удалить чаты: {count}",
   "crmInbox.bulk.close": "Закрыть",
+  "crmInbox.bulk.retry": "Повторить для неуспешных ({count})",
   "crmInbox.bulk.deleteConfirm": "Удалить чаты: {count}",
   "crmInbox.bulk.progress": "Обработано {done} из {count}…",
   "crmInbox.bulk.partial": "Не подтверждено чатов: {failed}; остальные не затронуты.",

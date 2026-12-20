@@ -380,6 +380,35 @@ describe("CrmInbox", () => {
       expect(dialog.getByRole("alert")).toHaveTextContent("failed");
     });
 
+    it("retries only unconfirmed chats, re-checking an UNKNOWN one by its operationId instead of deleting again", async () => {
+      vi.mocked(listCrmInboxConversations).mockResolvedValue({
+        items: [listed("c1", "First chat"), listed("c2", "Second chat"), listed("c3", "Third chat")], nextCursor: null, hasMore: false,
+      });
+      let c3Attempts = 0;
+      const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (id, { operationId }) => {
+        if (id === "c1") return { operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" };
+        if (id === "c2") throw Object.assign(new Error("network"), {});
+        c3Attempts += 1;
+        return c3Attempts === 1 ? { operationId, status: "FAILED", conversationId: id } : { operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" };
+      });
+      const check = vi.spyOn(crmChatActionsApi, "checkHistoryDeletion").mockImplementation(async (id, operationId) =>
+        ({ operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" }));
+      renderInbox(null, null);
+      await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      for (const row of screen.getAllByRole("checkbox")) await userEvent.click(row);
+      await userEvent.click(screen.getByRole("button", { name: "Delete (3)" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Delete 3 chats" }));
+      await userEvent.click(dialog.getByRole("button", { name: "Delete 3 chats" }));
+      await userEvent.click(await dialog.findByRole("button", { name: "Retry unconfirmed (2)" }));
+      await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+      const c2Call = remove.mock.calls.find(([id]) => id === "c2")!;
+      expect(check).toHaveBeenCalledWith("c2", c2Call[1].operationId);
+      expect(remove.mock.calls.filter(([id]) => id === "c1")).toHaveLength(1);
+      expect(remove.mock.calls.filter(([id]) => id === "c2")).toHaveLength(1);
+      expect(remove.mock.calls.filter(([id]) => id === "c3")).toHaveLength(2);
+      expect(await dialog.findByText("Conversation deleted")).toBeInTheDocument();
+    });
+
     it("marks only the selected chats read, or all unread ones when nothing is selected", async () => {
       vi.mocked(listCrmInboxConversations).mockResolvedValue({
         items: [{ ...listed("c1", "First chat"), unreadCount: 2 }, { ...listed("c2", "Second chat"), unreadCount: 1 }, listed("c3", "Third chat")],
