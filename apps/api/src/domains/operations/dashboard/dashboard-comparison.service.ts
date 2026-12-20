@@ -8,6 +8,7 @@ import type {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { readChannelRequestPrices } from './dashboard-comparison-campaign-price';
 import { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
 import { readBotRequestConversion } from './dashboard-bot-request-conversion';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
@@ -79,7 +80,12 @@ export class DashboardComparisonService {
 
   async comparison(
     userId: string,
-    input: { dateFrom?: string; dateTo?: string; displayCurrency?: string },
+    input: {
+      dateFrom?: string;
+      dateTo?: string;
+      displayCurrency?: string;
+      includeSales?: string;
+    },
   ): Promise<DashboardComparison> {
     const context = await this.authorization.require(userId, 'dashboard.view');
     const workspaceId = context.workspaceId;
@@ -202,6 +208,7 @@ export class DashboardComparisonService {
           price,
           access,
           now,
+          input.includeSales !== 'false',
         ),
       );
     }
@@ -215,6 +222,14 @@ export class DashboardComparisonService {
           requestedComparisonRange(input, calendarNow),
           now,
           timezone,
+          new Map(
+            periods[0].channels.map(({ id, metrics }) => [
+              id,
+              metrics.unsubscribed == null
+                ? null
+                : Math.abs(metrics.unsubscribed),
+            ]),
+          ),
         )
       : {
           selected: {
@@ -246,6 +261,7 @@ export class DashboardComparisonService {
         channels: period.channels.map((channel) => ({
           ...channel,
           metrics: valueMetrics(channel.metrics),
+          actualRequestPrice: convert(channel.actualRequestPrice ?? null),
           ratingInputs: channel.ratingInputs && {
             ...channel.ratingInputs,
             cpm: convert(channel.ratingInputs.cpm),
@@ -295,6 +311,13 @@ export class DashboardComparisonService {
       select: { id: true, title: true },
       orderBy: { title: 'asc' },
     });
+    const movement = await readAudienceMovement(
+      this.prisma,
+      context.workspaceId,
+      channels.map(({ id }) => id),
+      range,
+      dashboardWallClock(now, timezone),
+    );
     return (
       await readPostcardEvidence(
         this.prisma,
@@ -305,6 +328,7 @@ export class DashboardComparisonService {
         range,
         now,
         timezone,
+        new Map(movement.map(({ channelId, left }) => [channelId, left])),
       )
     ).selected;
   }
@@ -318,6 +342,7 @@ export class DashboardComparisonService {
     price: number | null,
     access: DashboardReadAccess,
     now: Date,
+    includeSales: boolean,
   ): Promise<DashboardComparisonPeriod> {
     const channelIds = channels.map(({ id }) => id);
     const calendarNow = dashboardWallClock(now, timezone);
@@ -355,6 +380,7 @@ export class DashboardComparisonService {
       sales,
       botRequestConversion,
       estimates,
+      requestPrices,
     ] = await Promise.all([
       access.finance
         ? this.financial(
@@ -381,7 +407,7 @@ export class DashboardComparisonService {
         // when their age point occurs after that cohort's period end.
         now,
       ),
-      access.sales
+      access.sales && includeSales
         ? readComparisonSales(
             this.prisma,
             workspaceId,
@@ -393,8 +419,8 @@ export class DashboardComparisonService {
         : null,
       access.traffic
         ? readBotRequestConversion(
-            { prisma: this.prisma, traffic: this.traffic },
-            { workspaceId, channelIds, range, timezone, now },
+            this.prisma,
+            { workspaceId, range, timezone, now },
           )
         : null,
       completedEnd >= range.from
@@ -407,6 +433,12 @@ export class DashboardComparisonService {
             now,
           )
         : new Map(),
+      access.advertising && canReadChannelBreakEven(access)
+        ? readChannelRequestPrices(this.prisma, workspaceId, channelIds, {
+            from: instantRange.from,
+            to: instantRange.to,
+          })
+        : new Map<string, number | null>(),
     ]);
     const rows = channels.map(({ id, title, photoUrl, ratingInputs }) => {
       const followers = movement.find((row) => row.channelId === id);
@@ -436,6 +468,7 @@ export class DashboardComparisonService {
           : null,
         metrics,
         estimate: estimates.get(id),
+        actualRequestPrice: requestPrices.get(id) ?? null,
       };
     });
     const losses = measuredSum(rows.map(({ metrics }) => metrics.unsubscribed));

@@ -44,6 +44,11 @@ import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
 import { ApiStreamError } from "../../http/api-progress";
 import { clearAdSaleCheckoutUncertainty, markAdSaleCheckoutUncertain } from "./ad-sale-checkout-attempt";
 
+export type DealPricing = { expectedAmount: number } & (
+  | { dealKind: "PLACEMENT" }
+  | { dealKind: "LEADS"; unitPrice: number; count: number }
+);
+
 type TelegramAdSalesApiDeps = {
   api: AxiosInstance;
   getPaginated: <T>(
@@ -100,6 +105,7 @@ export function createTelegramAdSalesApi({
         advertiserId?: string;
         search?: string;
         displayCurrency?: string;
+        unpaidLeads?: "true";
       },
       signal?: AbortSignal,
     ) =>
@@ -481,6 +487,17 @@ export function createTelegramAdSalesApi({
           payload,
         )
       ).data,
+    /** One receipt per lead deal in a single DB transaction; all or nothing. */
+    convertDeal: async (id: string, payload: DealPricing) =>
+      (await api.patch(`/telegram-ad-sales/${id}/pricing`, payload)).data,
+    payLeads: async (payload: {
+      accountId: string;
+      currency: string;
+      paidAt: string;
+      unitPrice: number;
+      sales: { saleId: string; count: number }[];
+    }) =>
+      (await api.post("/telegram-ad-sales/pay-leads", payload)).data,
     createPayment: async (
       saleId: string,
       payload: Record<string, unknown>,

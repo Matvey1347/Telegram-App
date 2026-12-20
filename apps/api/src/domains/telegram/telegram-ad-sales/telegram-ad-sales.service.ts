@@ -44,7 +44,6 @@ import {
   CreateTelegramAdvertiserDto,
   CreateTelegramAdSaleDto,
   CreateTelegramAdSalePlacementDto,
-  CreateTelegramAdSalePaymentDto,
   CreatePlacementManagedPostDto,
   PublishPlacementDto,
   RecommendTelegramAdPolicyDto,
@@ -62,15 +61,12 @@ import {
   TelegramAdvertisersQueryDto,
   UpdateTelegramAdChannelPricingDto,
   UpdateTelegramAdSalesMemberPreferencesDto,
-  UpdateTelegramAdSalePaymentDto,
   UpdateTelegramAdvertiserContactDto,
   UpdateTelegramAdvertiserDto,
   UpdateTelegramAdPolicyDto,
   UpdateTelegramAdProductDto,
   UpdateTelegramAdSaleDto,
   UpdateTelegramAdSalePlacementDto,
-  ChangeTelegramAdSaleCurrencyDto,
-  VoidTelegramAdSalePaymentDto,
 } from './dto';
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
 import { TelegramAdSalesAvailabilityReader } from './telegram-ad-sales-availability-reader';
@@ -89,13 +85,13 @@ import * as performanceAnalytics from './telegram-ad-sales-performance-analytics
 import * as advertiserManagement from './telegram-ad-sales-advertiser-management';
 import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
-import * as payments from './telegram-ad-sales-payments';
+import { TelegramAdSalesPaymentsService } from './telegram-ad-sales-payments.service';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
 @Injectable()
-export class TelegramAdSalesService {
-  private readonly operations: TelegramAdSalesOperations;
+export class TelegramAdSalesService extends TelegramAdSalesPaymentsService {
+  protected readonly operations: TelegramAdSalesOperations;
   private readonly pricingReader: TelegramAdSalesPricingReader;
   private readonly availabilityReader: TelegramAdSalesAvailabilityReader;
   private readonly inventoryReader: TelegramAdSalesInventoryReader;
@@ -124,6 +120,7 @@ export class TelegramAdSalesService {
     @Optional()
     private readonly crmAuthorization?: TelegramCrmLegacyAuthorizationService,
   ) {
+    super();
     this.operations = this.createOperations();
     this.pricingReader = new TelegramAdSalesPricingReader(prisma);
     this.inventoryReader = new TelegramAdSalesInventoryReader(
@@ -219,11 +216,6 @@ export class TelegramAdSalesService {
   private mapPlacement(placement: any) {
     return saleProjections.mapPlacement(this.operations, placement);
   }
-  private mapPayment(
-    payment: Parameters<typeof saleProjections.mapPayment>[1],
-  ) {
-    return saleProjections.mapPayment(this.operations, payment);
-  }
   private mapSale(sale: any) {
     return saleProjections.mapSale(this.operations, sale);
   }
@@ -275,7 +267,6 @@ export class TelegramAdSalesService {
   updateChannelPricing(userId: string, channelId: string, dto: UpdateTelegramAdChannelPricingDto) {
     return catalogAndPolicy.updateChannelPricing(this.operations, userId, channelId, dto);
   }
-
   private async ensurePlacementBelongsToSale(
     workspaceId: string,
     saleId: string,
@@ -295,7 +286,6 @@ export class TelegramAdSalesService {
       throw new NotFoundException('Telegram ad sale placement not found');
     return placement;
   }
-
   private async resolvePrimaryCurrency(workspaceId: string) {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId },
@@ -304,7 +294,6 @@ export class TelegramAdSalesService {
     if (!workspace) throw new NotFoundException('Workspace not found');
     return workspace.primaryCurrency;
   }
-
   private async resolveRateToPrimary(
     workspaceId: string,
     fromCurrency: string,
@@ -569,7 +558,6 @@ export class TelegramAdSalesService {
   getSale(userId: string, id: string) {
     return saleRecords.getSale(this.operations, userId, id);
   }
-
   getSaleForDisplay(workspaceId: string, id: string, currency?: string) {
     return saleRecords.getSaleForDisplay(
       this.operations,
@@ -597,21 +585,6 @@ export class TelegramAdSalesService {
   }
   updatePlacement(userId: string, saleId: string, placementId: string, dto: UpdateTelegramAdSalePlacementDto) {
     return placementEditing.updatePlacement(this.operations, userId, saleId, placementId, dto);
-  }
-  createPayment(userId: string, saleId: string, dto: CreateTelegramAdSalePaymentDto) {
-    return payments.createPayment(this.operations, userId, saleId, dto);
-  }
-  listPayments(userId: string, saleId: string) {
-    return payments.listPayments(this.operations, userId, saleId);
-  }
-  updatePayment(userId: string, saleId: string, paymentId: string, dto: UpdateTelegramAdSalePaymentDto) {
-    return payments.updatePayment(this.operations, userId, saleId, paymentId, dto);
-  }
-  changeSaleCurrency(userId: string, saleId: string, dto: ChangeTelegramAdSaleCurrencyDto) {
-    return payments.changeSaleCurrency(this.operations, userId, saleId, dto);
-  }
-  voidPayment(userId: string, saleId: string, paymentId: string, dto: VoidTelegramAdSalePaymentDto) {
-    return payments.voidPayment(this.operations, userId, saleId, paymentId, dto);
   }
   createManagedPostFromPlacement(userId: string, saleId: string, placementId: string, dto: CreatePlacementManagedPostDto) {
     return placementEditing.createManagedPostFromPlacement(this.operations, userId, saleId, placementId, dto);
@@ -745,7 +718,8 @@ export class TelegramAdSalesService {
       mapAdvertiserActivity: (...args: Parameters<TelegramAdSalesService['mapAdvertiserActivity']>) => service.mapAdvertiserActivity(...args),
       mapAdvertiserContact: (...args: Parameters<TelegramAdSalesService['mapAdvertiserContact']>) => service.mapAdvertiserContact(...args),
       mapAdvertiserTask: (...args: Parameters<TelegramAdSalesService['mapAdvertiserTask']>) => service.mapAdvertiserTask(...args),
-      mapPayment: (...args: Parameters<TelegramAdSalesService['mapPayment']>) => service.mapPayment(...args),
+      mapPayment: (payment: Parameters<typeof saleProjections.mapPayment>[1]) =>
+        saleProjections.mapPayment(undefined, payment),
       mapPlacement: (...args: Parameters<TelegramAdSalesService['mapPlacement']>) => service.mapPlacement(...args),
       mapPolicy: (...args: Parameters<TelegramAdSalesService['mapPolicy']>) => service.mapPolicy(...args),
       mapProduct: (...args: Parameters<TelegramAdSalesService['mapProduct']>) => service.mapProduct(...args),

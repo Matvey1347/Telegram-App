@@ -1,3 +1,8 @@
+import {
+  requestActivities,
+  requestLinks,
+  type RequestLink,
+} from './dashboard-request-links';
 import type { DashboardTrafficKind } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -11,14 +16,6 @@ type TrafficRows = Array<{
   kind: DashboardTrafficKind;
   activity?: { requests: number | null };
 }>;
-type Traffic = {
-  periodLinkActivities(
-    workspaceId: string,
-    channelIds: string[],
-    periods: { from: Date; to: Date }[],
-  ): Promise<TrafficRows[]>;
-};
-
 /** Days that were fully computed this long after they ended no longer change. */
 const SETTLE_MS = 6 * 3_600_000;
 /** A not yet settled stored day is recomputed at most this often. */
@@ -28,9 +25,13 @@ const TODAY_TTL_MS = 60_000;
 /** One request computes at most this many missing past days; older ones show "since". */
 export const MAX_COMPUTED_DAYS = 120;
 
+// Separate workspace-wide aggregates from the former active-channel rows.
+const storedDay = (day: string) => '2:' + day.replaceAll('-', '');
+const linkCache = new Map<string, { at: number; links: RequestLink[] }>();
 const todayCache = new Map<string, { at: number; totals: DayTotals }>();
 const earliestCache = new Map<string, string>();
 export function resetBotRequestConversionCache() {
+  linkCache.clear();
   todayCache.clear();
   earliestCache.clear();
 }
@@ -82,41 +83,45 @@ async function earliestDay(
  * `since` is set when stored data starts after the period start.
  */
 export async function readBotRequestConversion(
-  deps: { prisma: PrismaService; traffic: Traffic },
+  prisma: PrismaService,
   input: {
     workspaceId: string;
-    channelIds: string[];
+
     range: { from: Date; to: Date };
     timezone: string;
     now: Date;
   },
 ) {
-  const { prisma, traffic } = deps;
-  const { workspaceId, channelIds, range, timezone, now } = input;
+  const { workspaceId, range, timezone, now } = input;
   const empty = { total: 0, bot: 0, conversion: null, since: null };
   const today = key(dashboardWallClock(now, timezone));
   const first = key(range.from);
   const last = key(range.to) < today ? key(range.to) : today;
-  const earliest = channelIds.length
-    ? await earliestDay(prisma, workspaceId, timezone)
-    : null;
+  const earliest = await earliestDay(prisma, workspaceId, timezone);
   if (!earliest || last < first || last < earliest) return empty;
 
   const start = first < earliest ? earliest : first;
   const window = (day: string) => {
     const instant = dashboardRecognitionRange(
       utc(day),
-      new Date(`${day}T23:59:59.999Z`),
+      day === last && last < today
+        ? range.to
+        : new Date(`${day}T23:59:59.999Z`),
       timezone,
     );
     return { from: instant.gte, to: day === today ? now : instant.lte };
   };
-  const pastLast = last === today ? addDays(today, -1) : last;
+  const partialPast =
+    last < today && range.to.toISOString().slice(11) !== '23:59:59.999Z';
+  const pastLast = last === today || partialPast ? addDays(last, -1) : last;
   const stored = new Map(
     start <= pastLast
       ? (
           await prisma.dashboardBotRequestDay.findMany({
-            where: { workspaceId, day: { gte: start, lte: pastLast } },
+            where: {
+              workspaceId,
+              day: { gte: storedDay(start), lte: storedDay(pastLast) },
+            },
           })
         ).map((row) => [row.day, row])
       : [],
@@ -134,9 +139,10 @@ export async function readBotRequestConversion(
     if (todayFresh) totals.set(today, todayCached.totals);
     else toCompute.push(today);
   }
+  if (partialPast) toCompute.push(last);
   let budget = MAX_COMPUTED_DAYS;
   for (let day = pastLast; day >= start; day = addDays(day, -1)) {
-    const row = stored.get(day);
+    const row = stored.get(storedDay(day));
     const settled = row && +row.computedAt >= +window(day).to + SETTLE_MS;
     if (row && (settled || now.getTime() - +row.computedAt < REFRESH_MS)) {
       totals.set(day, { total: row.totalRequests, bot: row.botRequests });
@@ -149,10 +155,27 @@ export async function readBotRequestConversion(
     }
   }
 
+  const cacheKey = JSON.stringify([workspaceId, timezone, first, last]);
+  const cached = linkCache.get(cacheKey);
+  const links =
+    cached && +now - cached.at < TODAY_TTL_MS
+      ? cached.links
+      : await requestLinks(
+          prisma,
+          workspaceId,
+          window(first).from,
+          window(last).to,
+        );
+  if (links !== cached?.links) {
+    const [oldest] = linkCache.keys();
+    if (linkCache.size >= 64 && oldest) linkCache.delete(oldest);
+    linkCache.set(cacheKey, { at: +now, links });
+  }
   if (toCompute.length) {
-    const results = await traffic.periodLinkActivities(
+    const results = await requestActivities(
+      prisma,
       workspaceId,
-      channelIds,
+      links,
       toCompute.map(window),
     );
     const fresh = toCompute.map(
@@ -165,15 +188,18 @@ export async function readBotRequestConversion(
         totals: totals.get(today)!,
       });
     }
-    const past = fresh.filter(([day]) => day !== today);
+    const past = fresh.filter(([day]) => day <= pastLast);
     if (past.length) {
       await prisma.dashboardBotRequestDay.deleteMany({
-        where: { workspaceId, day: { in: past.map(([day]) => day) } },
+        where: {
+          workspaceId,
+          day: { in: past.map(([day]) => storedDay(day)) },
+        },
       });
       await prisma.dashboardBotRequestDay.createMany({
         data: past.map(([day, value]) => ({
           workspaceId,
-          day,
+          day: storedDay(day),
           totalRequests: value.total,
           botRequests: value.bot,
           computedAt: now,
@@ -185,6 +211,26 @@ export async function readBotRequestConversion(
 
   let total = 0;
   let bot = 0;
+  const from = window(since === start ? first : since).from;
+  const to = window(last).to;
+  for (const link of links) {
+    if (
+      !link.requests ||
+      !link.opened ||
+      !link.observed ||
+      link.opened < from ||
+      link.observed > to
+    )
+      continue;
+    // Same-day opening balances already contribute to the daily delta.
+    if (
+      key(dashboardWallClock(link.opened, timezone)) ===
+      key(dashboardWallClock(link.observed, timezone))
+    )
+      continue;
+    total += link.requests;
+    if (link.bot) bot += link.requests;
+  }
   for (const [day, value] of totals) {
     if (day < since) continue;
     total += value.total;

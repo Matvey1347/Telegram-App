@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/primitives";
 import {
   completeDashboardTheory,
+  setDashboardTheoryStart,
   getDashboardTheoryEvidence,
   getDashboardTheories,
 } from "@/lib/api";
@@ -54,10 +55,11 @@ export function DashboardTheories({
     queryFn: getDashboardTheories,
     staleTime: 300_000,
   });
-  const rows =
-    query.data?.tests.filter(
-      (test) => Boolean(test.endedOn) === (tab === "completed"),
-    ) ?? [];
+  const current = query.data?.tests.filter(
+    (t) => !t.endedOn && (!query.data.vpTestId || t.id === query.data.vpTestId),
+  ) ?? [];
+  const completed = query.data?.tests.filter((t) => t.endedOn) ?? [];
+  const rows = tab === "active" ? current : completed;
   const selected = rows.find((test) => test.id === selectedId) ?? rows[0];
   const dateFrom = selected?.startedOn ?? period.dateFrom;
   const dateTo = selected?.endedOn ?? (selected ? today : period.dateTo);
@@ -72,6 +74,23 @@ export function DashboardTheories({
   const selectedEvidence =
     selected && different ? selection.data : evidence?.selected;
   const workspace = () => localStorage.getItem("selected-workspace-id");
+  const [draft, setDraft] = useState<{ id: string; date: string }>();
+  const start = draft && draft.id === selected?.id ? draft.date : selected?.startedOn;
+  function replaceTest(test: DashboardTheoryTests["tests"][number]) {
+    client.setQueryData<DashboardTheoryTests>(dashboardKeys.theories(), (old) =>
+      old && { ...old, tests: old.tests.map((row) => row.id === test.id ? test : row) },
+    );
+  }
+  const save = useMutation({
+    mutationFn: ({ id, date }: { id: string; date: string }) =>
+      setDashboardTheoryStart(id, date),
+    onMutate: () => ({ workspaceId: workspace() }),
+    onSuccess: (test, _input, context) => {
+      if (workspace() !== context.workspaceId) return;
+      replaceTest(test);
+      setDraft(undefined);
+    },
+  });
   const complete = useMutation({
     mutationFn: ({
       id,
@@ -83,23 +102,12 @@ export function DashboardTheories({
     onMutate: () => ({ workspaceId: workspace() }),
     onSuccess: (test, _input, context) => {
       if (workspace() !== context.workspaceId) return;
-      client.setQueryData<DashboardTheoryTests>(
-        dashboardKeys.theories(),
-        (old) =>
-          old
-            ? {
-                ...old,
-                tests: old.tests.map((row) =>
-                  row.id === test.id ? test : row,
-                ),
-              }
-            : old,
-      );
+      replaceTest(test);
       setSelectedId(test.id);
       setTab("completed");
     },
   });
-  const busy = complete.isPending;
+  const busy = complete.isPending || save.isPending;
   return (
     <Card className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -115,15 +123,14 @@ export function DashboardTheories({
           variant={tab === "active" ? "primary" : "secondary"}
           onClick={() => setTab("active")}
         >
-          {ru ? "Текущие" : "Current"} (
-          {query.data?.tests.filter((t) => !t.endedOn).length ?? 0})
+          {ru ? "Тест: текущий" : "Current test"} {current.length}
         </Button>
         <Button
           variant={tab === "completed" ? "primary" : "secondary"}
           onClick={() => setTab("completed")}
         >
           {ru ? "Завершённые" : "Completed"} (
-          {query.data?.tests.filter((t) => t.endedOn).length ?? 0})
+          {completed.length})
         </Button>
       </div>
       {query.isLoading && <Skeleton className="h-12 w-full" />}
@@ -135,7 +142,7 @@ export function DashboardTheories({
           onRetry={() => void query.refetch()}
         />
       )}
-      {rows.length > 0 && (
+      {rows.length > 1 && (
         <FormField label={ru ? "Тест" : "Experiment"}>
           <Select
             value={selected?.id}
@@ -149,10 +156,13 @@ export function DashboardTheories({
           </Select>
         </FormField>
       )}
+      {tab === "active" && <IntakeTest ru={ru} />}
       {selected ? (
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="space-y-1">
-            <h3 className="font-medium text-neutral-100">{selected.title}</h3>
+            <h3 className="font-medium text-neutral-100">
+              {tab === "active" ? (ru ? "ВП только в Листівках" : "Cross-promotion only in Listivky") : selected.title}
+            </h3>
             <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
               {selected.outcome === "SUCCESS" ? (
                 <span className="flex items-center gap-1 text-emerald-300">
@@ -176,7 +186,22 @@ export function DashboardTheories({
             </div>
           </div>
           {!selected.endedOn && query.data?.canManage && (
-            <div className="flex flex-wrap items-end gap-2">
+            <div className="flex min-w-0 flex-wrap items-end gap-2">
+              <FormField label={ru ? "Дата старта" : "Start date"}>
+                <DateInput
+                  key={selected.id}
+                  aria-label={ru ? "Дата старта" : "Start date"}
+                  value={start}
+                  max={today}
+                  onChange={(e) => setDraft({id: selected.id, date: e.target.value})}
+                />
+              </FormField>
+              <Button
+                disabled={busy || !start || start > today || start === selected.startedOn}
+                onClick={() => start && save.mutate({id: selected.id, date: start})}
+              >
+                {ru ? "Сохранить начало" : "Save start"}
+              </Button>
               <FormField label={ru ? "Завершение" : "End date"}>
                 <DateInput
                   value={end}
@@ -188,7 +213,7 @@ export function DashboardTheories({
               <Button
                 variant="secondary"
                 disabled={
-                  busy || !end || end < selected.startedOn || end > today
+                  busy || start !== selected.startedOn || !end || end < selected.startedOn || end > today
                 }
                 onClick={() =>
                   complete.mutate({ id: selected.id, outcome: "SUCCESS" })
@@ -199,7 +224,7 @@ export function DashboardTheories({
               <Button
                 variant="secondary"
                 disabled={
-                  busy || !end || end < selected.startedOn || end > today
+                  busy || start !== selected.startedOn || !end || end < selected.startedOn || end > today
                 }
                 onClick={() =>
                   complete.mutate({ id: selected.id, outcome: "FAILURE" })
@@ -211,17 +236,16 @@ export function DashboardTheories({
           )}
         </div>
       ) : null}
-      {complete.isError && (
+      {(save.isError || complete.isError) && (
         <p role="alert" className="text-sm text-rose-300">
           {ru ? "Не удалось сохранить тест." : "Could not save the experiment."}
         </p>
       )}
-      {(tab === "active" || selected) && (
+      {selected && (
         <>
-          <IntakeTest ru={Boolean(ru)} />
-          {selection.isFetching && selected && different ? (
+          {selection.isFetching && different ? (
             <Skeleton className="h-32 w-full" />
-          ) : selection.isError && selected && different ? (
+          ) : selection.isError && different ? (
             <ErrorState
               text={
                 ru

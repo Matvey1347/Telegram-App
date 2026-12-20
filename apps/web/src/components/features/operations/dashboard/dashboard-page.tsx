@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { DashboardRequestPrice } from "@telegram-system/shared";
+import { type ReactNode, useMemo, useState } from "react";
+import type { DashboardComparisonPeriod, DashboardRequestPrice } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Megaphone, WalletCards } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
@@ -73,9 +73,11 @@ function DashboardPageContent() {
     const workspace = localStorage.getItem("selected-workspace-id");
     const saved = await setDashboardRequestPrice(price);
     if (localStorage.getItem("selected-workspace-id") === workspace) {
-      await queryClient.invalidateQueries({
-        queryKey: dashboardKeys.summary(),
-      });
+      // The refill estimate in the cash-flow card is priced by the comparison read model.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() }),
+        queryClient.invalidateQueries({ queryKey: dashboardKeys.comparisonRoot() }),
+      ]);
     }
     return saved;
   };
@@ -135,11 +137,12 @@ function DashboardPageContent() {
             onRetry={() => void summary.refetch()}
           />
         )}
-        <DashboardBotConversion
-          periods={comparison.data?.periods}
-          loading={comparison.isLoading}
-        />
-        <DashboardOverview data={summary.data} />
+        <DashboardOverview data={summary.data} comparison={comparison.data?.periods[0]} comparisonCurrency={comparison.data?.currency}>
+          <DashboardBotConversion
+            periods={comparison.data?.periods}
+            loading={comparison.isLoading}
+          />
+        </DashboardOverview>
         {summary.data?.displayMoney?.financeMix && (
           <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
         )}
@@ -181,11 +184,16 @@ function DashboardPageContent() {
   );
 }
 
-export function DashboardOverview({ data }: { data?: DashboardSummary }) {
-  return data ? <DashboardMetrics data={data} /> : null;
+export function DashboardOverview({ data, comparison, comparisonCurrency, children }: { data?: DashboardSummary; comparison?: DashboardComparisonPeriod; comparisonCurrency?: string; children?: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere]">
+      {data && <DashboardMetrics data={data} comparison={comparison} comparisonCurrency={comparisonCurrency} />}
+      {children}
+    </div>
+  );
 }
 
-function DashboardMetrics({ data }: { data: DashboardSummary }) {
+function DashboardMetrics({ data, comparison, comparisonCurrency }: { data: DashboardSummary; comparison?: DashboardComparisonPeriod; comparisonCurrency?: string }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const primaryCurrency = data.primaryCurrency ?? "USD";
   const money = (
@@ -200,7 +208,7 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
   const headline = data.displayMoney;
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <>
       {data.advertisingRevenueForPeriod !== undefined && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
@@ -212,7 +220,7 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
           </div>
         </Card>
       )}
-      <DashboardCashDifference data={data} />
+      <DashboardCashDifference data={data} comparison={comparison} comparisonCurrency={comparisonCurrency} />
       {data.accountBalances && (
         <Card>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
@@ -228,7 +236,7 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
           </div>
         </Card>
       )}
-    </div>
+    </>
   );
 }
 

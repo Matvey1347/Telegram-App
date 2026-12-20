@@ -12,16 +12,19 @@ import type { DashboardComparison } from "@telegram-system/shared";
 import {
   getDashboardSummary,
   getDashboardComparison,
+  setDashboardRequestPrice,
   getDashboardTheoryEvidence,
   getDashboardTheories,
   getDashboardIntakeTest,
   telegramChannelNetworksApi,
   completeDashboardTheory,
+  setDashboardTheoryStart,
   type DashboardSummary,
 } from "@/lib/api";
 import DashboardRoute from "@/app/(internal)/page";
 import { DashboardOverview } from "./dashboard-page";
-import { cashDifference } from "./dashboard-cash-difference";
+import { channelRecovery, operatingResult } from "./dashboard-cash-difference";
+import { I18nProvider } from "@/providers/i18n-provider";
 import {
   currentCalendarMonthPeriod,
   currentCalendarWeekPeriod,
@@ -32,6 +35,7 @@ vi.mock("@/components/layout/app-shell", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
+  usePathname: () => "/",
 }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
@@ -41,6 +45,7 @@ vi.mock("@/lib/api", () => ({
   getDashboardIntakeTest: vi.fn(),
   telegramChannelNetworksApi: { listOptions: vi.fn() },
   completeDashboardTheory: vi.fn(),
+  setDashboardTheoryStart: vi.fn(),
   setDashboardRequestPrice: vi.fn(),
 }));
 const { display } = vi.hoisted(() => ({
@@ -54,6 +59,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceValuationCurrency: () => display.currency,
 }));
 
+const vp = { id: "v", title: "ВП только в Листівках", startedOn: "2026-11-12", endedOn: null, outcome: null };
 const summary = {
   primaryCurrency: "UAH",
   incomeForPeriod: 2460,
@@ -98,6 +104,7 @@ const comparison: DashboardComparison = {
           startSubscribers: 100,
           endSubscribers: 90,
           botJoined: 12,
+          departures: 68,
           botLeft: 4,
           vpJoined: 40,
           vpLeft: 10,
@@ -142,7 +149,8 @@ beforeEach(() => {
   });
   vi.mocked(getDashboardTheories).mockResolvedValue({
     canManage: true,
-    tests: [],
+    vpTestId: vp.id,
+    tests: [{ ...vp, id: "other", title: "Other", startedOn: "2026-11-30" }, vp],
   });
   vi.mocked(telegramChannelNetworksApi.listOptions).mockResolvedValue([
     { id: "n1", name: "Postcard grid", channels: [{ id: "ch1" }] },
@@ -159,6 +167,15 @@ function page() {
   return { ...result, rerenderPage: () => result.rerender(app()) };
 }
 describe("dashboard", () => {
+  it("places bot conversion fourth in the responsive headline grid", async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValueOnce({ ...summary, cashFlowForPeriod: { income: 100, expenses: 0, net: 100, advertising: 100 } });
+    page();
+    const card = (await screen.findByRole("heading", { name: "Bot request conversion" })).parentElement;
+    const grid = screen.getByRole("heading", { name: "Advertising sales revenue" }).parentElement!.parentElement!;
+    expect(grid.children[3]).toBe(card);
+    expect(grid).toHaveClass("grid-cols-1", "md:grid-cols-2", "xl:grid-cols-4");
+  });
+
   it("shows server-valued headline amounts and marks original balances with a missing rate", () => {
     render(<DashboardOverview data={{
       ...summary,
@@ -204,54 +221,134 @@ describe("dashboard", () => {
       displayCurrency: "USD",
     }));
   });
-  it("shows one big cash-vs-earned difference and explains it in a modal", () => {
-    render(<DashboardOverview data={{
-      ...summary,
-      advertisingRevenueForPeriod: 8533.86,
-      cashFlowForPeriod: { income: 7500, expenses: 100, net: 7400, advertising: 7253.86 },
-    }} />);
+  const cashData = (earned: number, expenses: number) => ({
+    ...summary,
+    advertisingRevenueForPeriod: earned,
+    cashFlowForPeriod: { income: 9999, expenses, net: 9999 - expenses, advertising: 1 },
+  });
+  const comparisonPeriod = (overall: Partial<DashboardComparison["periods"][number]["overall"]>) => ({
+    ...comparison.periods[0],
+    overall: { ...comparison.periods[0].overall, ...overall },
+  });
+
+  it("shows earned minus spent as one big result with the formula in a modal", () => {
+    render(<DashboardOverview data={cashData(7500, 13000)} />);
     const big = screen.getByTestId("cash-difference");
-    expect(big).toHaveTextContent("-1,280.00");
+    expect(big).toHaveTextContent("-5,500.00");
     expect(big.className).toContain("text-rose-300");
-    for (const gone of ["Money received", "Net operating cash flow", "of which advertising"])
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(within(card).getByText("Money spent")).toBeVisible();
+    expect(within(card).getByText("Ad revenue earned")).toBeVisible();
+    for (const gone of ["Money received", "Net operating cash flow", "of which advertising", "Difference"])
       expect(screen.queryByText(gone)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "How the difference is calculated" }));
-    const dialog = screen.getByRole("dialog");
-    for (const text of ["Money received", "of which advertising", "Money spent", "Net operating cash flow"])
-      expect(within(dialog).getByText(text)).toBeVisible();
-    expect(within(dialog).getByText(/Difference = cash received from ads/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "How the result is calculated" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Result = ad revenue earned − expenses/)).toBeVisible();
   });
 
-  it("computes the difference as ad cash received minus ad revenue earned", () => {
-    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130, advertising: 120 } })).toBe(20);
-    expect(cashDifference({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: { income: 130, expenses: 0, net: 130 } })).toBeNull();
+  it("shows a positive result in green", () => {
+    render(<DashboardOverview data={cashData(9000, 4000)} />);
+    expect(screen.getByTestId("cash-difference")).toHaveTextContent("+5,000.00");
+    expect(screen.getByTestId("cash-difference").className).toContain("text-emerald-300");
   });
 
-  it("renders the thick sales mix ring for the selected period on the dashboard route", async () => {
-    vi.mocked(getDashboardComparison).mockImplementation(async (period) => ({
+  it("computes the result as ad revenue earned minus expenses", () => {
+    expect(operatingResult({ advertisingRevenueForPeriod: 7500, cashFlowForPeriod: { income: 0, expenses: 13000, net: 0 } })).toBe(-5500);
+    expect(operatingResult({ advertisingRevenueForPeriod: 100, cashFlowForPeriod: undefined })).toBeNull();
+    expect(operatingResult({ advertisingRevenueForPeriod: undefined, cashFlowForPeriod: { income: 0, expenses: 1, net: 0 } })).toBeNull();
+  });
+
+  it("estimates unsubscribes and the inflow needed to restore the channel", () => {
+    expect(channelRecovery({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })).toEqual({ unsubscribed: 40, requests: 30, cost: 300 });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: null, breakEvenInvestment: null })).toEqual({ unsubscribed: 5, requests: null, cost: null });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: 0, breakEvenInvestment: 300 })).toEqual({ unsubscribed: 5, requests: null, cost: null });
+    expect(channelRecovery({ unsubscribed: -5, requestPrice: 0, breakEvenInvestment: 0 })?.requests).toBeNull();
+    expect(channelRecovery({ unsubscribed: null, requestPrice: 10, breakEvenInvestment: null })).toBeNull();
+    expect(channelRecovery(undefined)).toBeNull();
+  });
+
+  it("renders unsubscribes and the amount to restore, or an explicit no-data note", () => {
+    const { rerender } = render(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} />);
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(within(card).getByText("Unsubscribes")).toBeVisible();
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("40");
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("30");
+    rerender(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: null })} />);
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("No data");
+  });
+
+  it("shows server-valued amounts in the display currency, never raw primary-currency numbers", () => {
+    render(<DashboardOverview data={{
+      ...cashData(7500, 13000),
+      primaryCurrency: "UAH",
+      displayMoney: {
+        advertisingRevenue: { amount: "180", currency: "USD" },
+        cashFlow: { income: { amount: "1", currency: "USD" }, expenses: { amount: "312", currency: "USD" }, net: { amount: "0", currency: "USD" } },
+      },
+    } as unknown as DashboardSummary} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
+    const card = screen.getByTestId("operating-cash-flow");
+    expect(card).toHaveTextContent("312.00 $");
+    expect(card).toHaveTextContent("180.00 $");
+    expect(card).not.toHaveTextContent("13,000");
+    expect(screen.getByTestId("cash-difference")).toHaveTextContent("-132.00 $");
+  });
+
+  it("labels the refill estimate with the comparison currency, not the primary one", () => {
+    render(<DashboardOverview data={{ ...cashData(7500, 13000), primaryCurrency: "UAH" }} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("300.00 $");
+    expect(screen.getByTestId("recovery-requests")).not.toHaveTextContent("₴");
+  });
+
+  it("shows the refill estimate as no-data for a zero request price, never Infinity or NaN", () => {
+    render(<DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 0, breakEvenInvestment: 300 })} />);
+    expect(screen.getByTestId("recovery-unsubscribed")).toHaveTextContent("40");
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("No data");
+    expect(screen.getByTestId("operating-cash-flow")).not.toHaveTextContent(/Infinity|NaN/);
+  });
+
+  it("recomputes the refill estimate after the saved request price changes", async () => {
+    let price = 10;
+    vi.mocked(setDashboardRequestPrice).mockImplementation(async (next) => {
+      price = next.amount;
+      return next;
+    });
+    vi.mocked(getDashboardSummary).mockImplementation(async () => ({
+      ...cashData(7500, 13000),
+      canEditDashboardRequestPrice: true,
+      dashboardRequestPrice: { amount: price, currency: "USD" },
+    }));
+    vi.mocked(getDashboardComparison).mockImplementation(async () => ({
       ...comparison,
       periods: comparison.periods.map((entry, index) =>
-        index === 0 && period.dateFrom === currentCalendarWeekPeriod().dateFrom
-          ? { ...entry, sales: null }
-          : entry,
+        index === 0 ? comparisonPeriod({ unsubscribed: -40, requestPrice: price, breakEvenInvestment: 300 }) : entry,
       ),
     }));
     page();
-    const ring = await screen.findByRole("region", {
-      name: "Where the ad was sold",
-    });
-    expect(within(ring).getByText("60%")).toBeVisible();
-    expect(within(ring).getByText("40%")).toBeVisible();
-    expect(ring.querySelectorAll('path[data-segment][stroke-width="26"]')).toHaveLength(2);
-    expect(screen.queryByText("Other expense categories")).not.toBeInTheDocument();
+    expect(await screen.findByText(/≈ 30 requests/)).toBeVisible();
+    const input = await screen.findByDisplayValue("10");
+    fireEvent.change(input, { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/≈ 15 requests/)).toBeVisible();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Current week" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("region", {
-        name: "Where the ad was sold",
-      })).not.toBeInTheDocument();
-    });
-    expect(await screen.findByRole("row", { name: /Repeat clients/ })).toBeVisible();
+  it("labels the card in Russian", () => {
+    render(
+      <I18nProvider initialLocale="ru">
+        <DashboardOverview data={cashData(7500, 13000)} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} />
+      </I18nProvider>,
+    );
+    const card = screen.getByTestId("operating-cash-flow");
+    for (const text of ["Расходы", "Заработано с рекламы", "Отписки"]) expect(within(card).getByText(text)).toBeVisible();
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("30");
+    fireEvent.click(screen.getByRole("button", { name: "Как считается результат" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Результат = заработано с рекламы − расходы/)).toBeVisible();
+  });
+
+  it("omits the advertising sales block while retaining channel performance", async () => {
+    page();
+    expect(await screen.findByRole("heading", { name: "Channel performance" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Advertising sales" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Where the ad was sold" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: /Repeat clients/ })).not.toBeInTheDocument();
   });
 
   it("renders the capital and spending rings from the selected headline on the dashboard route", async () => {
@@ -316,9 +413,6 @@ describe("dashboard", () => {
     expect(
       screen.getAllByRole("row", { name: /Average reach · 48h/ })[0],
     ).toHaveTextContent("—");
-    expect(
-      screen.getByRole("row", { name: /Repeat clients/ }),
-    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Current week" }));
     await waitFor(() =>
       expect(getDashboardComparison).toHaveBeenLastCalledWith(
@@ -344,12 +438,37 @@ describe("dashboard", () => {
     expect(rows[0]).toHaveTextContent("-15");
     expect(rows[0]).not.toHaveTextContent("-5");
   });
+  it("uses the saved VP start through today and reloads after correction", async () => {
+    vi.mocked(setDashboardTheoryStart).mockResolvedValue({ ...vp, startedOn: "2026-11-16" });
+    page();
+    await screen.findByRole("heading", { name: "Cross-promotion only in Listivky" });
+    expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({dateFrom: "2026-11-12", dateTo: "2026-12-02"});
+    fireEvent.click(screen.getByRole("button", {name: "Select Start date"}));
+    fireEvent.click(screen.getByRole("button", {name: "16"}));
+    fireEvent.click(screen.getByRole("button", {name: "Save start"}));
+    await waitFor(() => expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({dateFrom: "2026-11-16", dateTo: "2026-12-02"}));
+    expect(setDashboardTheoryStart).toHaveBeenCalledWith("v", "2026-11-16");
+  });
+  it("shows both Russian test names to a viewer without date controls", async () => {
+    vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: false, tests: [vp] });
+    const provider = await import("@/providers/i18n-provider");
+    const locale = vi.spyOn(provider, "useOptionalI18n").mockReturnValue({locale:"ru", t: (key: string) => key} as ReturnType<typeof provider.useOptionalI18n>);
+    try {
+      page();
+      await screen.findByRole("heading", {name:"ВП только в Листівках"});
+      expect(screen.getByText("Тест: впуск 500 заявок")).toBeInTheDocument();
+      expect(screen.getByText("Тест: текущий 1")).toBeInTheDocument();
+      expect(screen.queryByText("Сохранить начало")).toBeNull();
+    } finally { locale.mockRestore(); }
+  });
   it("shows no explanations, tables or history in the experiments card", async () => {
     page();
-    await screen.findByRole("heading", { name: "Test 2" });
+    await screen.findByRole("heading", { name: "Test: Admit 500 requests" });
     for (const gone of [/No active experiment/, /Monthly history/, /Without VP/, /Postcard-only cross-promotion/])
       expect(screen.queryByText(gone)).toBeNull();
     expect(screen.queryByRole("row", { name: /Postcard news Postcards/ })).toBeNull();
+  });
+  it("completes the selected experiment", async () => {
     vi.mocked(getDashboardTheories).mockResolvedValue({
       canManage: true,
       tests: [
@@ -383,6 +502,7 @@ describe("dashboard", () => {
     page();
     const grid = await screen.findByRole("button", { name: /Postcard grid/ });
     expect(grid).toHaveTextContent("100");
+    expect(grid).toHaveTextContent("Unsubscribed on complete days68");
     expect(grid).toHaveTextContent("Left (excl. VP joiners)");
     expect(grid).toHaveTextContent("Natural change");
     expect(grid).toHaveTextContent("-40");
@@ -393,6 +513,7 @@ describe("dashboard", () => {
     fireEvent.click(grid);
     const channels = await screen.findByTestId("theory-network-channels");
     expect(channels).toHaveTextContent("Postcard news");
+    expect(channels).toHaveTextContent("Unsubscribed on complete days68");
     expect(grid).toHaveAttribute("aria-expanded", "true");
   });
   it("shows summary errors without hiding the other sections", async () => {

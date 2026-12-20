@@ -105,6 +105,9 @@ export class TelegramAdSalesCheckoutService {
     dto: CreateTelegramAdSaleCheckoutDto,
     options: { generatedPaymentTimestamp?: boolean } = {},
   ): Promise<TelegramAdSale> {
+    if (dto.dealKind === 'LEADS') {
+      dto = { ...dto, origin: undefined, financeSkipped: true };
+    }
     if (dto.financeSkipped) {
       if (dto.payment) {
         throw new BadRequestException(
@@ -581,6 +584,7 @@ export class TelegramAdSalesCheckoutService {
               advertiserCompanySnapshot:
                 resolvedAdvertiser?.companyName ??
                 (dto.advertiserCompanyName?.trim() || null),
+              dealKind: dto.dealKind ?? 'PLACEMENT',
               origin: dto.origin,
               settlementCurrency: dto.settlementCurrency,
               idempotencyKey,

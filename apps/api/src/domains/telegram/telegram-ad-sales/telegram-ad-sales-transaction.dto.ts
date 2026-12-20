@@ -11,6 +11,10 @@ import {
 import {
   Allow,
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsInt,
+  Max,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -215,6 +219,44 @@ export class CreateTelegramAdSalePaymentDto {
   allocations!: CreateTelegramAdSalePaymentAllocationDto[];
 }
 
+class LeadQuantityDto {
+  @IsString() saleId!: string;
+  @IsInt() @Min(1) @Max(2147483647) count!: number;
+}
+
+export class ConvertDealDto {
+  @IsIn(['PLACEMENT', 'LEADS'])
+  dealKind!: 'PLACEMENT' | 'LEADS';
+  @IsNumber() @Min(0) expectedAmount!: number;
+  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS')
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  count?: number;
+  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS')
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  unitPrice?: number;
+}
+
+export class PayLeadsDto {
+  @IsString() accountId!: string;
+  @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsDateString() paidAt!: string;
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  unitPrice!: number;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ArrayUnique((item: LeadQuantityDto) => item?.saleId)
+  @ValidateNested({ each: true })
+  @Type(() => LeadQuantityDto)
+  sales!: LeadQuantityDto[];
+}
+
 export class DeleteTelegramAdSalePaymentQueryDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional()
@@ -332,6 +374,9 @@ export class TelegramAdSaleCheckoutPriceAllocationDto {
 }
 
 export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
+  @IsOptional()
+  @IsIn(['PLACEMENT', 'LEADS'])
+  dealKind?: 'PLACEMENT' | 'LEADS';
   @IsOptional() @IsString() @MaxLength(160) externalChannelOwner?: string;
 
   @IsArray()
@@ -353,7 +398,10 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
   @IsString()
   idempotencyKey?: string;
 
-  @ValidateIf((dto: CreateTelegramAdSaleCheckoutDto) => !dto.financeSkipped)
+  @ValidateIf(
+    (dto: CreateTelegramAdSaleCheckoutDto) =>
+      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+  )
   @IsDefined()
   @ValidateNested()
   @Type(() => CreateTelegramAdSaleCheckoutPaymentDto)

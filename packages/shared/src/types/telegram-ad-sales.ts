@@ -283,6 +283,7 @@ export type TelegramAdAvailabilitySlot = {
     title?: string | null;
     advertiserName?: string | null;
     saleStatus?: TelegramAdSaleStatus | null;
+    dealKind?: "PLACEMENT" | "LEADS";
     financeSkipped?: boolean;
     paymentStatus?: TelegramAdSaleComputedPaymentStatus | null;
     agreedPrice?: string;
@@ -453,6 +454,9 @@ export type TelegramAdSaleReturnType = "UNSPECIFIED" | "GOOD" | "POOR";
 export type TelegramAdSale = {
   returnType?: TelegramAdSaleReturnType;
   returnComment?: string | null;
+  dealKind?: "PLACEMENT" | "LEADS";
+  leadUnitPrice?: string | null;
+  leadCount?: number | null;
   externalChannelOwner?: string | null;
   id: string;
   workspaceId: string;

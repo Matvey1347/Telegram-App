@@ -1,0 +1,73 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { TelegramAdSale } from "@telegram-system/shared";
+import { describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
+import { ToastProvider } from "@/providers/toast-provider";
+import { AdSalesSaleDetailsDialog } from "./ad-sales-sale-details-dialog";
+import { QueryClient } from "@tanstack/react-query";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { telegramAdSalesApi } from "@/lib/api";
+
+vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
+
+function open(locale: "ru" | "en", pricing: Partial<TelegramAdSale> = {}) {
+  const onSave = vi.spyOn(telegramAdSalesApi, "convertDeal").mockReset().mockResolvedValue(undefined);
+  const sale = {
+    id: "deal", advertiserId: null, sellerMemberId: null, assignedMemberId: null, status: "CONFIRMED", origin: "DIRECT", advertiserName: "Client",
+    totalAgreedAmount: "100", totalPaidAmount: "100", settlementCurrency: "UAH",
+    placements: [{ id: "p", status: "RESERVED", telegramChannelId: "channel", currency: "UAH",
+      agreedPrice: "100", scheduledAt: "2026-12-01T10:00:00Z", timezone: "UTC" }],
+    payments: [{ id: "receipt", accountId: "cash", status: "ACTIVE", amount: "100",
+      currency: "UAH", paidAt: "2026-12-01T10:00:00Z", allocations: [] }],
+    ...pricing,
+  } as TelegramAdSale;
+  const queryClient = new QueryClient();
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  const workflow = vi.spyOn(telegramAdSalesApi, "saveSaleWorkflow").mockResolvedValue(sale);
+  const close = vi.fn();
+  render(<I18nProvider initialLocale={locale}><ToastProvider>
+    <AdSalesSaleDetailsDialog selectedSale={sale} selectedSaleId={sale.id} accounts={[]} channels={[]}
+      productsByChannelId={{}} settings={undefined} rates={undefined} queryClient={queryClient}
+      setSelectedSaleId={close} setPostEditorPlacement={vi.fn()} setPostTitle={vi.fn()}
+      setPostText={vi.fn()} setPostImages={vi.fn()} refreshSaleAfterMutation={vi.fn().mockResolvedValue(undefined)} />
+  </ToastProvider></I18nProvider>);
+  return { save: onSave, workflow, close, invalidate };
+}
+
+describe("existing deal pricing", () => {
+  it("calculates lead revenue and sends no separate payment edits", async () => {
+    const { save, workflow, close, invalidate } = open("ru");
+    expect(screen.getByRole("button", { name: "Размещение", pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Заявки" }));
+    const submit = screen.getByRole("button", { name: "Save changes" });
+    fireEvent.click(submit);
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Цена за заявку"), { target: { value: "12,50" } });
+    fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "6" } });
+    expect(screen.getByText("75.00 UAH")).toBeTruthy();
+    expect(screen.getByText(/Сумма платежа изменится/)).toBeTruthy();
+    fireEvent.click(submit);
+    await waitFor(() => expect(close).toHaveBeenCalledWith(null));
+    expect(workflow).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramAdSalesKeys.listRoot() });
+    expect(save).toHaveBeenCalledWith("deal",
+      { dealKind: "LEADS", unitPrice: 12.5, count: 6, expectedAmount: 100 },
+    );
+  });
+
+  it("reopens stored pricing in English and can return to placement without touching cash", async () => {
+    const { save, workflow, close, invalidate } = open("en", { dealKind: "LEADS", leadUnitPrice: "12.5", leadCount: 8 });
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("12.5");
+    expect(screen.getByLabelText("Lead count")).toHaveValue("8");
+    expect(screen.queryByText(/Payment amount will change/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Placement" }));
+    expect(screen.queryByLabelText("Lead count")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(close).toHaveBeenCalledWith(null));
+    expect(workflow).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramAdSalesKeys.listRoot() });
+    expect(save).toHaveBeenCalledWith("deal",
+      { dealKind: "PLACEMENT", expectedAmount: 100 },
+    );
+  });
+});

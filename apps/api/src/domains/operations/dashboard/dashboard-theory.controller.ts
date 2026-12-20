@@ -14,14 +14,16 @@ import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import type { DashboardTheoryOutcome } from '@telegram-system/shared';
 import { DashboardTheoryService } from './dashboard-theory.service';
 
-class CreateTheoryDto {
+class StartTheoryDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  startedOn!: string;
+}
+
+class CreateTheoryDto extends StartTheoryDto {
   @IsString()
   @MinLength(1)
   @MaxLength(160)
   title!: string;
-
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  startedOn!: string;
 }
 
 class CompleteTheoryDto {
@@ -54,6 +56,15 @@ export class DashboardTheoryController {
   @Post()
   create(@CurrentUser() user: JwtUser, @Body() dto: CreateTheoryDto) {
     return this.service.create(user.sub, dto);
+  }
+
+  @Post(':id/start')
+  setStart(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: StartTheoryDto,
+  ) {
+    return this.service.setStart(user.sub, id, dto.startedOn);
   }
 
   @Post(':id/complete')

@@ -65,6 +65,7 @@ export function workspacePathIsAllowed(
 ) {
   if (!access) return true;
   if (pathname === "/") return access.featureIds.includes("dashboard");
+  if (pathname === "/ad-sales" && access.featureIds.includes("adSales.leads")) return true;
 
   const route = featureRoutePrefixes.find(([prefix]) =>
     matchesRoute(pathname, prefix),

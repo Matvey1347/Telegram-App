@@ -1,3 +1,10 @@
+import { requestActivities } from './dashboard-request-links';
+jest.mock('./dashboard-request-links', () => ({
+  ...jest.requireActual<typeof import('./dashboard-request-links')>(
+    './dashboard-request-links',
+  ),
+  requestActivities: jest.fn(),
+}));
 import {
   botRequestShare,
   readBotRequestConversion,
@@ -5,7 +12,7 @@ import {
 } from './dashboard-bot-request-conversion';
 
 const NOW = new Date('2026-12-18T12:00:00.000Z');
-const row = (kind: string, requests: number | null) => ({
+const row = (kind: 'BOT' | 'OTHER', requests: number | null) => ({
   kind,
   activity: { requests },
 });
@@ -24,6 +31,7 @@ function setup(
   };
   const table = new Map<string, Row>();
   const prisma = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
     telegramInviteLinkSnapshot: {
       aggregate: jest.fn().mockResolvedValue({
         _min: {
@@ -50,27 +58,24 @@ function setup(
       }),
     },
   };
-  const traffic = {
-    periodLinkActivities: jest.fn(
-      (_w: string, _c: string[], periods: unknown[]) =>
+  const activities = jest
+    .mocked(requestActivities)
+    .mockReset()
+    .mockImplementation(
+      (_db: unknown, _w: string, _links: unknown[], periods: unknown[]) =>
         Promise.resolve(periods.map((_, index) => perDay(index))),
-    ),
-  };
-  const read = (from: string, to: string, now = NOW) =>
-    readBotRequestConversion(
-      { prisma: prisma as never, traffic: traffic as never },
-      {
-        workspaceId: 'ws',
-        channelIds: ['ch'],
-        range: {
-          from: new Date(`${from}T00:00:00Z`),
-          to: new Date(`${to}T23:59:59.999Z`),
-        },
-        timezone: 'UTC',
-        now,
-      },
     );
-  return { prisma, traffic, read };
+  const read = (from: string, to: string, now = NOW, end = '23:59:59.999') =>
+    readBotRequestConversion(prisma as never, {
+      workspaceId: 'ws',
+      range: {
+        from: new Date(`${from}T00:00:00Z`),
+        to: new Date(`${to}T${end}Z`),
+      },
+      timezone: 'UTC',
+      now,
+    });
+  return { prisma, activities, read };
 }
 
 describe('botRequestShare', () => {
@@ -84,9 +89,80 @@ describe('botRequestShare', () => {
 describe('readBotRequestConversion', () => {
   beforeEach(() => resetBotRequestConversionCache());
 
+  it('includes the first delayed observation once, even with settled daily totals', async () => {
+    const { read, prisma } = setup((i) =>
+      i === 0 ? [row('BOT', 353), row('OTHER', 133)] : [],
+    );
+    prisma.$queryRaw.mockResolvedValue([
+      {
+        opened: new Date('2026-12-02T10:00Z'),
+        observed: new Date('2026-12-14T10:00Z'),
+        requests: 1076,
+        bot: false,
+      },
+      {
+        opened: new Date('2026-12-05T10:00Z'),
+        observed: new Date('2026-12-06T10:00Z'),
+        requests: 32,
+        bot: false,
+      },
+    ]);
+    const result = await read('2026-12-01', '2026-12-18');
+    expect(result).toEqual({
+      total: 1594,
+      bot: 353,
+      conversion: 353 / 1594,
+      since: null,
+    });
+    expect(await read('2026-12-01', '2026-12-18')).toEqual(result);
+    expect((await read('2026-12-10', '2026-12-18')).total).toBe(486);
+  });
+
+  it('adds delayed bot requests to both counts but skips same-day and future balances', async () => {
+    const { read, prisma } = setup(() => [row('OTHER', 2)]);
+    const opened = new Date('2026-12-10T09:00Z');
+    prisma.$queryRaw.mockResolvedValue([
+      {
+        opened,
+        observed: new Date('2026-12-10T10:00Z'),
+        requests: 2,
+        bot: false,
+      },
+      {
+        opened,
+        observed: new Date('2026-12-11T10:00Z'),
+        requests: 4,
+        bot: true,
+      },
+      {
+        opened,
+        observed: new Date('2026-12-12T10:00Z'),
+        requests: 9,
+        bot: true,
+      },
+    ]);
+    expect(await read('2026-12-10', '2026-12-11')).toMatchObject({
+      total: 8,
+      bot: 4,
+      conversion: 0.5,
+    });
+  });
+
+  it('does not use a settled full day for a partial comparison period', async () => {
+    const { read, activities } = setup(() => [row('BOT', 1)]);
+    await read('2026-12-10', '2026-12-10');
+    await read('2026-12-10', '2026-12-10', NOW, '10:00:00');
+    expect(activities.mock.calls[1]?.[3]).toEqual([
+      {
+        from: new Date('2026-12-10T00:00Z'),
+        to: new Date('2026-12-10T10:00Z'),
+      },
+    ]);
+  });
+
   it('1000 requests, 400 through the bot = 40%, summed over days', async () => {
     // 5 days (Dec 10-14): each 200 requests, 80 of them on the bot link.
-    const { read } = setup(() => [row('BOT', 80), row('AD_CAMPAIGNS', 120)]);
+    const { read } = setup(() => [row('BOT', 80), row('OTHER', 120)]);
     expect(await read('2026-12-10', '2026-12-14')).toEqual({
       total: 1000,
       bot: 400,
@@ -106,54 +182,54 @@ describe('readBotRequestConversion', () => {
   });
 
   it('serves a repeated request from the stored days without touching the traffic data', async () => {
-    const { read, traffic, prisma } = setup(() => [
+    const { read, activities, prisma } = setup(() => [
       row('BOT', 10),
       row('OTHER', 10),
     ]);
     const first = await read('2026-12-10', '2026-12-14');
-    expect(traffic.periodLinkActivities).toHaveBeenCalledTimes(1);
+    expect(activities).toHaveBeenCalledTimes(1);
     expect(prisma.dashboardBotRequestDay.createMany).toHaveBeenCalledTimes(1);
     const second = await read('2026-12-10', '2026-12-14');
     expect(second).toEqual(first);
-    expect(traffic.periodLinkActivities).toHaveBeenCalledTimes(1);
+    expect(activities).toHaveBeenCalledTimes(1);
   });
 
   it('computes only the days that are missing', async () => {
-    const { read, traffic } = setup(() => [row('BOT', 1), row('OTHER', 1)]);
+    const { read, activities } = setup(() => [row('BOT', 1), row('OTHER', 1)]);
     await read('2026-12-10', '2026-12-12');
     await read('2026-12-10', '2026-12-14');
-    const periods = traffic.periodLinkActivities.mock.calls[1][2];
+    const periods = activities.mock.calls[1][3];
     expect(periods).toHaveLength(2);
   });
 
   it('includes today through a short in-memory cache', async () => {
-    const { read, traffic } = setup(() => [row('BOT', 3), row('OTHER', 7)]);
+    const { read, activities } = setup(() => [row('BOT', 3), row('OTHER', 7)]);
     const first = await read('2026-12-18', '2026-12-18');
     expect(first).toMatchObject({ total: 10, bot: 3, conversion: 0.3 });
     await read('2026-12-18', '2026-12-18', new Date(NOW.getTime() + 30_000));
-    expect(traffic.periodLinkActivities).toHaveBeenCalledTimes(1);
+    expect(activities).toHaveBeenCalledTimes(1);
     await read('2026-12-18', '2026-12-18', new Date(NOW.getTime() + 61_000));
-    expect(traffic.periodLinkActivities).toHaveBeenCalledTimes(2);
+    expect(activities).toHaveBeenCalledTimes(2);
   });
 
   it('reports the date the data starts when the period begins earlier', async () => {
-    const { read, traffic } = setup(
+    const { read, activities } = setup(
       () => [row('BOT', 5), row('OTHER', 5)],
       '2026-12-12',
     );
     const result = await read('2026-12-10', '2026-12-14');
     expect(result.since).toBe('2026-12-12');
-    expect(traffic.periodLinkActivities.mock.calls[0][2]).toHaveLength(3);
+    expect(activities.mock.calls[0][3]).toHaveLength(3);
   });
 
   it('has no data when nothing was ever observed', async () => {
-    const { read, traffic } = setup(() => [], '');
+    const { read, activities } = setup(() => [], '');
     expect(await read('2026-12-10', '2026-12-14')).toEqual({
       total: 0,
       bot: 0,
       conversion: null,
       since: null,
     });
-    expect(traffic.periodLinkActivities).not.toHaveBeenCalled();
+    expect(activities).not.toHaveBeenCalled();
   });
 });

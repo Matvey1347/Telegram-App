@@ -15,11 +15,17 @@ import { AgentToolRunner } from './agent-tool-runner';
 import { SalesAgentService } from './sales-agent.service';
 import { ContentAgentService } from './content-agent.service';
 import { ContentAgentController } from './content-agent.controller';
+import { McpAgentController } from './mcp-agent.controller';
 import { McpController } from './mcp.controller';
 import { McpReadersService } from './mcp-readers.service';
 
 @Module({
-  controllers: [AiUsageController, ContentAgentController, McpController],
+  controllers: [
+    AiUsageController,
+    ContentAgentController,
+    McpController,
+    McpAgentController,
+  ],
   providers: [
     AiDeploymentConfig,
     AiModelRegistry,
