@@ -29,12 +29,14 @@ function setup(opts: {
     telegramManagedPostSendOperation: {
       count: jest.fn().mockResolvedValue(opts.uncertainOps),
     },
-    $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+    $transaction: jest.fn((fn: (t: typeof tx) => unknown) =>
+      Promise.resolve(fn(tx)),
+    ),
   };
   const reconciliation = {
-    verifyManagedPostTelegramId: jest.fn(async () => {
+    verifyManagedPostTelegramId: jest.fn(() => {
       if (opts.verified instanceof Error) throw opts.verified;
-      return opts.verified;
+      return Promise.resolve(opts.verified);
     }),
   };
   const service = new TelegramManagedPostDeletionService(
