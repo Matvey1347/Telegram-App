@@ -14,6 +14,7 @@ import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { withWorkspaceMemberAvatar } from '../../../common/workspace-member-presentation';
 import { CreatePromoDto, PromoQueryDto, UpdatePromoDto } from './dto';
 import { Prisma, PromoStatus } from '@prisma/client';
+import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
@@ -115,6 +116,8 @@ function promoPreviewImageUrl(input: {
     ?.trim();
   return value || null;
 }
+
+export const PROMO_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 @Injectable()
 export class PromosService {
@@ -386,6 +389,7 @@ export class PromosService {
   }
 
   async uploadPromoImage(file: Express.Multer.File) {
+    const image = assertImageUpload(file, PROMO_IMAGE_MAX_BYTES);
     const keyId = this.configService.get<string>('B2_KEY_ID')?.trim();
     const appKey = this.configService.get<string>('B2_APP_KEY')?.trim();
     const bucketName = this.configService.get<string>('B2_BUCKET_NAME')?.trim();
@@ -465,21 +469,15 @@ export class PromosService {
       authorizationToken: string;
     };
 
-    const extension =
-      file.originalname
-        ?.split('.')
-        .pop()
-        ?.toLowerCase()
-        .replace(/[^a-z0-9]/g, '') || 'bin';
-    const fileName = `promos/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
+    const fileName = `promos/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${image.extension}`;
 
     const uploadRes = await fetch(uploadUrlData.uploadUrl, {
       method: 'POST',
       headers: {
         Authorization: uploadUrlData.authorizationToken,
         'X-Bz-File-Name': encodeURIComponent(fileName),
-        'Content-Type': file.mimetype || 'b2/x-auto',
-        'Content-Length': String(file.size),
+        'Content-Type': image.mime,
+        'Content-Length': String(file.buffer.length),
         'X-Bz-Content-Sha1': 'do_not_verify',
       },
       body: new Uint8Array(file.buffer),

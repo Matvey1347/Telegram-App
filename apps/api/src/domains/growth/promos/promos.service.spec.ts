@@ -566,3 +566,59 @@ describe('PromosService.findOne', () => {
     expect(capturedQuery).not.toHaveProperty('include');
   });
 });
+
+describe('PromosService.uploadPromoImage content validation', () => {
+  const config = {
+    get: (key: string) =>
+      ({ B2_KEY_ID: 'k', B2_APP_KEY: 'a', B2_BUCKET_NAME: 'b' })[key],
+  };
+  const make = () =>
+    new PromosService({} as never, {} as never, config as never);
+  const file = (buffer: Buffer, name: string, mimetype: string) =>
+    ({ buffer, size: buffer.length, originalname: name, mimetype }) as never;
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('rejects HTML/SVG bytes with a forged image MIME before any B2 call', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch');
+    for (const body of ['<html><script>1</script></html>', '<svg/>']) {
+      await expect(
+        make().uploadPromoImage(file(Buffer.from(body), 'x.png', 'image/png')),
+      ).rejects.toThrow('Unsupported image content');
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('stores a real PNG with the server-assigned type and ignores the file name', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    jest.spyOn(global, 'fetch').mockImplementation((input, init) => {
+      const url = input as string;
+      calls.push({ url, init });
+      const body = url.includes('authorize')
+        ? {
+            apiUrl: 'https://api.test',
+            authorizationToken: 't',
+            downloadUrl: 'https://dl.test',
+            accountId: 'acc',
+          }
+        : url.includes('list_buckets')
+          ? { buckets: [{ bucketId: 'id', bucketName: 'b' }] }
+          : { uploadUrl: 'https://up.test', authorizationToken: 'u' };
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(body),
+      } as Response);
+    });
+    const png = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0,
+    ]);
+    const url = await make().uploadPromoImage(
+      file(png, 'evil.html', 'text/html'),
+    );
+    const upload = calls.find((c) => c.url === 'https://up.test');
+    const headers = upload?.init?.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBe('image/png');
+    expect(decodeURIComponent(headers['X-Bz-File-Name'])).toMatch(/\.png$/);
+    expect(url).toMatch(/\.png$/);
+  });
+});
