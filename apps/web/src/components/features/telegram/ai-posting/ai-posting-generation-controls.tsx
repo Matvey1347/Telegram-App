@@ -24,7 +24,7 @@ export function AiPostingGenerationControls({
 }) {
   return (
     <>
-      <Card className="flex flex-wrap items-center justify-between gap-3 bg-neutral-900/60">
+      <Card className="@container flex flex-wrap items-center justify-between gap-3 bg-neutral-900/60">
         <div>
           <h2 id="ai-posting-test-title" className="text-lg font-semibold">
             Тестирование AI Posting

@@ -432,6 +432,8 @@ export function AiPostingTestConsole({
             <Button
               variant="danger"
               className="!px-3"
+              aria-label="Очистить"
+              title="Очистить"
               disabled={
                 clearRuns.isPending ||
                 generate.isPending ||
@@ -439,7 +441,7 @@ export function AiPostingTestConsole({
               }
               onClick={() => setClearHistoryOpen(true)}
             >
-              <Trash2 size={15} /> Очистить
+              <Trash2 size={15} /> <span className="hidden @[24rem]:inline">Очистить</span>
             </Button>
           </div>
         ) : null}
