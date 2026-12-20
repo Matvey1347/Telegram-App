@@ -12,6 +12,7 @@ import {
 } from './dashboard-bot-request-conversion';
 
 const NOW = new Date('2026-12-18T12:00:00.000Z');
+const LATER = new Date('2026-12-21T12:00:00.000Z');
 const row = (kind: 'BOT' | 'OTHER', requests: number | null) => ({
   kind,
   activity: { requests },
@@ -24,6 +25,7 @@ function setup(
 ) {
   type Row = {
     workspaceId: string;
+    timezone: string;
     day: string;
     totalRequests: number;
     botRequests: number;
@@ -35,25 +37,40 @@ function setup(
     telegramInviteLinkSnapshot: {
       aggregate: jest.fn().mockResolvedValue({
         _min: {
-          syncedAt: earliest ? new Date(`${earliest}T10:00:00Z`) : null,
+          syncedAt: earliest
+            ? new Date(
+                earliest.includes('T')
+                  ? `${earliest}Z`
+                  : `${earliest}T10:00:00Z`,
+              )
+            : null,
         },
       }),
     },
     dashboardBotRequestDay: {
       findMany: jest.fn(
-        ({ where }: { where: { day: { gte: string; lte: string } } }) =>
+        ({
+          where,
+        }: {
+          where: { timezone: string; day: { gte: string; lte: string } };
+        }) =>
           Promise.resolve(
             [...table.values()].filter(
-              (r) => r.day >= where.day.gte && r.day <= where.day.lte,
+              (r) =>
+                r.timezone === where.timezone &&
+                r.day >= where.day.gte &&
+                r.day <= where.day.lte,
             ),
           ),
       ),
-      deleteMany: jest.fn(({ where }: { where: { day: { in: string[] } } }) => {
-        where.day.in.forEach((day) => table.delete(day));
-        return Promise.resolve({});
-      }),
+      deleteMany: jest.fn(
+        ({ where }: { where: { timezone: string; day: { in: string[] } } }) => {
+          where.day.in.forEach((day) => table.delete(where.timezone + day));
+          return Promise.resolve({});
+        },
+      ),
       createMany: jest.fn(({ data }: { data: Row[] }) => {
-        data.forEach((r) => table.set(r.day, r));
+        data.forEach((r) => table.set(r.timezone + r.day, r));
         return Promise.resolve({});
       }),
     },
@@ -65,14 +82,20 @@ function setup(
       (_db: unknown, _w: string, _links: unknown[], periods: unknown[]) =>
         Promise.resolve(periods.map((_, index) => perDay(index))),
     );
-  const read = (from: string, to: string, now = NOW, end = '23:59:59.999') =>
+  const read = (
+    from: string,
+    to: string,
+    now = NOW,
+    end = '23:59:59.999',
+    timezone = 'UTC',
+  ) =>
     readBotRequestConversion(prisma as never, {
       workspaceId: 'ws',
       range: {
         from: new Date(`${from}T00:00:00Z`),
         to: new Date(`${to}T${end}Z`),
       },
-      timezone: 'UTC',
+      timezone,
       now,
     });
   return { prisma, activities, read };
@@ -231,5 +254,36 @@ describe('readBotRequestConversion', () => {
       since: null,
     });
     expect(activities).not.toHaveBeenCalled();
+  });
+
+  it('recomputes from the new first day when the zone changes, on a warm cache and after a restart', async () => {
+    const { read, activities } = setup(
+      () => [row('BOT', 1), row('OTHER', 1)],
+      '2026-12-19T23:30:00',
+    );
+    const utc = await read('2026-12-10', '2026-12-20', LATER);
+    expect(utc.since).toBe('2026-12-19');
+    const calls = activities.mock.calls.length;
+    const warsaw = await read(
+      '2026-12-10',
+      '2026-12-20',
+      LATER,
+      undefined,
+      'Europe/Warsaw',
+    );
+    expect(warsaw.since).toBe('2026-12-20');
+    expect(activities.mock.calls.length).toBeGreaterThan(calls);
+    // restart: in-memory caches are gone, stored days stay keyed by zone
+    resetBotRequestConversionCache();
+    const again = await read('2026-12-10', '2026-12-20', LATER);
+    expect(again.since).toBe('2026-12-19');
+  });
+
+  it('does not reuse stored days of another zone', async () => {
+    const { read, activities } = setup(() => [row('BOT', 1), row('OTHER', 1)]);
+    await read('2026-12-10', '2026-12-12');
+    const calls = activities.mock.calls.length;
+    await read('2026-12-10', '2026-12-12', NOW, undefined, 'Europe/Warsaw');
+    expect(activities.mock.calls.length).toBe(calls + 1);
   });
 });
