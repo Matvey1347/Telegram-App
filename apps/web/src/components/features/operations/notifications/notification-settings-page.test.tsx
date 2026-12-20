@@ -161,4 +161,25 @@ describe("NotificationSettingsPage", () => {
       expect(telegramSystemBotApi.disconnectNotificationAccount).toHaveBeenCalledTimes(1),
     );
   });
+
+  it("disconnects the group only after confirmation", async () => {
+    vi.mocked(telegramSystemBotApi.notificationGroup).mockResolvedValue({
+      connected: true, chatTitle: "Operations alerts", botUsername: "nexeloq_bot",
+    });
+    vi.mocked(telegramSystemBotApi.notificationAccount).mockResolvedValue({
+      connected: false, telegramUsername: null, displayName: null, telegramUserId: null, botUsername: "nexeloq_bot",
+    });
+    vi.mocked(telegramSystemBotApi.disconnectNotificationGroup).mockResolvedValue(undefined as never);
+    renderPage();
+
+    await screen.findByText("Operations alerts");
+    fireEvent.click(await screen.findByRole("button", { name: /Действия с группой/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Отключить группу" }));
+    expect(telegramSystemBotApi.disconnectNotificationGroup).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Отключить группу" }));
+    await waitFor(() =>
+      expect(telegramSystemBotApi.disconnectNotificationGroup).toHaveBeenCalledTimes(1),
+    );
+  });
 });
