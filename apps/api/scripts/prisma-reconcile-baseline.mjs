@@ -13,9 +13,16 @@ const recoverableSquashedMigration =
   '20260813120000_managed_post_inline_buttons';
 // Historical tenant-specific data changes have no target on a fresh database.
 // Record them without execution after the structural baseline is installed.
+// A skip is recorded only while the target workspace is absent: a database
+// that really has it must run the migration instead.
 const freshDatabaseSkippedMigrations = [
-  '20260814000001_enable_finance_for_business_workspace',
+  {
+    name: '20260814000001_enable_finance_for_business_workspace',
+    workspaceId: 'cmptsyujx0001flritxdrq84b',
+  },
 ];
+// Explicit sign that a clean install started; dropped when it is complete.
+const freshInstallMarkerTable = '_baseline_fresh_install';
 const legacyMigrations = [
   '20260530223827_init',
   '20260530233013_add_investors',
@@ -283,8 +290,40 @@ async function verifyBaselineRecord(client) {
   }
 }
 
+async function recordFreshDatabaseSkips(client) {
+  for (const { name, workspaceId } of freshDatabaseSkippedMigrations) {
+    const recorded = await client.query(
+      `SELECT 1 FROM "_prisma_migrations" WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`,
+      [name],
+    );
+    if (recorded.rowCount) continue;
+    const target = await client.query(
+      `SELECT 1 FROM "Workspace" WHERE id = $1`,
+      [workspaceId],
+    );
+    if (target.rowCount) {
+      console.log(`Target workspace of ${name} exists; leaving it to deploy.`);
+      continue;
+    }
+    console.log(
+      `Recording tenant-specific migration ${name} as not applicable to the fresh database...`,
+    );
+    runPrisma(['migrate', 'resolve', '--applied', name]);
+  }
+}
+
+async function finishFreshInstall(client) {
+  await verifyBaselineRecord(client);
+  await recordFreshDatabaseSkips(client);
+  await verifyPartialRemoteImportIndex(client);
+  await client.query(`DROP TABLE IF EXISTS "${freshInstallMarkerTable}"`);
+}
+
 async function bootstrapFreshDatabase(client) {
   console.log('Applying the squashed schema baseline to the fresh database...');
+  await client.query(
+    `CREATE TABLE IF NOT EXISTS "${freshInstallMarkerTable}" (started_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+  );
   runPrisma([
     'db',
     'execute',
@@ -292,14 +331,11 @@ async function bootstrapFreshDatabase(client) {
     resolve(apiDir, 'prisma/migrations', baselineMigration, 'migration.sql'),
   ]);
   runPrisma(['migrate', 'resolve', '--applied', baselineMigration]);
-  for (const migration of freshDatabaseSkippedMigrations) {
-    console.log(
-      `Recording tenant-specific migration ${migration} as not applicable to the fresh database...`,
-    );
-    runPrisma(['migrate', 'resolve', '--applied', migration]);
+  // Test-only seam to reproduce an interruption right after the baseline resolve.
+  if (process.env.PRISMA_BASELINE_TEST_ABORT_AFTER_RESOLVE === '1') {
+    throw new Error('Simulated interruption after baseline resolve.');
   }
-  await verifyBaselineRecord(client);
-  await verifyPartialRemoteImportIndex(client);
+  await finishFreshInstall(client);
 }
 
 async function reconcileBaseline(options = {}) {
@@ -326,6 +362,12 @@ async function reconcileBaseline(options = {}) {
       return;
     }
     const rows = await readMigrationRows(client);
+    // Resume an interrupted clean install before any early exit below.
+    if (rows !== null && (await tableExists(client, freshInstallMarkerTable))) {
+      console.log('Resuming the interrupted clean database install...');
+      await finishFreshInstall(client);
+      return;
+    }
     if (rows === null) {
       await bootstrapFreshDatabase(client);
       return;
