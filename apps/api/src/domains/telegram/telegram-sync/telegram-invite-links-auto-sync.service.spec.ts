@@ -515,9 +515,10 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   });
 
   it('reads at most one batch and continues the pass after a pause, so every channel is read once', async () => {
+    let now = Date.now();
     const budget = new InviteLinkDiscoveryBudget(
       { ...INVITE_DISCOVERY_LIMITS, maxChannelsPerRun: 2, minCallGapMs: 0 },
-      Date.now,
+      () => now,
       () => Promise.resolve(),
     );
     const { mtproto, service } = setup(
@@ -535,6 +536,13 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       remaining: 1,
     });
     expect(first.continueAfterMs).toBeGreaterThanOrEqual(10 * 60 * 1000);
+
+    // An early restart/trigger reads nothing and asks for the rest of the pause.
+    const early = await service.syncWorkspace('workspace-1');
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(2);
+    expect(early.continueAfterMs).toBeGreaterThan(0);
+    expect(early.continueAfterMs).toBeLessThanOrEqual(10 * 60 * 1000);
+    now += 10 * 60 * 1000;
 
     // The cursor is stored on the channels, so a restart finishes the pass.
     const second = await service.syncWorkspace('workspace-1');

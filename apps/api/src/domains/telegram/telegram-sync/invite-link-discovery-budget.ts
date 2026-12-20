@@ -51,6 +51,23 @@ export class InviteLinkDiscoveryBudget {
       );
   }
 
+  /**
+   * Time left of the pause since the latest read of this pass, from the stored
+   * cursor, so a restart cannot start the next batch early.
+   */
+  pauseLeftMs(channels: Array<{ inviteDiscoveryCheckedAt: Date | null }>) {
+    const newest = Math.max(
+      0,
+      ...channels.map((c) => c.inviteDiscoveryCheckedAt?.getTime() ?? 0),
+    );
+    return Math.max(0, newest + this.limits.continuationPauseMs - this.now());
+  }
+
+  /** Cursor timestamp on the budget's own clock. */
+  checkedAt() {
+    return new Date(this.now());
+  }
+
   /** Pause before the next batch: the pause, or a longer FLOOD_WAIT left. */
   continuationDelayMs() {
     const now = this.now();

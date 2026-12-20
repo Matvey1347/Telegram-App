@@ -124,6 +124,16 @@ export class TelegramInviteLinksAutoSyncService {
     }
     // The durable cursor keeps a pass going in batches across restarts.
     const due = this.budget.due(eligible);
+    const pauseLeft = due.length ? this.budget.pauseLeftMs(eligible) : 0;
+    if (pauseLeft > 0) {
+      // The previous batch read less than the pause ago (a restart or an early
+      // trigger): read nothing and come back when the pause is over.
+      return {
+        summary: `Invite-link discovery waits ${Math.ceil(pauseLeft / 1000)}s between batches; ${due.length} channels remain.`,
+        details: { channels: eligible.length, remaining: due.length },
+        continueAfterMs: pauseLeft,
+      };
+    }
     const channels = due.slice(0, this.budget.limits.maxChannelsPerRun);
     let settledChannels = 0;
     let maps: InviteAttributionMaps | undefined;
@@ -234,7 +244,7 @@ export class TelegramInviteLinksAutoSyncService {
     try {
       await this.prisma.telegramChannel.updateMany({
         where: { id: channelId, workspaceId },
-        data: { inviteDiscoveryCheckedAt: new Date() },
+        data: { inviteDiscoveryCheckedAt: this.budget.checkedAt() },
       });
     } catch (error) {
       this.logger.warn(

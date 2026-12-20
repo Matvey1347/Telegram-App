@@ -27,6 +27,17 @@ describe('InviteLinkDiscoveryBudget', () => {
     expect(due.map(({ id }) => id)).toEqual(['new-a', 'new-b', 'older', 'old']);
   });
 
+  it('keeps the pause from the stored cursor, so a restart cannot start the next batch early', () => {
+    const now = 10 * window;
+    const budget = new InviteLinkDiscoveryBudget(
+      INVITE_DISCOVERY_LIMITS,
+      () => now,
+    );
+    expect(budget.pauseLeftMs([stored('a', now - 60_000)])).toBe(540_000);
+    expect(budget.pauseLeftMs([stored('a', now - 600_000)])).toBe(0);
+    expect(budget.pauseLeftMs([stored('a', null)])).toBe(0);
+  });
+
   it('asks for at least ten minutes before a continuation and waits out a longer FLOOD_WAIT', () => {
     const now = 1_000_000;
     const budget = new InviteLinkDiscoveryBudget(
