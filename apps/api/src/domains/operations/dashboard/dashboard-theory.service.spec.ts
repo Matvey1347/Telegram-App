@@ -15,6 +15,8 @@ describe('DashboardTheoryService', () => {
   };
   const db = {
     dashboardTheoryTest: {
+      createMany: jest.fn(),
+      updateManyAndReturn: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
       findFirst: jest.fn(),
@@ -37,9 +39,45 @@ describe('DashboardTheoryService', () => {
     service = new DashboardTheoryService(db as never, authorization as never);
   });
 
+  it('pins the VP start even on an empty workspace and saves an admin correction', async () => {
+    db.dashboardTheoryTest.findMany.mockResolvedValue([]);
+    authorization.require.mockResolvedValue({
+      workspaceId: 'w',
+      isAdmin: true,
+      permissionKeys: [],
+    });
+    const [test] = (await service.list('actor')).tests;
+    expect(test.startedOn).toBe('2026-12-12');
+    db.dashboardTheoryTest.updateManyAndReturn.mockResolvedValue([
+      { ...row, id: test.id },
+    ]);
+    await service.setStart('actor', test.id, '2026-11-01');
+    expect(db.dashboardTheoryTest.updateManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId: 'w',
+          id: test.id,
+          endedOn: null,
+        },
+        data: { startedOn: new Date('2026-11-01') },
+      }),
+    );
+    await expect(
+      service.setStart('actor', test.id, '2026-02-30'),
+    ).rejects.toThrow(BadRequestException);
+    authorization.require.mockResolvedValue({
+      workspaceId: 'w',
+      permissionKeys: ['advertising.manage'],
+    });
+    await expect(
+      service.setStart('actor', test.id, '2026-11-01'),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
   it('lists only this workspace and records an experiment with a real start date', async () => {
     expect(await service.list('actor')).toEqual({
       canManage: true,
+      vpTestId: row.id,
       tests: [{ ...row, startedOn: '2026-11-01' }],
     });
     expect(db.dashboardTheoryTest.findMany).toHaveBeenCalledWith(
@@ -70,7 +108,12 @@ describe('DashboardTheoryService', () => {
       }),
     ).toMatchObject({ endedOn: '2026-11-30', outcome: 'FAILURE' });
     expect(db.dashboardTheoryTest.updateMany).toHaveBeenCalledWith({
-      where: { id: row.id, workspaceId: 'workspace-a', endedOn: null },
+      where: {
+        id: row.id,
+        workspaceId: 'workspace-a',
+        endedOn: null,
+        startedOn: { lte: new Date('2026-11-30') },
+      },
       data: { endedOn: new Date('2026-11-30'), outcome: 'FAILURE' },
     });
     db.dashboardTheoryTest.updateMany.mockResolvedValue({ count: 0 });

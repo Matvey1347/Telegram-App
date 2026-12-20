@@ -129,7 +129,7 @@ export function IntakeTest({ ru }: { ru: boolean }) {
   return (
     <div className="space-y-3">
       <h3 className="font-medium text-neutral-200">
-        {ru ? "Тест 2" : "Test 2"}
+        {ru ? "Тест: впуск 500 заявок" : "Test: Admit 500 requests"}
       </h3>
       {query.isLoading ? (
         <Skeleton className="h-32 w-full" />
