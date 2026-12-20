@@ -3,7 +3,7 @@ id: 20
 title: Own channels promoted: промо как в ВП и ссылки по каналам
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 36
 depends: [4]
 links: 
@@ -13,3 +13,9 @@ estimate: 6
 
 
 Статус 2026-12-15: функциональность уже на main (коммиты 96dfac53 и 1057d1a3): выбор Saved promo/Custom post, общая или уникальная ссылка по каналам, название ссылки «канал · дата · просмотры». Тест own-promotion-publications.test.ts зелёный. Прод-приёмка ждёт тестовый канал владельца.
+
+## Приёмка — 2026-12-20
+
+Локально: профильные тесты (web vitest 114/114, API jest 130/130 на ветке от main). Прод: версия деплоя содержит коммиты, дымовая проверка api/www/groshly health = 200, тестовых данных на проде не создавалось.
+
+проверено: 2026-12-20 UTC, версия 9cddd5fc16885cb88495f2ecc705901e21231f0c, коммиты 96dfac53 и 1057d1a3 входят в деплой; own-promotion-publications.test.ts и cross-promotion-target-editor.test.tsx зелёные (выбор Saved promo/Custom post, общая/уникальная ссылка, название «канал · дата · просмотры»); health www/api/groshly 200.
