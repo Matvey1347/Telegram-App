@@ -100,6 +100,7 @@ export function createTelegramAdSalesApi({
         advertiserId?: string;
         search?: string;
         displayCurrency?: string;
+        unpaidLeads?: "true";
       },
       signal?: AbortSignal,
     ) =>
@@ -481,6 +482,15 @@ export function createTelegramAdSalesApi({
           payload,
         )
       ).data,
+    /** One receipt per lead deal in a single DB transaction; all or nothing. */
+    payLeads: async (payload: {
+      accountId: string;
+      currency: string;
+      paidAt: string;
+      unitPrice: number;
+      sales: { saleId: string; count: number }[];
+    }) =>
+      (await api.post("/telegram-ad-sales/pay-leads", payload)).data,
     createPayment: async (
       saleId: string,
       payload: Record<string, unknown>,
