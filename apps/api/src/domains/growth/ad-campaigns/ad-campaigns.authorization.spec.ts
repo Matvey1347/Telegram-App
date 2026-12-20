@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { AdCampaignsController } from './ad-campaigns.controller';
 
-describe('AdCampaignsController write authorization', () => {
+describe('AdCampaignsController authorization', () => {
   const user = { sub: 'user-1' } as never;
   const res = {} as never;
   const setup = (granted: string[]) => {
@@ -18,7 +18,14 @@ describe('AdCampaignsController write authorization', () => {
       refresh: jest.fn().mockResolvedValue({}),
     };
     const stream = { stream: jest.fn(async () => undefined) };
+    const observations = {
+      listForCampaign: jest.fn().mockResolvedValue({ items: [] }),
+    };
     const authorization = {
+      require: jest.fn((_u: string, key: string) => {
+        if (!granted.includes(key)) throw new ForbiddenException();
+        return Promise.resolve({ workspaceId: 'current' });
+      }),
       can: jest.fn(async (_u: string, key: string) => granted.includes(key)),
     };
     const controller = new AdCampaignsController(
@@ -28,9 +35,26 @@ describe('AdCampaignsController write authorization', () => {
       inviteWindows as never,
       authorization as never,
       {} as never,
+      observations as never,
     );
-    return { controller, service, inviteWindows, stream };
+    return { controller, service, inviteWindows, stream, observations };
   };
+
+  it('requires advertising.view and reads observations in the authorized workspace', async () => {
+    const denied = setup([]);
+    await expect(
+      denied.controller.placementObservations(user, 'c', {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(denied.observations.listForCampaign).not.toHaveBeenCalled();
+
+    const reader = setup(['advertising.view']);
+    await reader.controller.placementObservations(user, 'c', { page: 2 });
+    expect(reader.observations.listForCampaign).toHaveBeenCalledWith(
+      'current',
+      'c',
+      { page: 2 },
+    );
+  });
 
   it('investor (advertising.view only) cannot write campaigns', async () => {
     const { controller, service, inviteWindows, stream } = setup(['advertising.view']);

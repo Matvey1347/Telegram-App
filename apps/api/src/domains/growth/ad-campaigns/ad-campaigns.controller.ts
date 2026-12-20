@@ -15,6 +15,8 @@ import type { Response } from 'express';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
+import { AdPlacementObservationService } from './ad-placement-observation.service';
 import { AdCampaignsService } from './ad-campaigns.service';
 import { AdCampaignListReadService } from './ad-campaign-list-read.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
@@ -41,6 +43,7 @@ export class AdCampaignsController {
     private readonly inviteWindows: AdCampaignInviteWindowsService,
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly retention: AdCampaignRetentionService,
+    private readonly observations: AdPlacementObservationService,
   ) {}
 
   /** Own-scoped grants are not honored on edit/delete until campaign ownership (assignedMemberId) is enforced per record: only the Any grants allow it. */
@@ -74,6 +77,18 @@ export class AdCampaignsController {
     return this.service.performanceSummary(user.sub, query);
   }
 
+  @Get(':id/placement-observations')
+  async placementObservations(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query() query: PaginationQueryDto,
+  ) {
+    const { workspaceId } = await this.authorization.require(
+      user.sub,
+      'advertising.view',
+    );
+    return this.observations.listForCampaign(workspaceId, id, query);
+  }
 
   @Get(':id')
   findOne(@CurrentUser() user: JwtUser, @Param('id') id: string, @Query() query: AdCampaignDisplayQueryDto) {
