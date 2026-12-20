@@ -19,7 +19,7 @@ const ch = (
   id,
   title: id,
   avatarPresentation: null,
-  admitted: 500,
+  admitted: 100,
   reachedAt: day1 ? "2026-12-01T00:00:00.000Z" : null,
   day1,
   week,
