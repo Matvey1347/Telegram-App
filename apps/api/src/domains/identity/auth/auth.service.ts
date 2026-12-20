@@ -151,6 +151,18 @@ export class AuthService {
     return this.authResponse(user.id);
   }
 
+  /**
+   * Revokes every access token issued to the user: the JWT strategy rejects
+   * tokens whose `ver` differs from the persisted authVersion.
+   */
+  async logout(userId: string) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { authVersion: { increment: 1 } },
+    });
+    return { success: true };
+  }
+
   async login(dto: LoginDto) {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
