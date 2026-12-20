@@ -133,7 +133,7 @@ export function ChatThread({
   return (
     <div className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${presentation === "telegram" ? colors.thread : ""}`}>
       {header ? <header className={`shrink-0 border-b px-3 py-2 md:px-4 ${presentation === "telegram" ? colors.chrome : "border-neutral-800 bg-neutral-900/95"}`}>{header}</header> : null}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className={`relative flex min-h-0 flex-1 flex-col ${presentation === "telegram" ? colors.wallpaper : ""}`}>
       {historyOverlay ? <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">{historyOverlay}</div> : null}
       <div
         ref={scrollRef}

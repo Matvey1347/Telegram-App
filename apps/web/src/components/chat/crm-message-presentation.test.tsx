@@ -91,3 +91,26 @@ describe("CRM forwarded creatives", () => {
     expect(screen.getByText("Day 25")).toBeInTheDocument();
   });
 });
+
+describe("CRM reply quote", () => {
+  const base = { id: "reply", presentation: "telegram", direction: "outgoing", text: "My own answer", sentAt: "2026-11-25T13:00:00.000Z",
+    replyTo: { id: "original", author: "Kutik", text: "Quoted original text" } } as const;
+
+  it("shows the quoted text above the message's own text and jumps to the original", () => {
+    const onJumpToReply = vi.fn();
+    render(<ul><MessageBubble message={base} capabilities={readOnly} actions={{ onJumpToReply }} /></ul>);
+    const quote = screen.getByRole("button", { name: /Quoted original text/ });
+    expect(screen.getByText("Kutik")).toBeInTheDocument();
+    expect(quote.compareDocumentPosition(screen.getByText("My own answer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(quote);
+    expect(onJumpToReply).toHaveBeenCalledWith("original");
+  });
+
+  it("expands a long quote in place when the original cannot be opened", () => {
+    render(<ul><MessageBubble message={base} capabilities={readOnly} /></ul>);
+    const quote = screen.getByRole("button", { name: /Quoted original text/ });
+    expect(quote).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(quote);
+    expect(quote).toHaveAttribute("aria-expanded", "true");
+  });
+});

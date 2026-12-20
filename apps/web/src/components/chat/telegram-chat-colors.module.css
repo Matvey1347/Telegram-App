@@ -1,6 +1,94 @@
+/* Chat tokens (docs/design-system/COMPONENT_CATALOG.md: CRM chat). Dark is the
+   app default; [data-theme="light"] overrides the palette for light hosts. */
+.thread,
+.glass {
+  --chat-wallpaper-bg: #101820;
+  --chat-wallpaper-ink: #fff;
+  --chat-wallpaper-opacity: 0.045;
+  --chat-quote-bar: #8dc9f5;
+  --chat-quote-bg: rgb(255 255 255 / 8%);
+  --chat-glass-bg: rgb(32 44 56 / 62%);
+  --chat-glass-solid: rgb(32 44 56 / 94%);
+  --chat-glass-border: rgb(255 255 255 / 16%);
+  --chat-glass-highlight: rgb(255 255 255 / 12%);
+  --chat-glass-shadow: 0 6px 24px rgb(0 0 0 / 28%);
+}
+
+:global([data-theme="light"]) .thread,
+:global([data-theme="light"]) .glass {
+  --chat-wallpaper-bg: #dfe8dc;
+  --chat-wallpaper-ink: #2f4a3a;
+  --chat-wallpaper-opacity: 0.09;
+  --chat-quote-bar: #2d6a9f;
+  --chat-quote-bg: rgb(0 0 0 / 6%);
+  --chat-glass-bg: rgb(255 255 255 / 66%);
+  --chat-glass-solid: rgb(255 255 255 / 95%);
+  --chat-glass-border: rgb(255 255 255 / 70%);
+  --chat-glass-highlight: rgb(255 255 255 / 80%);
+  --chat-glass-shadow: 0 6px 24px rgb(20 40 30 / 16%);
+}
+
 .thread {
-  background: #101820;
+  background: var(--chat-wallpaper-bg);
   color: #f4f8fc;
+}
+
+/* Own doodle pattern (not Telegram's protected wallpaper), thin low-opacity lines. */
+.wallpaper {
+  position: relative;
+  isolation: isolate;
+}
+
+.wallpaper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--chat-wallpaper-ink);
+  opacity: var(--chat-wallpaper-opacity);
+  -webkit-mask: url("/chat/doodle-wallpaper.svg") 0 0 / 240px 240px repeat;
+  mask: url("/chat/doodle-wallpaper.svg") 0 0 / 240px 240px repeat;
+  pointer-events: none;
+}
+
+.quote {
+  border-color: var(--chat-quote-bar);
+  background: var(--chat-quote-bg);
+  border-radius: 0 0.375rem 0.375rem 0;
+  padding-block: 0.125rem;
+  padding-right: 0.5rem;
+  color: inherit;
+}
+
+.quote > span { color: var(--chat-quote-bar); }
+.outgoing .quote > span { color: #edf6ff; }
+
+/* iOS Liquid/Light Glass bar: floating, no hard divider. */
+.glass {
+  background: var(--chat-glass-solid);
+  border-radius: 1.75rem;
+  border: 1px solid var(--chat-glass-border);
+  box-shadow: inset 0 1px 0 var(--chat-glass-highlight), var(--chat-glass-shadow);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--chat-glass-bg);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8);
+    backdrop-filter: blur(20px) saturate(1.8);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--chat-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glass, .editor { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 }
 
 .chrome {
