@@ -1,6 +1,9 @@
 import en from "@/i18n/locales/en/common";
 
 const common = {
+  "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
+  "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
+  "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
   "adSale.receiptChanges": "Сумма платежа изменится при сохранении.",
   "adSale.dealKind": "Тип сделки",
   "adSale.placement": "Размещение",
