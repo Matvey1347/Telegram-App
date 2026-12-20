@@ -346,12 +346,9 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
             postLimit: syncPostLimit,
           });
         }}
-        onSubmit={() => {
+        onSubmit={(payload) => {
           setSyncScopeOpen(false);
-          syncMutation.mutate({
-            ...syncSelection,
-            postLimit: syncPostLimit,
-          });
+          syncMutation.mutate(payload);
         }}
       />
     </>

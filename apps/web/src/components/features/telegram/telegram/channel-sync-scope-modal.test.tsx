@@ -118,6 +118,22 @@ describe("ChannelSyncScopeModal", () => {
     expect(onSyncAll).toHaveBeenCalledOnce();
   });
 
+  it("submits a one-off partial selection without saveSelection", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const selection = { ...DEFAULT_CHANNEL_SYNC_SELECTION, syncIncludeChannelStats: false };
+    render(
+      <ChannelSyncScopeModal
+        open title="Sync Test" description="" helperText=""
+        selection={selection} postLimit={75} isSyncing={false} submitLabel="Sync selected"
+        onClose={vi.fn()} onSelectionChange={vi.fn()} onSubmit={onSubmit}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Sync selected" }));
+    expect(onSubmit).toHaveBeenCalledWith({ ...selection, postLimit: 75 });
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("saveSelection");
+  });
+
   it("edits the per-channel post count inside the Posts scope", () => {
     const onPostLimitChange = vi.fn();
 

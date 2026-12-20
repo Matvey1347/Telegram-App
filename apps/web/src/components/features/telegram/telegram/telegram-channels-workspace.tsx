@@ -365,14 +365,11 @@ function TelegramChannelsContent() {
               })
             : undefined
         }
-        onSubmit={() =>
+        onSubmit={(payload) =>
           syncTargetChannel
             ? syncNowMutation.mutate({
                 channel: syncTargetChannel,
-                payload: {
-                  ...syncSelection,
-                  postLimit: syncPostLimit,
-                },
+                payload,
               })
             : undefined
         }
