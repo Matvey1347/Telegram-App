@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { CRM_REMOVED_ROUTE_REDIRECTS } from "./src/lib/features/growth/crm-removed-routes";
 
 function configuredDevHostname(value: string | undefined) {
   if (!value) return undefined;
@@ -27,6 +28,9 @@ const nextConfig: NextConfig = {
     "127.0.0.1",
     ...(gatewayHostname ? [gatewayHostname] : []),
   ],
+  async redirects() {
+    return [...CRM_REMOVED_ROUTE_REDIRECTS];
+  },
   async rewrites() {
     if (process.env.RAILWAY_API_PROXY !== "true") {
       return [];
