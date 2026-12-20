@@ -67,16 +67,35 @@ export type AutopilotReportMetrics = {
   };
 };
 
-export function autopilotReportLines(
+/** `Channel — Posts`: the channel link and a browser link to its posts in the service (not a Mini App). */
+function channelHeading(
   channel: PublicationNotificationChannel & { href?: string },
-  metrics?: AutopilotReportMetrics,
-): PublicationNotificationLine[] {
-  const heading = {
+  postsHref?: string,
+): PublicationNotificationLine {
+  const heading: PublicationNotificationLine = {
     text: channel.title,
     href: channel.href,
     icon: channel.iconPresentation,
     strong: true,
   };
+  return postsHref
+    ? {
+        ...heading,
+        parts: [
+          { text: channel.title, href: channel.href, strong: true },
+          { text: ' — ', strong: true },
+          { text: 'Посты', href: postsHref },
+        ],
+      }
+    : heading;
+}
+
+export function autopilotReportLines(
+  channel: PublicationNotificationChannel & { href?: string },
+  metrics?: AutopilotReportMetrics,
+  postsHref?: string,
+): PublicationNotificationLine[] {
+  const heading = channelHeading(channel, postsHref);
   const failure = {
     icon: autopilotReportIcon('error'),
     text: 'Сбой автопилота',
@@ -134,7 +153,7 @@ export function autopilotReportLines(
 
 /** One report for several channels: totals on top, per-channel detail in one expandable quote. */
 export function autopilotCombinedReportLines(
-  items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics }[],
+  items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics; postsHref?: string }[],
 ): PublicationNotificationLine[] {
   const sum = (pick: (m: AutopilotReportMetrics) => number) =>
     items.reduce((total, { metrics }) => total + pick(metrics), 0);
@@ -159,8 +178,8 @@ export function autopilotCombinedReportLines(
     ...(sum((m) => m.errorCount)
       ? [quoted(`Ошибки · ${sum((m) => m.errorCount)}`, 'error')]
       : []),
-    ...items.flatMap(({ channel, metrics }) => [
-      { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
+    ...items.flatMap(({ channel, metrics, postsHref }) => [
+      { ...channelHeading(channel, postsHref), quote: true },
       {
         ...quoted(''),
         text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays ?? '?'} дн.`,

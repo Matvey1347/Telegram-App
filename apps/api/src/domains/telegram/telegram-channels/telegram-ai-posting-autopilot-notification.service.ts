@@ -5,6 +5,7 @@ import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiPostingAutopilotNotificationsService } from '../../operations/notifications/ai-posting-autopilot-notifications.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { publicWebOrigin } from '../../../config/deployment-config';
 
 import {
   autopilotCombinedReportLines,
@@ -72,7 +73,7 @@ export class TelegramAiPostingAutopilotNotificationService {
         totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
         unknownCosts: result.unknownCosts,
         costBreakdown: result.costBreakdown,
-      });
+      }, this.postsHref(channelId));
       await service.notify({
         workspaceId,
         channelId,
@@ -127,6 +128,7 @@ export class TelegramAiPostingAutopilotNotificationService {
           const total = costs.reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0));
           return {
             channel: await this.reportChannel(workspaceId, channelId, result.channelTitle),
+            postsHref: this.postsHref(channelId),
             metrics: {
               generated: result.generated,
               scheduled: result.scheduled ?? 0,
@@ -186,7 +188,7 @@ export class TelegramAiPostingAutopilotNotificationService {
     const lines = autopilotReportLines(channel, {
       generated: 0, scheduled: 0, coverageDays: null, readyDrafts: 0, errorCount: 1,
       totalCost, unknownCosts: receipt?.unknownCosts, costBreakdown: receipt?.costBreakdown,
-    });
+    }, this.postsHref(channelId));
     await service.notify({
       workspaceId,
       channelId,
@@ -214,6 +216,12 @@ export class TelegramAiPostingAutopilotNotificationService {
     return failure
       ? settings.autopilotErrorNotificationDestination
       : settings.autopilotNotificationDestination;
+  }
+
+  /** Browser link to the channel's posts in the service; none when the public web origin is unknown. */
+  private postsHref(channelId: string) {
+    const origin = publicWebOrigin();
+    return origin ? `${origin}/telegram-posts?channelId=${encodeURIComponent(channelId)}` : undefined;
   }
 
   private async reportChannel(

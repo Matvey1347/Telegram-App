@@ -105,3 +105,37 @@ describe('combined autopilot report', () => {
     expect(lines).toContain('Общее планирование · $0.16');
   });
 });
+
+describe('autopilot report posts link', () => {
+  const postsHref = 'https://app.example/telegram-posts?channelId=channel';
+
+  it('puts "Channel — Posts" in the heading, with the posts link as a plain browser link', () => {
+    const html = publicationNotificationHtml(
+      autopilotReportLines({ ...channel, href: 'https://t.me/+invite' }, metrics, postsHref),
+    );
+    const heading = html.split('\n')[0];
+    expect(heading).toBe(
+      '<a href="https://t.me/+invite"><b>Editorial &lt;News&gt;</b></a><b> — </b><a href="https://app.example/telegram-posts?channelId=channel">Посты</a>',
+    );
+    expect(html).toContain('Расходы');
+    expect(html).not.toContain('t.me/c/');
+  });
+
+  it('keeps the heading unchanged without a public web address', () => {
+    const lines = autopilotReportLines({ ...channel, href: 'https://t.me/+invite' }, metrics);
+    expect(lines[0].parts).toBeUndefined();
+    expect(publicationNotificationHtml(lines).split('\n')[0]).toBe('<b><a href="https://t.me/+invite">Editorial &lt;News&gt;</a></b>');
+  });
+
+  it('adds the posts link to the failure heading and to every channel of a combined report', () => {
+    expect(publicationNotificationHtml(autopilotReportLines(channel, undefined, postsHref))).toContain('>Посты</a>');
+    const combined = publicationNotificationHtml(
+      autopilotCombinedReportLines([
+        { channel, metrics, postsHref },
+        { channel: { ...channel, id: 'b', title: 'Second' }, metrics, postsHref: 'https://app.example/telegram-posts?channelId=b' },
+      ]),
+    );
+    expect(combined).toContain('channelId=channel">Посты</a>');
+    expect(combined).toContain('channelId=b">Посты</a>');
+  });
+});
