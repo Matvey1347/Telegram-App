@@ -53,10 +53,10 @@ integration('addition claim on PostgreSQL', () => {
     await db?.$disconnect();
   });
 
-  const race = () =>
+  const race = (claimStore = store) =>
     Promise.allSettled([
-      store.claimAddition(workspaceId, planId),
-      store.claimAddition(workspaceId, planId),
+      claimStore.claimAddition(workspaceId, planId),
+      claimStore.claimAddition(workspaceId, planId),
     ]);
   const winner = (results: Awaited<ReturnType<typeof race>>) => {
     const successes = results.filter((result) => result.status === 'fulfilled');
@@ -113,7 +113,31 @@ integration('addition claim on PostgreSQL', () => {
         updatedAt: new Date(Date.now() - 6 * 60_000),
       },
     });
-    const next = winner(await race());
+    let reads = 0;
+    let unblock!: () => void;
+    const bothRead = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    const synchronizedDb = db.$extends({
+      query: {
+        crossPromotionPlan: {
+          async findFirst({ args, query }) {
+            const result = await query(args);
+            if (++reads <= 2) {
+              if (reads === 2) unblock();
+              await bothRead;
+            }
+            return result;
+          },
+        },
+      },
+    });
+    const synchronizedStore = new CrossPromotionPlanPlacementStore(
+      synchronizedDb as never,
+      {} as never,
+      {} as never,
+    );
+    const next = winner(await race(synchronizedStore));
     expect(next.token).not.toBe(old.token);
     expect(next.previousStatus).toBe('ACTIVE');
     await store.releaseAddition(workspaceId, planId, old);
