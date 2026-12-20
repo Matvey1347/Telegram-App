@@ -4,7 +4,7 @@ title: Выход: серверный отзыв сессии и вызов из
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 350
 depends: [330]
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-02

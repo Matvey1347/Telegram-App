@@ -62,7 +62,7 @@ export class TelegramPostBatchesController {
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateAndDispatchTelegramPostBatchDto,
   ) {
-    await this.authorization.require(user.sub, 'posts.create');
+    await this.authorization.require(user.sub, 'posts.publish');
     return this.command.createAndDispatch(user.sub, dto);
   }
 
@@ -124,7 +124,7 @@ export class TelegramPostBatchesController {
     @Param('id') id: string,
     @Body() dto: DispatchTelegramPostBatchDto,
   ) {
-    await this.authorization.require(user.sub, 'posts.editAny');
+    await this.authorization.require(user.sub, 'posts.publish');
     return this.command.dispatch(user.sub, id, dto.expectedVersion);
   }
 

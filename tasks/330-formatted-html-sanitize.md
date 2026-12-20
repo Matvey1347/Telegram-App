@@ -4,7 +4,7 @@ title: Санитизация formattedHtml в превью постов (stored
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 330
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01
@@ -32,3 +32,5 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-20 UTC, версия api 5ef4490ed / web 02203052c (оба содержат коммит PR 3f91c5cd0), /api/health и /health отдают 200 с этой версией, сайт открывается (200); vitest санитайзера и post-preview-modal-xss: 9/9 зелёные (img onerror, script, javascript:, on*/style вырезаются, разрешённые теги сохранены). Записей на проде не создавалось, чистить нечего.

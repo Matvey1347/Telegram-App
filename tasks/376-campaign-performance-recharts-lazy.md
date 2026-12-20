@@ -4,7 +4,7 @@ title: Web: ленивый импорт recharts в campaign-performance-cell (H
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 376
 depends: []
 links: задача 356; аудит 2026-12-20: frontend H-2

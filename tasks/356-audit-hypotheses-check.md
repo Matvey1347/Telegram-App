@@ -4,7 +4,7 @@ title: Проверить гипотезы аудита 2026-12-20
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 356
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md H-1..H-5; docs/audits/2026-12-20-telegram-publication.md H1..H4; docs/audits/2026-12-20-database.md гипотезы; docs/audits/2026-12-20-backend.md гипотеза о пакетной оплате лидов; docs/audits/2026-12-20-security.md гипотезы
@@ -56,3 +56,5 @@ estimate: 3
 | БД: рост квитанций CRM | нужны данные | срок идемпотентности и объём нужно снять на проде | 378 |
 | backend: пул при пакетной оплате лидов | нужны данные | замеры на 1/10/100 сделках нужны на локальной БД | 378 |
 | security: артефакты, IDOR/перебор, Monobank webhook | нужны данные | первые два в отдельных аудитах (370-374); статус webhook сверять с контрактом провайдера | 378 |
+
+проверено: 2026-12-20 UTC, версия 78d1cce5764fc3972d2c86682aa03d4217997d77 (api) / 02203052c01545e50a1976cbbac958c1f68f6e10 (web), оба содержат d2f673e4a; приложение открывается (200), `normalizeAuthReturnTo` на main отклоняет `/\evil.example`, `/\t/…`, `/\n/…`, `//…` и пропускает `/campaigns?x=1`; карточки 375-378 есть; записей на проде нет.

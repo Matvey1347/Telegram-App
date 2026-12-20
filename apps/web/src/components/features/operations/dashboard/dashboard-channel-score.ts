@@ -45,6 +45,8 @@ export type ChannelPartKey = keyof typeof SCORE_WEIGHTS;
 export type ChannelScore = {
   id: string;
   title: string;
+  channelStatsSyncEnabled?: boolean;
+  hasMovement: boolean;
   avatar: DashboardComparison["periods"][number]["channels"][number]["avatarPresentation"];
   score: number | null;
   parts: Record<ChannelPartKey, number | null>;
@@ -100,6 +102,9 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
     const lost = strictLost ?? est?.left ?? null;
     if (strictLost == null && lost != null) estimated.push("unsub");
     const unsubShare = base && lost != null ? lost / base : null;
+    if (!opening.get(channel.id) && base && unsubShare != null && !estimated.includes("unsub")) {
+      estimated.push("unsub");
+    }
     let cost = m.breakEvenInvestment;
     if (
       cost == null &&
@@ -119,6 +124,9 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
             ? PAYBACK_FULL
             : null;
     const costPer1000 = base && cost != null ? (cost / base) * 1000 : null;
+    if (!opening.get(channel.id) && base && costPer1000 != null && !estimated.includes("price")) {
+      estimated.push("price");
+    }
     const {
       cpm = null,
       targetCpa = null,
@@ -202,6 +210,8 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
       return {
         id: channel.id,
         title: channel.title,
+        channelStatsSyncEnabled: channel.channelStatsSyncEnabled,
+        hasMovement,
         avatar: channel.avatarPresentation,
         score,
         parts,

@@ -428,9 +428,12 @@ export function AiPostingTestConsole({
         onCountChange={setRequestedCount}
         onGenerate={startGeneration}
         historyAction={runList.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-nowrap items-center gap-2">
             <Button
               variant="danger"
+              className="!px-3"
+              aria-label="Очистить"
+              title="Очистить"
               disabled={
                 clearRuns.isPending ||
                 generate.isPending ||
@@ -438,7 +441,7 @@ export function AiPostingTestConsole({
               }
               onClick={() => setClearHistoryOpen(true)}
             >
-              <Trash2 size={15} /> Очистить
+              <Trash2 size={15} /> <span className="hidden @[24rem]:inline">Очистить</span>
             </Button>
           </div>
         ) : null}
