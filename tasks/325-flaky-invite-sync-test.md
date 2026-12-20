@@ -3,7 +3,7 @@ id: 325
 title: Стабилизировать тест invite-sync при FLOOD_WAIT
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 325
 depends: []
 links: слова владельца 2026-12-19
