@@ -22,7 +22,15 @@ export function telegramAiPostingEditorialSelection(
     }
     const priority = (id: string) => (usage.get(id) ?? 0) - (field === 'rubric' ? rubricBoost.get(id) ?? 0 : 0);
     const minimum = Math.min(...choices.map(({ id }) => priority(id)));
-    const available = choices.filter(({ id }) => priority(id) === minimum);
+    const tied = choices.filter(({ id }) => priority(id) === minimum);
+    // Among equally used choices prefer the one used longest ago (never used first), so a format never repeats back to back.
+    const lastUsed = new Map<string, number>();
+    recent.forEach((item, index) => {
+      const id = item?.[field]?.id;
+      if (id) lastUsed.set(id, index);
+    });
+    const oldest = Math.min(...tied.map(({ id }) => lastUsed.get(id) ?? -1));
+    const available = tied.filter(({ id }) => (lastUsed.get(id) ?? -1) === oldest);
     return available[offset % available.length] ?? null;
   };
   const spheres = (
