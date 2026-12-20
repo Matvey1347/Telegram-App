@@ -124,21 +124,22 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         data: { workspaceId, title: 'Synthetic test channel' },
       });
       const paidAt = new Date('2026-12-01T10:00:00Z');
+      const placementData = {
+        workspaceId,
+        telegramAdSaleId: sale.id,
+        telegramChannelId: channel.id,
+        status: 'RESERVED',
+        scheduledAt: new Date('2026-12-03T12:00:00Z'),
+        timezone: 'Europe/Warsaw',
+        pricingMode: 'MANUAL',
+        expectedViews: 100,
+        recommendedPrice: 100,
+        minimumPrice: 100,
+        agreedPrice: 100,
+        currency: 'PLN',
+      } as const;
       const placement = await db.telegramAdSalePlacement.create({
-        data: {
-          workspaceId,
-          telegramAdSaleId: sale.id,
-          telegramChannelId: channel.id,
-          status: 'RESERVED',
-          scheduledAt: new Date('2026-12-03T12:00:00Z'),
-          timezone: 'Europe/Warsaw',
-          pricingMode: 'MANUAL',
-          expectedViews: 100,
-          recommendedPrice: 100,
-          minimumPrice: 100,
-          agreedPrice: 100,
-          currency: 'PLN',
-        },
+        data: placementData,
       });
       await db.transactionCategory.createMany({
         data: [
@@ -189,6 +190,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         account,
         sale,
         placement,
+        placementData,
         paidAt,
         marker,
         operationSet,
@@ -218,8 +220,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
           });
           await db.telegramAdSalePlacement.create({
             data: {
-              ...f.placement,
-              id: randomUUID(),
+              ...f.placementData,
               telegramAdSaleId: lead.id,
               agreedPrice: 0,
             },
