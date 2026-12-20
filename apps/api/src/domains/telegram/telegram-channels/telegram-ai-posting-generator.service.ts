@@ -33,11 +33,12 @@ import {
   telegramAiPostingGenerationErrorReasons,
   telegramAiPostingSourceDiagnosticsFromError,
 } from './telegram-ai-posting-generation-outcome';
-import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingEditorialSelection, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
+import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingChronologicalUses, telegramAiPostingEditorialSelection, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
 import {
   telegramAiPostingPlanningContextText,
   telegramAiPostingPlanPrompt,
   parseTelegramAiPostingTopics,
+  readTelegramAiPostingPlannedForms,
 } from './telegram-ai-posting-topic-plan';
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
 import { appendChannelEndingSignature, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
@@ -407,10 +408,12 @@ export class TelegramAiPostingGeneratorService {
     };
     const { invoke } = createTelegramAiPostingInvocation({ ...invocationContext, operations: planningOperations });
     try {
-      const recent = previousDrafts.flatMap(({ editorialMetadata }) =>
-        editorialMetadata && typeof editorialMetadata === 'object' ? [editorialMetadata] : [],
+      const recent = telegramAiPostingChronologicalUses(
+        previousDrafts.flatMap(({ editorialMetadata }) =>
+          editorialMetadata && typeof editorialMetadata === 'object' ? [editorialMetadata] : [],
+        ),
+        inventory?.usage ?? [],
       );
-      recent.push(...(inventory?.usage ?? []));
       const postcardProfile = telegramAiPostingPostcardProfile(channel?.title);
       const isPostcard = Boolean(postcardProfile);
       const holidayRubric = isPostcard && Array.isArray(generationConfig.rubrics)
@@ -492,6 +495,11 @@ export class TelegramAiPostingGeneratorService {
               distinct.add(key);
             }
             topics.push(...proposed);
+            // The planner may correct a form that cannot illustrate its topic (food is not a landscape).
+            if (!retrySlot?.editorialAssignment?.visualDirection)
+              readTelegramAiPostingPlannedForms(reply, count).forEach((form, index) => {
+                if (form && visualDirections[index]) visualDirections[index] = form;
+              });
             break;
           } catch (error) {
             const code = telegramAiPostingGenerationErrorCode(error);

@@ -7,6 +7,17 @@ type EditorialUse = {
   rubric?: { id?: string } | null;
 };
 
+/** Rubric balance looks at the latest selections only, so a long-neglected format cannot repeat for days to "catch up". */
+export const TELEGRAM_AI_POSTING_RUBRIC_WINDOW = 24;
+/** A rubric used in this many latest selections (two days of four posts) is skipped while any other fits. */
+export const TELEGRAM_AI_POSTING_RUBRIC_COOLDOWN = 8;
+
+/** History arrives newest first; the selection expects oldest first, with the current batch appended after it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function telegramAiPostingChronologicalUses(...newestFirst: any[][]): any[] {
+  return newestFirst.flat().reverse();
+}
+
 export function telegramAiPostingEditorialSelection(
   config: Record<string, any>,
   editorialIndex: number,
@@ -14,9 +25,16 @@ export function telegramAiPostingEditorialSelection(
   recent: EditorialUse[] = [],
   rubricBoost: ReadonlyMap<string, number> = new Map(),
 ) {
-  const leastUsed = <T extends { id: string }>(choices: T[], field: keyof EditorialUse, offset: number) => {
+  const leastUsed = <T extends { id: string }>(allChoices: T[], field: keyof EditorialUse, offset: number) => {
+    let choices = allChoices;
+    const history = field === 'rubric' ? recent.slice(-TELEGRAM_AI_POSTING_RUBRIC_WINDOW) : recent;
+    if (field === 'rubric') {
+      const cooling = new Set(history.slice(-TELEGRAM_AI_POSTING_RUBRIC_COOLDOWN).map((item) => item?.rubric?.id));
+      const rested = choices.filter(({ id }) => !cooling.has(id));
+      if (rested.length && rested.length < choices.length) choices = rested;
+    }
     const usage = new Map<string, number>();
-    for (const item of recent) {
+    for (const item of history) {
       const id = item?.[field]?.id;
       if (id) usage.set(id, (usage.get(id) ?? 0) + 1);
     }
@@ -25,7 +43,7 @@ export function telegramAiPostingEditorialSelection(
     const tied = choices.filter(({ id }) => priority(id) === minimum);
     // Among equally used choices prefer the one used longest ago (never used first), so a format never repeats back to back.
     const lastUsed = new Map<string, number>();
-    recent.forEach((item, index) => {
+    history.forEach((item, index) => {
       const id = item?.[field]?.id;
       if (id) lastUsed.set(id, index);
     });

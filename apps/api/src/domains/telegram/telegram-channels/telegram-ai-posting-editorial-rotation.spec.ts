@@ -1,4 +1,8 @@
-import { telegramAiPostingEditorialSelection } from './telegram-ai-posting-editorial-selection';
+import {
+  TELEGRAM_AI_POSTING_RUBRIC_WINDOW,
+  telegramAiPostingChronologicalUses,
+  telegramAiPostingEditorialSelection,
+} from './telegram-ai-posting-editorial-selection';
 
 describe('AI Posting editorial rotation', () => {
   const config = {
@@ -37,5 +41,31 @@ describe('AI Posting editorial rotation', () => {
     // Every ultra-short format gets its turn, quotes included, but not every day.
     expect(new Set(morning)).toEqual(new Set(['quote', 'wish', 'agree', 'react']));
     expect(morning.filter((id) => id === 'quote').length).toBeLessThanOrEqual(Math.ceil(morning.length / 3) + 1);
+  });
+
+  it('turns newest-first history into oldest-first order, so the last used format is really the latest one', () => {
+    const history = [{ rubric: { id: 'quote' } }, { rubric: { id: 'wish' } }]; // quote is the newest
+    const chronological = telegramAiPostingChronologicalUses(history, []);
+    expect(chronological.map((item) => item.rubric.id)).toEqual(['wish', 'quote']);
+    const selection = telegramAiPostingEditorialSelection(config, 0, 0, chronological);
+    expect(selection.lengths[0].id).toBe('ultra-short');
+    expect(selection.rubric?.id).not.toBe('quote');
+  });
+
+  it('does not make a long-neglected format repeat for days to catch up on all-time usage', () => {
+    // 50 old days without a single quote, then the full set returns.
+    const withoutQuote = { ...config, rubrics: config.rubrics.filter(({ id }) => id !== 'quote') };
+    const recent: Array<ReturnType<typeof telegramAiPostingEditorialSelection>> = [];
+    for (let index = 0; index < 200; index++)
+      recent.push(telegramAiPostingEditorialSelection(withoutQuote, index, index, recent));
+    const morning: string[] = [];
+    for (let index = 200; index < 248; index++) {
+      const selection = telegramAiPostingEditorialSelection(config, index, index, recent);
+      recent.push(selection);
+      if (selection.lengths[0].id === 'ultra-short') morning.push(selection.rubric?.id ?? '');
+    }
+    expect(TELEGRAM_AI_POSTING_RUBRIC_WINDOW).toBeLessThanOrEqual(30);
+    for (let day = 1; day < morning.length; day++) expect(morning[day]).not.toBe(morning[day - 1]);
+    expect(morning.filter((id) => id === 'quote').length).toBeLessThanOrEqual(Math.ceil(morning.length / 3));
   });
 });
