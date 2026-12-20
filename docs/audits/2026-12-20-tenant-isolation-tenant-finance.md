@@ -1,6 +1,6 @@
 # Tenant isolation: tenant-finance (незавершённое ревью)
 
-Всего: 82; ограничено ранее или до использования: 13; не из HTTP: 24; подтверждённых дыр: 0; не разобрано: 45. Отсутствие подтверждённых дыр не означает их отсутствия.
+Всего: 82; ограничено ранее или до использования: 21; не из HTTP: 24; подтверждённых дыр: 0; не разобрано: 37. Отсутствие подтверждённых дыр не означает их отсутствия.
 
 Проверка основана на исходном списке инвентаризации; остальные цепочки вызовов ещё не прослежены. Для связанных транзакций инвестиций необходимо отдельно подтвердить целостность связи.
 
@@ -52,8 +52,8 @@
 | `products/finance/api/ledger/finance-investment-transaction-mutation.ts:170` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/ledger/finance-investment-transaction-mutation.ts:171` | Не разобрано: цепочка вызовов не прослежена. |
 | `products/finance/api/ledger/finance-investment-transaction-mutation.ts:176` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/obligations/debts/finance-debt-growth-removal.ts:163` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/obligations/debts/finance-debt-settlement.ts:240` | Не разобрано: цепочка вызовов не прослежена. |
+| `products/finance/api/obligations/debts/finance-debt-growth-removal.ts:163` | Ограничено ранее: ID выбран с profileId в finance-debt-growth-removal.ts:139. |
+| `products/finance/api/obligations/debts/finance-debt-settlement.ts:240` | Ограничено ранее: успешный updateMany по id и profileId в finance-debt-settlement.ts:227; POST settle в finance-debt.controller.ts:113. |
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:196` | Не из HTTP: вызов в интеграционном тесте. |
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:431` | Не из HTTP: вызов в интеграционном тесте. |
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:530` | Не из HTTP: вызов в интеграционном тесте. |
@@ -76,13 +76,13 @@
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1049` | Не из HTTP: вызов в интеграционном тесте. |
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1053` | Не из HTTP: вызов в интеграционном тесте. |
 | `products/finance/api/obligations/debts/finance-debt.postgres.integration.spec.ts:1240` | Не из HTTP: вызов в интеграционном тесте. |
-| `products/finance/api/obligations/debts/finance-debt.service.ts:359` | Не разобрано: цепочка вызовов не прослежена. |
+| `products/finance/api/obligations/debts/finance-debt.service.ts:359` | Ограничено ранее: успешный updateMany по id и profileId в finance-debt.service.ts:353. |
 | `products/finance/api/obligations/debts/finance-debt.service.ts:610` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:265` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:271` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:324` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:395` | Не разобрано: цепочка вызовов не прослежена. |
-| `products/finance/api/obligations/regular-payments/finance-regular-payment.service.ts:321` | Не разобрано: цепочка вызовов не прослежена. |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:265` | Ограничено ранее: occurrence выбран по id, recurringPaymentId и profileId в finance-regular-payment-confirmation.service.ts:234; контроллер finance-regular-payment.controller.ts:116. |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:271` | Ограничено ранее: payment выбран и обновлён по id и profileId в finance-regular-payment-confirmation.service.ts:228,255; контроллер finance-regular-payment.controller.ts:116. |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:324` | Ограничено ранее: recurringPayment выбран по id и profileId в finance-regular-payment-confirmation.service.ts:51,300; occurrence выбирается по его ID и дате. Контроллер finance-regular-payment.controller.ts:104. |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service.ts:395` | Ограничено ранее: успешный updateMany по id и profileId в finance-regular-payment-confirmation.service.ts:379; контроллер finance-regular-payment.controller.ts:104. |
+| `products/finance/api/obligations/regular-payments/finance-regular-payment.service.ts:321` | Ограничено ранее: успешный updateMany по id и profileId в finance-regular-payment.service.ts:315; вызывается update/status через finance-regular-payment.controller.ts. |
 | `products/finance/api/planning/finance-reminder-delivery.service.ts:16` | Не из HTTP: вызывается обработчиком доставленной очереди, telegram-bot-delivery.service.ts:365,453. |
 | `products/finance/api/planning/finance-reminder-delivery.service.ts:44` | Не из HTTP: вызывается обработчиком доставленной очереди, telegram-bot-delivery.service.ts:365,453. |
 | `products/finance/api/portability/finance-import.service.ts:340` | Ограничено ранее: receipt выбран по id и profileId в той же транзакции (finance-import.service.ts:305); POST imports/:importId/rollback с profileId сессии, finance-import.controller.ts:132. |
