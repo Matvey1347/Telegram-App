@@ -13,6 +13,7 @@ import { Pagination } from "@/components/ui/pagination";
 import {
   EmptyState,
   ErrorState,
+  Button,
   ConfirmDeleteModal,
   Input,
   TableLoadingState,
@@ -90,6 +91,7 @@ export function SalesTab(props: {
   rates: Awaited<ReturnType<typeof currenciesApi.listLatestRates>> | undefined;
   onOpenSale: (saleId: string) => void;
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
+  onPayLeads?: () => void;
   embedded?: boolean;
 }) {
   const leadsLabel = useOptionalI18n()?.t("adSale.leads") ?? "Leads";
@@ -146,13 +148,20 @@ export function SalesTab(props: {
               Complete sales history, independent of the slot calendar period.
             </p>
           </div>
-          <Input
-            value={props.search}
-            onChange={(event) => props.onSearchChange(event.target.value)}
-            placeholder="Search client"
-            aria-label="Search deals"
-            className="w-full sm:w-72"
-          />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {props.onPayLeads ? (
+              <Button type="button" onClick={props.onPayLeads}>
+                Leads paid
+              </Button>
+            ) : null}
+            <Input
+              value={props.search}
+              onChange={(event) => props.onSearchChange(event.target.value)}
+              placeholder="Search client"
+              aria-label="Search deals"
+              className="w-full sm:w-72"
+            />
+          </div>
         </div>
       ) : null}
 
