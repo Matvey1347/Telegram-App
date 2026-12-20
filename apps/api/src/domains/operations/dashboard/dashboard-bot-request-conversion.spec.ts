@@ -292,9 +292,8 @@ describe('readBotRequestConversion', () => {
       () => [row('BOT', 1), row('OTHER', 1)],
       '2026-12-19T23:30:00',
     );
-    expect((await read('2026-12-10', '2026-12-20', LATER)).since).toBe(
-      '2026-12-19',
-    );
+    const utc = await read('2026-12-10', '2026-12-20', LATER);
+    expect(utc.since).toBe('2026-12-19');
     resetBotRequestConversionCache();
     const calls = activities.mock.calls.length;
     const warsaw = await read(
@@ -305,6 +304,8 @@ describe('readBotRequestConversion', () => {
       'Europe/Warsaw',
     );
     expect(warsaw.since).toBe('2026-12-20');
+    // one day fewer than UTC: stored UTC totals were not reused
+    expect(warsaw.total).toBe(utc.total - 2);
     expect(activities.mock.calls.length).toBeGreaterThan(calls);
   });
 });
