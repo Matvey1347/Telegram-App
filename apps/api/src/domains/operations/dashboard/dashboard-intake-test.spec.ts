@@ -69,15 +69,16 @@ describe('readIntakeTest', () => {
 
   it('starts the test when every channel reached the sample and counts windows from it', async () => {
     const result = await readIntakeTest(
-      prisma({ a: 500, b: 700, c: 500 }),
+      prisma({ a: 100, b: 200, c: 100 }),
       'w',
       channels,
       DEFAULT_INTAKE_CHANNELS,
       at(24 * 20),
     );
+    expect(result.sample).toBe(100);
     expect(result.startedAt).toBe(result.channels[0].reachedAt);
     const first = result.channels[0];
-    expect(first.reachedAt).toBe(at(4.99).toISOString());
+    expect(first.reachedAt).toBe(at(0.99).toISOString());
     expect(first.day1).toMatchObject({
       complete: true,
       views: 1000,
@@ -88,7 +89,7 @@ describe('readIntakeTest', () => {
   });
 
   it('counts only admissions after the base date and treats NULL links as admissions', async () => {
-    const db = prisma({ a: 500, b: 500, c: 500 }) as never as {
+    const db = prisma({ a: 100, b: 100, c: 100 }) as never as {
       telegramInviteLinkMember: { count: jest.Mock };
     };
     await readIntakeTest(
@@ -122,7 +123,7 @@ describe('readIntakeTest', () => {
 
   it('has no start and no windows while a channel is below the sample', async () => {
     const result = await readIntakeTest(
-      prisma({ a: 500, b: 120, c: 500 }),
+      prisma({ a: 100, b: 20, c: 100 }),
       'w',
       channels,
       DEFAULT_INTAKE_CHANNELS,
@@ -130,7 +131,7 @@ describe('readIntakeTest', () => {
     );
     expect(result.startedAt).toBeNull();
     expect(result.channels[1]).toMatchObject({
-      admitted: 120,
+      admitted: 20,
       reachedAt: null,
       day1: null,
       week: null,
@@ -139,7 +140,7 @@ describe('readIntakeTest', () => {
 
   it('marks a window still running as incomplete', async () => {
     const result = await readIntakeTest(
-      prisma({ a: 500, b: 500, c: 500 }),
+      prisma({ a: 100, b: 100, c: 100 }),
       'w',
       channels,
       DEFAULT_INTAKE_CHANNELS,

@@ -68,12 +68,23 @@ export class TransactionsService {
   private async resolveRateToPrimary(
     workspaceId: string,
     fromCurrency: string,
+    options: { explicitRate?: number; fallbackRate?: number } = {},
   ) {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId },
       select: { primaryCurrency: true },
     });
     if (!workspace) throw new NotFoundException('Workspace not found');
+    if (fromCurrency === workspace.primaryCurrency) {
+      if (options.explicitRate !== undefined && options.explicitRate !== 1) {
+        throw new BadRequestException(
+          'Exchange rate must be 1 when the account uses the primary currency',
+        );
+      }
+      return 1;
+    }
+    if (options.explicitRate !== undefined) return options.explicitRate;
+    if (options.fallbackRate !== undefined) return options.fallbackRate;
     const rate = await this.currencyConversionService.getRate(
       fromCurrency,
       workspace.primaryCurrency,
@@ -255,9 +266,11 @@ export class TransactionsService {
       },
     );
 
-    const exchangeRateToPrimary =
-      dto.exchangeRateToPrimary ??
-      (await this.resolveRateToPrimary(workspaceId, account.currency));
+    const exchangeRateToPrimary = await this.resolveRateToPrimary(
+      workspaceId,
+      account.currency,
+      { explicitRate: dto.exchangeRateToPrimary },
+    );
     const created = await this.prisma.$transaction(async (tx) => {
       const transaction = await tx.transaction.create({
         data: {
@@ -442,9 +455,24 @@ export class TransactionsService {
       },
     );
 
-    const rate =
-      dto.exchangeRateToPrimary ??
-      (await this.resolveRateToPrimary(workspaceId, account.currency));
+    const keepsRevaluationInputs =
+      existing.currency === account.currency &&
+      (dto.date === undefined ||
+        new Date(dto.date).getTime() === existing.date.getTime());
+    const rate = await this.resolveRateToPrimary(
+      workspaceId,
+      account.currency,
+      {
+        explicitRate: dto.exchangeRateToPrimary,
+        fallbackRate: keepsRevaluationInputs
+          ? Number(existing.exchangeRateToPrimary)
+          : undefined,
+      },
+    );
+    const keepsEquivalent =
+      keepsRevaluationInputs &&
+      amount === Number(existing.amount) &&
+      rate === Number(existing.exchangeRateToPrimary);
     const transactionDto = { ...dto };
     delete transactionDto.telegramChannelId;
     delete transactionDto.expectedUpdatedAt;
@@ -459,7 +487,11 @@ export class TransactionsService {
           telegramChannelId: transactionChannel?.id ?? null,
           memberId,
           date: dto.date ? new Date(dto.date) : undefined,
-          amountInPrimaryCurrency: amount * rate,
+          currency: account.currency,
+          exchangeRateToPrimary: rate,
+          amountInPrimaryCurrency: keepsEquivalent
+            ? existing.amountInPrimaryCurrency
+            : amount * rate,
           iconId: dto.iconId === undefined ? undefined : dto.iconId,
           assignedMemberId,
         },
