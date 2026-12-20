@@ -176,6 +176,17 @@ describe("scoreChannels", () => {
   });
 
   describe("sparse history fallback (estimate)", () => {
+    it("marks an opening subscriber count from an approximate snapshot", () => {
+      const d = data({ a: { unsubscribed: -10 } }, {}, {});
+      d.periods[0].channels[0].estimate = {
+        startSubscribers: 1000, left: 10, joined: 0,
+        observedDays: 7, totalDays: 7, reach: null,
+      };
+      expect(scoreChannels(d)[0]).toMatchObject({
+        parts: { unsub: 95 },
+        estimated: expect.arrayContaining(["unsub"]),
+      });
+    });
     const withEstimate = (
       current: M,
       est: Record<string, unknown>,
@@ -240,7 +251,7 @@ describe("scoreChannels", () => {
     it("opening subscribers fall back to the nearest snapshot", () => {
       const row = withEstimate({ unsubscribed: -20 }, est, null);
       expect(row.raw.unsubShare).toBe(0.02);
-      expect(row.estimated).not.toContain("unsub");
+      expect(row.estimated).toContain("unsub");
     });
 
     it("strict metrics win over the estimate", () => {

@@ -114,16 +114,23 @@ export function DashboardChannelRating({
                             "Докачивать переливом",
                             "Top up with overflow only",
                           )
-                        : text(
-                            "Недостаточно данных по подписчикам за период: включите синхронизацию статистики канала и проверьте её историю.",
-                            "Insufficient subscriber data for this period: enable channel statistics sync and check its history.",
-                          )}
+                        : row.hasMovement
+                          ? text("Недостаточно данных для факторов рейтинга за выбранный период.", "Not enough data for rating factors in the selected period.")
+                          : row.channelStatsSyncEnabled === false
+                          ? text(
+                              `Синхронизация статистики канала выключена. Включите её в настройках канала; нет дневных данных об отписках за ${data.periods[0].from} — ${data.periods[0].to}.`,
+                              `Channel statistics sync is disabled. Enable it in the channel settings; no daily subscriber departure data for ${data.periods[0].from} — ${data.periods[0].to}.`,
+                            )
+                          : text(
+                              `Нет дневных данных об отписках за период ${data.periods[0].from} — ${data.periods[0].to}.`,
+                              `No daily subscriber departure data for ${data.periods[0].from} — ${data.periods[0].to}.`,
+                            )}
                   </p>
                   {row.estimated.length > 0 && (
                     <p className="mt-1 text-xs text-amber-300">
                       {text(
-                        "≈ Оценка по неполной истории: недостающие дни и снимки масштабированы из имеющихся",
-                        "≈ Estimated from incomplete history: missing days and snapshots are scaled from the available ones",
+                        "≈ Оценка по неполной истории: использованы ближайшие снимки или масштабирование доступных дней",
+                        "≈ Estimated from incomplete history: nearby snapshots or scaled observed days are used",
                       )}
                     </p>
                   )}
