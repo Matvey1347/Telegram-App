@@ -4652,6 +4652,7 @@ model TelegramBotUpdateLog {
   processedAt       DateTime?
   status            TelegramBotUpdateStatus @default(RECEIVED)
   error             String?
+  attempts          Int                     @default(1)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
@@ -6323,6 +6324,7 @@ model TelegramSystemBotUpdateLog {
   updateType  String
   status      String                        @default("PROCESSING")
   error       String?
+  attempts    Int                           @default(1)
   processedAt DateTime?
   createdAt   DateTime                      @default(now())
   updatedAt   DateTime                      @updatedAt

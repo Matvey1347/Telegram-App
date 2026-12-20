@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
@@ -208,7 +208,7 @@ describe("AdCampaignsTable admission view analytics", () => {
     const firstRender = renderTable([row], true);
 
     await user.click(screen.getByRole("button", { name: "Peak 100" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
     firstRender.unmount();
 
     renderTable([row], true);
@@ -216,11 +216,11 @@ describe("AdCampaignsTable admission view analytics", () => {
       screen.getByRole("button", { name: "Actions for Campaign" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Open trend" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
-  it("renders exact batch uplift, estimated active and activation", () => {
-    renderTable([
+  it("renders exact batch uplift, estimated active and activation", async () => {
+    const { container } = renderTable([
       campaign({
         admissionViewAnalytics: {
           batchesCount: 1,
@@ -273,10 +273,16 @@ describe("AdCampaignsTable admission view analytics", () => {
     expect(screen.getByText(/\+185/)).toBeInTheDocument();
     expect(screen.getByText(/185 \/ 500/)).toBeInTheDocument();
     expect(screen.getByText(/Activation 37.0%/)).toBeInTheDocument();
+    // С ≥2 точками лениво загруженный спарклайн реально рендерит график.
+    await waitFor(() =>
+      expect(
+        container.querySelector(".h-14.w-24 .recharts-responsive-container"),
+      ).not.toBeNull(),
+    );
   });
 
   it("renders bootstrap batch as reconstructed observed growth", () => {
-    renderTable([
+    const { container } = renderTable([
       campaign({
         admissionViewAnalytics: {
           batchesCount: 1,
@@ -307,6 +313,8 @@ describe("AdCampaignsTable admission view analytics", () => {
     ]);
 
     expect(screen.getByText("Reconstructed")).toBeInTheDocument();
+    // Без точек графика нет.
+    expect(container.querySelector(".h-14.w-24")).toBeNull();
     expect(
       screen.getByText(/Joined before first tracked sync/),
     ).toBeInTheDocument();
