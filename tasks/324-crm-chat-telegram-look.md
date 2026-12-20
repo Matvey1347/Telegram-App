@@ -3,7 +3,7 @@ id: 324
 title: CRM — чат как в Telegram: цитата ответа, обои, стеклянная панель ввода
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 324
 depends: []
 links: слова владельца 2026-12-20
