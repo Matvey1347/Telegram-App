@@ -8,7 +8,9 @@ import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useModalAction } from "@/hooks/use-modal-action";
-import { telegramAdSalesApi, type Account } from "@/lib/api";
+import { useI18n } from "@/providers/i18n-provider";
+import { accountKeys } from "@/lib/query-keys";
+import { accountsApi, telegramAdSalesApi } from "@/lib/api";
 import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
 import { adSaleClientLabel } from "./ad-sales-sales-tab";
 import { buildPayLeadsPayload, payLeadsSummary } from "./pay-leads-model";
@@ -42,28 +44,28 @@ const localNow = () => {
 };
 
 /** «Оплатили заявки»: one price per lead, a count per unpaid lead deal, one receipt per deal. */
-export function PayLeadsModal({
-  accounts,
-  onClose,
-}: {
-  accounts: Account[];
-  onClose: () => void;
-}) {
+export function PayLeadsModal({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  const accounts = useQuery({
+    queryKey: accountKeys.accounts(),
+    queryFn: accountsApi.list,
+    staleTime: 60_000,
+  });
   const queryClient = useQueryClient();
   const action = useModalAction();
-  const active = accounts.filter((account) => account.isActive);
+  const active = (accounts.data ?? []).filter((account) => account.isActive);
   const initial = useCallback(
     (): Form => ({
-      accountId: active[0]?.id ?? "",
+      accountId: "",
       paidAt: localNow(),
       unitPrice: "",
       counts: {},
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts],
+    [],
   );
   const [form, setForm] = useState<Form>(initial);
-  const { accountId, paidAt, unitPrice, counts } = form;
+  const { paidAt, unitPrice, counts } = form;
+  const accountId = form.accountId || active[0]?.id || "";
   const normalize = useCallback(
     (value: unknown) => normalizeForm(value, initial()),
     [initial],
@@ -83,8 +85,8 @@ export function PayLeadsModal({
       value.unitPrice.trim() !== "" ||
       Object.values(value.counts).some((count) => count.trim() !== ""),
     previewFor: (value) => ({
-      title: "Unfinished leads payment",
-      subtitle: value.unitPrice ? `Price ${value.unitPrice}` : undefined,
+      title: t("adSale.unfinished"),
+      subtitle: value.unitPrice ? t("adSale.draftPrice", { price: value.unitPrice }) : undefined,
     }),
   });
   const currency = active.find((a) => a.id === accountId)?.currency ?? "";
@@ -126,6 +128,7 @@ export function PayLeadsModal({
           }),
         );
         await invalidateTelegramAdSalesDerivedQueries(queryClient, {
+          availability: true,
           analytics: true,
           finance: true,
           recognition: true,
@@ -134,7 +137,7 @@ export function PayLeadsModal({
           queryKey: ["telegram-ad-sales"],
         });
       },
-      { successMessage: "Payment recorded." },
+      { successMessage: t("adSale.paymentSaved") },
     );
     if (result.status === "success") {
       drafts.clearCurrentDraft();
@@ -146,9 +149,9 @@ export function PayLeadsModal({
       open
       loading={action.pending}
       onClose={onClose}
-      title="Leads paid"
+      title={t("adSale.payLeads")}
       footer={
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span
             className="text-sm text-neutral-300"
             data-testid="pay-leads-total"
@@ -158,10 +161,10 @@ export function PayLeadsModal({
           <Button
             type="button"
             loading={action.pending}
-            disabled={summary.invalid || !accountId}
+            disabled={summary.invalid || !currency || !paidAt || unpaid.isError || accounts.isError}
             onClick={() => void submit()}
           >
-            Record payment
+            {t("adSale.recordPayment")}
           </Button>
         </div>
       }
@@ -177,7 +180,7 @@ export function PayLeadsModal({
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <Select
-              aria-label="Account"
+              aria-label={t("adSale.account")}
               value={accountId}
               onChange={(event) =>
                 setForm((f) => ({ ...f, accountId: event.target.value }))
@@ -191,7 +194,7 @@ export function PayLeadsModal({
             </Select>
             <Input
               type="datetime-local"
-              aria-label="Payment date"
+              aria-label={t("adSale.paidDate")}
               value={paidAt}
               onChange={(event) =>
                 setForm((f) => ({ ...f, paidAt: event.target.value }))
@@ -199,28 +202,38 @@ export function PayLeadsModal({
             />
             <Input
               inputMode="decimal"
-              aria-label="Price per lead"
-              placeholder={`Price per lead${currency ? `, ${currency}` : ""}`}
+              aria-label={t("adSale.pricePerLead")}
+              placeholder={`${t("adSale.pricePerLead")}${currency ? `, ${currency}` : ""}`}
               value={unitPrice}
               onChange={(event) =>
                 setForm((f) => ({ ...f, unitPrice: event.target.value }))
               }
             />
           </div>
+          <p className="mt-3 text-sm text-neutral-400">{t("adSale.paymentHint")}</p>
           <ul className="mt-4 space-y-2">
             {deals.map((sale) => (
               <li
                 key={sale.id}
                 className="flex items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-950 p-3"
               >
-                <span className="truncate text-sm text-white">
-                  {adSaleClientLabel(sale)}
-                </span>
+                <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-sm text-white">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-blue-500"
+                    checked={Boolean(counts[sale.id]?.trim())}
+                    onChange={(event) => {
+                      const count = event.target.checked ? "1" : "";
+                      setForm((f) => ({ ...f, counts: { ...f.counts, [sale.id]: count } }));
+                    }}
+                  />
+                  <span className="break-words">{adSaleClientLabel(sale)}</span>
+                </label>
                 <Input
                   inputMode="numeric"
-                  aria-label={`Leads: ${adSaleClientLabel(sale)}`}
-                  placeholder="Leads"
-                  className="w-28"
+                  aria-label={`${t("adSale.leads")}: ${adSaleClientLabel(sale)}`}
+                  placeholder={t("adSale.leads")}
+                  className="w-24 shrink-0"
                   value={counts[sale.id] ?? ""}
                   onChange={(event) =>
                     setForm((f) => ({
@@ -231,10 +244,14 @@ export function PayLeadsModal({
                 />
               </li>
             ))}
-            {!unpaid.isLoading && deals.length === 0 ? (
-              <li className="text-sm text-neutral-500">
-                No unpaid lead deals in {currency || "this currency"}.
-              </li>
+            {accounts.isError || unpaid.isError ? (
+              <li role="alert">{t("adSale.paymentError")}</li>
+            ) : accounts.isLoading || unpaid.isLoading ? (
+              <li role="status">{t("common.loading")}</li>
+            ) : !active.length ? (
+              <li>{t("adSale.noAccount")}</li>
+            ) : !deals.length ? (
+              <li>{t("adSale.noLeads", { currency })}</li>
             ) : null}
           </ul>
         </>

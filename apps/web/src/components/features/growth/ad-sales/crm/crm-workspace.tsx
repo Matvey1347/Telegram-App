@@ -8,7 +8,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { Button, LoadingState, PageHeader } from "@/components/ui/primitives";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { CrmContactList } from "./crm-contact-list";
+import { CrmClientViews } from "./crm-client-views";
+import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
 import { CrmAccountSyncPanel } from "./crm-account-sync-panel";
 import { CrmTagCreationProvider } from "./crm-tag-creation";
 import { CrmInbox } from "./crm-inbox";
@@ -38,6 +39,7 @@ export function CrmWorkspace({
   });
   const permissions = crmPermissions(me.data?.workspace.access);
   const hasCrmView = permissions.canViewOwn || permissions.canViewAll;
+  const hasLeadView = leadAccess(me.data?.workspace.access).view;
   const canViewSales = permissions.canViewSales;
   const account = useQuery({
     queryKey: accountKeys.shell(),
@@ -52,9 +54,9 @@ export function CrmWorkspace({
     enabled: hasCrmView,
   });
   useEffect(() => {
-    if (me.isSuccess && !hasCrmView && canViewSales)
+    if (me.isSuccess && !hasCrmView && !hasLeadView && canViewSales)
       router.replace("/ad-sales/sales");
-  }, [canViewSales, hasCrmView, me.isSuccess, router]);
+  }, [canViewSales, hasCrmView, hasLeadView, me.isSuccess, router]);
   const title =
     surface.kind === "inbox"
       ? "CRM inbox"
@@ -80,7 +82,7 @@ export function CrmWorkspace({
         <LoadingState text="Loading CRM access…" />
       </AppShell>
     );
-  if (!hasCrmView)
+  if (!hasCrmView && !(hasLeadView && surface.kind === "contacts"))
     return (
       <AppShell>
         <p className="rounded-xl border border-amber-800 bg-amber-950/25 p-4 text-sm text-amber-200">
@@ -107,14 +109,15 @@ export function CrmWorkspace({
             canViewInbox={hasCrmView}
             canViewSales={canViewSales}
             canViewSettings={hasCrmView}
-            inboxUnread={unread.data?.inbox}
           />
         </div>}
         {surface.kind === "settings" ? (
           <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
         ) : null}
         {surface.kind === "contacts" ? (
-          <CrmContactList
+          <CrmClientViews
+            canViewContacts={hasCrmView}
+            canViewLeads={hasLeadView}
             initialContactId={surface.contactId}
             initialConversationId={surface.conversationId}
           />
@@ -126,7 +129,6 @@ export function CrmWorkspace({
                 canViewInbox={hasCrmView}
                 canViewSales={canViewSales}
                 canViewSettings={hasCrmView}
-                inboxUnread={unread.data?.inbox}
                 inboxLayout
                 threadOpen={Boolean(surface.conversationId)}
               />

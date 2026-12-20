@@ -33,7 +33,7 @@ describe('AdCampaignListReadService', () => {
       new Map([[placed.toISOString(), { getRate: (currency: string) => currency === 'USD' ? 41 : null }]]),
     );
     const service = new AdCampaignListReadService(
-      { adCampaign: { findMany }, $queryRaw: jest.fn().mockResolvedValueOnce(rows).mockResolvedValue([]) } as never,
+      { adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findMany }, $queryRaw: jest.fn().mockResolvedValueOnce(rows).mockResolvedValue([]) } as never,
       { resolveWorkspaceIdForUser: () => 'workspace' } as never,
       { prepareHistoricalRateSources } as never,
     );
@@ -77,7 +77,7 @@ describe('AdCampaignListReadService', () => {
       const service = new AdCampaignListReadService(
         {
           workspace: { findUniqueOrThrow: () => ({ primaryCurrency: 'UAH' }) },
-          adCampaign: { findMany: () => [row], count: () => 1 },
+          adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findMany: () => [row], count: () => 1 },
           $queryRaw: () => [{ adCampaignId: row.id, peakTotalAttributed: 180 }],
         } as never,
         {
@@ -121,7 +121,7 @@ describe('AdCampaignListReadService', () => {
       return Promise.resolve([]);
     });
     const prisma = {
-      adCampaign: {
+      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: {
         findMany,
         count: jest.fn().mockResolvedValue(0),
       },
@@ -161,7 +161,7 @@ describe('AdCampaignListReadService', () => {
       | { where: unknown; select: Record<string, unknown> }
       | undefined;
     const prisma = {
-      adCampaign: {
+      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: {
         findMany: jest.fn(
           (query: { where: unknown; select: Record<string, unknown> }) => {
             listOperation = query;

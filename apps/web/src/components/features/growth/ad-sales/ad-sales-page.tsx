@@ -684,10 +684,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         />
       ) : null}
       {payLeadsOpen ? (
-        <PayLeadsModal
-          accounts={accounts as Account[]}
-          onClose={() => setPayLeadsOpen(false)}
-        />
+        <PayLeadsModal onClose={() => setPayLeadsOpen(false)} />
       ) : null}
       <AdSalesCheckoutDialogs
         adSaleModalOpen={adSaleModalOpen}

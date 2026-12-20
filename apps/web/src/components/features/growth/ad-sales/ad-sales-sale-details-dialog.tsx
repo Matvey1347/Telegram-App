@@ -16,6 +16,7 @@ import { apiErrorMessage } from "@/lib/http/api-client";
 import { telegramPostKeys } from "@/lib/query-keys";
 import {
   invalidateTelegramAdSalesDerivedQueries,
+  invalidateTelegramAdSaleReads,
   reconcileTelegramAdSaleCache,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useAppToast } from "@/providers/toast-provider";
@@ -160,7 +161,7 @@ export function AdSalesSaleDetailsDialog({
         };
         // No loading toast: the modal shows its own body loader while this runs.
         try {
-          const updatedSale = await telegramAdSalesApi.saveSaleWorkflow(
+          const workflow = () => telegramAdSalesApi.saveSaleWorkflow(
             sale.id,
             {
               ...(Object.keys(saleChanges).length ? { sale: saleChanges } : {}),
@@ -169,10 +170,8 @@ export function AdSalesSaleDetailsDialog({
             },
             () => undefined,
           );
-          reconcileTelegramAdSaleCache(queryClient, {
-            type: "update",
-            sale: updatedSale,
-          });
+          const pricingOnly = draft.pricing && !Object.keys(saleChanges).length && !draft.placements.length;
+          const updatedSale = pricingOnly ? sale : await workflow();
           const datesSaved = draft.placements.every((requested) =>
             updatedSale.placements.some(
               (saved) =>
@@ -185,10 +184,17 @@ export function AdSalesSaleDetailsDialog({
           if (!datesSaved) {
             throw new Error("The server did not save the requested publication date or format.");
           }
+          if (draft.pricing) {
+            await telegramAdSalesApi.convertDeal(sale.id, draft.pricing);
+            // Conversion returns only pricing. Refresh active reads with their own display currency.
+            await invalidateTelegramAdSaleReads(queryClient, { saleId: sale.id, lists: true });
+          } else {
+            reconcileTelegramAdSaleCache(queryClient, { type: "update", sale: updatedSale });
+          }
           await invalidateTelegramAdSalesDerivedQueries(queryClient, {
             availability: true,
             analytics: true,
-            finance: draft.payments.length > 0,
+            finance: Boolean(draft.pricing) || draft.payments.length > 0,
             recognition: true,
             dashboard: true,
             managedPosts: true,
@@ -207,7 +213,7 @@ export function AdSalesSaleDetailsDialog({
           await refreshSaleAfterMutation(
             sale.id,
             sale.placements.map((item) => item.telegramChannelId),
-            draft.payments.length > 0,
+            Boolean(draft.pricing) || draft.payments.length > 0,
           ).catch(() => undefined);
           throw error;
         }

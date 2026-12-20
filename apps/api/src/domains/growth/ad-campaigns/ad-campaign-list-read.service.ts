@@ -9,6 +9,7 @@ import {
   createPaginatedResponse,
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
+import { campaignBotRequestShares } from './bot-request-share';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { valueCampaignResults } from './ad-campaign-result-money';
@@ -226,12 +227,13 @@ export class AdCampaignListReadService {
         this.prisma.adCampaign.count({ where }),
       ]);
     }
-    const [legacyChannels, historySummaries] = await Promise.all([
+    const [legacyChannels, historySummaries, botShares] = await Promise.all([
       this.resolveLegacyChannels(workspaceId, rows),
       loadCampaignListHistorySummaries(this.prisma, workspaceId, rows),
+      campaignBotRequestShares(this.prisma, workspaceId, rows.map((row) => row.id)),
     ]);
     const items = applyCreativeBenchmarks(
-      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries)),
+      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries, botShares.get(row.id) ?? 0)),
     );
     const valued = items.length
       ? await this.valueResults(
@@ -329,6 +331,7 @@ export class AdCampaignListReadService {
     row: CampaignListRow,
     legacyChannels: Map<string, TelegramSource>,
     historySummaries: Map<string, CampaignListHistorySummary>,
+    botShare = 0,
   ) {
     const linkedPromos = new Map(
       [row.promo, ...row.promos.map((link) => link.promo)]
@@ -356,7 +359,7 @@ export class AdCampaignListReadService {
     const counts = campaignInviteWindowMetrics(row.inviteLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
     const unavailable = counts.joined == null || counts.pending == null;
     const effectiveJoined = row.inviteLinks.length ? counts?.joined ?? null : row.joinedCount;
-    const requestedCount = counts.pending;
+    const requestedCount = counts.pending == null ? null : counts.pending + botShare;
     const attributedCount = effectiveJoined == null || requestedCount == null
       ? null : effectiveJoined + requestedCount;
     const costAmount = Number(row.price);

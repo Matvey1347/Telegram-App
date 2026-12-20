@@ -1,7 +1,6 @@
 "use client";
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { useLeadText } from "./leads/lead-copy";
 import Link from "next/link";
 import { CrmAiUsage } from "@/components/features/operations/ai/crm-ai-usage";
 import { usePathname } from "next/navigation";
@@ -9,7 +8,6 @@ import {
   CircleDollarSign,
   Users,
   Inbox,
-  Radar,
   Settings2,
 } from "lucide-react";
 import { CrmSaleReturnLink } from "./crm-sale-return-link";
@@ -17,7 +15,8 @@ import { crmText } from "./crm-copy";
 import { useQuery } from "@tanstack/react-query";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
-import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
+import { getCrmInboxFacets } from "@/lib/features/growth/crm-inbox-api";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmPermissions } from "./crm-permissions";
 import { useLayoutEffect, useRef } from "react";
 
@@ -40,18 +39,15 @@ export function CrmNavigation({
   canViewInbox,
   canViewSales,
   canViewSettings,
-  inboxUnread,
   inboxLayout = false,
   threadOpen = false,
 }: {
   canViewInbox?: boolean;
   canViewSales?: boolean;
   canViewSettings?: boolean;
-  inboxUnread?: number;
   inboxLayout?: boolean;
   threadOpen?: boolean;
 }) {
-  const t = useLeadText();
   const i18n = useOptionalI18n();
   const ru = i18n?.locale === "ru";
   const navRu = {
@@ -83,7 +79,7 @@ export function CrmNavigation({
     pathname.startsWith("/ad-sales/clients");
   const showInbox =
     canViewInbox ?? (permissions.canViewOwn || permissions.canViewAll);
-  const showLeads = leadAccess(me.data?.workspace.access).view;
+  const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), enabled: showInbox, staleTime: 60_000 });
   useLayoutEffect(() => {
     const container = tabsRef.current;
     const active = container?.querySelector<HTMLElement>(
@@ -97,7 +93,7 @@ export function CrmNavigation({
       container.scrollLeft + container.clientWidth
     )
       container.scrollLeft = left + active.offsetWidth - container.clientWidth;
-  }, [pathname, showSales, showInbox, showLeads, canViewSettings]);
+  }, [pathname, showSales, showInbox, canViewSettings]);
   return (
     <nav
       aria-label="CRM navigation"
@@ -115,23 +111,11 @@ export function CrmNavigation({
           >
             <Inbox size={16} />
             <span>{ru ? "Входящие" : "Inbox"}</span>
-            {inboxUnread ? (
-              <span className="rounded-full bg-blue-500/20 px-1.5 text-xs text-blue-200">
-                {inboxUnread}
+            {facets.data?.unread ? (
+              <span title={ru ? "Непрочитанные диалоги" : "Unread conversations"} className="rounded-full bg-blue-500/20 px-1.5 text-xs text-blue-200">
+                {facets.data.unread}
               </span>
             ) : null}
-          </Link>
-        ) : null}
-        {showLeads ? (
-          <Link
-            href="/ad-sales/leads"
-            aria-current={
-              pathname.startsWith("/ad-sales/leads") ? "page" : undefined
-            }
-            className={linkClass(pathname.startsWith("/ad-sales/leads"))}
-          >
-            <Radar size={16} />
-            <span>{t("Lead Discovery")}</span>
           </Link>
         ) : null}
         {primary

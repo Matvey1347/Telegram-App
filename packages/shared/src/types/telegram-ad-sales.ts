@@ -455,6 +455,8 @@ export type TelegramAdSale = {
   returnType?: TelegramAdSaleReturnType;
   returnComment?: string | null;
   dealKind?: "PLACEMENT" | "LEADS";
+  leadUnitPrice?: string | null;
+  leadCount?: number | null;
   externalChannelOwner?: string | null;
   id: string;
   workspaceId: string;
