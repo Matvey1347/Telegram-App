@@ -38,7 +38,6 @@ import {
   telegramAiPostingPlanningContextText,
   telegramAiPostingPlanPrompt,
   parseTelegramAiPostingTopics,
-  readTelegramAiPostingPlannedForms,
 } from './telegram-ai-posting-topic-plan';
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
 import { appendChannelEndingSignature, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
@@ -496,11 +495,6 @@ export class TelegramAiPostingGeneratorService {
               distinct.add(key);
             }
             topics.push(...proposed);
-            // The planner may correct a form that cannot illustrate its topic (food is not a landscape).
-            if (!retrySlot?.editorialAssignment?.visualDirection)
-              readTelegramAiPostingPlannedForms(reply, count).forEach((form, index) => {
-                if (form && visualDirections[index]) visualDirections[index] = form;
-              });
             break;
           } catch (error) {
             const code = telegramAiPostingGenerationErrorCode(error);
