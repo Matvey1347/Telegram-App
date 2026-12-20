@@ -176,6 +176,20 @@ export type DashboardPostcardFunnel = {
 };
 
 export type DashboardPostcardEvidence = {
+  periodReport?: {
+    views: number | null;
+    leads: number | null;
+    left: number | null;
+    cost: number | null;
+    viewsReason: string | null;
+    leadsReason: string | null;
+    leftReason: string | null;
+    currency: string;
+    costReason: string | null;
+    costPerLead: number | null;
+    costPerView: number | null;
+    costPerThousandViews: number | null;
+  };
   from: string;
   to: string;
   channels: Array<{
