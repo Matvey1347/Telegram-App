@@ -5,6 +5,7 @@ describe('TelegramAiPostingContentModelService', () => {
     const tx = {
       telegramAiPostingIdea: { upsert: jest.fn() },
       telegramAiPostingRubric: { deleteMany: jest.fn(), create: jest.fn() },
+      telegramAiPostingRubricLength: { createMany: jest.fn() },
       telegramAiPostingSphere: { deleteMany: jest.fn(), createMany: jest.fn() },
       telegramAiPostingLength: { deleteMany: jest.fn(), createMany: jest.fn() },
     } as any;
@@ -33,6 +34,7 @@ describe('TelegramAiPostingContentModelService', () => {
     const tx = {
       telegramAiPostingIdea: { upsert: jest.fn() },
       telegramAiPostingRubric: { deleteMany: jest.fn(), create: jest.fn() },
+      telegramAiPostingRubricLength: { createMany: jest.fn() },
       telegramAiPostingSphere: { deleteMany: jest.fn(), createMany: jest.fn() },
       telegramAiPostingLength: { deleteMany: jest.fn(), createMany: jest.fn() },
     } as any;
@@ -56,6 +58,16 @@ describe('TelegramAiPostingContentModelService', () => {
       id: 'channel::r1',
       sphereId: `channel::${child}`,
     });
+    // Length links are inserted separately after their rubric, never as a nested write.
+    expect(tx.telegramAiPostingRubric.create.mock.calls[0][0].data).not.toHaveProperty('lengths');
+    const rubricInsertOrder = tx.telegramAiPostingRubric.create.mock.invocationCallOrder[0];
+    const linkInsertOrder = tx.telegramAiPostingRubricLength.createMany.mock.invocationCallOrder[0];
+    expect(rubricInsertOrder).toBeLessThan(linkInsertOrder);
+    const links = tx.telegramAiPostingRubricLength.createMany.mock.calls[0][0].data;
+    const lengthIds = tx.telegramAiPostingLength.createMany.mock.calls[0][0].data.map((row: any) => row.id);
+    expect(links.length).toBe(lengthIds.length);
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.map((row: any) => [row.rubricId, row.lengthId])).toEqual(lengthIds.map((id: string) => ['channel::r1', id]));
   });
 
   it('reads scoped ids back as the ids the settings were saved with', async () => {
@@ -103,6 +115,7 @@ describe('TelegramAiPostingContentModelService', () => {
       telegramAiPostingRubric: table('rubric'),
       telegramAiPostingSphere: table('sphere'),
       telegramAiPostingLength: table('length'),
+      telegramAiPostingRubricLength: { createMany: jest.fn() },
     } as any;
     const configuration = {
       spheres: [

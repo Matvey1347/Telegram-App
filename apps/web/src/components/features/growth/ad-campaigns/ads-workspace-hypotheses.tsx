@@ -1,13 +1,12 @@
 "use client";
 
 import type { ComponentProps, MouseEventHandler } from "react";
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
 import { AdHypothesisAvatar } from "@/components/features/growth/ad-campaigns/ad-hypothesis-avatar";
 import { AdHypothesisRowActions } from "@/components/features/growth/ad-campaigns/ad-hypothesis-row-actions";
-import { InviteLinkHistoryPanel } from "@/components/features/telegram/telegram/invite-link-history-panel";
-import { InviteLinkPreviewModal } from "@/components/features/telegram/telegram/invite-link-preview-modal";
 import {
   adHypothesesApi,
   type AdCampaign,
@@ -29,6 +28,16 @@ import {
 } from "./ads-workspace-campaign-summary";
 import { displayCampaignTitleWithDate } from "./campaign-display-title";
 import { SourceChip } from "./ads-workspace-source-chip";
+
+// recharts живёт в этих компонентах: не в начальном чанке.
+const InviteLinkHistoryPanel = dynamic(
+  () => import("@/components/features/telegram/telegram/invite-link-history-panel").then((m) => m.InviteLinkHistoryPanel),
+  { ssr: false, loading: () => null },
+);
+const InviteLinkPreviewModal = dynamic(
+  () => import("@/components/features/telegram/telegram/invite-link-preview-modal").then((m) => m.InviteLinkPreviewModal),
+  { ssr: false, loading: () => null },
+);
 
 type CampaignMoneySettings = NonNullable<
   ComponentProps<typeof MoneyStack>["settings"]
@@ -466,10 +475,12 @@ export function HypothesisInviteLinkHistoryModal({
               ))}
             </div>
           </div>
-          <InviteLinkPreviewModal
-            inviteLink={previewLink}
-            onClose={() => setPreviewLink(null)}
-          />
+          {previewLink ? (
+            <InviteLinkPreviewModal
+              inviteLink={previewLink}
+              onClose={() => setPreviewLink(null)}
+            />
+          ) : null}
         </div>
       ) : null}
     </Modal>
