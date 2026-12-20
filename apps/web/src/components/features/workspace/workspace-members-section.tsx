@@ -24,6 +24,7 @@ import {
 import { IconPicker } from "@/components/icons/icon-picker";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
+import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import {
   ErrorState,
   Button,
@@ -113,6 +114,7 @@ export function WorkspaceMembersSection({
   );
   const [tempPassword, setTempPassword] = useState<string>("");
   const [error, setError] = useState("");
+  const [memberToRemove, setMemberToRemove] = useState<WorkspaceMember | null>(null);
   const [memberTab, setMemberTab] = useState<"investors" | "others">(
     "investors",
   );
@@ -439,7 +441,7 @@ export function WorkspaceMembersSection({
                         <ActionMenuItem
                           danger
                           icon={<Trash2 size={15} />}
-                          onClick={() => removeMutation.mutate(member.id)}
+                          onClick={() => setMemberToRemove(member)}
                         >
                           Remove member
                         </ActionMenuItem>
@@ -527,6 +529,14 @@ export function WorkspaceMembersSection({
         roles={roles.data ?? []}
         rolesLoading={roles.isLoading}
         rolesError={!!roles.error}
+      />
+      <ConfirmActionModal
+        open={memberToRemove !== null}
+        onClose={() => setMemberToRemove(null)}
+        entityName={`remove member ${memberToRemove?.user.name ?? memberToRemove?.user.email ?? ""}`.trim()}
+        label="Remove member"
+        description="The member will lose access to this workspace."
+        onConfirm={() => removeMutation.mutateAsync(memberToRemove!.id)}
       />
     </>
   );

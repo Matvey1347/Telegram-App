@@ -228,4 +228,28 @@ describe("WorkspaceMembersSection", () => {
       }),
     );
   });
+
+  it("removes a member only after confirmation", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(workspaceMembersApi, "list").mockResolvedValue([
+      {
+        id: "member-1", role: "owner", isCurrentUser: true, isHidden: false,
+        user: { name: "Alice", email: "alice@example.com" }, assignedTelegramUserAccounts: [],
+      },
+      {
+        id: "member-2", role: "member", isCurrentUser: false, isHidden: false,
+        user: { name: "Bob", email: "bob@example.com" }, assignedTelegramUserAccounts: [],
+      },
+    ] as never);
+    const remove = vi.spyOn(workspaceMembersApi, "remove").mockResolvedValue({} as never);
+    renderSection();
+
+    await user.click(await screen.findByRole("tab", { name: /Other members/ }));
+    await user.click(await screen.findByRole("button", { name: "Actions for Bob" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove member" }));
+    expect(remove).not.toHaveBeenCalled();
+
+    await user.click(await screen.findByRole("button", { name: "Remove member" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("member-2"));
+  });
 });
