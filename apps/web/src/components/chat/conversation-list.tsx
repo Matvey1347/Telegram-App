@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { BellOff } from "lucide-react";
+import { BellOff, Check } from "lucide-react";
 import { Button, ErrorState } from "@/components/ui/primitives";
 import { useChatLongPress } from "./use-chat-long-press";
 import { ConversationSwipeRow, type ConversationSwipeActions } from "./conversation-swipe-row";
@@ -40,6 +40,14 @@ function ConversationTags({ tags }: { tags: NonNullable<ChatConversation["tags"]
   );
 }
 
+export type ConversationSelection = {
+  active: boolean;
+  selectedIds: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+  /** Touch long press on a row while not selecting; replaces the context menu. */
+  onLongPress: (id: string) => void;
+};
+
 /** A bounded DOM window keeps long server-paginated lists cheap to render. */
 export function ConversationList({
   items,
@@ -59,6 +67,7 @@ export function ConversationList({
   preloadPages = false,
   compact = false,
   dividers = false,
+  selection,
 }: {
   items: ChatConversation[];
   selectedId?: string | null;
@@ -78,7 +87,10 @@ export function ConversationList({
   preloadPages?: boolean;
   compact?: boolean;
   dividers?: boolean;
+  /** Telegram-style edit mode: rows become checkable and swipe/menu give way. */
+  selection?: ConversationSelection;
 }) {
+  const selecting = Boolean(selection?.active);
   const rowHeight = compact ? 64 : ROW_HEIGHT;
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -140,6 +152,11 @@ export function ConversationList({
     }
     if ((event.target as Element).closest("[data-swipe-panel]")) return;
     if (!items.length) return;
+    if (selecting && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      selection!.onToggle(items[activeIndex].id);
+      return;
+    }
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       if (onContextMenu) { event.preventDefault(); const rect = event.currentTarget.querySelector(`[id="${listId}-${activeIndex}"]`)?.getBoundingClientRect(); onContextMenu(items[activeIndex].id, { x: rect?.left ?? 0, y: rect?.top ?? 0 }); }
       return;
@@ -191,9 +208,9 @@ export function ConversationList({
       {items.length ? (
         <div
           ref={listRef}
-          role="listbox"
+          role={selecting ? "group" : "listbox"}
           aria-label="Conversation list"
-          aria-activedescendant={activeIndex >= start && activeIndex < end ? `${listId}-${activeIndex}` : undefined}
+          aria-activedescendant={!selecting && activeIndex >= start && activeIndex < end ? `${listId}-${activeIndex}` : undefined}
           tabIndex={0}
           onKeyDown={navigate}
           className="relative outline-offset-[-2px]"
@@ -202,21 +219,27 @@ export function ConversationList({
           <div style={{ transform: `translateY(${start * rowHeight}px)` }}>
             {items.slice(start, end).map((item, offset) => {
               const index = start + offset;
-              const actions = swipeActions?.(item.id);
+              const actions = selecting ? undefined : swipeActions?.(item.id);
+              const checked = selection?.selectedIds.has(item.id) ?? false;
               const row = (
                 <button
                   id={`${listId}-${index}`}
                   key={item.id}
                   type="button"
-                  role="option"
-                  aria-selected={item.id === selectedId}
+                  role={selecting ? "checkbox" : "option"}
+                  aria-selected={selecting ? undefined : item.id === selectedId}
+                  aria-checked={selecting ? checked : undefined}
                   aria-posinset={index + 1}
                   aria-setsize={items.length}
                   tabIndex={-1}
-                  onPointerDown={onContextMenu || onPreview ? (event) => {
+                  onPointerDown={selection || onContextMenu || onPreview ? (event) => {
+                    if (selecting) return;
                     const point = { x: event.clientX, y: event.clientY };
                     longPress.begin(event, () => {
-                      if (onContextMenu) {
+                      if (selection) {
+                        setFocusedId(item.id);
+                        selection.onLongPress(item.id);
+                      } else if (onContextMenu) {
                         setFocusedId(item.id);
                         onContextMenu(item.id, point);
                       } else onPreview?.(item.id);
@@ -225,11 +248,16 @@ export function ConversationList({
                   onPointerMove={longPress.move}
                   onPointerUp={longPress.cancel}
                   onPointerCancel={longPress.cancel}
-                  onClick={() => { if (!longPress.consume()) { setFocusedId(item.id); onSelect(item.id); } }}
-                  onContextMenu={onContextMenu ? (event) => { event.preventDefault(); if (!longPress.consume()) { setFocusedId(item.id); onContextMenu(item.id, { x: event.clientX, y: event.clientY }); } } : undefined}
+                  onClick={() => {
+                    if (longPress.consume()) return;
+                    setFocusedId(item.id);
+                    if (selecting) selection!.onToggle(item.id); else onSelect(item.id);
+                  }}
+                  onContextMenu={onContextMenu && !selecting ? (event) => { event.preventDefault(); if (!longPress.consume()) { setFocusedId(item.id); onContextMenu(item.id, { x: event.clientX, y: event.clientY }); } } : undefined}
                   style={{ height: rowHeight }}
                   className={`relative flex w-full min-w-0 select-none items-center gap-3 [-webkit-touch-callout:none] rounded-xl border border-transparent px-3 text-left transition-colors hover:bg-neutral-800/70 ${item.id === selectedId ? "border-blue-400/35 bg-blue-500/20" : ""} ${focusedId === item.id ? "ring-1 ring-inset ring-blue-500/60" : ""} ${dividers && item.id !== selectedId && index < items.length - 1 ? "after:pointer-events-none after:absolute after:inset-s-[61px] after:inset-e-3 after:bottom-0 after:border-b after:border-neutral-700/45" : ""}`}
                 >
+                  {selecting && <span aria-hidden className={`grid size-5 shrink-0 place-items-center rounded-full border ${checked ? "border-blue-500 bg-blue-500 text-white" : "border-neutral-500"}`}>{checked && <Check size={13} strokeWidth={3} />}</span>}
                   <IconAvatar icon={item.avatarPresentation} label={item.title} size={compact ? "md" : "lg"} className="!rounded-full" decorative />
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">

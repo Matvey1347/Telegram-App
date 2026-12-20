@@ -326,6 +326,50 @@ describe("CrmInbox", () => {
     expect(screen.queryByText("Conversation deleted")).not.toBeInTheDocument();
   });
 
+  describe("selection mode", () => {
+    const two = () => vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [listed("c1", "First chat"), listed("c2", "Second chat")], nextCursor: null, hasMore: false,
+    });
+
+    it("enters through Edit, toggles several chats without opening them, and leaves with Escape", async () => {
+      two();
+      renderInbox(null, null);
+      await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+      const [first, second] = screen.getAllByRole("checkbox");
+      await userEvent.click(first);
+      await userEvent.click(second);
+      expect(first).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("status")).toHaveTextContent("Selected: 2");
+      expect(window.history.pushState).not.toHaveBeenCalled();
+      await userEvent.click(first);
+      expect(first).toHaveAttribute("aria-checked", "false");
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    });
+
+    it("enters on a touch long press with that chat checked and a haptic tick", async () => {
+      two();
+      const vibrate = vi.fn(() => true);
+      Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+      renderInbox(null, null);
+      const row = await screen.findByRole("option", { name: /Second chat/ });
+      fireEvent(row, Object.assign(new Event("pointerdown", { bubbles: true }), { pointerType: "touch", isPrimary: true, clientX: 4, clientY: 4 }));
+      await waitFor(() => expect(screen.getByRole("checkbox", { name: /Second chat/ })).toHaveAttribute("aria-checked", "true"), { timeout: 1500 });
+      expect(screen.getByRole("checkbox", { name: /First chat/ })).toHaveAttribute("aria-checked", "false");
+      expect(vibrate).toHaveBeenCalledWith(10);
+    });
+
+    it("leaves selection when the filter changes", async () => {
+      two();
+      renderInbox(null, null);
+      await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      await userEvent.click(screen.getByRole("button", { name: /^Непрочитанные/ }));
+      await waitFor(() => expect(screen.queryAllByRole("checkbox")).toHaveLength(0));
+    });
+  });
+
   it("labels a Telegram bot in the header and hides the delete-for-everyone checkbox", async () => {
     vi.mocked(getCrmChatPresence).mockResolvedValue({ presence: null, peerKind: "BOT" });
     vi.mocked(listCrmInboxConversations).mockResolvedValue({

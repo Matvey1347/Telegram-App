@@ -13,6 +13,7 @@ import Link from "next/link";
 import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 import { CrmConversationMenu } from "./crm-conversation-menu";
 import { useCrmConversationArchive } from "./use-crm-conversation-archive";
+import { useCrmChatSelection } from "./use-crm-chat-selection";
 import type { ConversationSwipeActions } from "@/components/chat/conversation-swipe-row";
 import { CrmInboxPreview } from "./crm-inbox-preview";
 import { crmStatusColumns, crmStatusTone } from "./crm-status-presentation";
@@ -95,6 +96,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     tagId: tagId || undefined,
     limit: 100,
   }), [status, tagId, debouncedSearch, unread, archived]);
+  const selection = useCrmChatSelection(JSON.stringify(params));
   const loadAll = !archived && !unread && !status && !tagId && !debouncedSearch;
   const list = useCrmInboxConversations(params, loadAll);
   const items = useMemo(() => {
@@ -205,18 +207,24 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
           })]} /></div>
         <CrmSavedMessages />
       </div>
-      <button type="button" className="mx-3 my-2 flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-neutral-800 px-3 text-sm text-neutral-300 hover:bg-neutral-800"
+      <div className="mx-3 my-2 flex shrink-0 items-center gap-2">
+      <button type="button" className="flex min-h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-neutral-800 px-3 text-sm text-neutral-300 hover:bg-neutral-800"
         aria-expanded={archived} onClick={() => { setArchived(!archived); setUnread(false); setStatus(undefined); setTagId(""); setSearch(""); }}>
         {archived ? <ChevronLeft size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
         {archived ? "Вернуться к чатам" : "Архив чатов"}
         {!archived && typeof facets.data?.archived === "number" && <span className="text-xs tabular-nums text-neutral-400">{facets.data.archived}</span>}
         {!archived && <ChevronRight size={15} aria-hidden />}
       </button>
+      {items.length > 0 && <button type="button" className="min-h-9 shrink-0 rounded-lg border border-neutral-800 px-3 text-sm text-blue-300 hover:bg-neutral-800"
+        onClick={selection.active ? selection.exit : selection.enter}>{t(selection.active ? "crmInbox.select.done" : "crmInbox.select.edit")}</button>}
+      </div>
+      {selection.active && <p role="status" className="px-4 pb-1 text-xs text-neutral-400">{t("crmInbox.select.count", { count: selection.ids.size })}</p>}
       <ConversationList key={JSON.stringify(params)} items={chatItems} selectedId={conversationId} onSelect={select}
         onContextMenu={(id, point) => {
           const snapshot = items.find((item) => item.id === id);
           if (snapshot) setMenu({ id, ...point, snapshot });
         }} onPreview={setPreviewId} swipeActions={swipeActions} compact dividers
+        selection={{ active: selection.active, selectedIds: selection.ids, onToggle: selection.toggle, onLongPress: selection.longPress }}
         loading={list.isLoading} error={list.isError} onRetry={() => {
           if (list.isFetchNextPageError) void list.fetchNextPage({ cancelRefetch: false });
           else void list.refetch();
