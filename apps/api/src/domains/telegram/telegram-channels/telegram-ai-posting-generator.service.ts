@@ -614,6 +614,7 @@ export class TelegramAiPostingGeneratorService {
               watermarkX: Number(generationConfig.channelAvatarWatermarkX ?? 100),
               watermarkY: Number(generationConfig.channelAvatarWatermarkY ?? 100),
               watermarkOpacityPercent: Number(generationConfig.channelAvatarWatermarkOpacity) || 100,
+              watermarkGlass: generationConfig.channelAvatarWatermarkGlass !== false,
               context: publicationContext,
               mediaRunState,
               execute,

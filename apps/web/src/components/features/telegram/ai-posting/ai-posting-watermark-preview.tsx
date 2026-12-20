@@ -6,6 +6,8 @@ export type AiPostingWatermarkPreviewSettings = {
   enabled: boolean;
   size: number;
   opacity: number;
+  /** Liquid Glass badge (default) or the flat white ring. */
+  glass?: boolean;
   legacySize?: number;
   x: number;
   y: number;
@@ -66,13 +68,13 @@ export function AiPostingWatermarkPreview({
           <button
             type="button"
             aria-label="Переместить водяной знак"
-            className="pointer-events-auto absolute aspect-square touch-none cursor-grab rounded-full border border-white/70 bg-white/20 shadow-lg shadow-black/30 backdrop-blur-md active:cursor-grabbing"
+            className={`pointer-events-auto absolute aspect-square touch-none cursor-grab rounded-full active:cursor-grabbing ${settings.glass === false ? "border-2 border-white" : "border border-white/80 bg-gradient-to-br from-white/40 via-white/5 to-white/30 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(255,255,255,0.5),0_6px_16px_rgba(0,0,0,0.3)]"}`}
             style={{
               "--watermark-size": `${settings.size}cqmin`,
               width: "var(--watermark-size)",
               left: `calc((100% - ${settings.size}cqmin) * ${settings.x / 100})`,
               top: `calc((100% - ${settings.size}cqmin) * ${settings.y / 100})`,
-              padding: "calc(var(--watermark-size) * 0.13)",
+              padding: settings.glass === false ? undefined : "calc(var(--watermark-size) * 0.13)",
               opacity: settings.opacity / 100,
             } as CSSProperties}
             onPointerDown={(event) => {
