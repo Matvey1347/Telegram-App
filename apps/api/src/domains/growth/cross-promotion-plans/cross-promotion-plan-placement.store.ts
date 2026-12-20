@@ -1,12 +1,4 @@
-import {
-  BadRequestException,
-  HttpStatus,
-  NotFoundException,
-} from '@nestjs/common';
-import {
-  badRequest,
-  StructuredHttpException,
-} from '../../../common/http/structured-http-error';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type {
@@ -39,6 +31,7 @@ import {
 } from './cross-promotion-plan-queries';
 import { saveRefusal } from './cross-promotion-save-refusal';
 import type { CompletedSaveAddition } from './cross-promotion-completed-save';
+import { claimAddition } from './cross-promotion-addition-claim';
 
 export const acceptedStatuses = new Set([
   'SCHEDULED',
@@ -251,7 +244,11 @@ export class CrossPromotionPlanPlacementStore {
     return addedUnsentSlots(row, dto);
   }
 
-  unsentRemovals(workspaceId: string, id: string, dto: CreateCrossPromotionPlanDto) {
+  unsentRemovals(
+    workspaceId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
     return storedUnsentRemovals(this.prisma, workspaceId, id, dto);
   }
 
@@ -304,69 +301,7 @@ export class CrossPromotionPlanPlacementStore {
    * repeated request cannot schedule a second Telegram post for the same slot.
    */
   async claimAddition(workspaceId: string, id: string) {
-    const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
-    const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: {
-        id,
-        workspaceId,
-        OR: [
-          { status: { in: ['SCHEDULED', 'ACTIVE', 'COMPLETED'] } },
-          {
-            status: 'RESCHEDULING',
-            claimType: 'ADDITION',
-            updatedAt: { lt: interruptedBefore },
-          },
-        ],
-      },
-      select: { status: true, revision: true, claimPreviousStatus: true },
-    });
-    const previousStatus =
-      row?.status === 'RESCHEDULING' ? row.claimPreviousStatus : row?.status;
-    const token = randomUUID();
-    const taken =
-      row &&
-      previousStatus &&
-      ['SCHEDULED', 'ACTIVE', 'COMPLETED'].includes(previousStatus)
-        ? await this.prisma.crossPromotionPlan.updateManyAndReturn({
-            where: {
-              id,
-              workspaceId,
-              status: row.status,
-              revision: row.revision,
-            },
-            data: {
-              status: 'RESCHEDULING',
-              lastError: null,
-              claimType: 'ADDITION',
-              claimToken: token,
-              claimPreviousStatus: previousStatus,
-            },
-            select: { revision: true },
-          })
-        : [];
-    if (!row || !taken.length) {
-      // Say which: another change is running (try again), or no post can be
-      // added to this promotion any more.
-      const busy = await this.prisma.crossPromotionPlan.findFirst({
-        where: { id, workspaceId, status: 'RESCHEDULING' },
-        select: { id: true },
-      });
-      if (busy || row)
-        throw new StructuredHttpException(HttpStatus.CONFLICT, {
-          code: 'CROSS_PROMOTION_PLAN_HELD',
-          message:
-            'The promotion is being changed right now, try again in a moment',
-        });
-      throw badRequest(
-        'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
-        'A post can no longer be added to this promotion',
-      );
-    }
-    return {
-      previousStatus: previousStatus as 'SCHEDULED' | 'ACTIVE' | 'COMPLETED',
-      revision: taken[0].revision,
-      token,
-    };
+    return claimAddition(this.prisma, workspaceId, id);
   }
 
   /** Gives the plan back after a failed addition, unless it changed since. */
@@ -616,14 +551,21 @@ export class CrossPromotionPlanPlacementStore {
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     const stored = row.publicationPost as CrossPromotionPlacementPost;
-    const changed = dto.publicationPost.publisherPublications?.find((item) => item.id === publicationId);
+    const changed = dto.publicationPost.publisherPublications?.find(
+      (item) => item.id === publicationId,
+    );
     const updated = await this.prisma.crossPromotionPlan.update({
       where: { id, workspaceId },
       data: {
-        publicationPost: !status && stored.publisherPublications?.length && changed ? {
-          ...stored,
-          publisherPublications: stored.publisherPublications.map((item) => item.id === publicationId ? changed : item),
-        } : dto.publicationPost,
+        publicationPost:
+          !status && stored.publisherPublications?.length && changed
+            ? {
+                ...stored,
+                publisherPublications: stored.publisherPublications.map(
+                  (item) => (item.id === publicationId ? changed : item),
+                ),
+              }
+            : dto.publicationPost,
         placementPostIds: [
           ...placements.filter((item) => item.publicationId !== publicationId),
           ...replacements,
@@ -728,13 +670,18 @@ export class CrossPromotionPlanPlacementStore {
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
-    const existing = placements.length ? await this.prisma.telegramManagedPost.findMany({
-      where: {
-        workspaceId,
-        OR: placements.map(({ managedPostId, telegramChannelId }) => ({ id: managedPostId, telegramChannelId })),
-      },
-      select: { id: true, status: true },
-    }) : [];
+    const existing = placements.length
+      ? await this.prisma.telegramManagedPost.findMany({
+          where: {
+            workspaceId,
+            OR: placements.map(({ managedPostId, telegramChannelId }) => ({
+              id: managedPostId,
+              telegramChannelId,
+            })),
+          },
+          select: { id: true, status: true },
+        })
+      : [];
     const statusById = new Map<string, string>(
       existing.map((post) => [post.id, post.status]),
     );
