@@ -559,23 +559,54 @@ export class WorkspaceMembersService {
       throw new ForbiddenException('Only owner can promote to owner');
     }
 
-    if (
-      nextRole !== undefined &&
-      member.role === WorkspaceRole.owner &&
-      nextRole !== WorkspaceRole.owner
-    ) {
-      const ownersCount = await this.prisma.workspaceMember.count({
-        where: { workspaceId: current.workspaceId, role: WorkspaceRole.owner },
-      });
-      if (ownersCount <= 1)
-        throw new ForbiddenException('Cannot demote the last owner');
-    }
     await this.assertAvatarIcon(
       current.workspaceId,
       member.userId,
       dto.avatarIconId,
     );
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (nextRole !== undefined) {
+        await this.lockWorkspace(tx, current.workspaceId);
+        const actor = await tx.workspaceMember.findFirst({
+          where: {
+            workspaceId: current.workspaceId,
+            userId,
+            role: { in: [WorkspaceRole.owner, WorkspaceRole.admin] },
+          },
+          select: { role: true },
+        });
+        if (!actor) throw new ForbiddenException('Insufficient workspace role');
+        const fresh = await tx.workspaceMember.findFirst({
+          where: { id: memberId, workspaceId: current.workspaceId },
+          select: { role: true },
+        });
+        if (!fresh) throw new NotFoundException('Workspace member not found');
+        if (
+          actor.role === WorkspaceRole.admin &&
+          fresh.role !== WorkspaceRole.member
+        ) {
+          throw new ForbiddenException('Admin cannot edit owner/admin');
+        }
+        if (
+          nextRole === WorkspaceRole.owner &&
+          actor.role !== WorkspaceRole.owner
+        ) {
+          throw new ForbiddenException('Only owner can promote to owner');
+        }
+        if (
+          fresh.role === WorkspaceRole.owner &&
+          nextRole !== WorkspaceRole.owner
+        ) {
+          const ownersCount = await tx.workspaceMember.count({
+            where: {
+              workspaceId: current.workspaceId,
+              role: WorkspaceRole.owner,
+            },
+          });
+          if (ownersCount <= 1)
+            throw new ForbiddenException('Cannot demote the last owner');
+        }
+      }
       await this.assertTelegramUsernameAvailable(
         tx,
         current.workspaceId,
@@ -701,36 +732,65 @@ export class WorkspaceMembersService {
 
   async remove(userId: string, memberId: string) {
     const current = await this.requireManager(userId);
-    const member = await this.prisma.workspaceMember.findFirst({
-      where: { id: memberId, workspaceId: current.workspaceId },
+    return this.prisma.$transaction(async (tx) => {
+      // Only owner removal can break the last-owner invariant: serialise
+      // those per workspace; ordinary members are deleted without the lock.
+      const target = await tx.workspaceMember.findFirst({
+        where: { id: memberId, workspaceId: current.workspaceId },
+        select: { role: true },
+      });
+      if (target?.role === WorkspaceRole.owner) {
+        await this.lockWorkspace(tx, current.workspaceId);
+      }
+      const actor = await tx.workspaceMember.findFirst({
+        where: {
+          workspaceId: current.workspaceId,
+          userId,
+          role: { in: [WorkspaceRole.owner, WorkspaceRole.admin] },
+        },
+        select: { role: true },
+      });
+      if (!actor) throw new ForbiddenException('Insufficient workspace role');
+      const member = await tx.workspaceMember.findFirst({
+        where: { id: memberId, workspaceId: current.workspaceId },
+      });
+      if (!member) throw new NotFoundException('Workspace member not found');
+
+      if (
+        actor.role === WorkspaceRole.admin &&
+        member.role !== WorkspaceRole.member
+      ) {
+        throw new ForbiddenException('Admin cannot remove owner/admin');
+      }
+
+      if (member.role === WorkspaceRole.owner) {
+        const ownersCount = await tx.workspaceMember.count({
+          where: {
+            workspaceId: current.workspaceId,
+            role: WorkspaceRole.owner,
+          },
+        });
+        if (ownersCount <= 1)
+          throw new ForbiddenException('Cannot remove the last owner');
+      }
+
+      if (target?.role !== WorkspaceRole.owner) {
+        // Promoted to owner since the unlocked read: never delete unlocked.
+        const removed = await tx.workspaceMember.deleteMany({
+          where: { id: memberId, role: { not: WorkspaceRole.owner } },
+        });
+        if (!removed.count)
+          throw new ConflictException('Member role changed, retry');
+        return member;
+      }
+      return tx.workspaceMember.delete({ where: { id: memberId } });
     });
-    if (!member) throw new NotFoundException('Workspace member not found');
+  }
 
-    if (
-      current.role === WorkspaceRole.admin &&
-      member.role !== WorkspaceRole.member
-    ) {
-      throw new ForbiddenException('Admin cannot remove owner/admin');
-    }
-
-    if (member.role === WorkspaceRole.owner) {
-      const ownersCount = await this.prisma.workspaceMember.count({
-        where: { workspaceId: current.workspaceId, role: WorkspaceRole.owner },
-      });
-      if (ownersCount <= 1)
-        throw new ForbiddenException('Cannot remove the last owner');
-    }
-
-    if (member.userId === userId && member.role === WorkspaceRole.owner) {
-      const ownersCount = await this.prisma.workspaceMember.count({
-        where: { workspaceId: current.workspaceId, role: WorkspaceRole.owner },
-      });
-      if (ownersCount <= 1)
-        throw new ForbiddenException(
-          'Cannot remove yourself as the last owner',
-        );
-    }
-
-    return this.prisma.workspaceMember.delete({ where: { id: memberId } });
+  private async lockWorkspace(
+    tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+    workspaceId: string,
+  ) {
+    await tx.$queryRaw`SELECT "id" FROM "Workspace" WHERE "id" = ${workspaceId} FOR UPDATE`;
   }
 }
