@@ -25,10 +25,13 @@ const ATTR_RE = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>=`]+))
 const escapeAttr = (value: string) =>
   value.replace(/&(?!(?:\w+|#\d+|#x[0-9a-f]+);)/gi, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+const fromCode = (code: number) =>
+  code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+
 const decodeEntities = (value: string) =>
   value
-    .replace(/&#x([0-9a-f]+);?/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16) || 32))
-    .replace(/&#(\d+);?/g, (_m, d: string) => String.fromCodePoint(parseInt(d, 10) || 32))
+    .replace(/&#x([0-9a-f]+);?/gi, (_m, h: string) => fromCode(parseInt(h, 16)))
+    .replace(/&#(\d+);?/g, (_m, d: string) => fromCode(parseInt(d, 10)))
     .replace(/&(?:colon|Tab|NewLine);/gi, "");
 
 function safeValue(name: string, tag: string, raw: string): string | null {
@@ -65,8 +68,8 @@ export function sanitizeTelegramHtml(html: string): string {
       skipUntil = name;
       continue;
     }
+    if (!Object.hasOwn(ALLOWED_ATTRIBUTES, name)) continue;
     const allowed = ALLOWED_ATTRIBUTES[name];
-    if (!allowed) continue;
     if (closing) {
       out += `</${name}>`;
       continue;

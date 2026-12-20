@@ -2,7 +2,7 @@ import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { describe, expect, it } from "vitest";
 import { sanitizeTelegramHtml } from "./telegram-html-sanitizer";
 import { normalizeTelegramFormattedHtml } from "./telegram-formatted-html";
-import { TelegramPostPreview } from "./telegram-post-preview";
+import { EditableTelegramPreviewText, TelegramPostPreview } from "./telegram-post-preview";
 
 const evil =
   '<b>ok</b><img src=x onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)" onclick="x()">l</a><i style="x" onmouseover="y">i</i>';
@@ -25,6 +25,10 @@ describe("sanitizeTelegramHtml", () => {
   it("escapes stray angle brackets", () => {
     expect(sanitizeTelegramHtml("a < b <img src=x onerror=1")).toBe("a &lt; b &lt;img src=x onerror=1");
   });
+  it("does not throw on prototype tag names or invalid numeric entities", () => {
+    expect(sanitizeTelegramHtml("<constructor x=1>a</constructor><toString>b")).toBe("ab");
+    expect(sanitizeTelegramHtml('<a href="&#999999999;">x</a>')).toBe("<a>x</a>");
+  });
   it("is applied by normalizeTelegramFormattedHtml", () => {
     expect(normalizeTelegramFormattedHtml(evil, "Copy")).not.toMatch(/onerror|<script|javascript/i);
   });
@@ -39,5 +43,15 @@ describe("TelegramPostPreview formattedHtml", () => {
     expect(body.querySelector("img,script,[onerror],[onclick],[style]")).toBeNull();
     expect(body.querySelector("a")?.getAttribute("href")).toBeNull();
     expect(body.querySelector("b")?.textContent).toBe("ok");
+  });
+});
+
+describe("EditableTelegramPreviewText formattedHtml", () => {
+  it("renders no dangerous nodes", () => {
+    const { container } = render(
+      <EditableTelegramPreviewText value="t" formattedHtml={evil} customEmojiPacks={[]} onChange={() => {}} />,
+    );
+    expect(container.querySelector("img,script,[onerror],[onclick],[style]")).toBeNull();
+    expect(container.querySelector("b")?.textContent).toBe("ok");
   });
 });
