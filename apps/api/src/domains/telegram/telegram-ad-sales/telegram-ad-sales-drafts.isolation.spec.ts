@@ -22,6 +22,23 @@ function fixture(workspaces: Record<string, string>) {
         Promise.resolve(rows.filter((r) => match(r, where))),
       findFirst: ({ where }: { where: Partial<Row> }) =>
         Promise.resolve(rows.find((r) => match(r, where)) ?? null),
+      upsert: ({
+        where,
+        create,
+        update,
+      }: {
+        where: { workspaceId_createdByUserId: Partial<Row> };
+        create: Omit<Row, 'id' | 'updatedAt'>;
+        update: Partial<Row>;
+      }) => {
+        const hit = rows.find((r) =>
+          match(r, where.workspaceId_createdByUserId),
+        );
+        if (hit) return Promise.resolve(Object.assign(hit, update));
+        const row = { ...create, id: `d${++seq}`, updatedAt: seq };
+        rows.push(row);
+        return Promise.resolve(row);
+      },
       create: ({ data }: { data: Omit<Row, 'id' | 'updatedAt'> }) => {
         const row = { ...data, id: `d${++seq}`, updatedAt: seq };
         rows.push(row);
@@ -78,6 +95,18 @@ describe('ad sale drafts isolation', () => {
       NotFoundException,
     );
     expect(await service.list('owner1')).toHaveLength(1);
+  });
+
+  it('keeps one row for parallel first saves and delete does not revive an old draft', async () => {
+    const { service, rows } = fixture(ws);
+    const [a, b] = await Promise.all([
+      service.create('owner1', { title: 'tab1', payload: { t: 1 } }),
+      service.create('owner1', { title: 'tab2', payload: { t: 2 } }),
+    ]);
+    expect(a.id).toBe(b.id);
+    expect(rows).toHaveLength(1);
+    await service.delete('owner1', a.id);
+    expect(await service.list('owner1')).toEqual([]);
   });
 
   it('hides drafts from another workspace', async () => {

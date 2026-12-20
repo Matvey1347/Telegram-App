@@ -2833,7 +2833,22 @@ model TelegramAdSaleDraft {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  @@index([workspaceId, createdByUserId, updatedAt])
+  @@unique([workspaceId, createdByUserId])
+}
+
+/// Older drafts that lost the one-draft-per-(workspace, author) uniqueness
+/// migration (r346). Kept with their full payload for manual review.
+model TelegramAdSaleDraftConflict {
+  id                String   @id
+  workspaceId       String
+  createdByUserId   String
+  title             String?
+  payload           Json
+  originalCreatedAt DateTime
+  originalUpdatedAt DateTime
+  archivedAt        DateTime @default(now())
+
+  @@index([workspaceId, createdByUserId])
 }
 
 model TelegramAdSalePlacement {
