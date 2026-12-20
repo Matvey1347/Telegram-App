@@ -161,6 +161,8 @@ export class ScheduledTaskRunnerService {
     renewal.unref?.();
     let persisted: RunShape;
     let executionDetails: unknown;
+    let continueAfterMs: number | undefined;
+    let continuationClaimed = false;
     try {
       const result = await definition.execute({
         taskKey: definition.key,
@@ -168,8 +170,9 @@ export class ScheduledTaskRunnerService {
         trigger: scheduledFor ? 'SCHEDULE' : 'MANUAL',
       });
       executionDetails = result?.details;
+      continueAfterMs = result?.continueAfterMs;
       const status = result?.skipped ? 'SKIPPED' : 'SUCCESS';
-      persisted = await this.prisma.scheduledTaskRun.update({
+      const finished = {
         where: { id: run.id },
         data: {
           status,
@@ -178,7 +181,30 @@ export class ScheduledTaskRunnerService {
           resultSummary: result?.summary ?? null,
           error: null,
         },
-      });
+      } as const;
+      if (
+        scheduledFor &&
+        continueAfterMs !== undefined &&
+        !definition.dueDriven
+      ) {
+        // One transaction: a restart cannot record the run as done yet lose
+        // the pause that continues its unfinished work.
+        const [updated, claim] = await this.prisma.$transaction([
+          this.prisma.scheduledTaskRun.update(finished),
+          this.prisma.scheduledTaskConfig.updateMany(
+            this.advanceArgs(config, scheduledFor, continueAfterMs),
+          ),
+        ]);
+        persisted = updated;
+        continuationClaimed = claim.count === 1;
+        if (!continuationClaimed) {
+          this.logger.warn(
+            'Scheduled occurrence claim was lost before completion',
+          );
+        }
+      } else {
+        persisted = await this.prisma.scheduledTaskRun.update(finished);
+      }
     } catch (error) {
       persisted = await this.prisma.scheduledTaskRun.update({
         where: { id: run.id },
@@ -193,7 +219,7 @@ export class ScheduledTaskRunnerService {
       clearInterval(renewal);
     }
     let advancementError: unknown;
-    if (scheduledFor) {
+    if (scheduledFor && !continuationClaimed) {
       try {
         await this.advanceOccurrence(definition, config, scheduledFor);
       } catch (error) {
@@ -226,28 +252,41 @@ export class ScheduledTaskRunnerService {
     }
   }
 
-  private async advanceOccurrence(
-    definition: ScheduledTaskDefinition,
+  private advanceArgs(
     config: ScheduledConfig,
     scheduledFor: Date,
+    continueAfterMs?: number,
+    dueDriven = false,
   ) {
-    const advanced = await this.prisma.scheduledTaskConfig.updateMany({
+    return {
       where: {
         id: config.id,
         nextScheduledRunAt: scheduledFor,
         scheduledClaimOwner: this.ownerId,
       },
       data: {
-        nextScheduledRunAt: definition.dueDriven
+        nextScheduledRunAt: dueDriven
           ? null
-          : computeNextRunAt(
-              config.schedule as ScheduledTaskSchedule,
-              new Date(),
-            ),
+          : continueAfterMs !== undefined
+            ? new Date(Date.now() + continueAfterMs)
+            : computeNextRunAt(
+                config.schedule as ScheduledTaskSchedule,
+                new Date(),
+              ),
         scheduledClaimOwner: null,
         scheduledClaimExpiresAt: null,
       },
-    });
+    };
+  }
+
+  private async advanceOccurrence(
+    definition: ScheduledTaskDefinition,
+    config: ScheduledConfig,
+    scheduledFor: Date,
+  ) {
+    const advanced = await this.prisma.scheduledTaskConfig.updateMany(
+      this.advanceArgs(config, scheduledFor, undefined, definition.dueDriven),
+    );
     if (advanced.count !== 1) {
       throw new Error('Scheduled occurrence claim was lost before completion');
     }

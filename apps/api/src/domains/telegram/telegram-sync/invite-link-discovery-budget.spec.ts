@@ -4,36 +4,49 @@ import {
 } from './invite-link-discovery-budget';
 
 describe('InviteLinkDiscoveryBudget', () => {
-  const window = INVITE_DISCOVERY_LIMITS.rotationWindowMs;
+  const window = INVITE_DISCOVERY_LIMITS.passWindowMs;
 
-  it('rotates a capped selection so every channel is read within ceil(n/cap) runs', () => {
-    let now = 10 * window;
-    const budget = new InviteLinkDiscoveryBudget(
-      { ...INVITE_DISCOVERY_LIMITS, maxChannelsPerRun: 2 },
-      () => now,
-    );
-    const channels = ['a', 'b', 'c', 'd', 'e'];
-    const seen = new Set<string>();
-    for (let run = 0; run < Math.ceil(channels.length / 2); run += 1) {
-      const selected = budget.select('w', channels);
-      expect(selected).toHaveLength(2);
-      selected.forEach((id) => seen.add(id));
-      now += window;
-    }
-    expect([...seen].sort()).toEqual(channels);
+  const stored = (id: string, at: number | null) => ({
+    id,
+    inviteDiscoveryCheckedAt: at === null ? null : new Date(at),
   });
 
-  it('reads nothing when a run starts too soon after the previous one', () => {
-    let now = 10 * window;
+  it('lists unread channels first, then the oldest read, and skips channels read within the pass window', () => {
+    const now = 10 * window;
     const budget = new InviteLinkDiscoveryBudget(
       INVITE_DISCOVERY_LIMITS,
       () => now,
     );
-    expect(budget.select('w', ['a'])).toEqual(['a']);
-    budget.markRun('w');
-    now += 60_000;
-    expect(budget.select('w', ['a'])).toEqual([]);
-    expect(budget.select('other', ['a'])).toEqual(['a']);
+    const due = budget.due([
+      stored('fresh', now - 60_000),
+      stored('old', now - INVITE_DISCOVERY_LIMITS.passWindowMs - 2),
+      stored('new-b', null),
+      stored('older', now - INVITE_DISCOVERY_LIMITS.passWindowMs - 9),
+      stored('new-a', null),
+    ]);
+    expect(due.map(({ id }) => id)).toEqual(['new-a', 'new-b', 'older', 'old']);
+  });
+
+  it('keeps the pause from the stored cursor, so a restart cannot start the next batch early', () => {
+    const now = 10 * window;
+    const budget = new InviteLinkDiscoveryBudget(
+      INVITE_DISCOVERY_LIMITS,
+      () => now,
+    );
+    expect(budget.pauseLeftMs([stored('a', now - 60_000)])).toBe(540_000);
+    expect(budget.pauseLeftMs([stored('a', now - 600_000)])).toBe(0);
+    expect(budget.pauseLeftMs([stored('a', null)])).toBe(0);
+  });
+
+  it('asks for at least ten minutes before a continuation and waits out a longer FLOOD_WAIT', () => {
+    const now = 1_000_000;
+    const budget = new InviteLinkDiscoveryBudget(
+      INVITE_DISCOVERY_LIMITS,
+      () => now,
+    );
+    expect(budget.continuationDelayMs()).toBe(600_000);
+    budget.recordFloodWait('account-1', 'A wait of 1800 seconds');
+    expect(budget.continuationDelayMs()).toBe(1_800_000);
   });
 
   it('spaces concurrent callers apart instead of releasing them together', async () => {
@@ -59,11 +72,6 @@ describe('InviteLinkDiscoveryBudget', () => {
       }),
     );
     expect(starts).toEqual([1_000_000, 1_003_000, 1_006_000]);
-  });
-
-  it('keeps a selection within the cap unchanged', () => {
-    const budget = new InviteLinkDiscoveryBudget();
-    expect(budget.select('w', ['a', 'b'])).toEqual(['a', 'b']);
   });
 
   it('waits only for the remainder of the minimum gap between reads', async () => {
