@@ -248,6 +248,20 @@ test on production: an agent never leaves a test VP, ad or placement it
 created behind. If remote
 cleanup fails, retain the exact IDs for retry and report the outstanding items.
 
+**Owner decision 2026-12-20 (clarifies the rules above):**
+- CRM chat tests may run in the Business workspace, but only in the conversation
+  with the owner's own account `matviikpr`; alternatively pull a few chats through
+  the connected MTProto account into `Test` (for example a chat with @tgManage770).
+  Unique marker, record created IDs, clean up after the check.
+- The MTProto account is already connected to `Test`; bot tokens and the
+  account used for the second Groshly user are in `.env` / `.env.users`. Read them
+  in-process, never print, and do not ask the owner for them.
+- Posts for tests (publication, AI posts, scheduling) are written in the `Test`
+  workspace.
+- When only the owner can unblock a task (real access, a Telegram login code,
+  a decision), the coordinator emails the owner with a link to the thread and the
+  exact action; executors report the blocker in the PR and keep going.
+
 **Groshly (owner decision 2026-12-15):** tests, acceptance runs and fixtures go
 only through the test admin account from `.env.users` (names only, never print
 credentials). Never create test transactions, debts, subscriptions or categories

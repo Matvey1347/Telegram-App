@@ -1,3 +1,5 @@
+import { NotFoundException } from '@nestjs/common';
+import { TelegramCrmRuntimeController } from './telegram-crm-runtime.controller';
 import type {
   TelegramCrmMtprotoDialog,
   TelegramCrmMtprotoHandle,
@@ -40,17 +42,73 @@ const dialog = (id: number) => ({
   lastMessage: null,
 });
 
+const ownedAccount = (crmSyncState: object | null = null) => ({
+  findFirst: jest.fn().mockResolvedValue({ crmSyncState }),
+});
+
 const noHistoryCandidates = () => ({
   telegramCrmConversation: { findMany: jest.fn().mockResolvedValue([]) },
 });
 
 describe('TelegramCrmInitialSyncService', () => {
+  it('rejects initial-sync for another workspace before writing or contacting Telegram', async () => {
+    const foreign = { id: 'account-2', workspaceId: 'workspace-2' };
+    const state = {
+      findFirst: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn(),
+      updateMany: jest.fn(),
+      update: jest.fn(),
+    };
+    const prisma = {
+      telegramUserAccountIntegration: {
+        findFirst: jest.fn(({ where }: { where: Partial<typeof foreign> }) =>
+          where.id === foreign.id &&
+          (!where.workspaceId || where.workspaceId === foreign.workspaceId)
+            ? { crmSyncState: null }
+            : null,
+        ),
+      },
+      telegramCrmAccountSyncState: state,
+    };
+    const runtime = {
+      withAccountHandle: jest.fn().mockRejectedValue(new NotFoundException()),
+    };
+    const service = new TelegramCrmInitialSyncService(
+      prisma as never,
+      {
+        require: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace-1',
+          memberId: 'member-1',
+        }),
+      } as never,
+      runtime as never,
+      {} as never,
+    );
+    const controller = new TelegramCrmRuntimeController(
+      service,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      controller.syncAccount({ sub: 'user-1' } as never, foreign.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(state.upsert).not.toHaveBeenCalled();
+    expect(state.updateMany).not.toHaveBeenCalled();
+    expect(state.update).not.toHaveBeenCalled();
+    expect(runtime.withAccountHandle).not.toHaveBeenCalled();
+  });
+
   it('emits workspace-visible progress after each page and on completion', async () => {
-    const events = { emit: jest.fn() };
+    const events = { emit: jest.fn<void, [{ phase: string }]>() };
     const prisma = {
       ...noHistoryCandidates(),
+      telegramUserAccountIntegration: ownedAccount(),
       telegramCrmAccountSyncState: {
-        findFirst: jest.fn().mockResolvedValue(null),
         upsert: jest.fn(),
         updateMany: jest.fn(),
         update: jest.fn(),
@@ -66,7 +124,7 @@ describe('TelegramCrmInitialSyncService', () => {
       } as never,
       {
         withAccountHandle: jest.fn(
-          (_workspaceId, _accountId, _purpose, operation) =>
+          (_workspaceId, _accountId, _purpose, operation: HandleOperation) =>
             operation({
               listPrivateDialogs: jest.fn().mockResolvedValue({
                 dialogs: [dialog(1)],
@@ -90,6 +148,18 @@ describe('TelegramCrmInitialSyncService', () => {
 
     await service.run('user-1', 'account-1');
 
+    const where = {
+      mtprotoAccountId_workspaceId: {
+        mtprotoAccountId: 'account-1',
+        workspaceId: 'workspace-1',
+      },
+    };
+    expect(
+      callArgument(prisma.telegramCrmAccountSyncState.upsert),
+    ).toMatchObject({ where });
+    expect(
+      callArgument(prisma.telegramCrmAccountSyncState.update),
+    ).toMatchObject({ where });
     expect(events.emit.mock.calls.map(([event]) => event.phase)).toEqual([
       'STARTED',
       'RUNNING',
@@ -115,8 +185,8 @@ describe('TelegramCrmInitialSyncService', () => {
     const events = { emit: jest.fn() };
     const service = new TelegramCrmInitialSyncService(
       {
+        telegramUserAccountIntegration: ownedAccount(),
         telegramCrmAccountSyncState: {
-          findFirst: jest.fn().mockResolvedValue(null),
           upsert: jest.fn(),
           updateMany: jest.fn(),
         },
@@ -149,8 +219,8 @@ describe('TelegramCrmInitialSyncService', () => {
     const events = { emit: jest.fn() };
     const service = new TelegramCrmInitialSyncService(
       {
+        telegramUserAccountIntegration: ownedAccount(),
         telegramCrmAccountSyncState: {
-          findFirst: jest.fn().mockResolvedValue(null),
           upsert: jest.fn(),
           updateMany: jest
             .fn()
@@ -185,6 +255,7 @@ describe('TelegramCrmInitialSyncService', () => {
     const prisma = {
       ...noHistoryCandidates(),
       telegramUserAccountIntegration: {
+        ...ownedAccount(),
         findMany: jest.fn().mockResolvedValue([
           {
             id: 'account-1',
@@ -199,7 +270,6 @@ describe('TelegramCrmInitialSyncService', () => {
           .mockResolvedValue({ id: 'owner-1', userId: 'owner-user-1' }),
       },
       telegramCrmAccountSyncState: {
-        findFirst: jest.fn().mockResolvedValue(null),
         upsert: jest.fn(),
         updateMany: jest.fn(),
         update: jest.fn(),
@@ -207,17 +277,17 @@ describe('TelegramCrmInitialSyncService', () => {
     };
     const runtime = {
       withAccountHandle: jest.fn(
-        (_workspaceId, accountId, _purpose, operation) => {
+        (_workspaceId, accountId, _purpose, operation: HandleOperation) => {
           order.push(`start:${accountId}`);
           return operation({
-            listPrivateDialogs: jest.fn().mockImplementation(async () => {
+            listPrivateDialogs: jest.fn().mockImplementation(() => {
               order.push(`finish:${accountId}`);
-              return {
+              return Promise.resolve({
                 dialogs: [],
                 scanned: 0,
                 nextCursor: null,
                 exhausted: true,
-              };
+              });
             }),
           });
         },
@@ -240,15 +310,15 @@ describe('TelegramCrmInitialSyncService', () => {
     await expect(service.runWorkspace('workspace-1')).resolves.toMatchObject({
       details: { accountsProcessed: 2, accountsFailed: 0 },
     });
-    expect(prisma.telegramUserAccountIntegration.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          workspaceId: 'workspace-1',
-          crmSyncEnabled: true,
-          status: 'connected',
-        }),
-      }),
-    );
+    expect(
+      callArgument(prisma.telegramUserAccountIntegration.findMany),
+    ).toMatchObject({
+      where: {
+        workspaceId: 'workspace-1',
+        crmSyncEnabled: true,
+        status: 'connected',
+      },
+    });
     expect(order).toEqual([
       'start:account-1',
       'finish:account-1',
@@ -284,11 +354,11 @@ describe('TelegramCrmInitialSyncService', () => {
     });
     const prisma = {
       ...noHistoryCandidates(),
+      telegramUserAccountIntegration: ownedAccount({
+        initialImportStatus: 'COMPLETED',
+        initialImportCursor: 'old-cursor',
+      }),
       telegramCrmAccountSyncState: {
-        findFirst: jest.fn().mockResolvedValue({
-          initialImportStatus: 'COMPLETED',
-          initialImportCursor: 'old-cursor',
-        }),
         upsert: jest.fn(),
         updateMany: jest.fn(),
         update: jest.fn(),
@@ -296,7 +366,7 @@ describe('TelegramCrmInitialSyncService', () => {
     };
     const runtime = {
       withAccountHandle: jest.fn(
-        (_workspaceId, _accountId, _purpose, operation) =>
+        (_workspaceId, _accountId, _purpose, operation: HandleOperation) =>
           operation({ listPrivateDialogs }),
       ),
       wakeAccount: jest.fn(),
@@ -344,8 +414,8 @@ describe('TelegramCrmInitialSyncService', () => {
     });
     const prisma = {
       ...noHistoryCandidates(),
+      telegramUserAccountIntegration: ownedAccount(),
       telegramCrmAccountSyncState: {
-        findFirst: jest.fn().mockResolvedValue(null),
         upsert: jest.fn(),
         updateMany: jest.fn(),
         update: jest.fn(),
@@ -355,7 +425,7 @@ describe('TelegramCrmInitialSyncService', () => {
       withAccountHandle: jest.fn<
         ReturnType<WithAccountHandle>,
         Parameters<WithAccountHandle>
-      >((_workspaceId, _accountId, _purpose, operation) =>
+      >((_workspaceId, _accountId, _purpose, operation: HandleOperation) =>
         operation({ listPrivateDialogs }),
       ),
       wakeAccount: jest.fn(),
@@ -403,8 +473,8 @@ describe('TelegramCrmInitialSyncService', () => {
   it('marks completion and wakes live sync only after Telegram is exhausted', async () => {
     const prisma = {
       ...noHistoryCandidates(),
+      telegramUserAccountIntegration: ownedAccount(),
       telegramCrmAccountSyncState: {
-        findFirst: jest.fn().mockResolvedValue(null),
         upsert: jest.fn(),
         updateMany: jest.fn(),
         update: jest.fn(),
@@ -414,7 +484,7 @@ describe('TelegramCrmInitialSyncService', () => {
       withAccountHandle: jest.fn<
         ReturnType<WithAccountHandle>,
         Parameters<WithAccountHandle>
-      >((_workspaceId, _accountId, _purpose, operation) =>
+      >((_workspaceId, _accountId, _purpose, operation: HandleOperation) =>
         operation({
           listPrivateDialogs: jest
             .fn<
@@ -474,8 +544,8 @@ describe('TelegramCrmInitialSyncService', () => {
       contentMetadata: null,
     }));
     const prisma = {
+      telegramUserAccountIntegration: ownedAccount(),
       telegramCrmAccountSyncState: {
-        findFirst: jest.fn().mockResolvedValue(null),
         upsert: jest.fn(),
         updateMany: jest.fn(),
         update: jest.fn(),
@@ -516,7 +586,7 @@ describe('TelegramCrmInitialSyncService', () => {
       } as never,
       {
         withAccountHandle: jest.fn(
-          (_workspaceId, _accountId, _purpose, operation) =>
+          (_workspaceId, _accountId, _purpose, operation: HandleOperation) =>
             operation({
               listPrivateDialogs: jest.fn().mockResolvedValue({
                 dialogs: [dialog(1)],
