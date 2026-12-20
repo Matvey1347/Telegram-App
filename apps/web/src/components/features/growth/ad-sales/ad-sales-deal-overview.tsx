@@ -98,6 +98,8 @@ export function DealOverview(props: {
   sellerMemberId: string;
   buyerContact: string;
   returnField: React.ReactNode;
+  pricingField: React.ReactNode;
+  pricingTotal: string | null;
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
@@ -176,6 +178,7 @@ export function DealOverview(props: {
             />
           </FormField>
         </div>
+        {props.pricingField}
         {props.returnField}
         {props.sale.externalChannelOwner && (
           <p className="text-sm text-neutral-300">External channels · {props.sale.externalChannelOwner}</p>
@@ -208,7 +211,7 @@ export function DealOverview(props: {
               Deal value
             </span>
             <span className="mt-0.5 block text-sm font-medium text-neutral-300">
-              <DisplayMoneyAmounts amounts={props.sale.displayAgreedByCurrency ?? [dealValue]} />
+              <DisplayMoneyAmounts amounts={props.pricingTotal ? [{ amount: props.pricingTotal, currency: props.sale.settlementCurrency }] : props.sale.displayAgreedByCurrency ?? [dealValue]} />
             </span>
             <AdSalePostMetrics className="mt-1 justify-end" sale={props.sale} />
           </div>
