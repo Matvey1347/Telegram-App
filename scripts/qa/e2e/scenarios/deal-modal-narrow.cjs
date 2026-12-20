@@ -24,7 +24,10 @@ module.exports = {
           // The dialog and its vertical scroller (modal body) must not scroll sideways.
           const nodes = [el, ...el.querySelectorAll('*')].filter((node) => node === el || /auto|scroll/.test(getComputedStyle(node).overflowY));
           const worst = nodes.map((node) => ({ scrollWidth: node.scrollWidth, clientWidth: node.clientWidth })).sort((x, y) => (y.scrollWidth - y.clientWidth) - (x.scrollWidth - x.clientWidth))[0];
-          return worst;
+          const limit = el.getBoundingClientRect().right;
+          const offenders = [...el.querySelectorAll('*')].filter((node) => node.getBoundingClientRect().right > limit + 1)
+            .slice(0, 6).map((node) => `${node.tagName.toLowerCase()}.${String(node.className).split(' ').slice(0, 4).join('.')}`);
+          return { ...worst, offenders };
         });
         const edits = [];
         for (const title of titles) {
@@ -34,7 +37,7 @@ module.exports = {
         return { modal, overflow, edits };
       }, (r) => r.modal && r.edits.every((e) => e.box), `edit buttons laid out at ${width}px`);
 
-      assert.ok(result.overflow.scrollWidth <= result.overflow.clientWidth, `no horizontal overflow at ${width}px (${result.overflow.scrollWidth} > ${result.overflow.clientWidth})`);
+      assert.ok(result.overflow.scrollWidth <= result.overflow.clientWidth, `no horizontal overflow at ${width}px (${result.overflow.scrollWidth} > ${result.overflow.clientWidth}; wide: ${result.overflow.offenders.join(' | ')})`);
       for (const { title, visible, box } of result.edits) {
         assert.ok(visible, `edit button for ${title} is visible at ${width}px`);
         assert.ok(box.x >= result.modal.x - 1 && box.x + box.width <= result.modal.x + result.modal.width + 1, `edit button for ${title} is inside the modal horizontally at ${width}px`);

@@ -154,7 +154,7 @@ export function DealOverview(props: {
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
-        <div className="grid min-w-0 gap-3 xl:grid-cols-3 xl:items-end">
+        <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-3 xl:items-end">
           <CrmClientField
             contact={props.buyerContact}
             selectedAdvertiserId={props.selectedAdvertiserId}
