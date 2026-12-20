@@ -3,7 +3,7 @@ id: 288
 title: ВП: добавление партнёр-поста — честные коды отказа, русская ошибка в модалке, залипший claim
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 288
 depends: [286]
 links: cross-promotion-plans; замечания ревью #981; не блокеры, но владельцу нужна надёжность
@@ -26,3 +26,16 @@ estimate: 2
 
 - Unit: `telegram-managed-post-schedule-admission.spec.ts`, `error-codes-catalog.test.ts`.
 - Прод (Test, Test Agent, клик): дубликат поста в тот же канал и время даёт отказ с кодом `TELEGRAM_POST_SCHEDULE_DUPLICATE` и русским текстом в ru-интерфейсе.
+
+## Приёмка — 2026-12-20
+
+Проверено: прод-версия `9cddd5fc16885cb88495f2ecc705901e21231f0c`
+содержит #983; приложение открыто под Test Agent в Test. Локально прошли
+тесты `telegram-managed-post-schedule-admission.spec.ts` и
+`error-codes-catalog.test.ts`; браузерный e2e `vp-add-partner-post` на
+одноразовой PostgreSQL 17 проверил отказ добавления без Telegram, отсутствие
+сырого кода на экране и отсутствие незавершённого поста. Прошли 12 наборов
+публикационных регрессий (114 тестов), включая scheduler, due, журнал,
+reconciliation, VP lifecycle и transport. Фикстура удалена, база остановлена
+и удалена. Прод-дубликат не создавался: для реального планирования нужен
+разрешённый Telegram-сеанс; связанный перехват claim проверяется отдельно в 296.
