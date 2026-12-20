@@ -110,13 +110,17 @@ export class TelegramAiPostingAutopilotSettingsService {
     const now = new Date();
     const settings = await this.prisma.telegramAiPostingSettings.findFirst({
       where: { ...scope, autopilotEnabled: true, mode: 'AUTOPILOT' },
-      select: { id: true, autopilotLastSummary: true },
+      select: { id: true, autopilotLastSummary: true, updatedAt: true },
     });
     if (!settings) throw new ConflictException('AI_POSTING_AUTOPILOT_DISABLED');
     const previous = settings.autopilotLastSummary;
+    if (readAutopilotBatchRequest(previous))
+      throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_PENDING');
     const queued = await this.prisma.telegramAiPostingSettings.updateMany({
       where: {
         id: settings.id,
+        // Version check: a run that finished or a competing request since the read changes updatedAt.
+        updatedAt: settings.updatedAt,
         autopilotEnabled: true,
         mode: 'AUTOPILOT',
         OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: now } }],

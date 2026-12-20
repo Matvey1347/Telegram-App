@@ -221,6 +221,16 @@ export class TelegramAiPostingAutopilotChannelService {
       batchRequest > 0 ||
       resumeTopUp ||
       readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
+    /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
+    const consumeBatchRequest = async () => {
+      const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
+      const consumed = await this.prisma.telegramAiPostingSettings.updateMany({
+        where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
+        data: { autopilotLastSummary: rest as Prisma.InputJsonObject },
+      });
+      if (!consumed.count) stopped = true;
+      return consumed.count > 0;
+    };
     const canGenerate = needsRefill &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
@@ -240,7 +250,8 @@ export class TelegramAiPostingAutopilotChannelService {
         ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
         : 0;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
-    if (amount && !summary.errors.length && !stopped && (await lease())) {
+    if (amount && !summary.errors.length && !stopped && (await lease()) &&
+        (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
       if (!canGenerate) {
         summary.errors.push('AI_AUTOMATIC_DISABLED');
       } else {

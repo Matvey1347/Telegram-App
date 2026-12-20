@@ -26,6 +26,7 @@ describe('AI Posting Autopilot channel execution', () => {
           aiMonthlyBudget: new Prisma.Decimal(20),
           draftExpirationDays: 60,
         }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       workspaceMember: {
         findFirst: jest.fn().mockResolvedValue({ userId: 'owner' }),
@@ -354,6 +355,26 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(result).not.toHaveProperty('batchRequest');
     expect(generator.generate).toHaveBeenCalledTimes(1);
     expect(generator.generate.mock.calls[0][2]).toBe(10);
+    // The request is spent under the live lease before the paid call, so a crash or lost lease never repeats it.
+    expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ autopilotLeaseOwner: 'worker', autopilotLeaseExpiresAt: { gt: expect.any(Date) } }),
+      data: { autopilotLastSummary: {} },
+    });
+    expect(prisma.telegramAiPostingSettings.updateMany.mock.invocationCallOrder[0])
+      .toBeLessThan(generator.generate.mock.invocationCallOrder[0]);
+  });
+
+  it('does not spend on a batch request when the lease was lost before the request could be consumed', async () => {
+    const { service, prisma, calendar, generator } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
+      autopilotLastSummary: { batchRequest: { count: 10 } },
+    });
+    prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 0 });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(145);
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ status: 'STOPPED', generated: 0 });
+    expect(generator.generate).not.toHaveBeenCalled();
   });
 
   it('ignores a malformed batch request and a batch request in review-only mode', async () => {
