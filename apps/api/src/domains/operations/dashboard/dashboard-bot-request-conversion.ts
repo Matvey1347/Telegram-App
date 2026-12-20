@@ -30,6 +30,8 @@ const storedDay = (day: string) => '2:' + day.replaceAll('-', '');
 const linkCache = new Map<string, { at: number; links: RequestLink[] }>();
 const todayCache = new Map<string, { at: number; totals: DayTotals }>();
 const earliestCache = new Map<string, string>();
+const zoned = (workspaceId: string, timezone: string) =>
+  JSON.stringify([workspaceId, timezone]);
 export function resetBotRequestConversionCache() {
   linkCache.clear();
   todayCache.clear();
@@ -62,7 +64,7 @@ async function earliestDay(
   workspaceId: string,
   timezone: string,
 ) {
-  const cached = earliestCache.get(workspaceId);
+  const cached = earliestCache.get(zoned(workspaceId, timezone));
   if (cached) return cached;
   const first = await prisma.telegramInviteLinkSnapshot.aggregate({
     where: { workspaceId },
@@ -71,7 +73,7 @@ async function earliestDay(
   const at = first._min.syncedAt;
   if (!at) return null;
   const day = key(dashboardWallClock(at, timezone));
-  earliestCache.set(workspaceId, day);
+  earliestCache.set(zoned(workspaceId, timezone), day);
   return day;
 }
 
@@ -120,6 +122,7 @@ export async function readBotRequestConversion(
           await prisma.dashboardBotRequestDay.findMany({
             where: {
               workspaceId,
+              timezone,
               day: { gte: storedDay(start), lte: storedDay(pastLast) },
             },
           })
@@ -132,7 +135,9 @@ export async function readBotRequestConversion(
   const toCompute: string[] = [];
   let since = start;
   const needToday = last === today;
-  const todayCached = todayCache.get(`${workspaceId}:${today}`);
+  const todayCached = todayCache.get(
+    `${zoned(workspaceId, timezone)}:${today}`,
+  );
   const todayFresh =
     needToday && todayCached && now.getTime() - todayCached.at < TODAY_TTL_MS;
   if (needToday) {
@@ -183,7 +188,7 @@ export async function readBotRequestConversion(
     );
     for (const [day, value] of fresh) totals.set(day, value);
     if (needToday && !todayFresh) {
-      todayCache.set(`${workspaceId}:${today}`, {
+      todayCache.set(`${zoned(workspaceId, timezone)}:${today}`, {
         at: now.getTime(),
         totals: totals.get(today)!,
       });
@@ -193,12 +198,14 @@ export async function readBotRequestConversion(
       await prisma.dashboardBotRequestDay.deleteMany({
         where: {
           workspaceId,
+          timezone,
           day: { in: past.map(([day]) => storedDay(day)) },
         },
       });
       await prisma.dashboardBotRequestDay.createMany({
         data: past.map(([day, value]) => ({
           workspaceId,
+          timezone,
           day: storedDay(day),
           totalRequests: value.total,
           botRequests: value.bot,
