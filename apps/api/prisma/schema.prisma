@@ -1773,6 +1773,9 @@ model TelegramChannel {
   postsSyncFrom                DateTime?
   inviteLinksSyncFrom          DateTime?
   inviteMembershipLastEventId  BigInt?
+  /// Last read by the daily invite-link discovery: the durable cursor that lets
+  /// a pass continue in batches across restarts.
+  inviteDiscoveryCheckedAt     DateTime?
   purchaseTransactionId        String?                        @unique
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.

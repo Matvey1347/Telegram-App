@@ -1,25 +1,25 @@
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 
 export const INVITE_DISCOVERY_LIMITS = {
-  /** Channel reads (one MTProto connection each) per workspace run. */
+  /** Channel reads (one MTProto connection each) per batch. */
   maxChannelsPerRun: 60,
   /** Minimum gap between two channel reads of one run. */
   minCallGapMs: 3_000,
-  /** Run interval; channels beyond the cap rotate across these windows. */
-  rotationWindowMs: 6 * 60 * 60 * 1000,
+  /** A channel read within this window is done for the daily pass. */
+  passWindowMs: 12 * 60 * 60 * 1000,
+  /** Minimum pause before the next batch of an unfinished pass. */
+  continuationPauseMs: 10 * 60 * 1000,
 };
 
 /**
- * MTProto budget of invite-link discovery: a per-run channel cap that rotates
- * through larger workspaces, a minimum gap between reads, and a per-account
- * FLOOD_WAIT backoff that outlives the run (in-process; the API runs one
- * replica, and a restart at worst retries one call early).
+ * MTProto budget of invite-link discovery: a batch cap over a durable
+ * per-channel cursor (`checkedAt`), a minimum gap between reads, and a
+ * per-account FLOOD_WAIT backoff that outlives the run (in-process; the API
+ * runs one replica, and a restart at worst retries one call early).
  */
 export class InviteLinkDiscoveryBudget {
   private readonly floodUntil = new Map<string, number>();
   private lastCallAt = 0;
-  private readonly lastRunAt = new Map<string, number>();
-  private readonly runCount = new Map<string, number>();
 
   constructor(
     readonly limits = INVITE_DISCOVERY_LIMITS,
@@ -28,31 +28,37 @@ export class InviteLinkDiscoveryBudget {
       new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
 
-  /** Channels for this run; every channel is covered within ceil(n/cap) runs. */
-  select<T>(key: string, channels: T[]) {
-    const cap = this.limits.maxChannelsPerRun;
-    // A run sooner than one window after the previous one (an edited
-    // schedule) reads nothing, so the daily read budget holds at any cadence.
-    const last = this.lastRunAt.get(key);
-    if (
-      last !== undefined &&
-      this.now() - last < this.limits.rotationWindowMs / 2
-    ) {
-      return [];
-    }
-    if (channels.length <= cap) return channels;
-    const runs = this.runCount.get(key) ?? 0;
-    this.runCount.set(key, runs + 1);
-    const start = (runs * cap) % channels.length;
-    return Array.from(
-      { length: cap },
-      (_, index) => channels[(start + index) % channels.length],
-    );
+  /**
+   * Channels still owed a read in this pass, never-read first then oldest
+   * read; a run sooner than the pass window after the reads reads nothing, so
+   * the daily budget holds at any schedule cadence.
+   */
+  due<T extends { id: string; inviteDiscoveryCheckedAt: Date | null }>(
+    channels: T[],
+  ) {
+    const cutoff = this.now() - this.limits.passWindowMs;
+    return channels
+      .filter(
+        ({ inviteDiscoveryCheckedAt }) =>
+          !inviteDiscoveryCheckedAt ||
+          inviteDiscoveryCheckedAt.getTime() < cutoff,
+      )
+      .sort(
+        (a, b) =>
+          (a.inviteDiscoveryCheckedAt?.getTime() ?? 0) -
+            (b.inviteDiscoveryCheckedAt?.getTime() ?? 0) ||
+          a.id.localeCompare(b.id),
+      );
   }
 
-  /** Marks that a run of `key` actually read from Telegram. */
-  markRun(key: string) {
-    this.lastRunAt.set(key, this.now());
+  /** Pause before the next batch: the pause, or a longer FLOOD_WAIT left. */
+  continuationDelayMs() {
+    const now = this.now();
+    const flood = Math.max(
+      0,
+      ...[...this.floodUntil.values()].map((u) => u - now),
+    );
+    return Math.max(this.limits.continuationPauseMs, flood);
   }
 
   /** Whether the account is still inside a FLOOD_WAIT period. */
@@ -85,8 +91,6 @@ export class InviteLinkDiscoveryBudget {
     );
     if (!seconds) return false;
     this.floodUntil.set(accountId, this.now() + seconds * 1000);
-    // The run was cut short, so a retry after the wait is not a repeat run.
-    this.lastRunAt.clear();
     return true;
   }
 }

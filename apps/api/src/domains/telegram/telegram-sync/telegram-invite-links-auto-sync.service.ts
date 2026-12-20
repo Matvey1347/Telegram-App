@@ -90,7 +90,11 @@ export class TelegramInviteLinksAutoSyncService {
   /** One per process: pacing and FLOOD_WAIT backoff span workspace runs. */
   readonly budget = new InviteLinkDiscoveryBudget();
 
-  async syncWorkspace(workspaceId: string) {
+  async syncWorkspace(workspaceId: string): Promise<{
+    summary: string;
+    details: unknown;
+    continueAfterMs?: number;
+  }> {
     if (!inviteLinkDiscoveryEnabled()) {
       // Configs stay disarmed while the flag is off; a stray run does nothing.
       notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
@@ -110,6 +114,7 @@ export class TelegramInviteLinksAutoSyncService {
         telegramAccessHash: true,
         inviteLinksSyncFrom: true,
         inviteMembershipLastEventId: true,
+        inviteDiscoveryCheckedAt: true,
       },
     });
     // Armed state can lag an archive or lost access; an empty selection asks
@@ -117,7 +122,10 @@ export class TelegramInviteLinksAutoSyncService {
     if (!eligible.length) {
       notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
     }
-    const channels = this.budget.select(workspaceId, eligible);
+    // The durable cursor keeps a pass going in batches across restarts.
+    const due = this.budget.due(eligible);
+    const channels = due.slice(0, this.budget.limits.maxChannelsPerRun);
+    let settledChannels = 0;
     let maps: InviteAttributionMaps | undefined;
     const counts = {
       complete: 0,
@@ -128,6 +136,7 @@ export class TelegramInviteLinksAutoSyncService {
     };
     for (const channel of channels) {
       let accountId: string | undefined;
+      let settled = false;
       try {
         accountId = await this.access.bestMtprotoAccountId(
           workspaceId,
@@ -150,7 +159,6 @@ export class TelegramInviteLinksAutoSyncService {
           throw new Error('Invite sync cannot use a publishing account.');
         }
         await this.budget.pace();
-        this.budget.markRun(workspaceId);
         const remote = await this.mtprotoClient.getAllChannelInviteLinks({
           ...this.access.accountCredentials(account),
           channel: this.access.mtprotoChannelReference(channel),
@@ -166,12 +174,14 @@ export class TelegramInviteLinksAutoSyncService {
         await this.recordMembership(workspaceId, channel, account, accountId);
         if (remote.scope === 'ALL_ADMINS') {
           counts.complete += 1;
+          settled = true;
         } else if (this.budget.recordFloodWait(accountId, ...remote.warnings)) {
           // Cut short by a rate limit: links found are kept, the rest waits.
           counts.deferred += 1;
         } else {
           // Links found are kept, but the channel's coverage was incomplete.
           counts.partial += 1;
+          settled = true;
           this.logger.warn(
             `Invite-link discovery read only part of channel=${channel.id}: ${remote.warnings.length} warnings`,
           );
@@ -182,11 +192,17 @@ export class TelegramInviteLinksAutoSyncService {
           accountId !== undefined &&
           this.budget.recordFloodWait(accountId, error);
         counts[limited ? 'deferred' : 'failed'] += 1;
+        settled = !limited;
         this.logger.warn(
           `Invite-link discovery ${limited ? 'rate-limited' : 'failed'} for channel=${channel.id}: ${sanitizeOperationalError(error, 'unknown error')}`,
         );
       }
+      if (settled) {
+        settledChannels += 1;
+        await this.markChecked(workspaceId, channel.id);
+      }
     }
+    const remaining = due.length - settledChannels;
     const { complete, partial, deferred, failed, imported } = counts;
     const summary = `Checked invite links of ${complete}/${eligible.length} channels; ${imported} new links${
       partial ? `, ${partial} partial` : ''
@@ -195,7 +211,7 @@ export class TelegramInviteLinksAutoSyncService {
     }.`;
     // Isolated channel problems keep the run going, but a run in which no
     // channel could be read completely must surface as a failed task.
-    if (!complete && (partial || failed)) {
+    if (!remaining && !complete && (partial || failed)) {
       throw new Error(`Invite-link discovery incomplete. ${summary}`);
     }
     return {
@@ -203,9 +219,28 @@ export class TelegramInviteLinksAutoSyncService {
       details: {
         channels: eligible.length,
         selected: channels.length,
+        remaining,
         ...counts,
       },
+      // An unfinished pass continues in a later batch, after a pause.
+      ...(remaining
+        ? { continueAfterMs: this.budget.continuationDelayMs() }
+        : {}),
     };
+  }
+
+  /** Persists the pass cursor; a failure only repeats one read later. */
+  private async markChecked(workspaceId: string, channelId: string) {
+    try {
+      await this.prisma.telegramChannel.updateMany({
+        where: { id: channelId, workspaceId },
+        data: { inviteDiscoveryCheckedAt: new Date() },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Invite-link discovery cursor not saved for channel=${channelId}: ${sanitizeOperationalError(error, 'unknown error')}`,
+      );
+    }
   }
 
   /**
@@ -215,7 +250,9 @@ export class TelegramInviteLinksAutoSyncService {
    */
   private async recordMembership(
     workspaceId: string,
-    channel: Parameters<TelegramChannelAccessService['mtprotoChannelReference']>[0] & {
+    channel: Parameters<
+      TelegramChannelAccessService['mtprotoChannelReference']
+    >[0] & {
       id: string;
       inviteMembershipLastEventId: bigint | null;
     },

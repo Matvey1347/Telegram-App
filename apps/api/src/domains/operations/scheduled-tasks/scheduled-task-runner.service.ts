@@ -161,6 +161,7 @@ export class ScheduledTaskRunnerService {
     renewal.unref?.();
     let persisted: RunShape;
     let executionDetails: unknown;
+    let continueAfterMs: number | undefined;
     try {
       const result = await definition.execute({
         taskKey: definition.key,
@@ -168,6 +169,7 @@ export class ScheduledTaskRunnerService {
         trigger: scheduledFor ? 'SCHEDULE' : 'MANUAL',
       });
       executionDetails = result?.details;
+      continueAfterMs = result?.continueAfterMs;
       const status = result?.skipped ? 'SKIPPED' : 'SUCCESS';
       persisted = await this.prisma.scheduledTaskRun.update({
         where: { id: run.id },
@@ -195,7 +197,12 @@ export class ScheduledTaskRunnerService {
     let advancementError: unknown;
     if (scheduledFor) {
       try {
-        await this.advanceOccurrence(definition, config, scheduledFor);
+        await this.advanceOccurrence(
+          definition,
+          config,
+          scheduledFor,
+          continueAfterMs,
+        );
       } catch (error) {
         advancementError = error;
       }
@@ -230,6 +237,7 @@ export class ScheduledTaskRunnerService {
     definition: ScheduledTaskDefinition,
     config: ScheduledConfig,
     scheduledFor: Date,
+    continueAfterMs?: number,
   ) {
     const advanced = await this.prisma.scheduledTaskConfig.updateMany({
       where: {
@@ -240,10 +248,12 @@ export class ScheduledTaskRunnerService {
       data: {
         nextScheduledRunAt: definition.dueDriven
           ? null
-          : computeNextRunAt(
-              config.schedule as ScheduledTaskSchedule,
-              new Date(),
-            ),
+          : continueAfterMs !== undefined
+            ? new Date(Date.now() + continueAfterMs)
+            : computeNextRunAt(
+                config.schedule as ScheduledTaskSchedule,
+                new Date(),
+              ),
         scheduledClaimOwner: null,
         scheduledClaimExpiresAt: null,
       },

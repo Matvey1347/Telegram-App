@@ -245,6 +245,27 @@ describe('ScheduledTaskRunnerService', () => {
     }
   });
 
+  it('repeats an unfinished occurrence after the requested pause instead of the next slot', async () => {
+    jest.useFakeTimers().setSystemTime(claimTime);
+    try {
+      const { runner, definition, config, prisma } = setup();
+      definition.execute.mockResolvedValue({
+        summary: 'part',
+        continueAfterMs: 600_000,
+      });
+      await runner.executeScheduledOccurrence(definition, config);
+      expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            nextScheduledRunAt: new Date(claimTime.getTime() + 600_000),
+          }),
+        }),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('recovers an expired RUNNING occurrence without creating a duplicate run', async () => {
     const { running, ...fixture } = setup();
     fixture.prisma.scheduledTaskRun.findUnique.mockResolvedValue(running);
