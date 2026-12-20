@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode } from "react";
-import { Line, LineChart, ResponsiveContainer } from "recharts";
+import dynamic from "next/dynamic";
 import { KpiStatusBadge } from "./campaign-kpi-status-badge";
 import { CreativeVerdictBadge } from "./creative-verdict-badge";
 import { useCampaignText } from "./use-campaign-text";
@@ -23,6 +23,11 @@ import {
   kpiMetricTextClass,
   performanceCardClass,
 } from "./campaign-performance-metrics";
+
+const CampaignPerformanceSparkline = dynamic(
+  () => import("./campaign-performance-sparkline"),
+  { ssr: false, loading: () => null },
+);
 
 function KpiRangeChip({
   tone,
@@ -408,18 +413,7 @@ function AdmissionViewUpliftBlock({
         </div>
         {sparklinePoints.length > 1 ? (
           <div className="h-14 w-24">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={sparklinePoints}>
-                <Line
-                  type="monotone"
-                  dataKey="value"
-                  stroke="#34d399"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <CampaignPerformanceSparkline points={sparklinePoints} />
           </div>
         ) : null}
       </div>
