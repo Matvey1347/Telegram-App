@@ -87,8 +87,7 @@ export function AiPostingTestConsole({
   }, [channelId, requestedCount]);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<Record<string, string>>({});
-  const [historyExpanded, setHistoryExpanded] = useState(false);
-  const [historyIndex, setHistoryIndex] = useState(0);
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
   const [acceptedRun, setAcceptedRun] = useState<(TestRun & { channelId: string }) | null>(null);
   const runs = useQuery({
@@ -111,7 +110,7 @@ export function AiPostingTestConsole({
         publications: [], failures: [], feedback: [],
       });
       setGenerationProgress(null);
-      setHistoryExpanded(false);
+      setHistoryIndex(null);
       await client.invalidateQueries({ queryKey: aiPostingTestRunKeys(channelId).runs });
     },
   });
@@ -239,7 +238,7 @@ export function AiPostingTestConsole({
     onSuccess: async () => {
       setAcceptedRun(null);
       setGenerationProgress(null);
-      setHistoryExpanded(false);
+      setHistoryIndex(null);
       await client.invalidateQueries({
         queryKey: aiPostingTestRunKeys(channelId).runs,
       });
@@ -385,7 +384,6 @@ export function AiPostingTestConsole({
   const pendingRun = acceptedRun?.channelId === channelId ? acceptedRun : null;
   const historyHasAcceptedRun = runs.data?.some(({ id }) => id === pendingRun?.id);
   const runList = pendingRun && !historyHasAcceptedRun ? [pendingRun, ...(runs.data ?? [])] : (runs.data ?? []);
-  const totalPublications = runList.reduce((sum, run) => sum + telegramAiPostingRunSlots(run).length, 0);
   const activeRun = runList.find((run) => run.status === "RUNNING" && run.id === pendingRun?.id)
     ?? runList.find((run) => run.status === "RUNNING" && run.canStop)
     ?? runList.find((run) => run.status === "RUNNING");
@@ -394,13 +392,17 @@ export function AiPostingTestConsole({
     regenerateFailure.isPending ? undefined : activeRun,
   );
   const trackedRun = tracking?.run;
-  const historySlots = historyExpanded
-    ? runList.flatMap((entry) => {
-        const run = entry.id === trackedRun?.id ? trackedRun : entry;
-        return telegramAiPostingRunSlots(run).map((_, slotIndex) => ({ run, slotIndex }));
-      })
-    : [];
-  const currentHistoryIndex = Math.min(historyIndex, Math.max(0, historySlots.length - 1));
+  const historySlots = runList.flatMap((entry) => {
+    const run = entry.id === trackedRun?.id ? trackedRun : entry;
+    return telegramAiPostingRunSlots(run).map((_, slotIndex) => ({ run, slotIndex }));
+  });
+  const latestRun = historySlots[0]?.run;
+  const latestProcessing = latestRun?.status === "RUNNING" || latestRun?.status === "SYNCING";
+  // Until the reader pages manually, follow the newest run: its first finished slot while it still works.
+  const followedIndex = latestRun && latestProcessing
+    ? Math.max(0, telegramAiPostingRunSlots(latestRun).findIndex(({ publicationIndex }) => publicationIndex !== undefined))
+    : 0;
+  const currentHistoryIndex = Math.min(historyIndex ?? followedIndex, Math.max(0, historySlots.length - 1));
   const historySlot = historySlots[currentHistoryIndex];
   const displayedRuns = historySlot
     ? [historySlot.run]
@@ -420,12 +422,6 @@ export function AiPostingTestConsole({
         onGenerate={startGeneration}
         historyAction={runList.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
-            {runList.length > 1 && (
-              <Button variant="secondary" aria-expanded={historyExpanded}
-                onClick={() => { setHistoryIndex(0); setHistoryExpanded((expanded) => !expanded); }}>
-                {historyExpanded ? "Скрыть предыдущие" : `Показать все · ${totalPublications}`}
-              </Button>
-            )}
             <Button
               variant="danger"
               disabled={

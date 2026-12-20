@@ -321,7 +321,7 @@ describe("AiPostingTestConsole", () => {
     expect(screen.queryByText(/Пачки сохраняются в истории/)).not.toBeInTheDocument();
   });
 
-  it("keeps the latest run visible, collapses prior runs and clears them on request", async () => {
+  it("shows every generation at once with a pager, without a show-all button, and clears them on request", async () => {
     vi.mocked(api.get).mockResolvedValue({
       data: [
         { ...previewRun(), id: "latest-run" },
@@ -346,10 +346,7 @@ describe("AiPostingTestConsole", () => {
     expect(screen.getByRole("textbox", { name: "Редактировать текст публикации" }))
       .toHaveAttribute("data-channel-photo", "https://media.example/channel.jpg");
     expect(screen.getByText("Идея: A useful topic")).toBeInTheDocument();
-    expect(screen.queryByText("Идея: An older topic")).not.toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Показать/ }),
-    );
+    expect(screen.queryByRole("button", { name: /Показать все|Скрыть предыдущие/ })).not.toBeInTheDocument();
     expect(screen.getByText("Публикация 1 из 2")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Следующая публикация" }));
     expect(await screen.findByText("Идея: An older topic")).toBeInTheDocument();
