@@ -409,6 +409,26 @@ describe("CrmInbox", () => {
       expect(await dialog.findByText("Conversation deleted")).toBeInTheDocument();
     });
 
+    it("keeps an UNKNOWN operationId after the dialog is closed and reuses it when reopened", async () => {
+      two();
+      const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (id, { operationId }) =>
+        ({ operationId, status: "UNKNOWN", conversationId: id }));
+      const check = vi.spyOn(crmChatActionsApi, "checkHistoryDeletion").mockImplementation(async (id, operationId) =>
+        ({ operationId, status: "CONFIRMED", conversationId: id, conversationState: "IGNORED" }));
+      renderInbox(null, null);
+      await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      await userEvent.click(screen.getByRole("checkbox", { name: /First chat/ }));
+      await userEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete 1 chats" }));
+      await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+      const firstOperation = remove.mock.calls[0][1].operationId;
+      await userEvent.click(await screen.findByRole("button", { name: "Close" }));
+      await userEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete 1 chats" }));
+      await waitFor(() => expect(check).toHaveBeenCalledWith("c1", firstOperation));
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+
     it("marks only the selected chats read, or all unread ones when nothing is selected", async () => {
       vi.mocked(listCrmInboxConversations).mockResolvedValue({
         items: [{ ...listed("c1", "First chat"), unreadCount: 2 }, { ...listed("c2", "Second chat"), unreadCount: 1 }, listed("c3", "Third chat")],

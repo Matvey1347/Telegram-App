@@ -65,6 +65,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     return () => window.clearTimeout(timer);
   }, [deletionNotice]);
   const [bulkChats, setBulkChats] = useState<Array<{ id: string; title: string }> | null>(null);
+  const pendingDeletions = useRef(new Map<string, string>());
   const [previewId, setPreviewId] = useState<string | null>(null);
   const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), staleTime: 60_000 });
   const fallbackTags = useQuery({
@@ -253,7 +254,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu} initialSubmenu={menu.submenu}
       onDelete={canEditMenu && canSendManual ? () => setDeleteTarget({ id: menu.id, title: crmConversationTitle(menuItem) }) : undefined}
       onPreview={() => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
-    {bulkChats && <CrmBulkDeleteDialog chats={bulkChats}
+    {bulkChats && <CrmBulkDeleteDialog chats={bulkChats} pending={pendingDeletions.current}
       onClose={() => setBulkChats(null)} onFinished={(confirmed) => {
         if (conversationId && confirmed.includes(conversationId)) { navigated.current = false; detailNavigated.current = false; window.history.replaceState(null, "", "/ad-sales/inbox"); }
         setPreviewId((current) => current && confirmed.includes(current) ? null : current);

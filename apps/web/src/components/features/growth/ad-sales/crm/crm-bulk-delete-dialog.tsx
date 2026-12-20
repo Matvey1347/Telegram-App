@@ -7,8 +7,10 @@ import { reconcileDeletedConversation } from "@/lib/features/growth/crm-chat-cac
 import { deleteChatsSequentially, type BulkDeleteOutcome } from "./crm-bulk-delete";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 
-export function CrmBulkDeleteDialog({ chats, onClose, onFinished }: {
+export function CrmBulkDeleteDialog({ chats, pending, onClose, onFinished }: {
   chats: Array<{ id: string; title: string }>;
+  /** chatId → operationId of a deletion whose result is UNKNOWN; owned by the list so it outlives this dialog. */
+  pending: Map<string, string>;
   onClose: () => void;
   /** Ids confirmed deleted, so the caller can leave the selection mode. */
   onFinished: (confirmedIds: string[]) => void;
@@ -24,7 +26,7 @@ export function CrmBulkDeleteDialog({ chats, onClose, onFinished }: {
   const titleOf = (id: string) => chats.find((chat) => chat.id === id)?.title ?? id;
   /** First run covers every chat; a retry covers only the unconfirmed ones (UNKNOWN is checked by its operationId). */
   const start = async () => {
-    const targets = outcomes ? problems.map(({ id, operationId }) => ({ id, operationId })) : chats.map((chat) => ({ id: chat.id }));
+    const targets = outcomes ? problems.map(({ id, operationId }) => ({ id, operationId })) : chats.map((chat) => ({ id: chat.id, operationId: pending.get(chat.id) }));
     const previous = outcomes?.filter((outcome) => outcome.status === "CONFIRMED") ?? [];
     setRunning(true);
     setTotal(targets.length);
@@ -33,6 +35,10 @@ export function CrmBulkDeleteDialog({ chats, onClose, onFinished }: {
       setFinishedCount(finished);
       if (outcome.state) void reconcileDeletedConversation(client, outcome.id, outcome.state);
     });
+    for (const outcome of done) {
+      if (outcome.status === "UNKNOWN" && outcome.operationId) pending.set(outcome.id, outcome.operationId);
+      else pending.delete(outcome.id);
+    }
     const all = [...previous, ...done];
     setOutcomes(all);
     setRunning(false);
