@@ -190,7 +190,7 @@ async function addTelegramAiPostingRingWatermark(
 
 /**
  * Liquid Glass watermark in the iOS style: clear glass, not frosted. The photo under the badge stays sharp
- * (only a hint of softening) but is slightly magnified toward the centre like a lens, with a faint tint, a bright
+ * but is slightly magnified toward the centre like a lens, with a faint tint, a bright
  * two-tone rim, an inner edge shade, a specular highlight, a soft drop shadow, and the round avatar on top.
  */
 async function addTelegramAiPostingGlassWatermark(
@@ -223,7 +223,6 @@ async function addTelegramAiPostingGlassWatermark(
     await sharp(imageBytes)
       .extract({ left: left + lensOffset, top: top + lensOffset, width: lensSide, height: lensSide })
       .resize(glassSize, glassSize, { kernel: 'cubic' })
-      .blur(Math.max(0.3, glassSize / 160))
       .modulate({ brightness: 1.07, saturation: 1.3 })
       .png()
       .toBuffer(),
