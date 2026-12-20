@@ -512,6 +512,13 @@ The same per-draft budget applies at 100 channels. The cap adds no idle work,
 database reads, retention, or new Railway processes. It reduces external calls,
 image processing and receipt writes during active refills.
 
+An owner batch (`POST /telegram-channels/:id/ai-posting/autopilot/batch`, 1 to 10)
+queues one extra autopilot run that generates exactly that many drafts in a
+single model batch, even above the 150-draft stock cap, and sends one combined
+report. It adds no idle work, polling or retention: the request is a field in the
+channel's existing settings row and is cleared when the run's result replaces it.
+At 100 channels the cost is one run per request, never a recurring task.
+
 CRM tag edits update one workspace-scoped row and invalidate the affected
 read models. Inbox facets return tag emoji from their existing grouped query.
 The select measures its content locally and fetches no data on resize.

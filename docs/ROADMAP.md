@@ -218,33 +218,33 @@
 | 323 | Nexeloq | 1 | CRM: режим «Изменить» и массовые действия над чатами | проверено на проде | слова владельца 2026-12-20 | — |
 | 324 | Nexeloq | 1 | CRM — чат как в Telegram: цитата ответа, обои, стеклянная панель ввода | на проде, идёт проверка агентом | слова владельца 2026-12-20 | — |
 | 325 | Nexeloq | 1 | Стабилизировать тест invite-sync при FLOOD_WAIT | проверено на проде | слова владельца 2026-12-19 | — |
-| 330 | Nexeloq | 1 | Санитизация formattedHtml в превью постов (stored XSS, frontend-01) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01 | — |
+| 330 | Nexeloq | 1 | Санитизация formattedHtml в превью постов (stored XSS, frontend-01) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01 | — |
 | 331 | Nexeloq | 1 | Проводки: сохранять курс при правке и проверять положительный курс (backend-01, backend-05) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-01, backend-05 | — |
 | 332 | Nexeloq | 1 | Проводки: версия записи при параллельном PATCH и очистка участника (backend-19, backend-06) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-19, backend-06 | 331 |
 | 333 | Nexeloq | 1 | Проводки и счета: запрет переноса между валютами и потери начальной суммы (backend-02, backend-04) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-02, backend-04 | 331 |
 | 334 | Nexeloq | 1 | Счета: запрет смены валюты при истории движений (backend-03) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-03 | 333 |
 | 335 | Nexeloq | 1 | Переводы: конфликт параллельного PATCH и границы дат по календарю workspace (backend-07, backend-14) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-07, backend-14 | 333 |
 | 336 | Nexeloq | 1 | Переводы: ключ идемпотентности против двойного движения при повторе (backend-09) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-09 | 335 |
-| 337 | Nexeloq | 1 | Workspace: гонка при удалении и понижении последнего владельца (database-01) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-01 | — |
+| 337 | Nexeloq | 1 | Workspace: гонка при удалении и понижении последнего владельца (database-01) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-01 | — |
 | 338 | Nexeloq | 1 | Реклама: линейный пересчёт рекламодателя вместо квадратичного (backend-11) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-11 | — |
 | 339 | Nexeloq | 1 | Реклама: платёж и пересчёт выручки в одной транзакции, в том числе сторно (backend-10) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-10 | 338 |
 | 340 | Nexeloq | 1 | Счета: согласованный снимок баланса и один запрос курсов на страницу (backend-08, backend-13) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-08, backend-13 | 334 |
 | 341 | Nexeloq | 1 | Финансы: расчёт эквивалентов и сальдо в Decimal (backend-18) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-18 | 331, 340 |
 | 342 | Nexeloq | 1 | Реклама: минимальная доля 0,01 в распределении цены (backend-12) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-12 | — |
 | 343 | Nexeloq | 1 | Дашборд: часовой пояс в ключах дневных итогов и кешей (backend-16) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-16 | — |
-| 344 | Nexeloq | 1 | System Bot: удалять истёкшие ссылки привязки с идентификаторами Telegram (database-04) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-04 | — |
+| 344 | Nexeloq | 1 | System Bot: удалять истёкшие ссылки привязки с идентификаторами Telegram (database-04) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-04 | — |
 | 345 | Nexeloq | 1 | Деплой: возобновление чистой установки БД после прерывания (database-02) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-02 | — |
-| 346 | Nexeloq | 1 | Черновики продаж: уникальность (workspace, автор) и атомарный upsert (database-03) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-03 | — |
+| 346 | Nexeloq | 1 | Черновики продаж: уникальность (workspace, автор) и атомарный upsert (database-03) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-03 | — |
 | 347 | Nexeloq | 1 | Черновики продаж: FK на workspace и очистка сирот (database-05) | в работе | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-05 | 346 |
 | 348 | Nexeloq | 1 | Web: очистка кеша запросов при 401 и подтверждение разрушающих действий (frontend-07, frontend-04) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-07, frontend-04 | — |
 | 349 | Nexeloq | 1 | Next-хосты: заголовки безопасности, CSP сначала Report-Only (frontend-03) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-03 | — |
-| 350 | Nexeloq | 1 | Выход: серверный отзыв сессии и вызов из logout() (frontend-02, срез 1) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-02 | 330 |
+| 350 | Nexeloq | 1 | Выход: серверный отзыв сессии и вызов из logout() (frontend-02, срез 1) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-02 | 330 |
 | 351 | Nexeloq | 1 | Зависимости production: состав сборок и первая critical-группа (security-01, срез 1) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | — |
 | 352 | Nexeloq | 1 | Зависимости production: оставшиеся critical-группы (security-01, срез 2) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | 351 |
 | 353 | Nexeloq | 1 | Зависимости разработки: critical-группы (security-02) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-02 | 351 |
 | 354 | Nexeloq | 1 | Публикационные маршруты: права posts.publish, posts.schedule и роль владельца (telegram-publication-05) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-05 | — |
 | 355 | Nexeloq | 1 | Боты: повторная обработка упавших обновлений (telegram-publication-06) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-06 | — |
-| 356 | Nexeloq | 1 | Проверить гипотезы аудита 2026-12-20 | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md H-1..H-5; docs/audits/2026-12-20-telegram-publication.md H1..H4; docs/audits/2026-12-20-database.md гипотезы; docs/audits/2026-12-20-backend.md гипотеза о пакетной оплате лидов; docs/audits/2026-12-20-security.md гипотезы | — |
+| 356 | Nexeloq | 1 | Проверить гипотезы аудита 2026-12-20 | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md H-1..H-5; docs/audits/2026-12-20-telegram-publication.md H1..H4; docs/audits/2026-12-20-database.md гипотезы; docs/audits/2026-12-20-backend.md гипотеза о пакетной оплате лидов; docs/audits/2026-12-20-security.md гипотезы | — |
 | 357 | Nexeloq | 1 | Аудит 2026-12-20: low-пункты и maintainability | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-*.md | — |
 | 358 | Nexeloq | 1 | Публикация: подбор PUBLISHING без claim и мёртвый порог зависания (telegram-publication-02, -12) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-02, telegram-publication-12 | 354 |
 | 359 | Nexeloq | 1 | Публикация: запись FAILED не затирает PUBLISHED, 409 при чужом claim (telegram-publication-03) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-03 | 358 |
@@ -270,6 +270,7 @@
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
+| 9350 | Nexeloq | 1 | Тест теории 1 — впуск 100 заявок вместо 500 | в работе | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
 | 9351 | Nexeloq | 1 | Теория «ВП только в листовках»: итоги за период | в работе | слова владельца 2026-12-19; уточнение владельца 2026-12-20 | 106, 107, 111 |
 | 9353 | Nexeloq | 1 | Теория «ВП только в листовках»: сводка за период в интерфейсе | в очереди | слова владельца 2026-12-19; уточнение владельца 2026-12-20; задача 9351 | 9351 |
 | 9420 | Nexeloq | 1 | AI Posting: история генераций всегда показывается целиком, без кнопки «Показать все» | в работе | чат владельца 2026-12-20 | — |
@@ -425,6 +426,7 @@
 | 63 | Nexeloq | 3 | Главный агент: отчёты, план и обсуждение с владельцем | в очереди | — | 60, 61, 62 |
 | 76 | Nexeloq | 3 | Перестройка структуры кода ради дешёвой разработки (по частоте правок) | в работе | — | 72, 73 |
 | 116 | Nexeloq | 3 | Наблюдения квот Claude и Codex и временный маршрут Plus → Pro | проверено на проде | issue #159, PR #189 | — |
+| 9421 | Nexeloq | 3 | AI Posting автопилот: пакет из 10 черновиков одним запуском и одним отчётом, сверх лимита 150 | в работе | чат владельца 2026-12-20; PR см. ниже | — |
 <!-- tasks:table:end -->
 
 Когда задача переходит в `in_progress`, в поле `links` её файла в `tasks/`

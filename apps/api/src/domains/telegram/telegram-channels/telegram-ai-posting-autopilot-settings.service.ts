@@ -12,6 +12,7 @@ import {
   AUTOPILOT_REFILL_DAYS,
   AUTOPILOT_STOCK_DAYS,
   autopilotReadyDraftWhere,
+  readAutopilotBatchRequest,
   automaticPostingAiAvailable,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
@@ -96,6 +97,45 @@ export class TelegramAiPostingAutopilotSettingsService {
     }
     notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
     return this.readState(scope);
+  }
+
+  /** Queues one owner batch: the next autopilot run generates exactly `count` drafts, even above the stock cap, with one report. */
+  async requestBatch(userId: string, telegramChannelId: string, dto: { count: number }) {
+    const { workspaceId } = await this.authorization.require(userId, 'posts.manage');
+    await this.authorization.require(userId, 'operations.executeAi');
+    const scope = { workspaceId, telegramChannelId };
+    await this.requireChannel(scope);
+    const count = readAutopilotBatchRequest({ batchRequest: { count: dto.count } });
+    if (!count) throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
+    const now = new Date();
+    const settings = await this.prisma.telegramAiPostingSettings.findFirst({
+      where: { ...scope, autopilotEnabled: true, mode: 'AUTOPILOT' },
+      select: { id: true, autopilotLastSummary: true, updatedAt: true },
+    });
+    if (!settings) throw new ConflictException('AI_POSTING_AUTOPILOT_DISABLED');
+    const previous = settings.autopilotLastSummary;
+    if (readAutopilotBatchRequest(previous))
+      throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_PENDING');
+    const queued = await this.prisma.telegramAiPostingSettings.updateMany({
+      where: {
+        id: settings.id,
+        // Version check: a run that finished or a competing request since the read changes updatedAt.
+        updatedAt: settings.updatedAt,
+        autopilotEnabled: true,
+        mode: 'AUTOPILOT',
+        OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: now } }],
+      },
+      data: {
+        autopilotLastSummary: {
+          ...(previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {}),
+          batchRequest: { count },
+        },
+        autopilotNextRunAt: now,
+      },
+    });
+    if (!queued.count) throw new ConflictException('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
+    notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
+    return { queued: true, count };
   }
 
   private async requireChannel(scope: {
