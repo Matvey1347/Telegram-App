@@ -3,7 +3,7 @@ id: 296
 title: ВП: захват claim добавления с fencing и перехватом по тайм-ауту
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 296
 depends: [288]
 links: cross-promotion-plans; ревью #983, раунд 1
