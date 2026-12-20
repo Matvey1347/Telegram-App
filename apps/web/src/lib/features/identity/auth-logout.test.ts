@@ -1,0 +1,39 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH_TOKEN_KEY, logout } from "./auth";
+
+describe("logout", () => {
+  beforeEach(() => {
+    localStorage.setItem(AUTH_TOKEN_KEY, "tok-1");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("revokes the session on the server with the current token, then clears it", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    await logout({ redirect: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/auth\/logout$/);
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe("Bearer tok-1");
+    expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBeNull();
+  });
+
+  it("still logs out locally when the revoke request fails", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network")));
+    await expect(logout({ redirect: false })).resolves.toBeUndefined();
+    expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBeNull();
+  });
+
+  it("does not call the server when there is no token", async () => {
+    localStorage.clear();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await logout({ redirect: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

@@ -1,3 +1,6 @@
+import { publicWebEnvironment } from '@/config/public-env';
+import { resolveBrowserApiBase } from '../../http/api-base';
+
 export const AUTH_TOKEN_KEY = 'telegram_system_access_token';
 export const AUTH_RETURN_TO_KEY = 'telegram_system_auth_return_to';
 export const AUTH_TOKEN_CHANGED_EVENT = 'telegram-system-auth-token-changed';
@@ -65,9 +68,27 @@ export function normalizeAuthReturnTo(path?: string | null): string | null {
   return path;
 }
 
-export function logout(): void {
+const LOGOUT_REVOKE_TIMEOUT_MS = 3000;
+
+async function revokeServerSession(token: string): Promise<void> {
+  try {
+    await fetch(`${resolveBrowserApiBase(publicWebEnvironment.apiUrl)}/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'include',
+      keepalive: true,
+      signal: AbortSignal.timeout(LOGOUT_REVOKE_TIMEOUT_MS),
+    });
+  } catch {
+    // A failed revoke must never block the local sign-out.
+  }
+}
+
+export async function logout({ redirect = true }: { redirect?: boolean } = {}): Promise<void> {
+  const token = getAccessToken();
+  if (token) await revokeServerSession(token);
   clearAccessToken();
-  if (typeof window !== 'undefined') {
+  if (redirect && typeof window !== 'undefined') {
     window.location.href = '/login';
   }
 }

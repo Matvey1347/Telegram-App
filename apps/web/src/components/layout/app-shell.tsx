@@ -151,7 +151,7 @@ export function AppShell({ children }: {
   const handleLogout = () => {
     qc.clear();
     clearPersistedQueryCache();
-    logout();
+    void logout();
   };
 
   const handleGlobalRefresh = async () => {
