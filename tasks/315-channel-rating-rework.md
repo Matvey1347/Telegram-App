@@ -3,7 +3,7 @@ id: 315
 title: Дашборд: анализ и переделка рейтинга каналов
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 10044
 depends: [278, 284]
 links: слова владельца 2026-12-19; docs/dashboard/CHANNEL_RATING.md
