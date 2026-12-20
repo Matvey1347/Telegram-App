@@ -70,6 +70,12 @@ describe('checkout replay price allocation (#342)', () => {
     ).not.toThrow();
   });
 
+  it('does not accept a mix of old and new allocations', () => {
+    expect(() =>
+      assertCheckoutReplayMatches(sale([0.02, 0.01]), dto(), 'k'),
+    ).toThrow(ConflictException);
+  });
+
   it('other prices are still a conflict', () => {
     expect(() =>
       assertCheckoutReplayMatches(sale([0.015, 0.005]), dto(), 'k'),

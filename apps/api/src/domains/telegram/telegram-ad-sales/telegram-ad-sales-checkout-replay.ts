@@ -101,27 +101,32 @@ export function assertCheckoutReplayMatches(
   const legacyPrices = checkoutAgreedPrices(dto, {
     enforceMinimumShare: false,
   });
-  const remaining = [...sale.placements];
+  const placementsMatchPrices = (expected: number[]): boolean => {
+    const remaining = [...sale.placements];
+    return (
+      dto.placements.length === remaining.length &&
+      dto.placements.every((requested, index) => {
+        const match = remaining.findIndex(
+          (saved) =>
+            saved.telegramChannelId === requested.telegramChannelId &&
+            new Date(saved.scheduledAt).getTime() ===
+              new Date(requested.scheduledAt).getTime() &&
+            saved.currency === requested.currency &&
+            decimal(saved.agreedPrice).equals(expected[index]) &&
+            (saved.telegramAdProductId ?? null) ===
+              (requested.telegramAdProductId ?? null) &&
+            (saved.telegramChannelNetworkId ?? null) ===
+              (requested.telegramChannelNetworkId ?? null),
+        );
+        if (match < 0) return false;
+        remaining.splice(match, 1);
+        return true;
+      })
+    );
+  };
+  // One whole allocation variant must match, never a per-placement mix.
   const placementsMatch =
-    dto.placements.length === remaining.length &&
-    dto.placements.every((requested, index) => {
-      const match = remaining.findIndex(
-        (saved) =>
-          saved.telegramChannelId === requested.telegramChannelId &&
-          new Date(saved.scheduledAt).getTime() ===
-            new Date(requested.scheduledAt).getTime() &&
-          saved.currency === requested.currency &&
-          (decimal(saved.agreedPrice).equals(prices[index]) ||
-            decimal(saved.agreedPrice).equals(legacyPrices[index])) &&
-          (saved.telegramAdProductId ?? null) ===
-            (requested.telegramAdProductId ?? null) &&
-          (saved.telegramChannelNetworkId ?? null) ===
-            (requested.telegramChannelNetworkId ?? null),
-      );
-      if (match < 0) return false;
-      remaining.splice(match, 1);
-      return true;
-    });
+    placementsMatchPrices(prices) || placementsMatchPrices(legacyPrices);
   const payments = sale.payments ?? [];
   const existing = payments.find((payment) => payment.idempotencyKey === key);
   const paymentMatches = dto.payment
