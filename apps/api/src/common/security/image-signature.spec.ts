@@ -1,13 +1,13 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { BadRequestException } from '@nestjs/common';
 import { assertImageUpload, detectImageBySignature } from './image-signature';
 
-const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
-const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
-const webp = Buffer.concat([
-  Buffer.from('RIFF'),
-  Buffer.from([1, 0, 0, 0]),
-  Buffer.from('WEBPVP8 '),
-]);
+const fixture = (name: string) =>
+  readFileSync(join(__dirname, '__fixtures__', name));
+const png = fixture('pixel.png');
+const jpeg = fixture('pixel.jpg');
+const webp = fixture('pixel.webp');
 const gif = Buffer.from('GIF89a\u0001\u0000');
 
 describe('image signature validation', () => {

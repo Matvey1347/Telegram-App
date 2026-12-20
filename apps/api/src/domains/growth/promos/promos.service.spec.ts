@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { PromosService } from './promos.service';
 
 describe('PromosService.findAll', () => {
@@ -589,36 +591,58 @@ describe('PromosService.uploadPromoImage content validation', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('stores a real PNG with the server-assigned type and ignores the file name', async () => {
-    const calls: Array<{ url: string; init?: RequestInit }> = [];
-    jest.spyOn(global, 'fetch').mockImplementation((input, init) => {
-      const url = input as string;
-      calls.push({ url, init });
-      const body = url.includes('authorize')
-        ? {
+  it.each([
+    ['pixel.png', 'image/png', 'png'],
+    ['pixel.jpg', 'image/jpeg', 'jpg'],
+    ['pixel.webp', 'image/webp', 'webp'],
+  ])(
+    'stores real %s with server type and serves it by public link (in-memory B2)',
+    async (name, mime, ext) => {
+      const stored = new Map<string, { type: string; body: Buffer }>();
+      jest.spyOn(global, 'fetch').mockImplementation((input, init) => {
+        const url = input as string;
+        const ok = (body: unknown) =>
+          Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(body),
+          } as Response);
+        if (url.includes('authorize'))
+          return ok({
             apiUrl: 'https://api.test',
             authorizationToken: 't',
             downloadUrl: 'https://dl.test',
             accountId: 'acc',
-          }
-        : url.includes('list_buckets')
-          ? { buckets: [{ bucketId: 'id', bucketName: 'b' }] }
-          : { uploadUrl: 'https://up.test', authorizationToken: 'u' };
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve(body),
-      } as Response);
-    });
-    const png = Buffer.from([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0,
-    ]);
-    const url = await make().uploadPromoImage(
-      file(png, 'evil.html', 'text/html'),
-    );
-    const upload = calls.find((c) => c.url === 'https://up.test');
-    const headers = upload?.init?.headers as Record<string, string>;
-    expect(headers['Content-Type']).toBe('image/png');
-    expect(decodeURIComponent(headers['X-Bz-File-Name'])).toMatch(/\.png$/);
-    expect(url).toMatch(/\.png$/);
-  });
+          });
+        if (url.includes('list_buckets'))
+          return ok({ buckets: [{ bucketId: 'id', bucketName: 'b' }] });
+        if (url.includes('get_upload_url'))
+          return ok({ uploadUrl: 'https://up.test', authorizationToken: 'u' });
+        if (url === 'https://up.test') {
+          const h = init?.headers as Record<string, string>;
+          stored.set(decodeURIComponent(h['X-Bz-File-Name']), {
+            type: h['Content-Type'],
+            body: Buffer.from(init?.body as Uint8Array),
+          });
+          return ok({});
+        }
+        const object = stored.get(url.replace('https://dl.test/file/b/', ''));
+        return Promise.resolve({
+          ok: !!object,
+          headers: new Headers({ 'content-type': object?.type ?? '' }),
+          arrayBuffer: () => Promise.resolve(object?.body),
+        } as unknown as Response);
+      });
+      const bytes = readFileSync(
+        join(__dirname, '../../../common/security/__fixtures__', name),
+      );
+      // forged client name and MIME are ignored
+      const url = await make().uploadPromoImage(
+        file(bytes, 'evil.html', 'text/html'),
+      );
+      expect(url).toMatch(new RegExp(`\\.${ext}$`));
+      const res = await fetch(url);
+      expect(res.headers.get('content-type')).toBe(mime);
+      expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
+    },
+  );
 });
