@@ -103,3 +103,4 @@ export type * from "./types/dashboard-intake-test";
 
 export type { TransactionAdSalePayment } from "./types/finance-ad-sale-payment";
 export * from "./nexeloq-icons";
+export type * from "./types/ad-placement-observations";

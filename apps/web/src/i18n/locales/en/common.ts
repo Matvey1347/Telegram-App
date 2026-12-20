@@ -1,6 +1,9 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const common = {
+  "scheduledTasks.inviteName": "Telegram invite links sync",
+  "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
+  "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
   "adSale.receiptChanges": "Payment amount will change when you save.",
   "adSale.dealKind": "Deal type",
   "adSale.placement": "Placement",

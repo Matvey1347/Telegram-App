@@ -22,12 +22,12 @@ type InviteAttributionMaps = ReturnType<
 >;
 
 /**
- * Rollout gate, off by default. While off, configs stay disarmed, cannot be
+ * Emergency gate, on by default. While off, configs stay disarmed, cannot be
  * enabled or run by hand, and new configs are created disabled, so a rollback
  * to a build without this task never meets an enabled config.
  */
 export const inviteLinkDiscoveryEnabled = () =>
-  deploymentFlag('INVITE_LINKS_DISCOVERY_ENABLED') === 'true';
+  deploymentFlag('INVITE_LINKS_DISCOVERY_ENABLED') !== 'false';
 
 /**
  * Channels the frequent invite-link discovery covers: the same stored criteria
@@ -43,6 +43,7 @@ export async function inviteLinkAutoSyncChannelWhere(
       workspaceId,
       isActive: true,
       status: TelegramUserAccountStatus.connected,
+      mtprotoPublishingEnabled: false,
       sessionEncrypted: { not: null },
       sessionIv: { not: null },
       sessionAuthTag: { not: null },
@@ -132,6 +133,7 @@ export class TelegramInviteLinksAutoSyncService {
           workspaceId,
           channel.id,
           TelegramChannelDataType.INVITE_LINKS,
+          { excludePublishingAccounts: true },
         );
         // Never fall back to a posting account the invite selector rejected.
         if (!accountId) throw new Error('No invite-capable account.');
@@ -144,6 +146,9 @@ export class TelegramInviteLinksAutoSyncService {
           channel.id,
           accountId,
         );
+        if (account.mtprotoPublishingEnabled !== false) {
+          throw new Error('Invite sync cannot use a publishing account.');
+        }
         await this.budget.pace();
         this.budget.markRun(workspaceId);
         const remote = await this.mtprotoClient.getAllChannelInviteLinks({

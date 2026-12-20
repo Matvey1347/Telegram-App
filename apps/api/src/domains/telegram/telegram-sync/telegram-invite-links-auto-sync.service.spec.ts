@@ -4,6 +4,7 @@ import {
 } from '@prisma/client';
 import {
   inviteLinkAutoSyncChannelWhere,
+  inviteLinkDiscoveryEnabled,
   TelegramInviteLinksAutoSyncService,
 } from './telegram-invite-links-auto-sync.service';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
@@ -30,6 +31,10 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   afterEach(() => {
     process.env.INVITE_LINKS_DISCOVERY_ENABLED = flag;
     if (flag === undefined) delete process.env.INVITE_LINKS_DISCOVERY_ENABLED;
+  });
+  it('enables discovery by default', () => {
+    delete process.env.INVITE_LINKS_DISCOVERY_ENABLED;
+    expect(inviteLinkDiscoveryEnabled()).toBe(true);
   });
   const cutoff = new Date('2026-11-01T00:00:00.000Z');
   const channel = (id: string, inviteLinksSyncFrom: Date | null = null) => ({
@@ -134,7 +139,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     };
     const access = {
       bestMtprotoAccountId: jest.fn().mockResolvedValue('account-1'),
-      connectedAccount: jest.fn().mockResolvedValue({ id: 'account-1' }),
+      connectedAccount: jest.fn().mockResolvedValue({ id: 'account-1', mtprotoPublishingEnabled: false }),
       accountCredentials: jest.fn().mockReturnValue({ session: 's' }),
       mtprotoChannelReference: jest.fn<unknown, [{ telegramChatId: string | null }]>(
         (value) => ({ telegramChatId: value.telegramChatId }),
@@ -212,6 +217,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       'workspace-1',
       'channel-a',
       TelegramChannelDataType.INVITE_LINKS,
+      { excludePublishingAccounts: true },
     );
     expect(access.connectedAccount).toHaveBeenCalledWith(
       'workspace-1',
@@ -409,7 +415,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   });
 
   it('does nothing while the rollout flag is off', async () => {
-    delete process.env.INVITE_LINKS_DISCOVERY_ENABLED;
+    process.env.INVITE_LINKS_DISCOVERY_ENABLED = 'false';
     const { prisma, mtproto, service } = setup([channel('channel-a')], []);
 
     const result = await service.syncWorkspace('workspace-1');

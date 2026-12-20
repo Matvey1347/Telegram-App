@@ -643,12 +643,14 @@ export class TelegramSourceAccessService {
     workspaceId: string,
     channelId: string,
     dataType: TelegramChannelDataType,
+    options?: { excludePublishingAccounts?: boolean },
   ) {
     const sources = await this.sourcesForChannel(workspaceId, channelId);
     return sources
       .filter(
         (source) =>
           source.sourceType === TelegramSourceType.MTPROTO &&
+          (!options?.excludePublishingAccounts || !source.mtprotoPublishingEnabled) &&
           source.canBeUsedForAnalytics &&
           (dataType !== TelegramChannelDataType.INVITE_LINKS || source.permissions.canManageInviteLinks) &&
           (dataType !== TelegramChannelDataType.STATS || source.permissions.canViewStats),

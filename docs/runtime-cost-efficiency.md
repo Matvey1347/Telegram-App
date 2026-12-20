@@ -135,7 +135,7 @@ per-channel PostgreSQL INFO log.
 
 ### Telegram invite-link catalog sync
 
-`telegram.invite_links.sync` runs every 6 hours (editable) so links created
+`telegram.invite_links.sync` runs daily at 23:00 Europe/Warsaw (editable), before the midnight channel full sync, so links created
 outside Nexeloq reach the link catalog the same day. It is discovery only: it
 inserts links missing from the catalog with `createMany(skipDuplicates)`, so a
 row created concurrently by registration or the daily sync is left untouched,
@@ -145,7 +145,7 @@ adds no history rows and no catalog writes when nothing is new.
 
 It covers active, non-archived channels with automatic sync and invite-link
 sync enabled that have an MTProto source with invite-link rights on a
-connected account. Arming uses exactly that selection. It is re-evaluated when
+connected account with MTProto publishing disabled. Arming uses exactly that selection. It is re-evaluated when
 the invite switch changes, on archive/restore, account login, removal and
 dialog sync, after each daily full sync, and when a run finds no channel (which
 disarms a stale config). The account comes from stored access records only (no
@@ -153,13 +153,13 @@ network access check, so no deadline-cancelled read on a shared session), and a
 channel without an invite-capable account is skipped, never served by a
 posting account.
 
-The task is behind `INVITE_LINKS_DISCOVERY_ENABLED` (off by default). While it
+The emergency switch `INVITE_LINKS_DISCOVERY_ENABLED` is on by default and can be set to `false`. While it
 is off, configs are created disabled and stay disarmed, and the task cannot be
 enabled or run by hand, so the idle cost is zero.
 
 MTProto budget per workspace run: at most 60 channel reads (one
 `getAllChannelInviteLinks` connection each); larger workspaces rotate through
-their channels across 6-hour windows, so every channel is read within
+their channels across daily windows, so every channel is read within
 `ceil(n/60)` runs. Reads are at least 3 seconds apart. A FLOOD_WAIT, thrown or
 reported in a partial read, defers every channel of that account until the
 wait is over, across runs, without further calls (in-process state; one API
@@ -182,9 +182,9 @@ Peak for one workspace with 100 channels, 2 creator admins each: a run reads
 60 channels over at least 3 minutes, about 10 requests per read (1 resolution,
 1 directory, 4 list pages, up to 4 small photos), so at most about 10 requests
 in a burst and about 3.3 requests per second on average while it runs. All 100
-channels are read within 2 runs (12 hours). Per day: at most 240 channel reads,
-about 1,440 list/resolution requests plus up to 960 photo downloads, about
-1,200 small database reads, and catalog writes only for new links.
+channels are read within 2 runs (2 days). Per day: at most 60 channel reads,
+about 360 list/resolution requests plus up to 240 photo downloads, about
+300 small database reads, and catalog writes only for new links.
 
 ### AI Posting post performance
 

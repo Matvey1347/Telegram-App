@@ -521,11 +521,13 @@ export class TelegramChannelAccessService {
     workspaceId: string,
     channelId: string,
     dataType: TelegramChannelDataType,
+    options?: { excludePublishingAccounts?: boolean },
   ) {
     const best = await this.sourceAccessService.bestMtprotoSource(
       workspaceId,
       channelId,
       dataType,
+      options,
     );
     return best?.sourceId;
   }
