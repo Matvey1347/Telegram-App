@@ -38,11 +38,12 @@ export class TelegramManagedPostRecoveryController {
   }
 
   @Post(':id/managed-posts/reset-scheduled-to-drafts')
-  resetScheduledToDrafts(
+  async resetScheduledToDrafts(
     @CurrentUser() user: JwtUser,
     @Param('id') channelId: string,
     @Body() body: TelegramManagedPostRescheduleBatchDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.scheduledReset.resetChannelScheduledPosts(
       user.sub,
       channelId,
