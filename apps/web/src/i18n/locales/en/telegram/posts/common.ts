@@ -88,6 +88,7 @@ const messages = {
   "telegramPosts.status.failed": "Failed",
   "telegram.posts.status.synced": "Synced",
   "telegram.posts.remoteStatus.unknown": "Telegram status unknown",
+  "telegram.posts.remoteStatus.uncertainPublication": "The send result is unknown. Check with Telegram before deleting this post.",
   "telegram.posts.remoteStatus.missing": "Missing in Telegram",
   "telegram.posts.remoteStatus.broken": "Telegram link broken",
   "telegram.posts.remoteStatus.autoDeleted":
