@@ -339,6 +339,76 @@
 | 277 | Nexeloq | 2 | Дашборд «Тест теорий», тест 2: впуск по 500 заявок в три канала (автостарт, первый день и неделя) | проверено на проде | слова владельца 2026-12-18; docs/dashboard/INTAKE_TEST.md | 110 |
 | 278 | Nexeloq | 2 | Дашборд: рейтинг каналов, куда гнать заявки (score 0-100, основной / докачивать переливом) | проверено на проде | слова владельца 2026-12-18; docs/dashboard/CHANNEL_RATING.md | 277, 107, 111 |
 | 284 | Nexeloq | 2 | Дашборд: рейтинг каналов по ВСЕМ нашим каналам (score у каждого канала) | проверено на проде | слова владельца 2026-12-18; docs/dashboard/CHANNEL_RATING.md | 278 |
+| 9280 | Nexeloq | 2 | SSE-парсер CRM в отдельный модуль (STRUCT-17) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-17 | — |
+| 9281 | Nexeloq | 2 | Cache patch сообщений CRM — шаг 1 (STRUCT-21) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-21 | — |
+| 9282 | Nexeloq | 2 | Cache patch контактов CRM — шаг 2 (STRUCT-21) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-21 | 9281 |
+| 9283 | Nexeloq | 2 | Icon picker: хук мутаций — шаг 1 (STRUCT-22) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-22 | — |
+| 9284 | Nexeloq | 2 | Icon picker: IconPickerResults — шаг 2 (STRUCT-22) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-22 | 9283 |
+| 9285 | Nexeloq | 2 | Query keys: workspace-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | — |
+| 9286 | Nexeloq | 2 | Query keys: telegram-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | 9285 |
+| 9287 | Nexeloq | 2 | Query keys: growth-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | 9286 |
+| 9288 | Nexeloq | 2 | Toast: mapOperationToastItems — шаг 1 (STRUCT-26) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-26 | — |
+| 9289 | Nexeloq | 2 | Toast: хук useOperationEntries — шаг 2 (STRUCT-26) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-26 | 9288 |
+| 9290 | Nexeloq | 2 | DTO каналов: channel.dto (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | — |
+| 9291 | Nexeloq | 2 | DTO каналов: post-group.dto (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | 9290 |
+| 9292 | Nexeloq | 2 | Каталог каналов: list mapper (STRUCT-20) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-20 | — |
+| 9293 | Nexeloq | 2 | Каталог каналов: ListService (DI) (STRUCT-20) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-20 | 9292 |
+| 9294 | Nexeloq | 2 | App shell: useWorkspaceSwitch — шаг 1 (STRUCT-19) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-19 | — |
+| 9295 | Nexeloq | 2 | App shell: useGlobalRefresh — шаг 2 (STRUCT-19) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-19 | 9294 |
+| 9296 | Nexeloq | 2 | Cross-promotion plans: baseline и чистые преобразования (STRUCT-13) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-13 | — |
+| 9297 | Nexeloq | 2 | Source access: чистые нормализаторы разрешений (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | — |
+| 9298 | Nexeloq | 2 | Source access: read-model analytics (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | 9297 |
+| 9299 | Nexeloq | 2 | web api.ts: telegram api-instance (STRUCT-03) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-03 | — |
+| 9300 | Nexeloq | 2 | web api.ts: growth api-instance (STRUCT-03) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-03 | 9299 |
+| 9301 | Nexeloq | 2 | Ad-sales контракт: pricing/quote (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | — |
+| 9302 | Nexeloq | 2 | Ad-sales контракт: advertisers/контакты (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9301 |
+| 9303 | Nexeloq | 2 | Ad-sales контракт: availability/slots (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9302 |
+| 9304 | Nexeloq | 2 | Ad-sales сервис: CatalogFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | — |
+| 9305 | Nexeloq | 2 | Ad-sales сервис: AnalyticsFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | 9304 |
+| 9306 | Nexeloq | 2 | CRM контракт: analytics types (STRUCT-07) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-07 | — |
+| 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
+| 9308 | Nexeloq | 2 | Ad campaigns типы: analytics (STRUCT-12) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-12 | — |
+| 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
+| 9310 | Nexeloq | 2 | Telegram channels типы: import (STRUCT-16) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-16 | 9309 |
+| 9311 | Nexeloq | 2 | Locale en/common: navigation (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | — |
+| 9312 | Nexeloq | 2 | Locale en/common: actions (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9311 |
+| 9313 | Nexeloq | 2 | Locale en/common: feedback (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9312 |
+| 9314 | Nexeloq | 2 | CRM runtime: чистая CrmRuntimeQueue (STRUCT-27) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-27 | — |
+| 9315 | Nexeloq | 2 | CRM runtime: подключить очередь в manager (STRUCT-27) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-27 | 9314 |
+| 9321 | Nexeloq | 2 | Общий компонент ScrollableDataTable (UI-1) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9322 | Nexeloq | 2 | Общий компонент SortableTableHeader (UI-2) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9323 | Nexeloq | 2 | Общий компонент PaginatedListFooter (UI-3) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9324 | Nexeloq | 2 | Общий компонент CursorPaginationAdapter (UI-4) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9325 | Nexeloq | 2 | Общий компонент DraftModalScaffold (UI-5) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9326 | Nexeloq | 2 | Общий компонент DraftModalBackNavigation (UI-6) | в очереди | docs/audits/2026-12-20-structure.md | 9325 |
+| 9327 | Nexeloq | 2 | Общий компонент DatedLinkRuleEditor (UI-7) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9328 | Nexeloq | 2 | Общий компонент MoneyDateFields (UI-8) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9329 | Nexeloq | 2 | Общий компонент EntityCardActions (UI-9) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9316 | Nexeloq | 2 | shared index: subpath exports (STRUCT-02) | в бэклоге | docs/audits/2026-12-20-structure.md STRUCT-02 | — |
+| 9317 | Nexeloq | 2 | Modal: useModalDismissal (STRUCT-11) | в бэклоге | docs/audits/2026-12-20-structure.md STRUCT-11 | — |
+| 9318 | Nexeloq | 2 | Channels module: CatalogModule (STRUCT-23) | в бэклоге | docs/audits/2026-12-20-structure.md STRUCT-23 | — |
+| 9319 | Nexeloq | 2 | Dashboard insights: comparison types (STRUCT-25) | в бэклоге | docs/audits/2026-12-20-structure.md STRUCT-25 | — |
+| 9320 | Nexeloq | 2 | Cross-promotion контракт: save-report (STRUCT-28) | в бэклоге | docs/audits/2026-12-20-structure.md STRUCT-28 | — |
+| 9330 | Nexeloq | 2 | Общий компонент PlacementDateField (UI-10) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9331 | Nexeloq | 2 | Managed post publication: baseline тесты (STRUCT-09) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-09 | — |
+| 9332 | Nexeloq | 2 | Managed post publication: ManagedPostCancellationService (STRUCT-09) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-09 | 9331 |
+| 9333 | Nexeloq | 2 | Managed post publication: ManagedPostScheduleService (STRUCT-09) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-09 | 9332 |
+| 9334 | Nexeloq | 2 | Channel access: baseline тесты (STRUCT-10) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-10 | — |
+| 9335 | Nexeloq | 2 | Channel access: ChannelInlineAccessChecker (STRUCT-10) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-10 | 9334 |
+| 9336 | Nexeloq | 2 | Channel access: перенос recovery (STRUCT-10) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-10 | 9335 |
+| 9337 | Nexeloq | 2 | Cross-promotion plans: CrossPromotionPlanHistoryService (STRUCT-13) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-13 | 9296 |
+| 9338 | Nexeloq | 2 | DTO каналов: publication.dto (scheduling) (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | 9291 |
+| 9339 | Nexeloq | 2 | Source access: выбор публикационного источника (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | 9298 |
+| 9340 | Nexeloq | 2 | MTProto client: baseline жизненного цикла (STRUCT-04) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-04 | — |
+| 9341 | Nexeloq | 2 | MTProto client: фабрика accounts (STRUCT-04) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-04 | 9340 |
+| 9342 | Nexeloq | 2 | MTProto client: фабрика invite links (STRUCT-04) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-04 | 9341 |
+| 9343 | Nexeloq | 2 | MTProto client: фабрика publicationTransport (STRUCT-04) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-04 | 9342 |
+| 9344 | Nexeloq | 2 | Bot API client: профиль (STRUCT-08) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-08 | — |
+| 9345 | Nexeloq | 2 | Bot API client: webhook (STRUCT-08) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-08 | 9344 |
+| 9346 | Nexeloq | 2 | Managed posts контракт: post planner (STRUCT-24) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-24 | — |
+| 9347 | Nexeloq | 2 | Managed post identity: чистые нормализаторы (STRUCT-29) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-29 | — |
+| 9348 | Nexeloq | 2 | Cross-promotion placement store: чистые mappers (STRUCT-30) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-30 | — |
+| 9349 | Nexeloq | 2 | Cross-promotion placement store: ReadStore (STRUCT-30) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-30 | 9348 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | проверено на проде | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | на проде, идёт проверка агентом | — | 9 |
 | 57 | Nexeloq | 3 | Защита агентов от prompt injection и подтверждения | проверено на проде | — | 9 |
