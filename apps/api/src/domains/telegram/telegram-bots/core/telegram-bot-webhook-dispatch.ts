@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  ServiceUnavailableException,
   type Logger,
 } from '@nestjs/common';
 import {
@@ -21,6 +22,8 @@ import type {
   TelegramBotRuntimeRegistryService,
 } from './telegram-bot-runtime-registry.service';
 import type { TelegramBotWebhookUpdate } from './telegram-bot-update.types';
+
+export const MAX_UPDATE_ATTEMPTS = 3;
 
 type WebhookDependencies = {
   prisma: PrismaService;
@@ -98,11 +101,9 @@ export async function dispatchTelegramBotWebhook(
         error: sanitizeOperationalError(error),
       },
     });
-    return {
-      ok: false,
-      duplicate: false,
-      status: TelegramBotUpdateStatus.FAILED,
-    };
+    // 5xx makes Telegram redeliver; claimUpdate allows a bounded number of
+    // retries of a FAILED update, so a transient failure is not lost.
+    throw new ServiceUnavailableException('Telegram update processing failed');
   }
 }
 
@@ -140,6 +141,22 @@ async function claimUpdate(
       },
     });
     if (!log) throw error;
+    if (log.status === TelegramBotUpdateStatus.FAILED) {
+      const retried = await prisma.telegramBotUpdateLog.updateMany({
+        where: {
+          id: log.id,
+          status: TelegramBotUpdateStatus.FAILED,
+          attempts: { lt: MAX_UPDATE_ATTEMPTS },
+        },
+        data: {
+          status: TelegramBotUpdateStatus.PROCESSING,
+          attempts: { increment: 1 },
+          processedAt: null,
+          error: null,
+        },
+      });
+      return { log, duplicate: retried.count !== 1 };
+    }
     if (log.status !== TelegramBotUpdateStatus.PROCESSING) {
       return { log, duplicate: true };
     }
@@ -151,7 +168,12 @@ async function claimUpdate(
       },
       data: { processedAt: null, error: null },
     });
-    return { log, duplicate: reclaimed.count !== 1 };
+    if (reclaimed.count !== 1) {
+      // Fresh PROCESSING: the first delivery is still running. Answer 5xx so
+      // Telegram redelivers instead of treating it as done.
+      throw new ServiceUnavailableException('Telegram update is in progress');
+    }
+    return { log, duplicate: false };
   }
 }
 
