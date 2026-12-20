@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   BotBillingProvider,
   BotSubscriptionStatus,
@@ -73,7 +69,8 @@ export class StripeWebhookService {
       !config.webhookSecretIv ||
       !config.webhookSecretAuthTag
     )
-      throw new NotFoundException('Stripe webhook endpoint is not configured');
+      // Same answer as a bad signature: do not reveal whether the config exists.
+      throw new BadRequestException('Invalid Stripe webhook signature');
     const webhookSecret = this.encryption.decrypt({
       encrypted: config.webhookSecretEncrypted,
       iv: config.webhookSecretIv,

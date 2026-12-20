@@ -33,6 +33,7 @@ import {
 } from './dashboard-comparison-observations';
 import { readComparisonSales } from './dashboard-comparison-sales';
 import { readPostcardEvidence } from './dashboard-postcard-evidence';
+import { theoryPeriodReport } from './dashboard-theory-period';
 import { isDashboardAdvertisingRevenueTransaction } from './dashboard-financial-metrics';
 import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 import { buildChannelBreakEven } from './dashboard-channel-break-even';
@@ -292,7 +293,7 @@ export class DashboardComparisonService {
     const now = new Date();
     const workspace = await this.prisma.workspace.findUniqueOrThrow({
       where: { id: context.workspaceId },
-      select: { timezone: true },
+      select: { timezone: true, primaryCurrency: true },
     });
     const timezone = workspace.timezone ?? 'UTC';
     const range = requestedComparisonRange(
@@ -321,7 +322,7 @@ export class DashboardComparisonService {
       range,
       dashboardWallClock(now, timezone),
     );
-    return (
+    const evidence = (
       await readPostcardEvidence(
         this.prisma,
         this.traffic,
@@ -332,8 +333,23 @@ export class DashboardComparisonService {
         now,
         timezone,
         new Map(movement.map(({ channelId, left }) => [channelId, left])),
+        true,
       )
     ).selected;
+    return {
+      ...evidence,
+      periodReport: await theoryPeriodReport(
+        this.prisma,
+        this.conversion,
+        context.workspaceId,
+        workspace.primaryCurrency,
+        timezone,
+        range,
+        now,
+        evidence,
+        access.finance,
+      ),
+    };
   }
 
   private async period(
@@ -421,10 +437,12 @@ export class DashboardComparisonService {
           )
         : null,
       access.traffic
-        ? readBotRequestConversion(
-            this.prisma,
-            { workspaceId, range, timezone, now },
-          )
+        ? readBotRequestConversion(this.prisma, {
+            workspaceId,
+            range,
+            timezone,
+            now,
+          })
         : null,
       completedEnd >= range.from
         ? readChannelEstimates(
