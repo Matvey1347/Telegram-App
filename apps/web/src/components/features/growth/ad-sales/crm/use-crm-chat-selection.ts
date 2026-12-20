@@ -27,6 +27,11 @@ export function useCrmChatSelection(resetKey: string) {
     hapticTick();
     setState({ resetKey, active: true, ids: new Set([id]) });
   }, [resetKey]);
+  /** Drops chats that no longer need action; the mode ends once nothing is left. */
+  const remove = useCallback((ids: string[]) => setState((current) => {
+    const rest = new Set([...(current.resetKey === resetKey ? current.ids : [])].filter((id) => !ids.includes(id)));
+    return { resetKey, active: rest.size > 0, ids: rest };
+  }), [resetKey]);
   const enter = useCallback(() => setState({ resetKey, active: true, ids: new Set() }), [resetKey]);
   const active = live.active;
   useEffect(() => {
@@ -35,5 +40,5 @@ export function useCrmChatSelection(resetKey: string) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active, exit]);
-  return { active, ids: live.ids, enter, exit, toggle, longPress };
+  return { active, ids: live.ids, enter, exit, remove, toggle, longPress };
 }
