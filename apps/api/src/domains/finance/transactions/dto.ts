@@ -6,6 +6,7 @@ import {
   IsIn,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   Matches,
   Min,
@@ -24,7 +25,7 @@ export class CreateTransactionDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
+  @IsPositive()
   exchangeRateToPrimary?: number;
   @IsString() categoryId!: string;
   @Transform(({ value }) => normalizeBlankMemberId(value as unknown, undefined))
@@ -46,7 +47,7 @@ export class UpdateTransactionDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
+  @IsPositive()
   exchangeRateToPrimary?: number;
   @IsOptional() @IsString() categoryId?: string;
   @Transform(({ value }) => normalizeBlankMemberId(value as unknown, null))
