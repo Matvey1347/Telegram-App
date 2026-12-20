@@ -4,7 +4,7 @@ title: Деплой: возобновление чистой установки 
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 345
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-database.md database-02
