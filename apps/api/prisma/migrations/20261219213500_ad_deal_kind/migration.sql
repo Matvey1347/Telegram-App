@@ -1,0 +1,2 @@
+CREATE TYPE "TelegramAdDealKind" AS ENUM ('PLACEMENT', 'LEADS');
+ALTER TABLE "TelegramAdSale" ADD COLUMN "dealKind" "TelegramAdDealKind" NOT NULL DEFAULT 'PLACEMENT';

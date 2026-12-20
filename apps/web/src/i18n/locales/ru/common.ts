@@ -1,6 +1,7 @@
 import en from "@/i18n/locales/en/common";
 
 const common = {
+  "adSale.leads": "Заявки",
   "adSale.uncertain": "Сделка могла быть создана — проверьте список сделок.",
   "adSale.viewSales": "Открыть список сделок",
   "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",

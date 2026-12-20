@@ -78,7 +78,10 @@ export class TelegramAdSalesController {
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramAdSaleCheckoutDto,
   ) {
-    await this.access.requireCreate(user.sub, !dto.financeSkipped);
+    await this.access.requireCreate(
+      user.sub,
+      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+    );
     return this.checkoutService.create(user.sub, dto);
   }
 
@@ -88,7 +91,10 @@ export class TelegramAdSalesController {
     @Body() dto: CreateTelegramAdSaleCheckoutDto,
     @Res() res: Response,
   ) {
-    await this.access.requireCreate(user.sub, !dto.financeSkipped);
+    await this.access.requireCreate(
+      user.sub,
+      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+    );
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_ad_sales.checkout_workflow',
       persistLifecycleLogs: false,

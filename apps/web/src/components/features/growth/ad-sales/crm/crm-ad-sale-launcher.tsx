@@ -72,6 +72,7 @@ export function CrmAdSaleLauncher({
             advertiserName: payload.advertiserName,
             advertiserTelegram: payload.advertiserTelegram,
             advertiserContact: payload.advertiserContact,
+            dealKind: payload.dealKind,
             origin: payload.origin,
             settlementCurrency: payload.paymentCurrency,
             assignedMemberId: payload.assignedMemberId,

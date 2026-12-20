@@ -332,6 +332,9 @@ export class TelegramAdSaleCheckoutPriceAllocationDto {
 }
 
 export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
+  @IsOptional()
+  @IsIn(['PLACEMENT', 'LEADS'])
+  dealKind?: 'PLACEMENT' | 'LEADS';
   @IsOptional() @IsString() @MaxLength(160) externalChannelOwner?: string;
 
   @IsArray()
@@ -353,7 +356,10 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
   @IsString()
   idempotencyKey?: string;
 
-  @ValidateIf((dto: CreateTelegramAdSaleCheckoutDto) => !dto.financeSkipped)
+  @ValidateIf(
+    (dto: CreateTelegramAdSaleCheckoutDto) =>
+      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+  )
   @IsDefined()
   @ValidateNested()
   @Type(() => CreateTelegramAdSaleCheckoutPaymentDto)
