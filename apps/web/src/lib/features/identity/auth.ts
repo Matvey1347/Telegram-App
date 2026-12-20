@@ -60,6 +60,8 @@ export function getAuthRedirectParam(): string | null {
 export function normalizeAuthReturnTo(path?: string | null): string | null {
   if (!path || !path.startsWith('/')) return null;
   if (path.startsWith('//')) return null;
+  // Browsers treat `\` as `/` and strip tab/CR/LF, so `/\evil.example` becomes `//evil.example`.
+  if (/[\\\u0000-\u001f\u007f]/.test(path)) return null;
   const pathname = path.split(/[?#]/, 1)[0] || '/';
   if (isAuthPath(pathname)) return null;
   return path;
