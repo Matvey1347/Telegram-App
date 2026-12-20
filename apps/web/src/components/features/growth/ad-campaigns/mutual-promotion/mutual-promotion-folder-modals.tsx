@@ -10,12 +10,7 @@ import type {
   MutualPromotionFolderDetail,
   UpdateMutualPromotionPostPayload,
 } from "@telegram-system/shared";
-import {
-  accountsApi,
-  authApi,
-  telegramChannelsApi,
-  telegramSystemBotApi,
-} from "@/lib/api";
+import { accountsApi, authApi, telegramChannelsApi, telegramSystemBotApi } from "@/lib/api";
 import { mutualPromotionFoldersApi } from "@/lib/features/growth/mutual-promotion-folders-api";
 import {
   accountKeys,
@@ -24,14 +19,7 @@ import {
   telegramChannelKeys,
   telegramSystemBotKeys,
 } from "@/lib/query-keys";
-import {
-  Button,
-  ErrorState,
-  FormError,
-  FormField,
-  Input,
-  Modal,
-} from "@/components/ui/primitives";
+import { Button, ErrorState, FormError, FormField, Input, Modal } from "@/components/ui/primitives";
 import { MutualPromotionFolderFormModal } from "./mutual-promotion-folder-form-modal";
 import { MutualPromotionFolderDetailSkeletonModal } from "./mutual-promotion-folder-detail-skeleton-modal";
 import { MutualPromotionInviteLinksEditor } from "./mutual-promotion-invite-links-editor";
@@ -42,6 +30,7 @@ import {
   reconcileMutualPromotionFolder,
 } from "./mutual-promotion-finance-cache";
 
+// Модалка тянет recharts: грузим только при открытии.
 const MutualPromotionFolderDetailModal = dynamic(
   () =>
     import("./mutual-promotion-folder-detail-modal").then(
@@ -68,8 +57,7 @@ export function MutualPromotionFolderModals({
   const { setProgress } = useAppToast();
   const displayCurrency = useFinanceValuationCurrency();
   const [formOpen, setFormOpen] = useState(flow.kind === "create");
-  const [editingFolder, setEditingFolder] =
-    useState<MutualPromotionFolderDetail | null>(null);
+  const [editingFolder, setEditingFolder] = useState<MutualPromotionFolderDetail | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(
     flow.kind === "detail" ? flow.folderId : null,
   );
@@ -79,12 +67,8 @@ export function MutualPromotionFolderModals({
     title: string;
   } | null>(null);
   const detailQuery = useQuery({
-    queryKey: mutualPromotionFolderKeys.detail(
-      selectedFolderId ?? "",
-      displayCurrency,
-    ),
-    queryFn: () =>
-      mutualPromotionFoldersApi.get(selectedFolderId!, displayCurrency),
+    queryKey: mutualPromotionFolderKeys.detail(selectedFolderId ?? "", displayCurrency),
+    queryFn: () => mutualPromotionFoldersApi.get(selectedFolderId!, displayCurrency),
     enabled: Boolean(selectedFolderId),
   });
   const resourcesEnabled = formOpen || Boolean(selectedFolderId);
@@ -114,10 +98,8 @@ export function MutualPromotionFolderModals({
     refetchOnWindowFocus: "always",
   });
 
-  const reconcile = (
-    folder: MutualPromotionFolderDetail,
-    financeChanged = false,
-  ) => reconcileMutualPromotionFolder(queryClient, folder, financeChanged);
+  const reconcile = (folder: MutualPromotionFolderDetail, financeChanged = false) =>
+    reconcileMutualPromotionFolder(queryClient, folder, financeChanged);
 
   const saveMutation = useMutation({
     mutationFn: async (payload: CreateMutualPromotionFolderPayload) =>
@@ -129,9 +111,7 @@ export function MutualPromotionFolderModals({
         folder,
         Boolean(
           folder.participants.some((participant) => participant.expense) ||
-          editingFolder?.participants.some(
-            (participant) => participant.expense,
-          ),
+          editingFolder?.participants.some((participant) => participant.expense),
         ),
       );
       setFormOpen(false);
@@ -155,13 +135,7 @@ export function MutualPromotionFolderModals({
     setRenameFolder(null);
   };
   const activateMutation = useMutation({
-    mutationFn: async ({
-      folderId,
-      expectedTotal,
-    }: {
-      folderId: string;
-      expectedTotal: number;
-    }) => {
+    mutationFn: async ({ folderId, expectedTotal }: { folderId: string; expectedTotal: number }) => {
       if (expectedTotal === 0) {
         return mutualPromotionFoldersApi.activate(folderId, () => undefined);
       }
@@ -180,24 +154,21 @@ export function MutualPromotionFolderModals({
         iconEmoji: "🤝",
       });
       try {
-        const result = await mutualPromotionFoldersApi.activate(
-          folderId,
-          (item, current, streamTotal) => {
-            total = streamTotal;
-            if (item.status === "SCHEDULED" && item.success) successCount += 1;
-            if (item.status === "FAILED") failedCount += 1;
-            setProgress({
-              id: progressId,
-              title: "Activating mutual-promotion folder",
-              current,
-              total,
-              successCount,
-              failedCount,
-              message: item.message,
-              iconEmoji: "🤝",
-            });
-          },
-        );
+        const result = await mutualPromotionFoldersApi.activate(folderId, (item, current, streamTotal) => {
+          total = streamTotal;
+          if (item.status === "SCHEDULED" && item.success) successCount += 1;
+          if (item.status === "FAILED") failedCount += 1;
+          setProgress({
+            id: progressId,
+            title: "Activating mutual-promotion folder",
+            current,
+            total,
+            successCount,
+            failedCount,
+            message: item.message,
+            iconEmoji: "🤝",
+          });
+        });
         setProgress({
           id: progressId,
           title: "Mutual-promotion folder activated",
@@ -220,10 +191,7 @@ export function MutualPromotionFolderModals({
           completed: true,
           successCount,
           failedCount: Math.max(1, failedCount),
-          skippedCount: Math.max(
-            0,
-            total - successCount - Math.max(1, failedCount),
-          ),
+          skippedCount: Math.max(0, total - successCount - Math.max(1, failedCount)),
           message: `${successCount} successful · ${Math.max(1, failedCount)} failed`,
           iconEmoji: "🤝",
         });
@@ -233,25 +201,18 @@ export function MutualPromotionFolderModals({
     onSuccess: ({ folder }) => reconcile(folder),
   });
   const cancelMutation = useMutation({
-    mutationFn: (folderId: string) =>
-      mutualPromotionFoldersApi.cancel(folderId),
+    mutationFn: (folderId: string) => mutualPromotionFoldersApi.cancel(folderId),
     onSuccess: (folder) => reconcile(folder),
   });
   const deleteMutation = useMutation({
-    mutationFn: (folderId: string) =>
-      mutualPromotionFoldersApi.remove(folderId),
+    mutationFn: (folderId: string) => mutualPromotionFoldersApi.remove(folderId),
     onSuccess: async ({ id }) => {
-      const deletedFolder =
-        queryClient.getQueryData<MutualPromotionFolderDetail>(
-          mutualPromotionFolderKeys.detail(id, displayCurrency),
-        );
-      queryClient.removeQueries({
-        queryKey: mutualPromotionFolderKeys.detail(id),
-      });
+      const deletedFolder = queryClient.getQueryData<MutualPromotionFolderDetail>(
+        mutualPromotionFolderKeys.detail(id, displayCurrency),
+      );
+      queryClient.removeQueries({ queryKey: mutualPromotionFolderKeys.detail(id) });
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: [...mutualPromotionFolderKeys.all, "list"],
-        }),
+        queryClient.invalidateQueries({ queryKey: [...mutualPromotionFolderKeys.all, "list"] }),
         queryClient.invalidateQueries({
           queryKey: telegramChannelKeys.lists(),
         }),
@@ -261,22 +222,15 @@ export function MutualPromotionFolderModals({
         queryClient.invalidateQueries({
           queryKey: telegramChannelKeys.trafficAttributions(),
         }),
-        ...(deletedFolder?.participants.some(
-          (participant) => participant.expense,
-        )
+        ...(deletedFolder?.participants.some((participant) => participant.expense)
           ? [invalidateMutualPromotionFinance(queryClient, deletedFolder)]
           : []),
       ]);
     },
   });
   const addPostMutation = useMutation({
-    mutationFn: ({
-      folderId,
-      payload,
-    }: {
-      folderId: string;
-      payload: CreateMutualPromotionPostPayload;
-    }) => mutualPromotionFoldersApi.addPost(folderId, payload),
+    mutationFn: ({ folderId, payload }: { folderId: string; payload: CreateMutualPromotionPostPayload }) =>
+      mutualPromotionFoldersApi.addPost(folderId, payload),
     onSuccess: (folder) => reconcile(folder),
   });
   const removePostMutation = useMutation({
@@ -305,13 +259,11 @@ export function MutualPromotionFolderModals({
       folderId: string;
       participantId: string;
       payload: MutualPromotionExpensePayload;
-    }) =>
-      mutualPromotionFoldersApi.upsertExpense(folderId, participantId, payload),
+    }) => mutualPromotionFoldersApi.upsertExpense(folderId, participantId, payload),
     onSuccess: (folder) => reconcile(folder, true),
   });
 
-  const folder =
-    detailQuery.data?.id === selectedFolderId ? detailQuery.data : null;
+  const folder = detailQuery.data?.id === selectedFolderId ? detailQuery.data : null;
   const selectedFolderTitle = flow.kind === "detail" ? flow.title : undefined;
   const mutating =
     activateMutation.isPending ||
@@ -336,40 +288,24 @@ export function MutualPromotionFolderModals({
           open
           folder={editingFolder}
           onBack={!editingFolder ? onBack : undefined}
-          initialDraftId={
-            flow.kind === "create" && !editingFolder
-              ? flow.initialDraftId
-              : undefined
-          }
+          initialDraftId={flow.kind === "create" && !editingFolder ? flow.initialDraftId : undefined}
           timezone={workspaceTimezone}
           channels={channelsQuery.data ?? []}
           accounts={accountsQuery.data ?? []}
-          resourcesLoading={
-            meQuery.isLoading ||
-            channelsQuery.isLoading ||
-            accountsQuery.isLoading
-          }
-          resourcesError={
-            meQuery.isError || channelsQuery.isError || accountsQuery.isError
-          }
+          resourcesLoading={meQuery.isLoading || channelsQuery.isLoading || accountsQuery.isLoading}
+          resourcesError={meQuery.isError || channelsQuery.isError || accountsQuery.isError}
           saving={saveMutation.isPending}
           onClose={() => {
             setFormOpen(false);
             setEditingFolder(null);
             onClose();
           }}
-          onSubmit={(payload) =>
-            saveMutation.mutateAsync(payload).then(() => undefined)
-          }
+          onSubmit={(payload) => saveMutation.mutateAsync(payload).then(() => undefined)}
         />
       ) : null}
 
       <MutualPromotionFolderDetailSkeletonModal
-        open={Boolean(
-          selectedFolderId &&
-          !folder &&
-          (detailQuery.isLoading || detailQuery.isFetching),
-        )}
+        open={Boolean(selectedFolderId && !folder && (detailQuery.isLoading || detailQuery.isFetching))}
         title={selectedFolderTitle}
         onClose={onClose}
       />
@@ -387,67 +323,57 @@ export function MutualPromotionFolderModals({
         </div>
       </Modal>
       {selectedFolderId ? (
-        <MutualPromotionFolderDetailModal
-          key={selectedFolderId ?? "closed"}
-          open={Boolean(selectedFolderId && folder && !inviteLinksEditorOpen)}
-          folder={folder}
-          timezone={workspaceTimezone}
-          accounts={accountsQuery.data ?? []}
-          botConnected={systemBotQuery.data?.connected ?? false}
-          botUsername={systemBotQuery.data?.botUsername ?? null}
-          workspaceId={systemBotQuery.data?.currentWorkspaceId}
-          mutating={mutating}
-          actionError={actionError}
-          onClose={() => {
-            setInviteLinksEditorOpen(false);
-            onClose();
-          }}
-          onEdit={() => {
-            if (!folder) return;
-            if (folder.status !== "DRAFT") {
-              setRenameFolder({ id: folder.id, title: folder.title });
-              setSelectedFolderId(null);
-              return;
-            }
-            setEditingFolder(folder);
+      <MutualPromotionFolderDetailModal
+        key={selectedFolderId ?? "closed"}
+        open={Boolean(selectedFolderId && folder && !inviteLinksEditorOpen)}
+        folder={folder}
+        timezone={workspaceTimezone}
+        accounts={accountsQuery.data ?? []}
+        botConnected={systemBotQuery.data?.connected ?? false}
+        botUsername={systemBotQuery.data?.botUsername ?? null}
+        workspaceId={systemBotQuery.data?.currentWorkspaceId}
+        mutating={mutating}
+        actionError={actionError}
+        onClose={() => {
+          setInviteLinksEditorOpen(false);
+          onClose();
+        }}
+        onEdit={() => {
+          if (!folder) return;
+          if (folder.status !== "DRAFT") {
+            setRenameFolder({ id: folder.id, title: folder.title });
             setSelectedFolderId(null);
-            setFormOpen(true);
-          }}
-          onEditInviteLinks={() => {
-            setInviteLinksEditorOpen(true);
-          }}
-          onActivate={() =>
-            activateMutation
-              .mutateAsync({
-                folderId: folder!.id,
-                expectedTotal: folder!.postCount * folder!.publisherCount,
-              })
-              .then(() => undefined)
+            return;
           }
-          onCancel={() =>
-            cancelMutation.mutateAsync(folder!.id).then(() => undefined)
-          }
-          onAddPost={(payload) =>
-            addPostMutation
-              .mutateAsync({ folderId: folder!.id, payload })
-              .then(() => undefined)
-          }
-          onUpdatePost={(postId, payload) =>
-            updatePostMutation
-              .mutateAsync({ folderId: folder!.id, postId, payload })
-              .then(() => undefined)
-          }
-          onRemovePost={(postId) =>
-            removePostMutation
-              .mutateAsync({ folderId: folder!.id, postId })
-              .then(() => undefined)
-          }
-          onSaveExpense={(participantId, payload) =>
-            expenseMutation
-              .mutateAsync({ folderId: folder!.id, participantId, payload })
-              .then(() => undefined)
-          }
-        />
+          setEditingFolder(folder);
+          setSelectedFolderId(null);
+          setFormOpen(true);
+        }}
+        onEditInviteLinks={() => {
+          setInviteLinksEditorOpen(true);
+        }}
+        onActivate={() =>
+          activateMutation
+            .mutateAsync({
+              folderId: folder!.id,
+              expectedTotal: folder!.postCount * folder!.publisherCount,
+            })
+            .then(() => undefined)
+        }
+        onCancel={() => cancelMutation.mutateAsync(folder!.id).then(() => undefined)}
+        onAddPost={(payload) =>
+          addPostMutation.mutateAsync({ folderId: folder!.id, payload }).then(() => undefined)
+        }
+        onUpdatePost={(postId, payload) =>
+          updatePostMutation.mutateAsync({ folderId: folder!.id, postId, payload }).then(() => undefined)
+        }
+        onRemovePost={(postId) =>
+          removePostMutation.mutateAsync({ folderId: folder!.id, postId }).then(() => undefined)
+        }
+        onSaveExpense={(participantId, payload) =>
+          expenseMutation.mutateAsync({ folderId: folder!.id, participantId, payload }).then(() => undefined)
+        }
+      />
       ) : null}
       <Modal
         open={Boolean(renameFolder)}
@@ -462,26 +388,17 @@ export function MutualPromotionFolderModals({
             aria-label="Folder title"
             value={renameFolder?.title ?? ""}
             onChange={(event) =>
-              setRenameFolder((current) =>
-                current ? { ...current, title: event.target.value } : current,
-              )
+              setRenameFolder((current) => (current ? { ...current, title: event.target.value } : current))
             }
           />
         </FormField>
         <p className="mt-2 text-xs text-neutral-500">
-          This only changes the name. Publications, participants, expenses and
-          invitation statistics stay unchanged.
+          This only changes the name. Publications, participants, expenses and invitation statistics stay
+          unchanged.
         </p>
-        {renameMutation.isError ? (
-          <FormError message="Could not rename the folder." />
-        ) : null}
+        {renameMutation.isError ? <FormError message="Could not rename the folder." /> : null}
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={closeRename}
-            disabled={renameMutation.isPending}
-          >
+          <Button type="button" variant="secondary" onClick={closeRename} disabled={renameMutation.isPending}>
             Cancel
           </Button>
           <Button
@@ -519,23 +436,15 @@ export function MutualPromotionFolderModals({
           <p className="mt-2 text-sm text-amber-300">
             Published and scheduled Telegram copies will be removed first.
           </p>
-          {deleteMutation.isError ? (
-            <FormError message="Could not delete the folder." />
-          ) : null}
+          {deleteMutation.isError ? <FormError message="Could not delete the folder." /> : null}
           <div className="mt-4 flex justify-end gap-2">
-            <Button
-              variant="secondary"
-              disabled={deleteMutation.isPending}
-              onClick={onClose}
-            >
+            <Button variant="secondary" disabled={deleteMutation.isPending} onClick={onClose}>
               Cancel
             </Button>
             <Button
               variant="danger"
               loading={deleteMutation.isPending}
-              onClick={() =>
-                deleteMutation.mutate(flow.folderId, { onSuccess: onClose })
-              }
+              onClick={() => deleteMutation.mutate(flow.folderId, { onSuccess: onClose })}
             >
               Delete folder
             </Button>
