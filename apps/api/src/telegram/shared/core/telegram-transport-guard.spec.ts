@@ -21,6 +21,14 @@ describe('Telegram transport guard', () => {
     ).toThrow(ServiceUnavailableException);
   });
 
+  it('lets only the named local system bot token through the closed transport', () => {
+    const closed = { TELEGRAM_TRANSPORT_DISABLED: 'true', TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: 'local-bot' };
+    expect(() => assertTelegramTransportEnabled(closed, 'local-bot')).not.toThrow();
+    expect(() => assertTelegramTransportEnabled(closed, 'production-bot')).toThrow(ServiceUnavailableException);
+    expect(() => assertTelegramTransportEnabled(closed)).toThrow(ServiceUnavailableException);
+    expect(() => assertTelegramTransportEnabled({ TELEGRAM_TRANSPORT_DISABLED: 'true' }, 'local-bot')).toThrow(ServiceUnavailableException);
+  });
+
   it('refuses every Bot API request before the network is used', async () => {
     process.env.TELEGRAM_TRANSPORT_DISABLED = 'true';
     const fetchSpy = jest.spyOn(globalThis, 'fetch');

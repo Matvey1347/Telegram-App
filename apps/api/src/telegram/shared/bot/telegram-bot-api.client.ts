@@ -365,7 +365,7 @@ export class TelegramBotApiClient {
   }
 
   async downloadFile(token: string, filePath: string, maxBytes: number) {
-    assertTelegramTransportEnabled();
+    assertTelegramTransportEnabled(undefined, token);
     const response = await fetch(
       `https://api.telegram.org/file/bot${token}/${filePath}`,
       { signal: AbortSignal.timeout(15_000) },
@@ -431,7 +431,7 @@ export class TelegramBotApiClient {
     httpMethod: 'GET' | 'POST' = 'POST',
     cancellation?: AbortSignal,
   ): Promise<TResult> {
-    assertTelegramTransportEnabled();
+    assertTelegramTransportEnabled(undefined, token);
     const url = new URL(`https://api.telegram.org/bot${token}/${method}`);
     const timeout = AbortSignal.timeout(15_000);
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
@@ -462,7 +462,7 @@ export class TelegramBotApiClient {
     method: string,
     body: FormData,
   ) {
-    assertTelegramTransportEnabled();
+    assertTelegramTransportEnabled(undefined, token);
     const response = await fetch(
       `https://api.telegram.org/bot${token}/${method}`,
       {

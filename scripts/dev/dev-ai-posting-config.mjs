@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 
 const { parse: parseEnv } = createRequire(new URL("../../apps/api/package.json", import.meta.url))("dotenv");
@@ -138,6 +138,41 @@ export function blankedEnvironment(envFileContents, allowlist = AI_POSTING_ENV_A
   );
 }
 
+/**
+ * The JWT secret survives launcher restarts (stored next to the preview state, mode 600), so a restart,
+ * a rebuild or a refresh no longer signs the developer out. Bot-token encryption stays fresh on every start.
+ */
+export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-local-secrets.json")) {
+  let jwt = "";
+  try {
+    jwt = JSON.parse(readFileSync(file, "utf8")).jwt ?? "";
+  } catch {
+    jwt = "";
+  }
+  if (typeof jwt !== "string" || jwt.length < 32) {
+    jwt = randomBytes(32).toString("base64url");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ jwt }), { mode: 0o600 });
+    chmodSync(file, 0o600);
+  }
+  return { jwt, botEncryption: randomBytes(32).toString("base64") };
+}
+
+/**
+ * Sending a draft "to the bot" needs the dev system bot, never the production one: only the LOCAL bot's token
+ * (and only that token) is let through the otherwise closed Telegram transport. No token in .env, no Telegram.
+ */
+export function localSystemBotEnvironment(envFileContents) {
+  const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN?.trim();
+  if (!token) return {};
+  return {
+    TELEGRAM_SYSTEM_BOT_ENVIRONMENT: "LOCAL",
+    TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: token,
+    TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME?.trim() ?? "",
+    TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: token,
+  };
+}
+
 export function aiPostingEnvironment({
   ports,
   databaseUrl,
@@ -145,6 +180,7 @@ export function aiPostingEnvironment({
   envFileContents = {},
   allowlist = AI_POSTING_ENV_ALLOWLIST,
   testBucket = {},
+  systemBot = {},
   secrets = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") },
 }) {
   const apiOrigin = `http://localhost:${ports.api}`;
@@ -182,6 +218,7 @@ export function aiPostingEnvironment({
       CRM_RUNTIME_PROXY_URL: "",
       INVITE_LINKS_DISCOVERY_ENABLED: "false",
       PRODUCTION_RECOVERY_ENABLED: "false",
+      ...systemBot,
       ...testBucket,
     },
     web: {

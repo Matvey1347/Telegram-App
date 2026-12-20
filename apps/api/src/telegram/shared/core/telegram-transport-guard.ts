@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import {
+  telegramTransportAllowedBotToken,
   telegramTransportDisabled,
   type DeploymentEnvironment,
 } from '../../../config/deployment-config';
@@ -13,7 +14,10 @@ export const TELEGRAM_TRANSPORT_DISABLED_CODE = 'TELEGRAM_TRANSPORT_DISABLED';
  */
 export function assertTelegramTransportEnabled(
   environment?: DeploymentEnvironment,
+  botToken?: string,
 ) {
-  if (telegramTransportDisabled(environment))
-    throw new ServiceUnavailableException(TELEGRAM_TRANSPORT_DISABLED_CODE);
+  if (!telegramTransportDisabled(environment)) return;
+  const allowed = telegramTransportAllowedBotToken(environment);
+  if (botToken && allowed && botToken === allowed) return;
+  throw new ServiceUnavailableException(TELEGRAM_TRANSPORT_DISABLED_CODE);
 }
