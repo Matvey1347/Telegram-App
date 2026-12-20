@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { PromosService } from './promos.service';
 
 describe('PromosService.findAll', () => {
@@ -565,4 +567,82 @@ describe('PromosService.findOne', () => {
     });
     expect(capturedQuery).not.toHaveProperty('include');
   });
+});
+
+describe('PromosService.uploadPromoImage content validation', () => {
+  const config = {
+    get: (key: string) =>
+      ({ B2_KEY_ID: 'k', B2_APP_KEY: 'a', B2_BUCKET_NAME: 'b' })[key],
+  };
+  const make = () =>
+    new PromosService({} as never, {} as never, config as never);
+  const file = (buffer: Buffer, name: string, mimetype: string) =>
+    ({ buffer, size: buffer.length, originalname: name, mimetype }) as never;
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('rejects HTML/SVG bytes with a forged image MIME before any B2 call', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch');
+    for (const body of ['<html><script>1</script></html>', '<svg/>']) {
+      await expect(
+        make().uploadPromoImage(file(Buffer.from(body), 'x.png', 'image/png')),
+      ).rejects.toThrow('Unsupported image content');
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['pixel.png', 'image/png', 'png'],
+    ['pixel.jpg', 'image/jpeg', 'jpg'],
+    ['pixel.webp', 'image/webp', 'webp'],
+  ])(
+    'stores real %s with server type and serves it by public link (in-memory B2)',
+    async (name, mime, ext) => {
+      const stored = new Map<string, { type: string; body: Buffer }>();
+      jest.spyOn(global, 'fetch').mockImplementation((input, init) => {
+        const url = input as string;
+        const ok = (body: unknown) =>
+          Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(body),
+          } as Response);
+        if (url.includes('authorize'))
+          return ok({
+            apiUrl: 'https://api.test',
+            authorizationToken: 't',
+            downloadUrl: 'https://dl.test',
+            accountId: 'acc',
+          });
+        if (url.includes('list_buckets'))
+          return ok({ buckets: [{ bucketId: 'id', bucketName: 'b' }] });
+        if (url.includes('get_upload_url'))
+          return ok({ uploadUrl: 'https://up.test', authorizationToken: 'u' });
+        if (url === 'https://up.test') {
+          const h = init?.headers as Record<string, string>;
+          stored.set(decodeURIComponent(h['X-Bz-File-Name']), {
+            type: h['Content-Type'],
+            body: Buffer.from(init?.body as Uint8Array),
+          });
+          return ok({});
+        }
+        const object = stored.get(url.replace('https://dl.test/file/b/', ''));
+        return Promise.resolve({
+          ok: !!object,
+          headers: new Headers({ 'content-type': object?.type ?? '' }),
+          arrayBuffer: () => Promise.resolve(object?.body),
+        } as unknown as Response);
+      });
+      const bytes = readFileSync(
+        join(__dirname, '../../../common/security/__fixtures__', name),
+      );
+      // forged client name and MIME are ignored
+      const url = await make().uploadPromoImage(
+        file(bytes, 'evil.html', 'text/html'),
+      );
+      expect(url).toMatch(new RegExp(`\\.${ext}$`));
+      const res = await fetch(url);
+      expect(res.headers.get('content-type')).toBe(mime);
+      expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
+    },
+  );
 });

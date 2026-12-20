@@ -66,12 +66,13 @@ export function AiPostingWatermarkPreview({
           <button
             type="button"
             aria-label="Переместить водяной знак"
-            className="pointer-events-auto absolute aspect-square touch-none cursor-grab rounded-full border-2 border-white active:cursor-grabbing"
+            className="pointer-events-auto absolute aspect-square touch-none cursor-grab rounded-full border border-white/70 bg-white/20 shadow-lg shadow-black/30 backdrop-blur-md active:cursor-grabbing"
             style={{
               "--watermark-size": `${settings.size}cqmin`,
               width: "var(--watermark-size)",
               left: `calc((100% - ${settings.size}cqmin) * ${settings.x / 100})`,
               top: `calc((100% - ${settings.size}cqmin) * ${settings.y / 100})`,
+              padding: "calc(var(--watermark-size) * 0.13)",
               opacity: settings.opacity / 100,
             } as CSSProperties}
             onPointerDown={(event) => {

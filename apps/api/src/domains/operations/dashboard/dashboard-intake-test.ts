@@ -11,7 +11,7 @@ import type { PrismaService } from '../../../prisma/prisma.service';
  * channel got there. Only admissions after `since` count. Windows are counted
  * from the channel's own moment.
  */
-export const INTAKE_SAMPLE = 500;
+export const INTAKE_SAMPLE = 100;
 const HOUR = 3_600_000;
 /** Admissions before this moment are history, not part of the test. */
 export const DEFAULT_INTAKE_SINCE = new Date('2026-12-18T00:00:00.000Z');
