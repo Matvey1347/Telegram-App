@@ -4,7 +4,7 @@
 
 ## 1–2. `telegram-invite-campaign.service.ts:82` (`AdCampaign.findUnique`) и `:91` (`AdCampaign.update`)
 
-Вердикт: **не из HTTP; ограничено, с узким остатком, закрыт правкой**.
+Вердикт: **ограничено, с узким остатком, закрыт правкой**. campaignId клиентом не задаётся: HTTP-входы attach, detach и `POST channels/:id/sync/historical` берут workspace из пользователя, фоновые sync — из строки канала.
 
 - Вызывающие: `attachInviteLinkCampaign` (campaign и link выбираются `findFirst` с `workspaceId`, затем равенство канала), `detachInviteLinkCampaign` (link по `workspaceId`; campaignId берётся из самой ссылки), `telegram-invite-sync.service.ts` (campaignId из ссылок, найденных синхронизацией своего канала). Ни один путь не принимает campaignId от клиента без проверки.
 - Пути sync до источника: `finalizeInviteLinkSync` (telegram-invite-sync.service.ts:152, :499) ← `syncHistorical` (telegram-channel-historical-sync.service.ts:155, вызов :358) ← (а) контроллер `POST channels/:id/sync/historical` (telegram-channels.controller.ts:613; `workspaceId` из `user.sub` через канал пользователя), (б) доверенные фоновые источники: `telegram-channel-deep-sync.service.ts:42`, `telegram-channel-import-preparation.service.ts:143`, `telegram-channel-sync.orchestrator.ts:172`; там `workspaceId` берётся из строки самого канала, а не из ввода клиента. После правки пересчёт всё равно ограничен этим `workspaceId`.
