@@ -40,6 +40,22 @@ export type TelegramPublishPostParams = {
 };
 
 type ParsedText = { text: string; entities: Api.TypeMessageEntity[] };
+export class TelegramPartialScheduleError extends Error {
+  readonly scheduledMessageIds: string[];
+
+  constructor(
+    ids: string[],
+    readonly originalError: unknown,
+    readonly cleanupError?: unknown,
+  ) {
+    super(
+      `Telegram scheduled parts require reconciliation: ${ids.join(', ')}; cleanup unconfirmed`,
+      { cause: originalError },
+    );
+    this.scheduledMessageIds = [...ids];
+  }
+}
+
 type PublishDependencies = {
   create: (
     params: TelegramPublishPostParams,
@@ -69,6 +85,7 @@ export function publishTelegramPost(
   deps: PublishDependencies,
   params: TelegramPublishPostParams,
 ) {
+  const messageIds: string[] = [];
   return withTelegramPublicationDeadline({
     timeoutMs: 60_000,
     signal: params.signal,
@@ -214,7 +231,6 @@ export function publishTelegramPost(
         await params.replacement.afterCancel?.();
         checkpoint();
       }
-      const messageIds: string[] = [];
       try {
         if (files.length) {
           const peer = entity as Parameters<TelegramClient['sendFile']>[0];
@@ -271,15 +287,25 @@ export function publishTelegramPost(
               }),
             );
             assertScheduledCancellationAck(deletion, peer, messageIds);
+            messageIds.length = 0;
           } catch (cleanupError) {
-            throw new Error(
-              `Telegram scheduled parts require reconciliation: ${messageIds.join(', ')}; cleanup failed`,
-              { cause: cleanupError },
+            throw new TelegramPartialScheduleError(
+              messageIds,
+              error,
+              cleanupError,
             );
           }
         }
         throw error;
       }
     },
+  }).catch((error: unknown) => {
+    if (
+      params.scheduleAt &&
+      messageIds.length &&
+      !(error instanceof TelegramPartialScheduleError)
+    )
+      throw new TelegramPartialScheduleError(messageIds, error);
+    throw error;
   });
 }

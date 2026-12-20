@@ -148,12 +148,33 @@ describe('prepared native schedule replacement', () => {
     h.params.followupHtmlParts = ['followup'];
     h.deps.sendText.mockRejectedValueOnce(new Error('send failed'));
 
-    await expect(publishTelegramPost(h.deps, h.params)).rejects.toThrow(
-      'Telegram scheduled parts require reconciliation: 202; cleanup failed',
-    );
+    await expect(publishTelegramPost(h.deps, h.params)).rejects.toMatchObject({
+      scheduledMessageIds: ['202'],
+      originalError: expect.objectContaining({ message: 'send failed' }),
+      cleanupError: expect.any(Error),
+    });
     expect(h.invoke).toHaveBeenCalledWith(
       expect.objectContaining({ id: [202] }),
     );
+  });
+
+  it('passes accepted scheduled IDs to the caller when cancellation interrupts the next part', async () => {
+    const h = harness();
+    const controller = new AbortController();
+    h.params.signal = controller.signal;
+    h.params.replacement = undefined;
+    h.params.imageUrls = [];
+    h.params.textHtmlParts = ['first', 'second'];
+    h.deps.sendText
+      .mockResolvedValueOnce({ id: 203 })
+      .mockImplementationOnce(() => {
+        controller.abort();
+        return new Promise(() => undefined);
+      });
+
+    await expect(publishTelegramPost(h.deps, h.params)).rejects.toMatchObject({
+      scheduledMessageIds: ['203'],
+    });
   });
 
   it('does not publish when the resolved broadcast channel no longer grants posting rights', async () => {
