@@ -11,10 +11,14 @@ import { TelegramChannelCatalogService } from './telegram-channel-catalog.servic
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
+import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+
+/** Send operations whose Telegram outcome is not known yet. */
+const UNCERTAIN_SEND_STATUSES = ['STARTED', 'UNKNOWN'];
 
 @Injectable()
 export class TelegramManagedPostDeletionService {
@@ -25,7 +29,36 @@ export class TelegramManagedPostDeletionService {
     private readonly telegramChannelCatalogService: TelegramChannelCatalogService,
     private readonly telegramPostGroupsService: TelegramPostGroupsService,
     private readonly telegramManagedPostPublicationService: TelegramManagedPostPublicationService,
+    private readonly telegramManagedPostReconciliationService: TelegramManagedPostReconciliationService,
   ) {}
+
+  /**
+   * A post with an uncertain send may already be live in Telegram. Deleting it
+   * blindly would drop the send journal (the only evidence) and could republish
+   * or orphan the message. Check Telegram first; only a confirmed publication
+   * lets the delete proceed, anything unclear keeps the post and its journal.
+   */
+  private async confirmedAfterUncertainSend(
+    userId: string,
+    channelId: string,
+    postId: string,
+  ): Promise<boolean> {
+    try {
+      const verified =
+        await this.telegramManagedPostReconciliationService.verifyManagedPostTelegramId(
+          userId,
+          channelId,
+          postId,
+          true,
+        );
+      return (
+        verified.status === TelegramManagedPostStatus.PUBLISHED &&
+        verified.telegramIdVerificationStatus === 'VERIFIED'
+      );
+    } catch {
+      return false;
+    }
+  }
 
   async deleteManagedPostsBatch(
     userId: string,
@@ -65,7 +98,7 @@ export class TelegramManagedPostDeletionService {
 
     for (const [offset, postId] of postIds.entries()) {
       const index = offset + 1;
-      const post = postById.get(postId);
+      let post = postById.get(postId);
       if (!post) {
         await this.appendBulkResult(
           results,
@@ -82,6 +115,42 @@ export class TelegramManagedPostDeletionService {
           onProgress,
         );
         continue;
+      }
+      let confirmedPublished = false;
+      const uncertainSends =
+        await this.prisma.telegramManagedPostSendOperation.count({
+          where: {
+            postId: post.id,
+            workspaceId,
+            status: { in: UNCERTAIN_SEND_STATUSES },
+          },
+        });
+      if (uncertainSends) {
+        confirmedPublished = await this.confirmedAfterUncertainSend(
+          userId,
+          channelId,
+          post.id,
+        );
+        const refreshed = confirmedPublished
+          ? await this.prisma.telegramManagedPost.findFirst({
+              where: { id: post.id, workspaceId, telegramChannelId: channelId },
+              include: { telegramChannel: true },
+            })
+          : null;
+        if (!refreshed) {
+          await this.appendBulkResult(
+            results,
+            this.skippedBulkItem(
+              post,
+              index,
+              total,
+              'Telegram has not confirmed the send result; the post and its send evidence are kept',
+            ),
+            onProgress,
+          );
+          continue;
+        }
+        post = refreshed;
       }
       const previousStatus = post.status;
       try {
@@ -109,6 +178,14 @@ export class TelegramManagedPostDeletionService {
               workspaceId,
               status: previousStatus,
               deliveryClaimOwner: cancellation ?? null,
+              // A send that became uncertain after the check keeps the post.
+              ...(confirmedPublished
+                ? {}
+                : {
+                    sendOperations: {
+                      none: { status: { in: UNCERTAIN_SEND_STATUSES } },
+                    },
+                  }),
             },
           });
         });
