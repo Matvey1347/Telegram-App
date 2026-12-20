@@ -1,5 +1,6 @@
 "use client";
 
+import { DealPricingFields, pricingDraft, useDealPricing } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useState } from "react";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
@@ -25,6 +26,7 @@ import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
 const AMOUNT_PATTERN = /^(\d+(\.\d*)?|\.\d+)$/;
 
 type SaveDraft = {
+  pricing?: import("@/lib/features/growth/telegram-ad-sales-api").DealPricing;
   placements: Array<{
     id: string;
     expectedUpdatedAt?: string;
@@ -139,6 +141,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [returnType, setReturnType] = useState<SaveDraft["returnType"]>("UNSPECIFIED");
   const [returnComment, setReturnComment] = useState("");
   // Explicit owner choice: the whole deal is free (all prices and payments become 0).
+  const [priceDraft, setPriceDraft] = useState(() => pricingDraft(sourceSale));
+  const pricing = useDealPricing(sourceSale, priceDraft);
   const [freeDeal, setFreeDeal] = useState(false);
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
@@ -170,6 +174,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setSelectedAdvertiserId(sourceSale.advertiserId);
     setReturnType(sourceSale.returnType ?? "UNSPECIFIED");
     setReturnComment(sourceSale.returnComment ?? "");
+    setPriceDraft(pricingDraft(sourceSale));
     setFreeDeal(false);
     setSelectedId(null);
     setSharedPostOpen(false);
@@ -316,6 +321,10 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     });
     setError("");
     try {
+      if (pricing.error) throw new Error(pricing.error);
+      if (pricing.pricing && (freeDeal || paymentsToSave.length || placementsToSave.some((draft) =>
+        toNumber(draft.agreedPrice) !== toNumber(sale.placements.find(p => p.id === draft.id)?.agreedPrice)
+      ))) throw new Error(pricing.conflict);
       if (stale) throw new Error("This deal changed while you were editing. Reload the latest deal before saving.");
       if (placementsToSave.some((item) => !isValidZonedDateTimeInput(item.date, item.time)) ||
           paymentsToSave.some((item) => !resolvePaymentTime(item.paidDate, item.paidTime, paymentTimezone))) {
@@ -367,6 +376,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         buyerContact: buyerContact.trim(),
         returnType,
         returnComment: returnComment.trim() || null,
+        ...(pricing.pricing ? { pricing: pricing.pricing } : {}),
         ...(freeDeal ? { freeDeal: true } : {}),
         advertiserId: selectedAdvertiserId,
         placements: placementsToSave.map((p) => {
@@ -500,7 +510,12 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           buyerContact={buyerContact}
           freeDeal={freeDeal}
           refundsPaidDeal={refundsPaidDeal}
-          onFreeDeal={setFreeDeal}
+          onFreeDeal={pricing.leads ? undefined : setFreeDeal}
+          pricingField={<DealPricingFields draft={priceDraft} onChange={(next) => {
+            setPriceDraft(next);
+            setError("");
+          }} disabled={freeDeal || saving} currency={currency} total={pricing.total} receiptChanges={pricing.receiptChanges} />}
+          pricingTotal={pricing.total}
           returnField={<AdSaleReturnField type={returnType} comment={returnComment} onType={setReturnType} onComment={setReturnComment} />}
           selectedAdvertiserId={selectedAdvertiserId}
           selectedClient={

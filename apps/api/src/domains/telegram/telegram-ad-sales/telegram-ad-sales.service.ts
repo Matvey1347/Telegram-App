@@ -45,6 +45,7 @@ import {
   CreateTelegramAdSaleDto,
   CreateTelegramAdSalePlacementDto,
   CreateTelegramAdSalePaymentDto,
+  ConvertDealDto,
   PayLeadsDto,
   CreatePlacementManagedPostDto,
   PublishPlacementDto,
@@ -271,7 +272,6 @@ export class TelegramAdSalesService {
   updateChannelPricing(userId: string, channelId: string, dto: UpdateTelegramAdChannelPricingDto) {
     return catalogAndPolicy.updateChannelPricing(this.operations, userId, channelId, dto);
   }
-
   private async ensurePlacementBelongsToSale(
     workspaceId: string,
     saleId: string,
@@ -291,7 +291,6 @@ export class TelegramAdSalesService {
       throw new NotFoundException('Telegram ad sale placement not found');
     return placement;
   }
-
   private async resolvePrimaryCurrency(workspaceId: string) {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId },
@@ -300,7 +299,6 @@ export class TelegramAdSalesService {
     if (!workspace) throw new NotFoundException('Workspace not found');
     return workspace.primaryCurrency;
   }
-
   private async resolveRateToPrimary(
     workspaceId: string,
     fromCurrency: string,
@@ -565,7 +563,6 @@ export class TelegramAdSalesService {
   getSale(userId: string, id: string) {
     return saleRecords.getSale(this.operations, userId, id);
   }
-
   getSaleForDisplay(workspaceId: string, id: string, currency?: string) {
     return saleRecords.getSaleForDisplay(
       this.operations,
@@ -593,6 +590,9 @@ export class TelegramAdSalesService {
   }
   updatePlacement(userId: string, saleId: string, placementId: string, dto: UpdateTelegramAdSalePlacementDto) {
     return placementEditing.updatePlacement(this.operations, userId, saleId, placementId, dto);
+  }
+  convertDeal(userId: string, saleId: string, dto: ConvertDealDto) {
+    return payments.convertDeal(this.operations, userId, saleId, dto);
   }
   payLeads(userId: string, dto: PayLeadsDto, memberId?: string) {
     return payments.payLeads(this.operations, userId, dto, memberId);

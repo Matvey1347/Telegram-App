@@ -9,6 +9,7 @@ import {
   mapPlacement,
 } from './telegram-ad-sales-sale-projections';
 import {
+  convertDeal,
   createPayment,
   payLeads,
   updatePayment,
@@ -277,6 +278,85 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       ]);
     } finally {
       await f.cleanup();
+    }
+  });
+
+  it('converts a funded deal without reposting cash and edits the same receipt on repricing', async () => {
+    const {
+      user,
+      account,
+      sale,
+      placement,
+      paidAt,
+      operationSet,
+      cleanup,
+      workspaceId,
+    } = await fixture();
+    try {
+      const ops = operationSet(db);
+      await createPayment(ops, user.id, sale.id, {
+        accountId: account.id,
+        currency: 'PLN',
+        amount: 100,
+        paidAt: paidAt.toISOString(),
+        allocations: [{ placementId: placement.id, amount: 100 }],
+      });
+      const receipt = () =>
+        db.telegramAdSalePayment.findFirstOrThrow({
+          where: { workspaceId },
+          include: { transaction: true, allocations: true },
+        });
+      const before = await receipt();
+      const convert = (count: number, expectedAmount = 100) =>
+        convertDeal(ops, user.id, sale.id, {
+          dealKind: 'LEADS',
+          unitPrice: 12.5,
+          count,
+          expectedAmount,
+        });
+      await convert(8);
+      expect(await receipt()).toEqual(before);
+      const stored = () => ops.getSaleDetails(workspaceId, sale.id);
+      expect(await stored()).toMatchObject({
+        dealKind: 'LEADS',
+        leadCount: 8,
+        leadUnitPrice: new Prisma.Decimal(12.5),
+      });
+      await db.account.update({
+        where: { id: account.id },
+        data: { isActive: false },
+      });
+      await expect(convert(10)).rejects.toThrow('Account not found');
+      expect(Number((await stored()).placements[0].agreedPrice)).toBe(100);
+      expect((await stored()).leadCount).toBe(8);
+      expect(await receipt()).toEqual(before);
+      await db.account.update({
+        where: { id: account.id },
+        data: { isActive: true },
+      });
+      await convert(6);
+      const edited = await receipt();
+      expect(edited.id).toBe(before.id);
+      expect(edited.transactionId).toBe(before.transactionId);
+      expect(Number(edited.transaction!.amount)).toBe(75);
+      expect(Number(edited.transaction!.amountInPrimaryCurrency)).toBe(18.75);
+      expect(Number(edited.amount)).toBe(75);
+      expect(Number(edited.allocations[0].amount)).toBe(75);
+      expect(Number((await stored()).placements[0].agreedPrice)).toBe(75);
+      await expect(convert(9)).rejects.toBeInstanceOf(ConflictException);
+      await convertDeal(ops, user.id, sale.id, {
+        dealKind: 'PLACEMENT',
+        expectedAmount: 75,
+      });
+      expect(await stored()).toMatchObject({
+        dealKind: 'PLACEMENT',
+        leadCount: null,
+        leadUnitPrice: null,
+      });
+      expect(await receipt()).toEqual(edited);
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(1);
+    } finally {
+      await cleanup();
     }
   });
 

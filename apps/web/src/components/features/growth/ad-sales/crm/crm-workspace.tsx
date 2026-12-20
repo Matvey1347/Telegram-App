@@ -109,7 +109,6 @@ export function CrmWorkspace({
             canViewInbox={hasCrmView}
             canViewSales={canViewSales}
             canViewSettings={hasCrmView}
-            inboxUnread={unread.data?.inbox}
           />
         </div>}
         {surface.kind === "settings" ? (
@@ -130,7 +129,6 @@ export function CrmWorkspace({
                 canViewInbox={hasCrmView}
                 canViewSales={canViewSales}
                 canViewSettings={hasCrmView}
-                inboxUnread={unread.data?.inbox}
                 inboxLayout
                 threadOpen={Boolean(surface.conversationId)}
               />
