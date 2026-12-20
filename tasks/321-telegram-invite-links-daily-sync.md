@@ -3,7 +3,7 @@ id: 321
 title: Ежедневная синхронизация ссылок Telegram
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 321
 depends: []
 links: слова владельца 2026-12-19; issue #1075
