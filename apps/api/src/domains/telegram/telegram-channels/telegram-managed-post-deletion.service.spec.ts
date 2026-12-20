@@ -27,7 +27,9 @@ function setup(opts: {
       findFirst: jest.fn().mockResolvedValue(opts.refreshed ?? null),
     },
     telegramManagedPostSendOperation: {
-      count: jest.fn().mockResolvedValue(opts.uncertainOps),
+      groupBy: jest
+        .fn()
+        .mockResolvedValue(opts.uncertainOps ? [{ postId: 'p1' }] : []),
     },
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) =>
       Promise.resolve(fn(tx)),
@@ -109,7 +111,17 @@ describe('TelegramManagedPostDeletionService uncertain send outcome', () => {
     });
     expect(result.results[0].action).toBe('DELETED');
     expect(tx.telegramManagedPost.delete).toHaveBeenCalledWith({
-      where: expect.objectContaining({ id: 'p1', status: 'PUBLISHED' }),
+      where: expect.objectContaining({
+        id: 'p1',
+        status: 'PUBLISHED',
+        // a send that starts after the check still blocks the delete
+        sendOperations: {
+          none: {
+            status: { in: ['STARTED', 'UNKNOWN'] },
+            updatedAt: { gt: expect.any(Date) },
+          },
+        },
+      }),
     });
   });
 

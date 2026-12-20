@@ -92,6 +92,19 @@ export class TelegramManagedPostDeletionService {
       include: { telegramChannel: true },
     });
     const postById = new Map(posts.map((post) => [post.id, post]));
+    // One query for the whole batch; the final delete re-checks atomically.
+    const uncertainPostIds = new Set(
+      (
+        await this.prisma.telegramManagedPostSendOperation.groupBy({
+          by: ['postId'],
+          where: {
+            postId: { in: postIds },
+            workspaceId,
+            status: { in: UNCERTAIN_SEND_STATUSES },
+          },
+        })
+      ).map((row) => row.postId),
+    );
     const total = postIds.length;
     const results: BulkActionResultItem[] = [];
     const affectedGroupIds = new Set<string>();
@@ -117,15 +130,10 @@ export class TelegramManagedPostDeletionService {
         continue;
       }
       let confirmedPublished = false;
-      const uncertainSends =
-        await this.prisma.telegramManagedPostSendOperation.count({
-          where: {
-            postId: post.id,
-            workspaceId,
-            status: { in: UNCERTAIN_SEND_STATUSES },
-          },
-        });
+      let checkStartedAt = new Date();
+      const uncertainSends = uncertainPostIds.has(post.id);
       if (uncertainSends) {
+        checkStartedAt = new Date();
         confirmedPublished = await this.confirmedAfterUncertainSend(
           userId,
           channelId,
@@ -179,13 +187,15 @@ export class TelegramManagedPostDeletionService {
               status: previousStatus,
               deliveryClaimOwner: cancellation ?? null,
               // A send that became uncertain after the check keeps the post.
-              ...(confirmedPublished
-                ? {}
-                : {
-                    sendOperations: {
-                      none: { status: { in: UNCERTAIN_SEND_STATUSES } },
-                    },
-                  }),
+              // After a confirmation only sends that started later block it.
+              sendOperations: {
+                none: {
+                  status: { in: UNCERTAIN_SEND_STATUSES },
+                  ...(confirmedPublished
+                    ? { updatedAt: { gt: checkStartedAt } }
+                    : {}),
+                },
+              },
             },
           });
         });
