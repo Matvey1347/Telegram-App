@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
@@ -219,7 +219,7 @@ describe("AdCampaignsTable admission view analytics", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
-  it("renders exact batch uplift, estimated active and activation", () => {
+  it("renders exact batch uplift, estimated active and activation", async () => {
     const { container } = renderTable([
       campaign({
         admissionViewAnalytics: {
@@ -273,8 +273,12 @@ describe("AdCampaignsTable admission view analytics", () => {
     expect(screen.getByText(/\+185/)).toBeInTheDocument();
     expect(screen.getByText(/185 \/ 500/)).toBeInTheDocument();
     expect(screen.getByText(/Activation 37.0%/)).toBeInTheDocument();
-    // С ≥2 точками рендерится слот лениво загружаемого спарклайна.
-    expect(container.querySelector(".h-14.w-24")).not.toBeNull();
+    // С ≥2 точками лениво загруженный спарклайн реально рендерит график.
+    await waitFor(() =>
+      expect(
+        container.querySelector(".h-14.w-24 .recharts-responsive-container"),
+      ).not.toBeNull(),
+    );
   });
 
   it("renders bootstrap batch as reconstructed observed growth", () => {
