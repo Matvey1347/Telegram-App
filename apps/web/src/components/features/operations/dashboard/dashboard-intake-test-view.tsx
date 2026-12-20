@@ -15,13 +15,13 @@ import { intakeLeaders, type IntakeWindowKey } from "./dashboard-intake-rank";
 const WINDOWS: Array<{ key: IntakeWindowKey; ru: string; en: string }> = [
   {
     key: "day1",
-    ru: "Первый день после 500 заявок",
-    en: "First day after 500 requests",
+    ru: "Первый день после",
+    en: "First day after",
   },
   {
     key: "week",
-    ru: "Первая неделя после 500 заявок",
-    en: "First week after 500 requests",
+    ru: "Первая неделя после",
+    en: "First week after",
   },
 ];
 
@@ -67,7 +67,7 @@ function WindowTable({
   return (
     <div className="space-y-1">
       <h4 className="text-sm font-medium text-neutral-300">
-        {ru ? label.ru : label.en}
+        {`${ru ? label.ru : label.en} ${data.sample} ${ru ? "заявок" : "requests"}`}
       </h4>
       <div className="overflow-auto rounded-lg border border-neutral-800">
         <table className="w-full min-w-[340px] text-sm">
@@ -118,7 +118,7 @@ function WindowTable({
   );
 }
 
-/** Test 2: three channels, 500 admitted requests each; start is automatic. */
+/** Compare channels after each reaches the API sample. */
 export function IntakeTest({ ru }: { ru: boolean }) {
   const query = useQuery({
     queryKey: dashboardKeys.intakeTest(),
@@ -129,7 +129,7 @@ export function IntakeTest({ ru }: { ru: boolean }) {
   return (
     <div className="space-y-3">
       <h3 className="font-medium text-neutral-200">
-        {ru ? "Тест: впуск 500 заявок" : "Test: Admit 500 requests"}
+        {data ? (ru ? `Тест: впуск ${data.sample} заявок` : `Test: Admit ${data.sample} requests`) : (ru ? "Тест впуска заявок" : "Admission test")}
       </h3>
       {query.isLoading ? (
         <Skeleton className="h-32 w-full" />
