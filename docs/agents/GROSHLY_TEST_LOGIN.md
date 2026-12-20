@@ -16,8 +16,17 @@ Verifier-агенты входят в прод Groshly (`https://groshly.nexeloq
 3. Бот подтверждает вход, страница получает cookie; скрипт проверяет, что
    `telegramUser.username` профиля равен тестовому логину из `.env.users`
    (секция «test профиль»), иначе падает и ничего не сохраняет.
-4. `storageState` пишется в `~/.config/nexeloq-agents/groshly-test-storage.json`
-   (0600, вне репозитория). Вывод: `OK, залогинен как тестовый админ <имя>`.
+4. `storageState` пишется атомарно (временный файл 0600, rename) в
+   `~/.config/nexeloq-agents/groshly-test-storage.json`; путь внутри репозитория
+   и symlink отклоняются. Вывод: `OK, залогинен как тестовый админ <имя>`.
+5. Отправленное сообщение с токеном удаляется через CRM
+   (`message-actions` DELETE с revoke), чтобы токен не оставался в истории.
+
+Доверенные значения (тестовый username, workspace Test, бот `Groshly_bot` и его
+Telegram id, origin сайта и API) зашиты в скрипте: `.env.users` не может
+перенаправить вход. Команда уходит только в чат этого аккаунта с этим ботом,
+проверка идёт до отправки. Ошибки выводятся только своими фиксированными
+текстами, без тел ответов, токенов, паролей и cookie.
 
 ## Использование
 
@@ -27,8 +36,7 @@ node tools/agents/groshly-test-login.mjs
 
 В Playwright: `browser.newContext({ storageState: <путь выше> })` и дальше
 открывать `https://groshly.nexeloq.com/`. Один вход занимает около 15 секунд.
-Переменные (необязательные): `GROSHLY_URL`, `NEXELOQ_API_URL`, `ENV_USERS_FILE`,
-`GROSHLY_STORAGE`. Нужен Google Chrome и `pnpm install` (зависимость
+Переопределений через переменные окружения нет. Нужен Google Chrome и `pnpm install` (зависимость
 `playwright-core`).
 
 ## Протухшая сессия или ошибка
@@ -41,6 +49,8 @@ node tools/agents/groshly-test-login.mjs
   `{"crmSendEnabled":true}` (на проде включено 2026-12-21).
 - `No Test workspace CRM chat ...`: аккаунт @tgManage770 не подключён или в CRM
   нет диалога с ботом Groshly; это блокер для координатора, не чините из БД.
+- `CLEANUP FAILED: delete CRM message ...`: удалите указанное сообщение в CRM
+  workspace Test (чат @tgManage770 с Groshly) штатным удалением с revoke.
 - `Session is not the test admin`: остановитесь и сообщите координатору;
   сессия не сохраняется.
 
