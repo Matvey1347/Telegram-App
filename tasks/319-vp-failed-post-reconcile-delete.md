@@ -3,7 +3,7 @@ id: 319
 title: ВП: безопасная сверка с Telegram и удаление FAILED/UNKNOWN постов
 project: nexeloq
 stage: 1
-status: done
+status: accepting
 order: 319
 depends: [303]
 links: слова владельца 2026-12-19; cross-promotion-plans
@@ -17,4 +17,4 @@ estimate: 2
 
 ## Локальная приёмка — 2026-12-20
 
-Прод не трогали (пост с STARTED/UNKNOWN создать там нельзя без записи в прод-БД). Интеграционный spec `telegram-managed-post-deletion.postgres.integration.spec.ts`: реальная локальная Postgres 17 (одноразовый кластер, все миграции применены), Telegram-сверка замокана; Claims/ScheduleAdmission/transport не менялись. Покрыто: (а) подтверждённый пост с STARTED/UNKNOWN отправкой удаляется вместе с журналом; (б) неясный результат и ошибка проверки оставляют пост и запись `TelegramManagedPostSendOperation` без изменений; (в) FAILED без отправок удаляется без обращения к Telegram и не затрагивает соседний неясный пост. Проверка на мутацию: без сверки 5 из 6 тестов падают. Запуск: `PUBLICATION_TEST_DATABASE_URL=… pnpm --filter api exec jest telegram-managed-post-deletion` (в CI идёт в общем jest). Рисков дубля/потери поста не найдено.
+Подтверждено локально интеграционным spec на реальной Postgres. На проде НЕ проверялось: пост со STARTED/UNKNOWN там не создать без записи в прод-БД, что запрещено; прод-приёмка остаётся за агентом на доступном сценарии. Интеграционный spec `telegram-managed-post-deletion.postgres.integration.spec.ts`: реальная локальная Postgres 17 (одноразовый кластер, все миграции применены), Telegram-сверка замокана; Claims/ScheduleAdmission/transport не менялись. Покрыто: (а) подтверждённый пост с STARTED/UNKNOWN отправкой удаляется вместе с журналом; (б) неясный результат и ошибка проверки оставляют пост и запись `TelegramManagedPostSendOperation` без изменений; (в) FAILED без отправок удаляется без обращения к Telegram и не затрагивает соседний неясный пост. Проверка на мутацию: без сверки 5 из 6 тестов падают. Запуск: `PUBLICATION_TEST_DATABASE_URL=… pnpm --filter api exec jest telegram-managed-post-deletion` (в CI идёт в общем jest). Рисков дубля/потери поста не найдено.
