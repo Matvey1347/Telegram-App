@@ -121,6 +121,7 @@ export const messages = {
   "telegram.posts.editorComponents.preview.channel": "канал",
   "telegram.posts.editorComponents.preview.copy": "копировать",
   "telegram.posts.editorComponents.preview.copyCode": "Копировать код",
+  "telegram.posts.editorComponents.preview.loadExternalImage": "Загрузить внешнее изображение с сайта",
   "telegram.posts.editorComponents.preview.empty": "Начните вводить текст или загрузите изображения, чтобы увидеть публикацию.",
   "telegram.posts.editorComponents.preview.internalPostLink": "Ссылка на внутреннюю публикацию",
   "telegram.posts.editorComponents.preview.leaveComment": "Оставить комментарий",
