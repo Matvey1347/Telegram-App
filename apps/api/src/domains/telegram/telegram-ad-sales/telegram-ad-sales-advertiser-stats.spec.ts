@@ -132,6 +132,23 @@ describe('recalculateAdvertiserStats', () => {
     expect(calls).toBeLessThan(50);
   });
 
+  it('counts fully paid non-completed sales as purchases, not partially paid or unpriced ones', async () => {
+    const at = (day: number) => new Date(Date.UTC(2026, 1, day));
+    const draft = (day: number, agreed: number | null, paid: number): Sale => ({
+      status: TelegramAdSaleStatus.DRAFT,
+      createdAt: at(day),
+      placements: [{ agreedPrice: agreed === null ? null : D(agreed) }],
+      payments: paid ? [{ amount: D(paid), amountInPrimaryCurrency: D(paid) }] : [],
+    });
+    const sales = [draft(1, 100, 100), draft(2, 100, 60), draft(3, null, 50), draft(4, 100, 150)];
+    const { data } = await run(sales);
+    expect(data).toEqual(reference(sales));
+    expect(data.firstPurchaseAt).toEqual(at(1));
+    expect(data.lastPurchaseAt).toEqual(at(4));
+    expect(data.repeatCustomerAt).toEqual(at(4));
+    expect(data.completedSalesCount).toBe(0);
+  });
+
   it('handles an advertiser without sales', async () => {
     const { data } = await run([]);
     expect(data).toEqual(reference([]));
