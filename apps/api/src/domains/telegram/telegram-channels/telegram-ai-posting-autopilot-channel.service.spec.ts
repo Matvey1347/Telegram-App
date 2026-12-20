@@ -407,6 +407,27 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(attempted).toBeLessThanOrEqual(20);
   });
 
+  it('spends at most twice the requested attempts when only one draft per portion survives', async () => {
+    const { service, prisma, calendar, generator, testRuns } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
+      autopilotLastSummary: { batchRequest: { count: 10 } },
+    });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(145);
+    generator.generate.mockReset().mockImplementation((_u, _c, count: number) => Promise.resolve({
+      generated: [{ imageUrl: 's', mediaReadiness: 'READY' }],
+      failures: Array.from({ length: count - 1 }, () => ({ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' })), runId: 't', version: 1,
+    }));
+    let saved = 0;
+    testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
+      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: `s-${saved++}` })) }));
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0)).toBe(20);
+    expect(result.generated).toBeGreaterThan(0);
+    expect(result.generated).toBeLessThan(10);
+  });
+
   it('stops an owner batch at twice the requested attempts even if every draft is rejected', async () => {
     const { service, prisma, calendar, generator } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
