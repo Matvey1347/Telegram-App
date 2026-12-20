@@ -111,6 +111,7 @@ describe('TelegramAiPostingContentModelService', () => {
       telegramAiPostingRubric: table('rubric'),
       telegramAiPostingSphere: table('sphere'),
       telegramAiPostingLength: table('length'),
+      telegramAiPostingRubricLength: { createMany: jest.fn() },
     } as any;
     const configuration = {
       spheres: [
