@@ -81,4 +81,40 @@ describe('TelegramAiPostingContentModelService', () => {
     ]);
     expect(result.rubrics.map((r: any) => [r.id, r.sphereId])).toEqual([['r', 'c']]);
   });
+  it('saves the same UUID hierarchy for two channels against a store with a global primary key', async () => {
+    const store = new Map<string, any>();
+    const table = (kind: string) => ({
+      deleteMany: jest.fn(async ({ where }: any) => {
+        for (const [key, row] of store) if (key.startsWith(`${kind}:`) && row.telegramChannelId === where.telegramChannelId) store.delete(key);
+      }),
+      createMany: jest.fn(async ({ data }: any) => {
+        for (const row of data) {
+          if (store.has(`${kind}:${row.id}`)) throw new Error('Unique constraint failed on id');
+          store.set(`${kind}:${row.id}`, row);
+        }
+      }),
+      create: jest.fn(async ({ data }: any) => {
+        if (store.has(`${kind}:${data.id}`)) throw new Error('Unique constraint failed on id');
+        store.set(`${kind}:${data.id}`, { ...data, lengths: [] });
+      }),
+    });
+    const tx = {
+      telegramAiPostingIdea: { upsert: jest.fn() },
+      telegramAiPostingRubric: table('rubric'),
+      telegramAiPostingSphere: table('sphere'),
+      telegramAiPostingLength: table('length'),
+    } as any;
+    const configuration = {
+      spheres: [
+        { id: 'uuid-child', parentId: 'uuid-parent', name: 'Child' },
+        { id: 'uuid-parent', parentId: null, name: 'Parent', tier: 'PRIMARY' },
+      ],
+      rubrics: [{ id: 'uuid-rubric', name: 'Rubric', sphereId: 'uuid-child' }],
+    };
+    const service = new TelegramAiPostingContentModelService();
+    await service.replace(tx, 'workspace', 'channel-a', configuration);
+    await expect(service.replace(tx, 'workspace', 'channel-b', configuration)).resolves.toBeUndefined();
+    await service.replace(tx, 'workspace', 'channel-a', configuration);
+    expect([...store.keys()].filter((key) => key.startsWith('sphere:'))).toHaveLength(4);
+  });
 });
