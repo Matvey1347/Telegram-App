@@ -178,6 +178,7 @@ export class TelegramInviteSyncService {
     for (const [index, campaignId] of campaignIds.entries()) {
       await this.telegramInviteCampaignService.recalculateCampaignMetricsById(
         campaignId,
+        params.workspaceId,
       );
       const processedCampaigns = index + 1;
       if (

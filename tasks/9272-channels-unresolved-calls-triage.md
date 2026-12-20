@@ -3,7 +3,7 @@ id: 9272
 title: Tenant isolation каналы: разобрать 3 неразобранных вызова и исправить при дыре
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 7
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-channels.md (раздел «Не разобрано»)
