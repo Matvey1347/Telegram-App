@@ -13,6 +13,7 @@ export function AdSaleModalSummary({
   scheduleGroups,
   dateLabel,
   externalChannelOwner,
+  leadsLabel,
   financeSkipped,
   amount,
   currency,
@@ -25,6 +26,7 @@ export function AdSaleModalSummary({
   placementCount?: number;
   dateLabel?: string;
   externalChannelOwner?: string;
+  leadsLabel?: string;
   financeSkipped: boolean;
   amount: number;
   currency: string;
@@ -88,7 +90,7 @@ export function AdSaleModalSummary({
           <p className="text-xs text-neutral-500">Sale total</p>
         ) : null}
         <p className="mt-1 text-2xl font-semibold text-white">
-          {financeSkipped ? "Free" : formattedAmount}
+          {financeSkipped ? leadsLabel ?? "Free" : formattedAmount}
         </p>
       </div>
       {submissionError ? (
