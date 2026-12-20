@@ -107,7 +107,7 @@ useEffect(() => {
       pathname.startsWith("/ad-sales/pricing") ||
       pathname.startsWith("/ad-sales/analytics")
     ) {
-      router.replace(tabRouteMap.calendar);
+      router.replace(tabRouteMap.sales);
     }
   }, [pathname, router]);
 const { data: settings } = useQuery({

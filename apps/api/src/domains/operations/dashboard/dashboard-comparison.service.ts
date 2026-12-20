@@ -8,6 +8,7 @@ import type {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { readChannelRequestPrices } from './dashboard-comparison-campaign-price';
 import { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
 import { readBotRequestConversion } from './dashboard-bot-request-conversion';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
@@ -252,6 +253,7 @@ export class DashboardComparisonService {
         channels: period.channels.map((channel) => ({
           ...channel,
           metrics: valueMetrics(channel.metrics),
+          actualRequestPrice: convert(channel.actualRequestPrice ?? null),
           ratingInputs: channel.ratingInputs && {
             ...channel.ratingInputs,
             cpm: convert(channel.ratingInputs.cpm),
@@ -362,6 +364,7 @@ export class DashboardComparisonService {
       sales,
       botRequestConversion,
       estimates,
+      requestPrices,
     ] = await Promise.all([
       access.finance
         ? this.financial(
@@ -414,6 +417,12 @@ export class DashboardComparisonService {
             now,
           )
         : new Map(),
+      access.advertising && canReadChannelBreakEven(access)
+        ? readChannelRequestPrices(this.prisma, workspaceId, channelIds, {
+            from: instantRange.from,
+            to: instantRange.to,
+          })
+        : new Map<string, number | null>(),
     ]);
     const rows = channels.map(({ id, title, photoUrl, ratingInputs }) => {
       const followers = movement.find((row) => row.channelId === id);
@@ -443,6 +452,7 @@ export class DashboardComparisonService {
           : null,
         metrics,
         estimate: estimates.get(id),
+        actualRequestPrice: requestPrices.get(id) ?? null,
       };
     });
     const losses = measuredSum(rows.map(({ metrics }) => metrics.unsubscribed));

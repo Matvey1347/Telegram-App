@@ -133,7 +133,7 @@ describe("TelegramChannelAdSalesSection", () => {
       screen.getByRole("link", { name: "Open full module" }),
     ).toHaveAttribute(
       "href",
-      "/ad-sales/analytics?channelId=channel-1",
+      "/ad-sales/sales",
     );
     expect(
       screen.getByText("Recommended price").parentElement?.parentElement,
