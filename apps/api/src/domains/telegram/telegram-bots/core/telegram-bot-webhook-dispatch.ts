@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ForbiddenException,
-  NotFoundException,
   type Logger,
 } from '@nestjs/common';
 import {
@@ -41,8 +40,12 @@ export async function dispatchTelegramBotWebhook(
 ) {
   const startedAt = Date.now();
   const entry = await dependencies.registry.resolve(runtimeId, environment);
-  if (!entry) throw new NotFoundException('Telegram bot runtime not found');
-  assertWebhook(dependencies.encryption, entry, secretHeader);
+  if (
+    !entry ||
+    !isWebhookAuthorized(dependencies.encryption, entry, secretHeader)
+  ) {
+    throw new ForbiddenException('Invalid Telegram webhook secret');
+  }
   if (update.update_id == null) {
     throw new BadRequestException('Telegram update_id is required');
   }
@@ -152,22 +155,21 @@ async function claimUpdate(
   }
 }
 
-function assertWebhook(
+function isWebhookAuthorized(
   encryption: TokenEncryptionService,
   entry: RegisteredTelegramBotRuntime,
   candidate: string | undefined,
 ) {
   const { runtime } = entry;
   if (
+    !candidate ||
     (runtime.runtimeStatus !== TelegramBotRuntimeStatus.ACTIVE &&
       runtime.runtimeStatus !== TelegramBotRuntimeStatus.STARTING) ||
     !runtime.botIntegration.isActive ||
     runtime.botIntegration.applicationType === TelegramBotApplicationType.NONE
   ) {
-    throw new ForbiddenException('Telegram bot runtime is not active');
+    return false;
   }
-  if (!candidate)
-    throw new ForbiddenException('Invalid Telegram webhook secret');
   const actual = Buffer.from(candidate);
   const credentials = [
     {
@@ -195,10 +197,10 @@ function assertWebhook(
       expected.length === actual.length &&
       timingSafeEqual(expected, actual)
     ) {
-      return;
+      return true;
     }
   }
-  throw new ForbiddenException('Invalid Telegram webhook secret');
+  return false;
 }
 
 function updateType(update: TelegramBotWebhookUpdate) {
