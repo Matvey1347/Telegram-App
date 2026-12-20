@@ -9,7 +9,7 @@
 - Вызывающие: `attachInviteLinkCampaign` (campaign и link выбираются `findFirst` с `workspaceId`, затем равенство канала), `detachInviteLinkCampaign` (link по `workspaceId`; campaignId берётся из самой ссылки), `telegram-invite-sync.service.ts` (campaignId из ссылок, найденных синхронизацией своего канала). Ни один путь не принимает campaignId от клиента без проверки.
 - Записи `TelegramInviteLink.adCampaignId`: `replaceCampaignInviteLinks` (growth, links фильтруются по `workspaceId`, campaign своего workspace), attach выше. Прямая запись чужой кампании кодом не найдена.
 - Остаток: схема (`schema.prisma:4177`) связывает ссылку и кампанию по одному id, workspace не равны на уровне БД, поэтому исторические ссылки с чужим workspace не исключены. Утечки данных нет (метод ничего не возвращает наружу, кроме обновления своей кампании), но метрики кампании A могли бы считаться по ссылкам workspace B.
-- Правка: `recalculateCampaignMetricsById` считает только ссылки с `workspaceId` кампании. Тест: `telegram-invite-campaign.service.spec.ts` (два workspace).
+- Правка: `recalculateCampaignMetricsById(campaignId, workspaceId)` читает кампанию только своего workspace (чужая → `null`, без записи) и считает только ссылки этого workspace; detach, attach и sync передают workspace вызывающего пути. Тест: `telegram-invite-campaign.service.spec.ts` (два workspace).
 
 ## 3. `telegram-managed-post-schedule-intent.service.ts:311` (`accountBusy`, `TelegramManagedPost.findFirst`)
 

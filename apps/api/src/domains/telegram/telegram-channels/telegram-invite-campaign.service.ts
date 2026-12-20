@@ -51,7 +51,7 @@ export class TelegramInviteCampaignService {
           data: { adCampaignId: campaign.id },
         },
       );
-    await this.recalculateCampaignMetricsById(campaign.id);
+    await this.recalculateCampaignMetricsById(campaign.id, workspaceId);
     return updated;
   }
 
@@ -74,23 +74,27 @@ export class TelegramInviteCampaignService {
         },
       );
     if (link.adCampaignId)
-      await this.recalculateCampaignMetricsById(link.adCampaignId);
+      await this.recalculateCampaignMetricsById(link.adCampaignId, workspaceId);
     return updated;
   }
 
-  async recalculateCampaignMetricsById(campaignId: string) {
-    const campaign = await this.prisma.adCampaign.findUnique({
-      where: { id: campaignId },
+  async recalculateCampaignMetricsById(
+    campaignId: string,
+    workspaceId: string,
+  ) {
+    // A campaign of another workspace is never recalculated from here.
+    const campaign = await this.prisma.adCampaign.findFirst({
+      where: { id: campaignId, workspaceId },
     });
     if (!campaign) return null;
     const links = await this.prisma.telegramInviteLink.findMany({
       // A historic link of another workspace never feeds this campaign.
-      where: { adCampaignId: campaignId, workspaceId: campaign.workspaceId },
+      where: { adCampaignId: campaignId, workspaceId },
       select: { joinedCount: true, requestedCount: true },
     });
     const joinedCount = sumInviteLinkJoinedSubscribers(links);
     return this.prisma.adCampaign.update({
-      where: { id: campaignId },
+      where: { id: campaign.id },
       data: {
         joinedCount,
         leftCount: null,

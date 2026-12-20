@@ -1,8 +1,11 @@
 import { TelegramInviteCampaignService } from './telegram-invite-campaign.service';
 
-// Seam: PrismaService mock. Two workspaces: a link of workspace B that points
-// at a campaign of workspace A (historic row) must not feed A's metrics.
+// Seam: PrismaService mock with two workspaces. A historic link of workspace B
+// pointing at a campaign of workspace A must neither feed nor rewrite A.
 describe('TelegramInviteCampaignService.recalculateCampaignMetricsById', () => {
+  const campaigns = [
+    { id: 'c1', workspaceId: 'A', priceInPrimaryCurrency: 50 },
+  ];
   const links = [
     { workspaceId: 'A', joinedCount: 5, requestedCount: 0 },
     { workspaceId: 'B', joinedCount: 100, requestedCount: 0 },
@@ -10,18 +13,16 @@ describe('TelegramInviteCampaignService.recalculateCampaignMetricsById', () => {
   const build = () => {
     const prisma = {
       adCampaign: {
-        findUnique: jest.fn().mockResolvedValue({
-          id: 'c1',
-          workspaceId: 'A',
-          priceInPrimaryCurrency: 50,
-        }),
+        findFirst: jest.fn().mockImplementation(async ({ where }) =>
+          campaigns.find(
+            (c) => c.id === where.id && c.workspaceId === where.workspaceId,
+          ) ?? null,
+        ),
         update: jest.fn().mockImplementation(async (a) => a),
       },
       telegramInviteLink: {
         findMany: jest.fn().mockImplementation(async ({ where }) =>
-          links.filter(
-            (l) => !where.workspaceId || l.workspaceId === where.workspaceId,
-          ),
+          links.filter((l) => l.workspaceId === where.workspaceId),
         ),
       },
     };
@@ -35,16 +36,20 @@ describe('TelegramInviteCampaignService.recalculateCampaignMetricsById', () => {
 
   it('counts only links of the campaign workspace', async () => {
     const { prisma, service } = build();
-    await service.recalculateCampaignMetricsById('c1');
-    expect(prisma.telegramInviteLink.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { adCampaignId: 'c1', workspaceId: 'A' },
-      }),
-    );
+    await service.recalculateCampaignMetricsById('c1', 'A');
     expect(prisma.adCampaign.update).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: { id: 'c1' },
         data: expect.objectContaining({ joinedCount: 5, cpa: 10 }),
       }),
     );
+  });
+
+  it('does not read or update a campaign of another workspace', async () => {
+    const { prisma, service } = build();
+    const result = await service.recalculateCampaignMetricsById('c1', 'B');
+    expect(result).toBeNull();
+    expect(prisma.adCampaign.update).not.toHaveBeenCalled();
+    expect(prisma.telegramInviteLink.findMany).not.toHaveBeenCalled();
   });
 });
