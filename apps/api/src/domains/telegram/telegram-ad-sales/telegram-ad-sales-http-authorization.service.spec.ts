@@ -31,6 +31,18 @@ describe('Telegram Ad Sales HTTP financial authorization', () => {
     };
   }
 
+  it('restricts a batch payment to editable sales and requires payment access', async () => {
+    const keys = ['adSales.sales.view', 'adSales.sales.editOwn'];
+    await expect(fixture(keys).service.paymentScope('user')).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      fixture([...keys, 'adSales.sales.registerPayment']).service.paymentScope(
+        'user',
+      ),
+    ).resolves.toEqual({ assignedMemberId: 'member' });
+  });
+
   it('requires registerPayment in addition to edit permission', async () => {
     const { service, findFirst } = fixture([
       'adSales.sales.view',

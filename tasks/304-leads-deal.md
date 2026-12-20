@@ -3,10 +3,10 @@ id: 304
 title: Сделки на заявки — модель и создание
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 304
 depends: []
-links: слова владельца 2026-12-19
+links: слова владельца 2026-12-19; PR #1031
 origin: owner
 estimate: 4
 ---

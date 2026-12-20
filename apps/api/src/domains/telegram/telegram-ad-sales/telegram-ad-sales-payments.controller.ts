@@ -15,6 +15,7 @@ import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import {
   ChangeTelegramAdSaleCurrencyDto,
   CreateTelegramAdSalePaymentDto,
+  PayLeadsDto,
   DeleteTelegramAdSalePaymentQueryDto,
   UpdateTelegramAdSalePaymentDto,
   VoidTelegramAdSalePaymentDto,
@@ -32,6 +33,12 @@ export class TelegramAdSalesPaymentsController {
     private readonly paymentDeletion: TelegramAdSalePaymentDeletionService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
   ) {}
+
+  @Post('pay-leads')
+  async payLeads(@CurrentUser() user: JwtUser, @Body() dto: PayLeadsDto) {
+    const scope = await this.access.paymentScope(user.sub);
+    return this.service.payLeads(user.sub, dto, scope.assignedMemberId);
+  }
 
   @Post(':saleId/payments')
   async createPayment(

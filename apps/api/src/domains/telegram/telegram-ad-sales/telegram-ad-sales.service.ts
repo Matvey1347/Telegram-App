@@ -45,6 +45,7 @@ import {
   CreateTelegramAdSaleDto,
   CreateTelegramAdSalePlacementDto,
   CreateTelegramAdSalePaymentDto,
+  PayLeadsDto,
   CreatePlacementManagedPostDto,
   PublishPlacementDto,
   RecommendTelegramAdPolicyDto,
@@ -218,11 +219,6 @@ export class TelegramAdSalesService {
   }
   private mapPlacement(placement: any) {
     return saleProjections.mapPlacement(this.operations, placement);
-  }
-  private mapPayment(
-    payment: Parameters<typeof saleProjections.mapPayment>[1],
-  ) {
-    return saleProjections.mapPayment(this.operations, payment);
   }
   private mapSale(sale: any) {
     return saleProjections.mapSale(this.operations, sale);
@@ -598,6 +594,9 @@ export class TelegramAdSalesService {
   updatePlacement(userId: string, saleId: string, placementId: string, dto: UpdateTelegramAdSalePlacementDto) {
     return placementEditing.updatePlacement(this.operations, userId, saleId, placementId, dto);
   }
+  payLeads(userId: string, dto: PayLeadsDto, memberId?: string) {
+    return payments.payLeads(this.operations, userId, dto, memberId);
+  }
   createPayment(userId: string, saleId: string, dto: CreateTelegramAdSalePaymentDto) {
     return payments.createPayment(this.operations, userId, saleId, dto);
   }
@@ -745,7 +744,8 @@ export class TelegramAdSalesService {
       mapAdvertiserActivity: (...args: Parameters<TelegramAdSalesService['mapAdvertiserActivity']>) => service.mapAdvertiserActivity(...args),
       mapAdvertiserContact: (...args: Parameters<TelegramAdSalesService['mapAdvertiserContact']>) => service.mapAdvertiserContact(...args),
       mapAdvertiserTask: (...args: Parameters<TelegramAdSalesService['mapAdvertiserTask']>) => service.mapAdvertiserTask(...args),
-      mapPayment: (...args: Parameters<TelegramAdSalesService['mapPayment']>) => service.mapPayment(...args),
+      mapPayment: (payment: Parameters<typeof saleProjections.mapPayment>[1]) =>
+        saleProjections.mapPayment(undefined, payment),
       mapPlacement: (...args: Parameters<TelegramAdSalesService['mapPlacement']>) => service.mapPlacement(...args),
       mapPolicy: (...args: Parameters<TelegramAdSalesService['mapPolicy']>) => service.mapPolicy(...args),
       mapProduct: (...args: Parameters<TelegramAdSalesService['mapProduct']>) => service.mapProduct(...args),
