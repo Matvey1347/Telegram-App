@@ -121,7 +121,7 @@ export function CrossPromotionPlanCard({
             </div>
           ) : null}
           <div className={`flex shrink-0 items-center gap-1 ${ownPromotion ? "col-start-2 row-start-1 justify-self-end lg:col-start-4" : ""}`}>
-            <MutualPromotionFolderStatusBadge status={plan.status} />
+            {!plan.additionInterrupted && <MutualPromotionFolderStatusBadge status={plan.status} />}
             <div className="pointer-events-auto">
               <CardActionsMenu label={`Actions for ${plan.title}`}>
               {canEdit ? (
@@ -131,7 +131,7 @@ export function CrossPromotionPlanCard({
                   onClick={() => onEdit(plan)}
                 />
               ) : null}
-              {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob ? (
+              {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob && !plan.additionInterrupted ? (
                 <CardMenuAction
                   label="Continue scheduling"
                   icon={<RefreshCw size={16} />}
@@ -174,7 +174,11 @@ export function CrossPromotionPlanCard({
         ) : null}
       </div>
 
-      {plan.activeJob ? (
+      {plan.additionInterrupted ? (
+        <p role="alert" className="pointer-events-none relative mx-4 mt-3 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-200">
+          {i18n?.t("ads.vp_addition_interrupted") ?? "Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation."}
+        </p>
+      ) : plan.activeJob ? (
         <WorkspaceJobProgress summary={plan.activeJob} className="pointer-events-none relative mx-4 mt-3" />
       ) : plan.status === "DRAFT" ? (
         <div

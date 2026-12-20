@@ -15,6 +15,8 @@ export type ScheduledTaskExecutionResult = {
   summary?: string | null;
   skipped?: boolean;
   details?: unknown;
+  /** Unfinished work: the scheduled occurrence repeats after this pause, not at the next schedule slot. */
+  continueAfterMs?: number;
 };
 
 export type ScheduledTaskDefinition = {

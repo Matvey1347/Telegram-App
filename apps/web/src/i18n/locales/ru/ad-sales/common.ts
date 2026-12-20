@@ -55,6 +55,7 @@ const messages = {
   "ads.vp_peak_requests": "Пик заявок",
   "ads.vp_joined_via_link": "Вступили по ссылке",
   "ads.promotion_posts_kept": "Посты остаются опубликованными",
+  "ads.vp_addition_interrupted": "Добавление партнёрского поста прервалось. Пост мог уйти в Telegram. Требуется сверка с Telegram; повтор недоступен до сверки.",
   "ads.promotion_type": "Тип продвижения",
   "ads.promotion_mutual_title": "Взаимопиар",
   "ads.promotion_mutual_help": "Обмен рекламой с другим каналом или партнёром.",

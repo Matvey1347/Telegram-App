@@ -3,7 +3,7 @@ id: 319
 title: ВП: безопасная сверка с Telegram и удаление FAILED/UNKNOWN постов
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 319
 depends: [303]
 links: слова владельца 2026-12-19; cross-promotion-plans
