@@ -15,6 +15,7 @@ export type TelegramAdSalesPriceAllocationShare = {
 export function allocateTelegramAdSalesTotalPrice(
   total: number,
   targets: TelegramAdSalesPriceAllocationTarget[],
+  options: { enforceMinimumShare?: boolean } = {},
 ): TelegramAdSalesPriceAllocationShare[] {
   if (!Number.isFinite(total) || total <= 0) {
     throw new Error("Total price must be positive");
@@ -66,7 +67,8 @@ export function allocateTelegramAdSalesTotalPrice(
   }
   // Enforce the 0.01 minimum: each zeroed share takes one minor unit from the
   // currently largest share (ties: earliest in input order), keeping the sum.
-  for (const target of base) {
+  // `enforceMinimumShare: false` reproduces pre-#342 prices for idempotent replay.
+  for (const target of options.enforceMinimumShare === false ? [] : base) {
     if (target.minorUnits > 0) continue;
     const donor = base.reduce((best, candidate) =>
       candidate.minorUnits > best.minorUnits ? candidate : best,

@@ -32,7 +32,10 @@ export function normalizeCheckoutPayment(
     : payment;
 }
 
-export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
+export function checkoutAgreedPrices(
+  dto: CheckoutIntent,
+  options: { enforceMinimumShare?: boolean } = {},
+): number[] {
   if (dto.dealKind === 'LEADS') {
     const priced = dto.placements.some((item) => (item.agreedPrice ?? 0) !== 0);
     if (dto.priceAllocation || priced) {
@@ -58,6 +61,7 @@ export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
         key: `${placement.telegramChannelId}:${index}`,
         weight: placement.recommendedPrice,
       })),
+      options,
     ).map((share) => share.amount);
   } catch (error) {
     throw new BadRequestException(
@@ -93,6 +97,10 @@ export function assertCheckoutReplayMatches(
   generatedPaymentTimestamp = false,
 ): void {
   const prices = checkoutAgreedPrices(dto);
+  // Deals saved before the 0.01 minimum share rule keep their old prices.
+  const legacyPrices = checkoutAgreedPrices(dto, {
+    enforceMinimumShare: false,
+  });
   const remaining = [...sale.placements];
   const placementsMatch =
     dto.placements.length === remaining.length &&
@@ -103,7 +111,8 @@ export function assertCheckoutReplayMatches(
           new Date(saved.scheduledAt).getTime() ===
             new Date(requested.scheduledAt).getTime() &&
           saved.currency === requested.currency &&
-          decimal(saved.agreedPrice).equals(prices[index]) &&
+          (decimal(saved.agreedPrice).equals(prices[index]) ||
+            decimal(saved.agreedPrice).equals(legacyPrices[index])) &&
           (saved.telegramAdProductId ?? null) ===
             (requested.telegramAdProductId ?? null) &&
           (saved.telegramChannelNetworkId ?? null) ===
