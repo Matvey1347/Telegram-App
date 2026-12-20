@@ -31,10 +31,16 @@ export const isCritical = (task) => /публикац|расписан|фина�
 // only for these classes; everything else closes after local acceptance and a smoke check.
 export const needsProdAcceptance = (task) =>
   /публикац|расписан|claim|клейм|транспорт|телеграм|telegram|(?:^|[^а-я])бот|mtproto|webhook|вебхук|миграц|бэкфил|backfill|деньг|валют|сделк|платеж|платёж|баланс|долг|деплой|deploy|railway|инфраструктур|cron|переменн|реклам|planning|schedul|payment|billing|invoice|интеграци|не воспроизвод/i.test(`${task.title ?? ""} ${task.body ?? ""}`);
-export const tierFor = (lane, task, critical = isCritical(task)) =>
-  lane === "verify" ? "standard" : critical ? "critical" : Number(task.estimate) <= 1 ? "quick" : "standard";
+// Owner 2026-12-20: spend Codex limits harder. A retried task (attempts >= 1)
+// stays on Codex with a stronger model tier and a rewritten brief; only the
+// second retry goes to Claude.
+export const tierFor = (lane, task, critical = isCritical(task), attempts = 0) =>
+  lane === "verify" ? "standard" : critical ? "critical" : attempts >= 1 ? "complex" : Number(task.estimate) <= 1 ? "quick" : "standard";
 
-export const preferFor = (index, critical, attempts = 0) => (attempts > 0 || (!critical && index % 2 === 0) ? ["--prefer", "claude"] : []);
+// Owner 2026-12-20: Codex limits are much bigger than Claude's; only every
+// fourth non-critical first launch prefers Claude, a first retry stays on
+// Codex (stronger tier, see tierFor), the second retry goes to Claude.
+export const preferFor = (index, critical, attempts = 0) => (attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
@@ -100,7 +106,9 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
 
 const SMOKE_PREFACE = "Ты только проверяющий: код не правь. Задача не из классов обязательной прод-приёмки и уже принята локально. Сделай только дымовую проверку: версия деплоя из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health) содержит коммит PR (git merge-base --is-ancestor <коммит PR> <SHA деплоя>) и приложение открывается. Данные на проде не создавай; общие инструкции выше про тестовые данные и preflight на прод к этой задаче не относятся. Если проверка прошла, поставь status: done и пересобери roadmap; если нет, верни в in_progress с описанием.";
 
-export function brief(lane, task, sha) {
+const RETRY_PREFACE = "ПОВТОРНЫЙ ЗАПУСК: прошлая попытка остановилась без PR или результата. «Невозможно» и «нужен ответ» здесь почти всегда неверно. Задача переписана: сначала git status/log и открытые PR по задаче, потом одним непрерывным ходом доведи до PR и зелёного CI; блокер обходи (локальная приёмка и тестовый пользователь НЕ блокеры PR, приёмку сделает верификатор). Не пиши план вместо работы.";
+export function brief(lane, task, sha, attempts = 0) {
+  if (attempts >= 1 && lane !== "verify") return `${RETRY_PREFACE}\n\n${brief(lane, task, sha, 0)}`;
   if (lane === "verify" && !needsProdAcceptance(task)) return `${COMMON}\n\nРежим: verify. ${SMOKE_PREFACE}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
   return `${COMMON}\n\nРежим: ${lane}. ${PREFACE[lane]}${lane === "verify" ? ` HEAD main: ${sha} (это не версия деплоя). Версию на проде бери из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health): приёмка допустима, если SHA деплоя содержит коммит с кодом этой задачи (git merge-base --is-ancestor <коммит PR> <SHA деплоя>); коммиты после него только с docs/tasks деплоя не требуют. Для production:acceptance-preflight строки каналов уже выгружены координатором (SELECT-only, без чатов и токенов) в ~/.config/nexeloq-agents/preflight-channels.json: передай этот файл в --channels, доступ к БД не нужен и не запрашивай. Сейчас там два приватных тестовых канала workspace Test («Test Hi Bot» и «Test 2», оба без публичного username): --required-channels 2 допустим. Задачи Groshly без каналов: --required-channels 1 тоже допустим, проверяй версию деплоя; Groshly-проверки только тестовым админом из .env.users, в личном Groshly владельца ничего не создавай.` : ""}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
 }
@@ -227,9 +235,9 @@ async function tickUnlocked({ dryRun = false } = {}) {
     const dir = join(STATE_DIR, "briefs");
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${lane}-${task.id}.md`);
-    writeFileSync(file, brief(lane, task, sha));
+    writeFileSync(file, brief(lane, task, sha, state[`n:${entry}`] ?? 0));
     const critical = isCritical(task);
-    const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical),
+    const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, state[`n:${entry}`] ?? 0),
       ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, state[`n:${entry}`] ?? 0),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];

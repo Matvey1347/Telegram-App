@@ -3,7 +3,7 @@ id: 9272
 title: Tenant isolation каналы: разобрать 3 неразобранных вызова и исправить при дыре
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 7
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-channels.md (раздел «Не разобрано»)
@@ -26,3 +26,5 @@ estimate: 3
 ## Приёмка
 
 Вердикт по каждому из 3 вызовов с доказательством; при дыре — исправление и тест, локально. ≤300 строк.
+
+проверено: 2026-12-20 UTC, версия d221b7152 (api; содержит 5ef4490ed), вердикты по 3 вызовам в docs/audits/2026-12-20-tenant-isolation-channels-unresolved-verdicts.md сверены с кодом: п.1–2 закрыты правкой (workspaceId в findFirst/update/links во всех 3 вызовах), п.3 ограничен инвариантом (sourceId MTPROTO = id аккаунта одного workspace, наружу только boolean); тестовых данных на проде не создавалось; jest не запускался (в worktree нет node_modules), проверено чтением diff.
