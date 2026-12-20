@@ -6,7 +6,7 @@ stage: 1
 status: accepting
 order: 307
 depends: [247]
-links: слова владельца 2026-12-19; задача 247
+links: слова владельца 2026-12-19; задача 247; PR #1023
 origin: owner
 estimate: 1
 ---
