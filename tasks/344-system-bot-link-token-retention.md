@@ -4,7 +4,7 @@ title: System Bot: удалять истёкшие ссылки привязки
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: reviewing
 order: 344
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-database.md database-04
