@@ -2,6 +2,7 @@ import {
   parseTelegramAiPostingTopics,
   readTelegramAiPostingPlannedForms,
   telegramAiPostingPlanPrompt,
+  telegramAiPostingPlanRetryInstruction,
 } from './telegram-ai-posting-topic-plan';
 
 describe('AI Posting topic plan visual form', () => {
@@ -33,5 +34,19 @@ describe('AI Posting topic plan visual form', () => {
     expect(readTelegramAiPostingPlannedForms(JSON.stringify({ topics: ['Перша тема тут', 'Друга тема тут'] }), 2)).toEqual([undefined, undefined]);
     expect(readTelegramAiPostingPlannedForms(reply, 2)).toEqual([]);
     expect(readTelegramAiPostingPlannedForms('not json', 1)).toEqual([]);
+  });
+
+  it('shows the assigned form to the planner even when no sphere, rubric or length is assigned', () => {
+    const prompt = telegramAiPostingPlanPrompt({}, context, '', 1, [], selections, [], ['landscape']);
+    expect(prompt).toContain('ASSIGNMENTS');
+    expect(prompt).toContain('"visual":"landscape"');
+  });
+
+  it('keeps the retry correction consistent with the object shape', () => {
+    const retry = telegramAiPostingPlanRetryInstruction(3);
+    expect(retry).toContain('exactly 3 unique topics');
+    expect(retry).toContain('JSON shape requested above');
+    expect(retry).not.toContain('unique strings');
+    expect(retry).not.toContain('no other keys');
   });
 });

@@ -38,6 +38,7 @@ import {
   telegramAiPostingPlanningContextText,
   telegramAiPostingPlanPrompt,
   parseTelegramAiPostingTopics,
+  telegramAiPostingPlanRetryInstruction,
   readTelegramAiPostingPlannedForms,
 } from './telegram-ai-posting-topic-plan';
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
@@ -485,7 +486,7 @@ export class TelegramAiPostingGeneratorService {
           try {
             const reply = await invoke('planning', 'TELEGRAM_POSTING_PLAN', attempt === 1
               ? prompt
-              : `${prompt}\nThe previous plan was invalid or repeated an existing topic. Use different subjects and exactly ${count} unique strings, in assignment order, with no other keys or prose.`, attempt);
+              : `${prompt}${telegramAiPostingPlanRetryInstruction(count)}`, attempt);
             const proposed = parseTelegramAiPostingTopics(reply, count);
             if (holiday) proposed[count - 1] = holiday.topic;
             const distinct = new Set(known);
