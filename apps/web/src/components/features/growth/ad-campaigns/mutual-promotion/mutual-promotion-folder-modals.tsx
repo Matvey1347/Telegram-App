@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -20,7 +21,6 @@ import {
 } from "@/lib/query-keys";
 import { Button, ErrorState, FormError, FormField, Input, Modal } from "@/components/ui/primitives";
 import { MutualPromotionFolderFormModal } from "./mutual-promotion-folder-form-modal";
-import { MutualPromotionFolderDetailModal } from "./mutual-promotion-folder-detail-modal";
 import { MutualPromotionFolderDetailSkeletonModal } from "./mutual-promotion-folder-detail-skeleton-modal";
 import { MutualPromotionInviteLinksEditor } from "./mutual-promotion-invite-links-editor";
 import { useAppToast } from "@/providers/toast-provider";
@@ -29,6 +29,15 @@ import {
   invalidateMutualPromotionFinance,
   reconcileMutualPromotionFolder,
 } from "./mutual-promotion-finance-cache";
+
+// Модалка тянет recharts: грузим только при открытии.
+const MutualPromotionFolderDetailModal = dynamic(
+  () =>
+    import("./mutual-promotion-folder-detail-modal").then(
+      (m) => m.MutualPromotionFolderDetailModal,
+    ),
+  { ssr: false, loading: () => null },
+);
 
 export type PromotionFolderFlow =
   | { kind: "create"; initialDraftId?: string | null }
@@ -313,6 +322,7 @@ export function MutualPromotionFolderModals({
           </Button>
         </div>
       </Modal>
+      {selectedFolderId ? (
       <MutualPromotionFolderDetailModal
         key={selectedFolderId ?? "closed"}
         open={Boolean(selectedFolderId && folder && !inviteLinksEditorOpen)}
@@ -364,6 +374,7 @@ export function MutualPromotionFolderModals({
           expenseMutation.mutateAsync({ folderId: folder!.id, participantId, payload }).then(() => undefined)
         }
       />
+      ) : null}
       <Modal
         open={Boolean(renameFolder)}
         onClose={closeRename}

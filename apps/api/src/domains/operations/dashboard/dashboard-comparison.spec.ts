@@ -228,7 +228,7 @@ describe('dashboard comparison', () => {
       },
       telegramChannel: {
         findMany: jest.fn().mockResolvedValue([
-          { id: 'a', title: 'First', photoUrl: null },
+          { id: 'a', title: 'First', photoUrl: null, syncIncludeChannelStats: false },
           { id: 'b', title: 'Second', photoUrl: null },
           { id: 'c', title: 'No native graph', photoUrl: null },
         ]),
@@ -264,6 +264,7 @@ describe('dashboard comparison', () => {
       dateTo: '2026-10-07',
     });
     expect(result.periods[0].channels[0].metrics.unsubscribed).toBe(-21);
+    expect(result.periods[0].channels[0].channelStatsSyncEnabled).toBe(false);
     expect(result.periods[0].overall).toMatchObject({
       unsubscribed: -24,
       reach24: 275,

@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useMemo, useState } from "react";
+import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import {
@@ -44,6 +46,8 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
+  const t = useOptionalI18n()?.t;
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const { pushToast } = useAppToast();
   const displayCurrency = useFinanceValuationCurrency();
 
@@ -121,7 +125,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
                   type="button"
                   variant="danger"
                   disabled={deleteMutation.isPending}
-                  onClick={() => deleteMutation.mutate()}
+                  onClick={() => setConfirmDelete(true)}
                 >
                   Delete
                 </Button>
@@ -218,6 +222,14 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
           onSubmit={(payload) => updateMutation.mutate(payload)}
         />
       ) : null}
+      <ConfirmActionModal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        entityName={t?.("common.confirm.deleteNetwork.question", { name: network?.name ?? "" }) ?? `delete network ${network?.name ?? ""}`.trim()}
+        label={t?.("common.confirm.deleteNetwork.label") ?? "Delete"}
+        description={t?.("common.confirm.deleteNetwork.description") ?? "Channels stay connected; only the network is removed."}
+        onConfirm={() => deleteMutation.mutateAsync()}
+      />
     </>
   );
 }

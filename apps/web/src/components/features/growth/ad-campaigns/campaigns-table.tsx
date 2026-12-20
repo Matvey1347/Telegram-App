@@ -1,19 +1,40 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
-import { CampaignAdmissionViewAnalyticsModal } from "@/components/features/growth/ad-campaigns/campaign-admission-view-analytics-modal";
-import { CampaignInviteLinkHistoryModal } from "@/components/features/growth/ad-campaigns/campaign-invite-link-history-modal";
 import { PromoPreviewModal } from "@/components/features/growth/ad-campaigns/promo-preview-modal";
 import { displayCampaignTitleWithDate } from "./campaign-display-title";
 import { useCampaignText } from "./use-campaign-text";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { InviteLinkPreviewModal } from "@/components/features/telegram/telegram/invite-link-preview-modal";
 import { inviteLinkCreatorFallback } from "@/lib/features/telegram/telegram-invite-link-creator";
 import { TelegramInviteLinkCreatorAvatar as SharedInviteLinkCreatorAvatar } from "@/components/features/telegram/telegram/telegram-invite-link-creator-avatar";
 import type { AdCampaign, AdCampaignInviteLinkRefreshProgress, Promo, TelegramChannel, TelegramInviteLink } from "@/lib/api";
 import { AdCampaignRowActions } from "./ad-campaign-row-actions";
 import { effectiveCampaignKpiStatus, campaignMetrics } from "./campaign-performance-metrics";
 import { KpiTooltip, PerformanceCell } from "./campaign-performance-cell";
+
+// Модалки с графиками тянут recharts: грузим только при открытии.
+const CampaignAdmissionViewAnalyticsModal = dynamic(
+  () =>
+    import("./campaign-admission-view-analytics-modal").then(
+      (m) => m.CampaignAdmissionViewAnalyticsModal,
+    ),
+  { ssr: false, loading: () => null },
+);
+const CampaignInviteLinkHistoryModal = dynamic(
+  () =>
+    import("./campaign-invite-link-history-modal").then(
+      (m) => m.CampaignInviteLinkHistoryModal,
+    ),
+  { ssr: false, loading: () => null },
+);
+const InviteLinkPreviewModal = dynamic(
+  () =>
+    import("@/components/features/telegram/telegram/invite-link-preview-modal").then(
+      (m) => m.InviteLinkPreviewModal,
+    ),
+  { ssr: false, loading: () => null },
+);
 
 function InviteLinkCreatorAvatar({
   inviteLink,
@@ -261,10 +282,12 @@ function InviteLinkList({
           +{hiddenCount}
         </button>
       ) : null}
-      <InviteLinkPreviewModal
-        inviteLink={previewLink}
-        onClose={() => setPreviewLink(null)}
-      />
+      {previewLink ? (
+        <InviteLinkPreviewModal
+          inviteLink={previewLink}
+          onClose={() => setPreviewLink(null)}
+        />
+      ) : null}
     </>
   );
 
@@ -630,14 +653,18 @@ export function AdCampaignsTable({
           top={kpiTooltip.top}
         />
       ) : null}
-      <CampaignInviteLinkHistoryModal
-        campaign={historyCampaign}
-        onClose={() => setHistoryCampaign(null)}
-      />
-      <CampaignAdmissionViewAnalyticsModal
-        campaign={admissionAnalyticsCampaign}
-        onClose={() => setAdmissionAnalyticsCampaign(null)}
-      />
+      {historyCampaign ? (
+        <CampaignInviteLinkHistoryModal
+          campaign={historyCampaign}
+          onClose={() => setHistoryCampaign(null)}
+        />
+      ) : null}
+      {admissionAnalyticsCampaign ? (
+        <CampaignAdmissionViewAnalyticsModal
+          campaign={admissionAnalyticsCampaign}
+          onClose={() => setAdmissionAnalyticsCampaign(null)}
+        />
+      ) : null}
     </>
   );
 }
