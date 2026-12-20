@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { readLocalObject } from '@api/common/object-storage/local-object-storage';
 import {
   normalizeTelegramPostButtonRows,
   normalizeTelegramButtonUrl,
@@ -79,7 +80,14 @@ export async function sendTelegramSystemBotPostPreview(input: {
       parse_mode: 'HTML',
       reply_markup: replyMarkup,
     };
-    if (media.kind === 'PHOTO') {
+    // The local stack stores media on localhost, which Telegram cannot fetch: upload those bytes instead of a URL.
+    const localPhoto = media.kind === 'PHOTO'
+      ? readLocalObject({ get: (name) => process.env[name] }, media.url)
+      : null;
+    if (media.kind === 'PHOTO' && localPhoto) {
+      const sent = await api.sendPhotoFile(token, commonBody, localPhoto);
+      messageIds.push(sent.message_id);
+    } else if (media.kind === 'PHOTO') {
       const sent = await api.sendPhoto(token, {
         ...commonBody,
         photo: media.url,

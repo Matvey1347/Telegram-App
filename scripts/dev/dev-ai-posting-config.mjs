@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
@@ -143,17 +143,28 @@ export function blankedEnvironment(envFileContents, allowlist = AI_POSTING_ENV_A
  * a rebuild or a refresh no longer signs the developer out. Bot-token encryption stays fresh on every start.
  */
 export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-local-secrets.json")) {
-  let jwt = "";
-  try {
-    jwt = JSON.parse(readFileSync(file, "utf8")).jwt ?? "";
-  } catch {
-    jwt = "";
-  }
-  if (typeof jwt !== "string" || jwt.length < 32) {
-    jwt = randomBytes(32).toString("base64url");
+  const read = () => {
+    try {
+      // A secret file readable by anyone but the owner is treated as leaked and replaced.
+      if ((statSync(file).mode & 0o077) !== 0) return "";
+      const jwt = JSON.parse(readFileSync(file, "utf8")).jwt;
+      return typeof jwt === "string" && jwt.length >= 32 ? jwt : "";
+    } catch {
+      return "";
+    }
+  };
+  let jwt = read();
+  if (!jwt) {
+    const candidate = randomBytes(32).toString("base64url");
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ jwt }), { mode: 0o600 });
-    chmodSync(file, 0o600);
+    try {
+      rmSync(file, { force: true });
+      // Exclusive create: of two launchers started together only one wins, and both then read the winner's secret.
+      writeFileSync(file, JSON.stringify({ jwt: candidate }), { mode: 0o600, flag: "wx" });
+    } catch {
+      // Lost the race to another launcher.
+    }
+    jwt = read() || candidate;
   }
   return { jwt, botEncryption: randomBytes(32).toString("base64") };
 }
@@ -165,6 +176,9 @@ export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-lo
 export function localSystemBotEnvironment(envFileContents) {
   const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN?.trim();
   if (!token) return {};
+  // A "local" token that is really the production bot (same bot id) must never open the transport.
+  const botId = (value) => String(value ?? "").trim().split(":")[0];
+  if (botId(token) && botId(token) === botId(envFileContents.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN)) return {};
   return {
     TELEGRAM_SYSTEM_BOT_ENVIRONMENT: "LOCAL",
     TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: token,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -143,4 +143,25 @@ test("only the LOCAL dev system bot is let through the closed Telegram transport
   assert.equal(api.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN, "local-token");
   assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN, "");
   assert.equal(api.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, "local-token");
+});
+
+test("a secret file readable by others is replaced and a second launcher reads the first one's secret", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "nexeloq-secrets-")), "secrets.json");
+  writeFileSync(file, JSON.stringify({ jwt: "x".repeat(40) }), { mode: 0o644 });
+  chmodSync(file, 0o644);
+  const replaced = persistedLocalSecrets(file);
+  assert.notEqual(replaced.jwt, "x".repeat(40));
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(persistedLocalSecrets(file).jwt, replaced.jwt);
+});
+
+test("a LOCAL system bot token that is the production bot never opens the transport", () => {
+  assert.deepEqual(
+    localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "123456:AAA", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB" }),
+    {},
+  );
+  assert.equal(
+    localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "777:AAA", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB" }).TELEGRAM_SYSTEM_BOT_ENVIRONMENT,
+    "LOCAL",
+  );
 });

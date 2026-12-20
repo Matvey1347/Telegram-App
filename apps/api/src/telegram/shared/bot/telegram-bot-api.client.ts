@@ -264,6 +264,21 @@ export class TelegramBotApiClient {
     return this.call<{ message_id: number }>(token, 'sendPhoto', payload);
   }
 
+  /** Uploads the photo bytes themselves, for media Telegram cannot fetch by URL (the local stack's localhost storage). */
+  async sendPhotoFile(
+    token: string,
+    fields: Record<string, unknown>,
+    bytes: Buffer,
+    filename = 'photo.jpg',
+  ) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields))
+      if (value !== undefined && value !== null)
+        form.append(key, typeof value === 'string' ? value : JSON.stringify(value));
+    form.append('photo', new Blob([new Uint8Array(bytes)]), filename);
+    return this.callForm<{ message_id: number }>(token, 'sendPhoto', form);
+  }
+
   async sendMediaGroup(
     token: string,
     payload: { chat_id: string; media: unknown[] },
@@ -365,7 +380,7 @@ export class TelegramBotApiClient {
   }
 
   async downloadFile(token: string, filePath: string, maxBytes: number) {
-    assertTelegramTransportEnabled(undefined, token);
+    assertTelegramTransportEnabled();
     const response = await fetch(
       `https://api.telegram.org/file/bot${token}/${filePath}`,
       { signal: AbortSignal.timeout(15_000) },
@@ -431,7 +446,7 @@ export class TelegramBotApiClient {
     httpMethod: 'GET' | 'POST' = 'POST',
     cancellation?: AbortSignal,
   ): Promise<TResult> {
-    assertTelegramTransportEnabled(undefined, token);
+    assertTelegramTransportEnabled(undefined, { token, method, chatId: body.chat_id });
     const url = new URL(`https://api.telegram.org/bot${token}/${method}`);
     const timeout = AbortSignal.timeout(15_000);
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
@@ -462,7 +477,7 @@ export class TelegramBotApiClient {
     method: string,
     body: FormData,
   ) {
-    assertTelegramTransportEnabled(undefined, token);
+    assertTelegramTransportEnabled(undefined, { token, method, chatId: body.get('chat_id') });
     const response = await fetch(
       `https://api.telegram.org/bot${token}/${method}`,
       {
