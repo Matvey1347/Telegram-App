@@ -4,7 +4,7 @@ title: Черновики продаж: FK на workspace и очистка си
 project: nexeloq
 stage: 1
 origin: agent
-status: in_progress
+status: accepting
 order: 347
 depends: [346]
 links: аудит 2026-12-20: docs/audits/2026-12-20-database.md database-05
@@ -32,3 +32,5 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+Архивация сирот с полным payload в `TelegramAdSaleDraftConflict` согласована; после деплоя проверить в workspace Test создание и удаление черновика с маркером `ZZ-347-<дата>` (проверка ещё не выполнена).
