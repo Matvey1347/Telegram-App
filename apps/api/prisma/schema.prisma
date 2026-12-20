@@ -2754,6 +2754,8 @@ enum TelegramAdDealKind {
 
 model TelegramAdSale {
   dealKind                   TelegramAdDealKind     @default(PLACEMENT)
+  leadUnitPrice              Decimal?               @db.Decimal(24, 8)
+  leadCount                  Int?
   id                         String                 @id @default(cuid())
   workspaceId                String
   externalChannelOwner       String?                @db.VarChar(160)

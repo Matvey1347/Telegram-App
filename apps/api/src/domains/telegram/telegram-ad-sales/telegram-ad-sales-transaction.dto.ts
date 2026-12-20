@@ -224,6 +224,22 @@ class LeadQuantityDto {
   @IsInt() @Min(1) @Max(2147483647) count!: number;
 }
 
+export class ConvertDealDto {
+  @IsIn(['PLACEMENT', 'LEADS'])
+  dealKind!: 'PLACEMENT' | 'LEADS';
+  @IsNumber() @Min(0) expectedAmount!: number;
+  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS')
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  count?: number;
+  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS')
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  unitPrice?: number;
+}
+
 export class PayLeadsDto {
   @IsString() accountId!: string;
   @Matches(/^[A-Z]{3}$/) currency!: string;
