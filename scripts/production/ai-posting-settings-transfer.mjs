@@ -102,6 +102,18 @@ const normalizeContent = (config) => {
         row?.name,
       ]),
     );
+  // A subsphere is identified by its parent's name plus its own, so equal names under different parents stay distinct.
+  const plainNames = new Map(names.spheres);
+  const parentName = (row) =>
+    row?.parentId == null ? "" : (plainNames.get(row.parentId) ?? row.parentId);
+  const sphereRows = new Map(
+    (Array.isArray(config.spheres) ? config.spheres : []).map((row) => [
+      row?.id,
+      row,
+    ]),
+  );
+  for (const [id, row] of sphereRows)
+    names.spheres.set(id, `${parentName(row)}/${row?.name}`);
   const ref = (key, id) => (id == null ? null : (names[key].get(id) ?? id));
   const refs = {
     spheres: { parentId: "spheres", mediaPreferenceId: "mediaPreferences" },

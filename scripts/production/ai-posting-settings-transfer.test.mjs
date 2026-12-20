@@ -711,3 +711,29 @@ test("a source with a UUID parent, a child sphere and a rubric verifies after pr
   );
   assert.equal(rolled.code, 0);
 });
+
+test("equal sphere names under different parents are not interchangeable after the write", async () => {
+  const rows = (rubricSphere) => ({
+    style: "new",
+    spheres: [
+      { id: "a", parentId: null, name: "А" },
+      { id: "b", parentId: null, name: "Б" },
+      { id: "a1", parentId: "a", name: "Спільна" },
+      { id: "b1", parentId: "b", name: "Спільна" },
+    ],
+    rubrics: [{ id: "r1", name: "Р", sphereId: rubricSphere }],
+  });
+  const { io, state } = fakeProd({
+    normalize: (value) => ({
+      ...value,
+      rubrics: value.rubrics.map((item) => ({ ...item, sphereId: "b1" })),
+    }),
+  });
+  state.files.set("settings.json", { configuration: rows("a1") });
+  const { snapshotPath } = await run({ command: "diff", ...base }, io);
+  const applied = await run(
+    { command: "apply", ...base, snapshot: snapshotPath, ownerApproved: true },
+    io,
+  );
+  assert.equal(applied.code, 2);
+});
