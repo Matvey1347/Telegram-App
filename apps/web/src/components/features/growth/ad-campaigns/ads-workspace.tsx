@@ -119,14 +119,14 @@ const requestedPromoId = searchParams.get("promoId") || "";
   );
 
   useEffect(() => {
-    if (viewMode !== "promos" || !requestedPromoId) return;
+    if (viewMode !== "promos" || !requestedPromoId || !canEditCampaign) return;
     const requestedPromo = promoDeepLink.data;
     if (!requestedPromo) return;
     setEditingPromo((current) =>
       current?.id === requestedPromo.id ? current : requestedPromo,
     );
     setPromoFormOpen(true);
-  }, [promoDeepLink.data, requestedPromoId, viewMode]);
+  }, [promoDeepLink.data, requestedPromoId, viewMode, canEditCampaign]);
 
   const { createMutation, updateMutation, deleteMutation } =
     useAdCampaignMutations();
@@ -265,7 +265,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         subtitle={sectionHeader.subtitle}
         action={
           <AdsHeaderActions>
-            {viewMode !== "campaigns" || canCreateCampaign ? (
+            {viewMode === "hypotheses" || canCreateCampaign ? (
               <Button onClick={openCreateForCurrentView}>
                 {sectionHeader.actionLabel}
               </Button>
@@ -432,6 +432,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       ) : null}
       {viewMode === "promos" ? (
         <PromosSection
+          access={authWorkspace?.access}
           promos={showPromosLoading ? [] : visiblePromos}
           loading={showPromosLoading}
           error={promosError}
