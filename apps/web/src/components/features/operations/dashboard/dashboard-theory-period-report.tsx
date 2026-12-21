@@ -3,7 +3,8 @@ import {
   type DashboardPostcardEvidence,
 } from "@telegram-system/shared";
 import { formatDate } from "@/lib/date-format";
-import { formatFinanceAmount, formatRate } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import { formatFinanceDisplayAmount, formatRate } from "@/lib/features/finance/money";
 
 type Report = DashboardPostcardEvidence["periodReport"];
 
@@ -50,6 +51,7 @@ export function TheoryPeriodReport({
   report?: Report;
   ru: boolean;
 }) {
+  const rates = useFinanceDisplay().rates;
   const locale = ru ? "ru" : "en";
   const date = (value: string) => formatDate(value, locale, "UTC");
   const number = (value: number) =>
@@ -59,7 +61,7 @@ export function TheoryPeriodReport({
   const money = (value: number | null | undefined) =>
     value == null || !report
       ? null
-      : formatFinanceAmount(value, report.currency);
+      : formatFinanceDisplayAmount(value, report.currency, rates, undefined, ru ? "Курс недоступен" : "Exchange rate unavailable");
   const unitMoney = (value: number | null | undefined) =>
     value == null || !report
       ? null

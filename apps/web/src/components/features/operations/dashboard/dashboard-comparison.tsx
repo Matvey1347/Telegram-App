@@ -12,7 +12,8 @@ import {
   ChartNoAxesCombined,
 } from "lucide-react";
 import { Card, FormField, Select } from "@/components/ui/primitives";
-import { formatFinanceAmount } from "@/lib/features/finance/money";
+import { formatFinanceDisplayAmount } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 import {
@@ -68,6 +69,7 @@ function ComparisonTable({
   currency: string;
   ru: boolean;
 }) {
+  const rates = useFinanceDisplay().rates;
   const count = (value: number | null, signed = false) =>
     value == null
       ? "—"
@@ -81,7 +83,13 @@ function ComparisonTable({
     signed = false,
   ): ReactNode =>
     money && amount !== null
-      ? formatFinanceAmount(amount, currency, signed ? "exceptZero" : "auto")
+      ? formatFinanceDisplayAmount(
+          amount,
+          currency,
+          rates,
+          signed ? "exceptZero" : "auto",
+          ru ? "Курс недоступен" : "Exchange rate unavailable",
+        )
       : count(amount, signed);
   return (
     <div className="overflow-x-auto rounded-lg border border-neutral-800">

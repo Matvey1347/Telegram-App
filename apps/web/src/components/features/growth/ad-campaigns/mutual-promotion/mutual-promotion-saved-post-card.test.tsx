@@ -68,6 +68,8 @@ describe("MutualPromotionSavedPostCard", () => {
     );
 
     expect(screen.getByText("1. Visible title")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Edit publication 1" })).toHaveClass("bg-blue-600");
+    expect(screen.getByRole("button", { name: "Remove publication 1" })).toHaveClass("border-red-700", "text-red-300");
     expect(screen.queryByText("Secret body")).not.toBeInTheDocument();
     expect(screen.queryByText("Edit time")).not.toBeInTheDocument();
 

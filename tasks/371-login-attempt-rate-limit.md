@@ -4,7 +4,7 @@ title: Ограничение попыток входа (security-03)
 project: nexeloq
 stage: 1
 origin: agent
-status: in_progress
+status: accepting
 order: 371
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-03 (high)

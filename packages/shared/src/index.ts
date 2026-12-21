@@ -4,6 +4,7 @@ export * from "./constants/campaign-statuses";
 export * from "./ad-campaign-result-money";
 export * from "./types/post-groups";
 export * from "./types/operations";
+export * from "./types/telegram-channel-source-health";
 export * from "./types/workspace-jobs";
 export * from "./types/operations-notifications";
 export * from "./types/application-logs";

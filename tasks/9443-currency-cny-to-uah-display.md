@@ -4,10 +4,10 @@ title: Везде, где выводится юань (CNY), показыват�
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: in_progress
 order: 9443
 depends: []
-links: чат владельца 2026-12-21
+links: чат владельца 2026-12-21; слова владельца 2026-12-19
 estimate: 2
 ---
 
@@ -28,3 +28,14 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 строк.
+
+## Решение координатора (2026-12-21)
+
+CNY остаётся реальной валютой данных (`CNY` в `SUPPORTED_CURRENCIES`, записи не меняем). Где пользователю показывается сумма в CNY, показываем её в UAH
+по существующему курсу (`/currencies/rates/latest` через `FinanceDisplayProvider`, мост через общий `getExchangeRate`). Нет курса: исходная сумма с кодом CNY и
+пометкой «Курс недоступен». UAH и остальные валюты без изменений. Один хелпер: `toDisplayMoney`/`formatDisplayMoney`/`displayCurrencyCode` в `apps/web/src/lib/features/finance/money.ts`.
+
+## Срезы
+
+1. apps/web: хелпер + общие компоненты (`CurrencyAmount`, `DisplayMoneyAmount`, `NativeMoney`, `useDisplayMoneyFormat`) + ячейка кампании, размещения, календарь продаж рекламы.
+2. products/finance (Groshly, свой форматтер `consumer-finance-money.ts`) и оставшиеся прямые `formatMoney`/`formatCompactMoney` в apps/web.
