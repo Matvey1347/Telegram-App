@@ -79,8 +79,8 @@ describe('AI Posting Liquid Glass watermark', () => {
   });
 
   describe('see-through avatar', () => {
-    const photo = () =>
-      sharp({ create: { width: 400, height: 400, channels: 3, background: { r: 120, g: 150, b: 190 } } }).jpeg({ quality: 95 }).toBuffer();
+    const photo = (background = { r: 190, g: 200, b: 215 }) =>
+      sharp({ create: { width: 400, height: 400, channels: 3, background } }).jpeg({ quality: 95 }).toBuffer();
     // 100px avatar: a backdrop with an optional mark (a disc) in the middle.
     const mark = (backdrop: string, fill: string | null) =>
       sharp(Buffer.from(
@@ -88,8 +88,8 @@ describe('AI Posting Liquid Glass watermark', () => {
       )).png().toBuffer();
     const bounds = telegramAiPostingWatermarkBounds(400, 400, 20, 100, 100);
     const centreOffset = Math.round(bounds.ringSize / 2) - 2;
-    const sampleAt = async (avatarBytes: Buffer, dx: number) => {
-      const output = await addTelegramAiPostingAvatarWatermark(await photo(), avatarBytes, 20, 100, 100, 100, true);
+    const sampleAt = async (avatarBytes: Buffer, dx: number, background?: { r: number; g: number; b: number }) => {
+      const output = await addTelegramAiPostingAvatarWatermark(await photo(background), avatarBytes, 20, 100, 100, 100, true);
       return (await region(output, bounds.left + centreOffset + dx, bounds.top + centreOffset, 4)).data;
     };
     const mean = (data: Buffer) => Array.from(data).reduce((sum, value) => sum + value, 0) / data.length;
@@ -102,12 +102,29 @@ describe('AI Posting Liquid Glass watermark', () => {
       expect(mean(await sampleAt(withMark, 0))).toBeLessThan(mean(await sampleAt(plain, 0)) - 25);
     });
 
-    it('lets a dark avatar backdrop disappear and makes only the bright artwork glow over the photo', async () => {
-      const plain = await mark('#10161c', null);
-      const withMark = await mark('#10161c', '#f2c14e');
-      const backdropSpot = Math.round(bounds.ringSize * 0.3);
-      expect(Math.abs(mean(await sampleAt(withMark, backdropSpot)) - mean(await sampleAt(plain, backdropSpot)))).toBeLessThan(6);
-      expect(mean(await sampleAt(withMark, 0))).toBeGreaterThan(mean(await sampleAt(plain, 0)) + 25);
+    it('recolours the artwork to stay readable: light ink on a dark photo, dark ink on a light one, whatever the avatar colours', async () => {
+      const night = { r: 20, g: 28, b: 48 };
+      for (const [backdrop, fill] of [['#10161c', '#f2c14e'], ['#f0f0ea', '#8a1c1c'], ['#f6c9d4', '#2a5a2a']]) {
+        const plain = await mark(backdrop, null);
+        const withMark = await mark(backdrop, fill);
+        const backdropSpot = Math.round(bounds.ringSize * 0.3);
+        // The avatar backdrop vanishes on any photo.
+        expect(Math.abs(mean(await sampleAt(withMark, backdropSpot, night)) - mean(await sampleAt(plain, backdropSpot, night)))).toBeLessThan(6);
+        expect(mean(await sampleAt(withMark, 0, night))).toBeGreaterThan(mean(await sampleAt(plain, 0, night)) + 30);
+        expect(mean(await sampleAt(withMark, 0))).toBeLessThan(mean(await sampleAt(plain, 0)) - 30);
+      }
+    });
+
+    it('makes the glass visible on both a dark and a light photo: bright rim on dark, dark outline on light', async () => {
+      const rimMean = async (background: { r: number; g: number; b: number }) => {
+        const output = await addTelegramAiPostingAvatarWatermark(await photo(background), await mark('#f0f0ea', '#8a1c1c'), 20, 100, 100, 100, true);
+        const row = bounds.top + centreOffset;
+        const outer = await region(output, bounds.left + 1, row, 2);
+        const photoOnly = await region(await photo(background), bounds.left + 1, row, 2);
+        return Math.abs(mean(outer.data) - mean(photoOnly.data));
+      };
+      expect(await rimMean({ r: 20, g: 28, b: 48 })).toBeGreaterThan(25);
+      expect(await rimMean({ r: 240, g: 236, b: 226 })).toBeGreaterThan(12);
     });
 
     it('keeps the photo visible through the whole badge for an avatar with one flat colour', async () => {
