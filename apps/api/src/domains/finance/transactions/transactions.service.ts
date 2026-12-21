@@ -420,6 +420,14 @@ export class TransactionsService {
       where: { id: targetAccountId, workspaceId },
     });
     if (!account) throw new NotFoundException('Account not found');
+    if (
+      targetAccountId !== existing.accountId &&
+      account.currency !== existing.currency
+    ) {
+      throw new BadRequestException(
+        'Cannot move a transaction to an account in another currency',
+      );
+    }
     if (dto.iconId !== undefined && dto.iconId !== null) {
       const icon = await this.prisma.icon.findFirst({
         where: { id: dto.iconId, workspaceId },

@@ -80,6 +80,30 @@ const updateData = (prisma: ReturnType<typeof makeService>['prisma']) =>
   (prisma.transaction.update.mock.calls as Call[])[0][0].data;
 
 describe('transaction exchange rate', () => {
+  it('rejects moving USD to PLN even with a primary-currency rate', async () => {
+    const { service, prisma } = makeService();
+    prisma.account.findFirst.mockResolvedValue({ id: 'pln', currency: 'PLN' });
+    await expect(
+      service.update('u', 'tx-1', {
+        accountId: 'pln',
+        exchangeRateToPrimary: 10,
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('moves USD between USD accounts without revaluing it', async () => {
+    const { service, prisma } = makeService();
+    prisma.account.findFirst.mockResolvedValue({ id: 'usd', currency: 'USD' });
+    await service.update('u', 'tx-1', { accountId: 'usd' });
+    expect(updateData(prisma)).toMatchObject({
+      accountId: 'usd',
+      currency: 'USD',
+      exchangeRateToPrimary: 40,
+      amountInPrimaryCurrency: 4000,
+    });
+  });
+
   it('keeps the stored rate and equivalent when only the description changes', async () => {
     const { prisma, service, getRate, sync } = makeService();
     await service.update('u', 'tx-1', { description: 'new' });

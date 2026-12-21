@@ -29,6 +29,7 @@ export class CreateAccountDto {
 
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   initialBalance!: number;
 
   @IsOptional()
