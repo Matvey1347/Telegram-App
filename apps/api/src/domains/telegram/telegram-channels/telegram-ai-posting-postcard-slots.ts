@@ -35,7 +35,7 @@ function jsonObject(value: Prisma.JsonValue | undefined) {
 }
 
 const nightWish =
-  /^(?:(?:на )?добраніч|(?:тиху|спокійну|мирну|гарну|затишну|добру)(?: (?:вам|тобі))? ніч|(?:тихої|мирної|доброї|спокійної|гарної|затишної)(?: (?:вам|тобі))? ночі|(?:солодких|добрих|гарних|спокійних)(?: (?:вам|тобі))? снів)(?!\p{L})/u;
+  /^(?:(?:на )?добраніч|(?:тиху|спокійну|мирну|гарну|затишну|добру)(?: (?:вам|тобі))? ніч|(?:тихої|мирної|доброї|спокійної|гарної|затишної)(?: (?:вам|тобі))? ночі|(?:солодких|добрих|гарних|спокійних|приємних)(?: (?:вам|тобі))? снів)(?!\p{L})/u;
 
 function normalizeGreeting(part: string) {
   return part.replace(/^[^\p{L}]+/u, '').replace(/\s+/gu, ' ').trim();
@@ -49,17 +49,12 @@ function greetingDaypart(value: string): Daypart | undefined {
     .filter(Boolean);
   const greeting = greetings[0] ?? '';
   const evening = /вечір|вечора|вечору/u.test(greeting);
-  // A direct night wish can share the evening headline or follow it as its own greeting.
-  if (
-    nightWish.test(greeting) ||
-    (evening &&
-      (greeting
-        .split(/\s*(?:\/|,|[-–—]|\s(?:та|й|і)\s)\s*/u)
-        .slice(1)
-        .some((part) => nightWish.test(normalizeGreeting(part))) ||
-        nightWish.test(greetings[1] ?? '')))
-  )
-    return 'night';
+  // Check standalone wishes independently of the caption's first greeting.
+  if (greetings.some((phrase) =>
+    phrase
+      .split(/\s*(?:\/|,|[-–—]|\s(?:та|й|і)\s)\s*/u)
+      .some((part) => nightWish.test(normalizeGreeting(part))),
+  )) return 'night';
   const daytime =
     /^(?:доброго|гарного|мирного|благословенного|чудового)(?: [\p{L}]+){0,3} дня|^добрий день|^чудового настрою/u;
   const occasion =
@@ -127,6 +122,7 @@ export async function matchAutopilotPostcardSlots(
     select: {
       id: true,
       text: true,
+      imageUrls: true,
       aiPostingApprovedWithoutEdits: true,
       aiPostingGeneration: { select: { modelUsage: true } },
     },
@@ -138,14 +134,15 @@ export async function matchAutopilotPostcardSlots(
     night: [],
   };
   for (const draft of rows) {
-    const usage =
-      draft.aiPostingApprovedWithoutEdits === false
-        ? undefined
-        : jsonObject(draft.aiPostingGeneration?.modelUsage);
-    const rubric = jsonObject(
-      jsonObject(usage?.editorialMetadata)?.rubric,
-    )?.name;
-    const wish = typeof usage?.cardWish === 'string' ? usage.cardWish : '';
+    const usage = jsonObject(draft.aiPostingGeneration?.modelUsage);
+    const unedited = draft.aiPostingApprovedWithoutEdits !== false;
+    const rubric = unedited
+      ? jsonObject(jsonObject(usage?.editorialMetadata)?.rubric)?.name
+      : undefined;
+    const wishMatchesImage = typeof usage?.cardWishImageUrl === 'string'
+      ? draft.imageUrls.includes(usage.cardWishImageUrl)
+      : unedited;
+    const wish = wishMatchesImage && typeof usage?.cardWish === 'string' ? usage.cardWish : '';
     const caption = telegramAiPostingVisibleText(draft.text ?? '');
     const letteringDaypart = greetingDaypart(wish);
     const captionDaypart = greetingDaypart(caption);

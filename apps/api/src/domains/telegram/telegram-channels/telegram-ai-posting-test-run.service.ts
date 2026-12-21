@@ -611,6 +611,7 @@ export class TelegramAiPostingTestRunService {
       }
       if (preference)
         item.mediaPreference = { id: preference.id, name: preference.name };
+      if (item.imageUrl !== resolved.image.url) delete item.cardWish;
       item.imageUrl = resolved.image.url;
       item.imageSourceId = resolved.image.sourceId;
       item.imageFingerprint = resolved.image.fingerprint ?? null;
@@ -745,7 +746,9 @@ export class TelegramAiPostingTestRunService {
               format: item.format,
               category: item.category,
               editorialMetadata: item.editorialMetadata ?? null,
-              ...(!item.ownerEdited && item.cardWish ? { cardWish: item.cardWish } : {}),
+              ...(item.cardWish && item.imageUrl
+                ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl }
+                : {}),
             },
             planningCost: costs.planning,
             textCost: costs.text,

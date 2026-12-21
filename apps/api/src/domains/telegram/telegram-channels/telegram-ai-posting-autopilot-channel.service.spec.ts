@@ -159,6 +159,9 @@ describe('AI Posting Autopilot channel execution', () => {
   );
 
   it.each([
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора та приємних снів!', undefined],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго ранку! На добраніч!', undefined],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку!', 'Доброї ночі!'],
     ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — доброї ночі!', undefined],
     ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — 🌙 доброї ночі!', undefined],
     ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора й спокійної вам ночі!', undefined],
@@ -184,8 +187,11 @@ describe('AI Posting Autopilot channel execution', () => {
           {
             id: 'mixed',
             text: nightCaption,
+            aiPostingApprovedWithoutEdits: cardWish ? false : undefined,
+            imageUrls: ['stored-image'],
             aiPostingGeneration: cardWish ? { modelUsage: {
               cardWish,
+              cardWishImageUrl: 'stored-image',
               editorialMetadata: { rubric: { name: 'Доброго ранку' } },
             } } : undefined,
           },
@@ -194,7 +200,14 @@ describe('AI Posting Autopilot channel execution', () => {
           } } },
           { id: 'occasion', text: 'З Днем матері!' },
           { id: 'day', text: offset === '+02:00' ? 'Гарного зимового дня!' : 'Гарного дня до самого вечора!' },
-          { id: 'evening', text: 'Затишного вечора — ніч уже близько!' },
+          {
+            id: 'evening',
+            text: 'Затишного вечора — ніч уже близько!',
+            imageUrls: ['replacement-image'],
+            aiPostingGeneration: { modelUsage: {
+              cardWish: 'На добраніч!', cardWishImageUrl: 'original-image',
+            } },
+          },
         ];
         prisma.telegramManagedPost.findMany
           .mockResolvedValueOnce([...stock].reverse())
@@ -269,7 +282,7 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
-  it.each(['empty', 'mismatch', 'quota'])(
+  it.each(['empty', 'mismatch', 'quota', 'repetition', 'lease-lost'])(
     'handles targeted refill across dayparts after a first batch with %s',
     async (outcome) => {
       const { service, prisma, calendar, publication, generator, testRuns } = make();
@@ -309,6 +322,11 @@ describe('AI Posting Autopilot channel execution', () => {
         ];
         generator.generate.mockReset().mockImplementation(async () => {
           const index = generator.generate.mock.calls.length - 1;
+          if (index === 0 && (outcome === 'repetition' || outcome === 'lease-lost')) {
+            if (outcome === 'lease-lost')
+              prisma.telegramAiPostingSettings.findFirst.mockResolvedValue(null);
+            throw new BadGatewayException('AI_POSTING_TOPIC_REPETITION');
+          }
           if (index === 0 && outcome !== 'mismatch') {
             throw new BadGatewayException({
               code: 'AI_POSTING_NO_DRAFTS_CREATED',
@@ -347,6 +365,11 @@ describe('AI Posting Autopilot channel execution', () => {
             stage: 'GENERATE_DRAFTS', metadata: { requested: 4, stockTarget: 250 },
           }),
         });
+        if (outcome === 'lease-lost') {
+          expect(generator.generate).toHaveBeenCalledTimes(1);
+          expect(first.status).toBe('STOPPED');
+          return;
+        }
         if (outcome === 'quota') {
           expect(generator.generate).toHaveBeenCalledTimes(1);
           expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
@@ -558,11 +581,12 @@ describe('AI Posting Autopilot channel execution', () => {
     generator.generate.mockReset().mockImplementation((_user, _channel, count: number) =>
       Promise.resolve({ generated: Array.from({ length: count }, () => ({ imageUrl: 'stored-image', mediaReadiness: 'READY' })),
         failures: [], runId: 'test-run', version: 1 }));
+    let sequence = 0;
     testRuns.reviewPublication.mockReset().mockImplementation((_user, _channel, _run, index: number, version: number) =>
-      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, (_, i) => ({ savedPostId: `new-${index}-${i}` })) }));
+      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: `new-${++sequence}` })) }));
 
-    await expect(service.run('workspace', 'channel', 'run', 'worker'))
-      .resolves.toMatchObject({ scheduled: 4 });
+    const report = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(report).toMatchObject({ scheduled: 4, errorCount: 0 });
     const placed = publication.scheduleManagedPost.mock.calls.map((call) => {
       const [, , postId, payload] = call as unknown as [string, string, string, { scheduledAt: string }];
       return [postId, payload.scheduledAt];
@@ -573,6 +597,9 @@ describe('AI Posting Autopilot channel execution', () => {
     ]);
     expect(placed.slice(2).map(([, at]) => at)).toEqual([slots[1].scheduledAt, slots[3].scheduledAt]);
     expect(placed[2][0]).toMatch(/^new-/);
+    expect(report.reportPostIds).toContain(placed[2][0]);
+    expect(report.reportPostIds).toContain(placed[3][0]);
+    expect(report.reportPostIds).toHaveLength(report.generated);
   });
 
   it.each([
@@ -841,10 +868,10 @@ describe('AI Posting Autopilot channel execution', () => {
     });
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     prisma.telegramManagedPost.count.mockResolvedValue(145);
-    generator.generate.mockReset().mockImplementation((_u, _c, count: number) => Promise.resolve({
-      generated: [], failures: Array.from({ length: count }, () => ({ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' })), runId: 't', version: 1,
-    }));
-    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 0 });
+    generator.generate.mockReset().mockImplementation((_u, _c, count: number) => Promise.reject(new BadGatewayException({
+      code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: Array.from({ length: count }, () => ({ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' })),
+    })));
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 0, reportPostIds: [], errorCount: 10 });
     expect(generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0)).toBeLessThanOrEqual(10);
   });
 
@@ -959,6 +986,7 @@ describe('AI Posting Autopilot channel execution', () => {
     ).resolves.toMatchObject({
       status: 'FAILED',
       errors: ['PUBLICATION_PLAN_REQUIRED'],
+      errorCount: 1,
     });
     expect(generator.generate).not.toHaveBeenCalled();
     expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
