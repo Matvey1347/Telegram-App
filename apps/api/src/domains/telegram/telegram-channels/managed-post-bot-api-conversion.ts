@@ -55,21 +55,26 @@ export function botApiConversionWhere(
 
 export function pendingBotApiConversion(post: TelegramManagedPost): {
   owner: string;
+  fingerprint: string;
   target: NativeCancellationBotConversion['target'];
 } {
   const owner = post.deliveryClaimOwner;
+  const fingerprint = owner?.match(
+    /^native-cancel:retry:[a-f0-9-]{36}:([a-f0-9]{64})$/,
+  )?.[1];
   const intent = post.botApiConversionIntent;
   if (
-    !owner?.startsWith('native-cancel:') ||
+    !owner ||
+    !fingerprint ||
     !intent ||
     typeof intent !== 'object' ||
     Array.isArray(intent)
   ) {
     throw new ConflictException(
-      'No pending Bot API conversion can be recovered.',
+      'No completed Telegram cancellation attempt is available for recovery.',
     );
   }
-  const { sourceId, text, imageUrls, mediaItems } = intent;
+  const { sourceId, text, imageUrls, mediaItems, publishMode } = intent;
   if (
     typeof sourceId !== 'string' ||
     !sourceId ||
@@ -77,7 +82,8 @@ export function pendingBotApiConversion(post: TelegramManagedPost): {
     (imageUrls !== undefined &&
       (!Array.isArray(imageUrls) ||
         !imageUrls.every((url) => typeof url === 'string'))) ||
-    (mediaItems !== undefined && !Array.isArray(mediaItems))
+    (mediaItems !== undefined && !Array.isArray(mediaItems)) ||
+    (publishMode !== undefined && publishMode !== 'RICH_MESSAGE')
   ) {
     throw new ConflictException(
       'The saved Bot API conversion plan could not be verified.',
@@ -85,11 +91,13 @@ export function pendingBotApiConversion(post: TelegramManagedPost): {
   }
   return {
     owner,
+    fingerprint,
     target: {
       sourceId,
       ...(text !== undefined && { text }),
       ...(imageUrls !== undefined && { imageUrls }),
       ...(mediaItems !== undefined && { mediaItems }),
+      ...(publishMode !== undefined && { publishMode }),
     },
   };
 }
@@ -104,12 +112,13 @@ export async function preflightBotApiConversion(
   >,
   access: TelegramChannelAccessService,
   presentation: TelegramManagedPostPresentationService,
-  replacement: { text?: string; media?: unknown },
+  replacement: { text?: string; media?: unknown; publishMode?: 'RICH_MESSAGE' },
 ) {
   const text = replacement.text ?? post.text ?? '';
-  const media = replacement.media === undefined
-    ? normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)
-    : normalizeTelegramPostMediaItems(replacement.media);
+  const media =
+    replacement.media === undefined
+      ? normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)
+      : normalizeTelegramPostMediaItems(replacement.media);
   if (!text.trim() && !media.length)
     throw telegramPostsBadRequest(
       'TELEGRAM_POST_NOT_EDITABLE',
@@ -142,7 +151,18 @@ export async function preflightBotApiConversion(
     undefined,
     mode,
   );
-  if (bot.richHtml || !isDeepStrictEqual(native, bot))
+  const preparedRichPhoto =
+    replacement.publishMode === 'RICH_MESSAGE' &&
+    post.telegramScheduledMessageIds.length === 1 &&
+    media.length === 1 &&
+    media[0].kind === 'PHOTO' &&
+    native.publishMode === 'MEDIA_WITH_CAPTION' &&
+    bot.followupHtmlParts.length > 0;
+  if (
+    replacement.publishMode
+      ? !preparedRichPhoto
+      : bot.richHtml || !isDeepStrictEqual(native, bot)
+  )
     throw telegramPostsBadRequest(
       'TELEGRAM_POST_NOT_EDITABLE',
       'Bot API delivery would change the original message layout.',

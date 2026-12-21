@@ -460,6 +460,7 @@ export class TelegramManagedPostHistoryService {
             {
               text: recovery?.target.text ?? dto.text ?? undefined,
               media: recovery?.target.mediaItems ?? nextMedia?.mediaItems,
+              publishMode: recovery?.target.publishMode,
             },
           )
         : sources.find(
@@ -480,7 +481,7 @@ export class TelegramManagedPostHistoryService {
             { ...post, telegramChannel: channel },
             conversionWhere,
             {
-              recoverFrom: recovery?.owner,
+              recoverFrom: recovery,
               target: recovery?.target ?? {
                 sourceId: localBotSource.sourceId,
                 ...(dto.text != null && { text: dto.text }),

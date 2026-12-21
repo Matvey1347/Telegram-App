@@ -1,3 +1,4 @@
+import { scheduledCancellationIdentity } from './telegram-scheduled-cancellation-identity';
 import { assertScheduledCancellationAck } from './telegram-scheduled-cancellation-ack';
 import {
   publishTelegramPost,
@@ -299,7 +300,12 @@ export class TelegramMtprotoPublicationTransport {
           }),
         );
         if (params.scheduleAt)
-          assertScheduledCancellationAck(result, peer, params.messageIds);
+          assertScheduledCancellationAck(
+            result,
+            peer,
+            params.messageIds,
+            Boolean(params.beforeDelete),
+          );
       },
     });
   }
@@ -451,6 +457,7 @@ export class TelegramMtprotoPublicationTransport {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
+    cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
   }): Promise<TelegramScheduledMessage[]> {
     return withTelegramReadDeadline({
@@ -485,9 +492,13 @@ export class TelegramMtprotoPublicationTransport {
             hash: returnBigInt(0),
           }),
         );
-        return completeTelegramScheduledMessages(result).map((message) =>
-          this.serializeManagedPostMessage(message, true),
-        );
+        const identityIds = new Set(params.cancellationIdentityForIds);
+        return completeTelegramScheduledMessages(result).map((message) => ({
+          ...this.serializeManagedPostMessage(message, true),
+          ...(identityIds.has(String(message.id)) && {
+            cancellationIdentity: scheduledCancellationIdentity(message, peer),
+          }),
+        }));
       },
     });
   }

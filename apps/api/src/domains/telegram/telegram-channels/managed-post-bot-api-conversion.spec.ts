@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import type { UpdateTelegramManagedPostDto } from './dto';
@@ -65,6 +66,7 @@ function fixture() {
       date: post.scheduledAt.toISOString(),
       hasMedia: true,
       text: 'Link',
+      cancellationIdentity: 'photo-and-entities',
     },
   ]);
   const service = createTelegramChannelsTestHarness(
@@ -243,9 +245,14 @@ it('does not wake local delivery when cancellation was not acknowledged', async 
 });
 
 describe('explicit conversion recovery', () => {
-  function pendingConversion(scheduledAt?: Date) {
+  function pendingConversion(scheduledAt?: Date, liveOrLegacy = false) {
     const test = fixture();
-    const claimOwner = 'native-cancel:previous';
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify(['account', '123', ['photo-and-entities']]))
+      .digest('hex');
+    const claimOwner = liveOrLegacy
+      ? 'native-cancel:previous'
+      : `native-cancel:retry:${randomUUID()}:${fingerprint}`;
     test.prisma.telegramManagedPost.findFirst
       .mockReset()
       .mockResolvedValueOnce({
@@ -298,6 +305,32 @@ describe('explicit conversion recovery', () => {
     const { recover, readQueue, deleteScheduledPost, writes } =
       pendingConversion();
     readQueue.mockResolvedValue([]);
+    await expect(recover()).rejects.toMatchObject({ status: 409 });
+    expect(deleteScheduledPost).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+
+  it('keeps an active or legacy claim without a completed Telegram reply fenced', async () => {
+    const { recover, readQueue, deleteScheduledPost, writes } =
+      pendingConversion(undefined, true);
+    await expect(recover()).rejects.toMatchObject({ status: 409 });
+    expect(readQueue).not.toHaveBeenCalled();
+    expect(deleteScheduledPost).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+
+  it('requires the saved photo and entities even when the visible caption is unchanged', async () => {
+    const { recover, post, readQueue, deleteScheduledPost, writes } =
+      pendingConversion();
+    readQueue.mockResolvedValue([
+      {
+        id: '17',
+        date: post.scheduledAt.toISOString(),
+        hasMedia: true,
+        text: 'Link',
+        cancellationIdentity: 'different-photo-or-link',
+      },
+    ]);
     await expect(recover()).rejects.toMatchObject({ status: 409 });
     expect(deleteScheduledPost).not.toHaveBeenCalled();
     expect(writes).toHaveLength(0);

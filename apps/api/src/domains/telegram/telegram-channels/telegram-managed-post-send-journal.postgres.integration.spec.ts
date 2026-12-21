@@ -1,3 +1,5 @@
+import { ScheduledCancellationReplyUnconfirmed } from '@api/telegram/shared/mtproto/telegram-scheduled-cancellation-ack';
+import { botApiConversionWhere } from './managed-post-bot-api-conversion';
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import {
@@ -744,19 +746,33 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     await db.postGroup.delete({ where: { id: group.id } });
   });
 
-  it.each([false, true])(
-    'exposes one Bot API delivery after an interrupted ACK commit (recovery=%s)',
+  it.each(['normal', 'active', 'recover', 'rich'] as const)(
+    'preserves a single Bot API deadline after cancellation (%s)',
     expectBotDeliveryAfterAck,
   );
 
-  async function expectBotDeliveryAfterAck(recover: boolean) {
+  async function expectBotDeliveryAfterAck(
+    scenario: 'normal' | 'active' | 'recover' | 'rich',
+  ) {
+    const rich = scenario === 'rich';
+    const originalText = rich ? 'Ж'.repeat(2048) : 'Integration fixture only';
+    const preparedCaption = rich ? originalText : 'Prepared caption';
+    const preparedPhoto = {
+      url: 'https://example.invalid/prepared.jpg',
+      kind: 'PHOTO',
+    };
+    const richPlan = {
+      publishMode: 'RICH_MESSAGE' as const,
+      imageUrls: [preparedPhoto.url],
+      mediaItems: [preparedPhoto],
+    };
     const scheduledAt = new Date(Date.now() + 300_000);
     const telegramChatId = '700000001';
     await db.telegramChannel.update({
       where: { id: channelId },
       data: { telegramChatId },
     });
-    await db.telegramManagedPost.update({
+    const original = await db.telegramManagedPost.update({
       where: { id: postId },
       data: {
         scheduleMode: 'TELEGRAM_NATIVE',
@@ -765,6 +781,12 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         sourceId: 'original',
         telegramScheduledMessageIds: ['812'],
         telegramRemoteStatus: 'SCHEDULED',
+        text: originalText,
+        ...(rich && {
+          imageUrls: ['https://example.invalid/original.jpg'],
+          captionLengthMaxUsed: 4096,
+          publishMode: 'MEDIA_WITH_CAPTION',
+        }),
       },
     });
     let remoteAcknowledged = false;
@@ -773,13 +795,22 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         telegramManagedPost: {
           async updateMany({ args, query }) {
             const result = await query(args);
-            if (remoteAcknowledged) throw new Error('Interrupted after ACK commit');
+            if (remoteAcknowledged)
+              throw new Error('Interrupted after ACK commit');
             return result;
           },
         },
       },
     });
-    let loseResponse = recover;
+    let incompleteReply = scenario === 'recover' || rich;
+    let markDispatched!: () => void;
+    let releaseReply!: () => void;
+    const dispatched = new Promise<void>((resolve) => {
+      markDispatched = resolve;
+    });
+    const reply = new Promise<void>((resolve) => {
+      releaseReply = resolve;
+    });
     const nativeDelete = jest.fn(
       async ({ beforeDelete }: { beforeDelete: () => Promise<void> }) => {
         await beforeDelete();
@@ -788,61 +819,113 @@ integration('Publication durable ownership with real PostgreSQL', () => {
             where: { id: postId },
           }),
         ).toMatchObject({
-          text: 'Integration fixture only',
+          text: originalText,
           scheduleMode: 'TELEGRAM_NATIVE',
           deliveryClaimOwner: expect.stringMatching(/^native-cancel:/),
-          botApiConversionIntent: { sourceId: 'bot', text: 'Prepared caption' },
+          botApiConversionIntent: {
+            sourceId: 'bot',
+            text: preparedCaption,
+            ...(rich && richPlan),
+          },
         });
-        if (loseResponse) {
-          loseResponse = false;
-          throw new Error('Uncertain cancellation, original ID remains');
+        if (incompleteReply) {
+          incompleteReply = false;
+          throw new ScheduledCancellationReplyUnconfirmed();
+        }
+        if (scenario === 'active' && nativeDelete.mock.calls.length === 1) {
+          markDispatched();
+          await reply;
         }
         remoteAcknowledged = true;
       },
     );
-    const conversion = createTelegramChannelsTestHarness(
-      conversionDb as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {
-        deleteScheduledPost: nativeDelete,
-        getScheduledHistory: async () => [{
-          id: '812',
-          date: scheduledAt.toISOString(),
-          hasMedia: false,
-          text: 'Integration fixture only',
-        }],
-      } as never,
-      {
-        sourcesForChannel: async () => [{
-          sourceType: 'BOT',
-          sourceId: 'bot',
-          permissions: { canPostMessages: true },
-        }],
-      } as never,
-      {} as never,
-    );
-    conversion['workspace'] = jest.fn().mockResolvedValue(workspaceId);
-    conversion['connectedAccount'] = jest.fn().mockResolvedValue({ id: 'original' });
-    conversion['accountCredentials'] = jest.fn().mockReturnValue({});
-    conversion['isProductionDeliveryRuntime'] = jest.fn().mockReturnValue(true);
-    conversion['checkBotPublishingAccess'] = jest.fn().mockResolvedValue(true);
-    conversion['createManagedPostRevision'] = jest.fn();
+    const client = (prisma: unknown) => {
+      const conversion = createTelegramChannelsTestHarness(
+        prisma as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {
+          deleteScheduledPost: nativeDelete,
+          getScheduledHistory: async () => [
+            {
+              id: '812',
+              date: scheduledAt.toISOString(),
+              hasMedia: rich,
+              text: originalText,
+              cancellationIdentity: 'verified-original-message',
+            },
+          ],
+        } as never,
+        {
+          sourcesForChannel: async () => [
+            {
+              sourceType: 'BOT',
+              sourceId: 'bot',
+              permissions: { canPostMessages: true },
+            },
+          ],
+        } as never,
+        {} as never,
+      );
+      conversion['workspace'] = jest.fn().mockResolvedValue(workspaceId);
+      conversion['connectedAccount'] = jest
+        .fn()
+        .mockResolvedValue({ id: 'original' });
+      conversion['accountCredentials'] = jest.fn().mockReturnValue({});
+      conversion['isProductionDeliveryRuntime'] = jest
+        .fn()
+        .mockReturnValue(true);
+      conversion['checkBotPublishingAccess'] = jest
+        .fn()
+        .mockResolvedValue(true);
+      conversion['createManagedPostRevision'] = jest.fn();
+      return conversion;
+    };
+    const conversion = client(conversionDb);
 
     const convert = () =>
       conversion.updateManagedPost(userId, channelId, postId, {
         convertNativeScheduleToBotApi: true,
-        text: 'Prepared caption',
+        text: preparedCaption,
       });
-    if (recover) {
-      await expect(convert()).rejects.toThrow('Uncertain cancellation');
+    const recover = () =>
+      client(secondDb).updateManagedPost(userId, channelId, postId, {
+        recoverNativeScheduleToBotApi: true,
+      });
+    if (scenario === 'active') {
+      const first = expect(convert()).rejects.toThrow(
+        'Interrupted after ACK commit',
+      );
+      try {
+        await Promise.race([dispatched, first]);
+        await expect(recover()).rejects.toMatchObject({ status: 409 });
+        expect(nativeDelete).toHaveBeenCalledTimes(1);
+      } finally {
+        releaseReply();
+        await first;
+      }
+    } else if (scenario === 'recover' || rich) {
+      // The rich branch supplies the canonical prepared intent from the normal #1384 conversion path.
+      const first = rich
+        ? conversion['cancelScheduledManagedPost'](
+            workspaceId,
+            {
+              ...original,
+              telegramChannel: { telegramChatId, username: null },
+            },
+            botApiConversionWhere(workspaceId, channelId),
+            {
+              target: { sourceId: 'bot', text: preparedCaption, ...richPlan },
+              recordRevision: async () => {},
+            },
+          )
+        : convert();
+      await expect(first).rejects.toThrow(
+        'Telegram did not acknowledge every scheduled ID',
+      );
       await expect(convert()).rejects.toMatchObject({ status: 409 });
-      await expect(
-        conversion.updateManagedPost(userId, channelId, postId, {
-          recoverNativeScheduleToBotApi: true,
-        }),
-      ).rejects.toMatchObject({ status: 409 });
+      await expect(recover()).resolves.toMatchObject({ scheduleMode: 'LOCAL' });
       expect(nativeDelete).toHaveBeenCalledTimes(2);
     } else {
       await expect(convert()).rejects.toThrow('Interrupted after ACK commit');
@@ -867,24 +950,33 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout'],
     });
     try {
-      await expect(restartedWorker.publishDueLocallyScheduledManagedPosts())
-        .resolves.toEqual({ considered: 1, published: 1, failed: 0 });
+      await expect(
+        restartedWorker.publishDueLocallyScheduledManagedPosts(),
+      ).resolves.toEqual({ considered: 1, published: 1, failed: 0 });
     } finally {
       jest.useRealTimers();
     }
     expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(dispatch).toHaveBeenCalledWith({ id: postId, workspaceId, telegramChannelId: channelId });
-    expect(await secondDb.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } }))
-      .toMatchObject({
-        text: 'Prepared caption',
-        scheduledAt,
-        sourceType: 'BOT',
-        sourceId: 'bot',
-        botOnlySchedule: true,
-        telegramScheduledMessageIds: [],
-        deliveryClaimOwner: null,
-        botApiConversionIntent: null,
-      });
+    expect(dispatch).toHaveBeenCalledWith({
+      id: postId,
+      workspaceId,
+      telegramChannelId: channelId,
+    });
+    expect(
+      await secondDb.telegramManagedPost.findUniqueOrThrow({
+        where: { id: postId },
+      }),
+    ).toMatchObject({
+      text: preparedCaption,
+      ...(rich && richPlan),
+      scheduledAt,
+      sourceType: 'BOT',
+      sourceId: 'bot',
+      botOnlySchedule: true,
+      telegramScheduledMessageIds: [],
+      deliveryClaimOwner: null,
+      botApiConversionIntent: null,
+    });
   }
 
   it('keeps the native cancellation ACK across a failed reset transaction', async () => {

@@ -1,4 +1,5 @@
 import { Api } from 'telegram';
+import { returnBigInt } from 'telegram/Helpers';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
 import { readTelegramHistoryFromCutoff } from './telegram-history-cutoff';
 
@@ -121,6 +122,70 @@ describe('Telegram history completeness transport', () => {
     await expect(client.getScheduledHistory({ ...credentials, requirePostingAccess: true }))
       .rejects.toThrow('posting rights');
     expect(remote.invoke).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes scheduled photos and link targets with the same visible caption', async () => {
+    const { client, remote } = transport();
+    remote.getInputEntity.mockResolvedValue(
+      new Api.InputPeerChannel({
+        channelId: returnBigInt(123),
+        accessHash: returnBigInt(1),
+      }),
+    );
+    async function read(
+      photoId: number,
+      url: string,
+      fileReference: number,
+      livePhoto = false,
+    ) {
+      remote.invoke.mockResolvedValue({
+        messages: [
+          new Api.Message({
+            id: 17,
+            peerId: new Api.PeerChannel({ channelId: returnBigInt(123) }),
+            date: 1_800_000_000,
+            message: 'Link',
+            entities: [
+              new Api.MessageEntityTextUrl({ offset: 0, length: 4, url }),
+            ],
+            media: new Api.MessageMediaPhoto({
+              livePhoto,
+              photo: new Api.Photo({
+                id: returnBigInt(photoId),
+                accessHash: returnBigInt(1),
+                fileReference: Buffer.from([fileReference]),
+                date: 1_800_000_000,
+                dcId: 1,
+                sizes: [],
+              }),
+            }),
+          }),
+        ],
+      });
+      const [message] = await client.getScheduledHistory({
+        ...credentials,
+        cancellationIdentityForIds: ['17'],
+      });
+      return message;
+    }
+    const original = await read(321, 'https://example.invalid/original', 1);
+    expect(original.cancellationIdentity).toMatch(/^[a-f0-9]{64}$/);
+    expect(
+      (await read(321, 'https://example.invalid/original', 2))
+        .cancellationIdentity,
+    ).toBe(original.cancellationIdentity);
+    expect(
+      (await read(322, 'https://example.invalid/original', 1))
+        .cancellationIdentity,
+    ).not.toBe(original.cancellationIdentity);
+    expect(
+      (await read(321, 'https://example.invalid/changed', 1))
+        .cancellationIdentity,
+    ).not.toBe(original.cancellationIdentity);
+    expect(
+      (await read(321, 'https://example.invalid/original', 1, true))
+        .cancellationIdentity,
+    ).toBeUndefined();
   });
 
   it('accepts an explicitly empty complete scheduled queue', async () => {

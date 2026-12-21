@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ConflictException, type Logger } from '@nestjs/common';
 import {
   Prisma,
@@ -8,6 +8,7 @@ import {
   type TelegramManagedPostRemoteStatus,
 } from '@prisma/client';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { ScheduledCancellationReplyUnconfirmed } from '@api/telegram/shared/mtproto/telegram-scheduled-cancellation-ack';
 import { telegramReadFailureClass } from '@api/telegram/shared/mtproto/telegram-read-failure-class';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -41,9 +42,10 @@ export type NativeCancellationBotConversion = {
     text?: string;
     imageUrls?: string[];
     mediaItems?: Prisma.InputJsonArray;
+    publishMode?: 'RICH_MESSAGE';
   };
   recordRevision: () => Promise<unknown>;
-  recoverFrom?: string;
+  recoverFrom?: { owner: string; fingerprint: string };
 };
 
 export async function cancelNativeManagedPost(
@@ -142,7 +144,7 @@ export async function cancelNativeManagedPost(
   const claimable: Prisma.TelegramManagedPostWhereInput = {
     ...scheduledIdentity,
     ...(post.updatedAt ? { updatedAt: post.updatedAt } : {}),
-    deliveryClaimOwner: recovering ?? null,
+    deliveryClaimOwner: recovering?.owner ?? null,
     ...(recovering && conversionIdentity),
     sendOperations: { none: {} },
     OR: [
@@ -213,6 +215,9 @@ export async function cancelNativeManagedPost(
         ...credentials,
         channel: channelReference,
         requireDeletionAccess: true,
+        ...(conversion && {
+          cancellationIdentityForIds: post.telegramScheduledMessageIds,
+        }),
       });
     } catch (error) {
       // The class only: the exception text can carry session material.
@@ -232,32 +237,68 @@ export async function cancelNativeManagedPost(
         'The original Telegram schedule could not be verified. Reconcile before cancellation.',
       );
     }
+    const identities = post.telegramScheduledMessageIds.map(
+      (id) => queue.find((message) => message.id === id)?.cancellationIdentity,
+    );
+    const fingerprint =
+      conversion && identities.every(Boolean)
+        ? createHash('sha256')
+            .update(
+              JSON.stringify([
+                post.sourceId,
+                channelReference.telegramChatId,
+                identities,
+              ]),
+            )
+            .digest('hex')
+        : undefined;
+    if (recovering && fingerprint !== recovering.fingerprint)
+      throw new Error(
+        'The saved original Telegram message identity could not be verified.',
+      );
     if (conversion && !recovering) await conversion.recordRevision();
     started = true;
-    await mtprotoClient.deleteScheduledPost({
-      ...credentials,
-      channel: channelReference,
-      messageIds: post.telegramScheduledMessageIds,
-      scheduleAt: remoteDeadline,
-      ...(conversion && {
-        beforeDelete: async () => {
-          if (recovering) {
-            // Rotate the blocking claim only after verifying the original queue.
-            if ((await acquireClaim()).count !== 1)
-              throw new Error('The previous cancellation claim changed.');
-            await conversion.recordRevision();
-          }
-          if (
-            (await prisma.telegramManagedPost.count({
-              where: ownedSchedule,
-            })) !== 1
-          )
-            throw new Error(
-              'The cancellation claim changed before Telegram deletion.',
-            );
-        },
-      }),
-    });
+    try {
+      await mtprotoClient.deleteScheduledPost({
+        ...credentials,
+        channel: channelReference,
+        messageIds: post.telegramScheduledMessageIds,
+        scheduleAt: remoteDeadline,
+        ...(conversion && {
+          beforeDelete: async () => {
+            if (recovering) {
+              // Rotate the blocking claim only after verifying the original queue.
+              if ((await acquireClaim()).count !== 1)
+                throw new Error('The previous cancellation claim changed.');
+              await conversion.recordRevision();
+            }
+            if (
+              (await prisma.telegramManagedPost.count({
+                where: ownedSchedule,
+              })) !== 1
+            )
+              throw new Error(
+                'The cancellation claim changed before Telegram deletion.',
+              );
+          },
+        }),
+      });
+    } catch (error) {
+      // Only a completed Telegram reply can make another cancellation eligible.
+      // Timeouts, lost replies and process interruption leave the active fence in place.
+      if (
+        fingerprint &&
+        error instanceof ScheduledCancellationReplyUnconfirmed
+      ) {
+        await prisma.telegramManagedPost.updateMany({
+          where: ownedSchedule,
+          data: {
+            deliveryClaimOwner: `native-cancel:retry:${randomUUID()}:${fingerprint}`,
+          },
+        });
+      }
+      throw error;
+    }
     // The local queue projection is the durable acknowledgement for a conversion.
     if (recovering && remoteDeadline.getTime() <= Date.now())
       throw new Error('The original Telegram publication time has elapsed.');
