@@ -44,6 +44,7 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
       criticalDraftThreshold: 10,
       readyDrafts: 3,
       generated: 2,
+      errorCount: 2,
       scheduled: 3,
       scheduledInWindow: 8,
       scheduledThrough: '2026-12-03T17:00:00Z',
@@ -73,7 +74,7 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
       '<a href="https://t.me/editorial_channel">Editorial</a>',
     );
     expect(report.metadata.telegramHtml).toContain('<blockquote expandable>');
-    for (const line of ['Расходы · $0.01', 'Ошибки · $0.01 · 1']) {
+    for (const line of ['Расходы · $0.01', 'Ошибки · $0.01 · 2']) {
       expect(report.body).toContain(line);
       expect(report.metadata.telegramHtml).toContain(line);
     }
@@ -126,13 +127,13 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
     };
 
     it('links "Posts" to the service in a browser for an HTTPS address', async () => {
-      expect(await html('https://app.example')).toContain('<a href="https://app.example/telegram-posts?channelId=channel">Посты</a>');
+      expect(await html('https://app.example')).toContain('<a href="https://app.example/telegram-posts/channel/ai-posting?autopilotRunId=run">Посты</a>');
     });
 
     it('adds no link for plain HTTP outside localhost or without any address, but allows a local stand', async () => {
       expect(await html('http://app.example')).not.toContain('Посты');
       expect(await html()).not.toContain('Посты');
-      expect(await html('http://localhost:3310')).toContain('http://localhost:3310/telegram-posts?channelId=channel');
+      expect(await html('http://localhost:3310')).toContain('http://localhost:3310/telegram-posts/channel/ai-posting?autopilotRunId=run');
     });
   });
 });

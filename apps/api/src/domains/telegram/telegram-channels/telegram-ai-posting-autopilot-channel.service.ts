@@ -9,6 +9,7 @@ import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { telegramAiPostingGenerationFailures } from './telegram-ai-posting-generation-outcome';
 import {
   AUTOPILOT_COVERAGE_DAYS,
   AUTOPILOT_LEASE_MS,
@@ -171,7 +172,9 @@ export class TelegramAiPostingAutopilotChannelService {
     );
 
     let stopped = false;
+    let additionalFailures = 0;
     const used = new Set<string>();
+    const freshIds: string[] = [];
     const slots = vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
     const attemptedSlots = new Set<string>();
     const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
@@ -269,7 +272,6 @@ export class TelegramAiPostingAutopilotChannelService {
       if (!canGenerate) {
         summary.errors.push('AI_AUTOMATIC_DISABLED');
       } else {
-        const freshIds: string[] = [];
         try {
           await this.stage(runId, 'GENERATE_DRAFTS', {
             requested: amount,
@@ -304,6 +306,8 @@ export class TelegramAiPostingAutopilotChannelService {
             attempted += count;
             const readyBeforeBatch = freshIds.length;
             const generated = await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+            const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
+            summary.errors.push(...failures);
             if (reviewOnly) reviewDrafts = {
               testRunId: generated.runId,
               indices: generated.generated.flatMap((item) =>
@@ -351,14 +355,14 @@ export class TelegramAiPostingAutopilotChannelService {
                 workspaceId,
                 generated.runId,
               );
-            const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
-            summary.errors.push(...failures);
             if (stopped || reviewOnly || failures.includes('AI_BUDGET_OR_QUOTA') ||
                 freshIds.length === readyBeforeBatch)
               break;
           }
         } catch (error) {
           summary.errors.push(classifyAutopilotError(error));
+          // A wholly failed batch throws with its per-item failures in the response.
+          additionalFailures = Math.max(0, telegramAiPostingGenerationFailures(error).length - 1);
         }
         if (!stopped && !summary.errors.includes('SLOT_CONFLICT')) {
           const freshSlots = remaining.filter((slot) => reservedSlots.has(slot.scheduledAt)).slice(0, freshIds.length);
@@ -381,6 +385,7 @@ export class TelegramAiPostingAutopilotChannelService {
       : AUTOPILOT_COVERAGE_DAYS;
     if (vacancies.some((slot) => !occupied.has(slot.scheduledAt)))
       summary.refillThrough = new Date(through).toISOString();
+    const errorCount = summary.errors.length + additionalFailures;
     summary.errors = [...new Set(summary.errors)];
     summary.topUpPending =
       needsRefill && batchRequest === 0 &&
@@ -403,7 +408,12 @@ export class TelegramAiPostingAutopilotChannelService {
         : 24;
     summary.spheres = [...new Set(summary.spheres)];
     summary.rubrics = [...new Set(summary.rubrics)];
-    return { ...summary, ...await readAutopilotRunCosts(this.prisma, workspaceId, telegramChannelId, runId, reviewDrafts) };
+    return {
+      ...summary,
+      errorCount,
+      reportPostIds: freshIds,
+      ...await readAutopilotRunCosts(this.prisma, workspaceId, telegramChannelId, runId, reviewDrafts),
+    };
   }
 
   private async stage(

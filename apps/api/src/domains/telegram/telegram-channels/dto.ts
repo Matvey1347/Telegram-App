@@ -457,6 +457,8 @@ export class TelegramChannelInviteLinksQueryDto extends PaginationQueryDto {
 }
 
 export class TelegramManagedPostsQueryDto extends PaginationQueryDto {
+  @IsOptional() @IsString() @MaxLength(128) autopilotRunId?: string;
+
   @IsOptional()
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()

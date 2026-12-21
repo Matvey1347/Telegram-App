@@ -1,3 +1,4 @@
+import { BadGatewayException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 
@@ -297,11 +298,12 @@ describe('AI Posting Autopilot channel execution', () => {
     generator.generate.mockReset().mockImplementation((_user, _channel, count: number) =>
       Promise.resolve({ generated: Array.from({ length: count }, () => ({ imageUrl: 'stored-image', mediaReadiness: 'READY' })),
         failures: [], runId: 'test-run', version: 1 }));
+    let sequence = 0;
     testRuns.reviewPublication.mockReset().mockImplementation((_user, _channel, _run, index: number, version: number) =>
-      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, (_, i) => ({ savedPostId: `new-${index}-${i}` })) }));
+      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: `new-${++sequence}` })) }));
 
-    await expect(service.run('workspace', 'channel', 'run', 'worker'))
-      .resolves.toMatchObject({ scheduled: 4 });
+    const report = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(report).toMatchObject({ scheduled: 4, errorCount: 0 });
     const placed = publication.scheduleManagedPost.mock.calls.map((call) => {
       const [, , postId, payload] = call as unknown as [string, string, string, { scheduledAt: string }];
       return [postId, payload.scheduledAt];
@@ -312,6 +314,9 @@ describe('AI Posting Autopilot channel execution', () => {
     ]);
     expect(placed.slice(2).map(([, at]) => at)).toEqual([slots[1].scheduledAt, slots[3].scheduledAt]);
     expect(placed[2][0]).toMatch(/^new-/);
+    expect(report.reportPostIds).toContain(placed[2][0]);
+    expect(report.reportPostIds).toContain(placed[3][0]);
+    expect(report.reportPostIds).toHaveLength(report.generated);
   });
 
   it('tops stock 39 up to the 150 target in one run and a repeat run changes nothing', async () => {
@@ -466,10 +471,10 @@ describe('AI Posting Autopilot channel execution', () => {
     });
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     prisma.telegramManagedPost.count.mockResolvedValue(145);
-    generator.generate.mockReset().mockImplementation((_u, _c, count: number) => Promise.resolve({
-      generated: [], failures: Array.from({ length: count }, () => ({ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' })), runId: 't', version: 1,
-    }));
-    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 0 });
+    generator.generate.mockReset().mockImplementation((_u, _c, count: number) => Promise.reject(new BadGatewayException({
+      code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: Array.from({ length: count }, () => ({ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' })),
+    })));
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 0, reportPostIds: [], errorCount: 10 });
     expect(generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0)).toBeLessThanOrEqual(10);
   });
 
