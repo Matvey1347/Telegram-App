@@ -1,3 +1,16 @@
+---
+id: 1418
+title: Восстановить просроченный дубликат расписания Telegram
+project: nexeloq
+stage: 1
+status: in_progress
+order: 1418
+depends: [1414]
+links: https://github.com/Matvey1347/Telegram-App/issues/1418
+origin: owner
+estimate: 1
+---
+
 # 1418 — Recover an expired native scheduled duplicate
 
 An owner-approved expired imported native schedule can be withdrawn after
