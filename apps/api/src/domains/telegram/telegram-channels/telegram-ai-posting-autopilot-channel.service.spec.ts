@@ -1,3 +1,4 @@
+import { BadGatewayException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
@@ -171,7 +172,12 @@ describe('AI Posting Autopilot channel execution', () => {
         prisma.telegramManagedPost.count.mockResolvedValue(150);
         const stock = [
           { id: 'legacy-photo', title: 'Гарного дня!', text: '' },
-          { id: 'mixed', text: offset === '+02:00' ? 'Затишного вечора й тиху ніч!' : 'Доброго вечора та гарної ночі!' },
+          offset === '+02:00'
+            ? { id: 'mixed', text: 'Доброго вечора — доброї ночі!' }
+            : { id: 'mixed', text: 'Доброї ночі!', aiPostingGeneration: { modelUsage: {
+                cardWish: 'Доброго ранку!',
+                editorialMetadata: { rubric: { name: 'Доброго ранку' } },
+              } } },
           { id: 'morning', text: '', aiPostingGeneration: { modelUsage: {
             editorialMetadata: { rubric: { name: 'Ранковий привіт для своїх' } },
           } } },
@@ -243,6 +249,104 @@ describe('AI Posting Autopilot channel execution', () => {
         expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
         expect(generator.generate.mock.calls.map((args) => args[2])).toEqual(recovery === 'enabled' ? [4] : []);
         expect(result).toMatchObject({ scheduled: 0, refillThrough: expect.any(String), nextCheckHours: 24 });
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['empty', 'mismatch', 'quota'])(
+    'handles targeted refill across dayparts after a first batch with %s',
+    async (outcome) => {
+      const { service, prisma, calendar, publication, generator, testRuns } = make();
+      const now = new Date('2026-12-21T00:00:00Z');
+      jest.useFakeTimers({ now });
+      try {
+        const morning = { ...slot(0), scheduledAt: '2026-12-21T07:10:00.000Z' };
+        const night = { ...slot(0), scheduledAt: '2026-12-21T18:10:00.000Z' };
+        const laterMornings = [22, 23, 24].map((day) => ({
+          ...morning, scheduledAt: `2026-12-${day}T07:10:00.000Z`,
+        }));
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: [morning, night, ...laterMornings],
+        });
+        const rubrics = [
+          { id: 'morning', name: 'Доброго ранку' },
+          { id: 'night', name: 'Доброї ночі' },
+        ];
+        prisma.telegramChannel.findFirst.mockResolvedValue({
+          title: 'Улюблені листівки',
+          aiPostingSettings: { configuration: { rubrics } },
+        });
+        const stock: { id: string; text: string; aiPostingGeneration: object }[] = [];
+        prisma.telegramManagedPost.findMany.mockImplementation(async ({ where }) =>
+          stock.filter((draft) => !where.id.notIn.includes(draft.id)),
+        );
+        const outputs = [
+          { id: 'wrong', wish: 'Гарного дня!', rubric: rubrics[0] },
+          { id: 'night', wish: 'Доброї ночі!', rubric: rubrics[1] },
+          { id: 'replacement', wish: 'Доброго ранку!', rubric: rubrics[0] },
+        ];
+        generator.generate.mockReset().mockImplementation(async () => {
+          const index = generator.generate.mock.calls.length - 1;
+          if (index === 0 && outcome !== 'mismatch') {
+            throw new BadGatewayException({
+              code: 'AI_POSTING_NO_DRAFTS_CREATED',
+              failures: [{ code: outcome === 'quota'
+                ? 'AI_POSTING_BUDGET_EXHAUSTED'
+                : 'AI_POSTING_IMAGE_PROVIDER_FAILED' }],
+            });
+          }
+          const { rubric } = outputs[index];
+          return {
+            runId: String(index),
+            version: 1,
+            failures: [],
+            generated: [{ imageUrl: 'stored-image', mediaReadiness: 'READY', editorialMetadata: { rubric } }],
+          };
+        });
+        testRuns.reviewPublication.mockReset().mockImplementation(
+          async (_user, _channel, runId, _index, version, action) => {
+            if (action === 'approve') return { version: version + 1 };
+            const { id, wish, rubric } = outputs[Number(runId)];
+            stock.push({ id, text: wish, aiPostingGeneration: { modelUsage: {
+              cardWish: wish, editorialMetadata: { rubric },
+            } } });
+            return { version: version + 1, publications: [{ savedPostId: id }] };
+          },
+        );
+
+        const first = await service.run('workspace', 'channel', 'first', 'worker');
+
+        if (outcome === 'quota') {
+          expect(generator.generate).toHaveBeenCalledTimes(1);
+          expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+          expect(first.errors).toContain('AI_BUDGET_OR_QUOTA');
+          return;
+        }
+
+        expect(generator.generate.mock.calls.map((args) => [args[2], args[9]])).toEqual([
+          [3, ['morning']], [1, ['night']],
+        ]);
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([['night', night.scheduledAt]]);
+        expect(first).toMatchObject({ scheduled: 1, nextCheckHours: outcome === 'mismatch' ? 2 : 6 });
+
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: [morning, { ...night, state: 'OCCUPIED' }, ...laterMornings],
+        });
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+          mode: 'AUTOPILOT', draftExpirationDays: 60, autopilotLastSummary: first,
+        });
+        stock.splice(stock.findIndex((draft) => draft.id === 'night'), 1);
+        await service.run('workspace', 'channel', 'retry', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([
+          ['night', night.scheduledAt], ['replacement', morning.scheduledAt],
+        ]);
       } finally {
         jest.useRealTimers();
       }
