@@ -1,6 +1,7 @@
 import { appendChannelEndingSignature } from '@telegram-system/shared';
 import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import {
+  formatTelegramAiPostingArticle,
   renderTelegramAiPostingText,
   validateTelegramAiPostingCaption,
 } from './telegram-ai-posting-render';
@@ -21,12 +22,32 @@ describe('Telegram AI posting renderer', () => {
 
   it.each([
     '[source](mailto:news@example.com)',
-    '[source](tg://user?id=42)',
+    '[source](tg://user?id=invalid)',
     '[source](https://example.com/Research_(2026)',
     '[source](https://example.com/Research_2026',
   ])('renders only the label for a generated source with an invalid destination: %s', (source) => {
     const result = renderTelegramAiPostingText(`Read ${source} for details.`, {});
     expect(telegramMarkupToHtml(result)).toBe('Read source for details.');
+  });
+
+  it('preserves Telegram mentions in generated text', () => {
+    const result = renderTelegramAiPostingText('Ask [Ada](tg://user?id=42).', {});
+    expect(telegramMarkupToHtml(result)).toBe('Ask <a href="tg://user?id=42">Ada</a>.');
+  });
+
+  it('preserves a nested source link inside bold text', () => {
+    const result = renderTelegramAiPostingText('Read **[source](https://example.com/Research_(2026))**.', {});
+    expect(telegramMarkupToHtml(result))
+      .toBe('Read <b><a href="https://example.com/Research_%282026%29">source</a></b>.');
+  });
+
+  it.each([
+    ['**A** — License; **B** — Subscribe.', '<b>А</b> — License\n<b>Б</b> — Subscribe.'],
+    ['**A — License**; **B — Subscribe.**', '<b>А — License</b>\n<b>Б — Subscribe.</b>'],
+  ])('preserves authored bold spans in adjacent A/B options: %s', (options, expected) => {
+    const article = formatTelegramAiPostingArticle('Choose a plan', `Choices?\n\n${options}`);
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
+      .toBe(`<b>Choose a plan</b>\n\nChoices?\n${expected}`);
   });
 
   it('keeps a multiword hashtag intact in the ending', () => {

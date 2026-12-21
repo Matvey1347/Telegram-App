@@ -40,15 +40,14 @@ function replaceGeneratedLinks(
     const label = match[1];
     const url = text.slice(start, end);
     output += text.slice(cursor, match.index);
-    output += depth === 0 && /^https?:\/\//i.test(url) ? render(label, url) : label;
+    output += depth === 0 && /^(?:https?|tg):\/\//i.test(url) ? render(label, url) : label;
     cursor = end + Number(depth === 0);
     opening.lastIndex = cursor;
   }
   return output + text.slice(cursor);
 }
 
-function renderInline(source: string): string {
-  const tokens: string[] = [];
+function renderInline(source: string, tokens: string[] = []): string {
   const protect = (html: string) => {
     const key = `\uE000${tokens.length}\uE001`;
     tokens.push(html);
@@ -60,13 +59,17 @@ function renderInline(source: string): string {
   );
   value = replaceGeneratedLinks(value, (label, rawUrl) => {
     try {
-      const normalized = normalizeReplacementLink(rawUrl);
-      if (!normalized) return label;
-      const url = new URL(normalized);
-      if (url.username || url.password) return label;
-      return protect(
-        `<a href="${escapeHtml(url.toString())}">${renderInline(label)}</a>`,
-      );
+      const url = new URL(rawUrl);
+      if (!url.hostname || url.username || url.password) return label;
+      if (url.protocol === 'tg:') {
+        if (url.hostname === 'user' && !/^[1-9]\d*$/.test(url.searchParams.get('id') ?? '')) return label;
+        const html = telegramMarkupToHtml(`[${label}](${rawUrl})`);
+        return /^<(?:a|tg-time)\b/u.test(html) ? protect(html) : label;
+      }
+      const normalized = normalizeReplacementLink(url.toString());
+      return normalized
+        ? protect(`<a href="${escapeHtml(normalized)}">${renderInline(label, tokens)}</a>`)
+        : label;
     } catch {
       return label;
     }
@@ -75,12 +78,12 @@ function renderInline(source: string): string {
     protect(escapeHtml(tag.replace(/_+/g, "_").replace(/_$/, ""))),
   );
   value = value.replace(/\*\*([^*\n]+)\*\*/g, (_match, text: string) =>
-    protect(`<b>${renderInline(text)}</b>`),
+    protect(`<b>${renderInline(text, tokens)}</b>`),
   );
   value = value.replace(
     /(^|[^\w])_([^_\n]+)_($|[^\w])/g,
     (_match, before: string, text: string, after: string) =>
-      `${before}${protect(`<i>${renderInline(text)}</i>`)}${after}`,
+      `${before}${protect(`<i>${renderInline(text, tokens)}</i>`)}${after}`,
   );
   value = escapeHtml(value)
     .replace(/`+/g, '')
@@ -241,9 +244,9 @@ export function formatTelegramAiPostingArticle(title: string, text: string) {
     ? [inlineLead.body, ...rest].join('\n')
     : comparableTitle && normalized(first) === comparableTitle ? rest.join('\n').trimStart() : cleanedText;
   const alternatives = body.replace(
-    /(?:([:;]|[?!](?=[ \t]*\n))[ \t\n]*|^[ \t]*)(?:\*\*)?[АA](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n][;\n \t]*(?:\*\*)?[БB](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
-    (_pair, before: string | undefined, a: string, b: string) =>
-      `${before ? `${before}\n` : ''}А — ${a.trimEnd()}\nБ — ${b}`,
+    /(?:([:;]|[?!](?=[ \t]*\n))[ \t\n]*|^[ \t]*)((?:\*\*)?[АA](?:\*\*)?)(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n][;\n \t]*((?:\*\*)?[БB](?:\*\*)?)(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
+    (_pair, before: string | undefined, aLabel: string, a: string, bLabel: string, b: string) =>
+      `${before ? `${before}\n` : ''}${aLabel.replace('A', 'А')} — ${a.trimEnd()}\n${bLabel.replace('B', 'Б')} — ${b}`,
   );
   if (inlineLead) {
     return `**${inlineLead.emoji ? `${inlineLead.emoji} ` : ''}${inlineLead.title}** ${alternatives}`;
