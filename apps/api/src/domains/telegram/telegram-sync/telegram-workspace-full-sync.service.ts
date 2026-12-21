@@ -16,6 +16,7 @@ import type {
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
+import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-channel-sync.orchestrator';
 
 export type TelegramWorkspaceFullSyncActor =
@@ -28,6 +29,7 @@ export class TelegramWorkspaceFullSyncService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly moduleRef: ModuleRef,
+    private readonly roles: TelegramChannelRoleRecovery,
   ) {}
 
   async syncWorkspace(input: {
@@ -45,6 +47,8 @@ export class TelegramWorkspaceFullSyncService {
       throw new BadRequestException('Select at least one sync section');
     }
     const startedAt = Date.now();
+    if (input.actor.type === 'SCHEDULED_TASK')
+      await this.roles.recover(input.workspaceId, input.signal);
     const [workspace, channels, actorUserId, trackedPromotionLinks] =
       await Promise.all([
         this.prisma.workspace.findUniqueOrThrow({
