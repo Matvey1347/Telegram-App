@@ -422,7 +422,7 @@
 | 9348 | Nexeloq | 2 | Cross-promotion placement store: чистые mappers (STRUCT-30) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-30 | — |
 | 9349 | Nexeloq | 2 | Cross-promotion placement store: ReadStore (STRUCT-30) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-30 | 9348 |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | проверено на проде | — | 1, 2, 3, 4, 5, 7, 8, 10 |
-| 56 | Nexeloq | 3 | Evals для AI-функций и агентов | на проде, идёт проверка агентом | — | 9 |
+| 56 | Nexeloq | 3 | Evals для AI-функций и агентов | проверено на проде | — | 9 |
 | 57 | Nexeloq | 3 | Защита агентов от prompt injection и подтверждения | проверено на проде | — | 9 |
 | 49 | Nexeloq | 3 | API-ключ Claude для AI-агентов продукта | заблокировано: 2 раунда ревью без мержа или блокер | — | 9 |
 | 58 | Nexeloq | 3 | MCP-сервер Nexeloq для агентов (только чтение) | на проде, идёт проверка агентом | — | 9 |
