@@ -12,6 +12,36 @@ import {
   fitsMoneyColumn,
 } from './domain/decimal';
 
+import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
+
+export async function repairPaymentStats(
+  operations: Pick<
+    TelegramAdSalesOperations,
+    'prisma' | 'recalculateAdvertiserStats'
+  >,
+  workspaceId: string,
+  saleId: string,
+) {
+  await operations.prisma
+    .$transaction(
+      async (tx) => {
+        const sale = await tx.telegramAdSale.findFirstOrThrow({
+          where: { id: saleId, workspaceId },
+          select: { advertiserId: true },
+        });
+        if (sale.advertiserId) {
+          await operations.recalculateAdvertiserStats(
+            workspaceId,
+            sale.advertiserId,
+            tx,
+          );
+        }
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    )
+    .catch(rethrowPaymentWriteConflict);
+}
+
 export function assertConsistentCashPayment(
   payment: Prisma.TelegramAdSalePaymentGetPayload<{
     include: { account: true; transaction: true };

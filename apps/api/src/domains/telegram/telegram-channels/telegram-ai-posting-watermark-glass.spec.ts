@@ -64,4 +64,20 @@ describe('AI Posting Liquid Glass watermark', () => {
     for (const [x, y] of [[0, 0], [100, 100], [0, 100], [100, 0]])
       await expect(addTelegramAiPostingAvatarWatermark(base, await avatar(), 30, 10, x, y)).resolves.toBeInstanceOf(Buffer);
   });
+
+  it('switches back to the flat white ring when Liquid Glass is off and uses clear glass otherwise', async () => {
+    const base = await checkerboard(400, 400);
+    const bounds = telegramAiPostingWatermarkBounds(400, 400, 12, 100, 100);
+    const rimRow = Math.round(bounds.ringSize / 2) - 2;
+    const sample = async (glass?: boolean) => {
+      const output = await addTelegramAiPostingAvatarWatermark(base, await avatar(), 12, 100, 100, 100, glass);
+      return region(output, bounds.left + 2, bounds.top + rimRow, 2);
+    };
+    // Ring: a solid white band, no photo detail.
+    expect(Array.from((await sample(false)).data).every((value) => value > 225)).toBe(true);
+    // Glass (default): the photo stays readable through the badge, not a white band.
+    const glass = await sample();
+    expect(Array.from(glass.data).every((value) => value > 225)).toBe(false);
+    expect(Buffer.compare((await sample(true)).data, glass.data)).toBe(0);
+  });
 });
