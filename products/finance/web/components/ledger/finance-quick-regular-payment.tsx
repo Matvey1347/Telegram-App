@@ -63,7 +63,7 @@ export function QuickRegularPaymentPicker({
           {payments.isLoading ? t.loadingRegularPayments : t.chooseRegularPayment}
         </option>
         {items.map((item) => (
-          <option key={item.id} value={item.id} data-option-meta={`${item.amount} ${item.currency}`}>
+          <option key={item.id} value={item.id} data-option-meta={`${item.amount} ${item.currency}`} data-icon-emoji={item.iconPresentation?.type === "unicode" ? item.iconPresentation.value : "🔁"}>
             {item.name}
           </option>
         ))}

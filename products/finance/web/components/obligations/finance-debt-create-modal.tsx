@@ -100,7 +100,7 @@ export function FinanceDebtCreateModal({
               >
                 <option value="">{t.chooseDebt}</option>
                 {debts.map((debt) => (
-                  <option key={debt.id} value={debt.id}>
+                  <option key={debt.id} value={debt.id} data-icon-emoji={debt.iconPresentation?.type === "unicode" ? debt.iconPresentation.value : "🤝"}>
                     {debt.name} · {debt.amount} {debt.currency}
                   </option>
                 ))}
