@@ -117,6 +117,7 @@ const keys: Record<string, TranslationKey> = {
   "Requests could not be loaded.": "aiUsage.requests_could_not_be_loaded",
   "Sales usage could not be loaded.": "aiUsage.sales_usage_could_not_be_loaded",
   "AI": "aiSection.title",
+  Filters: "aiSection.filters",
   "AI sections": "aiSection.sections",
   Spending: "aiSection.spending",
   Limits: "aiSection.limits",

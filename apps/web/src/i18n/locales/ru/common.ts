@@ -199,6 +199,7 @@ const common = {
   "aiUsage.configuration_could_not_be_loaded": "Не удалось загрузить настройки.",
   "aiUsage.requests_could_not_be_loaded": "Не удалось загрузить запросы.",
   "aiSection.title": "AI",
+  "aiSection.filters": "Фильтры",
   "aiSection.sections": "Разделы AI",
   "aiSection.spending": "Расходы",
   "aiSection.limits": "Лимиты",

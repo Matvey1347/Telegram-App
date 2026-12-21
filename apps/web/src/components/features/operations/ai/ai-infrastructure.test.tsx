@@ -161,6 +161,7 @@ describe("AI usage safeguards", () => {
   it("applies filters only after explicit submit, avoiding reads while typing", () => {
     const change = vi.fn();
     wrap(<AiFilters filter={{}} onChange={change} />);
+    fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Model filter" }), {
       target: { value: "gpt-6-luna" },
     });
