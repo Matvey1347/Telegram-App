@@ -169,7 +169,7 @@ export function telegramAiPostingAuthoredCharacters(
     const decoration = generatedEmoji === 'end'
       ? new RegExp(` (?:${publicationEmoji.source})$`, 'u')
       : new RegExp(`^(?:${publicationEmoji.source}) +`, 'u');
-    body = body.replace(decoration, '');
+    body = body.replace(decoration, '').trim();
   }
   return [...body].length;
 }
@@ -220,10 +220,19 @@ export function validateTelegramAiPostingCaption(
   markup: string,
   ending: string,
   limit = TELEGRAM_AI_POSTING_CAPTION_LIMIT,
+  endingBlocksOnly = false,
 ) {
   const visible = visibleText(markup).trim();
   const endingText = ending ? visibleText(ending).trim() : '';
-  const endingCount = endingText ? visible.split(endingText).length - 1 : 0;
+  const segments = endingText
+    ? (endingBlocksOnly ? visibleText(extractHashtags(markup).text).trim() : visible).split(endingText)
+    : [];
+  const endingCount = endingBlocksOnly
+    ? segments.slice(1).filter((after, index) =>
+        (index === 0 && !segments[index] || segments[index].endsWith('\n\n')) &&
+        (!after.trim() || after.startsWith('\n\n') || /^ \|[ \t]*(?:\n\n|$)/u.test(after)),
+      ).length
+    : segments.length - 1;
   const errors: string[] = [];
   if (!visible) errors.push('empty');
   if (visible.length > limit) errors.push('length');

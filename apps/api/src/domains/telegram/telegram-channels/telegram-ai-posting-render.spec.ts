@@ -2,6 +2,7 @@ import { appendChannelEndingSignature } from '@telegram-system/shared';
 import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import {
   renderTelegramAiPostingText,
+  telegramAiPostingAuthoredCharacters,
   validateTelegramAiPostingCaption,
 } from './telegram-ai-posting-render';
 
@@ -10,6 +11,20 @@ describe('Telegram AI posting renderer', () => {
     const body = `${'а'.repeat(95)} Сила`;
     expect(renderTelegramAiPostingText(body, { ending: 'Сила', endingBlocksOnly: true }))
       .toBe(`${body}\n\nСила`);
+  });
+
+  it('validates just the dedicated signature block, including with inline tags', () => {
+    const body = `${'а'.repeat(95)} Сила`;
+    const caption = `${body}\n\nСила | #підтримка`;
+    expect(validateTelegramAiPostingCaption(caption, 'Сила', 1024, true).valid).toBe(true);
+    expect(validateTelegramAiPostingCaption(body, 'Сила', 1024, true).errors).toContain('ending');
+    expect(validateTelegramAiPostingCaption(`${caption}\n\nСила`, 'Сила', 1024, true).errors).toContain('ending');
+  });
+
+  it('counts 99 authored characters through leading emoji and tags and preserves explicit emoji', () => {
+    const body = `🌿${'а'.repeat(98)}`;
+    expect(telegramAiPostingAuthoredCharacters(`💡 #тема\n\n${body}\n\nСила`, 'Сила', 'start')).toBe(99);
+    expect(telegramAiPostingAuthoredCharacters(body, 'Сила')).toBe(99);
   });
 
   it('converts model markdown into deterministic editor formatting', () => {

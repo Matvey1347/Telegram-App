@@ -432,6 +432,7 @@ export async function generateTelegramAiPostingDraft(
       draft.text,
       String(input.config.ending ?? ''),
       textLimit,
+      dailyEditorial,
     );
     if (captionValidation.errors.includes('length') && attempt + 1 < maxTextRequests) {
       attempt++;
@@ -462,6 +463,7 @@ export async function generateTelegramAiPostingDraft(
           draft.text,
           String(input.config.ending ?? ''),
           textLimit,
+          dailyEditorial,
         );
       }
     }
