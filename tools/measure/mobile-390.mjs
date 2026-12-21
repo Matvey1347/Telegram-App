@@ -21,7 +21,7 @@ const pages = [
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
-const page = await context.newPage();
+let page = await context.newPage();
 await page.goto(`${base}/login`);
 await page.locator('input[type="email"], input[name="email"]').first().fill(login);
 await page.locator('input[type="password"]').first().fill(password);
@@ -30,8 +30,13 @@ await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 30000 
 
 const rows = [];
 for (const path of pages) {
+  if (page.isClosed()) page = await context.newPage();
   await page.goto(`${base}${path}`, { waitUntil: 'networkidle' }).catch(() => {});
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(1500).catch(() => {});
+  if (page.isClosed()) {
+    rows.push({ asked: path, path: '(page closed)', scrollWidth: 0, clientWidth: 0, wide: [], overflow: false, closed: true });
+    continue;
+  }
   const r = await page.evaluate(() => ({
     path: location.pathname,
     scrollWidth: document.documentElement.scrollWidth,
@@ -45,4 +50,4 @@ for (const path of pages) {
 }
 await browser.close();
 console.table(rows);
-console.log(`pages=${rows.length} overflow=${rows.filter((r) => r.overflow).length}`);
+console.log(`pages=${rows.length} overflow=${rows.filter((r) => r.overflow).length} closed=${rows.filter((r) => r.closed).length}`);
