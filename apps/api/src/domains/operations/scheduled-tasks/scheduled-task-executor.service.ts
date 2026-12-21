@@ -20,6 +20,7 @@ import { TelegramWorkspaceSyncTasksService } from '../../telegram/telegram-sync/
 import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { TelegramPublisherRightsPrecheckService } from '../../telegram/telegram-channels/telegram-publisher-rights-precheck.service';
 import { TelegramOverduePostAlertService } from '../../telegram/telegram-channels/telegram-overdue-post-alert.service';
+import { TelegramOrganicBotPublicationReportService } from '../../telegram/telegram-channels/telegram-organic-bot-publication-report.service';
 import { TelegramManagedPostReconciliationService } from '../../telegram/telegram-channels/telegram-managed-post-reconciliation.service';
 import type {
   ScheduledTaskExecutionContext,
@@ -93,6 +94,18 @@ export class ScheduledTaskExecutorService {
       }
       return {
         summary: `Published ${result.localDelivery.published} locally scheduled managed posts; ${result.localDelivery.failed} failed. Checked ${result.checked} identities; verified ${result.verified}, missing ${result.missing}. Reconciled ${lifecycleResult.reconciled} ad placements, ${mutualResult.reconciled} mutual-promotion deliveries, and ${directResult.processed} direct-promotion plans. Deleted ${result.autoDeletion.deleted} posts whose lifetime elapsed.`,
+      };
+    },
+    'telegram.managed_posts.organic_bot_report': async () => {
+      const reports = await this.moduleRef.resolve(
+        TelegramOrganicBotPublicationReportService,
+        undefined,
+        { strict: false },
+      );
+      const { selected, sent, failed } = await reports.processDue();
+      return {
+        summary: `Selected ${selected} organic publications, sent ${sent} notifications, ${failed} failed.`,
+        skipped: selected === 0,
       };
     },
     'telegram.managed_posts.overdue_alert': async () => {

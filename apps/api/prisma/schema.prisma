@@ -1732,6 +1732,7 @@ model TelegramChannel {
   id                           String                         @id @default(cuid())
   workspaceId                  String
   title                        String
+  organicBotPublicationNotificationsEnabled Boolean @default(false)
   username                     String?
   telegramChatId               String?
   telegramAccessHash           String?
@@ -6411,6 +6412,9 @@ model TelegramManagedPost {
   /// Prepared Bot API target held under the native cancellation claim.
   botApiConversionIntent      Json?
   publishedAt                  DateTime?
+  organicBotPublicationReportDueAt DateTime?
+  organicBotPublicationAcceptedSlot DateTime?
+  organicBotPublicationReportAttempts Int @default(0)
   deleteAfterHours             Int?
   deleteAt                     DateTime?
   telegramScheduledMessageIds  String[]                                @default([])
@@ -6507,6 +6511,7 @@ model TelegramManagedPost {
   // for the same reason.
   @@index([status, scheduledAt])
   @@index([status, deliveryNextAttemptAt])
+  // The pending organic bot report partial index is defined in SQL.
   @@index([deliveryClaimExpiresAt])
   @@index([aiPostingReviewStatus, scheduledAt])
   @@index([status, deleteAt])
@@ -6583,6 +6588,7 @@ model TelegramManagedPostSendOperation {
   relayStartedAt    DateTime?
   relayPostRevision DateTime?
   confirmedAt       DateTime?
+  telegramPublishedAt DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
