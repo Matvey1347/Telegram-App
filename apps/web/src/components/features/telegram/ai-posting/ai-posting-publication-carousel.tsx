@@ -2,7 +2,7 @@
 
 import { canRetryTelegramAiPostingText, isTelegramAiPostingEmptyTextFailure, telegramAiPostingRunSlots } from "@telegram-system/shared";
 import { AiPostingWatermarkPreview, type AiPostingWatermarkPreviewSettings } from "./ai-posting-watermark-preview";
-import { useAiPostingWatermarkRender } from "./use-ai-posting-watermark-render";
+import { fingerprintAiPostingSource, useAiPostingWatermarkRender } from "./use-ai-posting-watermark-render";
 import type {
   ResolvedEmoji,
   TelegramCustomEmojiPackSummary,
@@ -139,7 +139,7 @@ export function AiPostingPublicationCarousel({
     runId: run.id,
     index,
     active: Boolean(post?.imageUrl && post.imagePreviewUrl && watermarkPreview?.enabled && channelPhotoUrl),
-    sourceKey: `${post?.imagePreviewUrl ?? ""}|${channelPhotoUrl?.length ?? 0}:${channelPhotoUrl?.slice(-48) ?? ""}`,
+    sourceKey: `${post?.imagePreviewUrl ?? ""}|${channelPhotoUrl ? fingerprintAiPostingSource(channelPhotoUrl) : ""}`,
     settings: watermarkPreview,
   });
 

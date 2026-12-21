@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useAiPostingWatermarkRender } from "./use-ai-posting-watermark-render";
+import { fingerprintAiPostingSource, useAiPostingWatermarkRender } from "./use-ai-posting-watermark-render";
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ api: { post } }));
@@ -43,5 +43,12 @@ describe("useAiPostingWatermarkRender", () => {
     await waitFor(() => expect(result.current.renderedUrl).not.toBeNull());
     expect(result.current.renderedUrl).not.toBe(first);
     expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("fingerprints a whole avatar so avatars that share a length and a tail never collide", () => {
+    const first = `data:image/jpeg;base64,${"A".repeat(500)}${"B".repeat(100)}`;
+    const second = `data:image/jpeg;base64,${"C".repeat(500)}${"B".repeat(100)}`;
+    expect(fingerprintAiPostingSource(first)).not.toBe(fingerprintAiPostingSource(second));
+    expect(fingerprintAiPostingSource(first)).toBe(fingerprintAiPostingSource(first));
   });
 });
