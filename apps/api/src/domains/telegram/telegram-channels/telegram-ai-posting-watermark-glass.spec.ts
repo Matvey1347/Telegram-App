@@ -45,9 +45,6 @@ describe('AI Posting Liquid Glass watermark', () => {
     expect(spread(rimAfter.data)).toBeLessThan(spread(rimBefore.data));
     const flatWhite = Array.from(rimAfter.data).every((value) => value > 250);
     expect(flatWhite).toBe(false);
-    // The avatar stays visible in the centre.
-    const centre = await region(output, bounds.left + Math.round(ring / 2) - 2, bounds.top + Math.round(ring / 2) - 2, 4);
-    expect(centre.data[0]).toBeGreaterThan(centre.data[2] + 60);
   });
 
   it('keeps a soft shadow next to the badge even when it sits in the corner of a 1024px photo', async () => {
@@ -81,18 +78,43 @@ describe('AI Posting Liquid Glass watermark', () => {
     expect(Buffer.compare((await sample(true)).data, glass.data)).toBe(0);
   });
 
-  it('keeps the picture sharp and full size under a thin glass shell instead of a small picture in a big bubble', async () => {
-    const base = await checkerboard(400, 400);
-    const bounds = telegramAiPostingWatermarkBounds(400, 400, 12, 100, 100);
-    const output = await addTelegramAiPostingAvatarWatermark(base, await avatar(), 12, 100, 100, 100);
-    const middleRow = bounds.top + Math.round(bounds.ringSize / 2) - 1;
-    const probe = async (offsetFromCentre: number) =>
-      region(output, bounds.left + Math.round(bounds.ringSize / 2) + offsetFromCentre, middleRow, 2);
-    // 38% of the badge width from the centre is still the picture (the red avatar), not glass.
-    const insidePicture = await probe(-Math.round(bounds.ringSize * 0.38));
-    expect(insidePicture.data[0]).toBeGreaterThan(insidePicture.data[2] + 60);
-    // The very edge of the badge is the glass shell over the photo, not the picture.
-    const shell = await probe(-Math.round(bounds.ringSize / 2) + 1);
-    expect(shell.data[0]).toBeLessThanOrEqual(shell.data[2] + 60);
+  describe('see-through avatar', () => {
+    const photo = () =>
+      sharp({ create: { width: 400, height: 400, channels: 3, background: { r: 120, g: 150, b: 190 } } }).jpeg({ quality: 95 }).toBuffer();
+    // 100px avatar: a backdrop with an optional mark (a disc) in the middle.
+    const mark = (backdrop: string, fill: string | null) =>
+      sharp(Buffer.from(
+        `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="${backdrop}"/>${fill ? `<circle cx="50" cy="50" r="20" fill="${fill}"/>` : ''}</svg>`,
+      )).png().toBuffer();
+    const bounds = telegramAiPostingWatermarkBounds(400, 400, 20, 100, 100);
+    const centreOffset = Math.round(bounds.ringSize / 2) - 2;
+    const sampleAt = async (avatarBytes: Buffer, dx: number) => {
+      const output = await addTelegramAiPostingAvatarWatermark(await photo(), avatarBytes, 20, 100, 100, 100, true);
+      return (await region(output, bounds.left + centreOffset + dx, bounds.top + centreOffset, 4)).data;
+    };
+    const mean = (data: Buffer) => Array.from(data).reduce((sum, value) => sum + value, 0) / data.length;
+
+    it('lets the photo show through a light avatar backdrop and darkens it only under the artwork', async () => {
+      const plain = await mark('#f0f0ea', null);
+      const withMark = await mark('#f0f0ea', '#8a1c1c');
+      const backdropSpot = Math.round(bounds.ringSize * 0.3);
+      expect(Math.abs(mean(await sampleAt(withMark, backdropSpot)) - mean(await sampleAt(plain, backdropSpot)))).toBeLessThan(6);
+      expect(mean(await sampleAt(withMark, 0))).toBeLessThan(mean(await sampleAt(plain, 0)) - 25);
+    });
+
+    it('lets a dark avatar backdrop disappear and makes only the bright artwork glow over the photo', async () => {
+      const plain = await mark('#10161c', null);
+      const withMark = await mark('#10161c', '#f2c14e');
+      const backdropSpot = Math.round(bounds.ringSize * 0.3);
+      expect(Math.abs(mean(await sampleAt(withMark, backdropSpot)) - mean(await sampleAt(plain, backdropSpot)))).toBeLessThan(6);
+      expect(mean(await sampleAt(withMark, 0))).toBeGreaterThan(mean(await sampleAt(plain, 0)) + 25);
+    });
+
+    it('keeps the photo visible through the whole badge for an avatar with one flat colour', async () => {
+      const flat = await avatar();
+      const output = await addTelegramAiPostingAvatarWatermark(await photo(), flat, 20, 100, 100, 100, true);
+      const spot = await region(output, bounds.left + centreOffset, bounds.top + centreOffset, 4);
+      expect(Math.abs(spot.data[2] - spot.data[0])).toBeGreaterThan(20); // bluish photo, not the red avatar
+    });
   });
 });
