@@ -33,7 +33,7 @@ const defaults = {
   useChannelAvatarInMedia: false,
   channelAvatarWatermarkSize: 12,
   channelAvatarWatermarkOpacity: 100,
-  channelAvatarWatermarkGlass: true,
+  channelAvatarWatermarkGlass: false,
 };
 const defaultLengths = [
   { id: 'ultra-short', name: 'Ультракороткая', emoji: '⚡', minCharacters: 0, maxCharacters: 99 },
@@ -417,7 +417,7 @@ export class TelegramAiPostingService {
       }) : [],
       imageAvoidances: Array.isArray(configuration.imageAvoidances) ? configuration.imageAvoidances.filter((item): item is string => typeof item === 'string').slice(0, 100) : [],
       useChannelAvatarInMedia: configuration.useChannelAvatarInMedia === true,
-      channelAvatarWatermarkGlass: configuration.channelAvatarWatermarkGlass !== false,
+      channelAvatarWatermarkGlass: configuration.channelAvatarWatermarkGlass === true,
       channelAvatarWatermarkX: normalizeWatermarkPosition(configuration.channelAvatarWatermarkX),
       channelAvatarWatermarkY: normalizeWatermarkPosition(configuration.channelAvatarWatermarkY),
       channelAvatarWatermarkSize: Math.min(30, Math.max(5, Number(configuration.channelAvatarWatermarkSize) || 12)),

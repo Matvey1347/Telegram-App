@@ -527,7 +527,7 @@ export class TelegramAiPostingTestRunService {
           watermarkX: Number(config.channelAvatarWatermarkX ?? 100),
           watermarkY: Number(config.channelAvatarWatermarkY ?? 100),
           watermarkOpacityPercent: Number(config.channelAvatarWatermarkOpacity) || 100,
-          watermarkGlass: config.channelAvatarWatermarkGlass !== false,
+          watermarkGlass: config.channelAvatarWatermarkGlass === true,
           mode: 'MANUAL',
           aiPosting: {
             channelId,

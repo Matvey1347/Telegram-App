@@ -100,7 +100,7 @@ const initial: Config = {
   useChannelAvatarInMedia: false,
   channelAvatarWatermarkSize: 12,
   channelAvatarWatermarkOpacity: 100,
-  channelAvatarWatermarkGlass: true,
+  channelAvatarWatermarkGlass: false,
 };
 function comparableConfig(value?: Config): Config {
   const config = value ?? initial;
@@ -129,7 +129,7 @@ function comparableConfig(value?: Config): Config {
     useChannelAvatarInMedia: config.useChannelAvatarInMedia ?? false,
     channelAvatarWatermarkSize: config.channelAvatarWatermarkSize ?? 12,
     channelAvatarWatermarkOpacity: config.channelAvatarWatermarkOpacity ?? 100,
-    channelAvatarWatermarkGlass: config.channelAvatarWatermarkGlass !== false,
+    channelAvatarWatermarkGlass: config.channelAvatarWatermarkGlass === true,
     channelAvatarWatermarkX: config.channelAvatarWatermarkX ?? 100,
     channelAvatarWatermarkY: config.channelAvatarWatermarkY ?? 100,
   };
@@ -335,7 +335,7 @@ export function AiPostingPage({
                   enabled: config.useChannelAvatarInMedia,
                   size: config.channelAvatarWatermarkSize ?? 12,
                   opacity: config.channelAvatarWatermarkOpacity ?? 100,
-                  glass: config.channelAvatarWatermarkGlass !== false,
+                  glass: config.channelAvatarWatermarkGlass === true,
                   x: config.channelAvatarWatermarkX ?? 100,
                   y: config.channelAvatarWatermarkY ?? 100,
                   legacySize: settings.data?.configuration.useChannelAvatarInMedia
@@ -582,7 +582,6 @@ export function AiPostingPage({
                   useChannelAvatarInMedia={config.useChannelAvatarInMedia}
                   watermarkSize={config.channelAvatarWatermarkSize ?? 12}
                   watermarkOpacity={config.channelAvatarWatermarkOpacity ?? 100}
-                  watermarkGlass={config.channelAvatarWatermarkGlass !== false}
                   watermarkX={config.channelAvatarWatermarkX ?? 100}
                   watermarkY={config.channelAvatarWatermarkY ?? 100}
                   onWatermarkPosition={(x, y) => patch({
@@ -602,9 +601,6 @@ export function AiPostingPage({
                   }
                   onWatermarkOpacity={(channelAvatarWatermarkOpacity) =>
                     patch({ channelAvatarWatermarkOpacity })
-                  }
-                  onWatermarkGlass={(channelAvatarWatermarkGlass) =>
-                    patch({ channelAvatarWatermarkGlass })
                   }
                 />
               </div>

@@ -74,21 +74,16 @@ function renderSection(
 }
 
 describe("AiPostingImagesSection", () => {
-  it("lays out size and opacity on one row, the Liquid Glass switch between, then X and Y", async () => {
+  it("lays out size and opacity on one row, then X and Y, and does not show the hidden Liquid Glass switch", () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
-    const onWatermarkGlass = vi.fn();
-    renderSection({ useChannelAvatarInMedia: true, watermarkGlass: true, onWatermarkGlass });
+    renderSection({ useChannelAvatarInMedia: true });
     const panel = screen.getByText("Размер водяного знака").closest("div[class*='grid-cols-2']") as HTMLElement;
     expect(panel).not.toBeNull();
     const text = panel.textContent ?? "";
     expect(text.indexOf("Размер водяного знака")).toBeLessThan(text.indexOf("Непрозрачность водяного знака"));
-    expect(text.indexOf("Непрозрачность водяного знака")).toBeLessThan(text.indexOf("Liquid Glass"));
-    expect(text.indexOf("Liquid Glass")).toBeLessThan(text.indexOf("X (%)"));
+    expect(text.indexOf("Непрозрачность водяного знака")).toBeLessThan(text.indexOf("X (%)"));
     expect(text.indexOf("X (%)")).toBeLessThan(text.indexOf("Y (%)"));
-    const glass = screen.getByRole("button", { name: "Liquid Glass" });
-    expect(glass).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(glass);
-    expect(onWatermarkGlass).toHaveBeenCalledWith(false);
+    expect(screen.queryByText("Liquid Glass")).toBeNull();
   });
 
   it("cuts a very long preference name with an ellipsis instead of wrapping and keeps the full name in a tooltip", () => {

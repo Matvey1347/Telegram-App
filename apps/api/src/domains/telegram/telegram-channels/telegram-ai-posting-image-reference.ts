@@ -294,7 +294,7 @@ export function addTelegramAiPostingAvatarWatermark(
   opacityPercent = 100,
   xPercent = 100,
   yPercent = 100,
-  glass = true,
+  glass = false,
 ) {
   return glass
     ? addTelegramAiPostingGlassWatermark(imageBytes, avatarBytes, sizePercent, opacityPercent, xPercent, yPercent)

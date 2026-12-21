@@ -31,7 +31,7 @@ describe('AI Posting Liquid Glass watermark', () => {
   it('frosts the photo under the badge, keeps the rest and the original size', async () => {
     const base = await checkerboard(400, 400);
     const bounds = telegramAiPostingWatermarkBounds(400, 400, 12, 100, 100);
-    const output = await addTelegramAiPostingAvatarWatermark(base, await avatar(), 12, 100, 100, 100);
+    const output = await addTelegramAiPostingAvatarWatermark(base, await avatar(), 12, 100, 100, 100, true);
     const meta = await sharp(output).metadata();
     expect([meta.width, meta.height, meta.format]).toEqual([400, 400, 'jpeg']);
     // The photo far from the badge is untouched.
@@ -53,7 +53,7 @@ describe('AI Posting Liquid Glass watermark', () => {
   it('keeps a soft shadow next to the badge even when it sits in the corner of a 1024px photo', async () => {
     const white = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: { r: 255, g: 255, b: 255 } } }).jpeg().toBuffer();
     const bounds = telegramAiPostingWatermarkBounds(1024, 1024, 12, 100, 100);
-    const output = await addTelegramAiPostingAvatarWatermark(white, await avatar(), 12, 100, 100, 100);
+    const output = await addTelegramAiPostingAvatarWatermark(white, await avatar(), 12, 100, 100, 100, true);
     // Just below the glass disc the white photo is darkened by the shadow.
     const below = await region(output, bounds.left + Math.round(bounds.ringSize / 2) - 2, bounds.top + bounds.ringSize + 2, 4);
     expect(Math.min(...Array.from(below.data))).toBeLessThan(250);
@@ -65,7 +65,7 @@ describe('AI Posting Liquid Glass watermark', () => {
       await expect(addTelegramAiPostingAvatarWatermark(base, await avatar(), 30, 10, x, y)).resolves.toBeInstanceOf(Buffer);
   });
 
-  it('switches back to the flat white ring when Liquid Glass is off and uses clear glass otherwise', async () => {
+  it('switches back to the flat white ring when Liquid Glass is off and uses the flat ring by default and clear glass only when switched on', async () => {
     const base = await checkerboard(400, 400);
     const bounds = telegramAiPostingWatermarkBounds(400, 400, 12, 100, 100);
     const rimRow = Math.round(bounds.ringSize / 2) - 2;
@@ -75,9 +75,10 @@ describe('AI Posting Liquid Glass watermark', () => {
     };
     // Ring: a solid white band, no photo detail.
     expect(Array.from((await sample(false)).data).every((value) => value > 225)).toBe(true);
-    // Glass (default): the photo stays readable through the badge, not a white band.
-    const glass = await sample();
+    // The flat ring is the default now: Liquid Glass is hidden and off.
+    expect(Buffer.compare((await sample()).data, (await sample(false)).data)).toBe(0);
+    // Glass on: the photo stays readable through the badge, not a white band.
+    const glass = await sample(true);
     expect(Array.from(glass.data).every((value) => value > 225)).toBe(false);
-    expect(Buffer.compare((await sample(true)).data, glass.data)).toBe(0);
   });
 });

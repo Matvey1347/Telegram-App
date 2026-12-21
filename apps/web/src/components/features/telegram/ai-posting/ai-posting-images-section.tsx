@@ -32,8 +32,6 @@ export function AiPostingImagesSection({
   watermarkOpacity = 100,
   watermarkX = 100,
   watermarkY = 100,
-  watermarkGlass = true,
-  onWatermarkGlass,
   onWatermarkPosition,
   onMode,
   onPreferences,
@@ -56,8 +54,6 @@ export function AiPostingImagesSection({
   watermarkOpacity?: number;
   watermarkX?: number;
   watermarkY?: number;
-  watermarkGlass?: boolean;
-  onWatermarkGlass?: (value: boolean) => void;
   onWatermarkPosition?: (x: number, y: number) => void;
   onMode: (value: string) => void;
   onPreferences: (value: AiPostingMediaPreference[]) => void;
@@ -143,13 +139,6 @@ export function AiPostingImagesSection({
         <div className="grid grid-cols-2 gap-3 rounded-lg border border-blue-900/70 bg-blue-950/20 p-3">
           <MediaPercentSlider label="Размер водяного знака" value={watermarkSize} min={5} max={30} step={1} onChange={onWatermarkSize} />
           <MediaPercentSlider label="Непрозрачность водяного знака" value={watermarkOpacity} min={10} max={100} step={5} onChange={onWatermarkOpacity} />
-          <ToggleRow
-            checked={watermarkGlass}
-            onChange={(value) => onWatermarkGlass?.(value)}
-            label="Liquid Glass"
-            description="Прозрачное стеклянное оформление знака, как кнопки в iOS"
-            className="col-span-2 min-h-12 min-w-0 px-3 py-1.5 text-sm"
-          />
           {(["X", "Y"] as const).map((axis) => (
             <label key={axis} className="space-y-1 text-sm">
               <span>{axis} (%)</span>
