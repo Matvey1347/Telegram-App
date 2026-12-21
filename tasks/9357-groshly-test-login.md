@@ -4,7 +4,7 @@ title: Вход агентов в Groshly под тестовым админом
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9357
 depends: []
 links: слова владельца 2026-12-19 и 2026-12-20 («кода для входа в Groshly у меня нет и не будет, сам получи вход»)
