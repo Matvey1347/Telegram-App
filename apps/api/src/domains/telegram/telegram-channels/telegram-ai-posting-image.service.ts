@@ -329,7 +329,7 @@ export class TelegramAiPostingImageService {
     }
     const retry = await this.generateImage({
       ...generationInput,
-      ...(overlayFallback
+      ...(overlayFallback && input.postcard
         ? { postcard: { ...input.postcard, letteringMode: 'overlay' } }
         : {}),
       prompt: `${generationInput.prompt ?? ''} Use a visibly different composition, point of view and lighting.${input.postcard ? ' Simplify the background and preserve the quiet area for lettering. Show one clear subject.' : ''}`,
