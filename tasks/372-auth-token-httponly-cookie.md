@@ -4,10 +4,10 @@ title: Токен сессии в HttpOnly cookie вместо localStorage (sec
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 372
 depends: [350]
-links: слова владельца 2026-12-19, GitHub #1255, аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md
+links: слова владельца 2026-12-19, GitHub #1255 и #1284, аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md
 estimate: 5
 ---
 

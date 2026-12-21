@@ -37,15 +37,17 @@ export function sessionFromCookie(request: Request) {
       .find((pair) => pair.startsWith(prefix))
       ?.slice(prefix.length) || null;
 
-  // Passport tries Bearer first. Only the cookie fallback needs CSRF checks.
-  if (token && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+  return token;
+}
+
+export function checkSessionOrigin(request: Request) {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
     const { origin, referer } = request.headers;
     const source = origin ?? corsOrigins(referer)[0];
     if (!source || !apiCorsOrigins().includes(source)) {
       throw new ForbiddenException('Untrusted request origin');
     }
   }
-  return token;
 }
 
 export function clearSessionCookie(response: Response) {

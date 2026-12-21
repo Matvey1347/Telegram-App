@@ -44,6 +44,11 @@ export function buildPayLeadsPayload(input: {
   };
 }
 
+/** A leads deal nobody has paid for yet; the sales list highlights it. */
+export function isUnpaidLeadsDeal(sale: { dealKind?: string | null; status?: string | null; totalPaidAmount?: string | null }) {
+  return sale.dealKind === "LEADS" && sale.status !== "CANCELLED" && !(Number(sale.totalPaidAmount || 0) > 0);
+}
+
 const pad = (value: number) => String(value).padStart(2, "0");
 export const localDateKey = (now: Date) =>
   `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

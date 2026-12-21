@@ -11,7 +11,7 @@ describe("logout", () => {
     localStorage.clear();
   });
 
-  it("revokes the session on the server with the current token, then clears it", async () => {
+  it("revokes the session on the server by cookie and removes the legacy credential", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchMock);
     await logout({ redirect: false });
@@ -19,7 +19,8 @@ describe("logout", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toMatch(/\/auth\/logout$/);
     expect(init.method).toBe("POST");
-    expect(init.headers.Authorization).toBe("Bearer tok-1");
+    expect(init.credentials).toBe("include");
+    expect(new Headers(init.headers).has("Authorization")).toBe(false);
     expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBeNull();
   });
 
@@ -29,11 +30,11 @@ describe("logout", () => {
     expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBeNull();
   });
 
-  it("does not call the server when there is no token", async () => {
+  it("revokes even without any local storage", async () => {
     localStorage.clear();
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     await logout({ redirect: false });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

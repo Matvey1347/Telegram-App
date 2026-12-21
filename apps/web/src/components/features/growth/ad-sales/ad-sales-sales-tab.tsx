@@ -27,6 +27,7 @@ import { nativeAdSalePayment } from "./ad-sale-native-payment";
 import { AdSalePostMetrics } from "./ad-sale-post-metrics";
 import { AdSalePlacementLifecyclePreview } from "./ad-sale-placement-lifecycle-preview";
 import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
+import { isUnpaidLeadsDeal } from "./pay-leads-model";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 
 const panelClass = "rounded-[18px] border border-neutral-800 bg-[#111111]";
@@ -211,7 +212,8 @@ export function SalesTab(props: {
                   return (
                     <tr
                       key={sale.id}
-                      className={`cursor-pointer transition hover:bg-neutral-900/70 ${hasMultiplePlacementOutputs ? "[&>td]:align-top" : ""}`}
+                      data-unpaid-leads={isUnpaidLeadsDeal(sale) || undefined}
+                      className={`cursor-pointer transition hover:bg-neutral-900/70 ${hasMultiplePlacementOutputs ? "[&>td]:align-top" : ""} ${isUnpaidLeadsDeal(sale) ? "bg-amber-950/25 [&>td:first-child]:border-l-2 [&>td:first-child]:border-amber-500" : ""}`}
                       onClick={() => props.onOpenSale(sale.id)}
                     >
                       <td className="px-4 py-3">
@@ -279,7 +281,11 @@ export function SalesTab(props: {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {sale.financeSkipped ? (
+                        {isUnpaidLeadsDeal(sale) ? (
+                          <span className="text-sm font-semibold text-amber-300">
+                            {i18n?.t("adSale.notPaid") ?? "Not paid"}
+                          </span>
+                        ) : sale.financeSkipped ? (
                           <span className="text-sm font-semibold text-emerald-300">
                             {sale.dealKind === "LEADS" ? "—" : "Free"}
                           </span>
@@ -297,7 +303,7 @@ export function SalesTab(props: {
                             className="whitespace-nowrap font-semibold text-white"
                           />
                         )}
-                        {!sale.financeSkipped ? (
+                        {!sale.financeSkipped && !isUnpaidLeadsDeal(sale) ? (
                           <p
                             className={`mt-1 text-xs ${
                               Number(sale.totalPaidAmount || 0) > 0

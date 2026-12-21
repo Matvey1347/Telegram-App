@@ -118,6 +118,9 @@ export function AdSalesCheckoutDialogs({
           await telegramAdSalesApi.deleteDraft(draftId, workspaceId);
           if (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) await draftsQuery.refetch();
         }}
+        onLoadLeadPrice={(advertiserId, currency) =>
+          telegramAdSalesApi.getAdvertiserLastLeadPrice(advertiserId, currency)
+        }
         onSearchAdvertisers={(query) =>
           telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 }, workspaceId)
         }

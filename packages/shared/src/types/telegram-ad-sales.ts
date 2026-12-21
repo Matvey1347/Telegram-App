@@ -629,6 +629,12 @@ export type TelegramAdvertiser = {
   sales?: TelegramAdSale[];
 };
 
+/** Price per lead from the client's latest leads deal; both null when they have none. */
+export type TelegramAdvertiserLeadPrice = {
+  unitPrice: string | null;
+  currency: string | null;
+};
+
 export type TelegramAdvertisersListResult =
   PaginatedResponse<TelegramAdvertiser>;
 
