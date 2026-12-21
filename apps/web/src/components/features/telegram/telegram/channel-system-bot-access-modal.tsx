@@ -12,13 +12,17 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
-import type { TelegramChannelSystemBotConnection } from "@telegram-system/shared";
+import type {
+  TelegramChannelSourceHealth,
+  TelegramChannelSystemBotConnection,
+} from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
 import type { TelegramChannel } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-format";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 const unverifiedConnection: TelegramChannelSystemBotConnection = {
   connected: false,
@@ -60,13 +64,23 @@ export function ChannelSystemBotBadge({
 export function ChannelStatusBadges({
   connection,
   archived,
+  statsHealth,
+  showBot = true,
 }: {
   connection?: TelegramChannelSystemBotConnection;
   archived: boolean;
+  statsHealth?: TelegramChannelSourceHealth;
+  showBot?: boolean;
 }) {
+  const ru = useOptionalI18n()?.locale === "ru";
   return (
     <>
-      <ChannelSystemBotBadge connection={connection} />
+      {showBot ? <ChannelSystemBotBadge connection={connection} /> : null}
+      {statsHealth?.autoSyncEnabled && statsHealth.isStale ? (
+        <span className="inline-flex rounded border border-amber-700/70 bg-amber-950/25 px-2 py-0.5 text-xs text-amber-200">
+          {ru ? "Данные устарели" : "Data stale"}
+        </span>
+      ) : null}
       {archived ? (
         <span className="inline-flex rounded border border-amber-700/70 bg-amber-950/25 px-2 py-0.5 text-xs text-amber-200">
           Archived

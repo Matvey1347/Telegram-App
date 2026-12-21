@@ -10,6 +10,10 @@ import { CurrencyConversionService } from '../../../common/currency-conversion.s
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { readChannelRequestPrices } from './dashboard-comparison-campaign-price';
 import { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
+import {
+  buildChannelSourceHealth,
+  channelSourceEvidenceSelect,
+} from '../../telegram/telegram-channels/channel-source-health';
 import { readBotRequestConversion } from './dashboard-bot-request-conversion';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
 import {
@@ -49,6 +53,9 @@ type Channel = {
   title: string;
   photoUrl: string | null;
   channelStatsSyncEnabled?: boolean;
+  channelStatsHealth?: ReturnType<
+    typeof buildChannelSourceHealth
+  >['syncIncludeChannelStats'];
   ratingInputs?: {
     cpm: number | null;
     targetCpa: number | null;
@@ -124,6 +131,8 @@ export class DashboardComparisonService {
               photoUrl: true,
               currentSubscribersCount: true,
               syncIncludeChannelStats: true,
+              autoSyncEnabled: true,
+              ...channelSourceEvidenceSelect(workspaceId),
               ...(canReadChannelBreakEven(access)
                 ? {
                     adBaseCpm: true,
@@ -174,6 +183,8 @@ export class DashboardComparisonService {
           title: row.title,
           photoUrl: row.photoUrl,
           channelStatsSyncEnabled: row.syncIncludeChannelStats,
+          channelStatsHealth:
+            buildChannelSourceHealth(row).syncIncludeChannelStats,
           ratingInputs: {
             cpm: await value(financial.adBaseCpm, financial.adBaseCurrency),
             targetCpa: await value(financial.targetCpa, financial.kpiCurrency),
@@ -462,7 +473,14 @@ export class DashboardComparisonService {
         : new Map<string, number | null>(),
     ]);
     const rows = channels.map((channel) => {
-      const { id, title, photoUrl, ratingInputs, channelStatsSyncEnabled } = channel;
+      const {
+        id,
+        title,
+        photoUrl,
+        ratingInputs,
+        channelStatsSyncEnabled,
+        channelStatsHealth,
+      } = channel;
       const followers = movement.find((row) => row.channelId === id);
       const samples = reachRows.filter((row) => row.channelId === id);
       const loss =
@@ -485,6 +503,7 @@ export class DashboardComparisonService {
         title,
         photoUrl,
         channelStatsSyncEnabled,
+        channelStatsHealth,
         ratingInputs,
         avatarPresentation: photoUrl
           ? { type: 'image' as const, id, url: photoUrl, name: title }
