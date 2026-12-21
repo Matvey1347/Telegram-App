@@ -4,7 +4,7 @@ title: Пакет черновиков автопилота догоняет д�
 project: nexeloq
 stage: 3
 origin: owner
-status: in_progress
+status: accepting
 order: 9431
 depends: [9421]
 links: чат владельца 2026-12-21; прод-прогон пакета 10: создано 4 (6 отбраковано IMAGE_GENERATION_FAILED)
