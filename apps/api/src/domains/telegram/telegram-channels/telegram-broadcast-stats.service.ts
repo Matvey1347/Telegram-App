@@ -14,6 +14,7 @@ import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegr
 import { ApplicationLoggerService } from '../../operations/application-logs/application-logger.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
+import { trackChannelSource } from './channel-source-state';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS } from './telegram-channels.internal';
 
@@ -54,6 +55,27 @@ export class TelegramBroadcastStatsService {
   }
 
   async syncBroadcastStatsForWorkspace(
+    workspaceId: string,
+    channelId: string,
+    accountId: string,
+  ) {
+    return trackChannelSource(
+      this.prisma,
+      workspaceId,
+      channelId,
+      'syncIncludeChannelStats',
+      'CHANNEL_STATS',
+      () =>
+        this.collectBroadcastStatsForWorkspace(
+          workspaceId,
+          channelId,
+          accountId,
+        ),
+      (result) => result.success,
+    );
+  }
+
+  private async collectBroadcastStatsForWorkspace(
     workspaceId: string,
     channelId: string,
     accountId: string,

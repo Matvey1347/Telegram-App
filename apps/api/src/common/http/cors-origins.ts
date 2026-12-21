@@ -1,3 +1,5 @@
+import { publicWebOrigin } from '../../config/deployment-config';
+
 export const apiCorsAllowedHeaders = [
   'Content-Type',
   'Authorization',
@@ -52,4 +54,13 @@ export function webCorsOrigins(configuredOrigin: string | undefined) {
     : `www.${url.hostname}`;
 
   return corsOrigins(origin, url.origin);
+}
+
+export function apiCorsOrigins() {
+  return corsOrigins(
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'http://localhost:4000',
+    ...webCorsOrigins(publicWebOrigin()),
+  );
 }
