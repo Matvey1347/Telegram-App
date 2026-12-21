@@ -454,16 +454,49 @@ export class TelegramManagedPostHistoryService {
           'Publishing inline buttons requires a workspace bot with posting permission for this channel.',
         );
       }
-      // Clear the native copy before admitting the post to local delivery.
+      if (explicitConversion) {
+        const acknowledged =
+          await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+            workspaceId,
+            { ...post, telegramChannel: channel },
+            conversionWhere,
+            {
+              target: {
+                sourceId: localBotSource.sourceId,
+                ...(dto.text != null && { text: dto.text }),
+                ...nextMedia,
+              },
+              recordRevision: () =>
+                this.telegramManagedPostRevisionStore.createManagedPostRevision(
+                  this.prisma,
+                  post,
+                  'before_update',
+                  userId,
+                ),
+            },
+          );
+        if (!acknowledged)
+          throw new ConflictException(
+            'Telegram did not confirm cancellation of the native schedule.',
+          );
+        notifyManagedPostSchedulePersisted(
+          undefined,
+          post.scheduledAt ?? undefined,
+        );
+        const updated = await this.prisma.telegramManagedPost.findUniqueOrThrow({
+          where: { id: postId, workspaceId, telegramChannelId: channelId },
+          include: this.managedPostInclude,
+        });
+        const [hydrated] =
+          await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
+            [updated],
+          );
+        return hydrated;
+      }
       cancellation =
         await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
           workspaceId,
           { ...post, telegramChannel: channel },
-          conversionWhere,
-        );
-      if (explicitConversion && !cancellation)
-        throw new ConflictException(
-          'Telegram did not confirm cancellation of the native schedule.',
         );
     }
     const storedText = post.text ?? '';
@@ -535,7 +568,6 @@ export class TelegramManagedPostHistoryService {
           status: post.status,
           deliveryClaimOwner: cancellation ?? null,
           scheduledAt: post.scheduledAt,
-          ...(conversionWhere && { AND: [conversionWhere] }),
           ...(cancellation ? {} : { updatedAt: post.updatedAt }),
           ...(editableDraft && {
             ...editableDraft,
@@ -562,10 +594,6 @@ export class TelegramManagedPostHistoryService {
           ...(cancellation && {
             deliveryClaimOwner: null,
             deliveryClaimExpiresAt: null,
-          }),
-          ...(explicitConversion && {
-            deliveryNextAttemptAt: null,
-            botOnlySchedule: true,
           }),
           scheduleMode: convertsNativeScheduleToLocal ? 'LOCAL' : undefined,
           telegramRemoteStatus: convertsNativeScheduleToLocal
@@ -618,22 +646,18 @@ export class TelegramManagedPostHistoryService {
     });
     const updatedPost = await update.catch((error: unknown) => {
       if (
-        (editableDraft || explicitConversion) &&
+        editableDraft &&
         typeof error === 'object' &&
         error &&
         'code' in error &&
         error.code === 'P2025'
       ) {
         throw new ConflictException(
-          explicitConversion
-            ? 'The post changed during Bot API conversion. Reload the post.'
-            : 'Draft changed while saving. Reload the editor.',
+          'Draft changed while saving. Reload the editor.',
         );
       }
       throw error;
     });
-    if (explicitConversion && updatedPost.scheduledAt)
-      notifyManagedPostSchedulePersisted(updatedPost, updatedPost.scheduledAt);
     const [hydrated] =
       await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
         [updatedPost],
