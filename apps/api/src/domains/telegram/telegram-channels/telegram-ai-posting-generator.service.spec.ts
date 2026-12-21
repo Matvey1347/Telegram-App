@@ -1,3 +1,4 @@
+import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import { BadGatewayException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
 import { TelegramAiPostingRunStopped } from './telegram-ai-posting-progress';
@@ -255,6 +256,44 @@ describe('TelegramAiPostingGeneratorService', () => {
       expect(dispatched).toEqual(switchAt === 'after planning' ? ['TELEGRAM_POSTING_PLAN'] : []);
     },
   );
+
+  it.each([
+    [true, 'Choose a plan. The teams disagree.', '**Choose a plan**\n\nChoose a plan. The teams disagree.'],
+    [true, '**Choose a plan.** The teams disagree.', '**Choose a plan.** The teams disagree.'],
+    [false, 'The teams disagree.', '💡 The teams disagree.'],
+  ])('generates the configured article format (%s, %s)', async (boldHeading, opening, expected) => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { language: 'en', imageMode: 'ai', boldHeading },
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    const text = boldHeading
+      ? `${opening}\n\nChoices: A — License; B — Subscribe.\n\nRead the [source](https://example.com/Research_(2026)).`
+      : opening;
+    gateway.execute.mockImplementation(({ category }) => ({
+      operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+      result: { reply: category === 'TELEGRAM_POSTING_PLAN'
+        ? '{"topics":["Licensing plans"]}'
+        : category === 'TELEGRAM_POSTING_REVIEW' ? '{"approved":true,"reasons":[]}'
+          : JSON.stringify({ title: 'Choose a plan', text, imagePrompt: 'Two folders' }) },
+    }));
+    images.resolve.mockResolvedValue({
+      image: { url: 'https://media.example/plans.jpg' }, readiness: 'READY',
+    });
+
+    const result = await service.generate('user-1', 'channel-1', 1);
+    expect(result.generated[0].text).toBe(boldHeading
+      ? `${expected}\n\nChoices:\nА — License\nБ — Subscribe.\n\nRead the [source](https://example.com/Research_%282026%29).`
+      : expected);
+    if (boldHeading) {
+      expect(telegramMarkupToHtml(result.generated[0].text))
+        .toContain('<a href="https://example.com/Research_%282026%29">source</a>');
+    }
+  });
 
   it('repairs an overlong short vote without losing its reaction choices or media brief', async () => {
     const topic = 'Як обрати темп роботи, який вам підходить?';

@@ -1,3 +1,4 @@
+import { normalizeReplacementLink } from '@telegram-system/shared';
 import {
   telegramHtmlToManagedMarkup,
   telegramMarkupToHtml,
@@ -30,11 +31,13 @@ function renderInline(source: string): string {
     (tag) => tag.replace(/['’ʼ]/gu, ''),
   );
   value = value.replace(
-    /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    /\[([^\]\n]+)\]\((https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+)\)/gi,
     (_match, label: string, rawUrl: string) => {
       try {
-        const url = new URL(rawUrl);
-        if (!url.hostname.includes('.')) return label;
+        const normalized = normalizeReplacementLink(rawUrl);
+        if (!normalized) return label;
+        const url = new URL(normalized);
+        if (url.username || url.password) return label;
         return protect(
           `<a href="${escapeHtml(url.toString())}">${renderInline(label)}</a>`,
         );
@@ -195,6 +198,32 @@ export function validateTelegramAiPostingCaption(
   if (endingText && endingCount !== 1) errors.push('ending');
   if (/<\/?[a-z][^>]*>/i.test(markup)) errors.push('unsupported_markup');
   return { valid: errors.length === 0, errors, length: visible.length };
+}
+
+export function formatTelegramAiPostingArticle(title: string, text: string) {
+  const cleanTitle = telegramAiPostingVisibleText(renderTelegramAiPostingText(title, {}))
+    .replace(/[\s*]+/gu, ' ').trim();
+  if (!cleanTitle) return text;
+
+  const normalized = (line: string) => telegramAiPostingVisibleText(renderTelegramAiPostingText(line, {}))
+    .normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const cleanedText = text.replace(/(?:^|\n)[ \t]*🔗[ \t]+Джерело[ \t]*:?[ \t]*(?=\n|$)/giu, '');
+  const [first, ...rest] = cleanedText.split(/\r?\n/u);
+  const inline = /^(?:(?<emoji>\p{Extended_Pictographic}\uFE0F?)[ \t]+)?\*\*(?<title>[^*]+[.!?…])\*\*[ \t]+(?<body>\S.*)$/u.exec(first)?.groups;
+  const comparableTitle = normalized(cleanTitle);
+  const inlineLead = inline && comparableTitle && normalized(inline.title) === comparableTitle ? inline : null;
+  const body = inlineLead
+    ? [inlineLead.body, ...rest].join('\n')
+    : comparableTitle && normalized(first) === comparableTitle ? rest.join('\n').trimStart() : cleanedText;
+  const alternatives = body.replace(
+    /(?:([:;])[ \t\n]*|^[ \t]*)(?:\*\*)?[АA](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n]+[ \t]*(?:\*\*)?[БB](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
+    (_pair, before: string | undefined, a: string, b: string) =>
+      `${before ? `${before}\n` : ''}А — ${a.trimEnd()}\nБ — ${b}`,
+  );
+  if (inlineLead) {
+    return `**${inlineLead.emoji ? `${inlineLead.emoji} ` : ''}${inlineLead.title}** ${alternatives}`;
+  }
+  return `**${cleanTitle}**\n\n${alternatives}`;
 }
 
 export function telegramAiPostingShortenPrompt(
