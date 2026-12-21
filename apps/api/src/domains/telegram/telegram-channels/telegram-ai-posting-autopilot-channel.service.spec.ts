@@ -128,6 +128,58 @@ describe('AI Posting Autopilot channel execution', () => {
     };
   };
 
+  it('uses only compatible stock through the Kyiv cutoff and recovers assignments after restart', async () => {
+    const { service, prisma, calendar, publication, generator } = make();
+    jest.useFakeTimers({ now: new Date('2027-01-08T06:00:00Z') });
+    try {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ title: 'Улюблені листівки' });
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        mode: 'AUTOPILOT', draftExpirationDays: 60,
+        autopilotLastSummary: { topUpPending: true, batchRequest: { count: 10 } },
+        configuration: { autopilotScheduleViaBot: true },
+      });
+      prisma.telegramManagedPost.findMany.mockResolvedValue([
+        { id: 'morning', text: 'Доброго ранку!' },
+        { id: 'incompatible', text: 'Гарного дня!' },
+      ]);
+      const morning = '2027-01-08T07:10:00.000Z';
+      const ad = '2027-01-08T10:10:00.000Z';
+      const content = (scheduledAt: string) => ({ ...slot(1), scheduledAt });
+      const nativePost = { ...content('2027-01-08T15:10:00.000Z'), state: 'OCCUPIED', postId: 'native' };
+      const rows = [content(morning), content(ad), { ...content(ad), kind: 'AD' },
+        nativePost, content('2027-01-08T18:10:00.000Z')];
+      const intents: { postId: string; metadata: string }[] = [];
+      const stage = prisma.telegramAiPostingAutopilotStage;
+      stage.create.mockImplementation(({ data }) => {
+        if (data.postId) intents.push(data);
+      });
+      Object.assign(stage, { findMany: jest.fn(async () => intents) });
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: rows });
+      const window = { start: new Date('2027-01-07T22:00:00Z'), end: new Date('2027-01-30T22:00:00Z') };
+
+      const result = await service.run('workspace', 'channel', 'batch', 'owner', window);
+      expect(calendar.occurrencesByChannels).toHaveBeenCalledWith('owner', expect.objectContaining({ to: window.end.toISOString() }));
+      expect(publication.scheduleManagedPost.mock.calls).toEqual([
+        ['owner', 'channel', 'morning', expect.objectContaining({ scheduledAt: morning }), undefined, true],
+      ]);
+      expect(result).toMatchObject({
+        generated: 0, scheduled: 1, reportPostIds: ['morning'], coveredThrough: '2027-01-07', openSlots: 1,
+      });
+
+      calendar.occurrencesByChannels.mockResolvedValue({
+        channel: [{ ...content(morning), state: 'OCCUPIED', postId: 'morning' }, ...rows.slice(1)],
+      });
+      prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'incompatible', text: 'Гарного дня!' }]);
+      await expect(service.run('workspace', 'channel', 'batch', 'new-owner', window)).resolves
+        .toMatchObject({ scheduled: 1, reportPostIds: ['morning'], openSlots: 1 });
+      expect(publication.scheduleManagedPost).toHaveBeenCalledTimes(1);
+      expect(generator.generate).not.toHaveBeenCalled();
+      expect(prisma.aiWorkspaceConfig.findUnique).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it.each([true, false, 'true', undefined])(
     'uses Bot API scheduling only for a boolean opt-in (%p)',
     async (autopilotScheduleViaBot) => {

@@ -35,6 +35,10 @@ import {
   postcardSlotDaypart,
 } from './telegram-ai-posting-postcard-slots';
 
+import { coordinatedCoverage } from './telegram-ai-posting-coordinated-window';
+
+export const COORDINATED_SLOT_INTENT = 'COORDINATED_SLOT_INTENT';
+
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
 /** An owner batch of N may spend up to this many generation attempts to end with N saved drafts. */
@@ -56,6 +60,7 @@ export class TelegramAiPostingAutopilotChannelService {
     telegramChannelId: string,
     runId: string,
     leaseOwner: string,
+    window?: { start: Date; end: Date },
   ) {
     const now = new Date();
     const scope = { workspaceId, telegramChannelId };
@@ -94,6 +99,7 @@ export class TelegramAiPostingAutopilotChannelService {
       topUpPending: false,
       timezone: 'Europe/Warsaw',
       coverageDays: 0,
+      ...(window ? { coveredThrough: null as string | null, openSlots: null as number | null, firstGapAt: null as string | null } : {}),
       targetCoverageDays: AUTOPILOT_REFILL_DAYS,
       criticalDraftThreshold: 0,
       scheduleMode: 'NO_SCHEDULE',
@@ -125,7 +131,7 @@ export class TelegramAiPostingAutopilotChannelService {
     ]);
     summary.channelTitle = channel?.title ?? '';
     const autopilotScheduleViaBot = usesAutopilotBotApi(settings.configuration);
-    const stockOnly = usesAutopilotStockOnly(settings.configuration);
+    const stockOnly = Boolean(window) || usesAutopilotStockOnly(settings.configuration);
     if (!actor) throw new Error('AI_POSTING_WORKSPACE_MEMBER_REQUIRED');
     if (!cadence.weeklySlotsMax) {
       summary.status = 'FAILED';
@@ -155,29 +161,31 @@ export class TelegramAiPostingAutopilotChannelService {
         : 0;
     const threshold = +now + AUTOPILOT_REFILL_DAYS * DAY_MS;
     const horizon = +now + coverageDays * DAY_MS;
-    const through =
+    const through = window ? +window.end :
       pendingThrough >= threshold && pendingThrough <= horizon
         ? pendingThrough
         : horizon;
     const occurrences = await this.schedule.occurrencesByChannels(userId, {
       channelIds: telegramChannelId,
-      from: now.toISOString(),
+      from: (window?.start ?? now).toISOString(),
       to: new Date(through).toISOString(),
     });
-    const content = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
-      .filter(({ scheduledAt }) => !postcardAutopilot || postcardSlotDaypart(scheduledAt));
-    const occupied = new Set(
-      content
-        .filter((slot) => slot.state === 'OCCUPIED')
-        .map((slot) => slot.scheduledAt),
-    );
-    const available = content.filter((slot) => slot.state === 'AVAILABLE');
+    const rows = occurrences[telegramChannelId] ?? [];
+    const protectedTimes = new Set(window ? rows.filter((slot) => slot.kind !== 'CONTENT')
+      .map((slot) => slot.scheduledAt) : []);
+    const content = autopilotContentSlots(window ? rows
+      .filter((slot) => !protectedTimes.has(slot.scheduledAt))
+      .map((slot) => slot.state === 'PAST' ? { ...slot, state: 'AVAILABLE' as const } : slot) : rows,
+      Boolean(window))
+      .filter(({ scheduledAt }) => window || !postcardAutopilot || postcardSlotDaypart(scheduledAt));
+    const occupied = new Map(content.filter((slot) => slot.state === 'OCCUPIED')
+      .map((slot) => [slot.scheduledAt, slot.postId]));
+    const available = content.filter((slot) => slot.state === 'AVAILABLE' &&
+      (!window || (Date.parse(slot.scheduledAt) > +now &&
+        (!postcardAutopilot || postcardSlotDaypart(slot.scheduledAt)))));
     summary.timezone = content[0]?.timezone ?? summary.timezone;
-    const holes = available.some(
-      (slot) => Date.parse(slot.scheduledAt) < threshold,
-    );
-    const vacancies =
-      (holes || through === pendingThrough) && !reviewOnly ? available : [];
+    const holes = available.some((slot) => Date.parse(slot.scheduledAt) < threshold);
+    const vacancies = (window || holes || through === pendingThrough) && !reviewOnly ? available : [];
     const readyBefore = await this.prisma.telegramManagedPost.count({
       where: draftWhere,
     });
@@ -189,7 +197,7 @@ export class TelegramAiPostingAutopilotChannelService {
     let additionalFailures = 0;
     const used = new Set<string>();
     const freshIds: string[] = [];
-    const slots = vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
+    const slots = window ? vacancies : vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
     const attemptedSlots = new Set<string>();
     const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
       const limit = availableSlots.length;
@@ -220,6 +228,10 @@ export class TelegramAiPostingAutopilotChannelService {
         attemptedSlots.add(slot.scheduledAt);
         used.add(draft);
         try {
+          if (window) await this.prisma.telegramAiPostingAutopilotStage.create({ data: {
+            runId, stage: COORDINATED_SLOT_INTENT, status: 'PENDING', postId: draft,
+            metadata: slot.scheduledAt,
+          } });
           const scheduled = await this.publication.scheduleManagedPost(
             userId,
             telegramChannelId,
@@ -232,7 +244,7 @@ export class TelegramAiPostingAutopilotChannelService {
             undefined,
             autopilotScheduleViaBot,
           );
-          occupied.add(slot.scheduledAt);
+          occupied.set(slot.scheduledAt, draft);
           summary.scheduleMode =
             summary.scheduleMode === 'NO_SCHEDULE' ||
             summary.scheduleMode === scheduled.scheduleMode
@@ -424,8 +436,22 @@ export class TelegramAiPostingAutopilotChannelService {
       where: draftWhere,
     });
     summary.scheduledInWindow = occupied.size;
-    summary.scheduledThrough = [...occupied].sort().at(-1) ?? null;
+    summary.scheduledThrough = [...occupied.keys()].sort().at(-1) ?? null;
     const firstGap = content.find((slot) => !occupied.has(slot.scheduledAt));
+    if (window) {
+      const intents = await this.prisma.telegramAiPostingAutopilotStage.findMany({
+        where: { runId, stage: COORDINATED_SLOT_INTENT },
+        select: { postId: true, metadata: true },
+      });
+      summary.reportPostIds = [...new Set(intents.flatMap(({ postId, metadata }) =>
+        postId && typeof metadata === 'string' && occupied.get(metadata) === postId ? [postId] : []))];
+      summary.scheduled = summary.reportPostIds.length;
+      if (summary.scheduled && summary.scheduleMode === 'NO_SCHEDULE')
+        summary.scheduleMode = autopilotScheduleViaBot ? 'LOCAL' : 'TELEGRAM_NATIVE';
+      summary.coveredThrough = content.length ? coordinatedCoverage(window.end, firstGap?.scheduledAt) : null;
+      summary.firstGapAt = firstGap?.scheduledAt ?? null;
+      summary.openSlots = content.filter((slot) => !occupied.has(slot.scheduledAt)).length;
+    }
     summary.coverageDays = firstGap
       ? Math.max(
           0,
@@ -464,7 +490,7 @@ export class TelegramAiPostingAutopilotChannelService {
     return {
       ...summary,
       errorCount,
-      reportPostIds: freshIds,
+      reportPostIds: window ? summary.reportPostIds : freshIds,
       ...await readAutopilotRunCosts(this.prisma, workspaceId, telegramChannelId, runId, reviewDrafts),
     };
   }

@@ -139,12 +139,13 @@ export async function readAutopilotCadence(
 
 export function autopilotContentSlots(
   occurrences: TelegramPublicationSlotOccurrence[],
+  includeOptional = false,
 ) {
   const selected = new Map<string, TelegramPublicationSlotOccurrence>();
   const formatters = new Map<string, Intl.DateTimeFormat>();
   for (const slot of occurrences) {
     if (slot.kind !== 'CONTENT' || slot.state === 'PAST') continue;
-    if (slot.isOptional && slot.state !== 'OCCUPIED') {
+    if (!includeOptional && slot.isOptional && slot.state !== 'OCCUPIED') {
       const formatter =
         formatters.get(slot.timezone) ??
         publicationScheduleLocalDateFormatter(slot.timezone);

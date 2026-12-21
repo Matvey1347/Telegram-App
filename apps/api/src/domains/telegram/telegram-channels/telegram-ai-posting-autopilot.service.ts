@@ -14,6 +14,7 @@ import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
+import { TelegramAiPostingCoordinatedService } from './telegram-ai-posting-coordinated.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 
 
@@ -26,15 +27,17 @@ export class TelegramAiPostingAutopilotService {
     private readonly workspace: WorkspaceService,
     private readonly notifications: TelegramAiPostingAutopilotNotificationService,
     @Optional() private readonly deployment?: AiDeploymentConfig,
+    @Optional() private readonly coordinated?: TelegramAiPostingCoordinatedService,
   ) {}
 
   async nextDueAt() {
     if (this.deployment?.postingAutopilotEnabled === false) return null;
     const now = new Date();
-    const [next, leased, deliveryAt] = await Promise.all([
+    const NOT = this.coordinated?.scope;
+    const [next, leased, deliveryAt, coordinatedAt] = await Promise.all([
       this.prisma.telegramAiPostingSettings.findFirst({
         where: {
-          autopilotEnabled: true,
+          NOT, autopilotEnabled: true,
           mode: { in: ['AUTOPILOT', 'REVIEW'] },
           autopilotNextRunAt: { not: null },
           OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: now } }],
@@ -44,7 +47,7 @@ export class TelegramAiPostingAutopilotService {
       }),
       this.prisma.telegramAiPostingSettings.findFirst({
         where: {
-          autopilotEnabled: true, mode: { in: ['AUTOPILOT', 'REVIEW'] },
+          NOT, autopilotEnabled: true, mode: { in: ['AUTOPILOT', 'REVIEW'] },
           autopilotNextRunAt: { lte: now }, autopilotLeaseExpiresAt: { gt: now },
         },
         orderBy: { autopilotLeaseExpiresAt: 'asc' },
@@ -55,8 +58,9 @@ export class TelegramAiPostingAutopilotService {
           strict: false,
         })
         .then((service) => service.nextDueDeliveryAt()),
+      this.coordinated?.nextDueAt(),
     ]);
-    const values = [next?.autopilotNextRunAt, leased?.autopilotLeaseExpiresAt, deliveryAt]
+    const values = [next?.autopilotNextRunAt, leased?.autopilotLeaseExpiresAt, deliveryAt, coordinatedAt]
       .filter((value): value is Date => value instanceof Date)
       .sort((left, right) => left.getTime() - right.getTime());
     return values[0] ?? null;
@@ -68,9 +72,10 @@ export class TelegramAiPostingAutopilotService {
       notificationRetries: 0, notificationFailures: 0,
     };
     const now = new Date();
-    const due = await this.prisma.telegramAiPostingSettings.findMany({
+    const coordinated = await this.coordinated?.processDue();
+    const due = coordinated ? [] : await this.prisma.telegramAiPostingSettings.findMany({
       where: {
-        autopilotEnabled: true,
+        NOT: this.coordinated?.scope, autopilotEnabled: true,
         mode: { in: ['AUTOPILOT', 'REVIEW'] },
         autopilotNextRunAt: { lte: now },
         OR: [
@@ -94,6 +99,7 @@ export class TelegramAiPostingAutopilotService {
       scheduled: 0,
       generated: 0,
       failed: 0,
+      ...coordinated,
       notificationRetries: 0,
       notificationFailures: 0,
     };
@@ -109,7 +115,7 @@ export class TelegramAiPostingAutopilotService {
     } catch {
       totals.notificationFailures++;
     }
-    if (due.length) {
+    if (due.length || coordinated) {
       const retentionCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60_000);
       try {
         await this.prisma.telegramAiPostingAutopilotRun.deleteMany({

@@ -56,6 +56,9 @@ export type AutopilotReportMetrics = {
   scheduled: number;
   scheduleMode?: string;
   coverageDays: number | null;
+  coveredThrough?: string | null;
+  openSlots?: number | null;
+  firstGapLocal?: string;
   readyDrafts: number;
   errorCount: number;
   totalCost?: string | null;
@@ -175,6 +178,7 @@ export function autopilotReportLines(
 /** One report for several channels: totals on top, per-channel detail in one expandable quote. */
 export function autopilotCombinedReportLines(
   items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics; postsHref?: string }[],
+  targetDate?: string,
 ): PublicationNotificationLine[] {
   const sum = (pick: (m: AutopilotReportMetrics) => number) =>
     items.reduce((total, { metrics }) => total + pick(metrics), 0);
@@ -194,6 +198,7 @@ export function autopilotCombinedReportLines(
       }`,
       strong: true,
     },
+    ...(targetDate ? [quoted(`Ціль · до ${targetDate} включно (Київ)`, 'schedule')] : []),
     quoted(`Черновики · +${sum((m) => m.generated)}`, 'draft'),
     quoted(
       `В расписании · +${sum((m) => m.scheduled)}${scheduleTransportSuffix(...items.map(({ metrics }) => metrics))}`,
@@ -217,6 +222,7 @@ export function autopilotCombinedReportLines(
           { text: ` · ${metrics.coverageDays ?? '?'} дн.` },
         ],
       },
+      ...(targetDate ? [quoted(`Покриття · ${metrics.coveredThrough ?? 'невідомо'} · вільні слоти · ${metrics.openSlots ?? '?'}${metrics.firstGapLocal ? ` · перший ${metrics.firstGapLocal}` : ''}`)] : []),
       quoted(
         `+${metrics.generated} черновиков · +${metrics.scheduled} в расписании${scheduleTransportSuffix(metrics)} · ${formatReportMoney(metrics.totalCost)}${
           metrics.errorCount ? ` · ошибок ${metrics.errorCount}` : ''

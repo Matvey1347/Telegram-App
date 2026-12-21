@@ -1,3 +1,4 @@
+import { TelegramAiPostingCoordinatedService } from './telegram-ai-posting-coordinated.service';
 import { TelegramAiPostingAnalyticsService } from './telegram-ai-posting-analytics.service';
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
@@ -210,6 +211,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingContentModelService,
     TelegramAiPostingGeneratorService,
     TelegramAiPostingAutopilotService,
+    TelegramAiPostingCoordinatedService,
     TelegramAiPostingAutopilotChannelService,
     TelegramAiPostingAutopilotSettingsService,
     TelegramAiPostingAnalyticsService,

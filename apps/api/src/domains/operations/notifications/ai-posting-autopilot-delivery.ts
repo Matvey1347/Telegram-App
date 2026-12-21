@@ -130,7 +130,8 @@ export async function dispatchDueAutopilotNotifications(
     } catch (error) {
       failed++;
       const errorType = classifyTransportError(error);
-      const hasAttempts = delivery.attempts + 1 < 3;
+      // A failed group send can have reached Telegram. Retain the receipt for review.
+      const hasAttempts = delivery.eventKey !== 'COORDINATED_REPORT' && delivery.attempts + 1 < 3;
       await prisma.telegramAiPostingNotificationDelivery.updateMany({
         where: { id: delivery.id, claimOwner: owner },
         data: {

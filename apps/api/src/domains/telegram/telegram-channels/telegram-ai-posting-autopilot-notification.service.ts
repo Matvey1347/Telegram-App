@@ -5,6 +5,7 @@ import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiPostingAutopilotNotificationsService } from '../../operations/notifications/ai-posting-autopilot-notifications.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { coordinatedCoverage, COORDINATED_TIMEZONE } from './telegram-ai-posting-coordinated-window';
 import { publicWebOrigin } from '../../../config/deployment-config';
 
 import {
@@ -17,6 +18,9 @@ import {
 
 type RunNotificationSummary = {
   coverageDays: number;
+  coveredThrough?: string | null;
+  openSlots?: number | null;
+  firstGapAt?: string | null;
   targetCoverageDays: number;
   criticalDraftThreshold: number;
   readyDrafts: number;
@@ -167,6 +171,57 @@ export class TelegramAiPostingAutopilotNotificationService {
     } catch (error) {
       await this.recordNotificationFailure(items[0].runId, classifyAutopilotError(error));
     }
+  }
+
+  async queueCoordinatedSummary(
+    workspaceId: string,
+    anchorId: string,
+    queuedStage: string,
+    end: Date,
+    items: { channelId: string; runId: string; result: RunNotificationSummary }[],
+  ) {
+    const kyivTime = new Intl.DateTimeFormat('uk-UA', {
+      timeZone: COORDINATED_TIMEZONE, dateStyle: 'short', timeStyle: 'short',
+    });
+    const rows = await Promise.all(items.map(async ({ channelId, runId, result }) => ({
+      channel: await this.reportChannel(workspaceId, channelId, result.channelTitle),
+      postsHref: this.postsHref(channelId, runId),
+      metrics: {
+        generated: result.generated, scheduled: result.scheduled ?? 0,
+        scheduleMode: result.scheduleMode, coverageDays: result.coverageDays,
+        coveredThrough: result.coveredThrough ?? null, openSlots: result.openSlots ?? null,
+        firstGapLocal: result.firstGapAt ? kyivTime.format(new Date(result.firstGapAt)) : undefined,
+        readyDrafts: result.readyDrafts, errorCount: result.errorCount ?? result.errors.length,
+        totalCost: '0',
+      },
+    })));
+    const lines = autopilotCombinedReportLines(rows, coordinatedCoverage(end));
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.telegramAiPostingAutopilotRun.updateMany({
+        where: { id: anchorId, workspaceId, completedAt: { not: null },
+          OR: [{ currentStage: null }, { currentStage: { not: queuedStage } }] },
+        data: { currentStage: queuedStage },
+      });
+      if (!claimed.count) return;
+      const member = await tx.workspaceMember.findFirst({
+        where: { workspaceId, OR: [{ role: 'owner' }, { roleDefinition: { systemKey: 'OWNER' } }] },
+        orderBy: { id: 'asc' }, select: { id: true },
+      });
+      if (!member) {
+        await tx.telegramAiPostingAutopilotStage.create({ data: {
+          runId: anchorId, stage: 'NOTIFICATIONS', status: 'FAILED',
+          errorType: 'NOTIFICATION_RECIPIENT_UNAVAILABLE', completedAt: new Date(),
+        } });
+        return;
+      }
+      const anchor = items.find(({ runId }) => runId === anchorId)!;
+      await tx.telegramAiPostingNotificationDelivery.create({ data: {
+        workspaceId, channelId: anchor.channelId, memberId: member.id, runId: anchorId,
+        eventKey: 'COORDINATED_REPORT', transport: 'TELEGRAM_GROUP',
+        telegramMessage: publicationNotificationHtml(lines),
+        telegramParseMode: 'HTML', nextAttemptAt: new Date(),
+      } });
+    });
   }
 
   async emitRunFailure(
