@@ -764,13 +764,14 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     });
     const publicationSlotId = schedule.slots[0].id;
     const sourceAccess = {
-      sourcesForChannel: async () => [
-        {
-          sourceType: 'BOT',
-          sourceId: 'bot',
-          permissions: { canPostMessages: true },
-        },
-      ],
+      sourcesForChannel: () =>
+        Promise.resolve([
+          {
+            sourceType: 'BOT',
+            sourceId: 'bot',
+            permissions: { canPostMessages: true },
+          },
+        ]),
     };
     const telegramChatId = '700000001';
     await db.telegramChannel.update({
@@ -808,14 +809,13 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       },
     });
     const nativeDelete = jest.fn(async () => {
-      expect(
-        await secondDb.telegramManagedPost.findUniqueOrThrow({
-          where: { id: postId },
-        }),
-      ).toMatchObject({
+      const pendingPost = await secondDb.telegramManagedPost.findUniqueOrThrow({
+        where: { id: postId },
+      });
+      expect(pendingPost.deliveryClaimOwner).toMatch(/^native-cancel:/);
+      expect(pendingPost).toMatchObject({
         text: plainCaption,
         scheduleMode: 'TELEGRAM_NATIVE',
-        deliveryClaimOwner: expect.stringMatching(/^native-cancel:/),
         botApiConversionIntent: {
           sourceId: 'bot',
           text: caption,
@@ -831,14 +831,15 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       {} as never,
       {
         deleteScheduledPost: nativeDelete,
-        getScheduledHistory: async () => [
-          {
-            id: '812',
-            date: scheduledAt.toISOString(),
-            hasMedia: true,
-            text: plainCaption,
-          },
-        ],
+        getScheduledHistory: () =>
+          Promise.resolve([
+            {
+              id: '812',
+              date: scheduledAt.toISOString(),
+              hasMedia: true,
+              text: plainCaption,
+            },
+          ]),
       } as never,
       sourceAccess as never,
       {} as never,
@@ -861,14 +862,13 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     expect(nativeDelete).toHaveBeenCalledTimes(1);
 
     const remoteSend = jest.fn(async () => {
-      expect(
-        await db.telegramManagedPost.findUniqueOrThrow({
-          where: { id: postId },
-        }),
-      ).toMatchObject({
+      const publishingPost = await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: postId },
+      });
+      expect(publishingPost.deliveryClaimOwner).toBeTruthy();
+      expect(publishingPost).toMatchObject({
         status: 'PUBLISHING',
         scheduledAt,
-        deliveryClaimOwner: expect.any(String),
       });
       return { message_id: 1004 };
     });
@@ -881,17 +881,17 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       {
         mtprotoChannelReference: () => ({ telegramChatId }),
         botChatId: () => telegramChatId,
-        botTokenForSource: async () => 'test-only',
+        botTokenForSource: () => Promise.resolve('test-only'),
         isCapabilityStale: () => false,
         telegramMessageUrlsForPost: () => [],
       } as never,
       new TelegramManagedPostPresentationService(
         new TelegramManagedPostIdentityService(secondDb as never),
       ),
-      { createManagedPostRevision: async () => undefined } as never,
+      { createManagedPostRevision: () => Promise.resolve() } as never,
       {} as never,
       { persistMediaUrls: () => ({ imageUrls: [photo], mediaItems }) } as never,
-      { restoreCustomEmojiAfterBotDelivery: async () => undefined } as never,
+      { restoreCustomEmojiAfterBotDelivery: () => Promise.resolve() } as never,
       {} as never,
     );
     const dispatcher = new TelegramManagedPostDeliveryDispatcherService(
