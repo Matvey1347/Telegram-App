@@ -19,3 +19,4 @@ estimate: 2
 Один PR ≤300 handwritten строк, поведение не меняется, тест до и после, регрессионный тест; сначала characterization test, потом перенос (tdd).
 
 Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
+проверено: 2026-12-21 UTC, версия api 2950cd35f / web 0bd68fe46 (оба содержат 90f497df7), рефакторинг без UI: реэкспорт fetchCrmEventStream/parseCrmEventStreamChunk/CrmEventStreamOptions сохранён, telegram-crm-api.ts 424→367 строк, новый модуль 64 строки; vitest telegram-crm* 17/17 зелёные, architecture:check проходит; тестовых данных на проде не создавалось
