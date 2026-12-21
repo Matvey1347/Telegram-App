@@ -3,7 +3,7 @@ id: 9269
 title: Tenant isolation: Stripe webhook ищет подписку глобально по id
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 4
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая), https://github.com/Matvey1347/Telegram-App/pull/1159
@@ -28,3 +28,5 @@ estimate: 2
 ## Приёмка
 
 Локально: чужой и несуществующий id неразличимы, своя подписка обновляется. ≤300 строк.
+
+проверено: 2026-12-21 UTC, версия 026bc445ec6cb286377bdb74cd609dde1f6b4b3f (содержит 06d6df889), код PR #1159 на проде (ancestor-проверка); регрессионный spec stripe-webhook.service.spec.ts 4/4 зелёный локально, в нём чужая и отсутствующая подписка дают одинаковый ответ без update, своя активируется; подписанное Stripe-событие на проде без секрета вебхука не слать, тестовых данных не создавалось.
