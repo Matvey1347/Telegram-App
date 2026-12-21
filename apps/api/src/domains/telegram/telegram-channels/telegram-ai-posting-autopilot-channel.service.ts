@@ -17,11 +17,13 @@ import {
   autopilotReadyDraftWhere,
   readAutopilotBatchRequest,
   readAutopilotBatchRun,
+  hasCappedAutopilotBatch,
   autopilotContentSlots,
   automaticPostingAiAvailable,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
+import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
@@ -112,6 +114,11 @@ export class TelegramAiPostingAutopilotChannelService {
       }),
     ]);
     summary.channelTitle = channel?.title ?? '';
+    if (hasCappedAutopilotBatch(settings.autopilotLastSummary) && telegramAiPostingPostcardProfile(channel?.title)) {
+      summary.status = 'FAILED';
+      summary.errors.push('AI_POSTING_BATCH_POSTCARD_UNSUPPORTED');
+      return summary;
+    }
     const configuration = channel?.aiPostingSettings?.configuration;
     const autopilotScheduleViaBot =
       configuration !== null &&
@@ -231,28 +238,23 @@ export class TelegramAiPostingAutopilotChannelService {
       !Array.isArray(previous) &&
       previous.topUpPending === true &&
       readyBefore < cadence.targetReadyDrafts + slots.length;
-    const batchRequest = reviewOnly ? 0 : readAutopilotBatchRequest(previous);
+    const capped = hasCappedAutopilotBatch(previous);
+    if (capped && (!batch || batch.id !== runId || reviewOnly))
+      summary.errors.push('AI_BUDGET_OR_QUOTA');
+    const batchRequest = reviewOnly ? 0 : (batch?.count ?? readAutopilotBatchRequest(previous));
     const needsRefill =
       batchRequest > 0 ||
       resumeTopUp ||
       readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
     /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
     const consumeBatchRequest = async () => {
-      const { batchRequest, ...rest } = previous as { batchRequest: Record<string, unknown> };
-      const budgetOptions = 'runId' in batchRequest || 'batchId' in batchRequest;
+      const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
       const consumed = await this.prisma.telegramAiPostingSettings.updateMany({
         where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
-        data: {
-          autopilotLastSummary: rest as Prisma.InputJsonObject,
-          ...(budgetOptions ? { autopilotNextRunAt: batch?.resumeAt ?? new Date(Date.now() + 6 * 60 * 60_000) } : {}),
-        },
+        data: { autopilotLastSummary: rest as Prisma.InputJsonObject },
       });
       if (!consumed.count) {
         stopped = true;
-        return false;
-      }
-      if (budgetOptions && batch?.id !== runId) {
-        summary.errors.push('AI_BUDGET_OR_QUOTA');
         return false;
       }
       return true;
@@ -278,7 +280,7 @@ export class TelegramAiPostingAutopilotChannelService {
         : 0;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
-        (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
+        (capped || batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
       if (!canGenerate) {
         summary.errors.push('AI_AUTOMATIC_DISABLED');
       } else {
@@ -396,7 +398,7 @@ export class TelegramAiPostingAutopilotChannelService {
       summary.refillThrough = new Date(through).toISOString();
     summary.errors = [...new Set(summary.errors)];
     summary.topUpPending =
-      needsRefill && batchRequest === 0 &&
+      !capped && needsRefill && batchRequest === 0 &&
       (stopped || summary.errors.length > 0) &&
       summary.readyDrafts < cadence.targetReadyDrafts;
     summary.status = stopped

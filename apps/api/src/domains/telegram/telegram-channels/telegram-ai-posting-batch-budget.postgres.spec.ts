@@ -28,7 +28,7 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       }));
       const service = new TelegramAiPostingAutopilotSettingsService(prisma as never, {
         require: () => Promise.resolve({ workspaceId }),
-      } as never);
+      } as never, { postingCappedBatchEnabled: true } as never);
       const batchId = randomUUID();
       const request = (channelId: string, spendLimitCents: number) =>
         service.requestBatch('actor', channelId, { count: 10, batchId, spendLimitCents });
@@ -50,14 +50,14 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       });
       expect(group.spent.toString()).toBe('8');
 
-      // Force one $3 allocation to have exactly enough headroom for one $0.0105 call.
+      // Leave exactly $0.0105 available below the $2.25 dispatch ceiling of a $3 allocation.
       const channelId = channels.find((_, index) => index !== denied[0])!;
       const run = await prisma.telegramAiPostingAutopilotRun.findFirstOrThrow({
         where: { workspaceId, telegramChannelId: channelId },
       });
       await prisma.telegramAiPostingAutopilotRun.update({ where: { id: run.id }, data: { status: 'RUNNING' } });
       await prisma.aiBudgetPeriod.updateMany({
-        where: { workspaceId, scope: run.id }, data: { spent: '2.9895' },
+        where: { workspaceId, scope: run.id }, data: { spent: '2.2395' },
       });
       await prisma.aiWorkspaceConfig.create({
         data: { workspaceId, enabled: true, automaticEnabled: true, aiPostingUnlimited: true },

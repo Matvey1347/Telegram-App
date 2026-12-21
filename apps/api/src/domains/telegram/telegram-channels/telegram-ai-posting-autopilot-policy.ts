@@ -41,13 +41,31 @@ export function readAutopilotBatchRequest(summary: unknown): number {
     : 0;
 }
 
+function cappedBatchRequest(summary: unknown) {
+  const value = summary as { cappedBatchRequest?: unknown; batchRequest?: unknown } | null;
+  if (value?.cappedBatchRequest !== undefined) return value.cappedBatchRequest;
+  const legacy = value?.batchRequest;
+  if (legacy && typeof legacy === 'object' && ('runId' in legacy || 'batchId' in legacy))
+    return legacy;
+  return undefined;
+}
+
+export function hasCappedAutopilotBatch(summary: unknown) {
+  return cappedBatchRequest(summary) !== undefined;
+}
+
 export function readAutopilotBatchRun(summary: unknown) {
-  const request = (summary as { batchRequest?: { runId?: unknown; resumeAt?: unknown; batchId?: unknown; consolidateReport?: unknown } } | null)?.batchRequest;
+  const request = cappedBatchRequest(summary) as {
+    runId?: unknown; count?: unknown; resumeAt?: unknown; batchId?: unknown; consolidateReport?: unknown;
+  } | null;
   const id = request?.runId;
-  if (typeof id !== 'string' || !/^manual-batch-[a-f0-9]{40}$/.test(id)) return null;
+  const count = request?.count;
+  if (typeof id !== 'string' || !/^manual-batch-[a-f0-9]{40}$/.test(id) ||
+      typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > AUTOPILOT_STOCK_CAP)
+    return null;
   const resumeAt = typeof request?.resumeAt === 'string' ? new Date(request.resumeAt) : null;
   return {
-    id,
+    id, count,
     resumeAt: resumeAt && Number.isFinite(+resumeAt) ? resumeAt : null,
     batchId: typeof request?.batchId === 'string' ? request.batchId : null,
     consolidateReport: request?.consolidateReport === true,

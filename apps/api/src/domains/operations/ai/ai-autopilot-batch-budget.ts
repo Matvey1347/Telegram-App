@@ -47,7 +47,9 @@ export async function reserveAutopilotBatchOperation(
   });
   if (!group || group.periodEnd <= now)
     throw new ConflictException('AI_BATCH_BUDGET_UNAVAILABLE');
-  if (bucket.spent.add(bucket.reserved).add(cost).gt(new Prisma.Decimal(cents).div(100)))
+  // Keep a quarter of every allocation out of dispatchable spend.
+  const ceiling = new Prisma.Decimal(cents).mul('0.0075');
+  if (bucket.spent.add(bucket.reserved).add(cost).gt(ceiling))
     throw new ConflictException('AI_BUDGET_EXHAUSTED');
   await tx.aiBudgetPeriod.update({
     where: { id: bucket.id },

@@ -1,3 +1,4 @@
+import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
 import { createHash } from 'node:crypto';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import {
@@ -19,6 +20,8 @@ import {
   AUTOPILOT_COVERAGE_DAYS,
   AUTOPILOT_REFILL_DAYS,
   AUTOPILOT_STOCK_DAYS,
+  AUTOPILOT_STOCK_CAP,
+  hasCappedAutopilotBatch,
   autopilotReadyDraftWhere,
   readAutopilotBatchRequest,
   automaticPostingAiAvailable,
@@ -30,6 +33,7 @@ export class TelegramAiPostingAutopilotSettingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
+    private readonly deployment: AiDeploymentConfig,
   ) {}
 
   async read(userId: string, telegramChannelId: string) {
@@ -113,10 +117,12 @@ export class TelegramAiPostingAutopilotSettingsService {
     await this.authorization.require(userId, 'operations.executeAi');
     const scope = { workspaceId, telegramChannelId };
     await this.requireChannel(scope);
-    const count = readAutopilotBatchRequest({ batchRequest: { count: dto.count } });
-    if (!count) throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
-    const { spendLimitCents, batchId } = dto;
+    const { count, spendLimitCents, batchId } = dto;
     const consolidateReport = dto.consolidateReport === true;
+    const capped = batchId !== undefined || spendLimitCents !== undefined || consolidateReport;
+    if (!Number.isInteger(count) || count < 1 ||
+        (capped ? count > AUTOPILOT_STOCK_CAP : !readAutopilotBatchRequest({ batchRequest: { count } })))
+      throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
     const queue = async (tx: Pick<PrismaService, 'telegramAiPostingSettings'>, allocation?: {
       runId: string; batchId: string;
     }) => {
@@ -127,7 +133,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       });
       if (!settings) throw new ConflictException('AI_POSTING_AUTOPILOT_DISABLED');
       const previous = settings.autopilotLastSummary;
-      if (readAutopilotBatchRequest(previous))
+      if (readAutopilotBatchRequest(previous) || hasCappedAutopilotBatch(previous))
         throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_PENDING');
       const queued = await tx.telegramAiPostingSettings.updateMany({
         where: {
@@ -141,10 +147,10 @@ export class TelegramAiPostingAutopilotSettingsService {
         data: {
           autopilotLastSummary: {
             ...(previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {}),
-            batchRequest: allocation ? {
+            ...(allocation ? { cappedBatchRequest: {
               count, ...allocation, consolidateReport,
               resumeAt: settings.autopilotNextRunAt?.toISOString() ?? null,
-            } : { count },
+            } } : { batchRequest: { count } }),
           },
           autopilotNextRunAt: now,
         },
@@ -152,7 +158,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       if (!queued.count) throw new ConflictException('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
       return { now, settings };
     };
-    if (batchId === undefined && spendLimitCents === undefined && !consolidateReport) {
+    if (!capped) {
       await queue(this.prisma);
       notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
       return { queued: true, count };
@@ -161,6 +167,8 @@ export class TelegramAiPostingAutopilotSettingsService {
         typeof spendLimitCents !== 'number' || !Number.isInteger(spendLimitCents) ||
         spendLimitCents < 1 || spendLimitCents > AUTOPILOT_BATCH_MAX_CENTS)
       throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
+    if (!this.deployment.postingCappedBatchEnabled)
+      throw new ConflictException('AI_POSTING_CAPPED_BATCH_DISABLED');
     const runId = AUTOPILOT_BATCH_RUN_PREFIX + createHash('sha256')
       .update(JSON.stringify([workspaceId, telegramChannelId, batchId])).digest('hex').slice(0, 40);
     await this.prisma.$transaction(async (tx) => {
@@ -172,7 +180,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       await tx.telegramAiPostingAutopilotRun.create({
         data: {
           id: runId, ...scope, settingsVersion: settings.configurationVersion,
-          trigger: 'MANUAL_BATCH', status: 'QUEUED', summary: { spendLimitCents, batchId, consolidateReport },
+          trigger: 'MANUAL_BATCH', status: 'QUEUED', summary: { count, spendLimitCents, batchId, consolidateReport },
         },
       });
     });

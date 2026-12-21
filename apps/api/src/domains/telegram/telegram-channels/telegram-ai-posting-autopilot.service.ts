@@ -1,5 +1,7 @@
+import { Prisma, type TelegramAiPostingSettings } from '@prisma/client';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { AUTOPILOT_BATCH_RUN_PREFIX } from '../../operations/ai/ai-autopilot-batch-budget';
-import { AUTOPILOT_LEASE_MS, readAutopilotBatchRun } from './telegram-ai-posting-autopilot-policy';
+import { AUTOPILOT_LEASE_MS, hasCappedAutopilotBatch, readAutopilotBatchRun } from './telegram-ai-posting-autopilot-policy';
 import {
   ConflictException,
   Injectable,
@@ -18,6 +20,10 @@ import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.ser
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 
 
+
+type CappedBatchChannel = Pick<TelegramAiPostingSettings,
+  'id' | 'workspaceId' | 'telegramChannelId' | 'autopilotLastSummary'>;
+type AutopilotResult = Awaited<ReturnType<TelegramAiPostingAutopilotChannelService['run']>>;
 
 @Injectable()
 export class TelegramAiPostingAutopilotService {
@@ -124,7 +130,6 @@ export class TelegramAiPostingAutopilotService {
     }
     const reports = new Map<string, { channelId: string; runId: string; result: Parameters<TelegramAiPostingAutopilotNotificationService['emitRunSummary']>[3] }[]>();
     const processRow = async (row: typeof due[number]) => {
-      const batch = readAutopilotBatchRun(row.autopilotLastSummary);
       const owner = randomUUID();
       let claim: { count: number };
       try {
@@ -151,20 +156,27 @@ export class TelegramAiPostingAutopilotService {
       }
       if (!claim.count) return;
       totals.processed++;
-      let run: { id: string } | null = null;
-      try {
-        if (batch) {
-          const started = await this.prisma.telegramAiPostingAutopilotRun.updateMany({
-            where: {
-              id: batch.id, workspaceId: row.workspaceId, telegramChannelId: row.telegramChannelId,
-              trigger: 'MANUAL_BATCH', status: { in: ['QUEUED', 'RUNNING'] },
-            },
-            data: { status: 'RUNNING', currentStage: 'START' },
-          });
-          if (started.count) run = { id: batch.id };
+      if (hasCappedAutopilotBatch(row.autopilotLastSummary)) {
+        const batch = readAutopilotBatchRun(row.autopilotLastSummary);
+        try {
+          const result = await this.processCappedBatch(row, owner, batch);
+          if (!result || !batch) return;
+          totals.scheduled += result.scheduled;
+          totals.generated += result.generated;
+          if (!batch.consolidateReport && result.status !== 'STOPPED' &&
+              (result.generated || result.errors.length))
+            reports.set(row.workspaceId, [
+              ...(reports.get(row.workspaceId) ?? []),
+              { channelId: row.telegramChannelId, runId: batch.id, result },
+            ]);
+        } catch {
+          totals.failed++;
         }
-        // A missing reservation reaches the channel's fail-closed batch handling.
-        run ??= await this.prisma.telegramAiPostingAutopilotRun.create({
+        return;
+      }
+      let run: { id: string };
+      try {
+        run = await this.prisma.telegramAiPostingAutopilotRun.create({
           data: {
             workspaceId: row.workspaceId,
             telegramChannelId: row.telegramChannelId,
@@ -203,9 +215,6 @@ export class TelegramAiPostingAutopilotService {
           run.id,
           owner,
         );
-        const runSummary = batch && run.id === batch.id
-          ? { ...result, batchId: batch.batchId, consolidateReport: batch.consolidateReport }
-          : result;
         totals.scheduled += result.scheduled;
         totals.generated += result.generated;
         if (result.status === 'STOPPED') {
@@ -219,7 +228,7 @@ export class TelegramAiPostingAutopilotService {
               status: 'STOPPED',
               currentStage: 'STOPPED',
               completedAt: new Date(),
-              summary: runSummary,
+              summary: result,
             },
           });
           return;
@@ -266,7 +275,7 @@ export class TelegramAiPostingAutopilotService {
                 status: 'STOPPED',
                 currentStage: 'STOPPED',
                 completedAt: new Date(),
-                summary: runSummary,
+                summary: result,
               },
             });
             return;
@@ -279,7 +288,7 @@ export class TelegramAiPostingAutopilotService {
             status: result.status,
             currentStage: 'COMPLETE',
             completedAt: new Date(),
-            summary: runSummary,
+            summary: result,
           },
         });
         if (result.generated || result.errors.length)
@@ -341,14 +350,90 @@ export class TelegramAiPostingAutopilotService {
         }
       }
     };
-    const manual = due.filter((row) => readAutopilotBatchRun(row.autopilotLastSummary));
+    const manual = due.filter((row) => hasCappedAutopilotBatch(row.autopilotLastSummary));
     for (let index = 0; index < manual.length; index += 3)
       await Promise.all(manual.slice(index, index + 3).map(processRow));
     for (const row of due)
-      if (!readAutopilotBatchRun(row.autopilotLastSummary)) await processRow(row);
+      if (!hasCappedAutopilotBatch(row.autopilotLastSummary)) await processRow(row);
     for (const [workspaceId, items] of reports)
       await this.notifications.emitCombinedRunSummary(workspaceId, items);
     return totals;
+  }
+
+  private async processCappedBatch(
+    row: CappedBatchChannel,
+    owner: string,
+    batch: ReturnType<typeof readAutopilotBatchRun>,
+  ) {
+    const runWhere = batch ? {
+      id: batch.id, workspaceId: row.workspaceId, telegramChannelId: row.telegramChannelId,
+      trigger: 'MANUAL_BATCH',
+    } : null;
+    const started = runWhere && this.deployment?.postingCappedBatchEnabled
+      ? await this.prisma.telegramAiPostingAutopilotRun.updateMany({
+          where: { ...runWhere, status: 'QUEUED' },
+          data: { status: 'RUNNING', currentStage: 'START' },
+        })
+      : null;
+    let result: AutopilotResult | undefined;
+    let failure = 'AI_POSTING_BATCH_INTERRUPTED';
+    if (started?.count && batch) {
+      try {
+        result = await this.processChannel(row.workspaceId, row.telegramChannelId, batch.id, owner);
+      } catch (error) {
+        failure = classifyAutopilotError(error);
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      // Fence any late admission before checking for operations already dispatched.
+      await acquirePostgresTransactionLock(tx, `internal-ai:${row.workspaceId}`);
+      const now = new Date();
+      const lease = { id: row.id, autopilotLeaseOwner: owner, autopilotLeaseExpiresAt: { gt: now } };
+      const settings = await tx.telegramAiPostingSettings.findFirst({
+        where: lease, select: { autopilotEnabled: true },
+      });
+      if (!settings) return;
+      if (runWhere) {
+        await tx.telegramAiPostingAutopilotRun.updateMany({
+          where: { ...runWhere, status: { in: ['QUEUED', 'RUNNING'] } },
+          data: result ? {
+            status: result.status, currentStage: 'COMPLETE', completedAt: now,
+            summary: { ...result, count: batch?.count, batchId: batch?.batchId,
+              consolidateReport: batch?.consolidateReport } as Prisma.InputJsonObject,
+          } : { status: 'FAILED', currentStage: 'FAILED', completedAt: now, failureType: failure },
+        });
+      }
+      const inFlight = batch && await tx.aiOperation.findFirst({
+        where: {
+          workspaceId: row.workspaceId, aiPostingAutopilotRunId: batch.id,
+          status: 'RUNNING', deadlineAt: { gt: now },
+        },
+        orderBy: { deadlineAt: 'desc' },
+        select: { deadlineAt: true },
+      });
+      const { cappedBatchRequest: _capped, batchRequest: _legacy, ...previous } =
+        (row.autopilotLastSummary ?? {}) as Prisma.InputJsonObject;
+      const next = new Date(Math.max(
+        batch?.resumeAt?.getTime() ?? 0,
+        +now + (result?.nextCheckHours ?? 6) * 60 * 60_000,
+      ));
+      const released = await tx.telegramAiPostingSettings.updateMany({
+        where: lease,
+        data: {
+          autopilotNextRunAt: settings.autopilotEnabled ? inFlight?.deadlineAt ?? next : null,
+          autopilotLeaseOwner: null,
+          autopilotLeaseExpiresAt: null,
+          ...(inFlight ? {} : {
+            autopilotLastStatus: result?.status ?? 'FAILED',
+            autopilotLastRunAt: now,
+            autopilotLastError: result ? result.errors.join('; ').slice(0, 1000) || null : failure,
+            autopilotLastSummary: result ?? previous,
+          }),
+        },
+      });
+      return released.count && !inFlight ? result : undefined;
+    });
   }
 
   private async processChannel(workspaceId: string, channelId: string, runId: string, leaseOwner: string) {

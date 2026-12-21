@@ -7,6 +7,7 @@ export class AiDeploymentConfig {
   readonly enabled: boolean;
   readonly configured: boolean;
   readonly postingAutopilotEnabled: boolean;
+  readonly postingCappedBatchEnabled: boolean;
   readonly usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED';
   private readonly apiKey: string | undefined;
   constructor(config: ConfigService) {
@@ -22,6 +23,7 @@ export class AiDeploymentConfig {
     this.postingAutopilotEnabled =
       this.usageSource === 'PRODUCTION' ||
       config.get<string>('INTERNAL_AI_LOCAL_AUTOPILOT') === 'true';
+    this.postingCappedBatchEnabled = config.get<string>('INTERNAL_AI_CAPPED_BATCH_ENABLED') === 'true';
     this.apiKey =
       config.get<string>('INTERNAL_AI_OPENAI_API_KEY')?.trim() || undefined;
     this.configured = Boolean(this.apiKey);

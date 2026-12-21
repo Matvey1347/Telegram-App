@@ -4,7 +4,7 @@ import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting
 const allocation = { batchId: '01234567-89ab-4def-8123-456789abcdef', spendLimitCents: 200 };
 
 describe('AI Posting Autopilot activation', () => {
-  function setup() {
+  function setup(postingCappedBatchEnabled = true) {
     const settings = {
       configuration: { topic: 'Editorial idea', audience: 'Readers' },
       configurationVersion: 2,
@@ -66,6 +66,7 @@ describe('AI Posting Autopilot activation', () => {
       service: new TelegramAiPostingAutopilotSettingsService(
         prisma as never,
         auth as never,
+        { postingCappedBatchEnabled } as never,
       ),
     };
   }
@@ -133,12 +134,19 @@ describe('AI Posting Autopilot activation', () => {
     expect(prisma.telegramAiPostingSettings.updateMany).not.toHaveBeenCalled();
   });
 
-  it('queues an owner batch of ten drafts for the next run without touching the stock cap', async () => {
+  it('keeps new capped batches disabled during rollout', async () => {
+    const { service, prisma } = setup(false);
+    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 40 }))
+      .rejects.toThrow('AI_POSTING_CAPPED_BATCH_DISABLED');
+    expect(prisma.aiBudgetPeriod.upsert).not.toHaveBeenCalled();
+  });
+
+  it('queues an owner batch of forty drafts for the next run without touching the stock cap', async () => {
     const { service, prisma, auth } = setup();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', updatedAt: new Date('2026-12-20T20:00:00Z'), autopilotLastSummary: { topUpPending: false },
     });
-    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 10 })).resolves.toMatchObject({ queued: true, count: 10, runId: expect.stringMatching(/^manual-batch-/) });
+    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 40 })).resolves.toMatchObject({ queued: true, count: 40, runId: expect.stringMatching(/^manual-batch-/) });
     expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         id: 'settings',
@@ -146,7 +154,7 @@ describe('AI Posting Autopilot activation', () => {
         OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: expect.any(Date) } }],
       }),
       data: {
-        autopilotLastSummary: { topUpPending: false, batchRequest: { count: 10, runId: expect.any(String), batchId: allocation.batchId, consolidateReport: false, resumeAt: null } },
+        autopilotLastSummary: { topUpPending: false, cappedBatchRequest: { count: 40, runId: expect.any(String), batchId: allocation.batchId, consolidateReport: false, resumeAt: null } },
         autopilotNextRunAt: expect.any(Date),
       },
     }));
@@ -171,9 +179,11 @@ describe('AI Posting Autopilot activation', () => {
     expect(prisma.aiBudgetPeriod.upsert).not.toHaveBeenCalled();
   });
 
-  it('rejects a batch outside 1..10, a disabled autopilot and a run in progress', async () => {
+  it('rejects invalid quantities, disabled autopilot and an overlapping run', async () => {
     const { service, prisma } = setup();
-    for (const count of [0, 11, 2.5])
+    await expect(service.requestBatch('user', 'channel', { count: 11 }))
+      .rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_INVALID');
+    for (const count of [0, 151, 2.5])
       await expect(service.requestBatch('user', 'channel', { ...allocation, count })).rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_INVALID');
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue(null);
     await expect(service.requestBatch('user', 'channel', { ...allocation, count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_DISABLED');
