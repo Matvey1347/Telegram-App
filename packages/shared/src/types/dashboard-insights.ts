@@ -183,6 +183,7 @@ export type DashboardPostcardEvidence = {
     leads: number | null;
     left: number | null;
     cost: number | null;
+    viewsEstimated: boolean;
     viewsReason: string | null;
     leadsReason: string | null;
     leftReason: string | null;
