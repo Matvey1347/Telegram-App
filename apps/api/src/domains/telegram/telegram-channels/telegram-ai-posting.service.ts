@@ -132,6 +132,8 @@ export class TelegramAiPostingService {
       configuration: {
         ...defaults,
         ...Object.fromEntries(retainedKeys.filter((key) => Object.hasOwn(stored, key)).map((key) => [key, stored[key]])),
+        // A stored value from an older or hand-edited config must never reach the preview requests unvalidated.
+        channelAvatarWatermarkLook: normalizeTelegramAiPostingWatermarkLook(stored.channelAvatarWatermarkLook),
         audience: editorial.idea.audience || audience,
         topic: editorial.idea.valueProposition || topic,
         language: editorial.idea.language || storedText('language'),

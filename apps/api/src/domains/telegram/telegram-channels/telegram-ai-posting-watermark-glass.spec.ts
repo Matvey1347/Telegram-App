@@ -246,7 +246,7 @@ describe('AI Posting Liquid Glass watermark', () => {
       return { r: spot[0], g: spot[1], b: spot[2], mean: Array.from(spot).reduce((sum, value) => sum + value, 0) / spot.length };
     };
     const badge = () => sharp(Buffer.from(
-      '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#ffffff"/><circle cx="50" cy="50" r="46" fill="#e4f0e0" stroke="#2f7a2a" stroke-width="3"/><circle cx="50" cy="50" r="14" fill="#2f7a2a"/></svg>',
+      '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#ffffff"/><circle cx="50" cy="50" r="46" fill="#e4f0e0" stroke="#2f7a2a" stroke-width="3"/><circle cx="50" cy="50" r="14" fill="#5cc84a"/></svg>',
     )).png().toBuffer();
     const envelope = () => sharp(Buffer.from(
       '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#f06050"/><rect x="20" y="30" width="60" height="40" fill="#333344"/></svg>',
@@ -274,8 +274,9 @@ describe('AI Posting Liquid Glass watermark', () => {
 
     it('glass look keeps the avatar colours on a light photo instead of darkening them', async () => {
       const own = await spotAt(await badge(), 'glass', 0, cream);
-      // the centre dot is #2f7a2a: green stays clearly greener than red
-      expect(own.g).toBeGreaterThan(own.r + 25);
+      // the centre dot is a bright green (#5cc84a): its hue and its brightness both survive; the darkening path would give ~120
+      expect(own.g).toBeGreaterThan(own.r + 60);
+      expect(own.g).toBeGreaterThan(150);
     });
 
     it('badge look fills the disc with the whole avatar', async () => {
