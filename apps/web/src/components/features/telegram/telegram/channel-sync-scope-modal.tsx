@@ -161,7 +161,7 @@ export function ChannelSyncScopeModal({
   postLimit?: number;
   onPostLimitChange?: (value: number) => void;
   statusContent?: ReactNode;
-  onSubmit: () => void;
+  onSubmit: (payload: TelegramChannelSyncSelection & { postLimit?: number }) => void;
   onSyncAll?: () => void;
 }) {
   const selectedCount = SYNC_OPTIONS.filter(
@@ -181,7 +181,7 @@ export function ChannelSyncScopeModal({
       <Button
         variant="primary"
         loading={isSyncing}
-        onClick={onSubmit}
+        onClick={() => onSubmit({ ...selection, postLimit })}
         disabled={isSyncing || selectedCount === 0}
       >
         {submitLabel}

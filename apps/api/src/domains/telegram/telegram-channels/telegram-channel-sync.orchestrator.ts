@@ -2,8 +2,6 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { TelegramChannelDataType } from '@prisma/client';
 import type { ResolvedTelegramEntity } from '@api/telegram/shared/imports/telegram-import.helpers';
 import type { SyncStepResult } from '@telegram-system/shared';
-import { PrismaService } from '../../../prisma/prisma.service';
-import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { ApplicationLoggerService } from '../../operations/application-logs/application-logger.service';
 import { SyncNowDto } from './dto';
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
@@ -23,7 +21,6 @@ import { TelegramChannelSyncResultService } from './telegram-channel-sync-result
 @Injectable()
 export class TelegramChannelSyncOrchestrator {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly applicationLogger: ApplicationLoggerService,
     private readonly telegramChannelsSupportService: TelegramChannelsSupportService,
     private readonly telegramChannelAccessService: TelegramChannelAccessService,
@@ -63,13 +60,8 @@ export class TelegramChannelSyncOrchestrator {
     ) {
       throw new BadRequestException('Select at least one sync section');
     }
-    if (dto.saveSelection) {
-      await this.prisma.telegramChannel.update({
-        where: { id: channelId },
-        data: { ...selection, postSyncLimit: dto.postLimit },
-      });
-      notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
-    }
+    // The requested scope applies to this run only, including for older clients
+    // that still send saveSelection. Persistent settings are edited separately.
     const totalSteps =
       this.telegramChannelsSupportService.syncSelectionTotalSteps(selection);
     const accessReads = new Map<string, Promise<ResolvedTelegramEntity>>();

@@ -346,7 +346,7 @@ function TelegramChannelsContent() {
           syncTargetChannel ? `Sync ${syncTargetChannel.title}` : "Sync channel"
         }
         description="Choose what to sync for this channel."
-        helperText="Sync selected saves this scope to the channel. Sync all runs the full sync without changing the saved scope."
+        helperText="This selection applies only to this sync. Saved channel settings remain unchanged."
         selection={syncSelection}
         postLimit={syncPostLimit}
         isSyncing={syncNowMutation.isPending}
@@ -365,15 +365,11 @@ function TelegramChannelsContent() {
               })
             : undefined
         }
-        onSubmit={() =>
+        onSubmit={(payload) =>
           syncTargetChannel
             ? syncNowMutation.mutate({
                 channel: syncTargetChannel,
-                payload: {
-                  ...syncSelection,
-                  postLimit: syncPostLimit,
-                  saveSelection: true,
-                },
+                payload,
               })
             : undefined
         }
