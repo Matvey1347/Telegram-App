@@ -14,8 +14,17 @@ import { telegramPostsBadRequest } from './telegram-posts.errors';
 import type { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import {
   editorialDraftWhere,
+  exactBotScheduleDraftWhere,
   organicManagedPostWhere,
 } from './telegram-managed-draft-editorial';
+
+import { claimBotPublicationSlot } from './telegram-managed-post-publication-slot';
+
+export type AutopilotBotSchedule = {
+  publicationSlotId?: string;
+  expectedUpdatedAt?: Date;
+  exactSlot?: boolean;
+};
 
 const contentFields = {
   text: true,
@@ -306,13 +315,24 @@ export async function persistLocalManagedPostSchedule(
     Pick<TelegramManagedPost, 'scheduleMode' | 'botOnlySchedule'>,
   scheduleAt: Date,
   source: { sourceId: string; sourceType: TelegramSourceType },
-  autopilotBotSchedule?: { publicationSlotId?: string },
+  autopilotBotSchedule?: AutopilotBotSchedule,
   richPhoto?: Awaited<
     ReturnType<TelegramManagedPostMediaStorageService['prepareRichPhoto']>
   >,
+  recordRevision?: (tx: Prisma.TransactionClient) => Promise<unknown>,
 ) {
   return prisma
     .$transaction(async (tx) => {
+      if (autopilotBotSchedule?.publicationSlotId) {
+        await claimBotPublicationSlot(tx, {
+          workspaceId: post.workspaceId,
+          channelId: post.telegramChannelId,
+          postId: post.id,
+          scheduledAt: scheduleAt,
+          publicationSlotId: autopilotBotSchedule.publicationSlotId,
+          exactSlot: autopilotBotSchedule.exactSlot,
+        });
+      }
       await admitManagedPostSchedule(
         tx,
         post,
@@ -335,7 +355,8 @@ export async function persistLocalManagedPostSchedule(
               telegramChannelId: post.telegramChannelId,
             }),
             ...(richPhoto && { botAdLink: { is: null } }),
-            updatedAt: post.updatedAt,
+            ...(autopilotBotSchedule.exactSlot && exactBotScheduleDraftWhere()),
+            updatedAt: autopilotBotSchedule.expectedUpdatedAt ?? post.updatedAt,
             deliveryClaimOwner: null,
           }),
           id: post.id,
@@ -365,6 +386,7 @@ export async function persistLocalManagedPostSchedule(
         },
         include: managedPostPublisherInclude,
       });
+      await recordRevision?.(tx);
       await releaseManagedPostSchedule(tx, post.id);
       return updated;
     })

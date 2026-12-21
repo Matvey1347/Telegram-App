@@ -23,6 +23,7 @@ import {
   managedPostSendPayloadHash,
   type ManagedPostSendInput,
 } from './telegram-managed-post-send-journal.service';
+import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
@@ -1191,6 +1192,293 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       botApiConversionIntent: null,
     });
   }
+
+  it('schedules the reviewed draft once across two clients and delivers it at the exact slot', async () => {
+    const scheduledAt = new Date(
+      Date.UTC(new Date().getUTCFullYear() + 1, 0, 10, 7, 10),
+    );
+    await db.workspace.update({
+      where: { id: workspaceId },
+      data: { timezone: 'Europe/Kyiv' },
+    });
+    const calendar = await db.telegramPublicationSchedule.create({
+      data: {
+        workspaceId,
+        name: 'Editorial fixture',
+        channelAssignments: { create: { workspaceId, channelId } },
+        slots: {
+          create: { title: 'Reviewed slot', time: '09:10', kind: 'CONTENT' },
+        },
+      },
+      include: { slots: true },
+    });
+    const publicationSlotId = calendar.slots[0].id;
+    const draft = await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        status: 'DRAFT',
+        scheduledAt: null,
+        scheduleMode: null,
+        text: 'Reviewed footer',
+      },
+    });
+    const other = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: draft.assignedMemberId,
+        title: 'Other draft',
+        text: 'Old footer',
+      },
+    });
+    const mtproto = {
+      publishPost: jest.fn(),
+      deleteScheduledPost: jest.fn(),
+    };
+    const remoteSend = jest.fn().mockResolvedValue({ message_id: 1005 });
+    const sourcesForChannel = jest.fn();
+    const botTokenForSource = jest.fn().mockResolvedValue('fixture');
+    const accountSource = {
+      sourceType: 'MTPROTO',
+      sourceId: 'account',
+      permissions: { canPostMessages: true },
+    };
+    const botSource = {
+      sourceType: 'BOT',
+      sourceId: 'bot',
+      permissions: { canPostMessages: true },
+    };
+    sourcesForChannel.mockResolvedValue([accountSource, botSource]);
+    const setup = (
+      client: PrismaClient,
+      sendJournal: TelegramManagedPostSendJournalService,
+    ) => {
+      const publisher = new TelegramManagedPostPublisherService(
+        client as never,
+        sendJournal,
+        mtproto as never,
+        { sourcesForChannel } as never,
+        { call: remoteSend } as never,
+        {
+          mtprotoChannelReference: () => ({ telegramChatId: '700000001' }),
+          isProductionDeliveryRuntime: () => true,
+          botChatId: () => '700000001',
+          isCapabilityStale: () => false,
+          botTokenForSource,
+          telegramMessageUrlsForPost: () => [],
+          refreshSystemBotPublishingAccess: jest.fn(),
+        } as never,
+        new TelegramManagedPostPresentationService(
+          new TelegramManagedPostIdentityService(client as never),
+        ),
+        new TelegramManagedPostRevisionStore(client as never),
+        {} as never,
+        {
+          persistMediaUrls: () => ({ imageUrls: [], mediaItems: [] }),
+        } as never,
+        { restoreCustomEmojiAfterBotDelivery: jest.fn() } as never,
+        {} as never,
+      );
+      const publication = new TelegramManagedPostPublicationService(
+        client as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        { workspace: () => Promise.resolve(workspaceId) } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        publisher,
+      );
+      return { publisher, publication };
+    };
+    const first = setup(db, journal);
+    const second = setup(secondDb, secondJournal);
+    const options = {
+      scheduledAt: scheduledAt.toISOString(),
+      publicationSlotId,
+      botOnly: true,
+      expectedUpdatedAt: draft.updatedAt.toISOString(),
+    };
+    const schedule = (
+      service = first.publication,
+      post = draft,
+      overrides: Partial<typeof options> = {},
+    ) =>
+      service.scheduleManagedPost(userId, channelId, post.id, {
+        ...options,
+        expectedUpdatedAt: post.updatedAt.toISOString(),
+        ...overrides,
+      });
+
+    await expect(
+      schedule(first.publication, draft, {
+        expectedUpdatedAt: '2025-01-01T00:00:00Z',
+      }),
+    ).rejects.toThrow('post changed');
+    await expect(
+      schedule(first.publication, draft, {
+        scheduledAt: new Date(+scheduledAt + 1000).toISOString(),
+      }),
+    ).rejects.toThrow('does not match');
+    await db.telegramPublicationScheduleSlot.update({
+      where: { id: publicationSlotId },
+      data: { kind: 'AD' },
+    });
+    await expect(schedule()).rejects.toThrow('does not match');
+    await db.telegramPublicationScheduleSlot.update({
+      where: { id: publicationSlotId },
+      data: { kind: 'CONTENT' },
+    });
+    const native = await db.telegramManagedPost.update({
+      where: { id: other.id },
+      data: {
+        telegramScheduledMessageIds: ['42'],
+        scheduleMode: 'TELEGRAM_NATIVE',
+      },
+    });
+    await expect(schedule(second.publication, native)).rejects.toThrow(
+      'Post or channel not found',
+    );
+    const candidate = await db.telegramManagedPost.update({
+      where: { id: other.id },
+      data: { telegramScheduledMessageIds: [], scheduleMode: null },
+    });
+    sourcesForChannel.mockResolvedValue([
+      accountSource,
+      { ...botSource, permissions: { canPostMessages: false } },
+    ]);
+    await expect(schedule()).rejects.toThrow('posting permission');
+    sourcesForChannel.mockResolvedValue([accountSource, botSource]);
+
+    botTokenForSource.mockImplementationOnce(async () => {
+      await secondDb.telegramManagedPost.update({
+        where: { id: other.id },
+        data: {
+          text: 'Changed after review',
+          updatedAt: new Date(+candidate.updatedAt + 1000),
+        },
+      });
+      return 'fixture';
+    });
+    await expect(schedule(first.publication, candidate)).rejects.toThrow(
+      'post changed',
+    );
+    const updatedCandidate = await db.telegramManagedPost.findUniqueOrThrow({
+      where: { id: other.id },
+    });
+
+    // Pause the competing request after it sees the vacancy so it has to
+    // defer to the occupancy check in the transaction.
+    let reachedBotCheck!: () => void;
+    let resumeBotCheck!: () => void;
+    const checkedVacancy = new Promise<void>((resolve) => {
+      reachedBotCheck = resolve;
+    });
+    const resume = new Promise<void>((resolve) => {
+      resumeBotCheck = resolve;
+    });
+    botTokenForSource.mockImplementationOnce(async () => {
+      reachedBotCheck();
+      await resume;
+      return 'fixture';
+    });
+    const competing = expect(
+      schedule(second.publication, updatedCandidate),
+    ).rejects.toThrow('already used');
+    try {
+      await Promise.race([checkedVacancy, competing]);
+      await expect(schedule()).resolves.toMatchObject({
+        id: draft.id,
+        text: draft.text,
+        scheduleMode: 'LOCAL',
+        sourceType: 'BOT',
+        botOnlySchedule: true,
+        scheduledAt,
+        publicationSlotId,
+      });
+    } finally {
+      resumeBotCheck();
+      await competing;
+    }
+    await expect(
+      db.telegramManagedPost.findUnique({ where: { id: other.id } }),
+    ).resolves.toMatchObject({
+      status: 'DRAFT',
+      publicationSlotId: null,
+      updatedAt: updatedCandidate.updatedAt,
+    });
+    await expect(
+      db.telegramManagedPostRevision.findMany({
+        where: { workspaceId },
+        select: { telegramManagedPostId: true, reason: true },
+      }),
+    ).resolves.toEqual([
+      { telegramManagedPostId: draft.id, reason: 'before_schedule' },
+    ]);
+    expect(remoteSend).not.toHaveBeenCalled();
+    const dispatcher = new TelegramManagedPostDeliveryDispatcherService(
+      secondDb as never,
+      second.publisher as never,
+      secondJournal,
+      {} as never,
+    );
+    const worker = new TelegramManagedPostReconciliationService(
+      secondDb as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { isProductionDeliveryRuntime: () => true } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      dispatcher,
+    );
+    await expect(
+      worker.publishDueLocallyScheduledManagedPosts(),
+    ).resolves.toMatchObject({ considered: 0 });
+    jest.useFakeTimers({
+      now: scheduledAt,
+      doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout'],
+    });
+    try {
+      await expect(
+        worker.publishDueLocallyScheduledManagedPosts(),
+      ).resolves.toMatchObject({ considered: 1, published: 1 });
+      await eventually(async () => {
+        const row = await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: postId },
+          select: { status: true, lastError: true, deliveryClaimOwner: true },
+        });
+        expect(row).toEqual({
+          status: 'PUBLISHED',
+          lastError: null,
+          deliveryClaimOwner: null,
+        });
+        expect(
+          await db.telegramManagedPostSendOperation.findMany({
+            where: { postId },
+          }),
+        ).toEqual([
+          expect.objectContaining({ sourceType: 'BOT', status: 'ACKED' }),
+        ]);
+      });
+      await worker.publishDueLocallyScheduledManagedPosts();
+      expect(remoteSend).toHaveBeenCalledTimes(1);
+      expect(remoteSend).toHaveBeenCalledWith(
+        expect.any(String),
+        'sendMessage',
+        expect.objectContaining({ text: draft.text }),
+      );
+      expect(mtproto.publishPost).not.toHaveBeenCalled();
+      expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   const richOutcomes = ['accepted', 'rejected', 'ready draft'] as const;
   it.each(richOutcomes)('Rich Message restart (%s)', async (outcome) => {
