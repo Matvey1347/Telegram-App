@@ -4,7 +4,7 @@ title: Аудит интерфейса: нативные и самописные
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9442
 depends: []
 links: чат владельца 2026-12-21 («оплатили заявки» — стандартный дейтпикер, Select без иконок, поля финансов не наши)
