@@ -189,9 +189,9 @@ async function addTelegramAiPostingRingWatermark(
 }
 
 /**
- * Liquid Glass watermark in the iOS style: clear glass, not frosted. The photo under the badge stays sharp
- * but is slightly magnified toward the centre like a lens, with a faint tint, a bright
- * two-tone rim, an inner edge shade, a specular highlight, a soft drop shadow, and the round avatar on top.
+ * Liquid Glass watermark in the iOS style: a clear glass shell (the photo under the rim stays sharp, slightly lensed)
+ * with a sharp full-size avatar lying UNDER the glass: the dome highlight, the rim light and the inner edge shade
+ * are drawn over the picture, not behind it.
  */
 async function addTelegramAiPostingGlassWatermark(
   imageBytes: Buffer,
@@ -207,7 +207,8 @@ async function addTelegramAiPostingGlassWatermark(
   const { size, ringSize, left, top } = telegramAiPostingWatermarkBounds(width, height, sizePercent, xPercent, yPercent);
   const glassSize = Math.max(1, Math.min(ringSize, width - left, height - top));
   const opacity = Math.min(100, Math.max(10, opacityPercent)) / 100;
-  const avatarSize = Math.max(1, Math.round(glassSize * 0.74));
+  // A thin glass shell around a sharp, full-size picture that sits under the glass.
+  const avatarSize = Math.max(1, Math.round(glassSize * 0.86));
   const inset = Math.round((glassSize - avatarSize) / 2);
   const radius = glassSize / 2;
   const circle = (diameter: number) => Buffer.from(
@@ -231,8 +232,8 @@ async function addTelegramAiPostingGlassWatermark(
     `<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="tint" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="white" stop-opacity="0.45"/><stop offset="0.5" stop-color="white" stop-opacity="0.08"/>
-          <stop offset="1" stop-color="white" stop-opacity="0.32"/>
+          <stop offset="0" stop-color="white" stop-opacity="0.3"/><stop offset="0.5" stop-color="white" stop-opacity="0.03"/>
+          <stop offset="1" stop-color="white" stop-opacity="0.2"/>
         </linearGradient>
         <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stop-color="white" stop-opacity="1"/><stop offset="0.3" stop-color="white" stop-opacity="0.35"/>
@@ -240,6 +241,9 @@ async function addTelegramAiPostingGlassWatermark(
         </linearGradient>
         <radialGradient id="edge" cx="0.5" cy="0.5" r="0.5">
           <stop offset="0.8" stop-color="black" stop-opacity="0"/><stop offset="1" stop-color="black" stop-opacity="0.22"/>
+        </radialGradient>
+        <radialGradient id="under" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0.82" stop-color="black" stop-opacity="0"/><stop offset="1" stop-color="black" stop-opacity="0.28"/>
         </radialGradient>
         <radialGradient id="glow" cx="0.72" cy="0.78" r="0.45">
           <stop offset="0" stop-color="white" stop-opacity="0.35"/><stop offset="1" stop-color="white" stop-opacity="0"/>
@@ -252,12 +256,14 @@ async function addTelegramAiPostingGlassWatermark(
       <circle cx="${radius}" cy="${radius}" r="${radius - Math.max(3, glassSize / 18)}" fill="none" stroke="white" stroke-opacity="0.18" stroke-width="1"/>
       <path d="M ${radius * 0.3} ${radius * 0.52} A ${radius * 0.82} ${radius * 0.82} 0 0 1 ${radius * 0.98} ${radius * 0.17}" fill="none" stroke="white" stroke-opacity="0.9" stroke-width="${Math.max(1.4, glassSize / 34)}" stroke-linecap="round"/>
       <circle cx="${radius}" cy="${radius}" r="${avatarSize / 2 + 0.75}" fill="none" stroke="white" stroke-opacity="0.7" stroke-width="1.2"/>
+      <circle cx="${radius}" cy="${radius}" r="${avatarSize / 2}" fill="url(#under)"/>
+      <path d="M ${radius - avatarSize * 0.34} ${radius - avatarSize * 0.18} A ${avatarSize * 0.38} ${avatarSize * 0.38} 0 0 1 ${radius + avatarSize * 0.05} ${radius - avatarSize * 0.36}" fill="none" stroke="white" stroke-opacity="0.55" stroke-width="${Math.max(1.2, glassSize / 45)}" stroke-linecap="round"/>
     </svg>`,
   );
   const glass = await sharp(lens)
     .composite([
-      { input: overlay },
       { input: roundAvatar, left: inset, top: inset },
+      { input: overlay },
       { input: Buffer.from(`<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white" fill-opacity="${opacity}"/></svg>`), blend: 'dest-in' },
     ])
     .png()

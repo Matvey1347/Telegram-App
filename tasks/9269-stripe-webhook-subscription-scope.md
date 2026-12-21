@@ -3,10 +3,10 @@ id: 9269
 title: Tenant isolation: Stripe webhook ищет подписку глобально по id
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 4
 depends: []
-links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая)
+links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая), https://github.com/Matvey1347/Telegram-App/pull/1159
 origin: agent
 estimate: 2
 ---
