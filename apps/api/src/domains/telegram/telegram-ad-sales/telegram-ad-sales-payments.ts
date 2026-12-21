@@ -15,7 +15,7 @@ import {
   PayLeadsDto,
   UpdateTelegramAdSalePaymentDto,
 } from './dto';
-import { unpaidLeads } from './telegram-ad-sales-sale-list-query';
+import { payableLeads } from './telegram-ad-sales-sale-list-query';
 import { decimal, exactSum } from './domain/decimal';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import {
@@ -418,23 +418,44 @@ export async function payLeads(
       async (tx) => {
         await verifyPaymentAccount(tx, workspaceId, accountId, currency);
         for (const { saleId, count } of dto.sales) {
+          // A deal that already has receipts is topped up: the new leads and their
+          // price are added on top; earlier receipts are never rewritten.
           const sale = await tx.telegramAdSale.findFirst({
             where: {
               workspaceId,
               id: saleId,
-              ...unpaidLeads,
+              ...payableLeads,
               settlementCurrency: currency,
               assignedMemberId,
             },
-            select: { id: true, assignedMemberId: true, advertiserId: true },
+            select: {
+              id: true,
+              assignedMemberId: true,
+              advertiserId: true,
+              leadCount: true,
+            },
           });
           if (!sale)
-            throw new ConflictException(
-              'Reload unpaid lead deals and check currency',
-            );
-          const placements = (
-            await loadPaymentPlacements(tx, workspaceId, saleId)
+            throw new ConflictException('Reload lead deals and check currency');
+          const allPlacements = await loadPaymentPlacements(
+            tx,
+            workspaceId,
+            saleId,
+          );
+          const topUp =
+            (await tx.telegramAdSalePayment.count({
+              where: {
+                workspaceId,
+                telegramAdSaleId: saleId,
+                status: 'ACTIVE',
+              },
+            })) > 0;
+          if (
+            !topUp &&
+            allPlacements.some((p) => !decimal(p.agreedPrice).isZero())
           )
+            throw new ConflictException('Reload lead deals and check currency');
+          const placements = allPlacements
             .filter((p) => p.status !== 'CANCELLED' && p.status !== 'MISSED')
             .sort((a, b) => a.id.localeCompare(b.id));
           const { cents, allocations } = leadPrices(
@@ -444,7 +465,10 @@ export async function payLeads(
           );
           await tx.telegramAdSale.update({
             where: { id: saleId, workspaceId },
-            data: { leadUnitPrice: dto.unitPrice, leadCount: count },
+            data: {
+              leadUnitPrice: dto.unitPrice,
+              leadCount: topUp ? (sale.leadCount ?? 0) + count : count,
+            },
           });
           validatePaymentAllocations(
             cents / 100,
@@ -454,9 +478,10 @@ export async function payLeads(
             currency,
           );
           for (const { placementId, amount } of allocations) {
+            const before = placements.find((p) => p.id === placementId)!;
             await tx.telegramAdSalePlacement.update({
               where: { id: placementId, workspaceId },
-              data: { agreedPrice: amount },
+              data: { agreedPrice: decimal(before.agreedPrice).plus(amount) },
             });
           }
           await recordReceipt(

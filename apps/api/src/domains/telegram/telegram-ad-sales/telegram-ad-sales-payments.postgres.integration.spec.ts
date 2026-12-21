@@ -338,7 +338,6 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         payLeads(operations, f.user.id, dto, 'other-member'),
       ).rejects.toThrow();
       await payLeads(operations, f.user.id, dto);
-      await expect(payLeads(operations, f.user.id, dto)).rejects.toThrow();
       const rows = await db.transaction.findMany({
         where: { workspaceId },
         orderBy: { amount: 'asc' },
@@ -358,6 +357,41 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       });
       expect(placements.map((p) => p.agreedPrice.toNumber())).toEqual([
         2.5, 3.75,
+      ]);
+
+      // A second payment on the paid deals tops them up: the new leads are added,
+      // earlier receipts and their transactions are not rewritten.
+      const beforeIds = rows.map((r) => r.id);
+      await payLeads(operations, f.user.id, {
+        ...dto,
+        unitPrice: 2,
+        sales: sales.map(({ saleId }) => ({ saleId, count: 1 })),
+      });
+      const topped = await db.transaction.findMany({
+        where: { workspaceId },
+        orderBy: { amount: 'asc' },
+      });
+      expect(topped.map((r) => r.amount.toNumber())).toEqual([
+        2, 2, 2.5, 3.75,
+      ]);
+      for (const row of rows) {
+        const same = topped.find((t) => t.id === row.id)!;
+        expect(same.amount.toNumber()).toBe(row.amount.toNumber());
+      }
+      expect(topped.filter((t) => beforeIds.includes(t.id))).toHaveLength(2);
+      const toppedSales = await db.telegramAdSale.findMany({
+        where: { workspaceId, dealKind: 'LEADS' },
+        orderBy: { leadCount: 'asc' },
+        include: { placements: true },
+      });
+      expect(toppedSales.map((x) => x.leadCount)).toEqual([3, 4]);
+      expect(
+        toppedSales.map((x) =>
+          x.placements.reduce((sum, p) => sum + p.agreedPrice.toNumber(), 0),
+        ),
+      ).toEqual([4.5, 5.75]);
+      expect(toppedSales.map((x) => x.leadUnitPrice?.toNumber())).toEqual([
+        2, 2,
       ]);
     } finally {
       await f.cleanup();
