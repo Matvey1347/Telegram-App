@@ -1,5 +1,8 @@
 import { scheduledCancellationIdentity } from './telegram-scheduled-cancellation-identity';
-import { assertScheduledCancellationAck } from './telegram-scheduled-cancellation-ack';
+import {
+  assertScheduledCancellationAck,
+  ScheduledCancellationRejected,
+} from './telegram-scheduled-cancellation-ack';
 import {
   publishTelegramPost,
   type TelegramPublishPostParams,
@@ -11,6 +14,7 @@ import {
 } from './telegram-publication-deadline';
 import { BadRequestException } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
+import { ChatAdminRequiredError } from 'telegram/errors';
 import { returnBigInt } from 'telegram/Helpers';
 import { HTMLParser } from 'telegram/extensions/html';
 import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
@@ -275,11 +279,15 @@ export class TelegramMtprotoPublicationTransport {
     messageIds: string[];
     scheduleAt?: Date;
     beforeDelete?: () => Promise<void>;
+    verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
   }) {
     return withTelegramPublicationDeadline({
       timeoutMs: 60_000,
       scheduleAt: params.scheduleAt,
-      create: (signal) => this.context.createClient(params, signal),
+      create: (signal) =>
+        params.beforeDelete
+          ? this.context.createClient(params, signal, true)
+          : this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client, checkpoint) => {
         const resolved = params.channel
@@ -293,12 +301,29 @@ export class TelegramMtprotoPublicationTransport {
           await params.beforeDelete();
           checkpoint();
         }
-        const result = await client.invoke(
-          new Api.messages.DeleteScheduledMessages({
+        if (params.verifyBeforeDelete) {
+          const queue = await this.readScheduledHistory(
+            client,
             peer,
-            id: params.messageIds.map(Number).filter(Number.isFinite),
-          }),
-        );
+            params.messageIds,
+          );
+          params.verifyBeforeDelete(queue);
+          checkpoint();
+        }
+        let result: Api.TypeUpdates;
+        try {
+          result = await client.invoke(
+            new Api.messages.DeleteScheduledMessages({
+              peer,
+              id: params.messageIds.map(Number).filter(Number.isFinite),
+            }),
+          );
+        } catch (error) {
+          // A channel-wide permission rejection proves this deletion did not run.
+          if (params.beforeDelete && error instanceof ChatAdminRequiredError)
+            throw new ScheduledCancellationRejected();
+          throw error;
+        }
         if (params.scheduleAt)
           assertScheduledCancellationAck(
             result,
@@ -486,22 +511,33 @@ export class TelegramMtprotoPublicationTransport {
         const peer =
           resolved?.peer ||
           (await client.getInputEntity(params.channelRef as string));
-        const result = await client.invoke(
-          new Api.messages.GetScheduledHistory({
-            peer,
-            hash: returnBigInt(0),
-          }),
+        return this.readScheduledHistory(
+          client,
+          peer,
+          params.cancellationIdentityForIds,
         );
-        const identityIds = params.cancellationIdentityForIds
-          ? new Set(params.cancellationIdentityForIds)
-          : undefined;
-        return completeTelegramScheduledMessages(result).map((message) => {
-          const scheduled = this.serializeManagedPostMessage(message, true);
-          if (identityIds?.has(scheduled.id))
-            scheduled.cancellationIdentity = scheduledCancellationIdentity(message, peer);
-          return scheduled;
-        });
       },
+    });
+  }
+
+  private async readScheduledHistory(
+    client: TelegramClient,
+    peer: Api.TypeInputPeer,
+    cancellationIdentityForIds?: readonly string[],
+  ) {
+    const result = await client.invoke(
+      new Api.messages.GetScheduledHistory({ peer, hash: returnBigInt(0) }),
+    );
+    const identityIds =
+      cancellationIdentityForIds && new Set(cancellationIdentityForIds);
+    return completeTelegramScheduledMessages(result).map((message) => {
+      const scheduled = this.serializeManagedPostMessage(message, true);
+      if (identityIds?.has(scheduled.id))
+        scheduled.cancellationIdentity = scheduledCancellationIdentity(
+          message,
+          peer,
+        );
+      return scheduled;
     });
   }
 

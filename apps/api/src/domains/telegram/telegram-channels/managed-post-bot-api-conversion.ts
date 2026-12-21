@@ -60,7 +60,7 @@ export function pendingBotApiConversion(post: TelegramManagedPost): {
 } {
   const owner = post.deliveryClaimOwner;
   const fingerprint = owner?.match(
-    /^native-cancel:retry:[a-f0-9-]{36}:([a-f0-9]{64})$/,
+    /^native-cancel:rejected:[a-f0-9-]{36}:([a-f0-9]{64})$/,
   )?.[1];
   const intent = post.botApiConversionIntent;
   if (
@@ -71,7 +71,7 @@ export function pendingBotApiConversion(post: TelegramManagedPost): {
     Array.isArray(intent)
   ) {
     throw new ConflictException(
-      'No completed Telegram cancellation attempt is available for recovery.',
+      'No rejected Telegram cancellation is available for recovery.',
     );
   }
   const { sourceId, text, imageUrls, mediaItems, publishMode } = intent;

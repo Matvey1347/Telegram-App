@@ -188,6 +188,56 @@ describe('Telegram history completeness transport', () => {
     ).toBeUndefined();
   });
 
+  it('rechecks the original on the deleting connection after local fencing', async () => {
+    const { client, remote } = transport();
+    const channelId = returnBigInt(123);
+    const original = new Api.Message({
+      id: 17,
+      peerId: new Api.PeerChannel({ channelId }),
+      date: 1_800_000_000,
+      message: 'Link',
+      entities: [new Api.MessageEntityTextUrl({
+        offset: 0, length: 4, url: 'https://example.invalid/original',
+      })],
+    });
+    let remoteMessage = original;
+    remote.getInputEntity.mockResolvedValue(
+      new Api.InputPeerChannel({ channelId, accessHash: returnBigInt(1) }),
+    );
+    remote.invoke.mockImplementation((request: unknown) =>
+      request instanceof Api.messages.GetScheduledHistory
+        ? Promise.resolve({ messages: [remoteMessage] })
+        : Promise.reject(new Error('Deletion unexpectedly dispatched')),
+    );
+    const options = { ...credentials, cancellationIdentityForIds: ['17'] };
+    const [prior] = await client.getScheduledHistory(options);
+    expect(prior.cancellationIdentity).toBeDefined();
+    remote.invoke.mockClear();
+    const deletion = {
+      ...credentials,
+      messageIds: ['17'],
+      scheduleAt: new Date(Date.now() + 300_000),
+      beforeDelete: async () => {
+        remoteMessage = new Api.Message({
+          id: original.id,
+          peerId: new Api.PeerChannel({ channelId }),
+          date: 1_800_000_000,
+          message: original.message,
+          entities: [new Api.MessageEntityTextUrl({
+            offset: 0, length: 4, url: 'https://example.invalid/edited',
+          })],
+        });
+      },
+      verifyBeforeDelete: (messages: { cancellationIdentity?: string }[]) => {
+        if (messages[0]?.cancellationIdentity !== prior.cancellationIdentity)
+          throw new Error('Original changed after preflight');
+      },
+    };
+    await expect(client.deleteScheduledPost(deletion)).rejects.toThrow('Original changed after preflight');
+    expect(remote.invoke).toHaveBeenCalledTimes(1);
+    expect(remote.invoke).toHaveBeenCalledWith(expect.any(Api.messages.GetScheduledHistory));
+  });
+
   it('accepts an explicitly empty complete scheduled queue', async () => {
     const { client } = transport();
     await expect(client.getScheduledHistory(credentials)).resolves.toEqual([]);

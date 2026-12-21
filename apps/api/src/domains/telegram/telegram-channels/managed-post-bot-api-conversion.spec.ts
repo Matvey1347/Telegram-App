@@ -55,12 +55,7 @@ function fixture() {
       },
     ]),
   };
-  const deleteScheduledPost = jest.fn(
-    async ({ beforeDelete }: { beforeDelete?: () => Promise<void> }) => {
-      await beforeDelete?.();
-    },
-  );
-  const readQueue = jest.fn().mockResolvedValue([
+  const readQueue = jest.fn(async () => [
     {
       id: '17',
       date: post.scheduledAt.toISOString(),
@@ -69,6 +64,20 @@ function fixture() {
       cancellationIdentity: 'photo-and-entities',
     },
   ]);
+  const deleteScheduledPost = jest.fn(
+    async ({
+      beforeDelete,
+      verifyBeforeDelete,
+    }: {
+      beforeDelete?: () => Promise<void>;
+      verifyBeforeDelete?: (
+        queue: Awaited<ReturnType<typeof readQueue>>,
+      ) => void;
+    }) => {
+      await beforeDelete?.();
+      if (verifyBeforeDelete) verifyBeforeDelete(await readQueue());
+    },
+  );
   const service = createTelegramChannelsTestHarness(
     prisma as never,
     {} as never,
@@ -231,7 +240,10 @@ it('rejects a conversion that would split an existing premium caption', async ()
 
 it('does not wake local delivery when cancellation was not acknowledged', async () => {
   const { convert, deleteScheduledPost, writes } = fixture();
-  deleteScheduledPost.mockRejectedValue(new Error('Lost acknowledgement'));
+  deleteScheduledPost.mockImplementationOnce(async ({ beforeDelete }) => {
+    await beforeDelete?.();
+    throw new Error('Lost acknowledgement');
+  });
   const wake = jest.fn();
   scheduledTaskWakeNotifier.on('changed', wake);
   try {
@@ -244,6 +256,20 @@ it('does not wake local delivery when cancellation was not acknowledged', async 
   }
 });
 
+it('clears a fresh claim when the isolated Telegram session could not be opened', async () => {
+  const { convert, deleteScheduledPost, writes, isCommitted } = fixture();
+  deleteScheduledPost.mockRejectedValueOnce(
+    new Error('Telegram session unavailable'),
+  );
+  await expect(convert()).rejects.toThrow('Telegram session unavailable');
+  expect(writes).toHaveLength(2);
+  expect(writes[1].where.deliveryClaimOwner).toBe(
+    writes[0].data.deliveryClaimOwner,
+  );
+  expect(writes[1].data.deliveryClaimOwner).toBeNull();
+  expect(isCommitted()).toBe(false);
+});
+
 describe('explicit conversion recovery', () => {
   function pendingConversion(scheduledAt?: Date, liveOrLegacy = false) {
     const test = fixture();
@@ -252,7 +278,7 @@ describe('explicit conversion recovery', () => {
       .digest('hex');
     const claimOwner = liveOrLegacy
       ? 'native-cancel:previous'
-      : `native-cancel:retry:${randomUUID()}:${fingerprint}`;
+      : `native-cancel:rejected:${randomUUID()}:${fingerprint}`;
     test.prisma.telegramManagedPost.findFirst
       .mockReset()
       .mockResolvedValueOnce({
@@ -334,6 +360,27 @@ describe('explicit conversion recovery', () => {
     await expect(recover()).rejects.toMatchObject({ status: 409 });
     expect(deleteScheduledPost).not.toHaveBeenCalled();
     expect(writes).toHaveLength(0);
+  });
+
+  it('keeps Bot API fenced when Telegram identity changes after recovery acquires the claim', async () => {
+    const { recover, post, readQueue, writes, isCommitted } =
+      pendingConversion();
+    const [original] = await readQueue();
+    readQueue
+      .mockClear()
+      .mockResolvedValueOnce(original ? [original] : [])
+      .mockResolvedValueOnce([
+        {
+          id: '17',
+          date: post.scheduledAt.toISOString(),
+          hasMedia: true,
+          text: 'Link',
+          cancellationIdentity: 'edited-link',
+        },
+      ]);
+    await expect(recover()).rejects.toMatchObject({ status: 409 });
+    expect(writes).toHaveLength(1);
+    expect(isCommitted()).toBe(false);
   });
 
   it('leaves a past native schedule for publication reconciliation', async () => {

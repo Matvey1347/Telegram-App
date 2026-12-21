@@ -6,8 +6,9 @@ import {
 } from '@prisma/client';
 import { Api, type TelegramClient } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
+import { ChatAdminRequiredError } from 'telegram/errors';
 import { TelegramSourceAccessService } from '../imports/telegram-source-access.service';
-import { ScheduledCancellationReplyUnconfirmed } from './telegram-scheduled-cancellation-ack';
+import { ScheduledCancellationRejected } from './telegram-scheduled-cancellation-ack';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
 
 function inviteReader(creatorId: number) {
@@ -34,6 +35,10 @@ describe('Owner transfer diagnosis — regression coverage', () => {
     'published',
     'other channel',
     'incomplete',
+    'updates too long',
+    'empty updates',
+    'unrelated updates',
+    'permission rejected',
     'lost reply',
   ] as const)(
     'OT-05 requires an explicit cancellation ACK for the exact channel (%s)',
@@ -52,15 +57,23 @@ describe('Owner transfer diagnosis — regression coverage', () => {
         messages: outcome === 'incomplete' ? [18] : [17],
         sentMessages: outcome === 'published' ? [99] : undefined,
       });
+      const reply = outcome === 'updates too long'
+        ? new Api.UpdatesTooLong()
+        : outcome === 'empty updates' || outcome === 'unrelated updates'
+          ? new Api.Updates({
+              updates: outcome === 'empty updates' ? [] : [
+                new Api.UpdateUserStatus({ userId: returnBigInt(1), status: new Api.UserStatusEmpty() }),
+              ],
+              users: [], chats: [], date: 1, seq: 1,
+            })
+          : new Api.UpdateShort({ update, date: 1 });
       const client = {
         getInputEntity: jest.fn().mockResolvedValue(peer),
-        invoke: jest
-          .fn()
-          .mockImplementation(() =>
-            outcome === 'lost reply'
-              ? Promise.reject(new Error('Lost reply'))
-              : Promise.resolve(new Api.UpdateShort({ update, date: 1 })),
-          ),
+        invoke: jest.fn(async (request: Api.messages.DeleteScheduledMessages) => {
+          if (outcome === 'permission rejected') throw new ChatAdminRequiredError({ request });
+          if (outcome === 'lost reply') throw new Error('Lost reply');
+          return reply;
+        }),
       } as unknown as TelegramClient;
       jest.spyOn(mtproto, 'createClient').mockResolvedValue(client);
       jest.spyOn(mtproto, 'closeClient').mockResolvedValue(undefined);
@@ -75,13 +88,13 @@ describe('Owner transfer diagnosis — regression coverage', () => {
       });
       if (outcome === 'deleted')
         await expect(deletion).resolves.toBeUndefined();
-      else if (outcome === 'incomplete')
+      else if (outcome === 'permission rejected')
         await expect(deletion).rejects.toBeInstanceOf(
-          ScheduledCancellationReplyUnconfirmed,
+          ScheduledCancellationRejected,
         );
       else {
         await expect(deletion).rejects.not.toBeInstanceOf(
-          ScheduledCancellationReplyUnconfirmed,
+          ScheduledCancellationRejected,
         );
         await expect(deletion).rejects.toThrow(
           outcome === 'lost reply' ? 'Lost reply' : 'did not acknowledge',

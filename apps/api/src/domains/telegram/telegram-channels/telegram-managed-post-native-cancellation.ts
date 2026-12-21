@@ -8,7 +8,7 @@ import {
   type TelegramManagedPostRemoteStatus,
 } from '@prisma/client';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { ScheduledCancellationReplyUnconfirmed } from '@api/telegram/shared/mtproto/telegram-scheduled-cancellation-ack';
+import { ScheduledCancellationRejected } from '@api/telegram/shared/mtproto/telegram-scheduled-cancellation-ack';
 import { telegramReadFailureClass } from '@api/telegram/shared/mtproto/telegram-read-failure-class';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -237,11 +237,14 @@ export async function cancelNativeManagedPost(
         'The original Telegram schedule could not be verified. Reconcile before cancellation.',
       );
     }
-    const identities = post.telegramScheduledMessageIds.map(
-      (id) => queue.find((message) => message.id === id)?.cancellationIdentity,
-    );
-    const fingerprint =
-      conversion && identities.every(Boolean)
+    const fingerprintFor = (snapshot: typeof queue) => {
+      const byId = new Map(
+        snapshot.map((message) => [message.id, message.cancellationIdentity]),
+      );
+      const identities = post.telegramScheduledMessageIds.map((id) =>
+        byId.get(id),
+      );
+      return byId.size === snapshot.length && identities.every(Boolean)
         ? createHash('sha256')
             .update(
               JSON.stringify([
@@ -252,18 +255,27 @@ export async function cancelNativeManagedPost(
             )
             .digest('hex')
         : undefined;
+    };
+    const fingerprint = conversion ? fingerprintFor(queue) : undefined;
+    const verifyOriginal = (snapshot: typeof queue) => {
+      if (recovering && fingerprintFor(snapshot) !== recovering.fingerprint)
+        throw new Error(
+          'The saved original Telegram message identity could not be verified.',
+        );
+    };
     if (recovering && fingerprint !== recovering.fingerprint)
       throw new Error(
         'The saved original Telegram message identity could not be verified.',
       );
     if (conversion && !recovering) await conversion.recordRevision();
-    started = true;
+    started = !conversion;
     try {
       await mtprotoClient.deleteScheduledPost({
         ...credentials,
         channel: channelReference,
         messageIds: post.telegramScheduledMessageIds,
         scheduleAt: remoteDeadline,
+        ...(recovering && { verifyBeforeDelete: verifyOriginal }),
         ...(conversion && {
           beforeDelete: async () => {
             if (recovering) {
@@ -280,20 +292,17 @@ export async function cancelNativeManagedPost(
               throw new Error(
                 'The cancellation claim changed before Telegram deletion.',
               );
+            started = true;
           },
         }),
       });
     } catch (error) {
-      // Only a completed Telegram reply can make another cancellation eligible.
-      // Timeouts, lost replies and process interruption leave the active fence in place.
-      if (
-        fingerprint &&
-        error instanceof ScheduledCancellationReplyUnconfirmed
-      ) {
+      // An explicit channel-wide rejection is the only result that permits another attempt.
+      if (fingerprint && error instanceof ScheduledCancellationRejected) {
         await prisma.telegramManagedPost.updateMany({
           where: ownedSchedule,
           data: {
-            deliveryClaimOwner: `native-cancel:retry:${randomUUID()}:${fingerprint}`,
+            deliveryClaimOwner: `native-cancel:rejected:${randomUUID()}:${fingerprint}`,
           },
         });
       }

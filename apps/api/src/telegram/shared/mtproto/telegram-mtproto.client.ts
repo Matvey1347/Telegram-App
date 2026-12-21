@@ -119,6 +119,7 @@ export class TelegramMtprotoClient {
   public async createClient(
     { apiId, apiHash, session }: SessionParams,
     signal?: AbortSignal,
+    singleRequestAttempt = false,
   ) {
     const startedAt = this.now();
     this.logger.log(
@@ -127,6 +128,7 @@ export class TelegramMtprotoClient {
     const client = await createTelegramMtprotoSession(
       { apiId, apiHash, session },
       signal,
+      singleRequestAttempt,
     );
     this.logger.log(
       `MTProto client connected in ${this.elapsed(startedAt)}: apiId=${apiId}`,
@@ -637,6 +639,7 @@ export class TelegramMtprotoClient {
     messageIds: string[];
     scheduleAt?: Date;
     beforeDelete?: () => Promise<void>;
+    verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
   }) {
     return this.publicationTransport.deleteScheduledPost(params);
   }

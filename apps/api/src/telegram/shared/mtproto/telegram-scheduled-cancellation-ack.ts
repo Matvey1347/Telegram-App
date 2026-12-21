@@ -1,8 +1,10 @@
 import { Api } from 'telegram';
 
-export class ScheduledCancellationReplyUnconfirmed extends Error {
+export class ScheduledCancellationRejected extends Error {
   constructor() {
-    super('Telegram did not acknowledge every scheduled ID.');
+    super(
+      'Telegram rejected scheduled deletion because the sender was not an admin.',
+    );
   }
 }
 
@@ -10,7 +12,7 @@ export function assertScheduledCancellationAck(
   result: Api.TypeUpdates,
   peer: Api.TypeInputPeer,
   messageIds: string[],
-  classifyConversionReply = false,
+  rejectPublicationMapping = false,
 ) {
   const updates =
     result instanceof Api.UpdateShort
@@ -33,20 +35,12 @@ export function assertScheduledCancellationAck(
     ),
   );
   const reportsPublication =
-    classifyConversionReply &&
+    rejectPublicationMapping &&
     matching.some(
       (update) =>
         update.sentMessages?.length &&
         update.messages.some((id) => ids.includes(id)),
     );
   if (!reportsPublication && ids.every((id) => deleted.has(id))) return;
-  if (
-    classifyConversionReply &&
-    peer instanceof Api.InputPeerChannel &&
-    cancellations.every(
-      (update) => matchesPeer(update) && !update.sentMessages?.length,
-    )
-  )
-    throw new ScheduledCancellationReplyUnconfirmed();
   throw new Error('Telegram did not acknowledge every scheduled ID.');
 }

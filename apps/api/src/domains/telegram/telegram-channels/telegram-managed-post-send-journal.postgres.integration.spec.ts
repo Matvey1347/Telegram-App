@@ -1,4 +1,4 @@
-import { ScheduledCancellationReplyUnconfirmed } from '@api/telegram/shared/mtproto/telegram-scheduled-cancellation-ack';
+import { ScheduledCancellationRejected } from '@api/telegram/shared/mtproto/telegram-scheduled-cancellation-ack';
 import { botApiConversionWhere } from './managed-post-bot-api-conversion';
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
@@ -802,7 +802,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         },
       },
     });
-    let incompleteReply = scenario === 'recover' || rich;
+    let permissionRejected = scenario === 'recover' || rich;
     let markDispatched!: () => void;
     let releaseReply!: () => void;
     const dispatched = new Promise<void>((resolve) => {
@@ -811,9 +811,20 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     const reply = new Promise<void>((resolve) => {
       releaseReply = resolve;
     });
+    const scheduledQueue = () => [{
+      id: '812',
+      date: scheduledAt.toISOString(),
+      hasMedia: rich,
+      text: originalText,
+      cancellationIdentity: 'verified-original-message',
+    }];
     const nativeDelete = jest.fn(
-      async ({ beforeDelete }: { beforeDelete: () => Promise<void> }) => {
+      async ({ beforeDelete, verifyBeforeDelete }: {
+        beforeDelete: () => Promise<void>;
+        verifyBeforeDelete?: (queue: ReturnType<typeof scheduledQueue>) => void;
+      }) => {
         await beforeDelete();
+        verifyBeforeDelete?.(scheduledQueue());
         expect(
           await secondDb.telegramManagedPost.findUniqueOrThrow({
             where: { id: postId },
@@ -828,9 +839,9 @@ integration('Publication durable ownership with real PostgreSQL', () => {
             ...(rich && richPlan),
           },
         });
-        if (incompleteReply) {
-          incompleteReply = false;
-          throw new ScheduledCancellationReplyUnconfirmed();
+        if (permissionRejected) {
+          permissionRejected = false;
+          throw new ScheduledCancellationRejected();
         }
         if (scenario === 'active' && nativeDelete.mock.calls.length === 1) {
           markDispatched();
@@ -847,15 +858,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         {} as never,
         {
           deleteScheduledPost: nativeDelete,
-          getScheduledHistory: async () => [
-            {
-              id: '812',
-              date: scheduledAt.toISOString(),
-              hasMedia: rich,
-              text: originalText,
-              cancellationIdentity: 'verified-original-message',
-            },
-          ],
+          getScheduledHistory: async () => scheduledQueue(),
         } as never,
         {
           sourcesForChannel: async () => [
@@ -922,7 +925,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
           )
         : convert();
       await expect(first).rejects.toThrow(
-        'Telegram did not acknowledge every scheduled ID',
+        'Telegram rejected scheduled deletion',
       );
       await expect(convert()).rejects.toMatchObject({ status: 409 });
       await expect(recover()).resolves.toMatchObject({ scheduleMode: 'LOCAL' });
