@@ -299,12 +299,24 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
-  it.each([275, 0])(
-    'schedules Favorites from compatible stock only, with %i ready drafts',
-    async (readyDrafts) => {
+  it.each([
+    { stock: 'full', readyDrafts: 275, expectedCount: 6 },
+    { stock: 'no compatible night draft', readyDrafts: 275, expectedCount: 5 },
+    { stock: 'empty', readyDrafts: 0, expectedCount: 0 },
+  ])(
+    'schedules Favorites from compatible stock only ($stock)',
+    async ({ readyDrafts, expectedCount }) => {
       const { service, prisma, calendar, publication, generator } = make();
-      const morning = { ...slot(1), scheduledAt: '2026-12-22T07:10:00.000Z' };
-      const night = { ...slot(1), scheduledAt: '2026-12-22T18:10:00.000Z' };
+      const plan = [
+        ['morning', 'Доброго ранку!', '09'],
+        ['occasion', 'З Днем матері!', '12'],
+        ['day-1', 'Гарного дня!', '13'],
+        ['day-2', 'Гарного зимового дня!', '16'],
+        ['evening', 'Затишного вечора!', '17'],
+        ['night', 'Доброго вечора й тихої тобі ночі!', '20'],
+      ].map(([id, text, hour]) => ({
+        id, text, scheduledAt: new Date(`2026-12-22T${hour}:10:00+02:00`).toISOString(),
+      }));
       jest.useFakeTimers({ now: new Date('2026-12-21T00:00:00Z') });
       try {
         prisma.telegramChannel.findFirst.mockResolvedValue({ title: 'Улюблені листівки' });
@@ -320,29 +332,30 @@ describe('AI Posting Autopilot channel execution', () => {
           },
         });
         prisma.telegramManagedPost.count.mockResolvedValue(readyDrafts);
-        prisma.telegramManagedPost.findMany.mockResolvedValue(readyDrafts ? [
-          { id: 'morning', text: 'Доброго ранку!' },
-          { id: 'incompatible', text: 'Гарного дня!' },
-        ] : []);
+        prisma.telegramManagedPost.findMany.mockResolvedValue(
+          plan.slice(0, expectedCount).map(({ id, text }) => ({ id, text })).reverse(),
+        );
         calendar.occurrencesByChannels.mockResolvedValue({
           channel: [
-            morning,
-            { ...slot(1), state: 'OCCUPIED', scheduledAt: '2026-12-22T10:10:00.000Z' },
-            { ...slot(1, 'AD'), scheduledAt: '2026-12-22T11:10:00.000Z' },
-            { ...slot(1, 'VP'), scheduledAt: '2026-12-22T14:10:00.000Z' },
-            night,
+            ...plan.map(({ scheduledAt }) => ({ ...slot(1), scheduledAt })),
+            { ...slot(2, 'CONTENT', 'OCCUPIED'), scheduledAt: '2026-12-23T07:10:00.000Z' },
+            { ...slot(2, 'AD'), scheduledAt: '2026-12-23T10:10:00.000Z' },
+            { ...slot(2, 'VP'), scheduledAt: '2026-12-23T11:10:00.000Z' },
           ],
         });
 
         const result = await service.run('workspace', 'channel', 'retry-run', 'worker');
 
-        expect(publication.scheduleManagedPost.mock.calls).toEqual(readyDrafts ? [
-          ['owner', 'channel', 'morning', expect.objectContaining({ scheduledAt: morning.scheduledAt }), undefined, true],
-        ] : []);
+        expect(publication.scheduleManagedPost.mock.calls).toEqual(
+          plan.slice(0, expectedCount).map(({ id, scheduledAt }) =>
+            ['owner', 'channel', id, expect.objectContaining({ scheduledAt }), undefined, true],
+          ),
+        );
         expect(generator.generate).not.toHaveBeenCalled();
         expect(prisma.aiWorkspaceConfig.findUnique).not.toHaveBeenCalled();
         expect(result).toMatchObject({
-          generated: 0, scheduled: readyDrafts ? 1 : 0, refillThrough: expect.any(String),
+          generated: 0, scheduled: expectedCount,
+          refillThrough: expectedCount === 6 ? null : expect.any(String),
           topUpPending: false, errors: [],
         });
       } finally {
