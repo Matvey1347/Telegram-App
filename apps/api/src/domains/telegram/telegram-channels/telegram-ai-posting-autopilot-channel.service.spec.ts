@@ -266,10 +266,20 @@ describe('AI Posting Autopilot channel execution', () => {
           ? 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING' : 'TELEGRAM_AUTOPILOT_DRAFT_INLINE_BUTTONS' }),
       );
       if (candidateRejected) generator.generate.mockReset().mockResolvedValue({ failures: [], generated: [] });
+      if (soleVacancy) {
+        const fresh = { id: 'new', text: 'а'.repeat(95), updatedAt };
+        generator.generate.mockResolvedValue({
+          runId: 'refill', version: 1, failures: [], generated: [{
+            ...fresh, imageUrl: 'stored-image', mediaReadiness: 'READY',
+            editorialMetadata: { length: { id: 'ultra-short' } },
+          }],
+        });
+        prisma.telegramManagedPost.findMany.mockResolvedValueOnce([fresh]);
+      }
       const result = await service.run('workspace', 'channel', 'run', 'worker');
       if (candidateRejected) expect(generator.generate.mock.calls.map((args) => args[10])).toEqual([soleVacancy ? ['ultra-short'] : ['ultra-short', 'short']]);
       const invalid = variant === 'optional' || variant === 'extra';
-      expect(result.scheduled).toBe(invalid || soleVacancy ? 0 : candidateRejected ? 1 : 2);
+      expect(result.scheduled).toBe(invalid ? 0 : candidateRejected ? 1 : 2);
       if (invalid) {
         expect(result).toMatchObject({ status: 'FAILED', errors: ['PUBLICATION_PLAN_REQUIRED'] });
         expect(prisma.telegramManagedPost.findMany).not.toHaveBeenCalled();
@@ -279,8 +289,20 @@ describe('AI Posting Autopilot channel execution', () => {
         }));
       }
 
+      if (soleVacancy) {
+        expect(prisma.telegramManagedPost.findMany).toHaveBeenNthCalledWith(3, expect.objectContaining({
+          where: expect.objectContaining({
+            id: { notIn: ['ultra'] },
+            AND: expect.arrayContaining([{
+              OR: [{ buttonRows: { equals: Prisma.AnyNull } }, { buttonRows: { equals: [] } }],
+            }]),
+          }),
+        }));
+        expect(publication.scheduleManagedPost.mock.calls.map((args) => args[3].scheduledAt))
+          .toEqual(['2026-12-22T07:10:00Z', '2026-12-22T07:10:00Z']);
+      }
       expect(publication.scheduleManagedPost.mock.calls.map((args) => [args[2], args[6]])).toEqual(invalid ? [] : [
-        ['ultra', updatedAt], ...(!soleVacancy ? [['short', updatedAt]] : []),
+        ['ultra', updatedAt], [soleVacancy ? 'new' : 'short', updatedAt],
       ]);
     } finally {
       jest.useRealTimers();

@@ -16,7 +16,7 @@ export const managedPostDeliveryContext = new AsyncLocalStorage<{
 
 /** Fences a preflight that resumes after its dispatcher deadline or process lease. */
 export async function assertManagedPostDeliveryActive(
-  prisma: PrismaService,
+  prisma: Pick<PrismaService, 'telegramManagedPost'>,
   postId: string,
 ) {
   const context = managedPostDeliveryContext.getStore();

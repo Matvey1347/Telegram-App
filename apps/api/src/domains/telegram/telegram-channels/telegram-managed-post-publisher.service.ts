@@ -20,7 +20,7 @@ import { managedPostPublisherInclude } from './managed-post-publisher-read-model
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   Prisma,
   TelegramManagedPostIdVerificationStatus,
@@ -55,6 +55,8 @@ import {
 import { resolveManagedPostPublisherSource } from './telegram-managed-post-publisher-source';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import {
+  ADVERTISE_SYSTEM_GROUP_KEY,
+  MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
   TELEGRAM_CAPTION_LIMIT,
   TELEGRAM_TEXT_MESSAGE_LIMIT,
 } from './telegram-channels.internal';
@@ -112,7 +114,11 @@ export class TelegramManagedPostPublisherService {
             ...(autopilotBotSchedule.expectedUpdatedAt && { updatedAt: autopilotBotSchedule.expectedUpdatedAt }),
           }),
         },
-        include: { _count: { select: { adSalePlacements: true } } },
+        include: {
+          _count: { select: { adSalePlacements: true } },
+          group: { select: { systemKey: true } },
+          mutualPromotionDelivery: { select: { id: true } },
+        },
       }),
       this.prisma.telegramChannel.findFirst({
         where: { id: channelId, workspaceId, isActive: true },
@@ -172,7 +178,7 @@ export class TelegramManagedPostPublisherService {
           ),
       });
     }
-    let { _count, ...post } = foundPost;
+    let { _count, group, mutualPromotionDelivery, ...post } = foundPost;
     let mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
       post.imageUrls,
@@ -468,7 +474,7 @@ export class TelegramManagedPostPublisherService {
               (messageIds) => messageIds,
             );
       } else {
-        ids = await publishManagedPostViaBot({
+        const botDelivery = await publishManagedPostViaBot({
           prisma: this.prisma,
           channelAccess: this.telegramChannelAccessService,
           botApi: this.botApiClient,
@@ -483,23 +489,32 @@ export class TelegramManagedPostPublisherService {
           render,
           hasAcknowledgedActor: Boolean(actor),
           isOperatorRequest: Boolean(operator),
+          repairOrganicPhotoEmoji:
+            !(_count?.adSalePlacements ?? 0) &&
+            !mutualPromotionDelivery &&
+            group?.systemKey !== ADVERTISE_SYSTEM_GROUP_KEY &&
+            group?.systemKey !== MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
         });
-        repairEmoji = () =>
-          this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
-            {
-              text: post.text,
-              workspaceId,
-              channelId,
-              channel,
-              sources,
-              messageIds: ids,
-              imageCount: mediaItems.length,
-              publishMode,
-              captionHtml,
-              followupHtmlParts,
-              textHtmlParts,
-            },
-          );
+        ids = botDelivery.messageIds;
+        if (botDelivery.needsEmojiRepair) {
+          repairEmoji = () =>
+            this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
+              {
+                text: post.text,
+                workspaceId,
+                channelId,
+                channel,
+                sources,
+                messageIds: botDelivery.verifyPhotoCaption ? ids.slice(0, 1) : ids,
+                imageCount: mediaItems.length,
+                publishMode,
+                captionHtml: botDelivery.captionHtml,
+                verifyPhotoCaption: botDelivery.verifyPhotoCaption,
+                followupHtmlParts: botDelivery.verifyPhotoCaption ? [] : followupHtmlParts,
+                textHtmlParts,
+              },
+            );
+        }
       }
       if (!ids.length) {
         throw telegramPostsBadRequest(
@@ -609,7 +624,12 @@ export class TelegramManagedPostPublisherService {
       // The Rich Message carries its emoji in the HTML. An MTProto caption
       // edit cannot preserve the photo and text blocks of that message.
       if (repairEmoji && !(useStoredRichMessage && render.richHtml))
-        void repairEmoji().catch(() => undefined);
+        void repairEmoji().catch(() =>
+          Logger.warn(
+            `Unable to restore custom emoji on published post ${postId}`,
+            'TelegramManagedPostPublisher',
+          ),
+        );
       return notifyManagedPostSchedulePersisted(
         published,
         scheduleAt,
