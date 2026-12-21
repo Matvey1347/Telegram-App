@@ -185,3 +185,11 @@ test("a task out of attempts gets a fresh try after the rest period", () => {
   assert.equal(at(LIMITS.exhaustedRetryMs - 60_000), 0, "still resting");
   assert.equal(at(LIMITS.exhaustedRetryMs + 60_000), 1, "retried after the rest");
 });
+
+test("stage 2 builds use free slots when few stage 1 builds are ready, and wait when many are", () => {
+  const few = [t(1, "queued", { stage: 1 }), t(2, "queued", { stage: 2 }), t(3, "queued", { stage: 2 })];
+  assert.deepEqual(plan({ tasks: few, threads: [], load: 1 }).launch.map((l) => l.task.id).sort(), [1, 2, 3]);
+  const many = [...Array.from({ length: 13 }, (_, i) => t(100 + i, "queued", { stage: 1 })), t(2, "queued", { stage: 2 })];
+  const ids = plan({ tasks: many, threads: [], load: 1 }).launch.map((l) => l.task.id);
+  assert.ok(!ids.includes(2), "stage 2 waits while a stage 1 backlog fills the slots");
+});
