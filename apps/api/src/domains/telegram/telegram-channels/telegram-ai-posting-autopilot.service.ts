@@ -2,6 +2,8 @@ import { AUTOPILOT_LEASE_MS } from './telegram-ai-posting-autopilot-policy';
 import {
   ConflictException,
   Injectable,
+  Inject,
+  forwardRef,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -25,9 +27,12 @@ export class TelegramAiPostingAutopilotService {
     private readonly prisma: PrismaService,
     private readonly moduleRef: ModuleRef,
     private readonly workspace: WorkspaceService,
+    @Inject(forwardRef(() => TelegramAiPostingAutopilotNotificationService))
     private readonly notifications: TelegramAiPostingAutopilotNotificationService,
     @Optional() private readonly deployment?: AiDeploymentConfig,
-    @Optional() private readonly coordinated?: TelegramAiPostingCoordinatedService,
+    @Optional()
+    @Inject(forwardRef(() => TelegramAiPostingCoordinatedService))
+    private readonly coordinated?: TelegramAiPostingCoordinatedService,
   ) {}
 
   async nextDueAt() {

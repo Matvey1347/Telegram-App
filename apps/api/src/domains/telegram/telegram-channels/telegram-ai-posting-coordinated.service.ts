@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -23,6 +23,7 @@ export class TelegramAiPostingCoordinatedService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly moduleRef: ModuleRef,
+    @Inject(forwardRef(() => TelegramAiPostingAutopilotNotificationService))
     private readonly notifications: TelegramAiPostingAutopilotNotificationService,
     deployment: AiDeploymentConfig,
   ) {
