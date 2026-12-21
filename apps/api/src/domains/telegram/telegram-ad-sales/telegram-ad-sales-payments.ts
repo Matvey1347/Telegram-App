@@ -12,10 +12,8 @@ import {
 import {
   CreateTelegramAdSalePaymentDto,
   ConvertDealDto,
-  PayLeadsDto,
   UpdateTelegramAdSalePaymentDto,
 } from './dto';
-import { unpaidLeads } from './telegram-ad-sales-sale-list-query';
 import { decimal, exactSum } from './domain/decimal';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import {
@@ -28,6 +26,7 @@ import {
   nextPaymentVersion,
   paymentInclude,
   paymentVersionWhere,
+  repairPaymentStats,
   rethrowPaymentWriteConflict,
   updatePaymentNotes,
   validatePaymentAllocations,
@@ -58,7 +57,11 @@ export async function createPayment(
       where: { workspaceId, idempotencyKey: key },
       include: paymentInclude,
     });
-    if (existing) assertPaymentReplayMatches(existing, saleId, dto);
+    if (existing) {
+      assertPaymentReplayMatches(existing, saleId, dto);
+      if (sale.advertiserId)
+        await repairPaymentStats(operations, workspaceId, saleId);
+    }
     return existing;
   };
   const existing = await findIdempotent();
@@ -110,6 +113,7 @@ export async function createPayment(
         const currentSale = await tx.telegramAdSale.findFirst({
           where: { id: saleId, workspaceId },
           select: {
+            advertiserId: true,
             status: true,
             financeSkipped: true,
             settlementCurrency: true,
@@ -134,7 +138,7 @@ export async function createPayment(
             placements.every((placement) => placement.agreedPrice.lte(0)),
           dto.currency,
         );
-        return recordReceipt(
+        const receipt = await recordReceipt(
           tx,
           workspaceId,
           userId,
@@ -144,6 +148,14 @@ export async function createPayment(
           category,
           rate,
         );
+        if (currentSale.advertiserId) {
+          await operations.recalculateAdvertiserStats(
+            workspaceId,
+            currentSale.advertiserId,
+            tx,
+          );
+        }
+        return receipt;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     )
@@ -157,13 +169,10 @@ export async function createPayment(
       }
       rethrowPaymentWriteConflict(error);
     });
-  if (sale.advertiserId) {
-    await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);
-  }
   return operations.mapPayment(payment);
 }
 
-async function recordReceipt(
+export async function recordReceipt(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   userId: string,
@@ -226,7 +235,7 @@ async function recordReceipt(
   });
 }
 
-function leadPrices(
+export function leadPrices(
   placements: { id: string }[],
   unitPrice: number,
   count: number,
@@ -374,109 +383,6 @@ export async function convertDeal(
   if (sale.advertiserId)
     await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);
   return sale;
-}
-
-export async function payLeads(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    | 'workspace'
-    | 'prisma'
-    | 'resolveSystemCategory'
-    | 'resolveRateToPrimary'
-    | 'invalidateAvailabilityCache'
-    | 'recalculateAdvertiserStats'
-  >,
-  userId: string,
-  dto: PayLeadsDto,
-  assignedMemberId?: string,
-) {
-  const workspaceId = await operations.workspace(userId);
-  const { accountId, currency, paidAt } = dto;
-  const { rate } = await operations.resolveRateToPrimary(
-    workspaceId,
-    currency,
-    new Date(paidAt),
-  );
-  const category = await operations.resolveSystemCategory(
-    workspaceId,
-    'channel_advertising_revenue',
-  );
-  const advertisers = new Set<string>();
-  await operations.prisma
-    .$transaction(
-      async (tx) => {
-        await verifyPaymentAccount(tx, workspaceId, accountId, currency);
-        for (const { saleId, count } of dto.sales) {
-          const sale = await tx.telegramAdSale.findFirst({
-            where: {
-              workspaceId,
-              id: saleId,
-              ...unpaidLeads,
-              settlementCurrency: currency,
-              assignedMemberId,
-            },
-            select: { id: true, assignedMemberId: true, advertiserId: true },
-          });
-          if (!sale)
-            throw new ConflictException(
-              'Reload unpaid lead deals and check currency',
-            );
-          const placements = (
-            await loadPaymentPlacements(tx, workspaceId, saleId)
-          )
-            .filter((p) => p.status !== 'CANCELLED' && p.status !== 'MISSED')
-            .sort((a, b) => a.id.localeCompare(b.id));
-          const { cents, allocations } = leadPrices(
-            placements,
-            dto.unitPrice,
-            count,
-          );
-          await tx.telegramAdSale.update({
-            where: { id: saleId, workspaceId },
-            data: { leadUnitPrice: dto.unitPrice, leadCount: count },
-          });
-          validatePaymentAllocations(
-            cents / 100,
-            allocations,
-            placements,
-            true,
-            currency,
-          );
-          for (const { placementId, amount } of allocations) {
-            await tx.telegramAdSalePlacement.update({
-              where: { id: placementId, workspaceId },
-              data: { agreedPrice: amount },
-            });
-          }
-          await recordReceipt(
-            tx,
-            workspaceId,
-            userId,
-            sale,
-            {
-              accountId,
-              currency,
-              paidAt,
-              amount: cents / 100,
-              allocations,
-              notes: `${count} × ${dto.unitPrice} ${currency}`,
-            },
-            placements,
-            category,
-            rate,
-          );
-          if (sale.advertiserId) advertisers.add(sale.advertiserId);
-        }
-      },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        timeout: 30000,
-      },
-    )
-    .catch(rethrowPaymentWriteConflict);
-  operations.invalidateAvailabilityCache(workspaceId);
-  for (const id of advertisers)
-    await operations.recalculateAdvertiserStats(workspaceId, id);
 }
 
 export async function listPayments(

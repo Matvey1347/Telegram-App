@@ -113,6 +113,16 @@ export function telegramTransportDisabled(
   );
 }
 
+/**
+ * With the transport closed, the one Bot API token named here (the local dev system bot of the AI-posting
+ * launcher) may still be used; every other token, MTProto and file download stay refused.
+ */
+export function telegramTransportAllowedBotToken(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return nonBlank(environment.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN) ?? null;
+}
+
 export function deploymentFlag(
   key:
     | 'APP_LOG_HTTP_ENABLED'

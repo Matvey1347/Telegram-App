@@ -11,7 +11,6 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
-import { MANAGED_POST_LOCAL_PUBLISHING_STALE_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { managedPostNotFound } from './telegram-posts.errors';
 import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
 
@@ -191,9 +190,6 @@ export class TelegramManagedPostReconciliationService {
       return { considered: 0, published: 0, failed: 0 };
     }
     const now = new Date();
-    const stalePublishingCutoff = new Date(
-      now.getTime() - MANAGED_POST_LOCAL_PUBLISHING_STALE_MS,
-    );
     const duePosts = await this.prisma.telegramManagedPost.findMany({
       where: {
         scheduleMode: 'LOCAL',

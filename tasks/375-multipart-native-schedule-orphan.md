@@ -4,7 +4,7 @@ title: Публикация: осиротевшая часть нативног�
 project: nexeloq
 stage: 1
 origin: agent
-status: blocked
+status: accepting
 order: 375
 depends: []
 links: задача 356; аудит 2026-12-20: telegram-publication H3
@@ -24,9 +24,6 @@ estimate: 2
 ## Приёмка
 
 Локально по ENGINEERING_RULES#acceptance-local-first; записей на проде нет.
-
-Блокер: CI ещё выполняется; локальная приёмка сценария на мигрированной
-тестовой БД не завершена (миграция на пустой БД требует исходные данные).
 
 ## Рамки
 

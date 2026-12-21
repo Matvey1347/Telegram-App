@@ -25,7 +25,6 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
   const pathname = usePathname();
   const router = useRouter();
   const {
-    token,
     isTokenReady,
     isAuthResolved,
     isLoading,
@@ -43,7 +42,7 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
   const isEntryAuthPage = pathname === "/login" || pathname === "/register";
   const [mounted, setMounted] = useState(false);
   const hasShownConnectionAlertRef = useRef(false);
-  const hasConnectionIssue = Boolean(token && isApiNetworkError(error));
+  const hasConnectionIssue = Boolean(isApiNetworkError(error));
   const destinationWorkspace = typeof window === "undefined" ? null : notificationWorkspaceDestination(`${pathname}${window.location.search}`);
   const pendingWorkspaceDestination = Boolean(destinationWorkspace && destinationWorkspace !== workspace?.id);
   const hasWorkspaceRouteAccess = pendingWorkspaceDestination || workspacePathIsAllowed(
@@ -74,7 +73,7 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
     if (!mounted) return;
 
     if (isAuthPage) {
-      if (isEntryAuthPage && !isLoading && token && isAuthenticated) {
+      if (isEntryAuthPage && !isLoading && isAuthenticated) {
         const requestedPath = consumeAuthReturnTo(getAuthRedirectParam());
         router.replace(resolveWorkspacePath(requestedPath, workspace?.access, workspace?.id));
       }
@@ -83,30 +82,23 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
 
     if (!isAuthResolved) return;
 
-    if (!token) {
-      rememberAuthReturnTo();
-      router.replace(getAuthRedirectPath());
-      return;
-    }
-
     if (hasConnectionIssue) {
       return;
     }
 
-    if (!isLoading && token && !isAuthenticated) {
+    if (!isLoading && !isAuthenticated) {
       rememberAuthReturnTo();
       router.replace(getAuthRedirectPath());
       return;
     }
 
-    if (!isLoading && token && isAuthenticated && !hasWorkspaceRouteAccess) {
+    if (!isLoading && isAuthenticated && !hasWorkspaceRouteAccess) {
       router.replace(resolveWorkspacePath(pathname, workspace?.access));
     }
   }, [
     mounted,
     isTokenReady,
     isAuthResolved,
-    token,
     isLoading,
     isAuthenticated,
     isAuthPage,
@@ -119,9 +111,6 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
     workspace?.id,
   ]);
 
-  // Public auth pages must be present in the very first client render. Token
-  // state comes from localStorage after hydration, so using the protected-app
-  // loader here causes a misleading dashboard flash on every auth refresh.
   if (isAuthPage) {
     return <>{children}</>;
   }
@@ -130,11 +119,11 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
     return <FullScreenLoader label={loadingLabel} />;
   }
 
-  if (hasConnectionIssue && token) {
+  if (hasConnectionIssue && isAuthenticated) {
     return pendingWorkspaceDestination ? <NotificationNavigationCoordinator>{children}</NotificationNavigationCoordinator> : <>{children}</>;
   }
 
-  if (isLoading || !token || !isAuthenticated || !hasWorkspaceRouteAccess) {
+  if (isLoading || !isAuthenticated || !hasWorkspaceRouteAccess) {
     return <FullScreenLoader label={loadingLabel} />;
   }
 

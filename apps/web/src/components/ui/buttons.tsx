@@ -85,18 +85,61 @@ export function ToggleRow({
   );
 }
 
+const iconButtonSizes = { sm: "h-8 w-8", md: "h-10 w-10", lg: "h-12 w-12" } as const;
+
+/** The one edit/delete icon button for the whole site: edit is blue like every primary action, delete is red outlined. */
 export function IconButton({
   kind = "edit",
+  size = "md",
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   kind?: "edit" | "delete";
+  size?: keyof typeof iconButtonSizes;
 }) {
+  const styles = kind === "delete"
+    ? "border border-red-700 text-red-300 hover:bg-red-950"
+    : "bg-blue-600 text-white hover:bg-blue-500";
   return (
     <button
+      type="button"
       {...props}
-      className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border p-0 ${kind === "delete" ? "border-red-700 text-red-300 hover:bg-red-950" : "border-neutral-700 text-neutral-200 hover:bg-neutral-800"} ${props.className ?? ""}`}
+      className={`inline-flex ${iconButtonSizes[size]} shrink-0 cursor-pointer items-center justify-center rounded-lg p-0 disabled:opacity-50 ${styles} ${props.className ?? ""}`}
     >
-      {kind === "delete" ? <Trash2 size={16} /> : <Pencil size={16} />}
+      {kind === "delete" ? <Trash2 size={size === "sm" ? 14 : 16} /> : <Pencil size={size === "sm" ? 14 : 16} />}
     </button>
+  );
+}
+
+/** Edit and delete side by side, the same everywhere; only the size changes. Delete is omitted without `onDelete`. */
+export function EditDeleteActions({
+  onEdit,
+  editLabel,
+  editTitle,
+  onDelete,
+  deleteLabel,
+  deleteTitle,
+  size = "md",
+  disabled = false,
+  className = "",
+}: {
+  onEdit?: () => void;
+  editLabel: string;
+  editTitle?: string;
+  onDelete?: () => void;
+  deleteLabel?: string;
+  deleteTitle?: string;
+  size?: keyof typeof iconButtonSizes;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={`flex shrink-0 items-center gap-2 ${className}`}>
+      {onEdit && (
+        <IconButton kind="edit" size={size} disabled={disabled} aria-label={editLabel} title={editTitle ?? editLabel} onClick={onEdit} />
+      )}
+      {onDelete && (
+        <IconButton kind="delete" size={size} disabled={disabled} aria-label={deleteLabel ?? "Удалить"} title={deleteTitle ?? deleteLabel ?? "Удалить"} onClick={onDelete} />
+      )}
+    </div>
   );
 }

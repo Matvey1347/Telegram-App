@@ -244,6 +244,8 @@ export class PayLeadsDto {
   @IsString() accountId!: string;
   @Matches(/^[A-Z]{3}$/) currency!: string;
   @IsDateString() paidAt!: string;
+  /** One key per submit attempt: a repeated request with the same key records nothing new. */
+  @IsOptional() @IsString() @MaxLength(64) idempotencyKey?: string;
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   @FitsMoneyColumn()
@@ -377,6 +379,13 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
   @IsOptional()
   @IsIn(['PLACEMENT', 'LEADS'])
   dealKind?: 'PLACEMENT' | 'LEADS';
+  /** Planned price per lead and lead count of a leads deal; stored as the deal's remembered price. No money is created. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  leadUnitPrice?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(2147483647) leadCount?: number;
   @IsOptional() @IsString() @MaxLength(160) externalChannelOwner?: string;
 
   @IsArray()

@@ -1,7 +1,9 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, streamProgressAction } from "@/lib/api";
 import { renderWithProviders } from "@/test/render-with-providers";
+import { ToastProvider } from "@/providers/toast-provider";
 import type { TestRun } from "./ai-posting-test-console-model";
 import { AiPostingTestConsole } from "./ai-posting-test-console";
 
@@ -321,7 +323,23 @@ describe("AiPostingTestConsole", () => {
     expect(screen.queryByText(/Пачки сохраняются в истории/)).not.toBeInTheDocument();
   });
 
-  it("keeps the latest run visible, collapses prior runs and clears them on request", async () => {
+  it("keeps the generate and clear buttons on one non-wrapping row", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{ ...previewRun(), id: "latest-run" }] });
+    renderWithProviders(
+      <AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />,
+    );
+
+    const clear = await screen.findByRole("button", { name: "Очистить" });
+    const generate = screen.getByRole("button", { name: "Сгенерировать" });
+    const row = generate.parentElement!;
+    expect(row).toHaveClass("flex-nowrap");
+    expect(row).not.toHaveClass("flex-wrap");
+    expect(row).toContainElement(clear);
+    expect(generate).toHaveClass("shrink-0");
+    expect(row.querySelector("input")!.parentElement).toHaveClass("min-w-0");
+  });
+
+  it("shows every generation at once with a pager, without a show-all button, and clears them on request", async () => {
     vi.mocked(api.get).mockResolvedValue({
       data: [
         { ...previewRun(), id: "latest-run" },
@@ -346,10 +364,7 @@ describe("AiPostingTestConsole", () => {
     expect(screen.getByRole("textbox", { name: "Редактировать текст публикации" }))
       .toHaveAttribute("data-channel-photo", "https://media.example/channel.jpg");
     expect(screen.getByText("Идея: A useful topic")).toBeInTheDocument();
-    expect(screen.queryByText("Идея: An older topic")).not.toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Показать/ }),
-    );
+    expect(screen.queryByRole("button", { name: /Показать все|Скрыть предыдущие/ })).not.toBeInTheDocument();
     expect(screen.getByText("Публикация 1 из 2")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Следующая публикация" }));
     expect(await screen.findByText("Идея: An older topic")).toBeInTheDocument();
@@ -365,6 +380,50 @@ describe("AiPostingTestConsole", () => {
         "/telegram-channels/channel-1/ai-posting/test-runs",
       ),
     );
+  });
+
+  it("keeps the manually selected publication when a newer run appears", async () => {
+    const older = { ...previewRun(undefined, { topic: "An older topic" }), id: "older-run", createdAt: "2025-01-01T00:00:00.000Z" };
+    const latest = { ...previewRun(), id: "latest-run" };
+    vi.mocked(api.get).mockResolvedValue({ data: [latest, older] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Идея: A useful topic")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Следующая публикация" }));
+    expect(await screen.findByText("Идея: An older topic")).toBeInTheDocument();
+    vi.mocked(api.get).mockResolvedValue({ data: [{ ...latest, id: "newest-run" }, latest, older] });
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText("Публикация 3 из 3")).toBeInTheDocument();
+    expect(screen.getByText("Идея: An older topic")).toBeInTheDocument();
+  });
+
+  it("keeps the progress and stop button of a newest running run that has no slots yet", async () => {
+    const older = { ...previewRun(undefined, { topic: "An older topic" }), id: "older-run", createdAt: "2025-01-01T00:00:00.000Z" };
+    const running = {
+      ...previewRun(), id: "running-run", status: "RUNNING", canStop: true, requestedCount: 0, publications: [], failures: [],
+      progress: { count: 0, current: 0, total: 9, complete: 0, failed: false, publicationIndex: 0, stage: "sources", stages: {} },
+    };
+    vi.mocked(api.get).mockImplementation(async (url) => ({ data: url.endsWith("/progress") ? running : [running, older] }));
+    renderWithProviders(<AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />);
+    expect(await screen.findByRole("button", { name: "Остановить" })).toBeInTheDocument();
+    expect(screen.getByText("Идея: An older topic")).toBeInTheDocument();
+  });
+
+  it("keeps the generate and clear buttons on one non-wrapping row", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [previewRun()] });
+    renderWithProviders(<AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />);
+    const clear = await screen.findByRole("button", { name: "Очистить" });
+    const generate = screen.getByRole("button", { name: "Сгенерировать" });
+    const row = generate.parentElement as HTMLElement;
+    expect(row).toHaveClass("flex-nowrap");
+    expect(row).toContainElement(clear);
+    expect(clear.parentElement).toHaveClass("flex-nowrap");
   });
 
   it("shows one publication at a time and navigates the batch", async () => {

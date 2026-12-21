@@ -33,6 +33,7 @@ import {
 } from './dashboard-comparison-observations';
 import { readComparisonSales } from './dashboard-comparison-sales';
 import { readPostcardEvidence } from './dashboard-postcard-evidence';
+import { theoryPeriodReport } from './dashboard-theory-period';
 import { isDashboardAdvertisingRevenueTransaction } from './dashboard-financial-metrics';
 import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 import { buildChannelBreakEven } from './dashboard-channel-break-even';
@@ -47,6 +48,7 @@ type Channel = {
   id: string;
   title: string;
   photoUrl: string | null;
+  channelStatsSyncEnabled?: boolean;
   ratingInputs?: {
     cpm: number | null;
     targetCpa: number | null;
@@ -121,6 +123,7 @@ export class DashboardComparisonService {
               title: true,
               photoUrl: true,
               currentSubscribersCount: true,
+              syncIncludeChannelStats: true,
               ...(canReadChannelBreakEven(access)
                 ? {
                     adBaseCpm: true,
@@ -170,6 +173,7 @@ export class DashboardComparisonService {
           id: row.id,
           title: row.title,
           photoUrl: row.photoUrl,
+          channelStatsSyncEnabled: row.syncIncludeChannelStats,
           ratingInputs: {
             cpm: await value(financial.adBaseCpm, financial.adBaseCurrency),
             targetCpa: await value(financial.targetCpa, financial.kpiCurrency),
@@ -289,7 +293,7 @@ export class DashboardComparisonService {
     const now = new Date();
     const workspace = await this.prisma.workspace.findUniqueOrThrow({
       where: { id: context.workspaceId },
-      select: { timezone: true },
+      select: { timezone: true, primaryCurrency: true },
     });
     const timezone = workspace.timezone ?? 'UTC';
     const range = requestedComparisonRange(
@@ -318,7 +322,7 @@ export class DashboardComparisonService {
       range,
       dashboardWallClock(now, timezone),
     );
-    return (
+    const evidence = (
       await readPostcardEvidence(
         this.prisma,
         this.traffic,
@@ -329,8 +333,23 @@ export class DashboardComparisonService {
         now,
         timezone,
         new Map(movement.map(({ channelId, left }) => [channelId, left])),
+        true,
       )
     ).selected;
+    return {
+      ...evidence,
+      periodReport: await theoryPeriodReport(
+        this.prisma,
+        this.conversion,
+        context.workspaceId,
+        workspace.primaryCurrency,
+        timezone,
+        range,
+        now,
+        evidence,
+        access.finance,
+      ),
+    };
   }
 
   private async period(
@@ -418,10 +437,12 @@ export class DashboardComparisonService {
           )
         : null,
       access.traffic
-        ? readBotRequestConversion(
-            this.prisma,
-            { workspaceId, range, timezone, now },
-          )
+        ? readBotRequestConversion(this.prisma, {
+            workspaceId,
+            range,
+            timezone,
+            now,
+          })
         : null,
       completedEnd >= range.from
         ? readChannelEstimates(
@@ -440,7 +461,8 @@ export class DashboardComparisonService {
           })
         : new Map<string, number | null>(),
     ]);
-    const rows = channels.map(({ id, title, photoUrl, ratingInputs }) => {
+    const rows = channels.map((channel) => {
+      const { id, title, photoUrl, ratingInputs, channelStatsSyncEnabled } = channel;
       const followers = movement.find((row) => row.channelId === id);
       const samples = reachRows.filter((row) => row.channelId === id);
       const loss =
@@ -462,6 +484,7 @@ export class DashboardComparisonService {
         id,
         title,
         photoUrl,
+        channelStatsSyncEnabled,
         ratingInputs,
         avatarPresentation: photoUrl
           ? { type: 'image' as const, id, url: photoUrl, name: title }

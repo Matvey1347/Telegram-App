@@ -105,6 +105,7 @@ type ImageRequest = {
   watermarkX?: number;
   watermarkY?: number;
   watermarkOpacityPercent?: number;
+  watermarkGlass?: boolean;
   mode?: 'MANUAL' | 'AUTOMATIC';
   aiPosting?: {
     channelId: string;
@@ -158,18 +159,35 @@ export class TelegramAiPostingImageService {
   ) {}
 
   async renderBotWatermark(url: string, avatarUrl: string | null | undefined, settings: {
-    size: number; opacity: number; x: number; y: number;
+    size: number; opacity: number; x: number; y: number; glass?: boolean;
   }) {
     const avatar = await this.prepareChannelAvatar(avatarUrl);
     if (!avatar) throw new BadGatewayException('AI_POSTING_IMAGE_AVATAR_UNAVAILABLE');
     const original = await this.sources.downloadImage(url);
     const bytes = await addTelegramAiPostingAvatarWatermark(
-      original, avatar, settings.size, settings.opacity, settings.x, settings.y,
+      original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
     );
     const [result] = await this.media.persistImageBytes([{ bytes }]);
     const imageUrl = normalizedPersistedImageUrl(result);
     if (!imageUrl) throw new BadGatewayException('AI_POSTING_IMAGE_STORAGE_FAILED');
     return imageUrl;
+  }
+
+  /**
+   * The settings screen preview: the same renderer as the published image, returned inline (nothing is stored) and
+   * downscaled, so what the owner sees is what Telegram shows.
+   */
+  async renderWatermarkPreview(url: string, avatarUrl: string | null | undefined, settings: {
+    size: number; opacity: number; x: number; y: number; glass?: boolean;
+  }) {
+    const avatar = await this.prepareChannelAvatar(avatarUrl);
+    if (!avatar) throw new BadGatewayException('AI_POSTING_IMAGE_AVATAR_UNAVAILABLE');
+    const original = await this.sources.downloadImage(url);
+    const full = await addTelegramAiPostingAvatarWatermark(
+      original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
+    );
+    const small = await sharp(full).resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+    return `data:image/jpeg;base64,${small.toString('base64')}`;
   }
 
   async prepareReferenceSheet(urls: unknown): Promise<TelegramAiPostingReferences> {

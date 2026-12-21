@@ -83,7 +83,7 @@ jobs:
         env:
           # API tsc can exceed 4 GiB after generating the Prisma client.
           NODE_OPTIONS: --max-old-space-size=6144
-      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
+      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" SOURCE_STATE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
           MEMBER_FINANCE_TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
@@ -166,6 +166,10 @@ jobs:
       - run: pnpm db:deploy:safe
       - run: pnpm --filter api exec prisma migrate status
       - run: pnpm --filter api exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Clean install resume regression
+        run: pnpm --filter api exec jest src/prisma-reconcile-baseline --maxWorkers=2
+        env:
+          BASELINE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
       - name: Verify unsupported partial index
         run: |
           test "$(psql "${DATABASE_URL%%\?*}" -Atc "

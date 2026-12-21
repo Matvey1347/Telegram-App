@@ -2,11 +2,12 @@ import axios, { AxiosHeaders, type AxiosError, type AxiosRequestConfig, type Int
 import type { StructuredApiError } from "@telegram-system/shared";
 import { publicWebEnvironment } from "@/config/public-env";
 import {
-  clearAccessToken,
-  getAccessToken,
+  markSession,
+  isAuthPath,
   getAuthRedirectPath,
   rememberAuthReturnTo,
 } from "../features/identity/auth";
+import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { resolveBrowserApiBase } from "./api-base";
 import { productionActionHeaders } from "./production-confirmation";
 import { createHttpTransport, createRequestCorrelationId } from "./transport";
@@ -195,8 +196,6 @@ export function isApiNetworkError(error: unknown) {
 api.interceptors.request.use(async (config) => {
   const correlationId = beginApiRequest();
   config.headers["X-Correlation-Id"] = correlationId;
-  const token = getAccessToken();
-  if (token) config.headers.Authorization = `Bearer ${token}`;
   if (typeof window !== "undefined") {
     const workspaceId = localStorage.getItem("selected-workspace-id");
     if (workspaceId && !config.headers.has("X-Workspace-Id")) config.headers["X-Workspace-Id"] = workspaceId;
@@ -262,6 +261,9 @@ api.interceptors.request.use(async (config) => {
 
 api.interceptors.response.use(
   (response) => {
+    if (["/auth/login", "/auth/register", "/auth/me"].includes(response.config.url ?? "")) {
+      markSession("active");
+    }
     const requestId = (
       response.config as typeof response.config & {
         mutationRequestId?: string;
@@ -316,8 +318,9 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       typeof window !== "undefined"
     ) {
-      clearAccessToken();
-      if (!["/login", "/register"].includes(window.location.pathname)) {
+      markSession("signed-out");
+      clearPersistedQueryCache();
+      if (!isAuthPath(window.location.pathname)) {
         rememberAuthReturnTo();
         window.location.href = getAuthRedirectPath();
       }

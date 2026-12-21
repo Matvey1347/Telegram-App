@@ -4,7 +4,7 @@ title: System Bot: удалять истёкшие ссылки привязки
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 344
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-database.md database-04
@@ -28,6 +28,8 @@ estimate: 2
 ## Приёмка
 
 Локально по ENGINEERING_RULES#acceptance-local-first: Docker PostgreSQL `localhost:5433`, бейдж LOCAL DATABASE, уникальные порты, записи с уникальным маркером, ID записаны и удалены, отсутствие проверено. Локально создать две ссылки, использовать одну, дать обеим истечь, запустить обслуживание: истёкшие записи удалены, активная жива. После мержа только дешёвая проверка прода: `version` из `/api/health` содержит коммит PR, приложение открывается; записи на проде только в workspace Test под Test Agent, если они вообще нужны.
+
+проверено: 2026-12-20 UTC, версия 5ef4490ed634a4a38d16a01c9ee1f3e599acee0f, коммит PR #1135 входит в версии API и web; приложение открылось под Agent Test в workspace Test; preflight подтвердил два тестовых канала. Локальная очистка и удаление фикстур описаны в PR #1135; производственные фикстуры не создавались.
 
 ## Рамки
 

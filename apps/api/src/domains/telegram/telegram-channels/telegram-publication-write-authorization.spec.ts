@@ -27,11 +27,11 @@ describe('post batches write authorization', () => {
   const cases: Array<[string, (c: C) => Promise<unknown>]> = [
     ['posts.create', (c) => Promise.resolve(c.createDraft(user, d))],
     ['posts.create', (c) => Promise.resolve(c.importWorkflow(user, d))],
-    ['posts.create', (c) => Promise.resolve(c.createAndDispatch(user, d))],
+    ['posts.publish', (c) => Promise.resolve(c.createAndDispatch(user, d))],
     ['posts.create', (c) => Promise.resolve(c.addPost(user, 'b'))],
     ['posts.editAny', (c) => Promise.resolve(c.importPost(user, 'b', 'p', d))],
     ['posts.editAny', (c) => Promise.resolve(c.update(user, 'b', d))],
-    ['posts.editAny', (c) => Promise.resolve(c.dispatch(user, 'b', d))],
+    ['posts.publish', (c) => Promise.resolve(c.dispatch(user, 'b', d))],
     ['posts.deleteAny', (c) => Promise.resolve(c.removeDraft(user, 'b'))],
   ];
   it('investor (view only) gets 403 on every write', async () => {
