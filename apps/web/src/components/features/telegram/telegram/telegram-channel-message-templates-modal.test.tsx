@@ -158,7 +158,7 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     const editDraft = await screen.findByRole("button", {
       name: /Continue draft/,
     });
-    expect(editDraft).toHaveClass("border-neutral-700");
+    expect(editDraft).toHaveClass("bg-blue-600");
 
     await userEvent.click(editDraft);
     expect(

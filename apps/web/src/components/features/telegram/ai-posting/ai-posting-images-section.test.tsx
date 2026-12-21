@@ -91,6 +91,15 @@ describe("AiPostingImagesSection", () => {
     expect(onWatermarkGlass).toHaveBeenCalledWith(false);
   });
 
+  it("cuts a very long preference name with an ellipsis instead of wrapping and keeps the full name in a tooltip", () => {
+    const name = "Дуже довга назва візуального предпочтення, яка не вміщується в один рядок картки налаштувань";
+    renderSection({ preferences: [{ ...preference, name }] });
+    const title = screen.getByText(name);
+    expect(title).toHaveClass("truncate");
+    expect(title).toHaveAttribute("title", name);
+    expect(screen.getByRole("button", { name: "Редактировать предпочтение 1" })).toHaveClass("bg-blue-600");
+  });
+
   it("accepts one search site URL per line", () => {
     const onImageSearchSources = vi.fn();
     renderSection({ mode: "found", onImageSearchSources });

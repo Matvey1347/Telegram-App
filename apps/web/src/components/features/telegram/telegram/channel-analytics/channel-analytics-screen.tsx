@@ -315,7 +315,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
         open={syncScopeOpen}
         title="Sync sources and scope"
         description="Choose what to sync for this channel."
-        helperText="Sync selected saves this scope and post count to the channel. Sync all runs the full sync without changing the saved settings."
+        helperText="This selection applies only to this sync. Saved channel settings remain unchanged."
         onClose={() => setSyncScopeOpen(false)}
         isSyncing={syncMutation.isPending}
         selection={syncSelection}
@@ -346,13 +346,9 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
             postLimit: syncPostLimit,
           });
         }}
-        onSubmit={() => {
+        onSubmit={(payload) => {
           setSyncScopeOpen(false);
-          syncMutation.mutate({
-            ...syncSelection,
-            postLimit: syncPostLimit,
-            saveSelection: true,
-          });
+          syncMutation.mutate(payload);
         }}
       />
     </>
