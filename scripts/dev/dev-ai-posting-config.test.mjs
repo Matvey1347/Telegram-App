@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   aiPostingEnvironment,
   blankedEnvironment,
   cleanBaseEnvironment,
   ENV_FILE_CANDIDATES,
   isolatedDatabaseUrl,
+  localSystemBotEnvironment,
   localTestBucketEnvironment,
   localDatabaseTarget,
+  persistedLocalSecrets,
   resolveAiPostingPorts,
 } from "./dev-ai-posting-config.mjs";
 
@@ -111,3 +116,52 @@ test("every env file the API, Prisma or Next may load is covered by blanking", (
   for (const file of [".env", "apps/api/.env", "apps/web/.env.local", "apps/web/.env.development.local"]) assert.ok(ENV_FILE_CANDIDATES.includes(file), file);
 });
 
+test("the JWT secret survives launcher restarts while bot encryption stays fresh", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "nexeloq-secrets-")), "secrets.json");
+  const first = persistedLocalSecrets(file);
+  const second = persistedLocalSecrets(file);
+  assert.equal(second.jwt, first.jwt);
+  assert.ok(first.jwt.length >= 32);
+  assert.notEqual(second.botEncryption, first.botEncryption);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).jwt, first.jwt);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+});
+
+test("only the LOCAL dev system bot is let through the closed Telegram transport", () => {
+  assert.deepEqual(localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "prod" }), {});
+  const system = localSystemBotEnvironment({
+    TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: " local-token ", TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: "dev_bot", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "prod",
+  });
+  assert.equal(system.TELEGRAM_SYSTEM_BOT_ENVIRONMENT, "LOCAL");
+  assert.equal(system.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, "local-token");
+  const { api } = aiPostingEnvironment({
+    ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/x", openAiKey: "k",
+    envFileContents: { TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "local-token", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "prod" },
+    systemBot: system, secrets: { jwt: "j", botEncryption: "e" },
+  });
+  assert.equal(api.TELEGRAM_TRANSPORT_DISABLED, "true");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN, "local-token");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN, "");
+  assert.equal(api.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, "local-token");
+});
+
+test("a secret file readable by others is replaced and a second launcher reads the first one's secret", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "nexeloq-secrets-")), "secrets.json");
+  writeFileSync(file, JSON.stringify({ jwt: "x".repeat(40) }), { mode: 0o644 });
+  chmodSync(file, 0o644);
+  const replaced = persistedLocalSecrets(file);
+  assert.notEqual(replaced.jwt, "x".repeat(40));
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(persistedLocalSecrets(file).jwt, replaced.jwt);
+});
+
+test("a LOCAL system bot token that is the production bot never opens the transport", () => {
+  assert.deepEqual(
+    localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "123456:AAA", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB" }),
+    {},
+  );
+  assert.equal(
+    localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "777:AAA", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB" }).TELEGRAM_SYSTEM_BOT_ENVIRONMENT,
+    "LOCAL",
+  );
+});
