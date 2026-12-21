@@ -142,5 +142,13 @@ describe('AI Posting Liquid Glass watermark', () => {
       const empty = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
       expect(Math.abs(mean(await sampleAt(transparent, 0)) - mean(await sampleAt(empty, 0)))).toBeGreaterThan(25);
     });
+
+    it('keeps flat artwork of a PNG that has only a narrow transparent margin', async () => {
+      const framed = await sharp(Buffer.from(
+        '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2" width="96" height="96" fill="#c01818"/></svg>',
+      )).png().toBuffer();
+      const empty = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+      expect(Math.abs(mean(await sampleAt(framed, 0)) - mean(await sampleAt(empty, 0)))).toBeGreaterThan(25);
+    });
   });
 });

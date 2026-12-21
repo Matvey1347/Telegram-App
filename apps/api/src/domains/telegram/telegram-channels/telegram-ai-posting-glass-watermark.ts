@@ -43,7 +43,7 @@ export async function telegramAiPostingEtchedAvatar(avatarBytes: Buffer, side: n
   let translucent = 0;
   for (let index = 3; index < data.length; index += 4) if (data[index] < 200) translucent += 1;
   // An avatar with a transparent backdrop already has its own mask: never guess a backdrop colour from its artwork.
-  const hasTransparency = translucent > width * height * 0.08;
+  const hasTransparency = translucent > width * height * 0.004;
   const edge = [0, 0, 0];
   const edgeSquares = [0, 0, 0];
   let edgeCount = 0;
@@ -104,7 +104,22 @@ export async function telegramAiPostingEtchedAvatar(avatarBytes: Buffer, side: n
       }
     }
   }
-  const photoLike = !hasTransparency && !flatBackdrop && inside > 0 && marked / inside > 0.62;
+  // Colour variety of the opaque pixels tells a photo (high) from flat artwork (low).
+  const sum = [0, 0, 0];
+  const squares = [0, 0, 0];
+  let opaque = 0;
+  for (let index = 0; index < data.length; index += 4) {
+    if (data[index + 3] < 200) continue;
+    opaque += 1;
+    for (let channel = 0; channel < 3; channel++) {
+      sum[channel] += data[index + channel];
+      squares[channel] += data[index + channel] ** 2;
+    }
+  }
+  const variety = opaque
+    ? Math.max(...[0, 1, 2].map((channel) => Math.sqrt(Math.max(0, squares[channel] / opaque - (sum[channel] / opaque) ** 2))))
+    : 0;
+  const photoLike = (hasTransparency ? variety > 50 : !flatBackdrop) && inside > 0 && marked / inside > 0.62;
   const lightPhoto = backdropLuma >= 128;
   const out = Buffer.alloc(width * height * 4);
   for (let index = 0; index < width * height; index++) {
