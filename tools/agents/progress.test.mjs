@@ -163,8 +163,8 @@ test("a failed host publication keeps the main snapshot pending until a release 
   const publisher = join(dir, "fake-host.mjs");
   writeFileSync(publisher, `if (process.env.TEST_HOST_FAIL === "1") { console.error("host down"); process.exit(1); }
 `);
-  const main = spawnSync("git", ["rev-parse", "--verify", "origin/main"], { encoding: "utf8" });
-  const sha = (main.status === 0 ? main.stdout : execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })).trim();
+  // Exercise the checked-out task snapshot, including repairs to the base queue.
+  const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
   const run = (args, limit = "0") => {
     const result = spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8", env: { ...env, TEST_HOST_FAIL: limit } });
