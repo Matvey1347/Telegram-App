@@ -22,7 +22,6 @@ import { TelegramChannelAudienceTrendReadService } from './telegram-channel-audi
 import { TelegramChannelTrafficAttributionService } from './telegram-channel-traffic-attribution.service';
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 import { DEFAULT_TELEGRAM_CHANNEL_POST_SYNC_LIMIT } from './telegram-channel-sync-limits';
-import { readChannelSourceHealth } from './channel-source-state';
 import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
 
 const CHANNEL_CARD_TREND_PERIOD_DAYS = 30;
@@ -628,10 +627,6 @@ export class TelegramChannelCatalogService {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
     await this.findOne(userId, channelId);
-    const [sources, sourceResults] = await Promise.all([
-      this.sourceAccessService.analyticsSources(workspaceId, channelId),
-      readChannelSourceHealth(this.prisma, workspaceId, channelId),
-    ]);
-    return { ...sources, sourceResults };
+    return this.sourceAccessService.analyticsSources(workspaceId, channelId);
   }
 }

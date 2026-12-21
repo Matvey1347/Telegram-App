@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { TelegramChannelDataType } from '@prisma/client';
 import type { ResolvedTelegramEntity } from '@api/telegram/shared/imports/telegram-import.helpers';
 import type { SyncStepResult } from '@telegram-system/shared';
+import { PrismaService } from '../../../prisma/prisma.service';
 import { ApplicationLoggerService } from '../../operations/application-logs/application-logger.service';
 import { SyncNowDto } from './dto';
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
@@ -17,7 +18,10 @@ import {
 import { TelegramManagedPostRemoteSyncService } from './telegram-managed-post-remote-sync.service';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
 import { TelegramChannelSyncResultService } from './telegram-channel-sync-result.service';
-import { outcomesFromSyncSteps, recordChannelSourceResults } from './channel-source-state';
+import {
+  outcomesFromSyncSteps,
+  recordChannelSourceResults,
+} from './channel-source-state';
 
 @Injectable()
 export class TelegramChannelSyncOrchestrator {
@@ -32,6 +36,7 @@ export class TelegramChannelSyncOrchestrator {
     private readonly telegramBroadcastStatsService: TelegramBroadcastStatsService,
     private readonly telegramChannelSyncResultService: TelegramChannelSyncResultService,
     private readonly telegramChannelAdmissionSyncService: TelegramChannelAdmissionSyncService,
+    private readonly prisma: PrismaService,
   ) {}
 
   private readonly initialPostBackfillLimit = 50;
@@ -425,9 +430,26 @@ export class TelegramChannelSyncOrchestrator {
             ),
       );
     }
-    try { await recordChannelSourceResults(this.prisma, workspaceId, channelId,
-      outcomesFromSyncSteps(steps).filter((row) => row.status !== 'success' || !['syncIncludeChannelStats', 'syncIncludePostMetrics'].includes(row.source))); }
-    catch { Logger.warn('Could not record channel source state', TelegramChannelSyncOrchestrator.name); }
+    try {
+      const outcomes = outcomesFromSyncSteps(steps).filter(
+        (row) =>
+          row.status !== 'success' ||
+          !['syncIncludeChannelStats', 'syncIncludePostMetrics'].includes(
+            row.source,
+          ),
+      );
+      await recordChannelSourceResults(
+        this.prisma,
+        workspaceId,
+        channelId,
+        outcomes,
+      );
+    } catch {
+      Logger.warn(
+        'Could not record channel source state',
+        TelegramChannelSyncOrchestrator.name,
+      );
+    }
     admissionAnalytics = await this.telegramChannelAdmissionSyncService.process(
       {
         workspaceId,

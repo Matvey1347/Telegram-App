@@ -59,11 +59,27 @@ export class TelegramBroadcastStatsService {
     channelId: string,
     accountId: string,
   ) {
-    return trackChannelSource(this.prisma, workspaceId, channelId, 'syncIncludeChannelStats', 'CHANNEL_STATS',
-      () => this.collectBroadcastStatsForWorkspace(workspaceId, channelId, accountId), (result) => result.success);
+    return trackChannelSource(
+      this.prisma,
+      workspaceId,
+      channelId,
+      'syncIncludeChannelStats',
+      'CHANNEL_STATS',
+      () =>
+        this.collectBroadcastStatsForWorkspace(
+          workspaceId,
+          channelId,
+          accountId,
+        ),
+      (result) => result.success,
+    );
   }
 
-  private async collectBroadcastStatsForWorkspace(workspaceId: string, channelId: string, accountId: string) {
+  private async collectBroadcastStatsForWorkspace(
+    workspaceId: string,
+    channelId: string,
+    accountId: string,
+  ) {
     const startedAt = Date.now();
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId, isActive: true },

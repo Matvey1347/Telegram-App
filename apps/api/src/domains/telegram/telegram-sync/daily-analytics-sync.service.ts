@@ -5,7 +5,11 @@ import { TelegramChannelAnalyticsService } from '../telegram-channels/telegram-c
 import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
 import { TelegramBroadcastStatsService } from '../telegram-channels/telegram-broadcast-stats.service';
 import { ApplicationLoggerService } from '../../operations/application-logs/application-logger.service';
-import { recordChannelSourceResults, sourceFailureCode, type SourceResult } from '../telegram-channels/channel-source-state';
+import {
+  recordChannelSourceResults,
+  sourceFailureCode,
+  type SourceResult,
+} from '../telegram-channels/channel-source-state';
 
 @Injectable()
 export class DailyAnalyticsSyncService {
@@ -96,30 +100,49 @@ export class DailyAnalyticsSyncService {
           try {
             if (channel.syncIncludePostMetrics) {
               current = 'syncIncludePostMetrics';
-              const metrics = await this.telegramPostMetricsService.syncPostsMetricsForWorkspace(
-                channel.workspaceId,
-                channel.id,
-                {
-                  postLimit: 100,
-                  telegramUserAccountId:
-                    channel.adminLinks[0]?.telegramUserAccountIntegrationId,
-                },
-              );
-              if (channel.syncIncludeAudienceSnapshot && metrics?.audienceSnapshot)
-                outcomes.push({ source: 'syncIncludeAudienceSnapshot', status: 'success', errorCode: null });
+              const metrics =
+                await this.telegramPostMetricsService.syncPostsMetricsForWorkspace(
+                  channel.workspaceId,
+                  channel.id,
+                  {
+                    postLimit: 100,
+                    telegramUserAccountId:
+                      channel.adminLinks[0]?.telegramUserAccountIntegrationId,
+                  },
+                );
+              if (
+                channel.syncIncludeAudienceSnapshot &&
+                metrics?.audienceSnapshot
+              )
+                outcomes.push({
+                  source: 'syncIncludeAudienceSnapshot',
+                  status: 'success',
+                  errorCode: null,
+                });
               current = null;
             }
             if (channel.syncIncludeChannelStats) {
               const adminLink = channel.adminLinks[0];
               if (adminLink) {
                 current = 'syncIncludeChannelStats';
-                const stats = await this.telegramBroadcastStatsService.syncBroadcastStatsForWorkspace(
-                  channel.workspaceId,
-                  channel.id,
-                  adminLink.telegramUserAccountIntegrationId,
-                );
-                if (channel.syncIncludeAudienceSnapshot && stats?.audienceSnapshot && !outcomes.some((row) => row.source === 'syncIncludeAudienceSnapshot'))
-                  outcomes.push({ source: 'syncIncludeAudienceSnapshot', status: 'success', errorCode: null });
+                const stats =
+                  await this.telegramBroadcastStatsService.syncBroadcastStatsForWorkspace(
+                    channel.workspaceId,
+                    channel.id,
+                    adminLink.telegramUserAccountIntegrationId,
+                  );
+                if (
+                  channel.syncIncludeAudienceSnapshot &&
+                  stats?.audienceSnapshot &&
+                  !outcomes.some(
+                    (row) => row.source === 'syncIncludeAudienceSnapshot',
+                  )
+                )
+                  outcomes.push({
+                    source: 'syncIncludeAudienceSnapshot',
+                    status: 'success',
+                    errorCode: null,
+                  });
                 current = null;
               }
             }
@@ -134,22 +157,44 @@ export class DailyAnalyticsSyncService {
                 channel.id,
                 source === 'manual' ? 'manual_daily_sync' : 'daily_cron',
               );
-              outcomes.push({ source: current, status: 'success', errorCode: null });
+              outcomes.push({
+                source: current,
+                status: 'success',
+                errorCode: null,
+              });
               current = null;
               snapshotsCreated += 1;
             }
             channelsProcessed += 1;
           } catch (error) {
-            if (current) outcomes.push({ source: current, status: 'error', errorCode: sourceFailureCode(error,
-              current === 'syncIncludeChannelStats' ? 'CHANNEL_STATS_FAILED' : current === 'syncIncludePostMetrics' ? 'POST_METRICS_FAILED' : 'AUDIENCE_SNAPSHOT_FAILED') });
+            if (current) {
+              const errorCodes: Record<string, string> = {
+                syncIncludeChannelStats: 'CHANNEL_STATS_FAILED',
+                syncIncludePostMetrics: 'POST_METRICS_FAILED',
+                syncIncludeAudienceSnapshot: 'AUDIENCE_SNAPSHOT_FAILED',
+              };
+              outcomes.push({
+                source: current,
+                status: 'error',
+                errorCode: sourceFailureCode(error, errorCodes[current]),
+              });
+            }
             errorsCount += 1;
             const message = `channel=${channel.id}: ${error instanceof Error ? error.message : 'unknown error'}`;
             errors.push(message);
             this.logger.warn(`Daily analytics channel sync failed: ${message}`);
           } finally {
             if (outcomes.length) {
-              try { await recordChannelSourceResults(this.prisma, channel.workspaceId, channel.id, outcomes); }
-              catch { this.logger.warn('Could not record channel source state'); }
+              try {
+                await recordChannelSourceResults(
+                  this.prisma,
+                  channel.workspaceId,
+                  channel.id,
+                  outcomes,
+                );
+              } catch {
+                this.logger.warn('Could not record channel source state');
+              }
             }
           }
         }

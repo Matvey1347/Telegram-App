@@ -94,15 +94,35 @@ export class TelegramPostMetricsService {
     onProgress?: BulkProgressCallback,
     progressStep = { current: 3, total: 8 },
   ) {
-    const collect = () => this.collectPostsMetricsForWorkspace(workspaceId, channelId, dto, onProgress, progressStep);
-    return dto.messageIds?.length ? collect() : trackChannelSource(this.prisma, workspaceId, channelId,
-      'syncIncludePostMetrics', 'POST_METRICS', collect);
+    const collect = () =>
+      this.collectPostsMetricsForWorkspace(
+        workspaceId,
+        channelId,
+        dto,
+        onProgress,
+        progressStep,
+      );
+    return dto.messageIds?.length
+      ? collect()
+      : trackChannelSource(
+          this.prisma,
+          workspaceId,
+          channelId,
+          'syncIncludePostMetrics',
+          'POST_METRICS',
+          collect,
+        );
   }
 
   private async collectPostsMetricsForWorkspace(
     workspaceId: string,
     channelId: string,
-    dto: { telegramUserAccountId?: string; postLimit?: number; messageIds?: string[]; captureAgeSnapshots?: boolean },
+    dto: {
+      telegramUserAccountId?: string;
+      postLimit?: number;
+      messageIds?: string[];
+      captureAgeSnapshots?: boolean;
+    },
     onProgress?: BulkProgressCallback,
     progressStep = { current: 3, total: 8 },
   ) {
