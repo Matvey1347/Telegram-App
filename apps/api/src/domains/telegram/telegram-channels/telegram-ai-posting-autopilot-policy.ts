@@ -13,7 +13,52 @@ export const AUTOPILOT_LEASE_MS = 60 * 60_000;
 export const AUTOPILOT_REFILL_DAYS = 10;
 export const AUTOPILOT_COVERAGE_DAYS = 20;
 export const AUTOPILOT_STOCK_DAYS = 50;
-export const AUTOPILOT_STOCK_CAP = 150;
+export const DEFAULT_AUTOPILOT_STOCK_TARGET = 150;
+export const MAX_AUTOPILOT_STOCK_TARGET = 250;
+
+export function isAutopilotStockTarget(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= DEFAULT_AUTOPILOT_STOCK_TARGET &&
+    value <= MAX_AUTOPILOT_STOCK_TARGET
+  );
+}
+
+export function readAutopilotStockTarget(configuration: unknown): number {
+  const target =
+    configuration && typeof configuration === 'object'
+      ? (configuration as { autopilotStockTarget?: unknown })
+          .autopilotStockTarget
+      : undefined;
+  return isAutopilotStockTarget(target)
+    ? target
+    : DEFAULT_AUTOPILOT_STOCK_TARGET;
+}
+
+export function readAutopilotCoverageDays(configuration: unknown): number {
+  const value =
+    configuration && typeof configuration === 'object'
+      ? (configuration as { autopilotCoverageDays?: unknown }).autopilotCoverageDays
+      : undefined;
+  return typeof value === 'number' && Number.isInteger(value) &&
+    value >= AUTOPILOT_COVERAGE_DAYS && value <= 30
+    ? value
+    : AUTOPILOT_COVERAGE_DAYS;
+}
+
+export function usesAutopilotBotApi(configuration: unknown): boolean {
+  return configuration !== null &&
+    typeof configuration === 'object' &&
+    !Array.isArray(configuration) &&
+    (configuration as { autopilotScheduleViaBot?: unknown }).autopilotScheduleViaBot === true;
+}
+
+export function effectiveAutopilotCoverageDays(configuration: unknown): number {
+  return usesAutopilotBotApi(configuration)
+    ? readAutopilotCoverageDays(configuration)
+    : AUTOPILOT_COVERAGE_DAYS;
+}
 
 /**
  * Hysteresis: once generation tops a channel up to its target, it is not run
@@ -82,8 +127,6 @@ export async function readAutopilotCadence(
     weeklySlotsMin: minimumPerDay * 7,
     weeklySlotsMax: maximumPerDay * 7,
     plannedPerDay,
-    // Every channel with content slots is stocked to the cap in one top-up.
-    targetReadyDrafts: plannedPerDay > 0 ? AUTOPILOT_STOCK_CAP : 0,
   };
 }
 

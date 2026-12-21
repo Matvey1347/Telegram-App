@@ -373,6 +373,11 @@ export class TelegramManagedPostPublisherService {
               captionLengthMax: TELEGRAM_CAPTION_LIMIT,
               messageLengthMax: TELEGRAM_TEXT_MESSAGE_LIMIT,
             };
+      const useStoredRichMessage =
+        post.scheduleMode === 'LOCAL' &&
+        post.botOnlySchedule &&
+        post.publishMode === 'RICH_MESSAGE' &&
+        source.sourceType === TelegramSourceType.BOT;
       const render =
         this.telegramManagedPostPresentationService.renderManagedPostText(
           resolvedText,
@@ -382,6 +387,7 @@ export class TelegramManagedPostPublisherService {
             post.publishMode === 'CAPTION_THEN_TEXT'
             ? 'CAPTION_THEN_TEXT'
             : longTextMode,
+          useStoredRichMessage,
         );
       const {
         html,
@@ -596,7 +602,10 @@ export class TelegramManagedPostPublisherService {
         notifyScheduledTaskDueWorkChanged(
           'telegram.managed_posts.organic_bot_report',
         );
-      if (repairEmoji) void repairEmoji().catch(() => undefined);
+      // The Rich Message carries its emoji in the HTML. An MTProto caption
+      // edit cannot preserve the photo and text blocks of that message.
+      if (repairEmoji && !(useStoredRichMessage && render.richHtml))
+        void repairEmoji().catch(() => undefined);
       return notifyManagedPostSchedulePersisted(
         published,
         scheduleAt,
