@@ -277,6 +277,7 @@
 | 1381 | Nexeloq | 1 | Восстановление перевода органического поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1381 | 1354 |
 | 1382 | Nexeloq | 1 | Длинная подпись к одному фото при переводе расписания на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1382 | 1354 |
 | 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | в работе | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
+| 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
 | 9350 | Nexeloq | 1 | Тест теории 1 — впуск 100 заявок вместо 500 | проверено на проде | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
