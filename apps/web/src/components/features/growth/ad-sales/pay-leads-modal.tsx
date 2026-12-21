@@ -226,19 +226,20 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
                     ) : null}
                   </span>
                 </label>
-                <Input
-                  inputMode="numeric"
-                  aria-label={`${t("adSale.leads")}: ${adSaleClientLabel(sale)}`}
-                  placeholder={t("adSale.leads")}
-                  className="w-24 shrink-0"
-                  value={counts[sale.id] ?? ""}
-                  onChange={(event) =>
-                    setForm((f) => ({
-                      ...f,
-                      counts: { ...f.counts, [sale.id]: event.target.value },
-                    }))
-                  }
-                />
+                <div className="w-24 shrink-0">
+                  <Input
+                    inputMode="numeric"
+                    aria-label={`${t("adSale.leads")}: ${adSaleClientLabel(sale)}`}
+                    placeholder={t("adSale.leads")}
+                    value={counts[sale.id] ?? ""}
+                    onChange={(event) =>
+                      setForm((f) => ({
+                        ...f,
+                        counts: { ...f.counts, [sale.id]: event.target.value },
+                      }))
+                    }
+                  />
+                </div>
               </li>
             ))}
             {accounts.isError || unpaid.isError ? (
@@ -252,7 +253,7 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
             ) : null}
           </ul>
           <div className="mt-4 grid grid-cols-2 gap-3 [&>*]:min-w-0" data-testid="pay-leads-paid-at">
-            <FormField label={`${t("adSale.paidDate")} · ${t("adSale.paidDateDefault")}`}>
+            <FormField label={t("adSale.paidDate")}>
               <DateInput
                 aria-label={t("adSale.paidDate")}
                 value={paidDate}
@@ -267,6 +268,7 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
               />
             </FormField>
           </div>
+          <p className="mt-1 text-xs text-neutral-500">{t("adSale.paidDateDefault")}</p>
         </>
       )}
     </Modal>

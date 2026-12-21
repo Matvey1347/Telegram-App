@@ -17,7 +17,7 @@ const common = {
   "adSale.draftPrice": "Цена {price}",
   "adSale.account": "Счёт",
   "adSale.paidDate": "Дата оплаты",
-  "adSale.paidDateDefault": "по умолчанию — сейчас",
+  "adSale.paidDateDefault": "По умолчанию — сейчас",
   "adSale.paidBefore": "Оплачена ранее",
   "adSale.topUpHint": "Введённые заявки добавляются к сделке, прежние поступления не меняются.",
   "adSale.paidTime": "Время",

@@ -17,7 +17,7 @@ const common = {
   "adSale.draftPrice": "Price {price}",
   "adSale.account": "Account",
   "adSale.paidDate": "Payment date",
-  "adSale.paidDateDefault": "By default: now",
+  "adSale.paidDateDefault": "Default: now",
   "adSale.paidBefore": "Paid before",
   "adSale.topUpHint": "Leads you enter are added to the deal; earlier receipts stay unchanged.",
   "adSale.paidTime": "Time",
