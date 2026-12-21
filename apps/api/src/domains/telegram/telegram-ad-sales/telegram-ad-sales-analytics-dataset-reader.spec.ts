@@ -385,3 +385,71 @@ describe('buildAdSalesAnalyticsSummary previous revenue', () => {
     });
   });
 });
+
+describe('buildAdSalesAnalyticsSummary leads deals', () => {
+  const placement = (
+    id: string,
+    sale: Record<string, unknown>,
+    overrides: Record<string, unknown> = {},
+  ) => ({
+    id,
+    telegramAdSaleId: sale.id,
+    telegramChannelId: 'channel-1',
+    agreedPrice: decimal(100),
+    minimumPrice: decimal(150),
+    actualViewsFinal: 1000,
+    scheduledAt: new Date('2026-07-20T12:00:00.000Z'),
+    publishedAt: null,
+    currency: 'USD',
+    lastDeletionError: null,
+    paymentAllocations: [],
+    recognizedAllocations: [],
+    sale: { createdAt: new Date('2026-07-15T12:00:00.000Z'), ...sale },
+    ...overrides,
+  });
+
+  it('counts leads apart from advertising and keeps them out of ad placements, CPM and underpricing', () => {
+    const result = buildAdSalesAnalyticsSummary({
+      dataset: {
+        placements: [
+          placement('ad', { id: 'ad-sale', dealKind: 'PLACEMENT' }),
+          placement('leads-a', { id: 'leads-sale', dealKind: 'LEADS', leadCount: 40 }),
+          placement('leads-b', { id: 'leads-sale', dealKind: 'LEADS', leadCount: 40 }),
+        ],
+        channels: [{ id: 'channel-1', title: 'One' }],
+      } as never,
+      previousRevenue: decimal(0),
+      nextSevenDays: [],
+      from,
+      to,
+      timezone: 'UTC',
+      now: new Date('2026-07-01T00:00:00.000Z'),
+    });
+
+    expect(result).toMatchObject({
+      revenueThisMonth: '300',
+      adPlacementsCount: 1,
+      upcomingPlacements: 1,
+      leadDealsCount: 1,
+      leadsCount: 40,
+      averageCpm: '100',
+      underpricingLoss: '50',
+    });
+  });
+
+  it('reports zero leads for a workspace without leads deals', () => {
+    const result = buildAdSalesAnalyticsSummary({
+      dataset: {
+        placements: [placement('ad', { id: 'ad-sale', dealKind: 'PLACEMENT' })],
+        channels: [{ id: 'channel-1', title: 'One' }],
+      } as never,
+      previousRevenue: decimal(0),
+      nextSevenDays: [],
+      from,
+      to,
+      timezone: 'UTC',
+    });
+
+    expect(result).toMatchObject({ leadDealsCount: 0, leadsCount: 0, adPlacementsCount: 1 });
+  });
+});
