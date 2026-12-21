@@ -1,13 +1,6 @@
 import type en from "@/i18n/locales/en/telegram/posts/common";
 
 const messages = {
-  "telegram.posts.resources.autopilotOn": "Автопилот включён",
-  "telegram.posts.resources.autopilotReview": "Автопилот на проверке",
-  "telegram.posts.resources.autopilotOff": "Автопилот выключен",
-  "telegram.posts.resources.botNewPosts": "Новые посты автопилота через Bot API",
-  "telegram.posts.resources.scheduledVia": "Контент запланирован через {transport}",
-  "telegram.posts.resources.emptyQueue": "Нет запланированного контента",
-  "telegram.posts.resources.unknownTransport": "неизвестно",
   "telegram.posts.title": "Публикации Telegram",
   "telegram.posts.subtitle":
     "Создавайте черновики, публикуйте сразу или планируйте публикации в Telegram",

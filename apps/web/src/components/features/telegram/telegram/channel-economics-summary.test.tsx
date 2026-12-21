@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramChannelAudienceTrend } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { ChannelEconomicsEditor } from "./channel-economics-editor";
 import {
   getChannelBookingIndicator,
@@ -214,6 +215,30 @@ describe("ChannelEconomicsSummary", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
     expect(screen.getByText("Bot API for new Autopilot posts")).toBeInTheDocument();
     expect(screen.getByLabelText("Drafts").parentElement).toHaveTextContent("7");
+  });
+
+  it("localizes the Resources status using the default page catalog", () => {
+    render(
+      <I18nProvider initialLocale="ru">
+        <ChannelEconomicsSummary channel={{
+          id: "channel-1",
+          title: "Channel",
+          preview: {
+            financialSummary: {},
+            bookingSchedule: {
+              aiPosting: {
+                autopilot: "OFF",
+                newAutopilotPostsRequireBot: false,
+                scheduledTransports: { BOT: 1, MTPROTO: 0, UNKNOWN: 0 },
+              },
+            },
+          },
+        } as never} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("Автопилот выключен")).toBeInTheDocument();
+    expect(screen.getByText("Контент запланирован через Bot API")).toBeInTheDocument();
   });
 
   it("keeps the existing indicators for older Resources responses", () => {

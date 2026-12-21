@@ -133,19 +133,19 @@ export function ChannelEconomicsSummary({
   const draftTotal = channel.preview?.bookingSchedule?.draftTotal ?? 0;
   const aiPosting = channel.preview?.bookingSchedule?.aiPosting;
   const autopilotStatus = aiPosting?.autopilot === "ON"
-    ? i18n?.t("telegram.posts.resources.autopilotOn") ?? "Autopilot on"
+    ? i18n?.t("channelResources.autopilotOn") ?? "Autopilot on"
     : aiPosting?.autopilot === "REVIEW"
-      ? i18n?.t("telegram.posts.resources.autopilotReview") ?? "Autopilot review mode"
-      : i18n?.t("telegram.posts.resources.autopilotOff") ?? "Autopilot off";
+      ? i18n?.t("channelResources.autopilotReview") ?? "Autopilot review mode"
+      : i18n?.t("channelResources.autopilotOff") ?? "Autopilot off";
   const transports = aiPosting?.scheduledTransports;
   const transport = [
     transports?.BOT ? "Bot API" : null,
     transports?.MTPROTO ? "MTProto" : null,
-    transports?.UNKNOWN ? i18n?.t("telegram.posts.resources.unknownTransport") ?? "unknown" : null,
+    transports?.UNKNOWN ? i18n?.t("channelResources.unknownTransport") ?? "unknown" : null,
   ].filter(Boolean).join(" + ");
   const queueStatus = transport
-    ? i18n?.t("telegram.posts.resources.scheduledVia", { transport }) ?? `Content scheduled via ${transport}`
-    : i18n?.t("telegram.posts.resources.emptyQueue") ?? "No content scheduled";
+    ? i18n?.t("channelResources.scheduledVia", { transport }) ?? `Content scheduled via ${transport}`
+    : i18n?.t("channelResources.emptyQueue") ?? "No content scheduled";
 
 
   const operationalStatus = (
@@ -169,7 +169,7 @@ export function ChannelEconomicsSummary({
           </span>
           <span>{queueStatus}</span>
           {aiPosting.newAutopilotPostsRequireBot ? (
-            <span>{i18n?.t("telegram.posts.resources.botNewPosts") ?? "Bot API for new Autopilot posts"}</span>
+            <span>{i18n?.t("channelResources.botNewPosts") ?? "Bot API for new Autopilot posts"}</span>
           ) : null}
         </>
       ) : null}
