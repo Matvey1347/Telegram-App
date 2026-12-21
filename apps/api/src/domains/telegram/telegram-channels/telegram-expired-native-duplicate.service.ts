@@ -351,8 +351,8 @@ export class TelegramExpiredNativeDuplicateService {
     if (
       !scheduled?.text ||
       scheduled.text !== published.text ||
-      scheduled.mediaKind !== published.mediaKind ||
-      scheduled.html !== published.html ||
+      !scheduled.cancellationContentIdentity ||
+      scheduled.cancellationContentIdentity !== published.contentIdentity ||
       scheduled.groupedId ||
       published.groupedId ||
       Date.parse(published.date ?? '') < scheduledAt.getTime() ||
@@ -432,8 +432,7 @@ function publishedSnapshot(message: TelegramScheduledMessage) {
     id: message.id,
     date: message.date,
     text: message.text,
-    mediaKind: message.mediaKind,
-    html: message.html,
+    contentIdentity: message.cancellationContentIdentity,
     identity: message.cancellationIdentity,
     groupedId: message.groupedId,
   };

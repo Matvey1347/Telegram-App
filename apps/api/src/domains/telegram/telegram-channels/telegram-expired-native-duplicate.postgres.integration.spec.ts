@@ -65,6 +65,7 @@ integration('Expired native duplicate with PostgreSQL', () => {
           text: 'Fixture caption',
           html: 'Fixture caption',
           hasMedia: false,
+          cancellationContentIdentity: 'exact-duplicate-content',
           cancellationPayload: 'photo-fixture',
         };
         const published = {
@@ -168,7 +169,7 @@ integration('Expired native duplicate with PostgreSQL', () => {
               await request.operatorWithdrawal!.recordDeletionAck();
               releaseImport();
               await staleImport;
-                request.operatorWithdrawal!.expiredDuplicate!.verifyPublished(
+              request.operatorWithdrawal!.expiredDuplicate!.verifyPublished(
                 published as never,
               );
             },

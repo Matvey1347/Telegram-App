@@ -467,7 +467,11 @@ export class TelegramMtprotoPublicationTransport {
     const snapshot = scheduledCancellationSnapshot(message, peer);
     if (!snapshot || String(message.id) !== id || extra.length)
       throw new Error('The distinct published message has no supported exact identity.');
-    return { ...this.serializeManagedPostMessage(message, false), cancellationIdentity: snapshot.identity };
+    return {
+      ...this.serializeManagedPostMessage(message, false),
+      cancellationIdentity: snapshot.identity,
+      cancellationContentIdentity: snapshot.contentIdentity,
+    };
   }
 
   async getManagedPostMessages(params: {
@@ -641,6 +645,7 @@ export class TelegramMtprotoPublicationTransport {
       if (identityIds?.has(scheduled.id)) {
         const snapshot = scheduledCancellationSnapshot(message, peer);
         scheduled.cancellationIdentity = snapshot?.identity;
+        scheduled.cancellationContentIdentity = snapshot?.contentIdentity;
         scheduled.cancellationPayload = snapshot?.payload;
       }
       return scheduled;

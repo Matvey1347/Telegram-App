@@ -37,6 +37,7 @@ export type ResolvedStoredTelegramChannel = {
 
 export type TelegramScheduledMessage = {
   cancellationIdentity?: string;
+  cancellationContentIdentity?: string;
   cancellationPayload?: string;
   id: string;
   text: string;

@@ -41,6 +41,7 @@ describe('expired native duplicate dispatch', () => {
       date: scheduledAt.toISOString(),
       text: 'Identical caption',
       hasMedia: true,
+      cancellationContentIdentity: 'exact-duplicate-content',
       cancellationPayload: { photoId: 'original' },
     };
     const published = {
@@ -169,6 +170,21 @@ describe('expired native duplicate dispatch', () => {
       }),
     );
   });
+
+  it.each(['different photo ID', 'different hidden hashtag entity'])(
+    'does not issue an approval digest for the same visible caption with a %s',
+    async (difference) => {
+      const f = fixture();
+      f.mtproto.getPublishedIdentity.mockResolvedValue({
+        ...f.published,
+        cancellationContentIdentity: difference,
+      });
+      await expect(f.approve()).rejects.toThrow(
+        'does not match the expired scheduled duplicate',
+      );
+      expect(f.mtproto.deleteScheduledPost).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects a changed published identity during readback even with the same caption and media type', async () => {
     const f = fixture();
