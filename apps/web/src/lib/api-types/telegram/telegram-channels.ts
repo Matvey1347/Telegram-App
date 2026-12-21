@@ -141,6 +141,7 @@ export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState
   sourceType?: string;
   lastPublicSyncedAt?: string;
   autoSyncEnabled?: boolean;
+  sourceHealth?: import("@telegram-system/shared").TelegramChannelSourcesHealth;
   syncIncludePublicInfo?: boolean;
   syncIncludeInviteLinks?: boolean;
   syncIncludeHistoricalPosts?: boolean;
