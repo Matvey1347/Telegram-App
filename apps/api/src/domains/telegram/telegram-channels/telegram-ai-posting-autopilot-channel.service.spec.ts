@@ -126,6 +126,34 @@ describe('AI Posting Autopilot channel execution', () => {
     };
   };
 
+  it.each([true, false, 'true', undefined])(
+    'uses Bot API scheduling only for a boolean opt-in (%p)',
+    async (autopilotScheduleViaBot) => {
+      const { service, prisma, publication, calendar } = make();
+      prisma.telegramChannel.findFirst.mockResolvedValue({
+        title: 'Editorial',
+        aiPostingSettings: { configuration: { autopilotScheduleViaBot } },
+      });
+      prisma.telegramManagedPost.count.mockResolvedValue(100);
+      prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'draft' }]);
+      const occurrence = slot(2);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [occurrence] });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(publication.scheduleManagedPost.mock.calls).toEqual([[
+        'owner', 'channel', 'draft',
+        {
+          scheduledAt: occurrence.scheduledAt,
+          publicationSlotId: occurrence.slotId,
+          longTextMode: 'CAPTION_THEN_TEXT',
+        },
+        undefined,
+        autopilotScheduleViaBot === true,
+      ]]);
+    },
+  );
+
   it('reuses verified drafts before generating and schedules only empty content slots from the assigned plan', async () => {
     const { service, prisma, generator, testRuns, publication } = make();
     prisma.telegramManagedPost.findMany
@@ -252,6 +280,8 @@ describe('AI Posting Autopilot channel execution', () => {
       'channel',
       'editor-draft',
       expect.anything(),
+      undefined,
+      false,
     );
     expect(generator.generate).not.toHaveBeenCalled();
   });

@@ -87,6 +87,26 @@ describe('TelegramAiPostingService', () => {
     },
   );
 
+  it.each([[true, false, true], [undefined, true, true], [false, true, false]])(
+    'saves Bot API opt-in %p with existing setting %p',
+    async (autopilotScheduleViaBot, stored, expected) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+      prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, autopilotScheduleViaBot: stored }]);
+      await service.save('user-a', 'channel-a', {
+        configuration: {
+          historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotScheduleViaBot,
+        },
+      });
+      expect(prisma.telegramAiPostingSettings.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            configuration: expect.objectContaining({ autopilotScheduleViaBot: expected }),
+          }),
+        }),
+      );
+    },
+  );
+
   it('imports edited media descriptions while retaining omitted references for an existing preference', async () => {
     const previous = { id: 'existing', name: 'Natural moments', emoji: '📷', references: ['https://media.example/reference.jpg'], description: 'Original' };
     const get = jest.spyOn(service, 'get').mockResolvedValue({

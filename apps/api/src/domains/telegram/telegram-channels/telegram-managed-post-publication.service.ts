@@ -272,6 +272,7 @@ export class TelegramManagedPostPublicationService {
       current: number,
       total: number,
     ) => void,
+    autopilotScheduleViaBot = false,
   ) {
     const scheduledAt = new Date(dto.scheduledAt);
     if (scheduledAt.getTime() <= Date.now())
@@ -343,6 +344,19 @@ export class TelegramManagedPostPublicationService {
           `Publication slot is already used by "${occupied.title}"`,
         );
       }
+    }
+    if (autopilotScheduleViaBot) {
+      return this.telegramManagedPostPublisherService.publishManagedPost(
+        workspaceId,
+        channelId,
+        postId,
+        scheduledAt,
+        'CAPTION_THEN_TEXT',
+        userId,
+        false,
+        undefined,
+        { publicationSlotId: dto.publicationSlotId },
+      );
     }
     await this.prisma.telegramManagedPost.updateMany({
       where: { id: postId, workspaceId, telegramChannelId: channelId },
