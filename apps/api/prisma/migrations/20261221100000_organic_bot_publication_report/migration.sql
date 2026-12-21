@@ -10,7 +10,4 @@ ALTER TABLE "TelegramManagedPost"
 ALTER TABLE "TelegramManagedPostSendOperation"
   ADD COLUMN "telegramPublishedAt" TIMESTAMP(3);
 
-CREATE INDEX "TelegramManagedPost_organicBotReportDue_idx"
-  ON "TelegramManagedPost" ("organicBotPublicationReportDueAt")
-  WHERE "organicBotPublicationReportDueAt" IS NOT NULL;
 COMMIT;
