@@ -66,7 +66,8 @@ export function assertOperatorScheduledWithdrawalAck(
     cancellations.length !== 1 ||
     !(ack.peer instanceof Api.PeerChannel) ||
     !peer.channelId.equals(ack.peer.channelId) ||
-    ack.sentMessages !== undefined ||
+    // Teleproto decodes an absent optional TL field as null.
+    (ack.sentMessages !== undefined && ack.sentMessages !== null) ||
     ack.messages.length !== ids.size ||
     new Set(ack.messages).size !== ids.size ||
     ack.messages.some((id) => !ids.has(id)) ||
