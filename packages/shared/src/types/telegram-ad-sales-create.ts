@@ -47,6 +47,9 @@ export function isExternalAdSaleClientContact(value: string) {
 
 export type TelegramAdSaleCheckoutRequest = {
   dealKind?: "PLACEMENT" | "LEADS";
+  /** Planned price per lead and lead count of a leads deal; money is recorded only by «Оплатили заявки». */
+  leadUnitPrice?: number;
+  leadCount?: number;
   externalChannelOwner?: string;
   advertiserId?: string | null;
   createAdvertiser?: boolean;

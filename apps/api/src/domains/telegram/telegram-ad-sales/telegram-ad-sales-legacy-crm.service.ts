@@ -17,6 +17,7 @@ import {
 import { TelegramCrmLegacyAuthorizationService } from '../telegram-crm/telegram-crm-legacy-authorization.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSalesCrmTasksService } from './telegram-ad-sales-crm-tasks.service';
+import { TelegramAdSalesLeadPriceService } from './telegram-ad-sales-lead-price.service';
 
 /** RBAC facade for the compatibility advertiser/CRM routes. */
 @Injectable()
@@ -25,6 +26,7 @@ export class TelegramAdSalesLegacyCrmService {
     private readonly service: TelegramAdSalesService,
     private readonly authorization: TelegramCrmLegacyAuthorizationService,
     private readonly tasks: TelegramAdSalesCrmTasksService,
+    private readonly leadPrice: TelegramAdSalesLeadPriceService,
   ) {}
 
   async listAdvertisers(userId: string, query: TelegramAdvertisersQueryDto) {
@@ -43,6 +45,15 @@ export class TelegramAdSalesLegacyCrmService {
   async getAdvertiserDetails(userId: string, contactId: string) {
     await this.authorization.requireReadContact(userId, contactId);
     return this.service.getAdvertiserDetails(userId, contactId);
+  }
+
+  async getAdvertiserLastLeadPrice(
+    userId: string,
+    contactId: string,
+    currency?: string,
+  ) {
+    await this.authorization.requireReadContact(userId, contactId);
+    return this.leadPrice.lastLeadPrice(userId, contactId, currency);
   }
 
   async createAdvertiser(userId: string, dto: CreateTelegramAdvertiserDto) {

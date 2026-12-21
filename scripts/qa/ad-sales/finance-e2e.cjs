@@ -83,7 +83,6 @@ async function main() {
   assert.equal(response.status, 201, 'register failed');
   const auth = await response.json();
   const workspaceId = auth.workspace.id;
-  const token = auth.accessToken;
   const accounts = await Promise.all(['QA Ledger', 'QA Reserve'].map(name => db.account.create({ data: { workspaceId, name, currency: 'USD' } })));
   const channels = await Promise.all(['Alpha', 'Beta', 'Gamma'].map(title => db.telegramChannel.create({
     data: { workspaceId, title: 'QA ' + title, autoSyncEnabled: false, avatarEmojiStatus: 'READY', adBaseCurrency: 'USD' },
@@ -103,10 +102,10 @@ async function main() {
     headless: true, args: ['--disable-background-networking'],
   });
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 }, timezoneId: timezone });
-  await context.addInitScript(({ token, workspaceId }) => {
-    localStorage.setItem('telegram_system_access_token', token);
+  await context.addCookies([{ name: 'session', value: auth.accessToken, url: new URL(api).origin, httpOnly: true, sameSite: 'Lax' }]);
+  await context.addInitScript((workspaceId) => {
     localStorage.setItem('selected-workspace-id', workspaceId);
-  }, { token, workspaceId });
+  }, workspaceId);
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
     if (['localhost', '127.0.0.1'].includes(url.hostname) || url.protocol === 'data:' || url.protocol === 'blob:') return route.continue();
@@ -117,7 +116,7 @@ async function main() {
   async function readApi(path) {
     const q = await page.evaluate(async ({ api, path }) => {
       const response = await fetch(api + path, {
-        headers: { authorization: 'Bearer ' + localStorage.getItem('telegram_system_access_token'), 'X-Workspace-Id': localStorage.getItem('selected-workspace-id') },
+        credentials: 'include', headers: { 'X-Workspace-Id': localStorage.getItem('selected-workspace-id') },
       });
       return { status: response.status, result: await response.json() };
     }, { api, path });

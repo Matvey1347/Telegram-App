@@ -4684,6 +4684,7 @@ model TelegramBotUpdateLog {
   @@unique([runtimeInstanceId, updateId])
   @@index([workspaceId, runtimeInstanceId, receivedAt], map: "TelegramBotUpdateLog_workspace_runtime_received_idx")
   @@index([status, receivedAt])
+  @@index([status, createdAt])
 }
 
 model TelegramBotDelivery {
@@ -4724,6 +4725,7 @@ model TelegramBotDelivery {
 
   @@unique([botIntegrationId, idempotencyKey])
   @@index([status, scheduledAt])
+  @@index([status, createdAt])
   @@index([lockedUntil])
   @@index([workspaceId, botIntegrationId])
   @@index([runtimeInstanceId])
