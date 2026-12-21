@@ -116,16 +116,10 @@ export class TelegramAiPostingAutopilotSettingsService {
     const count = readAutopilotBatchRequest({ batchRequest: { count: dto.count } });
     if (!count) throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
     const { spendLimitCents, batchId } = dto;
-    if (!validAutopilotBatchId(batchId) ||
-        typeof spendLimitCents !== 'number' || !Number.isInteger(spendLimitCents) ||
-        spendLimitCents < 1 || spendLimitCents > AUTOPILOT_BATCH_MAX_CENTS)
-      throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
-    const runId = AUTOPILOT_BATCH_RUN_PREFIX + createHash('sha256')
-      .update(JSON.stringify([workspaceId, telegramChannelId, batchId])).digest('hex').slice(0, 40);
-    await this.prisma.$transaction(async (tx) => {
-      await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
-      if (await tx.telegramAiPostingAutopilotRun.findUnique({ where: { id: runId }, select: { id: true } }))
-        throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_ALREADY_REQUESTED');
+    const consolidateReport = dto.consolidateReport === true;
+    const queue = async (tx: Pick<PrismaService, 'telegramAiPostingSettings'>, allocation?: {
+      runId: string; batchId: string;
+    }) => {
       const now = new Date();
       const settings = await tx.telegramAiPostingSettings.findFirst({
         where: { ...scope, autopilotEnabled: true, mode: 'AUTOPILOT' },
@@ -147,20 +141,38 @@ export class TelegramAiPostingAutopilotSettingsService {
         data: {
           autopilotLastSummary: {
             ...(previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {}),
-            batchRequest: {
-              count, runId, batchId, consolidateReport: dto.consolidateReport === true,
+            batchRequest: allocation ? {
+              count, ...allocation, consolidateReport,
               resumeAt: settings.autopilotNextRunAt?.toISOString() ?? null,
-            },
+            } : { count },
           },
           autopilotNextRunAt: now,
         },
       });
       if (!queued.count) throw new ConflictException('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
+      return { now, settings };
+    };
+    if (batchId === undefined && spendLimitCents === undefined && !consolidateReport) {
+      await queue(this.prisma);
+      notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
+      return { queued: true, count };
+    }
+    if (!validAutopilotBatchId(batchId) ||
+        typeof spendLimitCents !== 'number' || !Number.isInteger(spendLimitCents) ||
+        spendLimitCents < 1 || spendLimitCents > AUTOPILOT_BATCH_MAX_CENTS)
+      throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
+    const runId = AUTOPILOT_BATCH_RUN_PREFIX + createHash('sha256')
+      .update(JSON.stringify([workspaceId, telegramChannelId, batchId])).digest('hex').slice(0, 40);
+    await this.prisma.$transaction(async (tx) => {
+      await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
+      if (await tx.telegramAiPostingAutopilotRun.findUnique({ where: { id: runId }, select: { id: true } }))
+        throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_ALREADY_REQUESTED');
+      const { now, settings } = await queue(tx, { runId, batchId });
       await allocateAutopilotBatchBudget(tx, workspaceId, batchId, runId, spendLimitCents, now);
       await tx.telegramAiPostingAutopilotRun.create({
         data: {
           id: runId, ...scope, settingsVersion: settings.configurationVersion,
-          trigger: 'MANUAL_BATCH', status: 'QUEUED', summary: { spendLimitCents, batchId, consolidateReport: dto.consolidateReport === true },
+          trigger: 'MANUAL_BATCH', status: 'QUEUED', summary: { spendLimitCents, batchId, consolidateReport },
         },
       });
     });

@@ -116,9 +116,19 @@ describe('AI Posting Autopilot activation', () => {
     );
   });
 
-  it('rejects a manual batch without an explicit allocation before changing settings', async () => {
+  it('keeps count-only requests on the existing queue without creating an allocation', async () => {
     const { service, prisma } = setup();
     await expect(service.requestBatch('user', 'channel', { count: 10 }))
+      .resolves.toEqual({ queued: true, count: 10 });
+    expect(prisma.aiBudgetPeriod.upsert).not.toHaveBeenCalled();
+    expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ autopilotLastSummary: { batchRequest: { count: 10 } } }),
+    }));
+  });
+
+  it('rejects partial budget options without queueing a legacy batch', async () => {
+    const { service, prisma } = setup();
+    await expect(service.requestBatch('user', 'channel', { count: 10, batchId: allocation.batchId }))
       .rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
     expect(prisma.telegramAiPostingSettings.updateMany).not.toHaveBeenCalled();
   });

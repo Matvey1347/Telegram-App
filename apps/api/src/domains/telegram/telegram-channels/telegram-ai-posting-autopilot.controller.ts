@@ -21,9 +21,9 @@ class SetAutopilotDto {
 }
 
 class RequestAutopilotBatchDto {
-  @IsString() batchId!: string;
+  @IsOptional() @IsString() batchId?: string;
   @IsOptional() @IsBoolean() consolidateReport?: boolean;
-  @IsInt() @Min(1) @Max(AUTOPILOT_BATCH_MAX_CENTS) spendLimitCents!: number;
+  @IsOptional() @IsInt() @Min(1) @Max(AUTOPILOT_BATCH_MAX_CENTS) spendLimitCents?: number;
   @IsInt() @Min(1) @Max(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE) count!: number;
 }
 

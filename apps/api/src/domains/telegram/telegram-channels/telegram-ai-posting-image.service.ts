@@ -1,3 +1,4 @@
+import { AUTOPILOT_BATCH_RUN_PREFIX } from '../../operations/ai/ai-autopilot-batch-budget';
 import { isUnletteredPostcard, matchesEmbeddedPostcardGreeting, postcardImageSize, postcardReviewInstruction, usesEmbeddedPostcardGreeting, type PostcardLettering } from './telegram-ai-posting-postcard';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { BadGatewayException, HttpException, Injectable, Optional } from '@nestjs/common';
@@ -257,17 +258,18 @@ export class TelegramAiPostingImageService {
     if (input.mediaRunState) input.mediaRunState.history = history;
     const used = new Set(await history);
     for (const key of input.usedImages ?? []) used.add(telegramAiPostingImageUrlKey(key));
-    const hasSearch =
+    const catalogOnly = input.aiPosting?.autopilotRunId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX) === true;
+    const hasSearch = catalogOnly ||
       input.imageMode === 'found' ||
       (input.imageMode === 'hybrid' && input.preferencePurpose !== 'GENERATION');
     const searchOnly = input.imageMode === 'found' ||
       (input.imageMode === 'hybrid' && input.preferencePurpose === 'SEARCH');
-    const fallback = hasSearch && (input.fallbackToGeneration ?? !searchOnly);
+    const fallback = !catalogOnly && hasSearch && (input.fallbackToGeneration ?? !searchOnly);
     const reviewReference = input.preferencePurpose !== 'GENERATION' ? referenceImage : null;
     const onlyReferenceReview = !hasSearch && referenceImage && input.generationDescription
       && input.preferencePurpose !== 'SEARCH';
     const searched = hasSearch
-      ? await this.searchImages(input, used, reviewReference, reference.grid)
+      ? await this.searchImages(input, used, reviewReference, reference.grid, catalogOnly)
       : undefined;
     const referenceReview = input.mode !== 'AUTOMATIC' && (onlyReferenceReview || (fallback &&
       input.preferencePurpose !== 'SEARCH' && !searched?.selected && !searched?.failureCode &&
@@ -349,9 +351,10 @@ export class TelegramAiPostingImageService {
     used: ReadonlySet<string>,
     reference: Buffer | null,
     grid: TelegramAiPostingReferences['grid'],
+    catalogOnly: boolean,
   ) {
     const pageOffset = input.searchPageOffset ?? 0;
-    const rounds = imageSearchRounds(input.searchQuery?.trim() || input.topic, input.searchDescription, pageOffset, input.usePhotoDirectory, input.imageSearchSources);
+    const rounds = imageSearchRounds(input.searchQuery?.trim() || input.topic, input.searchDescription, pageOffset, input.usePhotoDirectory, catalogOnly ? undefined : input.imageSearchSources);
     const mediaSearch: TelegramAiPostingImageSearch = {
       rounds: [],
       ...(input.searchDescription ? { brief: input.searchDescription } : {}),
@@ -395,7 +398,7 @@ export class TelegramAiPostingImageService {
       const roundUrls = new Set<string>();
       const fresh = [
         ...Array.from({ length: 6 }, (_, index) => batches.flatMap(({ candidates }) => candidates.slice(index, index + 1))).flat(),
-        ...(index === 0 ? input.imageCandidates : []),
+        ...(!catalogOnly && index === 0 ? input.imageCandidates : []),
       ].filter(({ sourceId, url }) => {
         const urlKey = telegramAiPostingImageUrlKey(url);
         if (sourceId === 'channel-history' || used.has(urlKey) || claims?.has(urlKey) || attemptedUrls.has(urlKey) || roundUrls.has(urlKey)) return false;
@@ -440,7 +443,8 @@ export class TelegramAiPostingImageService {
         review.selected = undefined;
       round.outcome = review.selected ? 'SELECTED' : review.reviewUnavailable || review.failureCode ? 'REVIEW_UNAVAILABLE' : 'NO_MATCH';
       if (review.observation) round.observation = review.observation;
-      if (review.selected || review.failureCode || (input.mode === 'AUTOMATIC' && reviewNeeded))
+      if (review.selected || review.failureCode || (input.mode === 'AUTOMATIC' && reviewNeeded &&
+          (!catalogOnly || review.reviewUnavailable)))
         return { ...review, operations, mediaSearch };
     }
     return { operations, mediaSearch, referenceDirection, referenceIndex };
