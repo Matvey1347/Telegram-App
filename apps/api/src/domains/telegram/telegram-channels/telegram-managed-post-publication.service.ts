@@ -500,16 +500,13 @@ export class TelegramManagedPostPublicationService {
       sourceId: post.sourceId,
       sourceType: TelegramSourceType.MTPROTO,
       telegramScheduledMessageIds: { equals: post.telegramScheduledMessageIds },
-    };
-    const eligibleIdentity = {
-      ...scheduledIdentity,
       ...(eligibility && { AND: [eligibility] }),
     };
     const readAcknowledgement = async () =>
       (
         await this.prisma.telegramManagedPost.findFirst({
           where: {
-            ...eligibleIdentity,
+            ...scheduledIdentity,
             deliveryClaimOwner: { startsWith: 'native-cancel-acked:' },
           },
           select: { deliveryClaimOwner: true },
@@ -524,7 +521,7 @@ export class TelegramManagedPostPublicationService {
     }
     const claim = await this.prisma.telegramManagedPost.updateMany({
       where: {
-        ...eligibleIdentity,
+        ...scheduledIdentity,
         ...(post.updatedAt ? { updatedAt: post.updatedAt } : {}),
         deliveryClaimOwner: null,
         sendOperations: { none: {} },

@@ -439,7 +439,7 @@ export class TelegramManagedPostHistoryService {
             this.telegramChannelAccessService,
             this.telegramManagedPostPresentationService,
             {
-              text: dto.text,
+              text: dto.text ?? undefined,
               media: nextMedia?.mediaItems,
             },
           )
