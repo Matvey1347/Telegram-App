@@ -31,9 +31,11 @@ export function useRememberedLeadPrice(options: {
   const { draft, setDraft, advertiserId, currency, load } = options;
   const kind = draft.kind;
   const latest = useRef(draft);
-  latest.current = draft;
   const loader = useRef(load);
-  loader.current = load;
+  useEffect(() => {
+    latest.current = draft;
+    loader.current = load;
+  });
   const canLoad = Boolean(load);
   const autoFilled = useRef<string | null>(null);
   useEffect(() => {
