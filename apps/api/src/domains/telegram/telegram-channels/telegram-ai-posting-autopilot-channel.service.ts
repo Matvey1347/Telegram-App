@@ -21,6 +21,11 @@ import {
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
+import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
+import {
+  matchAutopilotPostcardSlots,
+  postcardSlotDaypart,
+} from './telegram-ai-posting-postcard-slots';
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
@@ -127,6 +132,7 @@ export class TelegramAiPostingAutopilotChannelService {
     await this.authorization.require(userId, 'posts.manage');
     await this.authorization.require(userId, 'operations.executeAi');
     const reviewOnly = settings.mode === 'REVIEW';
+    const postcardAutopilot = !reviewOnly && Boolean(telegramAiPostingPostcardProfile(channel?.title));
     const draftWhere = autopilotReadyDraftWhere(
       scope,
       new Date(+now - settings.draftExpirationDays * DAY_MS),
@@ -150,7 +156,8 @@ export class TelegramAiPostingAutopilotChannelService {
       from: now.toISOString(),
       to: new Date(through).toISOString(),
     });
-    const content = autopilotContentSlots(occurrences[telegramChannelId] ?? []);
+    const content = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
+      .filter(({ scheduledAt }) => !postcardAutopilot || postcardSlotDaypart(scheduledAt));
     const occupied = new Set(
       content
         .filter((slot) => slot.state === 'OCCUPIED')
@@ -178,22 +185,28 @@ export class TelegramAiPostingAutopilotChannelService {
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
-      const fresh = freshIds.slice(0, limit);
-      const existing = fresh.length < limit
-        ? await this.prisma.telegramManagedPost.findMany({
-            where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            select: { id: true },
-            take: limit - fresh.length,
-          })
-        : [];
-      const drafts = [...fresh, ...existing.map(({ id }) => id)];
-      for (const [index, draft] of drafts.entries()) {
+      const stockAssignments = async () => {
+        const fresh = freshIds.slice(0, limit);
+        const existing = fresh.length < limit
+          ? await this.prisma.telegramManagedPost.findMany({
+              where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              select: { id: true },
+              take: limit - fresh.length,
+            })
+          : [];
+        return [...fresh, ...existing.map(({ id }) => id)].map((draft, index) => ({
+          draft, slot: availableSlots[index],
+        }));
+      };
+      const assignments = postcardAutopilot
+        ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)
+        : await stockAssignments();
+      for (const { draft, slot } of assignments) {
         if (!(await lease())) {
           stopped = true;
           break;
         }
-        const slot = availableSlots[index];
         attemptedSlots.add(slot.scheduledAt);
         used.add(draft);
         try {
@@ -223,6 +236,10 @@ export class TelegramAiPostingAutopilotChannelService {
       }
     };
 
+    if (postcardAutopilot) await fill(slots);
+    const postcardGaps = postcardAutopilot
+      ? slots.filter(({ scheduledAt }) => !attemptedSlots.has(scheduledAt)).length
+      : 0;
     const resumeTopUp =
       !!previous &&
       typeof previous === 'object' &&
@@ -230,10 +247,10 @@ export class TelegramAiPostingAutopilotChannelService {
       previous.topUpPending === true &&
       readyBefore < cadence.targetReadyDrafts + slots.length;
     const batchRequest = reviewOnly ? 0 : readAutopilotBatchRequest(previous);
-    const needsRefill =
-      batchRequest > 0 ||
+    const needsStockRefill =
       resumeTopUp ||
       readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
+    const needsRefill = batchRequest > 0 || needsStockRefill || postcardGaps > 0;
     /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
     const consumeBatchRequest = async () => {
       const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
@@ -244,25 +261,25 @@ export class TelegramAiPostingAutopilotChannelService {
       if (!consumed.count) stopped = true;
       return consumed.count > 0;
     };
-    const canGenerate = needsRefill &&
+    const canGenerate = needsRefill && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
     // Keep capacity for fresh posts without waiting on AI to secure all slots.
-    const freshSlotTarget = canGenerate && slots.length > 1
+    const freshSlotTarget = !postcardAutopilot && canGenerate && slots.length > 1
       ? Math.min(Math.floor(slots.length / 2), MAX_TELEGRAM_AI_POSTING_BATCH_SIZE)
       : 0;
     const reservedSlots = new Set(Array.from({ length: freshSlotTarget }, (_, index) =>
       slots[Math.floor((index + 0.5) * slots.length / freshSlotTarget)].scheduledAt));
-    await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
+    if (!postcardAutopilot) await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
     const remaining = slots.filter((slot) => !attemptedSlots.has(slot.scheduledAt));
     const stockAfterScheduling = readyBefore - summary.scheduled;
     // A batch request ignores the stock cap and aims at N fresh drafts; rejected attempts are replaced
     // until N are saved or the attempt budget (twice N) is spent.
     const requested = batchRequest > 0
       ? batchRequest * BATCH_ATTEMPT_FACTOR
-      : needsRefill
+      : needsStockRefill
         ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
-        : 0;
+        : postcardGaps;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
         (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {

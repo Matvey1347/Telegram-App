@@ -154,6 +154,62 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
+  it.each([
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00'],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00'],
+  ])(
+    'schedules compatible postcards for %s and uses generation to recover a missing day card',
+    async (title, date, offset) => {
+      const { service, prisma, calendar, publication, generator } = make();
+      const kyivAt = (hours: string) => new Date(`${date}T${hours}:10:00${offset}`).toISOString();
+      jest.useFakeTimers({ now: new Date(`${date}T00:00:00Z`) });
+      try {
+        prisma.telegramChannel.findFirst.mockResolvedValue({ title });
+        prisma.telegramManagedPost.count.mockResolvedValue(150);
+        const stock = [
+          { id: 'legacy-photo', title: 'Гарного дня!', text: '' },
+          { id: 'mixed', text: 'Доброго вечора / На добраніч!' },
+          { id: 'morning', text: '', aiPostingGeneration: { modelUsage: {
+            editorialMetadata: { rubric: { name: 'Ранковий привіт для своїх' } },
+          } } },
+          { id: 'occasion', text: 'З днем народження!' },
+          { id: 'day', text: 'Гарного дня!' },
+          { id: 'evening', text: 'Затишного вечора!' },
+        ];
+        prisma.telegramManagedPost.findMany
+          .mockResolvedValueOnce([...stock].reverse())
+          .mockResolvedValue([{ id: 'new', text: '', aiPostingGeneration: { modelUsage: {
+            cardWish: 'Мирного дня!',
+          } } }]);
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: [
+            ...['09', '12', '13', '16', '17', '20'].map((hour) => ({
+              ...slot(2), scheduledAt: kyivAt(hour), timezone: 'Europe/Warsaw',
+            })),
+            { ...slot(2, 'AD'), scheduledAt: kyivAt('18') },
+            { ...slot(2), scheduledAt: kyivAt('21') },
+          ],
+        });
+
+        await service.run('workspace', 'channel', 'run', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([
+          ['morning', kyivAt('09')],
+          ['occasion', kyivAt('12')],
+          ['day', kyivAt('13')],
+          ['evening', kyivAt('17')],
+          ['mixed', kyivAt('20')],
+          ['new', kyivAt('16')],
+        ]);
+        expect(generator.generate).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it('reuses verified drafts before generating and schedules only empty content slots from the assigned plan', async () => {
     const { service, prisma, generator, testRuns, publication } = make();
     prisma.telegramManagedPost.findMany

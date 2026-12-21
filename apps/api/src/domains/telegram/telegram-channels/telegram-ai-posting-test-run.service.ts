@@ -738,14 +738,14 @@ export class TelegramAiPostingTestRunService {
             telegramChannelId: channelId,
             managedPostId: post.id,
             settingsVersion: run.settingsVersion,
-            attempts: item.operations.filter((op) => op.stage !== 'planning')
-              .length,
+            attempts: item.operations.filter((op) => op.stage !== 'planning').length,
             ideaSources: item.ideaSources as Prisma.InputJsonArray,
             modelUsage: {
               operations: item.operations,
               format: item.format,
               category: item.category,
               editorialMetadata: item.editorialMetadata ?? null,
+              ...(!item.ownerEdited && item.cardWish ? { cardWish: item.cardWish } : {}),
             },
             planningCost: costs.planning,
             textCost: costs.text,
