@@ -90,12 +90,12 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
   });
   const currency = active.find((a) => a.id === accountId)?.currency ?? "";
   const unpaid = useQuery({
-    queryKey: ["telegram-ad-sales", "unpaid-leads"],
+    queryKey: ["telegram-ad-sales", "payable-leads"],
     queryFn: async () => {
       const items: TelegramAdSaleListItem[] = [];
       for (let page = 1; page <= 50; page += 1) {
         const result = await telegramAdSalesApi.listSalesPage({
-          unpaidLeads: "true",
+          payableLeads: "true",
           page,
           pageSize: 100,
         });
@@ -204,7 +204,7 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
               />
             </FormField>
           </div>
-          <p className="mt-3 text-sm text-neutral-400">{t("adSale.paymentHint")}</p>
+          <p className="mt-3 text-sm text-neutral-400">{t("adSale.paymentHint")} {t("adSale.topUpHint")}</p>
           <ul className="mt-4 space-y-2">
             {deals.map((sale) => (
               <li
@@ -219,7 +219,12 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
                       setForm((f) => ({ ...f, counts: { ...f.counts, [sale.id]: count } }));
                     }}
                   />
-                  <span className="break-words">{adSaleClientLabel(sale)}</span>
+                  <span className="min-w-0 break-words">
+                    {adSaleClientLabel(sale)}
+                    {Number(sale.totalPaidAmount || 0) > 0 ? (
+                      <span className="mt-0.5 block text-xs text-neutral-400">{t("adSale.paidBefore")}</span>
+                    ) : null}
+                  </span>
                 </label>
                 <Input
                   inputMode="numeric"

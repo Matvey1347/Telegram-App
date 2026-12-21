@@ -205,4 +205,28 @@ describe("PayLeadsModal", () => {
     expect(screen.getByText("Enter time as HH:MM")).toBeTruthy();
     expect((screen.getByText("Record payment").closest("button") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("offers an already paid deal for a further payment and tops it up", async () => {
+    api.listSalesPage.mockReset();
+    api.listSalesPage.mockResolvedValue({
+      items: [
+        { id: "paid", advertiserName: "Pia", settlementCurrency: "EUR", totalPaidAmount: "10" },
+        { id: "new", advertiserName: "Nick", settlementCurrency: "EUR", totalPaidAmount: "0" },
+      ],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Nick");
+    expect(api.listSalesPage.mock.calls[0][0]).toMatchObject({ payableLeads: "true" });
+    expect(api.listSalesPage.mock.calls[0][0]).not.toHaveProperty("unpaidLeads");
+    expect(screen.getAllByText("Paid before")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Leads: Pia"), { target: { value: "5" } });
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(1));
+    expect(api.payLeads.mock.calls[0][0]).toMatchObject({ sales: [{ saleId: "paid", count: 5 }] });
+  });
 });

@@ -106,6 +106,8 @@ export function createTelegramAdSalesApi({
         search?: string;
         displayCurrency?: string;
         unpaidLeads?: "true";
+        /** Every live leads deal, paid or not (a paid one can take a further batch of leads). */
+        payableLeads?: "true";
       },
       signal?: AbortSignal,
     ) =>
