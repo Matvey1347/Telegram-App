@@ -293,18 +293,21 @@ export class TelegramMtprotoAccounts {
       apiHash: string;
       session: string;
     },
-    options: { includeChannelPhotos?: boolean } = {},
+    options: { includeChannelPhotos?: boolean; includeProfile?: boolean } = {},
   ) {
     const client = await this.context.createClient(params);
     try {
       const [dialogs, profile] = await Promise.all([
         client.getDialogs({ limit: TELEGRAM_DIALOG_SCAN_LIMIT }),
-        this.context.getAccountProfileFromClient(client),
+        options.includeProfile === false ? null : this.context.getAccountProfileFromClient(client),
       ]);
+      const incomplete = dialogs.length >= TELEGRAM_DIALOG_SCAN_LIMIT ||
+        (dialogs.total ?? 0) > dialogs.length ||
+        dialogs.some((d) => d.isChannel && (!d.entity || (d.entity instanceof Api.Channel && d.entity.min)));
       const adminDialogs = dialogs.filter((d: any) => {
         if (!d?.isChannel) return false;
         const entity = d.entity;
-        return !!(entity?.creator || entity?.adminRights);
+        return !entity?.min && !!(entity?.creator || entity?.adminRights);
       });
       const channels = await runBounded(adminDialogs, 4, async (d: any) => ({
         id: String(d.id),
@@ -323,7 +326,7 @@ export class TelegramMtprotoAccounts {
       return {
         channels,
         profile,
-        complete: dialogs.length < TELEGRAM_DIALOG_SCAN_LIMIT,
+        complete: !incomplete,
       };
     } finally {
       await this.context.closeClient(client);

@@ -1787,6 +1787,8 @@ model TelegramChannel {
   /// Last read by the daily invite-link discovery: the durable cursor that lets
   /// a pass continue in batches across restarts.
   inviteDiscoveryCheckedAt     DateTime?
+  /// Last additional reader considered during bounded owner discovery.
+  inviteOwnerProbeAfterId      String?
   purchaseTransactionId        String?                        @unique
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.

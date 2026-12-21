@@ -108,6 +108,7 @@ export function MutualPromotionParticipantsEditor({
         </p>
       </div>
       <MultiSelect
+        compactSelectedAfter={1}
         value={selectedChannelIds}
         onChange={selectChannels}
         placeholder="Select channels"
