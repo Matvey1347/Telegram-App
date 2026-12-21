@@ -77,6 +77,7 @@ type Config = {
   channelAvatarWatermarkSize: number;
   channelAvatarWatermarkOpacity: number;
   channelAvatarWatermarkGlass?: boolean;
+  channelAvatarWatermarkLook?: string;
   channelAvatarWatermarkX?: number;
   channelAvatarWatermarkY?: number;
 };
@@ -101,6 +102,7 @@ const initial: Config = {
   channelAvatarWatermarkSize: 12,
   channelAvatarWatermarkOpacity: 100,
   channelAvatarWatermarkGlass: true,
+  channelAvatarWatermarkLook: "auto",
 };
 function comparableConfig(value?: Config): Config {
   const config = value ?? initial;
@@ -130,6 +132,7 @@ function comparableConfig(value?: Config): Config {
     channelAvatarWatermarkSize: config.channelAvatarWatermarkSize ?? 12,
     channelAvatarWatermarkOpacity: config.channelAvatarWatermarkOpacity ?? 100,
     channelAvatarWatermarkGlass: config.channelAvatarWatermarkGlass !== false,
+    channelAvatarWatermarkLook: config.channelAvatarWatermarkLook ?? "auto",
     channelAvatarWatermarkX: config.channelAvatarWatermarkX ?? 100,
     channelAvatarWatermarkY: config.channelAvatarWatermarkY ?? 100,
   };
@@ -336,6 +339,7 @@ export function AiPostingPage({
                   size: config.channelAvatarWatermarkSize ?? 12,
                   opacity: config.channelAvatarWatermarkOpacity ?? 100,
                   glass: config.channelAvatarWatermarkGlass !== false,
+                  look: config.channelAvatarWatermarkLook ?? "auto",
                   x: config.channelAvatarWatermarkX ?? 100,
                   y: config.channelAvatarWatermarkY ?? 100,
                   legacySize: settings.data?.configuration.useChannelAvatarInMedia
@@ -583,6 +587,8 @@ export function AiPostingPage({
                   watermarkSize={config.channelAvatarWatermarkSize ?? 12}
                   watermarkOpacity={config.channelAvatarWatermarkOpacity ?? 100}
                   watermarkGlass={config.channelAvatarWatermarkGlass !== false}
+                  watermarkLook={config.channelAvatarWatermarkLook ?? "auto"}
+                  onWatermarkLook={(channelAvatarWatermarkLook) => patch({ channelAvatarWatermarkLook })}
                   watermarkX={config.channelAvatarWatermarkX ?? 100}
                   watermarkY={config.channelAvatarWatermarkY ?? 100}
                   onWatermarkPosition={(x, y) => patch({
