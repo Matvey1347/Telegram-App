@@ -379,7 +379,7 @@
 | 277 | Nexeloq | 2 | Дашборд «Тест теорий», тест 2: впуск по 500 заявок в три канала (автостарт, первый день и неделя) | проверено на проде | слова владельца 2026-12-18; docs/dashboard/INTAKE_TEST.md | 110 |
 | 278 | Nexeloq | 2 | Дашборд: рейтинг каналов, куда гнать заявки (score 0-100, основной / докачивать переливом) | проверено на проде | слова владельца 2026-12-18; docs/dashboard/CHANNEL_RATING.md | 277, 107, 111 |
 | 284 | Nexeloq | 2 | Дашборд: рейтинг каналов по ВСЕМ нашим каналам (score у каждого канала) | проверено на проде | слова владельца 2026-12-18; docs/dashboard/CHANNEL_RATING.md | 278 |
-| 9280 | Nexeloq | 2 | SSE-парсер CRM в отдельный модуль (STRUCT-17) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-17 | — |
+| 9280 | Nexeloq | 2 | SSE-парсер CRM в отдельный модуль (STRUCT-17) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-17 | — |
 | 9281 | Nexeloq | 2 | Cache patch сообщений CRM — шаг 1 (STRUCT-21) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-21 | — |
 | 9282 | Nexeloq | 2 | Cache patch контактов CRM — шаг 2 (STRUCT-21) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-21 | 9281 |
 | 9283 | Nexeloq | 2 | Icon picker: хук мутаций — шаг 1 (STRUCT-22) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-22 | — |

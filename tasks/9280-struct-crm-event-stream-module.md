@@ -3,7 +3,7 @@ id: 9280
 title: SSE-парсер CRM в отдельный модуль (STRUCT-17)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10110
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-17
