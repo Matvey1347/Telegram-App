@@ -44,6 +44,7 @@ import {
   type TelegramAiPostingTestRunOperation as Run,
   type TestPublication,
 } from './telegram-ai-posting-test-run.store';
+type BotWatermarkInput = { index: number; enabled: boolean; size: number; opacity: number; x: number; y: number; glass?: boolean };
 @Injectable()
 export class TelegramAiPostingTestRunService {
   constructor(
@@ -139,9 +140,7 @@ export class TelegramAiPostingTestRunService {
     return { deletedCount: result.count };
   }
 
-  async prepareBotImage(userId: string, channelId: string, runId: string, input: {
-    index: number; enabled: boolean; size: number; opacity: number; x: number; y: number; glass?: boolean;
-  }) {
+  async prepareBotImage(userId: string, channelId: string, runId: string, input: BotWatermarkInput, preview = false) {
     validateBotWatermark(input);
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
     const run = await this.prisma.telegramAiPostingTestRun.findFirst({
@@ -152,9 +151,12 @@ export class TelegramAiPostingTestRunService {
       .publications[input.index] as TestPublication | undefined;
     if (!post?.imageUrl) throw new NotFoundException('Publication image not found');
     if (!post.imagePreviewUrl) throw new ConflictException('AI_POSTING_WATERMARK_ORIGINAL_MISSING');
-    return { imageUrl: input.enabled
-      ? await this.images.renderBotWatermark(post.imagePreviewUrl, run?.telegramChannel.photoUrl, input)
-      : post.imagePreviewUrl };
+    if (!input.enabled) return { imageUrl: post.imagePreviewUrl };
+    const render = preview ? 'renderWatermarkPreview' : 'renderBotWatermark';
+    return { imageUrl: await this.images[render](post.imagePreviewUrl, run?.telegramChannel.photoUrl, input) };
+  }
+  previewWatermark(userId: string, channelId: string, runId: string, input: BotWatermarkInput) {
+    return this.prepareBotImage(userId, channelId, runId, input, true);
   }
   async reviewPublication(
     userId: string,

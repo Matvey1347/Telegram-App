@@ -24,6 +24,7 @@ import {
 } from './login-rate-limit.service';
 import { PasswordResetService } from './password-reset.service';
 import { PasswordResetRateLimitService } from './password-reset-rate-limit.service';
+import { clearSessionCookie, setSessionCookie } from './session-cookie';
 
 @Controller('auth')
 export class AuthController {
@@ -52,12 +53,19 @@ export class AuthController {
     }
     const auth = await this.authService.login(dto);
     await this.loginRateLimit.reset(dto.email);
+    setSessionCookie(request, response, auth.accessToken);
     return auth;
   }
 
   @Post('register')
-  register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const auth = await this.authService.register(dto);
+    setSessionCookie(request, response, auth.accessToken);
+    return auth;
   }
 
   @Post('forgot-password')
@@ -74,8 +82,13 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Post('logout')
-  logout(@CurrentUser() user: JwtUser) {
-    return this.authService.logout(user.sub);
+  async logout(
+    @CurrentUser() user: JwtUser,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.authService.logout(user.sub);
+    clearSessionCookie(response);
+    return result;
   }
 
   @UseGuards(JwtAuthGuard)
