@@ -21,6 +21,7 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelSchemaCompatibilityService } from './telegram-channel-schema-compatibility.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import { withdrawnScheduledMessageIds } from './telegram-scheduled-import-withdrawals';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 @Injectable()
@@ -46,7 +47,12 @@ export class TelegramRemoteScheduledPostImportService {
       TelegramChannelAccessService['mtprotoChannelReference']
     >[0];
     assignedMemberId: string | null;
-    account: Parameters<TelegramChannelAccessService['accountCredentials']>[0];
+    account: Parameters<
+      TelegramChannelAccessService['accountCredentials']
+    >[0] & {
+      id?: string | null;
+      telegramUserId?: string | null;
+    };
   }) {
     await this.telegramChannelSchemaCompatibilityService.ensurePostGroupSystemColumnsAvailable();
     const channelReference =
@@ -74,8 +80,7 @@ export class TelegramRemoteScheduledPostImportService {
       workspaceId: params.workspaceId,
       metadata: {
         telegramChannelId: params.channelId,
-        connectedAccountId:
-          (params.account as { id?: string | null }).id ?? null,
+        connectedAccountId: params.account.id ?? null,
         remoteScheduledCount: groupedRemoteScheduled.length,
       },
     });
@@ -144,11 +149,29 @@ export class TelegramRemoteScheduledPostImportService {
         ),
     );
 
+    // Read the journal after the posts. Projection clears the live IDs in the
+    // same transaction that finalizes the journal, so one of these reads sees them.
+    const withdrawnIds =
+      params.account.telegramUserId && channelReference.telegramChatId
+        ? await withdrawnScheduledMessageIds(
+            this.prisma,
+            remoteScheduledHistory,
+            {
+              workspaceId: params.workspaceId,
+              channelId: params.channelId,
+              telegramUserId: params.account.telegramUserId,
+              telegramChatId: channelReference.telegramChatId,
+            },
+          )
+        : undefined;
+
     let importedScheduled = 0;
     let revivedScheduled = 0;
     let importedSystemGroupTouched = false;
 
     for (const item of groupedRemoteScheduled) {
+      if (item.messageIds.some((id) => withdrawnIds?.has(id))) continue;
+
       const canonicalText = item.html
         ? telegramHtmlToManagedMarkup(item.html)
         : item.text;
@@ -221,7 +244,7 @@ export class TelegramRemoteScheduledPostImportService {
                   TelegramManagedPostIdVerificationStatus.UNVERIFIED,
                 telegramRemoteStatus: TelegramManagedPostRemoteStatus.SCHEDULED,
                 sourceType: TelegramSourceType.MTPROTO,
-                sourceId: (params.account as { id?: string | null }).id ?? null,
+                sourceId: params.account.id ?? null,
                 assignedMemberId: nextAssignedMemberId,
                 groupId: importedSystemGroup.id,
                 groupPosition:
@@ -310,7 +333,7 @@ export class TelegramRemoteScheduledPostImportService {
           telegramIdLastCheckedAt: null,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.SCHEDULED,
           sourceType: TelegramSourceType.MTPROTO,
-          sourceId: (params.account as { id?: string | null }).id ?? null,
+          sourceId: params.account.id ?? null,
           assignedMemberId: fallbackAssignedMemberId,
           lastTelegramSyncedAt: new Date(),
           lastTelegramSyncNote: 'Imported from Telegram scheduled history.',

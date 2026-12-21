@@ -48,6 +48,7 @@
 | 72 | Nexeloq | 1 | Граф кода для всех агентов (раздача и свежесть) | проверено на проде | PR #45 | — |
 | 9265 | Nexeloq | 1 | «New ad sale» — «Create sale» бесконечно загружается | проверено на проде | R262; issue #809; запрос владельца 2026-12-17 | 1 |
 | 9266 | Nexeloq | 1 | Tenant isolation CRM P1: initial-sync пишет sync state чужого аккаунта | проверено на проде | Исправлено в [PR #1156](https://github.com/Matvey1347/Telegram-App/pull/1156) · 5cd129041 · аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P1); высокий приоритет | — |
+| 9462 | Nexeloq | 1 | Автопилот подбирает открытки по времени публикации в Киеве | в работе | issue #1372, PR #1373 | — |
 | 99 | Nexeloq | 1 | Привести статусы задач в tasks/ к реальности (что уже смержено в main) | проверено на проде | PR #100 | — |
 | 134 | Groshly | 1 | Groshly: возврат по расходу можно записать на текущий или другой счёт (в том числе в другой валюте) | проверено на проде | PR #401, PR #420, PR #421, PR #423, PR #424; просьба владельца 2026-12-14; связано с 41, 42, 64, 87 | — |
 | 154 | Nexeloq | 1 | Деньги: блокировка member-finance через $queryRaw падает на void (выплата комиссии, распределение прибыли) | проверено на проде | issue #481, PR #482; находка из задачи 144 (PR #464); apps/api/src/prisma/postgres-advisory-lock.ts | — |
@@ -276,6 +277,7 @@
 | 1381 | Nexeloq | 1 | Восстановление перевода органического поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1381 | 1354 |
 | 1382 | Nexeloq | 1 | Длинная подпись к одному фото при переводе расписания на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1382 | 1354 |
 | 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | в работе | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
+| 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
 | 9350 | Nexeloq | 1 | Тест теории 1 — впуск 100 заявок вместо 500 | проверено на проде | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
@@ -310,6 +312,7 @@
 | 9459 | Nexeloq | 1 | Настройки канала — ссылка для папок необязательна | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
 | 9460 | Nexeloq | 1 | Права MTProto и видимость ссылок после смены владельца | в работе | issue #1361 | — |
 | 9461 | Nexeloq | 1 | Показывать аватарки в мультиселектах каналов | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
+| 9470 | Nexeloq | 1 | Premium emoji in organic Bot API publication reports | в работе | issue #1402 | — |
 | 263 | Nexeloq | 1 | Глобальный рефакторинг — аудит и программа без big-bang | проверено на проде | Issue #811 | — |
 | 264 | Nexeloq | 1 | Убрать повтор группировки инвестиций участников workspace | проверено на проде | docs/agents/REFACTOR_PROGRAM.md | 263 |
 | 265 | Nexeloq | 1 | Вынести редактор длин из AI Posting taxonomy editor | проверено на проде | docs/agents/REFACTOR_PROGRAM.md | 263 |

@@ -1,4 +1,5 @@
 import { AUTOPILOT_BATCH_RUN_PREFIX } from '../../operations/ai/ai-autopilot-batch-budget';
+import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -87,6 +88,7 @@ export class TelegramAiPostingGeneratorService {
     topicOverride?: string,
     retrySlot?: TelegramAiPostingRetrySlot,
     onAccepted?: (runId: string) => void,
+    recoveryRubricIds?: readonly string[],
   ) {
     if (
       !Number.isInteger(count) ||
@@ -151,6 +153,7 @@ export class TelegramAiPostingGeneratorService {
         channel,
         undefined,
         Boolean(onAccepted),
+        recoveryRubricIds,
       );
       const publications = result.generated.map((item) => ({
         ...item,
@@ -246,6 +249,7 @@ export class TelegramAiPostingGeneratorService {
     } | null,
     retrySlot?: TelegramAiPostingRetrySlot,
     background = false,
+    recoveryRubricIds?: readonly string[],
   ) {
     const assertActive = background
       ? () => assertTelegramAiPostingRunActive(this.prisma, workspaceId, testRunId)
@@ -323,6 +327,10 @@ export class TelegramAiPostingGeneratorService {
         detectTelegramAiPostingLanguage(sourceContext.history) ||
         telegramAiPostingLanguageName(sourceContext.editorialProfile.language),
     };
+    generationConfig.ending = await normalizeChannelAvatarEmojiAlt(
+      this.prisma,
+      generationConfig.ending,
+    );
     const calendar = topicOverride ? null : await this.planningContext.read(
       userId,
       workspaceId,
@@ -442,11 +450,24 @@ export class TelegramAiPostingGeneratorService {
             spheres: generationConfig.spheres?.filter(({ id }) => id !== holidayRubric.sphereId),
           }
         : generationConfig;
+      const recoveryRubrics = recoveryRubricIds && isPostcard && mode === 'AUTOMATIC'
+        ? selectionConfig.rubrics?.filter(({ id }) => recoveryRubricIds.includes(id)) ?? []
+        : [];
+      if (recoveryRubricIds && !recoveryRubrics.length)
+        throw new ConflictException('AI_POSTING_POSTCARD_RUBRIC_UNAVAILABLE');
       const postcardSpheresUsed = new Set<string>();
       const editorialSelections = Array.from({ length: count }, (_, offset) => {
         if (retrySlot?.editorialAssignment || retrySlot?.legacyVote)
           return restoreTelegramAiPostingEditorialSelection(generationConfig, retrySlot.editorialAssignment ?? {}, retrySlot.legacyVote);
         const index = editorialOffset + (retrySlot?.publicationIndex ?? offset);
+        if (recoveryRubrics.length) {
+          const rubric = recoveryRubrics[index % recoveryRubrics.length];
+          return restoreTelegramAiPostingEditorialSelection(generationConfig, {
+            sphereId: rubric.sphereId,
+            rubricId: rubric.id,
+            lengthId: rubric.lengthIds?.[0],
+          });
+        }
         const unusedPostcardSpheres = isPostcard
           ? selectionConfig.spheres?.filter(({ id, parentId }) => !postcardSpheresUsed.has(parentId ?? id))
           : undefined;

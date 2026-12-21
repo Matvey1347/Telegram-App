@@ -14,12 +14,7 @@ export function assertScheduledCancellationAck(
   messageIds: string[],
   rejectPublicationMapping = false,
 ) {
-  const updates =
-    result instanceof Api.UpdateShort
-      ? [result.update]
-      : 'updates' in result
-        ? result.updates
-        : [];
+  const updates = cancellationUpdates(result);
   const cancellations = updates.filter(
     (update) => update instanceof Api.UpdateDeleteScheduledMessages,
   );
@@ -43,4 +38,48 @@ export function assertScheduledCancellationAck(
     );
   if (!reportsPublication && ids.every((id) => deleted.has(id))) return;
   throw new Error('Telegram did not acknowledge every scheduled ID.');
+}
+
+function cancellationUpdates(result: Api.TypeUpdates) {
+  return result instanceof Api.UpdateShort
+    ? [result.update]
+    : 'updates' in result
+      ? result.updates
+      : [];
+}
+
+export function assertOperatorScheduledWithdrawalAck(
+  result: Api.TypeUpdates,
+  peer: Api.TypeInputPeer,
+  messageIds: string[],
+) {
+  const updates = cancellationUpdates(result);
+  const cancellations = updates.filter(
+    (update) => update instanceof Api.UpdateDeleteScheduledMessages,
+  );
+  const ids = new Set(messageIds.map(Number));
+  const [ack] = cancellations;
+  if (
+    !(peer instanceof Api.InputPeerChannel) ||
+    !ids.size ||
+    ids.size !== messageIds.length ||
+    cancellations.length !== 1 ||
+    !(ack.peer instanceof Api.PeerChannel) ||
+    !peer.channelId.equals(ack.peer.channelId) ||
+    ack.sentMessages !== undefined ||
+    ack.messages.length !== ids.size ||
+    new Set(ack.messages).size !== ids.size ||
+    ack.messages.some((id) => !ids.has(id)) ||
+    updates.some(
+      (update) =>
+        update instanceof Api.UpdateNewChannelMessage &&
+        update.message instanceof Api.Message &&
+        update.message.fromScheduled &&
+        update.message.peerId instanceof Api.PeerChannel &&
+        peer.channelId.equals(update.message.peerId.channelId),
+    )
+  )
+    throw new Error(
+      'Telegram did not acknowledge the exact withdrawal without publication.',
+    );
 }

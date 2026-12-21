@@ -121,6 +121,58 @@ A different reader's queue, partial ID matches and absence from bounded history
 do not establish this. Keep the claim fenced until an audited reconciliation
 resolves the recorded outcome.
 
+For owner-approved withdrawal of an exact visible legacy original, use
+`GET /api/telegram-channels/:channelId/managed-posts/:postId/operator-legacy-withdrawal`
+to obtain the sender, Telegram payload, schedule, slot, revision and approval
+digest. Verify the original account's Telegram user ID independently of a
+current login if the integration was reauthorized. Add only the reviewed
+digest to the deployment's `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS` list.
+With the setting unset or blank, the operator endpoint admits zero withdrawals.
+A malformed entry, including an empty field in a comma-separated list,
+disables the whole list and logs a warning without exposing any entries. The
+publication workers start normally.
+
+The owner then sends a POST to the same route with `expectedClaim`,
+`expectedRevision`, `expectedTelegramUserId` and `approvedFingerprint`.
+A changed tuple requires a new review. The owner authorization and the
+approval digest cover only one ordinary first-party post. The transaction
+fences that exact claim and stores the approved Telegram snapshot, the Bot
+payload and a local revision. The isolated MTProto connection verifies the
+original administrator and rereads the full scheduled payload immediately
+before its one deletion request. Telegram's version limitation still applies.
+
+One deletion update for the exact channel and complete original ID set,
+without `sent_messages`, is required. Split updates, repeated updates and
+duplicate IDs provide no acknowledgement. The application records that ACK
+before reading the original queue for absence. A competing old DELETE can
+remove the same native IDs first. It cannot change the local claim or delete a
+later Bot API delivery. Both the exact ACK and absence are required before
+the application atomically opens Bot API at the original future deadline and
+slot. The audit survives projection.
+
+After a failed readback or interrupted projection, an owner can repeat the
+same approved POST for an `ACKED` journal. It verifies the original account
+and reads the queue. It never issues another DELETE. A `PREPARED` journal
+stays resumable under the operator claim, including during the final queue
+read. Repeating the approved POST revalidates the original sender, snapshot
+and future slot. An atomic transition to `DISPATCHING` fences every competing
+attempt immediately before DELETE. The original legacy claim stays retired.
+Only the live invocation that won the transition can return the journal to
+`PREPARED` if its final checkpoint stops it before calling Telegram. A crash
+or uncertain dispatch keeps `DISPATCHING` fenced. A definitive channel-wide
+rejection is recorded separately.
+
+Scheduled import checks the durable withdrawal journal after reading existing
+posts. Evidence blocks import only in the same workspace and channel for the
+same Telegram account, scheduled message ID and date, including when a stale
+queue snapshot arrives after Bot API projection cleared the local native IDs.
+The journal belongs to the channel and survives deletion of the converted post.
+
+Missing-schedule sync compares the native schedule, sender, revision, IDs and
+unclaimed state it observed before writing. Run the compatible sync and Bot
+API workers before enabling approvals. A stale worker using an unconditional
+missing write can still invalidate a claimed withdrawal until upgraded.
+
 Per-post claims and a dispatch context fence replace whole-batch waiting.
 A 30-second dispatch deadline aborts the transport and fences preparation that
 resumes later. Fencing is rechecked after the database ownership read and before

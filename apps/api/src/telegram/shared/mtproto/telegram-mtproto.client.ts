@@ -18,6 +18,7 @@ import {
   type StoredTelegramChannelReference,
   type ResolvedStoredTelegramChannel,
   type TelegramScheduledMessage,
+  type TelegramOperatorScheduledWithdrawal,
   type TelegramManagedPostHistory,
   type ResolvedTelegramCustomEmojiPack,
   type ExportedInvitePayload,
@@ -642,6 +643,7 @@ export class TelegramMtprotoClient {
     scheduleAt?: Date;
     beforeDelete?: () => Promise<void>;
     verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
+    operatorWithdrawal?: TelegramOperatorScheduledWithdrawal;
   }) {
     return this.publicationTransport.deleteScheduledPost(params);
   }
@@ -655,6 +657,12 @@ export class TelegramMtprotoClient {
     messageIds: string[];
   }) {
     return this.publicationTransport.deletePublishedMessages(params);
+  }
+
+  getPublishedPhotoCaption(
+    params: Parameters<TelegramMtprotoPublicationTransport['getPublishedPhotoCaption']>[0],
+  ) {
+    return this.publicationTransport.getPublishedPhotoCaption(params);
   }
 
   async getManagedPostMessages(params: {
@@ -678,6 +686,7 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
+    expectedTelegramUserId?: string;
     cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
   }): Promise<TelegramScheduledMessage[]> {
