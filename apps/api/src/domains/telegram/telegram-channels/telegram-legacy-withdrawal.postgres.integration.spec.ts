@@ -7,6 +7,7 @@ import { Api, type TelegramClient } from 'telegram';
 import { ChatAdminRequiredError } from 'telegram/errors';
 import { returnBigInt } from 'telegram/Helpers';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { TelegramManagedPostDeletionService } from './telegram-managed-post-deletion.service';
 import { TelegramLegacyWithdrawalService } from './telegram-legacy-withdrawal.service';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
@@ -48,6 +49,7 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
     'sender changed',
     'snapshot changed after claim',
     'final queue read interrupted',
+    'deadline reached after dispatch CAS',
     'partial ACK',
     'split ACK',
     'duplicate ACK updates',
@@ -319,6 +321,7 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
             new TelegramManagedPostRevisionStore(prisma as never),
             approvals,
           );
+        let checkDeletedImport: (() => Promise<void>) | undefined;
         const operator = makeOperator(db);
         const preview = await operator.preview(user.id, channel.id, post.id);
         expect(requireWorkspaceRole).toHaveBeenCalledWith(user.id, [
@@ -342,6 +345,45 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
           });
           await expect(execute()).rejects.toMatchObject({ status: 409 });
           expect(newAttempts).toBe(0);
+          return;
+        }
+
+        if (scenario === 'deadline reached after dispatch CAS') {
+          const dispatch = mtproto.deleteScheduledPost.bind(mtproto);
+          const clock = jest.spyOn(Date, 'now');
+          const transport = jest
+            .spyOn(mtproto, 'deleteScheduledPost')
+            .mockImplementationOnce((params) =>
+              dispatch({
+                ...params,
+                operatorWithdrawal: {
+                  ...params.operatorWithdrawal!,
+                  markDispatching: async () => {
+                    await params.operatorWithdrawal!.markDispatching();
+                    clock.mockReturnValueOnce(scheduledAt.getTime());
+                  },
+                },
+              }),
+            );
+          try {
+            await expect(execute()).rejects.toMatchObject({ status: 409 });
+          } finally {
+            clock.mockRestore();
+            transport.mockRestore();
+          }
+          expect(newAttempts).toBe(0);
+          expect(
+            await db.telegramManagedPostLegacyWithdrawal.findUniqueOrThrow({
+              where: { postId: post.id },
+            }),
+          ).toMatchObject({
+            evidence: { outcome: 'PREPARED' },
+            owner: expect.stringMatching(/^native-cancel:operator:/),
+          });
+          await expect(
+            execute(makeOperator(secondDb, connect())),
+          ).resolves.toMatchObject({ postId: post.id });
+          expect(newAttempts).toBe(1);
           return;
         }
 
@@ -552,6 +594,48 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
           await expect(syncImport('42')).resolves.toMatchObject({
             importedScheduled: 1,
           });
+          checkDeletedImport = async () => {
+            await db.telegramManagedPost.deleteMany({
+              where: { groupId: importGroup.id },
+            });
+            const deletion = new TelegramManagedPostDeletionService(
+              secondDb as never,
+              { workspace: async () => workspace.id } as never,
+              new TelegramManagedPostRevisionStore(secondDb as never),
+              { findOne: async () => channel } as never,
+              { normalizePostGroupNumbering: jest.fn() } as never,
+              {} as never,
+              {} as never,
+            );
+            ensureImportedGroup.mockImplementationOnce(async () => {
+              // This sync holds the old Telegram result while the owner removes the converted post.
+              const removed = await deletion.deleteManagedPostsBatch(
+                user.id,
+                channel.id,
+                { postIds: [post.id] },
+              );
+              expect(removed.results[0].action).toBe('DELETED');
+              return importGroup;
+            });
+            await expect(syncImport('41')).resolves.toMatchObject({
+              importedScheduled: 0,
+              revivedScheduled: 0,
+            });
+            expect(
+              await db.telegramManagedPost.count({
+                where: { workspaceId: workspace.id },
+              }),
+            ).toBe(0);
+            expect(
+              await db.telegramManagedPostLegacyWithdrawal.findUniqueOrThrow({
+                where: { postId: post.id },
+              }),
+            ).toMatchObject({
+              managedPostId: null,
+              channelId: channel.id,
+              evidence: { outcome: 'ACKED', absenceVerified: true },
+            });
+          };
           expect(resumeDelete).not.toHaveBeenCalled();
           expect(resumeRead).toHaveBeenCalledWith(
             expect.objectContaining({ expectedTelegramUserId: '41' }),
@@ -644,6 +728,7 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
           jest.useRealTimers();
         }
         expect(dispatch).toHaveBeenCalledTimes(1);
+        await checkDeletedImport?.();
       } finally {
         await db.telegramManagedPost.deleteMany({
           where: { workspaceId: workspace.id },

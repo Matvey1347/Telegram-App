@@ -161,7 +161,13 @@ export class TelegramLegacyWithdrawalService {
               'The legacy cancellation claim changed.',
             );
           await tx.telegramManagedPostLegacyWithdrawal.create({
-            data: { postId, owner, evidence: prepared },
+            data: {
+              postId,
+              managedPostId: postId,
+              channelId,
+              owner,
+              evidence: prepared,
+            },
           });
           await this.revisions.createManagedPostRevision(
             tx,

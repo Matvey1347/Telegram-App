@@ -154,13 +154,16 @@ stays resumable under the operator claim, including during the final queue
 read. Repeating the approved POST revalidates the original sender, snapshot
 and future slot. An atomic transition to `DISPATCHING` fences every competing
 attempt immediately before DELETE. The original legacy claim stays retired.
-A `DISPATCHING` journal can contain an uncertain mutation and remains fenced.
-A definitive channel-wide rejection is recorded separately.
+Only the live invocation that won the transition can return the journal to
+`PREPARED` if its final checkpoint stops it before calling Telegram. A crash
+or uncertain dispatch keeps `DISPATCHING` fenced. A definitive channel-wide
+rejection is recorded separately.
 
 Scheduled import checks the durable withdrawal journal after reading existing
 posts. Evidence blocks import only in the same workspace and channel for the
 same Telegram account, scheduled message ID and date, including when a stale
 queue snapshot arrives after Bot API projection cleared the local native IDs.
+The journal belongs to the channel and survives deletion of the converted post.
 
 Missing-schedule sync compares the native schedule, sender, revision, IDs and
 unclaimed state it observed before writing. Run the compatible sync and Bot

@@ -324,7 +324,13 @@ export class TelegramMtprotoPublicationTransport {
         }
         if (params.operatorWithdrawal) {
           await params.operatorWithdrawal.markDispatching();
-          checkpoint();
+          try {
+            checkpoint();
+          } catch (error) {
+            // Only the live CAS winner can prove it stopped before calling Telegram.
+            await params.operatorWithdrawal.recordNotDispatched();
+            throw error;
+          }
         }
         let result: Api.TypeUpdates;
         try {

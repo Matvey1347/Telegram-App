@@ -14,10 +14,8 @@ export async function withdrawnScheduledMessageIds(
 ) {
   const journals = await prisma.telegramManagedPostLegacyWithdrawal.findMany({
     where: {
-      post: {
-        workspaceId: scope.workspaceId,
-        telegramChannelId: scope.channelId,
-      },
+      channelId: scope.channelId,
+      channel: { workspaceId: scope.workspaceId },
       AND: [
         {
           evidence: {

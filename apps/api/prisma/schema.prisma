@@ -1845,6 +1845,7 @@ model TelegramChannel {
   dataSources                   TelegramChannelDataSource[]
   posts                         TelegramPost[]
   managedPosts                  TelegramManagedPost[]
+  managedPostLegacyWithdrawals  TelegramManagedPostLegacyWithdrawal[]
   managedPostRevisions          TelegramManagedPostRevision[]
   postPlannerFormats            TelegramPostPlannerFormat[]
   postPlannerSlots              TelegramPostPlannerSlot[]
@@ -6554,11 +6555,16 @@ model TelegramManagedPostScheduleAdmission {
 }
 
 model TelegramManagedPostLegacyWithdrawal {
-  postId   String @id
-  owner    String
-  evidence Json
+  postId        String  @id
+  managedPostId String? @unique
+  channelId     String
+  owner         String
+  evidence      Json
 
-  post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  post    TelegramManagedPost? @relation(fields: [managedPostId], references: [id], onDelete: SetNull)
+  channel TelegramChannel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
 }
 
 model TelegramManagedPostNativeRecovery {

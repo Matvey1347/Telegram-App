@@ -136,6 +136,7 @@ export async function dispatchPreparedLegacyWithdrawal(
               );
             await transition(prepared, dispatching, tx);
           }),
+        recordNotDispatched: () => transition(dispatching, prepared),
         recordDeletionAck: async () => {
           const receipt = {
             ...prepared,
