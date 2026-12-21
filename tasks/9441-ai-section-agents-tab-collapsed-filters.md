@@ -4,7 +4,7 @@ title: AI: отдельный раздел «AI» с подвкладками «
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: in_progress
 order: 9441
 depends: []
 links: чат владельца 2026-12-21 (скриншоты settings/ai-usage)
