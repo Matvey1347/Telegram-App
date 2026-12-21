@@ -1732,6 +1732,7 @@ model TelegramChannel {
   id                           String                         @id @default(cuid())
   workspaceId                  String
   title                        String
+  organicBotPublicationNotificationsEnabled Boolean @default(false)
   username                     String?
   telegramChatId               String?
   telegramAccessHash           String?
@@ -1786,6 +1787,8 @@ model TelegramChannel {
   /// Last read by the daily invite-link discovery: the durable cursor that lets
   /// a pass continue in batches across restarts.
   inviteDiscoveryCheckedAt     DateTime?
+  /// Last additional reader considered during bounded owner discovery.
+  inviteOwnerProbeAfterId      String?
   purchaseTransactionId        String?                        @unique
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
@@ -6408,7 +6411,12 @@ model TelegramManagedPost {
   scheduleMode                 String?
   /// Requires Bot API for an explicitly bot-scheduled LOCAL publication.
   botOnlySchedule              Boolean                                 @default(false)
+  /// Prepared Bot API target held under the native cancellation claim.
+  botApiConversionIntent      Json?
   publishedAt                  DateTime?
+  organicBotPublicationReportDueAt DateTime?
+  organicBotPublicationAcceptedSlot DateTime?
+  organicBotPublicationReportAttempts Int @default(0)
   deleteAfterHours             Int?
   deleteAt                     DateTime?
   telegramScheduledMessageIds  String[]                                @default([])
@@ -6505,6 +6513,7 @@ model TelegramManagedPost {
   // for the same reason.
   @@index([status, scheduledAt])
   @@index([status, deliveryNextAttemptAt])
+  // The pending organic bot report partial index is defined in SQL.
   @@index([deliveryClaimExpiresAt])
   @@index([aiPostingReviewStatus, scheduledAt])
   @@index([status, deleteAt])
@@ -6581,6 +6590,7 @@ model TelegramManagedPostSendOperation {
   relayStartedAt    DateTime?
   relayPostRevision DateTime?
   confirmedAt       DateTime?
+  telegramPublishedAt DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

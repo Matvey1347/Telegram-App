@@ -69,3 +69,21 @@ it('records each attempted source and never stores upstream exception messages',
     },
   ]);
 });
+
+it('keeps partial invite visibility distinct from unavailable and full success', () => {
+  expect(outcomesFromSyncSteps([{
+    step: 'invite_links', status: 'partial', errorCode: null,
+    message: 'partial', durationMs: 1, metadata: { inviteLinksScope: 'PARTIAL_ADMINS' },
+  }])).toEqual([{
+    source: 'syncIncludeInviteLinks', status: 'error', errorCode: 'INVITE_LINKS_PARTIAL',
+  }]);
+});
+
+it('retains the denial reason when the entire invite directory call failed', () => {
+  expect(outcomesFromSyncSteps([{
+    step: 'invite_links', status: 'failed', errorCode: 'HISTORICAL_SYNC_FAILED',
+    message: 'CHAT_ADMIN_REQUIRED', durationMs: 1, metadata: {},
+  }])).toEqual([{
+    source: 'syncIncludeInviteLinks', status: 'error', errorCode: 'CHAT_ADMIN_REQUIRED',
+  }]);
+});

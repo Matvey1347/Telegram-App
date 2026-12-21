@@ -3,7 +3,12 @@ import { TelegramManagedPostPublisherService } from './telegram-managed-post-pub
 
 it('resumes a split post with its original bot and puts the keyboard on the remaining message', async () => {
   const workspaceId = randomUUID();
-  const channel = { id: randomUUID(), telegramChatId: '-100123' };
+  const channel = {
+    id: randomUUID(),
+    telegramChatId: '-100123',
+    organicBotPublicationNotificationsEnabled: true,
+  };
+  const acceptedSlot = new Date('2026-12-21T09:00:00Z');
   const button = { text: 'Read more', url: 'https://example.com' };
   const postingBot = (sourceId: string) => ({
     sourceType: 'BOT',
@@ -17,6 +22,7 @@ it('resumes a split post with its original bot and puts the keyboard on the rema
     workspaceId,
     telegramChannelId: channel.id,
     status: 'FAILED',
+    scheduledAt: acceptedSlot,
     text: 'First part\nRemaining part',
     buttonRows: [[{ ...button, style: 'default' }]],
     telegramMessageIds: ['41'],
@@ -119,4 +125,15 @@ it('resumes a split post with its original bot and puts the keyboard on the rema
       sourceId: originalBot.sourceId,
     },
   });
+  expect(update).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      data: expect.objectContaining({
+        status: 'PUBLISHED',
+        scheduledAt: null,
+        organicBotPublicationAcceptedSlot: acceptedSlot,
+        organicBotPublicationReportDueAt: expect.any(Date),
+      }),
+    }),
+  );
 });

@@ -44,6 +44,10 @@ export class TelegramChannelTimePostDto {
 }
 
 export class UpdateTelegramChannelDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean()
+  organicBotPublicationNotificationsEnabled?: boolean;
+
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() title?: string;
   @IsOptional() @IsString() username?: string;
@@ -303,6 +307,8 @@ export class TelegramChannelSelectQueryDto {
 }
 
 export class UpdateTelegramManagedPostDto {
+  /** Keeps the existing publication time and slot. Send as a standalone patch. */
+  @IsOptional() @IsBoolean() convertNativeScheduleToBotApi?: boolean;
   @IsOptional() @IsString() title?: string;
   @IsOptional() @IsString() text?: string | null;
   @IsOptional() @IsArray() @IsString({ each: true }) imageUrls?: string[];

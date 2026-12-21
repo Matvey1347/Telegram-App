@@ -37,6 +37,19 @@ type Rejection = {
   message?: string;
 };
 
+export function botPublicationDate(response: unknown) {
+  const message = Array.isArray(response) ? response[0] : response;
+  const date = (message as { date?: unknown } | null)?.date;
+  if (
+    typeof date === 'number' &&
+    Number.isSafeInteger(date) &&
+    date > 0 &&
+    date <= 253_402_300_799
+  ) {
+    return new Date(date * 1000);
+  }
+}
+
 export class AmbiguousManagedPostSendError extends Error {
   constructor(readonly operationId: string) {
     super('Telegram send outcome is unknown; reconcile before retrying.');
@@ -246,7 +259,11 @@ export class TelegramManagedPostSendJournalService {
     return { key: row.id, acknowledged: false, messageIds: [] as string[] };
   }
 
-  async confirmed(key: string, messageIds: string[]) {
+  async confirmed(
+    key: string,
+    messageIds: string[],
+    telegramPublishedAt?: Date,
+  ) {
     if (!messageIds.length || messageIds.some((id) => !/^\d+$/.test(id)))
       throw new Error('Invalid Telegram acknowledgement');
     const result =
@@ -256,6 +273,7 @@ export class TelegramManagedPostSendJournalService {
           status: 'ACKED',
           messageIds,
           confirmedAt: new Date(),
+          ...(telegramPublishedAt && { telegramPublishedAt }),
           retryAt: null,
           errorCode: null,
         },
@@ -462,13 +480,16 @@ export class TelegramManagedPostSendJournalService {
       throw error;
     }
     try {
-      const ids = extract(
-        await journaledTelegramSend.run(
-          { operationId: attempt.key, input },
-          call,
-        ),
+      const response = await journaledTelegramSend.run(
+        { operationId: attempt.key, input },
+        call,
       );
-      await this.confirmed(attempt.key, ids);
+      const ids = extract(response);
+      const telegramPublishedAt =
+        input.sourceType === TelegramSourceType.BOT
+          ? botPublicationDate(response)
+          : undefined;
+      await this.confirmed(attempt.key, ids, telegramPublishedAt);
       return ids;
     } catch (error) {
       const rejection = error as Rejection | null;
