@@ -27,6 +27,7 @@ type ImageStorageOptions = {
   embeddedGreeting?: boolean;
   watermarkSizePercent?: number;
   watermarkOpacityPercent?: number;
+  watermarkGlass?: boolean;
   watermarkX?: number;
   watermarkY?: number;
   aiPosting?: { postingMode: 'TEST' | 'AUTOMATIC' };
@@ -115,6 +116,7 @@ export async function persistTelegramAiPostingImage(
           input.watermarkOpacityPercent,
           input.watermarkX,
           input.watermarkY,
+          input.watermarkGlass,
         )
       : bytes;
     const [url] = await media.persistImageBytes([

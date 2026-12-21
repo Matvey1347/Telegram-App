@@ -107,7 +107,7 @@ export type DashboardComparisonMetrics = {
 /** Looser per-channel inputs for the channel rating when the strict metrics
  * are null (sparse history). Always labelled as an estimate by the client. */
 export type DashboardComparisonChannelEstimate = {
-  /** Subscribers closest to the period start (any age), null = no history. */
+  /** Subscribers closest to the period start within two days, null = no nearby snapshot. */
   startSubscribers: number | null;
   /** Departures / joins from the observed days, scaled to the whole period. */
   left: number | null;
@@ -135,6 +135,8 @@ export type DashboardComparisonPeriod = {
     photoUrl: string | null;
     avatarPresentation?: ResolvedEmoji | null;
     metrics: DashboardComparisonMetrics;
+    /** Whether automatic collection of Telegram channel statistics is enabled. */
+    channelStatsSyncEnabled?: boolean;
     estimate?: DashboardComparisonChannelEstimate;
     /** Measured channel request price of the period (campaign spend / joined), dashboard currency. */
     actualRequestPrice?: number | null;
@@ -176,6 +178,20 @@ export type DashboardPostcardFunnel = {
 };
 
 export type DashboardPostcardEvidence = {
+  periodReport?: {
+    views: number | null;
+    leads: number | null;
+    left: number | null;
+    cost: number | null;
+    viewsReason: string | null;
+    leadsReason: string | null;
+    leftReason: string | null;
+    currency: string;
+    costReason: string | null;
+    costPerLead: number | null;
+    costPerView: number | null;
+    costPerThousandViews: number | null;
+  };
   from: string;
   to: string;
   channels: Array<{

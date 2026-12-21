@@ -77,6 +77,32 @@ describe('StripeWebhookService.receive', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('answers unknown, unfinished and configured endpoints identically before authentication', async () => {
+    const failure = async (found: object | null) => {
+      const service = new StripeWebhookService(
+        {
+          botBillingProviderConfig: { findFirst: () => found },
+        } as unknown as PrismaService,
+        { decrypt: () => secret } as unknown as TokenEncryptionService,
+      );
+      try {
+        await service.receive('config', 'bad', Buffer.from('{}'));
+      } catch (error) {
+        const http = error as {
+          getStatus(): number;
+          getResponse(): unknown;
+        };
+        return [http.getStatus(), http.getResponse()];
+      }
+      throw new Error('expected rejection');
+    };
+    const missing = await failure(null);
+    expect(await failure({ ...config, webhookSecretEncrypted: null })).toEqual(
+      missing,
+    );
+    expect(await failure(config)).toEqual(missing);
+  });
+
   it('scopes workspace endpoints to the bot in event metadata', async () => {
     const { receive, update } = setup(null);
     await expect(receive('foreign')).resolves.toEqual(await receive('missing'));

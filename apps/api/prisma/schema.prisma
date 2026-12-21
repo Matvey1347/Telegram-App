@@ -4652,6 +4652,7 @@ model TelegramBotUpdateLog {
   processedAt       DateTime?
   status            TelegramBotUpdateStatus @default(RECEIVED)
   error             String?
+  attempts          Int                     @default(1)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
@@ -6323,6 +6324,7 @@ model TelegramSystemBotUpdateLog {
   updateType  String
   status      String                        @default("PROCESSING")
   error       String?
+  attempts    Int                           @default(1)
   processedAt DateTime?
   createdAt   DateTime                      @default(now())
   updatedAt   DateTime                      @updatedAt
@@ -7597,6 +7599,8 @@ model BotAdAttribution {
 /// arrived through the System Bot (BOT-kind links). The dashboard sums these ready days (R282).
 model DashboardBotRequestDay {
   workspaceId   String
+  /// IANA zone the wall-clock day was computed in; '' marks legacy rows with an unverified zone.
+  timezone      String   @default("") @db.VarChar(64)
   day           String   @db.VarChar(10)
   totalRequests Int
   botRequests   Int
@@ -7604,7 +7608,7 @@ model DashboardBotRequestDay {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  @@id([workspaceId, day])
+  @@id([workspaceId, timezone, day])
 }
 
 /// A workspace's explicitly recorded theory experiment; metrics remain derived

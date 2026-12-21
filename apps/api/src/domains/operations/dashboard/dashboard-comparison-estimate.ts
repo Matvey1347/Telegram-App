@@ -35,8 +35,7 @@ export async function readChannelEstimates(
 ): Promise<Map<string, DashboardComparisonChannelEstimate>> {
   const result = new Map<string, DashboardComparisonChannelEstimate>();
   if (!channelIds.length) return result;
-  const totalDays =
-    Math.floor((+dates.to - +dates.from) / 86_400_000) + 1;
+  const totalDays = Math.floor((+dates.to - +dates.from) / 86_400_000) + 1;
   const ids = Prisma.join(channelIds);
   const [movement, opening, reach] = await Promise.all([
     prisma.$queryRaw<Row[]>(Prisma.sql`
@@ -62,6 +61,8 @@ export async function readChannelEstimates(
       WHERE sample."workspaceId" = ${workspaceId}
         AND sample."telegramChannelId" IN (${ids})
         AND sample."subscribersCount" IS NOT NULL
+        AND sample."collectedAt" BETWEEN ${instants.from}::timestamp - INTERVAL '2 days'
+          AND ${instants.from}::timestamp + INTERVAL '2 days'
       ORDER BY sample."telegramChannelId",
         ABS(EXTRACT(EPOCH FROM (sample."collectedAt" - ${instants.from}::timestamp))), sample.id
     `),

@@ -166,6 +166,10 @@ jobs:
       - run: pnpm db:deploy:safe
       - run: pnpm --filter api exec prisma migrate status
       - run: pnpm --filter api exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Clean install resume regression
+        run: pnpm --filter api exec jest src/prisma-reconcile-baseline --maxWorkers=2
+        env:
+          BASELINE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
       - name: Verify unsupported partial index
         run: |
           test "$(psql "${DATABASE_URL%%\?*}" -Atc "

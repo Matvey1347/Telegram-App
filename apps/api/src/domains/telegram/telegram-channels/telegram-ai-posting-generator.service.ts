@@ -33,11 +33,13 @@ import {
   telegramAiPostingGenerationErrorReasons,
   telegramAiPostingSourceDiagnosticsFromError,
 } from './telegram-ai-posting-generation-outcome';
-import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingEditorialSelection, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
+import { restoreTelegramAiPostingEditorialSelection, telegramAiPostingChronologicalUses, telegramAiPostingEditorialSelection, type TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
 import {
   telegramAiPostingPlanningContextText,
   telegramAiPostingPlanPrompt,
   parseTelegramAiPostingTopics,
+  telegramAiPostingPlanRetryInstruction,
+  readTelegramAiPostingPlannedForms,
 } from './telegram-ai-posting-topic-plan';
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
 import { appendChannelEndingSignature, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
@@ -334,7 +336,7 @@ export class TelegramAiPostingGeneratorService {
         take: 8,
         select: { publications: true },
       })) ?? [];
-    const previousDrafts = previousRuns.flatMap((previousRun) => {
+    const previousDrafts = previousRuns.flatMap((previousRun, runIndex) => {
       const decoded = decodeAiPostingRunPublications(previousRun.publications);
       return decoded.publications.flatMap((value) => {
         if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -347,6 +349,7 @@ export class TelegramAiPostingGeneratorService {
             text: typeof post.text === 'string' ? post.text.slice(0, 500) : '',
             imageSearchQuery: typeof post.imageSearchQuery === 'string' ? post.imageSearchQuery.slice(0, 120) : '',
             editorialMetadata: post.editorialMetadata,
+            runIndex,
           },
         ];
       });
@@ -407,10 +410,12 @@ export class TelegramAiPostingGeneratorService {
     };
     const { invoke } = createTelegramAiPostingInvocation({ ...invocationContext, operations: planningOperations });
     try {
-      const recent = previousDrafts.flatMap(({ editorialMetadata }) =>
-        editorialMetadata && typeof editorialMetadata === 'object' ? [editorialMetadata] : [],
+      const recent = telegramAiPostingChronologicalUses(
+        inventory?.usage ?? [],
+        previousDrafts.flatMap(({ editorialMetadata, runIndex }) =>
+          editorialMetadata && typeof editorialMetadata === 'object' ? [{ runIndex, use: editorialMetadata }] : [],
+        ),
       );
-      recent.push(...(inventory?.usage ?? []));
       const postcardProfile = telegramAiPostingPostcardProfile(channel?.title);
       const isPostcard = Boolean(postcardProfile);
       const holidayRubric = isPostcard && Array.isArray(generationConfig.rubrics)
@@ -481,7 +486,7 @@ export class TelegramAiPostingGeneratorService {
           try {
             const reply = await invoke('planning', 'TELEGRAM_POSTING_PLAN', attempt === 1
               ? prompt
-              : `${prompt}\nThe previous plan was invalid or repeated an existing topic. Use different subjects and exactly ${count} unique strings, in assignment order, with no other keys or prose.`, attempt);
+              : `${prompt}${telegramAiPostingPlanRetryInstruction(count)}`, attempt);
             const proposed = parseTelegramAiPostingTopics(reply, count);
             if (holiday) proposed[count - 1] = holiday.topic;
             const distinct = new Set(known);
@@ -492,6 +497,11 @@ export class TelegramAiPostingGeneratorService {
               distinct.add(key);
             }
             topics.push(...proposed);
+            // The planner may correct a form that cannot illustrate its topic (food is not a landscape).
+            if (!retrySlot?.editorialAssignment?.visualDirection)
+              readTelegramAiPostingPlannedForms(reply, count).forEach((form, index) => {
+                if (form && visualDirections[index]) visualDirections[index] = form;
+              });
             break;
           } catch (error) {
             const code = telegramAiPostingGenerationErrorCode(error);
@@ -611,6 +621,7 @@ export class TelegramAiPostingGeneratorService {
               watermarkX: Number(generationConfig.channelAvatarWatermarkX ?? 100),
               watermarkY: Number(generationConfig.channelAvatarWatermarkY ?? 100),
               watermarkOpacityPercent: Number(generationConfig.channelAvatarWatermarkOpacity) || 100,
+              watermarkGlass: generationConfig.channelAvatarWatermarkGlass !== false,
               context: publicationContext,
               mediaRunState,
               execute,

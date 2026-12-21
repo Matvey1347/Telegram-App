@@ -142,7 +142,7 @@ beforeEach(() => {
     comparison.postcardTheory.selected,
   );
   vi.mocked(getDashboardIntakeTest).mockResolvedValue({
-    sample: 500,
+    sample: 100,
     startedAt: null,
     channels: [],
     missing: [],
@@ -456,14 +456,14 @@ describe("dashboard", () => {
     try {
       page();
       await screen.findByRole("heading", {name:"ВП только в Листівках"});
-      expect(screen.getByText("Тест: впуск 500 заявок")).toBeInTheDocument();
+      expect(screen.getByText("Тест: впуск 100 заявок")).toBeInTheDocument();
       expect(screen.getByText("Тест: текущий 1")).toBeInTheDocument();
       expect(screen.queryByText("Сохранить начало")).toBeNull();
     } finally { locale.mockRestore(); }
   });
   it("shows no explanations, tables or history in the experiments card", async () => {
     page();
-    await screen.findByRole("heading", { name: "Test: Admit 500 requests" });
+    await screen.findByRole("heading", { name: "Test: Admit 100 requests" });
     for (const gone of [/No active experiment/, /Monthly history/, /Without VP/, /Postcard-only cross-promotion/])
       expect(screen.queryByText(gone)).toBeNull();
     expect(screen.queryByRole("row", { name: /Postcard news Postcards/ })).toBeNull();

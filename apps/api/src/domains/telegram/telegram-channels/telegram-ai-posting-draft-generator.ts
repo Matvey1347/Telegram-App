@@ -153,6 +153,7 @@ export async function generateTelegramAiPostingDraft(
     watermarkX?: number;
     watermarkY?: number;
     watermarkOpacityPercent?: number;
+    watermarkGlass?: boolean;
     context: Awaited<ReturnType<TelegramAiPostingSourceService['collect']>>;
     planningCost: string | null;
     planningOperations: Run[];
@@ -628,6 +629,7 @@ export async function generateTelegramAiPostingDraft(
     watermarkX: input.watermarkX,
     watermarkY: input.watermarkY,
     watermarkOpacityPercent: input.watermarkOpacityPercent,
+    watermarkGlass: input.watermarkGlass,
     prompt: draft.imagePrompt,
     searchQuery: draft.imageSearchQuery || [input.topic, selectedPreference?.name].filter(Boolean).join(" "),
     mode: input.mode,

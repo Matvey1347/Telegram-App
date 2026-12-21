@@ -185,8 +185,30 @@ describe('TelegramChannelsService characterization seams', () => {
       expect(result.status).not.toBe('success');
     });
 
-    it('saves the selected post count with the per-channel sync scope', async () => {
+    it('does not save a one-off sync scope even from an older client', async () => {
       const { service, updateChannel } = setupSync();
+      const saved = {
+        id: 'channel',
+        syncIncludePublicInfo: true,
+        syncIncludeInviteLinks: true,
+        syncIncludeHistoricalPosts: true,
+        syncIncludePostMetrics: true,
+        syncIncludeOlderPosts: true,
+        syncIncludeChannelStats: true,
+        syncIncludeManagedPosts: true,
+        syncIncludeAudienceSnapshot: true,
+      };
+      (service['findOne'] as jest.Mock).mockResolvedValue(saved);
+      service['resolveSyncSelection'].mockReturnValue({
+        syncIncludePublicInfo: false,
+        syncIncludeInviteLinks: false,
+        syncIncludeHistoricalPosts: true,
+        syncIncludePostMetrics: false,
+        syncIncludeOlderPosts: false,
+        syncIncludeChannelStats: false,
+        syncIncludeManagedPosts: false,
+        syncIncludeAudienceSnapshot: false,
+      });
       service['syncHistorical'] = jest.fn().mockResolvedValue({
         imported: 0,
         updated: 0,
@@ -202,12 +224,18 @@ describe('TelegramChannelsService characterization seams', () => {
       await service.syncNow('user', 'channel', {
         saveSelection: true,
         postLimit: 75,
+        syncIncludePublicInfo: false,
+        syncIncludeInviteLinks: false,
+        syncIncludeHistoricalPosts: true,
+        syncIncludeChannelStats: false,
+        syncIncludeAudienceSnapshot: false,
+        syncIncludePostMetrics: false,
+        syncIncludeOlderPosts: false,
+        syncIncludeManagedPosts: false,
       });
 
-      expect(updateChannel).toHaveBeenCalledWith({
-        where: { id: 'channel' },
-        data: expect.objectContaining({ postSyncLimit: 75 }),
-      });
+      expect(updateChannel).not.toHaveBeenCalled();
+      expect(Object.values(saved).filter((value) => value === true)).toHaveLength(8);
       expect(service['syncHistorical']).toHaveBeenCalledWith(
         'user',
         'channel',

@@ -14,7 +14,7 @@ export {
 export { Select } from "./select";
 export { DateInput, DateRangeInput } from "./date-inputs";
 
-export { Button, ToggleRow, IconButton } from "./buttons";
+export { Button, ToggleRow, IconButton, EditDeleteActions } from "./buttons";
 export { Checkbox } from "./checkbox";
 export { Input, Textarea, FormField, FormError } from "./text-fields";
 export { CurrencySelect } from "./currency-select";

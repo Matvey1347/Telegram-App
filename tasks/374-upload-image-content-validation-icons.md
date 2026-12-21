@@ -4,7 +4,7 @@ title: Проверка изображений по содержимому: icon
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 374
 depends: [373]
 links: аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium)
@@ -32,3 +32,7 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Локальная проверка 2026-12-21
+
+Nest HTTP на 127.0.0.1:54991, PostgreSQL localhost:5433, тестовые адаптеры авторизации и B2. HTML и SVG под видом PNG вернули 400, превышение 10 МиБ — 413, настоящий PNG с именем .jpg — 200 с image/png и .png. Иконка ZZ-374-20261221-1797811509766 (cmxwijz4z00004myfb75vdkna) удалена через DELETE, GET вернул 404, в базе 0 записей.
