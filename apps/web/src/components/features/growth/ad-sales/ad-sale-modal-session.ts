@@ -74,6 +74,7 @@ export function useAdSaleModalSession(
   }: AdSalePlacementSession,
 ) {
   const [leads, setLeads] = useState(false);
+  const [leadPricing, setLeadPricing] = useState({ price: "", count: "" });
   const [externalSale, setExternalSale] = useState(false);
   const [externalChannelOwner, setExternalChannelOwner] = useState("");
   const [externalAmount, setExternalAmount] = useState("");
@@ -131,7 +132,7 @@ export function useAdSaleModalSession(
         ]
       : [];
     return {
-      leads: false, externalSale: false, externalChannelOwner: "", externalAmount: "",
+      leads: false, leadPrice: "", leadCount: "", externalSale: false, externalChannelOwner: "", externalAmount: "",
       advertiserTelegram: initialAdvertiser?.telegramUsername ?? "",
       advertiserContact:
         initialAdvertiser?.telegramUsername ??
@@ -180,6 +181,7 @@ export function useAdSaleModalSession(
     ) => {
       initialDraftRef.current = storedDraft ? null : draft;
       setLeads(draft.leads ?? false);
+      setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "" });
       setExternalSale(draft.externalSale ?? false);
       setExternalChannelOwner(draft.externalChannelOwner ?? "");
       setExternalAmount(draft.externalAmount ?? "");
@@ -221,7 +223,7 @@ export function useAdSaleModalSession(
 
   const currentDraft = useMemo<AdSaleModalDraft>(
     () => ({
-      leads, externalSale, externalChannelOwner, externalAmount,
+      leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, externalSale, externalChannelOwner, externalAmount,
       advertiserTelegram,
       advertiserContact,
       selectedAdvertiserId,
@@ -240,7 +242,7 @@ export function useAdSaleModalSession(
       networkTotalPrice: networkPricing.totalPrice,
     }),
     [
-      leads, externalSale, externalChannelOwner, externalAmount,
+      leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
       accountId, paymentDate, paymentTime,
       advertiserContact,
       advertiserTelegram,
@@ -303,7 +305,7 @@ export function useAdSaleModalSession(
   }, [accounts, assignedMemberId, open]);
 
   return {
-    leads, setLeads, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram,
     setAdvertiserTelegram,
     advertiserContact,

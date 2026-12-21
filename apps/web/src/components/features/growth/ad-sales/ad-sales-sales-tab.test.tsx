@@ -311,4 +311,27 @@ describe("SalesTab", () => {
     expect(screen.queryByLabelText("Publication pending")).toBeNull();
     expect(screen.queryByText(/Publishes in/)).toBeNull();
   });
+
+  it("highlights a leads deal nobody paid for as not paid, and only that one", () => {
+    const base = {
+      id: "leads-unpaid", title: null, advertiserName: "Lena", advertiserTelegram: null, advertiserContact: null,
+      advertiserNameSnapshot: "Lena", advertiserTelegramSnapshot: null, advertiserSummary: null,
+      settlementCurrency: "UAH", origin: "DIRECT", assignedMember: null, sellerMember: null, status: "CONFIRMED",
+      dealKind: "LEADS", financeSkipped: true, totalPaidAmount: "0", outstandingAmount: "0", payments: [], placements: [],
+      createdAt: "2026-08-20T10:00:00.000Z",
+    };
+    const sales = [
+      base, { ...base, id: "leads-paid", advertiserNameSnapshot: "Paula", financeSkipped: false, totalPaidAmount: "50", payments: [{ id: "p", amount: "50", currency: "UAH", status: "ACTIVE", paidAt: "2026-08-20T11:00:00.000Z" }] },
+      { ...base, id: "ad", advertiserNameSnapshot: "Adam", dealKind: "PLACEMENT" },
+    ] as unknown as TelegramAdSaleListItem[];
+    const { container } = renderSales(
+      <SalesTab sales={sales} channels={[]} loading={false} error={null} page={1} pageSize={25}
+        onPageChange={vi.fn()} onPageSizeChange={vi.fn()} search="" onSearchChange={vi.fn()}
+        settings={undefined} rates={undefined} onOpenSale={vi.fn()} onDeleteSale={vi.fn()} />,
+    );
+    const flagged = container.querySelectorAll("tr[data-unpaid-leads]");
+    expect(flagged).toHaveLength(1);
+    expect(within(flagged[0] as HTMLElement).getByText("Lena")).toBeTruthy();
+    expect(within(flagged[0] as HTMLElement).getByText("Not paid")).toBeTruthy();
+  });
 });

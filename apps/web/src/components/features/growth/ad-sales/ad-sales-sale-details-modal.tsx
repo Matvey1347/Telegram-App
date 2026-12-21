@@ -1,6 +1,6 @@
 "use client";
 
-import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing } from "./deal-pricing";
+import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useState } from "react";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
@@ -94,6 +94,8 @@ type SaleDetailsModalProps = {
   ) => Promise<void>;
   onChangeCurrency?: (sale: TelegramAdSale, payload: DealCurrencyChange) => Promise<void>;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
+  /** Last price per lead this client paid; prefills the price when the deal becomes a leads deal. */
+  onLoadLeadPrice?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
   systemBotConnected?: boolean;
   systemBotUsername?: string | null;
   systemBotWorkspaceId?: string | null;
@@ -145,6 +147,13 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [freeDeal, setFreeDeal] = useState(false);
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
+  useRememberedLeadPrice({
+    draft: priceDraft,
+    setDraft: setPriceDraft,
+    advertiserId: selectedAdvertiserId ?? sourceSale.advertiserId,
+    currency: sourceSale.settlementCurrency,
+    load: props.onLoadLeadPrice,
+  });
   const { pending: saving, run } = useModalAction();
   const [error, setError] = useState("");
   const [initializedSaleId, setInitializedSaleId] = useState<string | null>(

@@ -91,6 +91,8 @@ export class TelegramAdSalesAnalyticsDatasetReader {
             status: true,
             createdAt: true,
             settlementCurrency: true,
+            dealKind: true,
+            leadCount: true,
           },
         },
         paymentAllocations: { select: { telegramAdSalePaymentId: true } },

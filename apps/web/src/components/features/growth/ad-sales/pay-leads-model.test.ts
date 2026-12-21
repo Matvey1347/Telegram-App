@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPayLeadsPayload, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
+import { buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
 describe("pay leads model", () => {
   it("totals by cents without float drift", () => {
@@ -52,5 +52,15 @@ describe("pay leads model", () => {
     it("rejects an unparsable time", () => {
       expect(resolvePaidAt("2026-12-20", "99:99", now)).toBeNull();
     });
+  });
+});
+
+describe("isUnpaidLeadsDeal", () => {
+  it("flags only live leads deals without received money", () => {
+    expect(isUnpaidLeadsDeal({ dealKind: "LEADS", status: "CONFIRMED", totalPaidAmount: "0" })).toBe(true);
+    expect(isUnpaidLeadsDeal({ dealKind: "LEADS", status: "CONFIRMED" })).toBe(true);
+    expect(isUnpaidLeadsDeal({ dealKind: "LEADS", status: "CONFIRMED", totalPaidAmount: "10" })).toBe(false);
+    expect(isUnpaidLeadsDeal({ dealKind: "LEADS", status: "CANCELLED", totalPaidAmount: "0" })).toBe(false);
+    expect(isUnpaidLeadsDeal({ dealKind: "PLACEMENT", status: "CONFIRMED", totalPaidAmount: "0" })).toBe(false);
   });
 });
