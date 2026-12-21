@@ -163,9 +163,20 @@ test("a failed host publication keeps the main snapshot pending until a release 
   const publisher = join(dir, "fake-host.mjs");
   writeFileSync(publisher, `if (process.env.TEST_HOST_FAIL === "1") { console.error("host down"); process.exit(1); }
 `);
-  // Exercise the checked-out task snapshot, including repairs to the base queue.
-  const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const repo = join(dir, "repo");
+  mkdirSync(repo);
+  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  mkdirSync(join(repo, "tasks"));
+  for (const [i, status] of ["done", "accepting", "in_progress", "queued"].entries()) {
+    writeFileSync(join(repo, "tasks", `${i + 1}-task.md`), task({ id: i + 1, status }));
+  }
+  git("add", "tasks");
+  git("commit", "-q", "-m", "fixture");
+  const sha = git("rev-parse", "HEAD").trim();
+  const env = { ...process.env, GIT_OBJECT_DIRECTORY: join(repo, ".git", "objects"), HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}`, PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
   const run = (args, limit = "0") => {
     const result = spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8", env: { ...env, TEST_HOST_FAIL: limit } });
     assert.equal(result.status, 0, result.stderr);
@@ -177,7 +188,7 @@ test("a failed host publication keeps the main snapshot pending until a release 
   const previous = "2026-01-01T00:00:00.000Z";
   const oldMain = "previous-main";
   const statuses = ["done", "accepting", "in_progress", "queued"];
-  const expected = loadMainTasks(sha);
+  const expected = loadMainTasks(sha, repo);
   writeFileSync(file("site-publication.json"), JSON.stringify({ publishedAt: previous }));
   writeFileSync(file("site-last-main-sha"), oldMain);
 
