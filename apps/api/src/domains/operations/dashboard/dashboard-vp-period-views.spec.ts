@@ -25,6 +25,7 @@ describe('VP period views', () => {
       { telegramPostId: 'new', collectedAt: to, viewsCount: 50 },
       { telegramPostId: 'foreign', collectedAt: to, viewsCount: 999 },
     ];
+    // prettier-ignore
     const prisma = {
       mutualPromotionPostDelivery: {
         findMany: jest
@@ -60,44 +61,28 @@ describe('VP period views', () => {
       views: null,
       reason: 'missing_snapshots',
     });
+    // Boundary offsets and expected results are independent worked examples.
+    // prettier-ignore
+    const cases = [
+      { hours: -1, count: 90, result: { views: 140, estimated: false, reason: null } },
+      { hours: 1, count: 110, result: { views: 120, estimated: true, reason: 'snapshot_after_boundary', estimatedAgeHours: 1 } },
+      { hours: -7, count: 90, result: { views: 140, estimated: true, reason: 'snapshot_before_boundary', estimatedAgeHours: 7 } },
+      { hours: -7, count: 200, result: { views: null, reason: 'inconsistent_snapshots' } },
+    ];
+    for (const { hours, count, result } of cases) {
+      snapshots.unshift({
+        telegramPostId: 'old',
+        collectedAt: new Date(+from + hours * 3_600_000),
+        viewsCount: count,
+      });
+      await expect(report()).resolves.toMatchObject(result);
+      snapshots.shift();
+    }
     snapshots.unshift({
       telegramPostId: 'old',
       collectedAt: new Date(+from - 3_600_000),
       viewsCount: 90,
     });
-    await expect(report()).resolves.toMatchObject({
-      views: 140,
-      estimated: false,
-      reason: null,
-    });
-    snapshots[0] = {
-      telegramPostId: 'old',
-      collectedAt: new Date(+from + 3_600_000),
-      viewsCount: 110,
-    };
-    await expect(report()).resolves.toMatchObject({
-      views: 120,
-      estimated: true,
-      reason: 'snapshot_after_boundary',
-      estimatedAgeHours: 1,
-    });
-    snapshots[0] = {
-      telegramPostId: 'old',
-      collectedAt: new Date(+from - 7 * 3_600_000),
-      viewsCount: 90,
-    };
-    await expect(report()).resolves.toMatchObject({
-      views: 140,
-      estimated: true,
-      reason: 'snapshot_before_boundary',
-      estimatedAgeHours: 7,
-    });
-    snapshots[0].viewsCount = 200;
-    await expect(report()).resolves.toMatchObject({
-      views: null,
-      reason: 'inconsistent_snapshots',
-    });
-    snapshots[0].viewsCount = 90;
     deliveries[0].deletedAt = to;
     snapshots[1] = {
       telegramPostId: 'old',
