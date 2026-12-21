@@ -19,6 +19,16 @@ describe('Telegram AI posting renderer', () => {
       .toBe('<a href="https://example.com/Research_%28Part_%282026%29%29">source</a> and private');
   });
 
+  it.each([
+    '[source](mailto:news@example.com)',
+    '[source](tg://user?id=42)',
+    '[source](https://example.com/Research_(2026)',
+    '[source](https://example.com/Research_2026',
+  ])('renders only the label for a generated source with an invalid destination: %s', (source) => {
+    const result = renderTelegramAiPostingText(`Read ${source} for details.`, {});
+    expect(telegramMarkupToHtml(result)).toBe('Read source for details.');
+  });
+
   it('keeps a multiword hashtag intact in the ending', () => {
     expect(renderTelegramAiPostingText('Текст #психологія_та_стан', {
       ending: 'Канал',

@@ -1,4 +1,4 @@
-import { normalizeReplacementLink, replaceTelegramMarkdownHttpLinks } from '@telegram-system/shared';
+import { normalizeReplacementLink } from '@telegram-system/shared';
 import {
   telegramHtmlToManagedMarkup,
   telegramMarkupToHtml,
@@ -19,6 +19,34 @@ function escapeHtml(value: string) {
     .replace(/"/g, '&quot;');
 }
 
+function replaceGeneratedLinks(
+  text: string,
+  render: (label: string, url: string) => string,
+): string {
+  const opening = /(?<!!)\[([^\[\]\n]+)\]\(/g;
+  let output = '';
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = opening.exec(text)) !== null) {
+    const start = opening.lastIndex;
+    let end = start;
+    let depth = 1;
+    // A malformed destination ends at whitespace so the surrounding prose survives.
+    for (; end < text.length && !/\s/u.test(text[end]); end++) {
+      if (text[end] === '(') depth++;
+      if (text[end] === ')') depth--;
+      if (depth === 0) break;
+    }
+    const label = match[1];
+    const url = text.slice(start, end);
+    output += text.slice(cursor, match.index);
+    output += depth === 0 && /^https?:\/\//i.test(url) ? render(label, url) : label;
+    cursor = end + Number(depth === 0);
+    opening.lastIndex = cursor;
+  }
+  return output + text.slice(cursor);
+}
+
 function renderInline(source: string): string {
   const tokens: string[] = [];
   const protect = (html: string) => {
@@ -30,7 +58,7 @@ function renderInline(source: string): string {
     /(?<![\p{L}\p{N}_])#\p{L}[\p{L}\p{N}_]*(?:['’ʼ][\p{L}\p{N}_]+)+/gu,
     (tag) => tag.replace(/['’ʼ]/gu, ''),
   );
-  value = replaceTelegramMarkdownHttpLinks(value, (label, rawUrl) => {
+  value = replaceGeneratedLinks(value, (label, rawUrl) => {
     try {
       const normalized = normalizeReplacementLink(rawUrl);
       if (!normalized) return label;
@@ -213,7 +241,7 @@ export function formatTelegramAiPostingArticle(title: string, text: string) {
     ? [inlineLead.body, ...rest].join('\n')
     : comparableTitle && normalized(first) === comparableTitle ? rest.join('\n').trimStart() : cleanedText;
   const alternatives = body.replace(
-    /(?:([:;]|[?!](?=[ \t]*\n))[ \t\n]*|^[ \t]*)(?:\*\*)?[АA](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n]+[ \t]*(?:\*\*)?[БB](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
+    /(?:([:;]|[?!](?=[ \t]*\n))[ \t\n]*|^[ \t]*)(?:\*\*)?[АA](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n][;\n \t]*(?:\*\*)?[БB](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
     (_pair, before: string | undefined, a: string, b: string) =>
       `${before ? `${before}\n` : ''}А — ${a.trimEnd()}\nБ — ${b}`,
   );
