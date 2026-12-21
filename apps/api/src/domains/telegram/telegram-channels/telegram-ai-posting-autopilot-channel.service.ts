@@ -104,10 +104,19 @@ export class TelegramAiPostingAutopilotChannelService {
       readAutopilotCadence(this.prisma, scope),
       this.prisma.telegramChannel.findFirst({
         where: { id: telegramChannelId, workspaceId, isActive: true },
-        select: { title: true },
+        select: {
+          title: true,
+          aiPostingSettings: { select: { configuration: true } },
+        },
       }),
     ]);
     summary.channelTitle = channel?.title ?? '';
+    const configuration = channel?.aiPostingSettings?.configuration;
+    const autopilotScheduleViaBot =
+      configuration !== null &&
+      typeof configuration === 'object' &&
+      !Array.isArray(configuration) &&
+      configuration.autopilotScheduleViaBot === true;
     if (!actor) throw new Error('AI_POSTING_WORKSPACE_MEMBER_REQUIRED');
     if (!cadence.weeklySlotsMax) {
       summary.status = 'FAILED';
@@ -197,6 +206,8 @@ export class TelegramAiPostingAutopilotChannelService {
               publicationSlotId: slot.slotId,
               longTextMode: 'CAPTION_THEN_TEXT',
             },
+            undefined,
+            autopilotScheduleViaBot,
           );
           occupied.add(slot.scheduledAt);
           summary.scheduleMode =

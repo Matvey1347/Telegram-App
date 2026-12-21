@@ -25,13 +25,12 @@ function resolve(refusedSenders?: ReadonlySet<string>, converted = false) {
       text: 'Hello',
       status: 'PUBLISHING',
       sourceId: converted ? 'reserve' : null,
-      sourceType: converted ? 'BOT' : null,
-      scheduleMode: converted ? 'LOCAL' : null,
       telegramMessageIds: [],
     },
     sources: sources as never,
     hasInlineButtons: !converted,
     requireTelegramNativeSchedule: false,
+    requiresScheduledBot: converted,
     refusedSenders,
   });
 }

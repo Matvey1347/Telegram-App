@@ -11,6 +11,7 @@ import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
 import { managedPostSendPayloadHash } from './telegram-managed-post-send-journal.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
+import { editorialDraftWhere } from './telegram-managed-draft-editorial';
 
 const contentFields = {
   text: true,
@@ -147,18 +148,33 @@ export async function releaseManagedPostSchedule(
 
 export async function persistLocalManagedPostSchedule(
   prisma: PrismaService,
-  post: Schedule,
+  post: Schedule &
+    Pick<TelegramManagedPost, 'scheduleMode' | 'botOnlySchedule'>,
   scheduleAt: Date,
   source: { sourceId: string; sourceType: TelegramSourceType },
+  autopilotBotSchedule?: { publicationSlotId?: string },
 ) {
   return prisma
     .$transaction(async (tx) => {
       await admitManagedPostSchedule(tx, post, scheduleAt);
       const updated = await tx.telegramManagedPost.update({
-        where: { id: post.id },
+        where: {
+          ...(autopilotBotSchedule && {
+            ...editorialDraftWhere({
+              workspaceId: post.workspaceId,
+              telegramChannelId: post.telegramChannelId,
+            }),
+            updatedAt: post.updatedAt,
+            deliveryClaimOwner: null,
+          }),
+          id: post.id,
+        },
         data: {
           status: TelegramManagedPostStatus.SCHEDULED,
           scheduleMode: 'LOCAL',
+          botOnlySchedule:
+            Boolean(autopilotBotSchedule) ||
+            (post.scheduleMode === 'LOCAL' && post.botOnlySchedule),
           scheduledAt: scheduleAt,
           publishedAt: null,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
@@ -167,6 +183,9 @@ export async function persistLocalManagedPostSchedule(
           telegramMessageUrls: [],
           sourceType: source.sourceType,
           sourceId: source.sourceId,
+          ...(autopilotBotSchedule && {
+            publicationSlotId: autopilotBotSchedule.publicationSlotId ?? null,
+          }),
           lastError: null,
           lastTelegramSyncedAt: new Date(),
           lastTelegramSyncNote:
@@ -178,6 +197,11 @@ export async function persistLocalManagedPostSchedule(
       return updated;
     })
     .catch((error: unknown) => {
-      throw managedPostScheduleAdmissionHttpError(error) ?? error;
+      throw (
+        managedPostScheduleAdmissionHttpError(
+          error,
+          Boolean(autopilotBotSchedule),
+        ) ?? error
+      );
     });
 }

@@ -563,7 +563,7 @@ export class TelegramManagedPostHistoryService {
             deliveryClaimOwner: null,
             deliveryClaimExpiresAt: null,
           }),
-          ...(explicitConversion && { deliveryNextAttemptAt: null }),
+          ...(explicitConversion && { deliveryNextAttemptAt: null, botOnlySchedule: true }),
           scheduleMode: convertsNativeScheduleToLocal ? 'LOCAL' : undefined,
           telegramRemoteStatus: convertsNativeScheduleToLocal
             ? TelegramManagedPostRemoteStatus.NONE

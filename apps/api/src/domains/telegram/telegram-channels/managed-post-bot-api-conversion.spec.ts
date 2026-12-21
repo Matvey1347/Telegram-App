@@ -122,6 +122,7 @@ it('keeps content and slot, projects the acknowledged cancellation, and wakes af
       sourceType: 'BOT',
       sourceId: 'bot',
       scheduleMode: 'LOCAL',
+      botOnlySchedule: true,
       telegramScheduledMessageIds: [],
       telegramRemoteStatus: 'NONE',
     });
