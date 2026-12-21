@@ -13,7 +13,6 @@ import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
-import { telegramAiPostingGenerationFailures } from './telegram-ai-posting-generation-outcome';
 import {
   effectiveAutopilotCoverageDays,
   AUTOPILOT_LEASE_MS,
