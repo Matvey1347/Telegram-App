@@ -108,7 +108,10 @@ export class TelegramManagedPostPublisherService {
           workspaceId,
           telegramChannelId: channelId,
           ...(autopilotBotSchedule && {
-            ...editorialDraftWhere({ workspaceId, telegramChannelId: channelId }),
+            ...editorialDraftWhere({
+              workspaceId,
+              telegramChannelId: channelId,
+            }),
             deliveryClaimOwner: null,
           }),
         },
@@ -116,6 +119,7 @@ export class TelegramManagedPostPublisherService {
           _count: { select: { adSalePlacements: true } },
           group: { select: { systemKey: true } },
           mutualPromotionDelivery: { select: { id: true } },
+          ...(autopilotBotSchedule && { botAdLink: { select: { id: true } } }),
         },
       }),
       this.prisma.telegramChannel.findFirst({
@@ -176,7 +180,9 @@ export class TelegramManagedPostPublisherService {
           ),
       });
     }
-    let { _count, group, mutualPromotionDelivery, ...post } = foundPost;
+    const { _count, group, mutualPromotionDelivery, botAdLink, ...initialPost } =
+      foundPost;
+    let post = initialPost;
     let mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
       post.imageUrls,
@@ -239,12 +245,21 @@ export class TelegramManagedPostPublisherService {
           'Scheduled Bot API delivery must use the production bot',
         );
       }
+      const [photo] = mediaItems;
+      const richPhoto =
+        autopilotBotSchedule &&
+        !botAdLink &&
+        mediaItems.length === 1 &&
+        photo.kind === 'PHOTO'
+          ? await this.prepareScheduledRichPhoto(post, scheduleAt, photo)
+          : undefined;
       const scheduled = await persistLocalManagedPostSchedule(
         this.prisma,
         post,
         scheduleAt,
         source,
         autopilotBotSchedule,
+        richPhoto,
       );
       return notifyManagedPostSchedulePersisted(scheduled, scheduleAt);
     }
@@ -383,6 +398,8 @@ export class TelegramManagedPostPublisherService {
         post.scheduleMode === 'LOCAL' &&
         post.botOnlySchedule &&
         post.publishMode === 'RICH_MESSAGE' &&
+        mediaItems.length === 1 &&
+        mediaItems[0].kind === 'PHOTO' &&
         source.sourceType === TelegramSourceType.BOT;
       const render =
         this.telegramManagedPostPresentationService.renderManagedPostText(
@@ -703,5 +720,24 @@ export class TelegramManagedPostPublisherService {
         publicMessage,
       );
     }
+  }
+
+  private async prepareScheduledRichPhoto(
+    post: { workspaceId: string; id: string; text: string | null },
+    scheduleAt: Date,
+    photo: ReturnType<typeof normalizeTelegramPostMediaItems>[number],
+  ) {
+    const presentation = this.telegramManagedPostPresentationService;
+    const text = await presentation.resolveInternalPostLinksForPublish(
+      post.workspaceId,
+      post.id,
+      post.text ?? '',
+      scheduleAt,
+    );
+    const [plainText] = parseTelegramHtml(telegramMarkupToHtml(text));
+    if (plainText.length <= TELEGRAM_CAPTION_LIMIT) return;
+
+    presentation.assertRichPhotoLayout(text, photo);
+    return this.telegramManagedPostMediaStorageService.prepareRichPhoto(photo);
   }
 }

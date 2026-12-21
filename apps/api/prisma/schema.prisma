@@ -6435,6 +6435,8 @@ model TelegramManagedPost {
   sourceWasPremium             Boolean?
   captionLengthMaxUsed         Int?
   messageLengthMaxUsed         Int?
+  /// Links the prepared Rich photo to its original scheduling identity.
+  richSchedulePhotoIdentity    Json?
   publishMode                  String?
   deliveryClaimOwner           String?
   deliveryClaimExpiresAt       DateTime?
