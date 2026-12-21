@@ -1,11 +1,11 @@
 ---
-id: 9459
+id: 9465
 title: AI Posting: «Посты» открывают публикации конкретного отчёта автопилота
 project: nexeloq
 stage: 3
 origin: owner
 status: in_progress
-order: 9459
+order: 9465
 depends: [9432]
 links: https://github.com/Matvey1347/Telegram-App/issues/1368
 ---
