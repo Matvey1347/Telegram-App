@@ -327,6 +327,7 @@ export class TransfersService {
         id,
         workspaceId,
         deletedAt: null,
+        updatedAt: existing.updatedAt,
         fromAccountId: existing.fromAccountId,
         toAccountId: existing.toAccountId,
         fromAmount: existing.fromAmount,
