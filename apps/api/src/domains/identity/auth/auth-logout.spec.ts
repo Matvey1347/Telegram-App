@@ -41,6 +41,7 @@ describe('logout session revocation', () => {
       authService as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     await controller.logout({ sub: 'user-1', email: 'a@example.test' });
     expect(authService.logout).toHaveBeenCalledWith('user-1');

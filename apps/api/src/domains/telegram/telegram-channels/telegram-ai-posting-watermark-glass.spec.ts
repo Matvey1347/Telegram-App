@@ -80,4 +80,19 @@ describe('AI Posting Liquid Glass watermark', () => {
     expect(Array.from(glass.data).every((value) => value > 225)).toBe(false);
     expect(Buffer.compare((await sample(true)).data, glass.data)).toBe(0);
   });
+
+  it('keeps the picture sharp and full size under a thin glass shell instead of a small picture in a big bubble', async () => {
+    const base = await checkerboard(400, 400);
+    const bounds = telegramAiPostingWatermarkBounds(400, 400, 12, 100, 100);
+    const output = await addTelegramAiPostingAvatarWatermark(base, await avatar(), 12, 100, 100, 100);
+    const middleRow = bounds.top + Math.round(bounds.ringSize / 2) - 1;
+    const probe = async (offsetFromCentre: number) =>
+      region(output, bounds.left + Math.round(bounds.ringSize / 2) + offsetFromCentre, middleRow, 2);
+    // 38% of the badge width from the centre is still the picture (the red avatar), not glass.
+    const insidePicture = await probe(-Math.round(bounds.ringSize * 0.38));
+    expect(insidePicture.data[0]).toBeGreaterThan(insidePicture.data[2] + 60);
+    // The very edge of the badge is the glass shell over the photo, not the picture.
+    const shell = await probe(-Math.round(bounds.ringSize / 2) + 1);
+    expect(shell.data[0]).toBeLessThanOrEqual(shell.data[2] + 60);
+  });
 });
