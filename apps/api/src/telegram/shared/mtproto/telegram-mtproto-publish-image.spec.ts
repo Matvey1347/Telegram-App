@@ -1,7 +1,23 @@
 import sharp from 'sharp';
-import { downloadTelegramPublishImage } from '@api/telegram/shared/mtproto/telegram-mtproto-publish-image';
+import {
+  downloadTelegramPublishImage,
+  downloadTelegramPublishMotion,
+} from '@api/telegram/shared/mtproto/telegram-mtproto-publish-image';
+import {
+  fetchPublicMediaResponse,
+  PublicFetchError,
+} from '@api/telegram/shared/core/public-http-fetch';
+
+jest.mock('@api/telegram/shared/core/public-http-fetch', () => ({
+  ...jest.requireActual('@api/telegram/shared/core/public-http-fetch'),
+  fetchPublicMediaResponse: jest.fn(),
+}));
 
 describe('downloadTelegramPublishImage', () => {
+  beforeEach(() => {
+    jest.mocked(fetchPublicMediaResponse).mockReset();
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -18,7 +34,7 @@ describe('downloadTelegramPublishImage', () => {
       .webp()
       .toBuffer();
     const fetchSpy = jest
-      .spyOn(global, 'fetch')
+      .mocked(fetchPublicMediaResponse)
       .mockResolvedValueOnce(
         new Response('blocked', {
           status: 403,
@@ -51,7 +67,7 @@ describe('downloadTelegramPublishImage', () => {
   });
 
   it('does not hide a genuine missing-image response behind the fallback', async () => {
-    jest.spyOn(global, 'fetch').mockResolvedValue(
+    jest.mocked(fetchPublicMediaResponse).mockResolvedValue(
       new Response('missing', {
         status: 404,
         headers: { 'content-type': 'text/plain' },
@@ -64,6 +80,27 @@ describe('downloadTelegramPublishImage', () => {
         0,
       ),
     ).rejects.toThrow('Could not download image 1 (HTTP 404)');
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetchPublicMediaResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a private or loopback image URL with a clear error and no proxy fallback (SSRF)', async () => {
+    jest
+      .mocked(fetchPublicMediaResponse)
+      .mockRejectedValue(new PublicFetchError('HOST_BLOCKED'));
+
+    await expect(
+      downloadTelegramPublishImage('https://127.0.0.1/a.png', 0),
+    ).rejects.toThrow('Image 1 URL points to a private or non-public address');
+    expect(fetchPublicMediaResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a private video/animation URL with a clear error (SSRF)', async () => {
+    jest
+      .mocked(fetchPublicMediaResponse)
+      .mockRejectedValue(new PublicFetchError('HOST_BLOCKED'));
+
+    await expect(
+      downloadTelegramPublishMotion('http://10.0.0.5/v.mp4', 0, 'VIDEO'),
+    ).rejects.toThrow('Media 1 URL points to a private or non-public address');
   });
 });
