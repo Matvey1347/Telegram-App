@@ -1,5 +1,6 @@
 import { BadGatewayException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 
 describe('AI Posting Autopilot channel execution', () => {
@@ -156,6 +157,340 @@ describe('AI Posting Autopilot channel execution', () => {
       ]]);
     },
   );
+
+  const postcardChannels = [
+    { title: '💝 Листівки Привітання щодня 💝', date: '2026-12-23', offset: '+02:00' },
+    { title: '💌 Улюблені листівки 💌', date: '2026-07-23', offset: '+03:00' },
+  ];
+  const neutralEvening = 'Затишного вечора — ніч уже близько! Пісня «На добраніч» звучить тихо.';
+  const wishCases = [
+    ['Добрий вечір 🌙 На добраніч!', 'Доброго вечора 🌙 «На добраніч» — назва пісні.'],
+    ['Доброго вечора! Бажаємо вам спокійної ночі!', 'Доброго вечора 🌙 “На добраніч!” — назва пісні.'],
+    ['Доброго ранку! На 🌙 добраніч!', 'Доброго вечора 🌙 "На добраніч" — назва пісні.'],
+    ['Доброго вечора — доброї ночі!', neutralEvening],
+  ];
+  it.each(postcardChannels.flatMap(({ title, date, offset }) =>
+    wishCases.map(([nightCaption, eveningCaption]) =>
+      [title, date, offset, nightCaption, undefined, eveningCaption],
+    ),
+  ).concat([
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора 🌙 На добраніч!', undefined, neutralEvening],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку! На 🌙 добраніч!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора! Бажаю вам спокійної ночі!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора та приємних снів!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго ранку! На добраніч!', undefined, neutralEvening],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку!', 'Доброї ночі!', neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — доброї ночі!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — 🌙 доброї ночі!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора й спокійної вам ночі!', undefined, neutralEvening],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго вечора й тихої тобі ночі!', undefined, neutralEvening],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброї ночі!', 'Доброго ранку!', neutralEvening],
+  ]))(
+    'schedules compatible postcards for %s on %s (%s), including %s',
+    async (title, date, offset, nightCaption, cardWish, eveningCaption) => {
+      const { service, prisma, calendar, publication, generator } = make();
+      const kyivAt = (hours: string) => new Date(`${date}T${hours}:10:00${offset}`).toISOString();
+      jest.useFakeTimers({ now: new Date(`${date}T00:00:00Z`) });
+      try {
+        prisma.telegramChannel.findFirst.mockResolvedValue({
+          title,
+        });
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+          mode: 'AUTOPILOT', draftExpirationDays: 60,
+          configuration: { rubrics: [{ id: 'day', name: 'Гарного дня' }] },
+        });
+        prisma.telegramManagedPost.count.mockResolvedValue(150);
+        const stock = [
+          {
+            id: 'legacy-photo',
+            text: 'Нехай усе буде добре!',
+            imageUrls: ['legacy-image'],
+            aiPostingGeneration: { modelUsage: {
+              cardWish: 'Гарного дня!',
+              editorialMetadata: { rubric: { name: 'Гарного дня' } },
+            } },
+          },
+          {
+            id: 'legacy-media-item',
+            text: '',
+            imageUrls: ['legacy-media-photo'],
+            mediaItems: [{ kind: 'PHOTO', url: 'legacy-media-photo' }],
+            aiPostingGeneration: { modelUsage: {
+              editorialMetadata: { rubric: { name: 'Тихої ночі' } },
+            } },
+          },
+          {
+            id: 'mixed',
+            text: nightCaption,
+            aiPostingApprovedWithoutEdits: cardWish ? false : undefined,
+            imageUrls: ['stored-image'],
+            aiPostingGeneration: cardWish ? { modelUsage: {
+              cardWish,
+              cardWishImageUrl: 'stored-image',
+              editorialMetadata: { rubric: { name: 'Доброго ранку' } },
+            } } : undefined,
+          },
+          { id: 'morning', text: 'Доброго зимового ранку!', imageUrls: ['morning-image'] },
+          {
+            id: 'occasion', text: 'Бережіть себе!', imageUrls: ['holiday-image'],
+            aiPostingGeneration: { modelUsage: {
+              cardWish: 'Христос воскрес!', cardWishImageUrl: 'holiday-image',
+              editorialMetadata: { rubric: { name: 'Святкові листівки' } },
+            } },
+          },
+          { id: 'day', imageUrls: ['day-image'], text: offset === '+02:00' ? 'Гарного зимового дня!' : 'Гарного дня до самого вечора!' },
+          {
+            id: 'legacy-animation', text: 'Бережіть себе!', imageUrls: [],
+            mediaItems: [{ kind: 'ANIMATION', url: 'old-animation' }],
+            aiPostingGeneration: { modelUsage: {
+              cardWish: 'На добраніч!', cardWishImageUrl: 'old-animation',
+              editorialMetadata: { rubric: { name: 'На добраніч' } },
+            } },
+          },
+          {
+            id: 'evening',
+            text: eveningCaption,
+            imageUrls: ['replacement-image'],
+            aiPostingGeneration: { modelUsage: {
+              cardWish: 'На добраніч!', cardWishImageUrl: 'original-image',
+            } },
+          },
+        ];
+        prisma.telegramManagedPost.findMany
+          .mockImplementationOnce(async ({ where }) => {
+            expect(where).toMatchObject({
+              text: { not: null },
+              imageUrls: { isEmpty: false },
+            });
+            return stock.filter(({ imageUrls }) => imageUrls.length > 0).reverse();
+          })
+          .mockResolvedValue([{ id: 'new', text: 'Бережіть себе!', imageUrls: ['new-image'], mediaItems: [{ kind: 'PHOTO', url: 'new-image' }], aiPostingGeneration: { modelUsage: {
+            cardWish: 'Гарного дня!', cardWishImageUrl: 'new-image',
+          } } }]);
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: [
+            ...['09', '12', '13', '16', '17', '20'].map((hour) => ({
+              ...slot(2), scheduledAt: kyivAt(hour), timezone: 'Europe/Warsaw',
+            })),
+            { ...slot(2, 'AD'), scheduledAt: kyivAt('12') },
+            { ...slot(2, 'VP'), scheduledAt: kyivAt('17') },
+            { ...slot(2), scheduledAt: kyivAt('21') },
+          ],
+        });
+
+        await service.run('workspace', 'channel', 'run', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([
+          ['morning', kyivAt('09')],
+          ['occasion', kyivAt('12')],
+          ['day', kyivAt('13')],
+          ['evening', kyivAt('17')],
+          ['mixed', kyivAt('20')],
+          ['new', kyivAt('16')],
+        ]);
+        expect(generator.generate.mock.calls).toEqual([
+          ['owner', 'channel', 1, 'AUTOMATIC', 'run', undefined, undefined, undefined, undefined, ['day']],
+        ]);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['enabled', 'disabled', 'unconfigured'])(
+    'keeps vacancies open when recovery makes no progress (%s)',
+    async (recovery) => {
+      const { service, prisma, calendar, publication, generator } = make();
+      const scheduledAt = '2026-12-22T18:10:00.000Z';
+      jest.useFakeTimers({ now: new Date('2026-12-21T00:00:00Z') });
+      try {
+        prisma.telegramChannel.findFirst.mockResolvedValue({
+          title: 'Улюблені листівки',
+        });
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+          mode: 'AUTOPILOT', draftExpirationDays: 60,
+          configuration: { rubrics: recovery === 'unconfigured' ? [] : [
+            { id: 'night', name: 'Тихої ночі' },
+          ] },
+        });
+        if (recovery === 'disabled') prisma.aiWorkspaceConfig.findUnique.mockResolvedValue(null);
+        prisma.telegramManagedPost.count.mockResolvedValue(150);
+        prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'incompatible', text: 'Гарного дня!' }]);
+        generator.generate.mockReset().mockResolvedValue({ generated: [], failures: [] });
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: Array.from({ length: 20 }, (_, days) => ({
+            ...slot(2), scheduledAt: new Date(Date.parse(scheduledAt) + days * 86_400_000).toISOString(),
+          })),
+        });
+
+        const result = await service.run('workspace', 'channel', 'run', 'worker');
+        expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+        expect(generator.generate.mock.calls.map((args) => args[2])).toEqual(recovery === 'enabled' ? [4] : []);
+        expect(result).toMatchObject({ scheduled: 0, refillThrough: expect.any(String), nextCheckHours: 24 });
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['empty', 'mismatch', 'quota', 'repetition', 'lease-lost'])(
+    'handles targeted refill across dayparts after a first batch with %s',
+    async (outcome) => {
+      const { service, prisma, calendar, publication, generator, testRuns } = make();
+      const now = new Date('2026-12-21T00:00:00Z');
+      jest.useFakeTimers({ now });
+      try {
+        const morning = { ...slot(0), scheduledAt: '2026-12-21T07:10:00.000Z' };
+        const night = { ...slot(0), scheduledAt: '2026-12-21T18:10:00.000Z' };
+        const laterMornings = [22, 23, 24].map((day) => ({
+          ...morning, scheduledAt: `2026-12-${day}T07:10:00.000Z`,
+        }));
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: [morning, night, ...laterMornings],
+        });
+        const rubrics = [
+          { id: 'morning', name: 'Доброго ранку' },
+          { id: 'night', name: 'Доброї ночі' },
+        ];
+        prisma.telegramChannel.findFirst.mockResolvedValue({
+          title: 'Улюблені листівки',
+        });
+        const configuration = {
+          rubrics, autopilotStockTarget: 250, autopilotCoverageDays: 30,
+          autopilotScheduleViaBot: true,
+        };
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+          mode: 'AUTOPILOT', draftExpirationDays: 60, configuration,
+        });
+        const stock: { id: string; text: string; imageUrls: string[]; aiPostingGeneration: object }[] = [];
+        prisma.telegramManagedPost.findMany.mockImplementation(async ({ where }) =>
+          stock.filter((draft) => !where.id.notIn.includes(draft.id)),
+        );
+        const outputs = [
+          { id: 'wrong', wish: 'Гарного дня!', rubric: rubrics[0] },
+          { id: 'night', wish: 'Доброї ночі!', rubric: rubrics[1] },
+          { id: 'replacement', wish: 'Доброго ранку!', rubric: rubrics[0] },
+        ];
+        generator.generate.mockReset().mockImplementation(async () => {
+          const index = generator.generate.mock.calls.length - 1;
+          if (index === 0 && (outcome === 'repetition' || outcome === 'lease-lost')) {
+            if (outcome === 'lease-lost')
+              prisma.telegramAiPostingSettings.findFirst.mockResolvedValue(null);
+            throw new BadGatewayException('AI_POSTING_TOPIC_REPETITION');
+          }
+          if (index === 0 && outcome !== 'mismatch') {
+            throw new BadGatewayException({
+              code: 'AI_POSTING_NO_DRAFTS_CREATED',
+              failures: [{ code: outcome === 'quota'
+                ? 'AI_POSTING_BUDGET_EXHAUSTED'
+                : 'AI_POSTING_IMAGE_PROVIDER_FAILED' }],
+            });
+          }
+          const { rubric } = outputs[index];
+          return {
+            runId: String(index),
+            version: 1,
+            failures: [],
+            generated: [{ imageUrl: 'stored-image', mediaReadiness: 'READY', editorialMetadata: { rubric } }],
+          };
+        });
+        testRuns.reviewPublication.mockReset().mockImplementation(
+          async (_user, _channel, runId, _index, version, action) => {
+            if (action === 'approve') return { version: version + 1 };
+            const { id, wish, rubric } = outputs[Number(runId)];
+            const imageUrl = `stored-image-${id}`;
+            stock.push({ id, text: wish, imageUrls: [imageUrl], aiPostingGeneration: { modelUsage: {
+              cardWish: wish, cardWishImageUrl: imageUrl, editorialMetadata: { rubric },
+            } } });
+            return { version: version + 1, publications: [{ savedPostId: id }] };
+          },
+        );
+
+        const first = await service.run('workspace', 'channel', 'first', 'worker');
+
+        expect(first.targetCoverageDays).toBe(30);
+        expect(calendar.occurrencesByChannels).toHaveBeenCalledWith(
+          'owner', expect.objectContaining({ to: '2027-01-20T00:00:00.000Z' }),
+        );
+        expect(prisma.telegramAiPostingAutopilotStage.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            stage: 'GENERATE_DRAFTS', metadata: { requested: 4, stockTarget: 250 },
+          }),
+        });
+        if (outcome === 'lease-lost') {
+          expect(generator.generate).toHaveBeenCalledTimes(1);
+          expect(first.status).toBe('STOPPED');
+          return;
+        }
+        if (outcome === 'quota') {
+          expect(generator.generate).toHaveBeenCalledTimes(1);
+          expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+          expect(first.errors).toContain('AI_BUDGET_OR_QUOTA');
+          return;
+        }
+
+        expect(generator.generate.mock.calls.map((args) => [args[2], args[9]])).toEqual([
+          [3, ['morning']], [1, ['night']],
+        ]);
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([['night', night.scheduledAt]]);
+        expect(first).toMatchObject({ scheduled: 1, nextCheckHours: outcome === 'mismatch' ? 2 : 6 });
+
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: [morning, { ...night, state: 'OCCUPIED' }, ...laterMornings],
+        });
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+          mode: 'AUTOPILOT', draftExpirationDays: 60, configuration, autopilotLastSummary: first,
+        });
+        stock.splice(stock.findIndex((draft) => draft.id === 'night'), 1);
+        await service.run('workspace', 'channel', 'retry', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([
+          ['night', night.scheduledAt], ['replacement', morning.scheduledAt],
+        ]);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('matches an assigned slot on the next Kyiv day', async () => {
+    const { service, prisma, calendar, publication } = make();
+    const now = new Date('2026-07-22T22:30:00Z');
+    jest.useFakeTimers({ now });
+    try {
+      const assigned = [{ id: 'morning', title: 'Card', kind: 'CONTENT', time: '20:10', isActive: true }];
+      const actualCalendar = new TelegramPublicationSchedulesService({
+        workspace: { findUnique: jest.fn().mockResolvedValue({ timezone: 'Pacific/Honolulu' }) },
+        telegramChannel: { findMany: jest.fn().mockResolvedValue([{ id: 'channel' }]) },
+        telegramChannelPublicationScheduleAssignment: {
+          findMany: jest.fn().mockResolvedValue([{ channelId: 'channel', selectionMode: 'FULL', selectedSlots: [], schedule: { slots: assigned } }]),
+        },
+        telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+        telegramPost: { findMany: jest.fn().mockResolvedValue([]) },
+        telegramAdSalePlacement: { findMany: jest.fn().mockResolvedValue([]) },
+        crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
+      } as never, { resolveWorkspaceIdForUser: async () => 'workspace' } as never, {} as never);
+      calendar.occurrencesByChannels.mockImplementation((userId, query) => actualCalendar.occurrencesByChannels(userId, {
+        ...query, to: '2026-07-23T09:00:00Z',
+      }));
+      prisma.telegramChannel.findFirst.mockResolvedValue({ title: 'Улюблені листівки' });
+      prisma.telegramManagedPost.count.mockResolvedValue(150);
+      prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'morning-draft', text: 'Доброго ранку!' }]);
+
+      await service.run('workspace', 'channel', 'run', 'worker');
+      expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+        [id, dto.publicationSlotId, dto.scheduledAt],
+      )).toEqual([['morning-draft', 'morning', '2026-07-23T06:10:00.000Z']]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it('reuses verified drafts before generating and schedules only empty content slots from the assigned plan', async () => {
     const { service, prisma, generator, testRuns, publication } = make();
@@ -323,7 +658,9 @@ describe('AI Posting Autopilot channel execution', () => {
 
   it.each([
     { override: undefined, target: 150, threshold: 100 },
+    { override: 200, target: 200, threshold: 133 },
     { override: 225, target: 225, threshold: 150 },
+    { override: 250, target: 250, threshold: 166 },
   ])(
     'tops stock up to $target and stays idle at $threshold',
     async ({ override, target, threshold }) => {

@@ -20,6 +20,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     $executeRaw: jest.fn().mockResolvedValue(0),
     telegramChannel: { findFirst: jest.fn() },
     telegramPost: { findMany: jest.fn() },
+    telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
     telegramAiPostingSettings: {
       findFirst: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -185,6 +186,35 @@ describe('TelegramAiPostingGeneratorService', () => {
       searchQuery: expect.stringContaining('Jane Austen portrait'),
       searchDescription: 'Locate a real photograph of the named author',
     }));
+  });
+
+  it('plans automatic postcard recovery with the requested editorial rubric', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Улюблені листівки' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: {
+        language: 'uk', imageMode: 'ai',
+        rubrics: [{ id: 'day', name: 'Гарного дня' }, { id: 'night', name: 'Солодких снів' }],
+      },
+      configurationVersion: 1,
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'uk' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    gateway.execute.mockImplementation(({ category }) => ({
+      operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+      result: { reply: category === 'TELEGRAM_POSTING_PLAN'
+        ? '{"topics":["Солодких снів під тихим небом"]}'
+        : category === 'TELEGRAM_POSTING_REVIEW' ? '{"approved":true,"reasons":[]}'
+          : '{"title":"Солодких снів","text":"Солодких снів! Нехай ніч принесе спокій 🌙"}' },
+    }));
+    images.resolve.mockResolvedValue({ image: { url: 'https://media.example/card.jpg' }, readiness: 'READY' });
+
+    const result = await service.generate(
+      'user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot', undefined, undefined, undefined, undefined, ['night'],
+    );
+    expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
   it('repairs an overlong short vote without losing its reaction choices or media brief', async () => {
