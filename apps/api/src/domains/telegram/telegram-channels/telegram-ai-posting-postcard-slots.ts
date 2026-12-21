@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import type { TelegramPublicationSlotOccurrence } from '@telegram-system/shared';
+import { normalizeTelegramPostMediaItems, type TelegramPublicationSlotOccurrence } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { DEFAULT_AUTOPILOT_STOCK_TARGET } from './telegram-ai-posting-autopilot-policy';
 import { HOLIDAY_POSTCARD_RUBRIC } from './telegram-ai-posting-postcard-calendar';
@@ -35,10 +35,20 @@ function jsonObject(value: Prisma.JsonValue | undefined) {
 }
 
 const nightWish =
-  /^(?:(?:на )?добраніч|(?:тиху|спокійну|мирну|гарну|затишну|добру)(?: (?:вам|тобі))? ніч|(?:тихої|мирної|доброї|спокійної|гарної|затишної)(?: (?:вам|тобі))? ночі|(?:солодких|добрих|гарних|спокійних|приємних)(?: (?:вам|тобі))? снів)(?!\p{L})/u;
+  /^(?:бажаю (?:(?:вам|тобі) )?)?(?:(?:на )?добраніч|(?:тиху|спокійну|мирну|гарну|затишну|добру)(?: (?:вам|тобі))? ніч|(?:тихої|мирної|доброї|спокійної|гарної|затишної)(?: (?:вам|тобі))? ночі|(?:солодких|добрих|гарних|спокійних|приємних)(?: (?:вам|тобі))? снів)(?!\p{L})/u;
 
 function normalizeGreeting(part: string) {
   return part.replace(/^[^\p{L}]+/u, '').replace(/\s+/gu, ' ').trim();
+}
+
+function hasNightWish(phrase: string) {
+  const openingGreeting =
+    /^(?:доброго|гарного|мирного|затишного|спокійного|чудового)(?: \p{L}+){0,3}? (?:ранку|дня|вечора)(?: (?:та|й|і))? /u;
+  const clauses = [phrase, ...phrase.split(/[,;\/–—-]|\s(?:та|й|і)\s/u)];
+  return clauses.some((clause) => {
+    const words = clause.normalize('NFC').replace(/[^\p{L}]+/gu, ' ').trim();
+    return nightWish.test(words.replace(openingGreeting, ''));
+  });
 }
 
 function greetingDaypart(value: string): Daypart | undefined {
@@ -49,12 +59,7 @@ function greetingDaypart(value: string): Daypart | undefined {
     .filter(Boolean);
   const greeting = greetings[0] ?? '';
   const evening = /вечір|вечора|вечору/u.test(greeting);
-  // Check standalone wishes independently of the caption's first greeting.
-  if (greetings.some((phrase) =>
-    phrase
-      .split(/\s*(?:\/|,|[-–—]|\s(?:та|й|і)\s)\s*/u)
-      .some((part) => nightWish.test(normalizeGreeting(part))),
-  )) return 'night';
+  if (greetings.some(hasNightWish)) return 'night';
   const daytime =
     /^(?:доброго|гарного|мирного|благословенного|чудового)(?: [\p{L}]+){0,3} дня|^добрий день|^чудового настрою/u;
   const occasion =
@@ -123,6 +128,7 @@ export async function matchAutopilotPostcardSlots(
       id: true,
       text: true,
       imageUrls: true,
+      mediaItems: true,
       aiPostingApprovedWithoutEdits: true,
       aiPostingGeneration: { select: { modelUsage: true } },
     },
@@ -139,9 +145,9 @@ export async function matchAutopilotPostcardSlots(
     const rubric = unedited
       ? jsonObject(jsonObject(usage?.editorialMetadata)?.rubric)?.name
       : undefined;
-    const wishMatchesImage = typeof usage?.cardWishImageUrl === 'string'
-      ? draft.imageUrls.includes(usage.cardWishImageUrl)
-      : unedited;
+    const photos = normalizeTelegramPostMediaItems(draft.mediaItems, draft.imageUrls)
+      .filter(({ kind }) => kind === 'PHOTO');
+    const wishMatchesImage = photos.some(({ url }) => url === usage?.cardWishImageUrl);
     const wish = wishMatchesImage && typeof usage?.cardWish === 'string' ? usage.cardWish : '';
     const caption = telegramAiPostingVisibleText(draft.text ?? '');
     const letteringDaypart = greetingDaypart(wish);
@@ -152,15 +158,14 @@ export async function matchAutopilotPostcardSlots(
         : (letteringDaypart ?? captionDaypart);
     const editorialDaypart =
       typeof rubric === 'string' ? rubricDaypart(rubric) : undefined;
-    // The saved greeting describes the image. An older explicit rubric can supply
-    // missing evidence, but contradictory evidence leaves the draft in stock.
+    // A rubric alone cannot establish what an existing photo says.
     const conflictingRubric =
       !letteringDaypart &&
       greeting &&
       editorialDaypart &&
       greeting !== editorialDaypart;
     if (conflictingRubric && greeting !== 'night') continue;
-    const daypart = greeting ?? editorialDaypart;
+    const daypart = greeting ?? (photos.length === 0 ? editorialDaypart : undefined);
     if (daypart) stock[daypart].push(draft.id);
   }
   return slots.flatMap((slot) => {

@@ -159,6 +159,9 @@ describe('AI Posting Autopilot channel execution', () => {
   );
 
   it.each([
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора 🌙 На добраніч!', undefined],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку! На 🌙 добраніч!', undefined],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора! Бажаю вам спокійної ночі!', undefined],
     ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора та приємних снів!', undefined],
     ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго ранку! На добраніч!', undefined],
     ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку!', 'Доброї ночі!'],
@@ -183,7 +186,23 @@ describe('AI Posting Autopilot channel execution', () => {
         });
         prisma.telegramManagedPost.count.mockResolvedValue(150);
         const stock = [
-          { id: 'legacy-photo', title: 'Гарного дня!', text: '' },
+          {
+            id: 'legacy-photo',
+            text: 'Нехай усе буде добре!',
+            imageUrls: ['legacy-image'],
+            aiPostingGeneration: { modelUsage: {
+              cardWish: 'Гарного дня!',
+              editorialMetadata: { rubric: { name: 'Гарного дня' } },
+            } },
+          },
+          {
+            id: 'legacy-media-item',
+            text: 'Бережіть себе!',
+            mediaItems: [{ kind: 'PHOTO', url: 'legacy-media-photo' }],
+            aiPostingGeneration: { modelUsage: {
+              editorialMetadata: { rubric: { name: 'Тихої ночі' } },
+            } },
+          },
           {
             id: 'mixed',
             text: nightCaption,
@@ -202,7 +221,7 @@ describe('AI Posting Autopilot channel execution', () => {
           { id: 'day', text: offset === '+02:00' ? 'Гарного зимового дня!' : 'Гарного дня до самого вечора!' },
           {
             id: 'evening',
-            text: 'Затишного вечора — ніч уже близько!',
+            text: 'Затишного вечора — ніч уже близько! Пісня «На добраніч» звучить тихо.',
             imageUrls: ['replacement-image'],
             aiPostingGeneration: { modelUsage: {
               cardWish: 'На добраніч!', cardWishImageUrl: 'original-image',
@@ -211,8 +230,8 @@ describe('AI Posting Autopilot channel execution', () => {
         ];
         prisma.telegramManagedPost.findMany
           .mockResolvedValueOnce([...stock].reverse())
-          .mockResolvedValue([{ id: 'new', text: 'Гарного дня! Хай до ночі буде мирно.', aiPostingGeneration: { modelUsage: {
-            cardWish: 'Гарного дня!',
+          .mockResolvedValue([{ id: 'new', text: 'Бережіть себе!', mediaItems: [{ kind: 'PHOTO', url: 'new-image' }], aiPostingGeneration: { modelUsage: {
+            cardWish: 'Гарного дня!', cardWishImageUrl: 'new-image',
           } } }]);
         calendar.occurrencesByChannels.mockResolvedValue({
           channel: [
