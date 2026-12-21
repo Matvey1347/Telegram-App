@@ -192,6 +192,36 @@ describe("ChannelEconomicsSummary", () => {
     ]);
   });
 
+  it.each([
+    [{ BOT: 0, MTPROTO: 1, UNKNOWN: 0 }, "Content scheduled via MTProto"],
+    [{ BOT: 1, MTPROTO: 1, UNKNOWN: 0 }, "Content scheduled via Bot API + MTProto"],
+    [{ BOT: 1, MTPROTO: 0, UNKNOWN: 1 }, "Content scheduled via Bot API + unknown"],
+    [{ BOT: 0, MTPROTO: 0, UNKNOWN: 0 }, "No content scheduled"],
+  ])("shows Autopilot and scheduled transport together (%j)", (scheduledTransports, label) => {
+    render(<ChannelEconomicsSummary channel={{
+      id: "channel-1",
+      title: "Channel",
+      preview: {
+        financialSummary: {},
+        bookingSchedule: {
+          draftTotal: 7,
+          aiPosting: { autopilot: "ON", newAutopilotPostsRequireBot: true, scheduledTransports },
+        },
+      },
+    } as TelegramChannel} />);
+
+    expect(screen.getByText("Autopilot on")).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByText("Bot API for new Autopilot posts")).toBeInTheDocument();
+    expect(screen.getByLabelText("Drafts").parentElement).toHaveTextContent("7");
+  });
+
+  it("keeps the existing indicators for older Resources responses", () => {
+    render(<ChannelEconomicsSummary channel={{ id: "channel-1", title: "Channel" } as TelegramChannel} />);
+    expect(screen.getByLabelText("Drafts")).toBeInTheDocument();
+    expect(screen.queryByText(/Autopilot/)).not.toBeInTheDocument();
+  });
+
   it("shows independent subscriber and view trends and expands channel dynamics", async () => {
     render(
       <ChannelEconomicsSummary

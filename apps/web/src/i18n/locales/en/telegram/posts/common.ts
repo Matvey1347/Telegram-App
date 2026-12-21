@@ -1,6 +1,13 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "telegram.posts.resources.autopilotOn": "Autopilot on",
+  "telegram.posts.resources.autopilotReview": "Autopilot review mode",
+  "telegram.posts.resources.autopilotOff": "Autopilot off",
+  "telegram.posts.resources.botNewPosts": "Bot API for new Autopilot posts",
+  "telegram.posts.resources.scheduledVia": "Content scheduled via {transport}",
+  "telegram.posts.resources.emptyQueue": "No content scheduled",
+  "telegram.posts.resources.unknownTransport": "unknown",
   "telegram.posts.title": "Telegram posts",
   "telegram.posts.subtitle":
     "Create drafts, publish now, or schedule directly in Telegram",

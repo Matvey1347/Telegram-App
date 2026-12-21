@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import {
   CalendarCheck2,
+  CircleCheck,
   Eye,
   FilePenLine,
   UserCheck,
@@ -130,6 +131,22 @@ export function ChannelEconomicsSummary({
     channel.preview?.bookingSchedule,
   );
   const draftTotal = channel.preview?.bookingSchedule?.draftTotal ?? 0;
+  const aiPosting = channel.preview?.bookingSchedule?.aiPosting;
+  const autopilotStatus = aiPosting?.autopilot === "ON"
+    ? i18n?.t("telegram.posts.resources.autopilotOn") ?? "Autopilot on"
+    : aiPosting?.autopilot === "REVIEW"
+      ? i18n?.t("telegram.posts.resources.autopilotReview") ?? "Autopilot review mode"
+      : i18n?.t("telegram.posts.resources.autopilotOff") ?? "Autopilot off";
+  const transports = aiPosting?.scheduledTransports;
+  const transport = [
+    transports?.BOT ? "Bot API" : null,
+    transports?.MTPROTO ? "MTProto" : null,
+    transports?.UNKNOWN ? i18n?.t("telegram.posts.resources.unknownTransport") ?? "unknown" : null,
+  ].filter(Boolean).join(" + ");
+  const queueStatus = transport
+    ? i18n?.t("telegram.posts.resources.scheduledVia", { transport }) ?? `Content scheduled via ${transport}`
+    : i18n?.t("telegram.posts.resources.emptyQueue") ?? "No content scheduled";
+
 
   const operationalStatus = (
     <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-neutral-400">
@@ -144,6 +161,19 @@ export function ChannelEconomicsSummary({
         <FilePenLine size={14} className="text-sky-300" aria-label="Drafts" />
         <strong className="font-semibold text-white">{draftTotal}</strong>
       </span>
+      {aiPosting ? (
+        <>
+          <span className="inline-flex items-center gap-1">
+            {aiPosting.autopilot === "ON" ? <CircleCheck size={14} className="text-emerald-400" aria-hidden /> : null}
+            {autopilotStatus}
+          </span>
+          <span>{queueStatus}</span>
+          {aiPosting.newAutopilotPostsRequireBot ? (
+            <span>{i18n?.t("telegram.posts.resources.botNewPosts") ?? "Bot API for new Autopilot posts"}</span>
+          ) : null}
+        </>
+      ) : null}
+
     </span>
   );
 
