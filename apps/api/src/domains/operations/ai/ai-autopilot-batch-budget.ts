@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type AiOperation } from '@prisma/client';
 
 export const AUTOPILOT_BATCH_BUDGETS = {
   STANDARD: { groupCents: 800, channelCents: 800, dispatchableShare: '0.75' },
@@ -7,6 +7,7 @@ export const AUTOPILOT_BATCH_BUDGETS = {
 } as const;
 export type AutopilotBatchBudgetPolicy = keyof typeof AUTOPILOT_BATCH_BUDGETS;
 export const AUTOPILOT_BATCH_RUN_PREFIX = 'manual-batch-';
+export const CAPPED_AUTOPILOT_RESPONSES_MODEL = 'gpt-5.4-mini-2026-03-17';
 const BATCH_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const DAY_MS = 86_400_000;
 
@@ -22,13 +23,21 @@ export function batchGroupBudgetKey(workspaceId: string, batchId: string) {
   return batchBudgetKey(workspaceId, `BATCH_GROUP:${batchId}`);
 }
 
-export async function reserveAutopilotBatchOperation(
+export async function closeAutopilotBatchGroup(tx: Prisma.TransactionClient, operation: AiOperation) {
+  const snapshot = operation.configurationSnapshot as { autopilotBatchId?: unknown } | null;
+  if (validAutopilotBatchId(snapshot?.autopilotBatchId))
+    await tx.aiBudgetPeriod.updateMany({
+      where: batchGroupBudgetKey(operation.workspaceId, snapshot.autopilotBatchId),
+      data: { periodEnd: new Date() },
+    });
+}
+
+export async function readOpenAutopilotBatch(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   channelId: string,
   runId: string,
   leaseOwner: string | undefined,
-  cost: Prisma.Decimal,
   deadlineAt: Date,
 ) {
   if (!leaseOwner) throw new ConflictException('AI_BATCH_BUDGET_LEASE_LOST');
@@ -69,6 +78,21 @@ export async function reserveAutopilotBatchOperation(
   if (!group || group.periodEnd <= now)
     throw new ConflictException('AI_BATCH_BUDGET_UNAVAILABLE');
   const ceiling = new Prisma.Decimal(cents).div(100).mul(limits.dispatchableShare);
+  return { batchId, bucket, ceiling };
+}
+
+export async function reserveAutopilotBatchOperation(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+  leaseOwner: string | undefined,
+  cost: Prisma.Decimal,
+  deadlineAt: Date,
+) {
+  const { batchId, bucket, ceiling } = await readOpenAutopilotBatch(
+    tx, workspaceId, channelId, runId, leaseOwner, deadlineAt,
+  );
   if (bucket.spent.add(bucket.reserved).add(cost).gt(ceiling))
     throw new ConflictException('AI_BUDGET_EXHAUSTED');
   await tx.aiBudgetPeriod.update({

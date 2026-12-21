@@ -5,7 +5,7 @@ import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting
 const allocation = { batchId: '01234567-89ab-4def-8123-456789abcdef', spendLimitCents: 200 };
 
 describe('AI Posting Autopilot activation', () => {
-  function setup(postingCappedBatchEnabled = true, approval: AutopilotBatchBudgetPolicy | 'DENIED' = 'STANDARD') {
+  function setup(postingCappedBatchEnabled = true, approval: AutopilotBatchBudgetPolicy | 'DENIED' | 'DAILY_MEDIA_BLOCKED' = 'STANDARD') {
     const settings = {
       configuration: { topic: 'Editorial idea', audience: 'Readers' },
       configurationVersion: 2,
@@ -20,7 +20,7 @@ describe('AI Posting Autopilot activation', () => {
         create: jest.fn(), update: jest.fn(),
       },
       telegramChannel: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'channel' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'channel', title: 'Жіноча сила🍃' }),
       },
       telegramAiPostingSettings: {
         findFirst: jest.fn().mockResolvedValue(settings),
@@ -199,6 +199,21 @@ describe('AI Posting Autopilot activation', () => {
       .rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_INVALID');
     await expect(setup(true, 'APPROVED_18_USD').service.requestBatch('user', 'channel', { ...request, count: 250 }))
       .resolves.toMatchObject({ queued: true, count: 250 });
+  });
+
+  it('refuses Daily and misbound channels before allocating any approved money', async () => {
+    const daily = setup(true, 'DAILY_MEDIA_BLOCKED');
+    const dto = { ...allocation, count: 180, spendLimitCents: 900 };
+    await expect(daily.service.requestBatch('user', 'channel', dto))
+      .rejects.toThrow('AI_POSTING_BATCH_POSTCARD_UNSUPPORTED');
+    expect(daily.prisma.aiBudgetPeriod.upsert).not.toHaveBeenCalled();
+    const wrong = setup(true, 'APPROVED_18_USD');
+    wrong.prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel', title: 'Other' });
+    await expect(wrong.service.requestBatch('user', 'channel', dto))
+      .rejects.toThrow('AI_POSTING_BATCH_APPROVAL_REQUIRED');
+    expect(wrong.prisma.aiBudgetPeriod.upsert).not.toHaveBeenCalled();
+    await expect(setup(true, 'APPROVED_18_USD').service.requestBatch('user', 'channel', { ...dto, spendLimitCents: 899 }))
+      .rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
   });
 
   it('rejects a channel allocation that would exceed the shared eight dollars', async () => {

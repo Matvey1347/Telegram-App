@@ -1,3 +1,4 @@
+import { AUTOPILOT_BATCH_RUN_PREFIX, closeAutopilotBatchGroup } from './ai-autopilot-batch-budget';
 import {
   BadRequestException,
   ConflictException,
@@ -66,13 +67,21 @@ export class AiSettlementService {
         : outcome.webSearchCalls === undefined || !tokenCost ? null
           : tokenCost.plus(new Prisma.Decimal(price.webSearchCallUsd).mul(outcome.webSearchCalls));
       const knownNotSent = !outcome.generationStarted;
+      const snapshot = fresh.configurationSnapshot as { maxInputTokens?: number; maxOutputTokens?: number } | null;
+      const exceededProviderBounds = !knownNotSent &&
+        fresh.aiPostingAutopilotRunId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX) &&
+        ((outcome.providerModel !== null && !modelCompatible) ||
+          (outcome.usage?.inputTokens ?? 0) > (snapshot?.maxInputTokens ?? 0) ||
+          (outcome.usage?.outputTokens ?? 0) > (snapshot?.maxOutputTokens ?? 0));
+      if (exceededProviderBounds && !actualCost?.gt(fresh.reservedCost))
+        await closeAutopilotBatchGroup(tx, fresh);
       const notSentWithoutError = Boolean(
         durableVersion && knownNotSent && !outcome.errorCategory,
       );
       const resolved =
         !outputUnavailable && (actualCost !== null || knownNotSent);
       const status = resolved
-        ? outcome.errorCategory || notSentWithoutError
+        ? outcome.errorCategory || notSentWithoutError || exceededProviderBounds
           ? 'FAILED'
           : 'SUCCEEDED'
         : 'UNKNOWN';
@@ -104,7 +113,9 @@ export class AiSettlementService {
           providerModel: outcome.providerModel,
           providerRequestId: outcome.providerRequestId,
           errorCategory:
-            (outputUnavailable
+            (exceededProviderBounds
+              ? 'AI_BATCH_BUDGET_PROVIDER_LIMIT_VIOLATION'
+              : outputUnavailable
               ? 'RESULT_UNAVAILABLE'
               : notSentWithoutError
                 ? 'PROVIDER_NOT_DISPATCHED'

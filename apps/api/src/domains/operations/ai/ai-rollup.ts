@@ -1,4 +1,4 @@
-import { AUTOPILOT_BATCH_RUN_PREFIX, batchBudgetKey, batchGroupBudgetKey, validAutopilotBatchId } from './ai-autopilot-batch-budget';
+import { AUTOPILOT_BATCH_RUN_PREFIX, batchBudgetKey, closeAutopilotBatchGroup } from './ai-autopilot-batch-budget';
 import { Prisma, type AiOperation } from '@prisma/client';
 import { budgetPeriods } from './ai-pricing';
 
@@ -89,12 +89,7 @@ export async function settleAiBuckets(
       await tx.aiBudgetPeriod.updateMany({ where: key, data });
     else
       await tx.aiBudgetPeriod.update({ where: { workspaceId_scope_period_periodStart: key }, data });
-    const batchId = (operation.configurationSnapshot as { autopilotBatchId?: unknown } | null)?.autopilotBatchId;
-    if (overrun && validAutopilotBatchId(batchId))
-      await tx.aiBudgetPeriod.updateMany({
-        where: batchGroupBudgetKey(operation.workspaceId, batchId),
-        data: { periodEnd: new Date() },
-      });
+    if (overrun) await closeAutopilotBatchGroup(tx, operation);
   }
   const scopes = [
     'WORKSPACE',

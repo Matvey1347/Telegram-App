@@ -247,6 +247,31 @@ describe('AI locked admission and settlement', () => {
     return { h, request, bucket, key, group };
   }
 
+  it('rejects a priced alias for capped dispatch', async () => {
+    const { h, request, bucket, key } = manualBatch();
+    h.config.modelId = 'gpt-6-luna';
+    h.buckets.set(key, bucket);
+    await expect(h.admission.admit(request())).rejects.toThrow('AI_BATCH_BUDGET_MODEL_UNSUPPORTED');
+    expect(h.operations).toHaveLength(0);
+  });
+
+  it('closes the group for out-of-bound provider usage even when the reported charge fits', async () => {
+    const { h, request, bucket, key, group } = manualBatch();
+    h.buckets.set(key, bucket);
+    const { operation } = await h.admission.admit(request());
+    const settled = await h.settlement.settle(operation, {
+      usage: {
+        inputTokens: 10, outputTokens: 1001, cachedInputTokens: 0, cacheWriteTokens: 0,
+        reasoningTokens: 0, totalTokens: 1011,
+      },
+      generationStarted: true, errorCategory: null, providerModel: operation.model, providerRequestId: 'test',
+    });
+    expect(settled.status).toBe('FAILED');
+    expect(settled.errorCategory).toBe('AI_BATCH_BUDGET_PROVIDER_LIMIT_VIOLATION');
+    expect(settled.actualCost?.lt(operation.reservedCost)).toBe(true);
+    expect(group.periodEnd.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
   it('requires a persisted allocation even on an unlimited workspace and refuses unbounded search', async () => {
     const { h, request, bucket, key } = manualBatch();
     await expect(h.admission.admit(request())).rejects.toThrow('AI_BATCH_BUDGET_UNAVAILABLE');

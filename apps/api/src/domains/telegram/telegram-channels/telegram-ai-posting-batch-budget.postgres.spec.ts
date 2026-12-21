@@ -4,6 +4,8 @@ import { PrismaClient } from '@prisma/client';
 import { AiAdmissionService, type AiExecutionRequest } from '../../operations/ai/ai-admission.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
+import { AiProvider } from '../../operations/ai/ai-provider';
+import { AiSettlementService } from '../../operations/ai/ai-settlement.service';
 import { AiModelRegistry } from '../../operations/ai/ai-model-registry';
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 
@@ -13,8 +15,8 @@ const integration = connectionString ? describe : describe.skip;
 integration('manual Autopilot batch allocations in PostgreSQL', () => {
   it.each([
     { total: '8', slice: 300, count: 10, spentBeforeCall: '2.2395', approved: false },
-    { total: '18', slice: 900, count: 180, spentBeforeCall: '7.8645', approved: true },
-  ])('caps competing allocations at $$total and gates the last provider reservation', async ({
+    { total: '9', slice: 900, count: 80, spentBeforeCall: '7.8645', approved: true },
+  ])('accounts for $$total of permitted slices and guards paid dispatch', async ({
     total, slice, count, spentBeforeCall, approved,
   }) => {
     if (new URL(connectionString!).hostname !== '127.0.0.1')
@@ -23,8 +25,8 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
     const workspaceId = randomUUID();
     try {
       await prisma.workspace.create({ data: { id: workspaceId, name: 'Batch budget QA' } });
-      const channels = await Promise.all(['One', 'Two', 'Three'].map(async (title) => {
-        const channel = await prisma.telegramChannel.create({ data: { workspaceId, title } });
+      const channels = await Promise.all(['Листівки привітання щодня', 'Жіноча сила🍃', 'Улюблені листівки'].map(async (title, index) => {
+        const channel = await prisma.telegramChannel.create({ data: { workspaceId, title: approved ? title : String(index) } });
         await prisma.telegramAiPostingSettings.create({
           data: {
             workspaceId, telegramChannelId: channel.id, autopilotEnabled: true,
@@ -39,7 +41,7 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
           if (key === 'INTERNAL_AI_CAPPED_BATCH_ENABLED') return 'true';
           if (key === 'INTERNAL_AI_APPROVED_18_DOLLAR_BATCH' && approved)
             return JSON.stringify({
-              workspaceId, batchId, channelIds: channels, expiresAt: new Date(Date.now() + 60000).toISOString(),
+              workspaceId, batchId, dailyChannelId: channels[0], womenChannelId: channels[1], expiresAt: new Date(Date.now() + 60000).toISOString(),
             });
         },
       } as never);
@@ -50,21 +52,23 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
         service.requestBatch('actor', channelId, { count, batchId, spendLimitCents });
       const results = await Promise.allSettled(channels.map((id) => request(id, slice)));
       const denied = results.flatMap((result, index) => result.status === 'rejected' ? [index] : []);
-      expect(denied).toHaveLength(1);
+      expect(denied).toHaveLength(approved ? 2 : 1);
       expect(results[denied[0]]).toMatchObject({
-        reason: expect.objectContaining({ message: 'AI_BUDGET_EXHAUSTED' }),
+        reason: expect.objectContaining({ message: approved ? 'AI_POSTING_BATCH_POSTCARD_UNSUPPORTED' : 'AI_BUDGET_EXHAUSTED' }),
       });
-      const pending = await prisma.telegramAiPostingSettings.findUniqueOrThrow({
-        where: { telegramChannelId: channels[denied[0]] },
-      });
-      expect(pending).toMatchObject({ autopilotEnabled: true, autopilotLastSummary: null, autopilotNextRunAt: null, autopilotCappedNextRunAt: null });
-      const channelId = channels.find((_, index) => index !== denied[0])!;
       if (approved)
-        await expect(request(channels[denied[0]], 1)).rejects.toThrow('AI_BUDGET_EXHAUSTED');
-      else
+        expect(results[2]).toMatchObject({ reason: expect.objectContaining({ message: 'AI_POSTING_BATCH_APPROVAL_REQUIRED' }) });
+      for (const index of denied) {
+        const pending = await prisma.telegramAiPostingSettings.findUniqueOrThrow({
+          where: { telegramChannelId: channels[index] },
+        });
+        expect(pending).toMatchObject({ autopilotEnabled: true, autopilotLastSummary: null, autopilotNextRunAt: null, autopilotCappedNextRunAt: null });
+      }
+      const channelId = channels.find((_, index) => !denied.includes(index))!;
+      if (!approved)
         await expect(request(channels[denied[0]], 200)).resolves.toMatchObject({ queued: true });
       await expect(request(channelId, slice)).rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_ALREADY_REQUESTED');
-      expect(await prisma.telegramAiPostingAutopilotRun.count({ where: { workspaceId, status: 'QUEUED' } })).toBe(approved ? 2 : 3);
+      expect(await prisma.telegramAiPostingAutopilotRun.count({ where: { workspaceId, status: 'QUEUED' } })).toBe(approved ? 1 : 3);
       const group = await prisma.aiBudgetPeriod.findFirstOrThrow({
         where: { workspaceId, scope: `BATCH_GROUP:${batchId}` },
       });
@@ -80,7 +84,7 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       })).toBe(0);
       expect(await prisma.telegramAiPostingSettings.count({
         where: { workspaceId, autopilotEnabled: true, autopilotCappedNextRunAt: { lte: new Date() } },
-      })).toBe(approved ? 2 : 3);
+      })).toBe(approved ? 1 : 3);
       await expect(prisma.telegramAiPostingSettings.update({
         where: { telegramChannelId: channelId },
         data: { autopilotNextRunAt: new Date(), autopilotLastSummary: {} },
@@ -126,6 +130,43 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       expect(admissions.find(({ status }) => status === 'rejected')).toMatchObject({
         reason: expect.objectContaining({ message: 'AI_BUDGET_EXHAUSTED' }),
       });
+      const admitted = admissions.find((entry) => entry.status === 'fulfilled')!.value;
+      const provider = new AiProvider({ key: () => 'test' } as never, registry);
+      const fetch = jest.spyOn(global, 'fetch').mockImplementationOnce(async () => {
+        if (!approved) await prisma.$transaction(async (tx) => {
+          await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
+          await tx.aiBudgetPeriod.update({ where: { id: group.id }, data: { periodEnd: new Date() } });
+        });
+        return Response.json({ input_tokens: 8000 });
+      }).mockImplementationOnce(async (_url, init) => {
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          model: 'gpt-5.4-mini-2026-03-17', max_output_tokens: 1000, tools: [], service_tier: 'default',
+        });
+        return Response.json({
+          model: 'gpt-5.4-mini-2026-03-17', status: 'completed',
+          usage: { input_tokens: 8000, output_tokens: 1000, total_tokens: 9000 },
+          output: [{ content: [{ type: 'output_text', text: '{"reply":"Caption"}' }] }],
+        });
+      });
+      try {
+        const outcome = await provider.execute('caption', {
+          ...admitted.config, enforceInputTokenLimit: true,
+          dispatchDeadlineAt: admitted.operation.deadlineAt,
+          dispatchCapped: (send) => worker().dispatchCappedOperation(admitted.operation, originalOwner, send),
+        });
+        const settled = await new AiSettlementService(prisma as never, {} as never)
+          .settle(admitted.operation, outcome);
+        expect(fetch).toHaveBeenCalledTimes(approved ? 2 : 1);
+        if (approved) {
+          expect(settled.actualCost?.toString()).toBe('0.0105');
+          expect(settled.actualCost?.eq(settled.reservedCost)).toBe(true);
+        } else {
+          expect(settled).toMatchObject({ pricingStatus: 'NOT_SENT', errorCategory: 'AI_BATCH_BUDGET_UNAVAILABLE' });
+          expect(settled.actualCost).toBeNull();
+        }
+      } finally {
+        fetch.mockRestore();
+      }
       if (approved) {
         const replacementOwner = randomUUID();
         const staleRequest = requestAi();

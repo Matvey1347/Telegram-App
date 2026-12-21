@@ -2,19 +2,22 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type AutopilotBatchBudgetPolicy, validAutopilotBatchId } from './ai-autopilot-batch-budget';
 
+const APPROVAL_WINDOW_MS = 24 * 60 * 60_000;
+
 function readApprovedBatch(raw: string | undefined) {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Record<string, unknown> | null;
     if (!value || typeof value.workspaceId !== 'string' || !value.workspaceId ||
-        !validAutopilotBatchId(value.batchId) || !Array.isArray(value.channelIds) ||
-        value.channelIds.length !== 3 || new Set(value.channelIds).size !== 3 ||
-        !value.channelIds.every((id: unknown) => typeof id === 'string' && id.length > 0) ||
+        !validAutopilotBatchId(value.batchId) ||
+        typeof value.dailyChannelId !== 'string' || !value.dailyChannelId ||
+        typeof value.womenChannelId !== 'string' || !value.womenChannelId ||
+        value.dailyChannelId === value.womenChannelId ||
         typeof value.expiresAt !== 'string' || !value.expiresAt.endsWith('Z'))
       return null;
     const expiresAt = Date.parse(value.expiresAt);
     if (!Number.isFinite(expiresAt)) return null;
-    return { workspaceId: value.workspaceId, batchId: value.batchId, channelIds: value.channelIds, expiresAt };
+    return { workspaceId: value.workspaceId, batchId: value.batchId, dailyChannelId: value.dailyChannelId, womenChannelId: value.womenChannelId, expiresAt };
   } catch {
     return null;
   }
@@ -49,11 +52,14 @@ export class AiDeploymentConfig {
       config.get<string>('INTERNAL_AI_OPENAI_API_KEY')?.trim() || undefined;
     this.configured = Boolean(this.apiKey);
   }
-  cappedBatchApproval(workspaceId: string, batchId: string, channelId: string, now: Date): AutopilotBatchBudgetPolicy | 'DENIED' {
+  cappedBatchApproval(workspaceId: string, batchId: string, channelId: string, now: Date): AutopilotBatchBudgetPolicy | 'DENIED' | 'DAILY_MEDIA_BLOCKED' {
     const approval = this.approvedBatch;
     if (approval?.workspaceId !== workspaceId || approval.batchId !== batchId)
       return 'STANDARD';
-    return +now < approval.expiresAt && approval.channelIds.includes(channelId) ? 'APPROVED_18_USD' : 'DENIED';
+    const remaining = approval.expiresAt - +now;
+    if (remaining <= 0 || remaining > APPROVAL_WINDOW_MS) return 'DENIED';
+    if (channelId === approval.dailyChannelId) return 'DAILY_MEDIA_BLOCKED';
+    return channelId === approval.womenChannelId ? 'APPROVED_18_USD' : 'DENIED';
   }
 
   key() {

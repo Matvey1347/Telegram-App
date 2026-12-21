@@ -17,12 +17,14 @@ describe('AI deployment usage source', () => {
     const batchId = '01234567-89ab-4def-8123-456789abcdef';
     const approval = deploymentConfig({
       INTERNAL_AI_APPROVED_18_DOLLAR_BATCH: JSON.stringify({
-        workspaceId: 'approved', batchId, channelIds: ['daily', 'women', 'favorites'],
+        workspaceId: 'approved', batchId, dailyChannelId: 'daily', womenChannelId: 'women',
         expiresAt: '2026-12-22T00:00:00.000Z',
       }),
     });
     const now = new Date('2026-12-21T18:00:00.000Z');
-    expect(approval.cappedBatchApproval('approved', batchId, 'daily', now)).toBe('APPROVED_18_USD');
+    expect(approval.cappedBatchApproval('approved', batchId, 'daily', now)).toBe('DAILY_MEDIA_BLOCKED');
+    expect(approval.cappedBatchApproval('approved', batchId, 'women', now)).toBe('APPROVED_18_USD');
+    expect(approval.cappedBatchApproval('approved', batchId, 'women', new Date('2026-12-20'))).toBe('DENIED');
     expect(approval.cappedBatchApproval('other', batchId, 'daily', now)).toBe('STANDARD');
     expect(approval.cappedBatchApproval('approved', batchId, 'other', now)).toBe('DENIED');
     expect(approval.cappedBatchApproval('approved', batchId, 'daily', new Date('2026-12-22'))).toBe('DENIED');

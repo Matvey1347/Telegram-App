@@ -1,3 +1,4 @@
+import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
 import { createHash } from 'node:crypto';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
@@ -119,7 +120,7 @@ export class TelegramAiPostingAutopilotSettingsService {
     const { workspaceId } = await this.authorization.require(userId, 'posts.manage');
     await this.authorization.require(userId, 'operations.executeAi');
     const scope = { workspaceId, telegramChannelId };
-    await this.requireChannel(scope);
+    const channel = await this.requireChannel(scope);
     const { count, spendLimitCents, batchId } = dto;
     const consolidateReport = dto.consolidateReport === true;
     const capped = batchId !== undefined || spendLimitCents !== undefined || consolidateReport;
@@ -181,8 +182,13 @@ export class TelegramAiPostingAutopilotSettingsService {
       const approval = this.deployment.cappedBatchApproval(workspaceId, batchId, telegramChannelId, new Date());
       if (approval === 'DENIED')
         throw new ConflictException('AI_POSTING_BATCH_APPROVAL_REQUIRED');
+      if (approval === 'DAILY_MEDIA_BLOCKED' || telegramAiPostingPostcardProfile(channel.title))
+        throw new ConflictException('AI_POSTING_BATCH_POSTCARD_UNSUPPORTED');
+      if (approval === 'APPROVED_18_USD' && !/^жіноча сила(?:\s*🍃)?$/iu.test(channel.title.trim()))
+        throw new ConflictException('AI_POSTING_BATCH_APPROVAL_REQUIRED');
       const limits = AUTOPILOT_BATCH_BUDGETS[approval];
-      if (spendLimitCents > limits.channelCents)
+      if (spendLimitCents > limits.channelCents ||
+          (approval === 'APPROVED_18_USD' && spendLimitCents !== limits.channelCents))
         throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
       if (approval === 'STANDARD' && count > STANDARD_AUTOPILOT_BATCH_MAX_COUNT)
         throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
@@ -209,9 +215,10 @@ export class TelegramAiPostingAutopilotSettingsService {
         workspaceId: scope.workspaceId,
         isActive: true,
       },
-      select: { id: true },
+      select: { id: true, title: true },
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
+    return channel;
   }
 
   private async readState(scope: {

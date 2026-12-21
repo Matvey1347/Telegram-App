@@ -89,13 +89,16 @@ describe('TelegramAiPostingGeneratorService', () => {
     prisma.telegramAiPostingTestRun.updateMany.mockReset().mockResolvedValue({ count: 1 });
   });
 
-  it('produces a READY draft via the catalog for a budgeted batch configured for generated images', async () => {
+  it('produces a READY draft via the catalog for a capped Women draft with its configured avatar', async () => {
     const runId = 'manual-batch-' + 'a'.repeat(40);
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
-      configuration: { language: 'en', imageMode: 'ai', imageSearchSources: ['https://pinterest.com'] },
+      configuration: { language: 'en', imageMode: 'ai', imageSearchSources: ['https://pinterest.com'], useChannelAvatarInMedia: true },
       configurationVersion: 1, autopilotEnabled: true,
     });
-    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', title: 'Nature' });
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', title: 'Жіноча сила🍃', photoUrl: 'https://photos.example/avatar.jpg' });
+    images.prepareChannelAvatar.mockResolvedValue(await sharp({
+      create: { width: 128, height: 128, channels: 3, background: '#ad5f41' },
+    }).jpeg().toBuffer());
     planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
     sources.collect.mockResolvedValue({
       editorialProfile: { language: 'English' }, history: [], existingPosts: [],
@@ -144,7 +147,8 @@ describe('TelegramAiPostingGeneratorService', () => {
 
     const result = await service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', { id: runId, leaseOwner: 'worker' });
     expect(result.generated).toMatchObject([{ mediaReadiness: 'READY', imageUrl: 'https://media.example/lake.jpg' }]);
-    expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
+    expect(media.persistImageBytes).toHaveBeenCalledWith([expect.objectContaining({ contentType: 'image/jpeg' })]);
+    expect(images.resolve).toHaveBeenCalledWith(expect.objectContaining({ watermarkChannelAvatar: true }));
     expect(prisma.telegramAiPostingTestRun.update).toHaveBeenCalled();
   }, 25000);
 

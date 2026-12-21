@@ -1,5 +1,5 @@
 import { postingImageSearchPayload, readPostingImageSearch } from './ai-posting-image-search';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import type {
   AiCategoryConfiguration,
   AiTokenUsage,
@@ -41,7 +41,11 @@ export class AiProvider {
   ) {}
   async execute(
     input: string,
-    config: AiCategoryConfiguration & { enforceInputTokenLimit?: boolean; dispatchDeadlineAt?: Date },
+    config: AiCategoryConfiguration & {
+      enforceInputTokenLimit?: boolean;
+      dispatchDeadlineAt?: Date;
+      dispatchCapped?: <T>(send: () => Promise<T>) => Promise<T>;
+    },
     callerSignal?: AbortSignal,
     instructions?: string,
     image?: { mime: 'image/jpeg'; data: Buffer },
@@ -214,8 +218,13 @@ export class AiProvider {
         return empty('INPUT_TOKEN_LIMIT');
       if (controller.signal.aborted) return empty('ABORTED');
       if (config.dispatchDeadlineAt && config.dispatchDeadlineAt.getTime() <= Date.now()) return empty('TIMEOUT');
-      generationStarted = true;
-      const response = await this.post('', payload, controller.signal);
+      const dispatch = () => {
+        if (controller.signal.aborted || (config.dispatchDeadlineAt && config.dispatchDeadlineAt.getTime() <= Date.now()))
+          throw new ConflictException('AI_BATCH_BUDGET_DISPATCH_EXPIRED');
+        generationStarted = true;
+        return this.post('', payload, controller.signal);
+      };
+      const response = await (config.dispatchCapped ? config.dispatchCapped(dispatch) : dispatch());
       const usage = parseUsage(response.body.usage);
       const metadata = {
         usage,
@@ -253,7 +262,10 @@ export class AiProvider {
       if (!this.registry.validate(config.category, result, Boolean(image), revisionDraft, postingDraft, postingReview, postcardReview))
         return { ...metadata, errorCategory: 'OUTPUT_SCHEMA_INVALID' };
       return { ...metadata, result, errorCategory: null };
-    } catch {
+    } catch (error) {
+      if (!generationStarted && config.dispatchCapped &&
+          error instanceof ConflictException && error.message.startsWith('AI_BATCH_BUDGET_'))
+        return empty(error.message);
       return empty(
         controller.signal.aborted
           ? callerSignal?.aborted

@@ -1,4 +1,4 @@
-import { AUTOPILOT_BATCH_RUN_PREFIX, reserveAutopilotBatchOperation } from './ai-autopilot-batch-budget';
+import { AUTOPILOT_BATCH_RUN_PREFIX, CAPPED_AUTOPILOT_RESPONSES_MODEL, readOpenAutopilotBatch, reserveAutopilotBatchOperation } from './ai-autopilot-batch-budget';
 import { AI_POSTING_SEARCH_CALL_USD, AI_POSTING_SEARCH_MODEL, AI_POSTING_SEARCH_PROMPT_VERSION } from './ai-posting-image-search';
 import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
@@ -7,7 +7,7 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type AiOperation } from '@prisma/client';
 import type {
   AiCategoryConfiguration,
 } from '@telegram-system/shared';
@@ -79,6 +79,40 @@ export class AiAdmissionService {
       if (this.postingAdmissions.get(request.workspaceId) === tail)
         this.postingAdmissions.delete(request.workspaceId);
     }
+  }
+
+  async dispatchCappedOperation<T>(
+    operation: AiOperation,
+    leaseOwner: string | undefined,
+    send: () => Promise<T>,
+  ) {
+    const { workspaceId, aiPostingChannelId: channelId, aiPostingAutopilotRunId: runId } = operation;
+    if (!channelId || !runId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX))
+      throw new ConflictException('AI_BATCH_BUDGET_UNAVAILABLE');
+    const dispatched = await this.prisma.$transaction(async (tx) => {
+      await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
+      const { batchId, bucket, ceiling } = await readOpenAutopilotBatch(
+        tx, workspaceId, channelId, runId, leaseOwner, operation.deadlineAt,
+      );
+      const pending = await tx.aiOperation.findFirst({
+        where: { id: operation.id, workspaceId, status: 'RUNNING' },
+        select: { id: true },
+      });
+      const snapshot = operation.configurationSnapshot as { autopilotBatchId?: unknown } | null;
+      if (!pending || snapshot?.autopilotBatchId !== batchId ||
+          bucket.reserved.lt(operation.reservedCost) || bucket.spent.add(bucket.reserved).gt(ceiling))
+        throw new ConflictException('AI_BATCH_BUDGET_UNAVAILABLE');
+      // Start the request under the lock without keeping the database transaction open for the response.
+      return {
+        response: send().then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
+      };
+    });
+    const response = await dispatched.response;
+    if (!response.ok) throw response.error;
+    return response.value;
   }
 
   private async admitOperation(request: AiExecutionRequest) {
@@ -315,6 +349,9 @@ export class AiAdmissionService {
         // Image endpoints cannot enforce this token reservation; search can bill tool content.
         if (request.category === 'TELEGRAM_POSTING_IMAGE' || request.postingImageSearch)
           throw new ConflictException('AI_BATCH_BUDGET_PROVIDER_UNBOUNDED');
+        if (!['TELEGRAM_POSTING_PLAN', 'TELEGRAM_POSTING_TEXT', 'TELEGRAM_POSTING_REVIEW'].includes(request.category) ||
+            config.modelId !== CAPPED_AUTOPILOT_RESPONSES_MODEL || price.provider !== 'openai' || price.currency !== 'USD')
+          throw new ConflictException('AI_BATCH_BUDGET_MODEL_UNSUPPORTED');
         autopilotBatchId = await reserveAutopilotBatchOperation(
           tx, request.workspaceId, request.aiPosting!.channelId, runId, request.autopilotLeaseOwner,
           reservedCost, deadlineAt,

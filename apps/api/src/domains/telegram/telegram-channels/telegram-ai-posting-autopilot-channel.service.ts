@@ -137,6 +137,7 @@ export class TelegramAiPostingAutopilotChannelService {
     );
     const previous = settings.autopilotLastSummary;
     const capped = hasCappedAutopilotBatch(previous);
+    const generationRun = capped ? { id: runId, leaseOwner } : runId;
     if (capped) {
       const batch = readAutopilotBatchRun(previous);
       if (postcardProfile(channel?.title)) {
@@ -295,6 +296,7 @@ export class TelegramAiPostingAutopilotChannelService {
           });
           // A failed draft still consumes a slot in this refill's generation budget.
           for (let attempted = 0; attempted < amount; ) {
+            const runId = generationRun;
             const current = await lease();
             if (!current) {
               stopped = true;
@@ -321,9 +323,7 @@ export class TelegramAiPostingAutopilotChannelService {
             );
             attempted += count;
             const readyBeforeBatch = freshIds.length;
-            const generated = await this.generator.generate(
-              userId, telegramChannelId, count, 'AUTOMATIC', capped ? { id: runId, leaseOwner } : runId,
-            );
+            const generated = await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
             if (reviewOnly) reviewDrafts = {
               testRunId: generated.runId,
               indices: generated.generated.flatMap((item) =>
