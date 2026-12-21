@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
@@ -22,6 +22,7 @@ export function useAiPostingWatermarkRender({
   runId,
   index,
   active,
+  sourceKey,
   settings,
   delayMs = 350,
 }: {
@@ -30,6 +31,8 @@ export function useAiPostingWatermarkRender({
   index: number;
   /** False when there is nothing to render (no photo, no original, watermark preview off). */
   active: boolean;
+  /** Identity of the photo and the avatar being rendered, so a regenerated image or a new avatar is never served from cache. */
+  sourceKey: string;
   settings?: AiPostingWatermarkRenderSettings;
   delayMs?: number;
 }) {
@@ -41,10 +44,13 @@ export function useAiPostingWatermarkRender({
     const timer = setTimeout(() => setSettled(wanted), delayMs);
     return () => clearTimeout(timer);
   }, [wanted, delayMs]);
+  const prefix = ["ai-posting-watermark-render", channelId, runId, index, sourceKey];
   const query = useQuery({
-    queryKey: ["ai-posting-watermark-render", channelId, runId, index, settled],
+    queryKey: [...prefix, settled],
     enabled: Boolean(channelId && active && settled && settings?.enabled),
-    placeholderData: keepPreviousData,
+    // Keep the previous render only while the settings of the same photo change (never across photos).
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && prefix.every((part, at) => previousQuery.queryKey[at] === part) ? previous : undefined,
     staleTime: 10 * 60_000,
     retry: false,
     queryFn: async () => {
@@ -56,5 +62,6 @@ export function useAiPostingWatermarkRender({
       return data.imageUrl;
     },
   });
-  return { renderedUrl: query.data ?? null, rendering: query.isFetching || wanted !== settled };
+  const live = active && settings?.enabled === true;
+  return { renderedUrl: live ? query.data ?? null : null, rendering: live && (query.isFetching || wanted !== settled) };
 }

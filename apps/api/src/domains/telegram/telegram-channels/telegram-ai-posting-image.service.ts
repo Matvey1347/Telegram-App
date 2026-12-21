@@ -186,7 +186,7 @@ export class TelegramAiPostingImageService {
     const full = await addTelegramAiPostingAvatarWatermark(
       original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
     );
-    const small = await sharp(full).resize({ width: 960, withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+    const small = await sharp(full).resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
     return `data:image/jpeg;base64,${small.toString('base64')}`;
   }
 

@@ -139,6 +139,7 @@ export function AiPostingPublicationCarousel({
     runId: run.id,
     index,
     active: Boolean(post?.imageUrl && post.imagePreviewUrl && watermarkPreview?.enabled && channelPhotoUrl),
+    sourceKey: `${post?.imagePreviewUrl ?? ""}|${channelPhotoUrl?.length ?? 0}:${channelPhotoUrl?.slice(-48) ?? ""}`,
     settings: watermarkPreview,
   });
 
