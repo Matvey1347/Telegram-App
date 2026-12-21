@@ -46,6 +46,7 @@ import {
   isCalendarDate,
   transactionDateFilter,
 } from './transaction-date-filter';
+import { lockAccountCurrency } from '../accounts/account-currency-lock';
 @Injectable()
 export class TransactionsService {
   private readonly purchaseChannels: TransactionPurchaseChannelLinks;
@@ -288,15 +289,7 @@ export class TransactionsService {
       { explicitRate: dto.exchangeRateToPrimary },
     );
     const created = await this.prisma.$transaction(async (tx) => {
-      // Pairs with the currency change lock in AccountsService.update.
-      const [locked] = await tx.$queryRaw<
-        { currency: string }[]
-      >`SELECT "currency" FROM "Account" WHERE "id" = ${account.id} FOR SHARE`;
-      if (locked?.currency !== account.currency) {
-        throw new ConflictException(
-          'Account currency changed; reload and retry',
-        );
-      }
+      await lockAccountCurrency(tx, [account]);
       const transaction = await tx.transaction.create({
         data: {
           workspaceId,

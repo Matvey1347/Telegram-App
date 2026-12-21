@@ -1,3 +1,4 @@
+import { lockAccountCurrency } from '../../finance/accounts/account-currency-lock';
 import {
   assertFitsMoneyColumns,
   fullyAllocatedChannel,
@@ -695,6 +696,7 @@ export class TelegramAdSalesCheckoutService {
               payment.amount,
               createdPlacements,
             );
+            await lockAccountCurrency(tx, [account]);
             const transaction = await tx.transaction.create({
               data: {
                 workspaceId,

@@ -14,6 +14,7 @@ import {
   withWorkspaceMemberAvatar,
   type WorkspaceMemberAvatarSource,
 } from '../../../common/workspace-member-presentation';
+import { lockAccountCurrency } from '../accounts/account-currency-lock';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 const dec = (value: unknown) => Number(value ?? 0);
@@ -233,7 +234,9 @@ export class TransfersService {
       to.currency,
       bestRates,
     );
-    return this.prisma.transfer.create({
+    return this.prisma.$transaction(async (tx) => {
+      await lockAccountCurrency(tx, [from, to]);
+      return tx.transfer.create({
       data: {
         ...dto,
         workspaceId,
@@ -255,6 +258,7 @@ export class TransfersService {
         assignedMember: WorkspaceService.assignedMemberInclude,
         createdByUser: WorkspaceService.createdByUserInclude,
       },
+      });
     });
   }
   async update(userId: string, id: string, dto: UpdateTransferDto) {
@@ -301,7 +305,9 @@ export class TransfersService {
       to.currency,
       bestRates,
     );
-    return this.prisma.transfer.update({
+    return this.prisma.$transaction(async (tx) => {
+      await lockAccountCurrency(tx, [from, to]);
+      return tx.transfer.update({
       where: { id },
       data: {
         ...dto,
@@ -322,6 +328,7 @@ export class TransfersService {
         assignedMember: WorkspaceService.assignedMemberInclude,
         createdByUser: WorkspaceService.createdByUserInclude,
       },
+      });
     });
   }
   async remove(userId: string, id: string) {
