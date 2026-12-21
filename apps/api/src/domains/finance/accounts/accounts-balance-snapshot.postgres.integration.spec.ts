@@ -83,10 +83,16 @@ integration('Account balances (PostgreSQL)', () => {
   it('keeps the USD total when a transfer commits between the two transfer sums', async () => {
     const [a, b] = await accounts(2);
     let transferId: string | undefined;
+    let release!: () => void;
+    const committed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const db = reader.$extends({
       query: {
         transfer: {
           async groupBy({ args, query }) {
+            // Hold the incoming sum even if the reads are started in parallel.
+            if (args.by.includes('toAccountId')) await committed;
             const rows = await query(args);
             if (args.by.includes('fromAccountId')) {
               transferId = (
@@ -103,6 +109,7 @@ integration('Account balances (PostgreSQL)', () => {
                   },
                 })
               ).id;
+              release();
             }
             return rows;
           },
