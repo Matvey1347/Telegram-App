@@ -3,7 +3,7 @@ id: 9356
 title: Sources — реальное состояние сбора данных канала
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 0
 depends: []
 links: слова владельца 2026-12-19, уточнение 2026-12-20
