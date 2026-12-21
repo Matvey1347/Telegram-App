@@ -46,6 +46,7 @@ import {
   isCalendarDate,
   transactionDateFilter,
 } from './transaction-date-filter';
+import { lockAccountCurrency } from '../accounts/account-currency-lock';
 @Injectable()
 export class TransactionsService {
   private readonly purchaseChannels: TransactionPurchaseChannelLinks;
@@ -288,6 +289,7 @@ export class TransactionsService {
       { explicitRate: dto.exchangeRateToPrimary },
     );
     const created = await this.prisma.$transaction(async (tx) => {
+      await lockAccountCurrency(tx, [account]);
       const transaction = await tx.transaction.create({
         data: {
           workspaceId,
@@ -508,6 +510,7 @@ export class TransactionsService {
     delete transactionDto.expectedUpdatedAt;
     await this.purchaseChannels.ensureAvailable();
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockAccountCurrency(tx, [account]);
       const transaction = await tx.transaction
         .update({
           where: {

@@ -5,13 +5,13 @@ import {
   Input,
   Button,
   FormField,
+  IconButton,
   MultiSelect,
 } from "@/components/ui/primitives";
 import {
   LoaderCircle,
   Plus,
   Check,
-  Trash2,
   Pencil,
   Clock3,
   RotateCcw,
@@ -228,20 +228,18 @@ export function TelegramCalendarPlannerFormatSettings({
                     >
                       {t("common.cancel")}
                     </Button>
-                    <button
-                      type="button"
+                    <IconButton
+                      kind="delete"
+                      size="sm"
                       disabled={autoPlannerBusy}
                       onClick={() => setDeletingPlannerFormat(format)}
-                      className="rounded-md border border-red-800/70 p-1.5 text-red-300 hover:bg-red-950/40 disabled:opacity-50"
                       aria-label={t(
                         "telegram.posts.calendar.deleteNamedFormat",
                         {
                           name: format.name,
                         },
                       )}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    />
                   </>
                 ) : (
                   <>
@@ -480,19 +478,17 @@ export function TelegramCalendarPlannerFormatSettings({
                             )}
                           </div>
                           {slotEditing ? (
-                            <button
-                              type="button"
+                            <IconButton
+                              kind="delete"
+                              size="sm"
                               disabled={autoPlannerBusy}
                               onClick={() =>
                                 setDeletingPlannerSlotGroup(slotGroup)
                               }
-                              className="rounded-md border border-red-800/70 p-1.5 text-red-300 hover:bg-red-950/40 disabled:opacity-50"
                               aria-label={t(
                                 "telegram.posts.calendar.deleteSlot",
                               )}
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                            />
                           ) : null}
                         </div>
                       </div>

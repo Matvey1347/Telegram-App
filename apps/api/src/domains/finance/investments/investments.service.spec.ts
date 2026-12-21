@@ -3,6 +3,7 @@ import { InvestmentsService } from './investments.service';
 describe('InvestmentsService', () => {
   const setup = () => {
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ currency: 'USD' }]),
       transaction: { create: jest.fn() },
       investment: { create: jest.fn() },
     };
