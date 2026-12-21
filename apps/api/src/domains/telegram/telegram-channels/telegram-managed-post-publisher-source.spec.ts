@@ -8,8 +8,12 @@ const bot = (sourceId: string, publishingOrder: number) => ({
   permissions: { canPostMessages: true, canDeleteMessages: true },
 });
 
-function resolve(refusedSenders?: ReadonlySet<string>) {
-  const sources = [bot('reserve', 2), bot('primary', 1)];
+function resolve(refusedSenders?: ReadonlySet<string>, converted = false) {
+  const sources = [
+    { ...bot('user-account', 0), sourceType: TelegramSourceType.MTPROTO },
+    bot('reserve', 2),
+    bot('primary', 1),
+  ];
   return resolveManagedPostPublisherSource({
     sourceAccess: { sourcesForChannel: jest.fn().mockResolvedValue(sources) },
     channelAccess: { refreshSystemBotPublishingAccess: jest.fn() },
@@ -20,12 +24,13 @@ function resolve(refusedSenders?: ReadonlySet<string>) {
       id: 'post',
       text: 'Hello',
       status: 'PUBLISHING',
-      sourceId: null,
+      sourceId: converted ? 'reserve' : null,
       telegramMessageIds: [],
     },
     sources: sources as never,
-    hasInlineButtons: true,
+    hasInlineButtons: !converted,
     requireTelegramNativeSchedule: false,
+    requiresScheduledBot: converted,
     refusedSenders,
   });
 }
@@ -41,13 +46,31 @@ describe('resolveManagedPostPublisherSource sender failover', () => {
     });
   });
 
+  it('keeps a converted buttonless post on Bot API, including after sender refusal', async () => {
+    expect((await resolve(undefined, true)).source).toMatchObject({
+      sourceType: 'BOT',
+      sourceId: 'reserve',
+    });
+    expect(
+      (await resolve(new Set(['BOT:reserve']), true)).source,
+    ).toMatchObject({
+      sourceType: 'BOT',
+      sourceId: 'primary',
+    });
+    await expect(
+      resolve(new Set(['BOT:primary', 'BOT:reserve']), true),
+    ).rejects.toHaveProperty(
+      'response.code',
+      'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
+    );
+  });
+
   it('reports no available source when every bot refused', async () => {
     await expect(
       resolve(new Set(['BOT:primary', 'BOT:reserve'])),
-    ).rejects.toMatchObject({
-      response: expect.objectContaining({
-        code: 'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-      }),
-    });
+    ).rejects.toHaveProperty(
+      'response.code',
+      'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
+    );
   });
 });
