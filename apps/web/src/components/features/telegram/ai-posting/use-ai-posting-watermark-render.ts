@@ -11,6 +11,7 @@ export type AiPostingWatermarkRenderSettings = {
   x: number;
   y: number;
   glass?: boolean;
+  look?: string;
 };
 
 /**
@@ -37,7 +38,7 @@ export function useAiPostingWatermarkRender({
   delayMs?: number;
 }) {
   const wanted = settings
-    ? JSON.stringify([settings.enabled, settings.size, settings.opacity, settings.x, settings.y, settings.glass === true])
+    ? JSON.stringify([settings.enabled, settings.size, settings.opacity, settings.x, settings.y, settings.glass === true, settings.look ?? "auto"])
     : "";
   const [settled, setSettled] = useState(wanted);
   useEffect(() => {
@@ -54,10 +55,10 @@ export function useAiPostingWatermarkRender({
     staleTime: 10 * 60_000,
     retry: false,
     queryFn: async () => {
-      const [enabled, size, opacity, x, y, glass] = JSON.parse(settled) as [boolean, number, number, number, number, boolean];
+      const [enabled, size, opacity, x, y, glass, look] = JSON.parse(settled) as [boolean, number, number, number, number, boolean, string];
       const { data } = await api.post<{ imageUrl: string }>(
         `/telegram-channels/${channelId}/ai-posting/test-runs/${runId}/watermark-preview`,
-        { index, enabled, size, opacity, x, y, glass },
+        { index, enabled, size, opacity, x, y, glass, look },
       );
       return data.imageUrl;
     },

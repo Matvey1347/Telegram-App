@@ -44,7 +44,7 @@ import {
   type TelegramAiPostingTestRunOperation as Run,
   type TestPublication,
 } from './telegram-ai-posting-test-run.store';
-type BotWatermarkInput = { index: number; enabled: boolean; size: number; opacity: number; x: number; y: number; glass?: boolean };
+type BotWatermarkInput = { index: number; enabled: boolean; size: number; opacity: number; x: number; y: number; glass?: boolean; look?: string };
 @Injectable()
 export class TelegramAiPostingTestRunService {
   constructor(
@@ -530,6 +530,7 @@ export class TelegramAiPostingTestRunService {
           watermarkY: Number(config.channelAvatarWatermarkY ?? 100),
           watermarkOpacityPercent: Number(config.channelAvatarWatermarkOpacity) || 100,
           watermarkGlass: config.channelAvatarWatermarkGlass !== false,
+          watermarkLook: String(config.channelAvatarWatermarkLook ?? 'auto'),
           mode: 'MANUAL',
           aiPosting: {
             channelId,
