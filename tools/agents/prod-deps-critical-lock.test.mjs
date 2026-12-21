@@ -27,3 +27,11 @@ for (const [name, min] of [
     }
   });
 }
+
+// Task 352 (slice 2): multer < 2.2.0 carries four high GHSA (GHSA-72gw-mp4g-v24j and others);
+// @nestjs/platform-express pins 2.1.1 exactly, so the fix is a root pnpm override.
+test('multer stays at or above the patched 2.2.0 in the lockfile', () => {
+  const versions = versionsOf('multer');
+  assert.ok(versions.length > 0, 'multer missing from lockfile');
+  for (const v of versions) assert.ok(gte(parse(v), parse('2.2.0')), `multer@${v} is below 2.2.0`);
+});

@@ -9,7 +9,7 @@ import {
   MetricPreviewLabel,
   resolveMetricPreviewIcon,
 } from "@/lib/metric-preview-icons";
-import { formatMoney } from "@/lib/features/finance/money";
+import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
 import type {
   AdCampaign,
   AdCampaignKpiStatus,
@@ -167,6 +167,7 @@ export function PerformanceCell({
   const shownJoined = incomplete ? campaign.analytics?.joinedCount : resolvedCurrentJoined;
   const shownPending = incomplete ? campaign.analytics?.requestedCount : pending;
   const t = useCampaignText();
+  const formatMoney = useDisplayMoneyFormat();
   const displayMode = moneySettings?.currencyDisplayMode ?? "code";
   const money = campaign.resultMoney;
   const shownCurrency = money?.currency ?? currency;
