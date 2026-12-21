@@ -18,7 +18,7 @@ export function AiPostingTestConsoleError({
         <>
           AI для рабочего пространства или одного из этапов AI Posting выключен,
           либо ключ провайдера недоступен. Проверьте{" "}
-          <Link href="/settings/ai-usage" className="underline">
+          <Link href="/ai/usage" className="underline">
             настройки AI
           </Link>
           : рабочее пространство и категории Telegram Posting Plan, Text, Review
@@ -29,7 +29,7 @@ export function AiPostingTestConsoleError({
         code === "AI_REQUEST_BUDGET_EXCEEDED" ? (
         <>
           Проверьте доступные лимиты расходов в{" "}
-          <Link href="/settings/ai-usage" className="underline">
+          <Link href="/ai/usage" className="underline">
             настройках AI
           </Link>
           .

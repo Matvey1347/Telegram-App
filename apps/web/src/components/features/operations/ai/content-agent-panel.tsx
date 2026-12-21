@@ -1,9 +1,10 @@
 "use client";
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/select";
-import { Textarea, Input } from "@/components/ui/text-fields";
+import { Textarea } from "@/components/ui/text-fields";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import {
@@ -17,7 +18,6 @@ type Snapshot = {
   channel: string;
   version: number;
   seq: number;
-  topic: string;
   text: string;
   hasMedia: boolean;
 };
@@ -33,7 +33,6 @@ const ISSUE_TEXT: Record<string, string> = {
 export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
   const t = useAiText();
   const [channelId, setChannelId] = useState("");
-  const [topic, setTopic] = useState("");
   const [text, setText] = useState("");
   const [hasMedia, setHasMedia] = useState(false);
   const [plan, setPlan] = useState<ContentAgentPlan | null>(null);
@@ -56,7 +55,6 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
     channel: channelId,
     version: draftVersion.current,
     seq: planSeq.current,
-    topic,
     text,
     hasMedia,
   });
@@ -66,18 +64,6 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
     onSuccess: ({ data, snap }) => {
       if (channelRef.current === snap.channel && planSeq.current === snap.seq)
         setPlan(data.plan);
-    },
-  });
-  const generate = useMutation({
-    mutationFn: (snap: Snapshot) =>
-      contentAgentApi
-        .generateDraft({ telegramChannelId: snap.channel, topic: snap.topic })
-        .then((data) => ({ data, snap })),
-    onSuccess: ({ data, snap }) => {
-      if (!isCurrent(snap)) return;
-      draftVersion.current += 1;
-      setText(data.draft);
-      setCheck(data.check);
     },
   });
   const verify = useMutation({
@@ -103,11 +89,20 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
         {t("AI usage permission is required for this workspace.")}
       </p>
     );
-  const failed = advise.isError || generate.isError || verify.isError;
+  const failed = advise.isError || verify.isError;
   return (
     <section className="space-y-4" aria-label={t("Content agent")}>
       <p className="text-xs text-neutral-400">
         {t("Advice only. Nothing is published or scheduled from this screen.")}
+      </p>
+      <p className="text-sm text-neutral-300">
+        {t("Drafts are generated in AI Posting.")}{" "}
+        <Link
+          href="/telegram-posts?postView=ai-posting"
+          className="text-blue-300 underline hover:text-blue-200"
+        >
+          {t("Open AI Posting →")}
+        </Link>
       </p>
       <label className="block text-sm">
         <span className="mb-1 block text-neutral-300">{t("Channel")}</span>
@@ -160,25 +155,6 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
           ) : null}
         </div>
       ) : null}
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-0 flex-1 text-sm">
-          <span className="mb-1 block text-neutral-300">{t("Topic")}</span>
-          <Input
-            value={topic}
-            maxLength={2000}
-            onChange={(e) => {
-              draftVersion.current += 1;
-              setTopic(e.target.value);
-            }}
-          />
-        </label>
-        <Button
-          disabled={!channelId || !topic.trim() || generate.isPending}
-          onClick={() => generate.mutate(snapshot())}
-        >
-          {t("Generate draft")}
-        </Button>
-      </div>
       <label className="block text-sm">
         <span className="mb-1 block text-neutral-300">{t("Draft")}</span>
         <Textarea
