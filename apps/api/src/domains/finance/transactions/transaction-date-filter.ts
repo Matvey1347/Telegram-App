@@ -8,12 +8,12 @@ export function isCalendarDate(value?: string): value is string {
 /** Date-only inputs are workspace calendar dates, not UTC days.
  * Explicit instants retain their exact inclusive interval bounds.
  */
-export function transactionDateFilter(
+export function transactionDateFilter<M extends 'Transaction' | 'Transfer' = 'Transaction'>(
   from: string | undefined,
   to: string | undefined,
   timezone: string,
-): Prisma.DateTimeFilter<'Transaction'> {
-  const filter: Prisma.DateTimeFilter<'Transaction'> = {};
+): Prisma.DateTimeFilter<M> {
+  const filter: Prisma.DateTimeFilter<M> = {};
   if (from) {
     filter.gte = isCalendarDate(from)
       ? zonedDateTimeToUtc(from, '00:00', timezone)
