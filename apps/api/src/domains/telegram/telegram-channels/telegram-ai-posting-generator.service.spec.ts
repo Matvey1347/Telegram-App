@@ -272,7 +272,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     });
     planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
     const text = boldHeading
-      ? `${opening}\n\nChoices: A — License; B — Subscribe.\n\nRead the [source](https://example.com/Research_(2026)).`
+      ? `${opening}\n\nChoices?\n\nA — License\n\nB — Subscribe.\n\nRead the [source](https://example.com/Research_(2026)).`
       : opening;
     gateway.execute.mockImplementation(({ category }) => ({
       operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
@@ -287,7 +287,7 @@ describe('TelegramAiPostingGeneratorService', () => {
 
     const result = await service.generate('user-1', 'channel-1', 1);
     expect(result.generated[0].text).toBe(boldHeading
-      ? `${expected}\n\nChoices:\nА — License\nБ — Subscribe.\n\nRead the [source](https://example.com/Research_%282026%29).`
+      ? `${expected}\n\nChoices?\nА — License\nБ — Subscribe.\n\nRead the [source](https://example.com/Research_%282026%29).`
       : expected);
     if (boldHeading) {
       expect(telegramMarkupToHtml(result.generated[0].text))

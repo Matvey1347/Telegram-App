@@ -1,4 +1,4 @@
-import { normalizeReplacementLink } from '@telegram-system/shared';
+import { normalizeReplacementLink, replaceTelegramMarkdownHttpLinks } from '@telegram-system/shared';
 import {
   telegramHtmlToManagedMarkup,
   telegramMarkupToHtml,
@@ -30,22 +30,19 @@ function renderInline(source: string): string {
     /(?<![\p{L}\p{N}_])#\p{L}[\p{L}\p{N}_]*(?:['’ʼ][\p{L}\p{N}_]+)+/gu,
     (tag) => tag.replace(/['’ʼ]/gu, ''),
   );
-  value = value.replace(
-    /\[([^\]\n]+)\]\((https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+)\)/gi,
-    (_match, label: string, rawUrl: string) => {
-      try {
-        const normalized = normalizeReplacementLink(rawUrl);
-        if (!normalized) return label;
-        const url = new URL(normalized);
-        if (url.username || url.password) return label;
-        return protect(
-          `<a href="${escapeHtml(url.toString())}">${renderInline(label)}</a>`,
-        );
-      } catch {
-        return label;
-      }
-    },
-  );
+  value = replaceTelegramMarkdownHttpLinks(value, (label, rawUrl) => {
+    try {
+      const normalized = normalizeReplacementLink(rawUrl);
+      if (!normalized) return label;
+      const url = new URL(normalized);
+      if (url.username || url.password) return label;
+      return protect(
+        `<a href="${escapeHtml(url.toString())}">${renderInline(label)}</a>`,
+      );
+    } catch {
+      return label;
+    }
+  });
   value = value.replace(/(?<![\p{L}\p{N}_])#\p{L}[\p{L}\p{N}_]*/gu, (tag) =>
     protect(escapeHtml(tag.replace(/_+/g, "_").replace(/_$/, ""))),
   );
@@ -207,8 +204,8 @@ export function formatTelegramAiPostingArticle(title: string, text: string) {
 
   const normalized = (line: string) => telegramAiPostingVisibleText(renderTelegramAiPostingText(line, {}))
     .normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  const cleanedText = text.replace(/(?:^|\n)[ \t]*🔗[ \t]+Джерело[ \t]*:?[ \t]*(?=\n|$)/giu, '');
-  const [first, ...rest] = cleanedText.split(/\r?\n/u);
+  const cleanedText = text.replace(/\r\n?/g, '\n').replace(/(?:^|\n)[ \t]*🔗[ \t]+Джерело[ \t]*:?[ \t]*(?=\n|$)/giu, '');
+  const [first, ...rest] = cleanedText.split('\n');
   const inline = /^(?:(?<emoji>\p{Extended_Pictographic}\uFE0F?)[ \t]+)?\*\*(?<title>[^*]+[.!?…])\*\*[ \t]+(?<body>\S.*)$/u.exec(first)?.groups;
   const comparableTitle = normalized(cleanTitle);
   const inlineLead = inline && comparableTitle && normalized(inline.title) === comparableTitle ? inline : null;
@@ -216,7 +213,7 @@ export function formatTelegramAiPostingArticle(title: string, text: string) {
     ? [inlineLead.body, ...rest].join('\n')
     : comparableTitle && normalized(first) === comparableTitle ? rest.join('\n').trimStart() : cleanedText;
   const alternatives = body.replace(
-    /(?:([:;])[ \t\n]*|^[ \t]*)(?:\*\*)?[АA](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n]+[ \t]*(?:\*\*)?[БB](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
+    /(?:([:;]|[?!](?=[ \t]*\n))[ \t\n]*|^[ \t]*)(?:\*\*)?[АA](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n]+[ \t]*(?:\*\*)?[БB](?:\*\*)?(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
     (_pair, before: string | undefined, a: string, b: string) =>
       `${before ? `${before}\n` : ''}А — ${a.trimEnd()}\nБ — ${b}`,
   );

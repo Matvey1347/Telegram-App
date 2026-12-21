@@ -12,6 +12,13 @@ describe('Telegram AI posting renderer', () => {
     expect(result).not.toMatch(/<\/?[a-z][^>]*>/i);
   });
 
+  it('preserves nested URL parentheses and rejects credential-bearing links', () => {
+    const input = '[source](https://example.com/Research_(Part_(2026))) and [private](https://user@example.com/Research_(Part_(2026)))';
+    const result = renderTelegramAiPostingText(input, {});
+    expect(telegramMarkupToHtml(result))
+      .toBe('<a href="https://example.com/Research_%28Part_%282026%29%29">source</a> and private');
+  });
+
   it('keeps a multiword hashtag intact in the ending', () => {
     expect(renderTelegramAiPostingText('Текст #психологія_та_стан', {
       ending: 'Канал',

@@ -25,12 +25,30 @@ export type LinkReplaceablePost = {
 const URL_CHAR = String.raw`[^\s<>()"'[\]{}]`;
 const URL_END = String.raw`[^\s<>()"'[\]{}.,!?;:*_~|\x60]`;
 // A URL may contain balanced parentheses, nested up to two levels deep.
-const URL_INNER_GROUP = String.raw`\(${URL_CHAR}*\)`;
-const URL_GROUP = String.raw`\((?:${URL_CHAR}|${URL_INNER_GROUP})*\)`;
+function urlParentheses(character: string) {
+  const inner = String.raw`\(${character}*\)`;
+  return String.raw`\((?:${character}|${inner})*\)`;
+}
+const URL_GROUP = urlParentheses(URL_CHAR);
 const LINK_PATTERN = new RegExp(
   String.raw`\{\{invite_link\}\}|(?:https?:\/\/|tg:\/\/(?:resolve|join)\b|(?<![\w@./-])(?:t\.me|telegram\.me)\/)(?:${URL_CHAR}|${URL_GROUP})*(?:${URL_END}|${URL_GROUP})`,
   "gi",
 );
+
+const MARKDOWN_URL_CHAR = String.raw`[^\s<>()]`;
+const MARKDOWN_HTTP_LINK_PATTERN = new RegExp(
+  String.raw`\[([^\]\n]+)\]\((https?:\/\/(?:${MARKDOWN_URL_CHAR}|${urlParentheses(MARKDOWN_URL_CHAR)})+)\)`,
+  "gi",
+);
+
+export function replaceTelegramMarkdownHttpLinks(
+  text: string,
+  replace: (label: string, url: string) => string,
+): string {
+  return text.replace(MARKDOWN_HTTP_LINK_PATTERN, (_match, label: string, url: string) =>
+    replace(label, url),
+  );
+}
 
 function escapeHtml(value: string) {
   return value
