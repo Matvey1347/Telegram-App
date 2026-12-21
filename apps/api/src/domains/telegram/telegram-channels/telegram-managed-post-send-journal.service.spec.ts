@@ -49,11 +49,12 @@ function setup() {
 describe('Managed post durable send journal', () => {
   it('acknowledges accepted sends and skips a duplicate request after retry', async () => {
     const { service, input, current } = setup();
-    const call = jest.fn().mockResolvedValue({ id: '123' });
+    const call = jest.fn().mockResolvedValue({ id: '123', date: 1797843600 });
     await expect(
       service.runOperation(input, call, (value: { id: string }) => [value.id]),
     ).resolves.toEqual(['123']);
     expect(current().status).toBe('ACKED');
+    expect(current().telegramPublishedAt).toEqual(new Date('2026-12-21T09:00:00Z'));
     await expect(
       service.runOperation(input, call, (value: { id: string }) => [value.id]),
     ).resolves.toEqual(['123']);
