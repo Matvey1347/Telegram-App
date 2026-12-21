@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
+import { Controller, Post, Req, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import supertest from 'supertest';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuthController } from './auth.controller';
@@ -13,15 +17,32 @@ import { LoginRateLimitService } from './login-rate-limit.service';
 import { PasswordResetService } from './password-reset.service';
 import { PasswordResetRateLimitService } from './password-reset-rate-limit.service';
 
+// A test-only endpoint that permits Passport's anonymous result.
+class OptionalGuard extends JwtAuthGuard {
+  handleRequest<T>(error: Error | null, user: T) {
+    if (error) throw error;
+    return user;
+  }
+}
+
+@Controller()
+class OptionalController {
+  @Post('optional')
+  @UseGuards(OptionalGuard)
+  visit(@Req() request: { user?: unknown }) {
+    return { anonymous: !request.user };
+  }
+}
+
 describe('HTTP session', () => {
   let app: INestApplication<Server>;
   const secret = randomUUID();
   const accessToken = new JwtService({ secret }).sign({ sub: 'user' });
   const issue = () => ({ accessToken });
 
-  beforeAll(async () => {
+  async function createApp(prisma: unknown, service: unknown) {
     const moduleRef = await Test.createTestingModule({
-      controllers: [AuthController],
+      controllers: [AuthController, OptionalController],
       providers: [
         JwtStrategy,
         {
@@ -30,16 +51,11 @@ describe('HTTP session', () => {
         },
         {
           provide: PrismaService,
-          useValue: { user: { findUnique: () => ({ authVersion: 0 }) } },
+          useValue: prisma,
         },
         {
           provide: AuthService,
-          useValue: {
-            login: issue,
-            register: issue,
-            me: (id: string) => ({ id }),
-            logout: () => ({ ok: true }),
-          },
+          useValue: service,
         },
         {
           provide: LoginRateLimitService,
@@ -49,8 +65,19 @@ describe('HTTP session', () => {
         { provide: PasswordResetRateLimitService, useValue: {} },
       ],
     }).compile();
-    app = moduleRef.createNestApplication();
-    await app.init();
+    return moduleRef.createNestApplication<INestApplication<Server>>().init();
+  }
+
+  beforeAll(async () => {
+    app = await createApp(
+      { user: { findUnique: () => ({ authVersion: 0 }) } },
+      {
+        login: issue,
+        register: issue,
+        me: (id: string) => ({ id }),
+        logout: () => ({ ok: true }),
+      },
+    );
   });
 
   afterAll(() => app.close());
@@ -139,4 +166,73 @@ describe('HTTP session', () => {
       ]),
     );
   });
+
+  it('lets Passport reject expired cookies before enforcing CSRF', async () => {
+    const expired = new JwtService({ secret }).sign(
+      { sub: 'user' },
+      { expiresIn: -1 },
+    );
+    await supertest(app.getHttpServer())
+      .post('/optional')
+      .set('Cookie', 'session=' + expired)
+      .set('Origin', 'https://foreign.test')
+      .expect(201, { anonymous: true });
+    await supertest(app.getHttpServer())
+      .post('/auth/logout')
+      .set('Cookie', 'session=' + expired)
+      .set('Origin', 'https://foreign.test')
+      .expect(401);
+  });
+
+  const connectionString = process.env.SESSION_TEST_DATABASE_URL;
+  const integration = connectionString ? it : it.skip;
+  integration(
+    'rejects replay after cookie logout increments authVersion in PostgreSQL',
+    async () => {
+      const url = new URL(connectionString!);
+      if (
+        !['localhost', '127.0.0.1'].includes(url.hostname) ||
+        url.port !== '5433'
+      ) {
+        throw new Error('Use local test PostgreSQL on port 5433');
+      }
+      const prisma = new PrismaClient({
+        adapter: new PrismaPg({ connectionString }),
+      });
+      const jwt = new JwtService({ secret });
+      const server = await createApp(
+        prisma,
+        new AuthService(prisma as never, jwt, {} as never),
+      );
+      const id = randomUUID();
+      try {
+        await prisma.user.create({
+          data: {
+            id,
+            email: id + '@example.test',
+            name: 'R372',
+            passwordHash: 'unused',
+          },
+        });
+        const signed = 'session=' + jwt.sign({ sub: id, ver: 0 });
+        const http = supertest(server.getHttpServer());
+        await http
+          .post('/auth/logout')
+          .set('Cookie', signed)
+          .set('Origin', 'http://localhost:3000')
+          .expect(201);
+        expect(
+          (await prisma.user.findUniqueOrThrow({ where: { id } })).authVersion,
+        ).toBe(1);
+        await http.get('/auth/me').set('Cookie', signed).expect(401);
+      } finally {
+        await prisma.user.deleteMany({
+          where: { id, email: id + '@example.test' },
+        });
+        expect(await prisma.user.count({ where: { id } })).toBe(0);
+        await server.close();
+        await prisma.$disconnect();
+      }
+    },
+  );
 });

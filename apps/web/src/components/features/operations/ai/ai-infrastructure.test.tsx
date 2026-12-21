@@ -10,6 +10,7 @@ import { aiKeys } from "@/lib/features/operations/ai-query-keys";
 import { AiConfigurationPanel, readAiForm } from "./ai-configuration";
 import { AiOperations } from "./ai-operations";
 import { AiUsagePage } from "./ai-usage-page";
+import { AiLimitsPage } from "./ai-section-pages";
 import { AiFilters } from "./ai-filters";
 import { CrmAiUsage } from "./crm-ai-usage";
 const mocks = vi.hoisted(() => ({
@@ -24,6 +25,10 @@ vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock("@/lib/api", () => ({ authApi: { me: mocks.me } }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/ai/limits",
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 const config: AiConfiguration = {
   workspaceId: "one",
   canConfigure: true,
@@ -84,11 +89,8 @@ describe("AI usage safeguards", () => {
         access: { isOwner: false, permissionKeys: ["operations.manageAi"] },
       },
     });
-    wrap(<AiUsagePage />);
+    wrap(<AiLimitsPage />);
     await screen.findByText("Workspace limits");
-    expect(
-      screen.getByRole("tab", { name: "Usage & requests" }),
-    ).toBeDisabled();
     expect(mocks.usage).not.toHaveBeenCalled();
     expect(mocks.operations).not.toHaveBeenCalled();
   });
@@ -159,6 +161,7 @@ describe("AI usage safeguards", () => {
   it("applies filters only after explicit submit, avoiding reads while typing", () => {
     const change = vi.fn();
     wrap(<AiFilters filter={{}} onChange={change} />);
+    fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Model filter" }), {
       target: { value: "gpt-6-luna" },
     });
@@ -289,7 +292,7 @@ describe("AI usage safeguards", () => {
     await screen.findByText("$4.25");
     expect(screen.getByText("10 000 токенов")).toBeTruthy();
     expect(screen.getByText("12 запросов")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Статистика →" })).toHaveAttribute("href", "/settings/ai-usage");
+    expect(screen.getByRole("link", { name: "Статистика →" })).toHaveAttribute("href", "/ai/usage");
     expect(screen.queryByRole("button", { name: /AI Usage/ })).toBeNull();
     expect(mocks.usage).toHaveBeenCalledTimes(1);
   });

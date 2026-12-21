@@ -42,13 +42,6 @@ export const contentAgentApi = {
         body,
       )
     ).data,
-  generateDraft: async (body: { telegramChannelId: string; topic: string }) =>
-    (
-      await api.post<{ draft: string; check: ContentDraftCheckView }>(
-        `${contentAgentUrl}/generate-draft`,
-        body,
-      )
-    ).data,
 };
 
 export const aiApi = {

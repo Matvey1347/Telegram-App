@@ -23,6 +23,7 @@ import { AdSalePlacementScope } from "./ad-sale-placement-scope";
 import { AdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { AdSaleSharedPost } from "./ad-sale-shared-post";
 import { AdSaleClientField } from "./ad-sale-client-field";
+import { AdSaleLeadFields } from "./ad-sale-lead-fields";
 import { applyProductToPlacement } from "./ad-sale-placement-draft";
 import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
@@ -50,6 +51,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
     networks,
     productsByChannelId: providedProductsByChannelId,
     onSearchAdvertisers,
+    onLoadLeadPrice,
     busy: externalBusy = false,
     headerAction,
     systemBotConnected,
@@ -77,7 +79,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
     }
   }, [open]);
   const {
-    leads, setLeads, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     setAdvertiserTelegram,
     advertiserContact,
     setAdvertiserContact,
@@ -370,6 +372,15 @@ export function AdSaleModal(props: AdSaleModalProps) {
                         />
                       </div>
                     </FormField>
+                    <AdSaleLeadFields
+                      leads={leads}
+                      pricing={leadPricing}
+                      setPricing={setLeadPricing}
+                      advertiserId={selectedAdvertiserId}
+                      currency={paymentCurrency}
+                      load={onLoadLeadPrice}
+                      disabled={busy}
+                    />
                   </div>
                 </section>
 
