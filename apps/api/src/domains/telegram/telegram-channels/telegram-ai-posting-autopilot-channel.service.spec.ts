@@ -212,7 +212,8 @@ describe('AI Posting Autopilot channel execution', () => {
           },
           {
             id: 'legacy-media-item',
-            text: 'Бережіть себе!',
+            text: '',
+            imageUrls: ['legacy-media-photo'],
             mediaItems: [{ kind: 'PHOTO', url: 'legacy-media-photo' }],
             aiPostingGeneration: { modelUsage: {
               editorialMetadata: { rubric: { name: 'Тихої ночі' } },
@@ -239,7 +240,7 @@ describe('AI Posting Autopilot channel execution', () => {
           },
           { id: 'day', imageUrls: ['day-image'], text: offset === '+02:00' ? 'Гарного зимового дня!' : 'Гарного дня до самого вечора!' },
           {
-            id: 'legacy-animation', text: 'Бережіть себе!',
+            id: 'legacy-animation', text: 'Бережіть себе!', imageUrls: [],
             mediaItems: [{ kind: 'ANIMATION', url: 'old-animation' }],
             aiPostingGeneration: { modelUsage: {
               cardWish: 'На добраніч!', cardWishImageUrl: 'old-animation',
@@ -256,7 +257,13 @@ describe('AI Posting Autopilot channel execution', () => {
           },
         ];
         prisma.telegramManagedPost.findMany
-          .mockResolvedValueOnce([...stock].reverse())
+          .mockImplementationOnce(async ({ where }) => {
+            expect(where).toMatchObject({
+              text: { not: null },
+              imageUrls: { isEmpty: false },
+            });
+            return stock.filter(({ imageUrls }) => imageUrls.length > 0).reverse();
+          })
           .mockResolvedValue([{ id: 'new', text: 'Бережіть себе!', imageUrls: ['new-image'], mediaItems: [{ kind: 'PHOTO', url: 'new-image' }], aiPostingGeneration: { modelUsage: {
             cardWish: 'Гарного дня!', cardWishImageUrl: 'new-image',
           } } }]);
