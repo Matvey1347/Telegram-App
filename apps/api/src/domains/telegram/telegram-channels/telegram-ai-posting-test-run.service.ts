@@ -37,7 +37,6 @@ import {
   clearTelegramAiPostingMediaFailure,
   resolveTelegramAiPostingMediaPreference,
 } from './telegram-ai-posting-media-preferences';
-
 import {
   addKnownCost,
   writeTelegramAiPostingTestRun,
@@ -746,9 +745,7 @@ export class TelegramAiPostingTestRunService {
               format: item.format,
               category: item.category,
               editorialMetadata: item.editorialMetadata ?? null,
-              ...(item.cardWish && item.imageUrl
-                ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl }
-                : {}),
+              ...(item.cardWish && item.imageUrl ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl } : {}),
             },
             planningCost: costs.planning,
             textCost: costs.text,
