@@ -604,8 +604,11 @@ export class TelegramManagedPostPublisherService {
             },
           });
         }
+        // A parallel call may already have published this post: a failure
+        // record must never overwrite PUBLISHED (deleteAt, VP confirmation).
         const failure = {
           where: {
+            status: { not: TelegramManagedPostStatus.PUBLISHED },
             ...managedPostPublicationProjectionWhere(post),
             ...(scheduleAt
               ? { updatedAt: post.updatedAt, status: post.status }
@@ -617,9 +620,7 @@ export class TelegramManagedPostPublisherService {
             lastError: publicMessage,
           },
         } as const;
-        const failed = scheduleAt
-          ? (await tx.telegramManagedPost.updateMany(failure)).count
-          : await tx.telegramManagedPost.update(failure);
+        const failed = (await tx.telegramManagedPost.updateMany(failure)).count;
         if (failed && post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
