@@ -1,3 +1,4 @@
+import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -320,6 +321,10 @@ export class TelegramAiPostingGeneratorService {
         detectTelegramAiPostingLanguage(sourceContext.history) ||
         telegramAiPostingLanguageName(sourceContext.editorialProfile.language),
     };
+    generationConfig.ending = await normalizeChannelAvatarEmojiAlt(
+      this.prisma,
+      generationConfig.ending,
+    );
     const calendar = topicOverride ? null : await this.planningContext.read(
       userId,
       workspaceId,

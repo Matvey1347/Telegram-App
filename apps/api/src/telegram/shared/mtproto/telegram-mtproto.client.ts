@@ -653,6 +653,12 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.deletePublishedMessages(params);
   }
 
+  getPublishedPhotoCaption(
+    params: Parameters<TelegramMtprotoPublicationTransport['getPublishedPhotoCaption']>[0],
+  ) {
+    return this.publicationTransport.getPublishedPhotoCaption(params);
+  }
+
   async getManagedPostMessages(params: {
     apiId: string;
     apiHash: string;

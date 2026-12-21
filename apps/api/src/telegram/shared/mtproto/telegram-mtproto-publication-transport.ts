@@ -334,6 +334,30 @@ export class TelegramMtprotoPublicationTransport {
     }
   }
 
+  async getPublishedPhotoCaption(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    messageId: string;
+  }) {
+    const id = Number(params.messageId);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    return withTelegramReadDeadline({
+      timeoutMs: 30_000,
+      label: 'Telegram acknowledged photo lookup',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run: async (client) => {
+        const { entity } = await this.context.resolveStoredChannel(client, params.channel);
+        const [message] = await client.getMessages(entity, { ids: [id] });
+        if (message?.id !== id || !(message.media instanceof Api.MessageMediaPhoto))
+          return null;
+        return { text: message.message, entities: message.entities ?? [] };
+      },
+    });
+  }
+
   async getManagedPostMessages(params: {
     apiId: string;
     apiHash: string;
