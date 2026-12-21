@@ -1,3 +1,4 @@
+import { sessionSeconds } from './session-cookie';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
@@ -21,7 +22,7 @@ import { PasswordResetRateLimitService } from './password-reset-rate-limit.servi
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         secret: configService.get<string>('JWT_SECRET', 'dev-secret'),
-        signOptions: { expiresIn: '7d' },
+        signOptions: { expiresIn: sessionSeconds },
       }),
     }),
   ],

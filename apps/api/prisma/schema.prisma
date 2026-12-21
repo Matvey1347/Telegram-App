@@ -1847,6 +1847,7 @@ model TelegramChannel {
   postPlannerSlots              TelegramPostPlannerSlot[]
   postGroups                    PostGroup[]
   statsSnapshots                TelegramChannelStatsSnapshot[]
+  syncSourceStates              TelegramChannelSyncSourceState[]
   audienceSnapshots             TelegramChannelAudienceSnapshot[]
   networkMembers                TelegramChannelNetworkMember[]
   statsPoints                   TelegramChannelStatsPoint[]
@@ -2438,6 +2439,18 @@ model TelegramChannelAdAnalysis {
   @@index([workspaceId, analyzedAt])
   @@index([workspaceId, status])
   @@index([workspaceId, assignedMemberId])
+}
+
+model TelegramChannelSyncSourceState {
+  channelId       String
+  source          String
+  status          String
+  lastAttemptAt   DateTime
+  lastSuccessAt   DateTime?
+  lastErrorCode   String?
+  channel         TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, source])
 }
 
 model TelegramChannelDailyStats {
