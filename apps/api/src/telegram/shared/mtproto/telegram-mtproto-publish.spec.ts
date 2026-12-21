@@ -18,6 +18,7 @@ jest.mock('sharp', () => ({
   })),
 }));
 
+import * as publicFetch from '@api/telegram/shared/core/public-http-fetch';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 
 describe('TelegramMtprotoClient publishPost', () => {
@@ -148,7 +149,7 @@ describe('TelegramMtprotoClient publishPost', () => {
   it('converts avif images to jpeg before Telegram upload', async () => {
     const client = new TelegramMtprotoClient();
     sharpToBufferMock.mockResolvedValue(Buffer.from('jpeg-binary'));
-    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+    const fetchMock = jest.spyOn(publicFetch, 'fetchPublicMediaResponse').mockResolvedValue({
       ok: true,
       headers: new Headers({
         'content-type': 'image/avif',
@@ -178,7 +179,7 @@ describe('TelegramMtprotoClient publishPost', () => {
     const client = new TelegramMtprotoClient();
     sharpMetadataMock.mockResolvedValue({ width: 9504, height: 5499 });
     sharpToBufferMock.mockResolvedValue(Buffer.from('resized-jpeg'));
-    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+    const fetchMock = jest.spyOn(publicFetch, 'fetchPublicMediaResponse').mockResolvedValue({
       ok: true,
       headers: new Headers({
         'content-type': 'image/jpeg',
@@ -212,7 +213,7 @@ describe('TelegramMtprotoClient publishPost', () => {
     jest
       .spyOn(client as never, 'convertImageBufferWithSips' as never)
       .mockResolvedValue(Buffer.from('jpeg-from-sips') as never);
-    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+    const fetchMock = jest.spyOn(publicFetch, 'fetchPublicMediaResponse').mockResolvedValue({
       ok: true,
       headers: new Headers({
         'content-type': 'image/avif',
