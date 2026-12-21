@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { telegramTransportDisabled } from '../../../config/deployment-config';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
 import {
   TelegramSystemBotHandlerService,
@@ -48,6 +49,10 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if (telegramTransportDisabled()) {
+      this.logger.log('Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.');
+      return;
+    }
     const environment = this.config.environment;
     const token = this.config.token;
     if (!environment) {
