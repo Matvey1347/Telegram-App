@@ -110,8 +110,11 @@ describe("CRM reply quote", () => {
     render(<ul><MessageBubble message={base} capabilities={readOnly} /></ul>);
     const quote = screen.getByRole("button", { name: /Quoted original text/ });
     expect(quote).toHaveAttribute("aria-expanded", "false");
+    expect(quote).toHaveClass("line-clamp-3");
+    expect(quote).not.toHaveClass("block");
     fireEvent.click(quote);
     expect(quote).toHaveAttribute("aria-expanded", "true");
+    expect(quote).not.toHaveClass("line-clamp-3");
   });
 
   it("expands the quote through a real thread when the original is not in the loaded history", () => {
