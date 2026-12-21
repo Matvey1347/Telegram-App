@@ -1008,6 +1008,14 @@ model PasswordResetToken {
   @@index([expiresAt])
 }
 
+model AuthLoginAttempt {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
 enum PublicationNotificationDestination {
   IN_APP
   TELEGRAM_GROUP
