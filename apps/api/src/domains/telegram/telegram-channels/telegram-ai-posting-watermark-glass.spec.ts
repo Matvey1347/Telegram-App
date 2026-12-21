@@ -265,6 +265,11 @@ describe('AI Posting Liquid Glass watermark', () => {
       expect(light.mean).toBeGreaterThan(auto.mean + 30);
     });
 
+    it('keeps the glass around light artwork bright on a light photo', async () => {
+      const spot = await spotAt(await envelope(), 'light', 0.38, cream);
+      expect(spot.mean).toBeGreaterThan(225);
+    });
+
     it('glass look etches a round badge avatar into the glass instead of filling the disc', async () => {
       const blue = { r: 190, g: 200, b: 215 };
       expect((await spotAt(await badge(), 'auto', 0.3, blue)).g).toBeGreaterThan((await spotAt(await badge(), 'auto', 0.3, blue)).b);
