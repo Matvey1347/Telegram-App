@@ -76,6 +76,7 @@ export function DashboardTheories({
     enabled: Boolean(needsSelection && (!selected?.endedOn || dateFrom <= dateTo)),
     placeholderData: () => undefined,
     staleTime: isVp ? 86_400_000 : 900_000,
+    gcTime: isVp ? 86_400_000 : 300_000,
   });
   const selectedEvidence = needsSelection ? selection.data : evidence?.selected;
   const workspace = () => localStorage.getItem("selected-workspace-id");
