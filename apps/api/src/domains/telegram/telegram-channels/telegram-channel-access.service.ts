@@ -286,6 +286,25 @@ export class TelegramChannelAccessService {
     });
   }
 
+  public async checkBotPublishingAccess(
+    workspaceId: string,
+    sourceId: string,
+    channel: Parameters<TelegramChannelAccessService['botChatId']>[0],
+  ) {
+    const chatId = this.botChatId(channel);
+    if (!chatId) return false;
+    const token = await this.botTokenForSource(workspaceId, sourceId);
+    const bot = await this.botApiClient.getMe(token);
+    if (!bot.id) return false;
+    const member = await this.botApiClient.getChatMember(
+      token,
+      chatId,
+      String(bot.id),
+    );
+    return this.sourceAccessService.normalizeBotPermissions(member).permissions
+      .canPostMessages;
+  }
+
   public async botTokenForSource(workspaceId: string, sourceId: string) {
     if (sourceId === TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID) {
       if (!this.isProductionDeliveryRuntime()) {
