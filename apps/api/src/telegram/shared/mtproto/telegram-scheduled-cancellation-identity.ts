@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Api } from 'telegram';
 
 /** Stable identity for the Telegram message types supported by conversion recovery. */
-export function scheduledCancellationIdentity(
+export function scheduledCancellationSnapshot(
   message: unknown,
   peer: Api.TypeInputPeer,
 ) {
@@ -29,21 +29,20 @@ export function scheduledCancellationIdentity(
       media.ttlSeconds ?? null,
     ];
   }
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        message.id,
-        message.date,
-        message.editDate ?? null,
-        message.message,
-        message.groupedId?.toString() ?? null,
-        message.replyTo?.getBytes().toString('hex') ?? null,
-        message.fwdFrom?.getBytes().toString('hex') ?? null,
-        message.entities?.map((entity) => entity.getBytes().toString('hex')) ??
-          [],
-        message.replyMarkup?.getBytes().toString('hex') ?? null,
-        photo,
-      ]),
-    )
-    .digest('hex');
+  const payload = JSON.stringify([
+    message.id,
+    message.date,
+    message.editDate ?? null,
+    message.message,
+    message.groupedId?.toString() ?? null,
+    message.replyTo?.getBytes().toString('hex') ?? null,
+    message.fwdFrom?.getBytes().toString('hex') ?? null,
+    message.entities?.map((entity) => entity.getBytes().toString('hex')) ?? [],
+    message.replyMarkup?.getBytes().toString('hex') ?? null,
+    photo,
+  ]);
+  return {
+    payload,
+    identity: createHash('sha256').update(payload).digest('hex'),
+  };
 }
