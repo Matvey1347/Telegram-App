@@ -3,7 +3,7 @@ id: 9266
 title: Tenant isolation CRM P1: initial-sync пишет sync state чужого аккаунта
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 1
 depends: []
 links: Исправлено в [PR #1156](https://github.com/Matvey1347/Telegram-App/pull/1156) · 5cd129041 · аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P1); высокий приоритет
@@ -33,3 +33,5 @@ POST `/telegram-crm/accounts/:accountId/initial-sync` (`telegram-crm-runtime.con
 ## Локальная приёмка 2026-12-20
 
 В изолированной PostgreSQL вызов syncAccount для чужого аккаунта вернул 404. Строка состояния, включая ошибки и курсор, не изменилась. Свой аккаунт прошёл создание и повторную синхронизацию до COMPLETED. Авторизация и Telegram имитированы. Данные ZZ-9266-20261220-1 и ZZ-9266-20261220-2 удалены, остаток проверен. Jest 20/20, CI 7/7. Прод проверяет отдельный агент.
+
+проверено: 2026-12-21 UTC, версия 026bc445ec6cb286377bdb74cd609dde1f6b4b3f, прод workspace Test под Test Agent: initial-sync и sync-state по чужому/несуществующему accountId дают 404 «Telegram user account not found» без записи состояния; проверка принадлежности идёт до записи. Реальный чужой id из Business не использовался (нет доступа к БД). Тестовых данных не создавалось. Побочный эффект: у @tgManage770 в Test CRM-синхронизация отключена, initial-sync вернул 400, состояние стало FAILED (было COMPLETED/IDLE).

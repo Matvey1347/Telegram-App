@@ -24,7 +24,7 @@ const navigation = {
   "navigation.workspaceSettings": "Настройки",
   "navigation.workspaceGeneral": "Общие",
   "navigation.notifications": "Уведомления",
-  "navigation.aiUsage": "Расходы AI",
+  "navigation.ai": "AI",
   "navigation.assets": "Ресурсы",
   "navigation.roles": "Роли и доступ",
   "navigation.open": "Открыть навигацию",
