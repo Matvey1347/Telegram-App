@@ -4,7 +4,7 @@ import { TelegramManagedPostPublisherService } from './telegram-managed-post-pub
 type PostRow = { status: string; lastError: string | null };
 
 /** In-memory post table honouring `status: { not }` like Prisma updateMany. */
-function failureHarness(sendFails: (row: PostRow) => void) {
+function failureHarness(sendFails: (row: PostRow) => void, concurrent = false) {
   const workspaceId = randomUUID();
   const channel = { id: randomUUID(), telegramChatId: '-100123' };
   const row: PostRow = { status: 'PUBLISHING', lastError: null };
@@ -34,7 +34,13 @@ function failureHarness(sendFails: (row: PostRow) => void) {
   );
   const postTable = {
     findFirst: jest.fn().mockResolvedValue(post),
-    update: jest.fn().mockResolvedValue(post),
+    update: jest.fn().mockImplementation(({ data }) => {
+      Object.assign(row, data);
+      return Promise.resolve({ ...post, ...row });
+    }),
+    findUnique: jest
+      .fn()
+      .mockImplementation(() => Promise.resolve({ ...post, ...row })),
     updateMany,
   };
   const prisma = {
@@ -48,9 +54,16 @@ function failureHarness(sendFails: (row: PostRow) => void) {
     sourceId: post.sourceId,
     permissions: { canPostMessages: true },
   };
-  const sendOperation = jest.fn(() => {
+  const transport = jest.fn().mockResolvedValue([123]);
+  let releaseFailure!: () => void;
+  const failureGate = new Promise<void>((resolve) => {
+    releaseFailure = resolve;
+  });
+  const sendOperation = jest.fn().mockImplementation(async () => {
+    if (concurrent && sendOperation.mock.calls.length === 1) return transport();
+    if (concurrent) await failureGate;
     sendFails(row);
-    return Promise.reject(new Error('Telegram send failed'));
+    throw new Error('Telegram send failed');
   });
   const normalize = jest.fn();
   const publisher = new TelegramManagedPostPublisherService(
@@ -77,10 +90,24 @@ function failureHarness(sendFails: (row: PostRow) => void) {
     { createManagedPostRevision: jest.fn() } as never,
     { normalizePostGroupNumbering: normalize } as never,
     { persistImageUrls: () => Promise.resolve([]) } as never,
-    { restoreCustomEmojiAfterBotDelivery: jest.fn() } as never,
+    {
+      restoreCustomEmojiAfterBotDelivery: jest
+        .fn()
+        .mockResolvedValue(undefined),
+    } as never,
     {} as never,
   );
-  return { publisher, row, post, workspaceId, channel, updateMany };
+  return {
+    publisher,
+    row,
+    post,
+    workspaceId,
+    channel,
+    updateMany,
+    sendOperation,
+    transport,
+    releaseFailure,
+  };
 }
 
 describe('publisher failure record vs a parallel publication', () => {
@@ -93,6 +120,28 @@ describe('publisher failure record vs a parallel publication', () => {
     ).rejects.toThrow('Telegram send failed');
     expect(h.row.status).toBe('PUBLISHED');
     expect(h.row.lastError).toBeNull();
+  });
+
+  it('keeps the successful parallel publication when the other call fails late', async () => {
+    const h = failureHarness(() => undefined, true);
+    const first = h.publisher.publishManagedPost(
+      h.workspaceId,
+      h.channel.id,
+      h.post.id,
+    );
+    const second = h.publisher.publishManagedPost(
+      h.workspaceId,
+      h.channel.id,
+      h.post.id,
+    );
+    const failed = expect(second).rejects.toThrow('Telegram send failed');
+    await first;
+    expect(h.row.status).toBe('PUBLISHED');
+    h.releaseFailure();
+    await failed;
+    expect(h.row.status).toBe('PUBLISHED');
+    expect(h.row.lastError).toBeNull();
+    expect(h.transport).toHaveBeenCalledTimes(1);
   });
 
   it('still records FAILED when nothing published the post', async () => {
