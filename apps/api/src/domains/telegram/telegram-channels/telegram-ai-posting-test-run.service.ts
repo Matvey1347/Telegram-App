@@ -156,6 +156,23 @@ export class TelegramAiPostingTestRunService {
       ? await this.images.renderBotWatermark(post.imagePreviewUrl, run?.telegramChannel.photoUrl, input)
       : post.imagePreviewUrl };
   }
+  async previewWatermark(userId: string, channelId: string, runId: string, input: {
+    index: number; enabled: boolean; size: number; opacity: number; x: number; y: number; glass?: boolean;
+  }) {
+    validateBotWatermark(input);
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const run = await this.prisma.telegramAiPostingTestRun.findFirst({
+      where: { id: runId, workspaceId, telegramChannelId: channelId },
+      select: { publications: true, telegramChannel: { select: { photoUrl: true } } },
+    });
+    const post = run && decodeAiPostingRunPublications(run.publications)
+      .publications[input.index] as TestPublication | undefined;
+    if (!post?.imageUrl) throw new NotFoundException('Publication image not found');
+    if (!post.imagePreviewUrl) throw new ConflictException('AI_POSTING_WATERMARK_ORIGINAL_MISSING');
+    return { imageUrl: input.enabled
+      ? await this.images.renderWatermarkPreview(post.imagePreviewUrl, run?.telegramChannel.photoUrl, input)
+      : post.imagePreviewUrl };
+  }
   async reviewPublication(
     userId: string,
     channelId: string,

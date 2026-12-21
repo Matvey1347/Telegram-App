@@ -173,6 +173,23 @@ export class TelegramAiPostingImageService {
     return imageUrl;
   }
 
+  /**
+   * The settings screen preview: the same renderer as the published image, returned inline (nothing is stored) and
+   * downscaled, so what the owner sees is what Telegram shows.
+   */
+  async renderWatermarkPreview(url: string, avatarUrl: string | null | undefined, settings: {
+    size: number; opacity: number; x: number; y: number; glass?: boolean;
+  }) {
+    const avatar = await this.prepareChannelAvatar(avatarUrl);
+    if (!avatar) throw new BadGatewayException('AI_POSTING_IMAGE_AVATAR_UNAVAILABLE');
+    const original = await this.sources.downloadImage(url);
+    const full = await addTelegramAiPostingAvatarWatermark(
+      original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
+    );
+    const small = await sharp(full).resize({ width: 960, withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+    return `data:image/jpeg;base64,${small.toString('base64')}`;
+  }
+
   async prepareReferenceSheet(urls: unknown): Promise<TelegramAiPostingReferences> {
     const references = Array.isArray(urls)
       ? urls.filter((value): value is string => typeof value === 'string')
