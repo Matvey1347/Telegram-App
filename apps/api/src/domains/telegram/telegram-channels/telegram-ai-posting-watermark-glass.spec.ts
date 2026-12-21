@@ -3,6 +3,7 @@ import {
   addTelegramAiPostingAvatarWatermark,
   telegramAiPostingWatermarkBounds,
 } from './telegram-ai-posting-image-reference';
+import { telegramAiPostingGlassEmblem } from './telegram-ai-posting-glass-emblem';
 
 describe('AI Posting Liquid Glass watermark', () => {
   const checkerboard = async (width: number, height: number) => {
@@ -163,6 +164,69 @@ describe('AI Posting Liquid Glass watermark', () => {
       expect(mean(onBusy.data)).toBeGreaterThan(180); // a mostly white disc, not the black/white checkers
       expect(spread(onBusy.data)).toBeLessThan(60);
       expect(mean((await spot(calm)).data)).toBeLessThan(140); // the calm dark photo stays dark
+    });
+  });
+
+  describe('round and photo avatars, artwork fit', () => {
+    const photo = () =>
+      sharp({ create: { width: 400, height: 400, channels: 3, background: { r: 190, g: 200, b: 215 } } }).jpeg({ quality: 95 }).toBuffer();
+    const bounds = telegramAiPostingWatermarkBounds(400, 400, 20, 100, 100);
+    // A point at 44% of the badge size from its centre: past the old 84% emblem, inside the glass rim.
+    const outerSpot = async (avatarBytes: Buffer) => {
+      const output = await addTelegramAiPostingAvatarWatermark(await photo(), avatarBytes, 20, 100, 100, 100, true);
+      const spot = await sharp(output)
+        .extract({ left: bounds.left + Math.round(bounds.ringSize * 0.06), top: bounds.top + Math.round(bounds.ringSize / 2) - 2, width: 4, height: 4 })
+        .raw()
+        .toBuffer();
+      return { r: spot[0], g: spot[1], b: spot[2] };
+    };
+
+    it('lays the glass straight over an avatar that is already a round badge, without a second inner frame', async () => {
+      // A pale disc with a green frame on a white square; the photo behind is bluish.
+      const badge = await sharp(Buffer.from(
+        '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#ffffff"/><circle cx="50" cy="50" r="46" fill="#e4f0e0" stroke="#2f7a2a" stroke-width="3"/></svg>',
+      )).png().toBuffer();
+      const spot = await outerSpot(badge);
+      expect(spot.g).toBeGreaterThan(spot.b + 5);
+    });
+
+    it('fills the whole badge with a photo avatar and keeps its colours instead of washing them out', async () => {
+      const cat = await sharp(Buffer.from(
+        `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><defs>
+          <linearGradient id="bg"><stop offset="0" stop-color="#141414"/><stop offset="1" stop-color="#787878"/></linearGradient>
+          <linearGradient id="fur"><stop offset="0" stop-color="#f03c28"/><stop offset="1" stop-color="#f0c828"/></linearGradient>
+        </defs><rect width="100" height="100" fill="url(#bg)"/><circle cx="50" cy="50" r="46" fill="url(#fur)"/></svg>`,
+      )).jpeg({ quality: 95 }).toBuffer();
+      const spot = await outerSpot(cat);
+      expect(spot.r).toBeGreaterThan(spot.b + 80);
+    });
+
+    it('centres flat artwork inside the badge and never lets the circle cut it', async () => {
+      const artwork = await sharp(Buffer.from(
+        '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#f0f0ea"/><rect x="14" y="14" width="72" height="50" fill="#8a1c1c"/></svg>',
+      )).png().toBuffer();
+      const size = 120;
+      const { data } = await sharp((await telegramAiPostingGlassEmblem(artwork, size, 60)).png).raw().toBuffer({ resolveWithObject: true });
+      let minX = size;
+      let maxX = -1;
+      let minY = size;
+      let maxY = -1;
+      let reach = 0;
+      for (let index = 0; index < size * size; index++) {
+        if (data[index * 4 + 3] < 200) continue;
+        const x = index % size;
+        const y = Math.floor(index / size);
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+        reach = Math.max(reach, Math.hypot(x - (size - 1) / 2, y - (size - 1) / 2));
+      }
+      expect(Math.abs((minX + maxX) / 2 - size / 2)).toBeLessThan(4);
+      expect(Math.abs((minY + maxY) / 2 - size / 2)).toBeLessThan(4);
+      expect(reach).toBeLessThan(size * 0.47);
+      // Not shrunk to a speck either.
+      expect(maxX - minX).toBeGreaterThan(size * 0.5);
     });
   });
 });
