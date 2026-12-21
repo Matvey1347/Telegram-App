@@ -1,3 +1,4 @@
+import { telegramAiPostingPostcardProfile as postcardProfile } from './telegram-channel-postcard-profile';
 import { readAutopilotRunCosts } from './telegram-ai-posting-autopilot-costs';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -23,7 +24,6 @@ import {
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
-import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
@@ -114,11 +114,6 @@ export class TelegramAiPostingAutopilotChannelService {
       }),
     ]);
     summary.channelTitle = channel?.title ?? '';
-    if (hasCappedAutopilotBatch(settings.autopilotLastSummary) && telegramAiPostingPostcardProfile(channel?.title)) {
-      summary.status = 'FAILED';
-      summary.errors.push('AI_POSTING_BATCH_POSTCARD_UNSUPPORTED');
-      return summary;
-    }
     const configuration = channel?.aiPostingSettings?.configuration;
     const autopilotScheduleViaBot =
       configuration !== null &&
@@ -140,7 +135,17 @@ export class TelegramAiPostingAutopilotChannelService {
       new Date(+now - settings.draftExpirationDays * DAY_MS),
     );
     const previous = settings.autopilotLastSummary;
-    const batch = readAutopilotBatchRun(previous);
+    const capped = hasCappedAutopilotBatch(previous);
+    if (capped) {
+      const batch = readAutopilotBatchRun(previous);
+      if (postcardProfile(channel?.title)) {
+        summary.status = 'FAILED';
+        summary.errors.push('AI_POSTING_BATCH_POSTCARD_UNSUPPORTED');
+        return summary;
+      }
+      if (!batch || batch.id !== runId || reviewOnly)
+        summary.errors.push('AI_BUDGET_OR_QUOTA');
+    }
     const pendingThrough =
       previous &&
       typeof previous === 'object' &&
@@ -238,10 +243,7 @@ export class TelegramAiPostingAutopilotChannelService {
       !Array.isArray(previous) &&
       previous.topUpPending === true &&
       readyBefore < cadence.targetReadyDrafts + slots.length;
-    const capped = hasCappedAutopilotBatch(previous);
-    if (capped && (!batch || batch.id !== runId || reviewOnly))
-      summary.errors.push('AI_BUDGET_OR_QUOTA');
-    const batchRequest = reviewOnly ? 0 : (batch?.count ?? readAutopilotBatchRequest(previous));
+    const batchRequest = reviewOnly ? 0 : readAutopilotBatchRequest(previous);
     const needsRefill =
       batchRequest > 0 ||
       resumeTopUp ||

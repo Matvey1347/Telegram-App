@@ -30,6 +30,8 @@ export const autopilotRestartThreshold = (target: number) =>
  * needs no schema change and is cleared when the run's result replaces it.
  */
 export function readAutopilotBatchRequest(summary: unknown): number {
+  const capped = readAutopilotBatchRun(summary);
+  if (capped) return capped.count;
   if (!summary || typeof summary !== 'object' || Array.isArray(summary)) return 0;
   const request = (summary as { batchRequest?: unknown }).batchRequest;
   const count = request && typeof request === 'object'
