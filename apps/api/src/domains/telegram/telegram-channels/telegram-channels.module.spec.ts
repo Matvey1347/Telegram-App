@@ -17,15 +17,47 @@ describe('Telegram channels module integration', () => {
       name: 'valid',
       approvals: ` ${approvedDigest} `,
       expected: [approvedDigest],
+      warn: false,
+    },
+    {
+      name: 'unset',
+      approvals: undefined,
+      expected: [],
+      warn: false,
+    },
+    {
+      name: 'blank',
+      approvals: ' \t ',
+      expected: [],
+      warn: false,
     },
     {
       name: 'malformed',
       approvals: `${approvedDigest},malformed-entry`,
       expected: [],
+      warn: true,
+    },
+    {
+      name: 'leading comma',
+      approvals: `,${approvedDigest}`,
+      expected: [],
+      warn: true,
+    },
+    {
+      name: 'trailing comma',
+      approvals: `${approvedDigest},`,
+      expected: [],
+      warn: true,
+    },
+    {
+      name: 'whitespace-only interior field',
+      approvals: `${approvedDigest}, \t ,${'b'.repeat(64)}`,
+      expected: [],
+      warn: true,
     },
   ])(
     'starts publication providers with $name legacy withdrawal approvals',
-    async ({ approvals, expected }) => {
+    async ({ approvals, expected, warn }) => {
       const warnings = jest
         .spyOn(Logger, 'warn')
         .mockImplementation(() => undefined);
@@ -54,14 +86,14 @@ describe('Telegram channels module integration', () => {
               ([, context]) => context === 'TelegramLegacyWithdrawalApprovals',
             ),
           ).toEqual(
-            expected.length
-              ? []
-              : [
+            warn
+              ? [
                   [
                     'Invalid TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS. Operator withdrawal is disabled.',
                     'TelegramLegacyWithdrawalApprovals',
                   ],
-                ],
+                ]
+              : [],
           );
           expect(
             await moduleRef.resolve(TelegramAdSalesService),

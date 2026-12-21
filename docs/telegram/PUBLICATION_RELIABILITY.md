@@ -127,9 +127,10 @@ to obtain the sender, Telegram payload, schedule, slot, revision and approval
 digest. Verify the original account's Telegram user ID independently of a
 current login if the integration was reauthorized. Add only the reviewed
 digest to the deployment's `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS` list.
-With an empty list the operator endpoint admits zero withdrawals. A malformed
-entry disables the whole list and logs a warning without exposing any entries.
-The publication workers start normally.
+With the setting unset or blank, the operator endpoint admits zero withdrawals.
+A malformed entry, including an empty field in a comma-separated list,
+disables the whole list and logs a warning without exposing any entries. The
+publication workers start normally.
 
 The owner then sends a POST to the same route with `expectedClaim`,
 `expectedRevision`, `expectedTelegramUserId` and `approvedFingerprint`.

@@ -6,9 +6,10 @@ export const TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS = Symbol(
 
 /** Owner-approved digests of individual preview snapshots. An empty set admits no writes. */
 export function telegramLegacyWithdrawalApprovals(environment = process.env) {
-  const values =
-    environment.TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS?.split(',') ?? [];
-  const approvals = values.map((value) => value.trim()).filter(Boolean);
+  const configured = environment.TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS?.trim();
+  if (!configured) return new Set<string>();
+
+  const approvals = configured.split(',').map((value) => value.trim());
   if (approvals.some((approval) => !/^[a-f0-9]{64}$/.test(approval))) {
     Logger.warn(
       'Invalid TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS. Operator withdrawal is disabled.',
