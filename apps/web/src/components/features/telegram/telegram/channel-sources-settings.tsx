@@ -42,7 +42,7 @@ export function ChannelSourcesSettings({
   onPostSyncLimitChange,
 }: {
   channel: TelegramChannel;
-  autoSyncEnabled: boolean;
+  autoSyncEnabled?: boolean;
   syncChanges: Partial<TelegramChannelSyncSelection>;
   onSyncChange: (
     key: keyof TelegramChannelSyncSelection,
@@ -83,7 +83,12 @@ export function ChannelSourcesSettings({
   return (
     <div className="space-y-4">
       <ToggleRow
-        checked={autoSyncEnabled}
+        checked={
+          autoSyncEnabled ??
+          stats?.autoSyncEnabled ??
+          channel.autoSyncEnabled ??
+          true
+        }
         onChange={onAutoSyncChange}
         label={isRussian ? "Автосинхронизация" : "Automatic sync"}
         description={

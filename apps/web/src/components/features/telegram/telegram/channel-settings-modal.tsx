@@ -12,7 +12,11 @@ import {
   Palette,
   CalendarClock,
 } from "lucide-react";
-import type { CurrencySettings, TelegramChannel, TelegramChannelSyncSelection } from "@/lib/api";
+import type {
+  CurrencySettings,
+  TelegramChannel,
+  TelegramChannelSyncSelection,
+} from "@/lib/api";
 import {
   telegramChannelsApi,
   telegramPublicationSchedulesApi,
@@ -22,11 +26,7 @@ import {
   telegramChannelKeys,
   telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
-import {
-  Button,
-  FormField,
-  Modal,
-} from "@/components/ui/primitives";
+import { Button, FormField, Modal } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
 import { ChannelEconomicsEditor } from "./channel-economics-editor";
 import { ChannelPresentationSettingsModal } from "./channel-presentation-settings-modal";
@@ -50,12 +50,7 @@ import {
   type ChannelPublicationScheduleDraft,
 } from "./channel-publication-schedule-settings";
 
-type SettingsTab =
-  | "appearance"
-  | "economics"
-  | "bot"
-  | "sources"
-  | "schedule";
+type SettingsTab = "appearance" | "economics" | "bot" | "sources" | "schedule";
 
 const tabs = [
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -100,7 +95,10 @@ export function ChannelSettingsModal({
 }) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
-  const [syncChanges, setSyncChanges] = useState<Partial<TelegramChannelSyncSelection>>({});
+  const [syncChanges, setSyncChanges] = useState<
+    Partial<TelegramChannelSyncSelection>
+  >({});
+  const [autoSyncChange, setAutoSyncChange] = useState<boolean>();
   const [registerPending, setRegisterPending] = useState(false);
   const [botCheckPending, setBotCheckPending] = useState(false);
   const [botFooterEl, setBotFooterEl] = useState<HTMLDivElement | null>(null);
@@ -134,10 +132,13 @@ export function ChannelSettingsModal({
   const save = async () => {
     const result = await modalAction.run(
       async () => {
-        const channelUpdate = telegramChannelsApi.updateQuiet(
-          channel.id,
-          { ...buildChannelSettingsPayload(draft), ...syncChanges },
-        );
+        const { autoSyncEnabled, ...settings } =
+          buildChannelSettingsPayload(draft);
+        const channelUpdate = telegramChannelsApi.updateQuiet(channel.id, {
+          ...settings,
+          ...syncChanges,
+          ...(autoSyncChange === undefined ? {} : { autoSyncEnabled }),
+        });
         const scheduleUpdate = publicationScheduleDraft?.scheduleId
           ? telegramPublicationSchedulesApi.assignQuiet(channel.id, {
               scheduleId: publicationScheduleDraft.scheduleId,
@@ -145,7 +146,10 @@ export function ChannelSettingsModal({
               selectedSlotIds: publicationScheduleDraft.selectedSlotIds,
             })
           : Promise.resolve(null);
-        const settled = await Promise.allSettled([channelUpdate, scheduleUpdate]);
+        const settled = await Promise.allSettled([
+          channelUpdate,
+          scheduleUpdate,
+        ]);
         const failed = settled.find(
           (item): item is PromiseRejectedResult => item.status === "rejected",
         );
@@ -189,10 +193,13 @@ export function ChannelSettingsModal({
       titleIcon={featureModalIcon("channel-settings")}
       size="xl"
       loading={modalAction.pending || registerPending || botCheckPending}
-      footer={(
+      footer={
         <div className="flex justify-end gap-2">
           {activeTab === "bot" && canManageBot ? (
-            <div ref={setBotFooterEl} className="mr-auto flex flex-wrap gap-2" />
+            <div
+              ref={setBotFooterEl}
+              className="mr-auto flex flex-wrap gap-2"
+            />
           ) : null}
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
@@ -213,7 +220,7 @@ export function ChannelSettingsModal({
             Save
           </Button>
         </div>
-      )}
+      }
     >
       <div className="mb-4 flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
         <TelegramEntityAvatar
@@ -317,7 +324,7 @@ export function ChannelSettingsModal({
       {activeTab === "sources" ? (
         <ChannelSourcesSettings
           channel={channel}
-          autoSyncEnabled={draft.autoSyncEnabled}
+          autoSyncEnabled={autoSyncChange}
           syncChanges={syncChanges}
           onSyncChange={(key, value, baseline) =>
             setSyncChanges((current) => {
@@ -328,9 +335,10 @@ export function ChannelSettingsModal({
             })
           }
           postSyncLimit={draft.postSyncLimit}
-          onAutoSyncChange={(autoSyncEnabled) =>
-            updateDraft({ autoSyncEnabled })
-          }
+          onAutoSyncChange={(autoSyncEnabled) => {
+            setAutoSyncChange(autoSyncEnabled);
+            updateDraft({ autoSyncEnabled });
+          }}
           onPostSyncLimitChange={(postSyncLimit) =>
             updateDraft({ postSyncLimit })
           }

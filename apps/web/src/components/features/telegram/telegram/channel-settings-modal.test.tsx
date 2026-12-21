@@ -39,19 +39,19 @@ vi.mock("./channel-presentation-settings-modal", () => ({
     onRegisterPendingChange?: (pending: boolean) => void;
   }) => (
     <>
-    <button type="button" onClick={() => onRegisterPendingChange?.(true)}>
-      Start register
-    </button>
-    <button type="button" onClick={() => onRegisterPendingChange?.(false)}>
-      Finish register
-    </button>
-    <label>
-      Appearance URL
-      <input
-        value={draft.tgStatUrl}
-        onChange={(event) => onDraftChange({ tgStatUrl: event.target.value })}
-      />
-    </label>
+      <button type="button" onClick={() => onRegisterPendingChange?.(true)}>
+        Start register
+      </button>
+      <button type="button" onClick={() => onRegisterPendingChange?.(false)}>
+        Finish register
+      </button>
+      <label>
+        Appearance URL
+        <input
+          value={draft.tgStatUrl}
+          onChange={(event) => onDraftChange({ tgStatUrl: event.target.value })}
+        />
+      </label>
     </>
   ),
 }));
@@ -217,8 +217,12 @@ describe("ChannelSettingsModal", () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText(/stale \(4 days\)/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/administrator access is required/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/automatic sync is on, but post metrics failed/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/administrator access is required/i).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/automatic sync is on, but post metrics failed/i),
+    ).toBeInTheDocument();
     expect(
       screen.getAllByText(/last confirmed collection/i).length,
     ).toBeGreaterThan(0);
@@ -314,8 +318,51 @@ describe("ChannelSettingsModal", () => {
     await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
     const payload = mocks.updateQuiet.mock.calls[0][1];
     expect(payload[key]).toBe(false);
+    expect(payload).not.toHaveProperty("autoSyncEnabled");
     for (const other of Object.keys(flags).filter((name) => name !== key))
       expect(payload).not.toHaveProperty(other);
+  });
+
+  it("uses saved automatic sync state and saves an explicit change", async () => {
+    mocks.analyticsSources.mockResolvedValue({
+      sources: [],
+      sourceHealth: {
+        syncIncludeChannelStats: {
+          enabled: true,
+          status: "unknown",
+          autoSyncEnabled: false,
+        },
+      },
+    });
+    mocks.updateQuiet.mockReset().mockResolvedValue({});
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={
+            {
+              id: "channel-1",
+              title: "Business",
+              autoSyncEnabled: true,
+            } as never
+          }
+          initialTab="sources"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const toggle = screen.getByRole("button", { name: "Automatic sync" });
+    await waitFor(() =>
+      expect(toggle).toHaveAttribute("aria-pressed", "false"),
+    );
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
+    expect(mocks.updateQuiet.mock.calls[0][1].autoSyncEnabled).toBe(true);
   });
 
   it("saves only the changed collection source and warns when channel stats are disabled", async () => {
@@ -360,7 +407,6 @@ describe("ChannelSettingsModal", () => {
       "syncIncludePostMetrics",
     );
   });
-
 
   it("saves schedule slots with the single modal Save button", async () => {
     mocks.analyticsSources.mockResolvedValue({ sources: [] });
@@ -468,13 +514,7 @@ describe("ChannelSettingsModal", () => {
     expect(screen.getByRole("tab", { name: "Schedule" })).toBeInTheDocument();
     expect(
       screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label")),
-    ).toEqual([
-      "Appearance",
-      "Economics",
-      "Schedule",
-      "Bot",
-      "Sources",
-    ]);
+    ).toEqual(["Appearance", "Economics", "Schedule", "Bot", "Sources"]);
 
     await userEvent.click(screen.getByRole("tab", { name: "Economics" }));
     expect(screen.getByLabelText("Draft CPM")).toBeInTheDocument();
@@ -601,9 +641,14 @@ describe("ChannelSettingsModal", () => {
       expect.objectContaining({ postSyncLimit: 750 }),
     );
     for (const field of [
-      "syncIncludePublicInfo", "syncIncludeInviteLinks", "syncIncludeHistoricalPosts",
-      "syncIncludePostMetrics", "syncIncludeOlderPosts", "syncIncludeChannelStats",
-      "syncIncludeManagedPosts", "syncIncludeAudienceSnapshot",
+      "syncIncludePublicInfo",
+      "syncIncludeInviteLinks",
+      "syncIncludeHistoricalPosts",
+      "syncIncludePostMetrics",
+      "syncIncludeOlderPosts",
+      "syncIncludeChannelStats",
+      "syncIncludeManagedPosts",
+      "syncIncludeAudienceSnapshot",
     ]) {
       expect(mocks.updateQuiet.mock.calls[0][1]).not.toHaveProperty(field);
     }
@@ -613,9 +658,9 @@ describe("ChannelSettingsModal", () => {
     mocks.analyticsSources.mockReset().mockResolvedValue({ sources: [] });
     mocks.getScheduleAssignment.mockReset().mockResolvedValue(null);
     let reject: (error: Error) => void = () => undefined;
-    mocks.updateQuiet.mockReset().mockImplementation(
-      () => new Promise((_, rej) => (reject = rej)),
-    );
+    mocks.updateQuiet
+      .mockReset()
+      .mockImplementation(() => new Promise((_, rej) => (reject = rej)));
     const onClose = vi.fn();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -623,12 +668,17 @@ describe("ChannelSettingsModal", () => {
     render(
       <QueryClientProvider client={client}>
         <ChannelSettingsModal
-          channel={{ id: "channel-1", title: "Business", tgStatUrl: "" } as never}
+          channel={
+            { id: "channel-1", title: "Business", tgStatUrl: "" } as never
+          }
           onClose={onClose}
         />
       </QueryClientProvider>,
     );
-    await userEvent.type(screen.getByLabelText("Appearance URL"), "https://tgstat.com/x");
+    await userEvent.type(
+      screen.getByLabelText("Appearance URL"),
+      "https://tgstat.com/x",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -641,16 +691,18 @@ describe("ChannelSettingsModal", () => {
     );
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Appearance URL")).toHaveValue("https://tgstat.com/x");
+    expect(screen.getByLabelText("Appearance URL")).toHaveValue(
+      "https://tgstat.com/x",
+    );
   });
   it("keeps the loader until the slower schedule request settles after the channel update fails", async () => {
     mocks.analyticsSources.mockReset().mockResolvedValue({ sources: [] });
     mocks.getScheduleAssignment.mockReset().mockResolvedValue(null);
     mocks.updateQuiet.mockReset().mockRejectedValue(new Error("Boom"));
     let resolveSchedule: (value: unknown) => void = () => undefined;
-    mocks.assignSchedule.mockReset().mockImplementation(
-      () => new Promise((res) => (resolveSchedule = res)),
-    );
+    mocks.assignSchedule
+      .mockReset()
+      .mockImplementation(() => new Promise((res) => (resolveSchedule = res)));
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -690,17 +742,23 @@ describe("ChannelSettingsModal", () => {
     render(
       <QueryClientProvider client={client}>
         <ChannelSettingsModal
-          channel={{ id: "channel-1", title: "Business", tgStatUrl: "" } as never}
+          channel={
+            { id: "channel-1", title: "Business", tgStatUrl: "" } as never
+          }
           onClose={onClose}
         />
       </QueryClientProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Start register" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Start register" }),
+    );
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Finish register" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Finish register" }),
+    );
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
 
     await userEvent.click(screen.getByRole("tab", { name: "Bot" }));
