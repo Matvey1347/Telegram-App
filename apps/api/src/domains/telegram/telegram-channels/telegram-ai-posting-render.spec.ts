@@ -13,30 +13,39 @@ describe('Telegram AI posting renderer', () => {
     expect(result).not.toMatch(/<\/?[a-z][^>]*>/i);
   });
 
+  it.each(['mailto:news@example.com', 'javascript:void(0)'])(
+    'keeps unsupported destinations as non-clickable text in the default format: %s',
+    (destination) => {
+      const input = `Read [source](${destination}).`;
+      expect(telegramMarkupToHtml(renderTelegramAiPostingText(input, {}))).toBe(input);
+    },
+  );
+
   it('preserves nested URL parentheses and rejects credential-bearing links', () => {
     const input = '[source](https://example.com/Research_(Part_(2026))) and [private](https://user@example.com/Research_(Part_(2026)))';
-    const result = renderTelegramAiPostingText(input, {});
+    const result = renderTelegramAiPostingText(input, { articleFormat: true });
     expect(telegramMarkupToHtml(result))
       .toBe('<a href="https://example.com/Research_%28Part_%282026%29%29">source</a> and private');
   });
 
   it.each([
     '[source](mailto:news@example.com)',
+    '[source](javascript:void(0))',
     '[source](tg://user?id=invalid)',
     '[source](https://example.com/Research_(2026)',
     '[source](https://example.com/Research_2026',
   ])('renders only the label for a generated source with an invalid destination: %s', (source) => {
-    const result = renderTelegramAiPostingText(`Read ${source} for details.`, {});
+    const result = renderTelegramAiPostingText(`Read ${source} for details.`, { articleFormat: true });
     expect(telegramMarkupToHtml(result)).toBe('Read source for details.');
   });
 
   it('preserves Telegram mentions in generated text', () => {
-    const result = renderTelegramAiPostingText('Ask [Ada](tg://user?id=42).', {});
+    const result = renderTelegramAiPostingText('Ask [Ada](tg://user?id=42).', { articleFormat: true });
     expect(telegramMarkupToHtml(result)).toBe('Ask <a href="tg://user?id=42">Ada</a>.');
   });
 
   it('preserves a nested source link inside bold text', () => {
-    const result = renderTelegramAiPostingText('Read **[source](https://example.com/Research_(2026))**.', {});
+    const result = renderTelegramAiPostingText('Read **[source](https://example.com/Research_(2026))**.', { articleFormat: true });
     expect(telegramMarkupToHtml(result))
       .toBe('Read <b><a href="https://example.com/Research_%282026%29">source</a></b>.');
   });
@@ -49,19 +58,19 @@ describe('Telegram AI posting renderer', () => {
     ['A — [Ліцензія](https://example.com/Research_(2026); B — Підписка.', 'А — Ліцензія\nБ — Підписка.'],
   ])('preserves authored bold spans in adjacent A/B options: %s', (options, expected) => {
     const article = formatTelegramAiPostingArticle('Choose a plan', `Choices?\n\n${options}`);
-    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, { articleFormat: true })))
       .toBe(`<b>Choose a plan</b>\n\nChoices?\n${expected}`);
   });
 
   it('preserves a linked first line that matches the article title', () => {
     const article = formatTelegramAiPostingArticle('Вибір', '[Вибір](https://example.com/Research_(2026)).\n\nДеталі.');
-    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, { articleFormat: true })))
       .toBe('<b>Вибір</b>\n\n<a href="https://example.com/Research_%282026%29">Вибір</a>.\n\nДеталі.');
   });
 
   it('removes a duplicate title when its link destination is rejected', () => {
     const article = formatTelegramAiPostingArticle('Вибір', '[Вибір](mailto:news@example.com).\n\nДеталі.');
-    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, { articleFormat: true })))
       .toBe('<b>Вибір</b>\n\nДеталі.');
   });
 

@@ -104,7 +104,7 @@ function renderPublicationText(
     const prepared = config.emojiPolicy === 'start'
       ? withLeadingEmoji(article, 'start', topicEmoji).replace(/^([^\s]+) \*\*/u, '**$1 ')
       : config.emojiPolicy === 'end' ? withLeadingEmoji(article, 'end', topicEmoji) : article;
-    return renderTelegramAiPostingText(prepared, config);
+    return renderTelegramAiPostingText(prepared, { ...config, articleFormat: true });
   }
   const prepared = withLeadingEmoji(text, config.emojiPolicy, topicEmoji);
   if (config.hashtags !== 'start' || config.emojiPolicy === 'end') return renderTelegramAiPostingText(prepared, config);
@@ -490,6 +490,7 @@ export async function generateTelegramAiPostingDraft(
     }
     const reviewText = renderTelegramAiPostingText(authoredText, {
       ...input.config,
+      articleFormat: Boolean(articleTitle),
       ending: '',
       hashtags: 'disabled',
     });

@@ -260,7 +260,7 @@ describe('TelegramAiPostingGeneratorService', () => {
   it.each([
     [true, 'Choose a plan. The teams disagree.', '**Choose a plan**\n\nChoose a plan. The teams disagree.'],
     [true, '**Choose a plan.** The teams disagree.', '**Choose a plan.** The teams disagree.'],
-    [false, 'The teams disagree.', '💡 The teams disagree.'],
+    [false, 'Read [source](mailto:news@example.com).', '💡 Read [source](mailto:news@example.com).'],
   ])('generates the configured article format (%s, %s)', async (boldHeading, opening, expected) => {
     prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1' });
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({

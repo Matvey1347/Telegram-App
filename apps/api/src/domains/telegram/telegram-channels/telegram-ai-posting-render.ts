@@ -7,6 +7,7 @@ import {
 export const TELEGRAM_AI_POSTING_CAPTION_LIMIT = 900;
 
 type RenderOptions = {
+  articleFormat?: boolean;
   ending?: string;
   hashtags?: string;
 };
@@ -46,7 +47,7 @@ function replaceGeneratedLinks(
   return output + text.slice(cursor);
 }
 
-function renderInline(source: string, tokens: string[] = []): string {
+function renderInline(source: string, articleFormat = false, tokens: string[] = []): string {
   const protect = (html: string) => {
     const key = `\uE000${tokens.length}\uE001`;
     tokens.push(html);
@@ -56,34 +57,50 @@ function renderInline(source: string, tokens: string[] = []): string {
     /(?<![\p{L}\p{N}_])#\p{L}[\p{L}\p{N}_]*(?:['’ʼ][\p{L}\p{N}_]+)+/gu,
     (tag) => tag.replace(/['’ʼ]/gu, ''),
   );
-  value = replaceGeneratedLinks(value, (label, rawUrl) => {
-    if (!rawUrl || !/^(?:https?|tg):\/\//i.test(rawUrl)) return label;
-    try {
-      const url = new URL(rawUrl);
-      if (!url.hostname || url.username || url.password) return label;
-      if (url.protocol === 'tg:') {
-        if (url.hostname === 'user' && !/^[1-9]\d*$/.test(url.searchParams.get('id') ?? '')) return label;
-        const html = telegramMarkupToHtml(`[${label}](${rawUrl})`);
-        return /^<(?:a|tg-time)\b/u.test(html) ? protect(html) : label;
-      }
-      const normalized = normalizeReplacementLink(url.toString());
-      return normalized
-        ? protect(`<a href="${escapeHtml(normalized)}">${renderInline(label, tokens)}</a>`)
-        : label;
-    } catch {
-      return label;
-    }
-  });
+  value = articleFormat
+    ? replaceGeneratedLinks(value, (label, rawUrl) => {
+        if (!rawUrl || !/^(?:https?|tg):\/\//i.test(rawUrl)) return label;
+        try {
+          const url = new URL(rawUrl);
+          if (!url.hostname || url.username || url.password) return label;
+          if (url.protocol === 'tg:') {
+            if (url.hostname === 'user' && !/^[1-9]\d*$/.test(url.searchParams.get('id') ?? '')) return label;
+            const html = telegramMarkupToHtml(`[${label}](${rawUrl})`);
+            return /^<(?:a|tg-time)\b/u.test(html) ? protect(html) : label;
+          }
+          const normalized = normalizeReplacementLink(url.toString());
+          return normalized
+            ? protect(`<a href="${escapeHtml(normalized)}">${renderInline(label, true, tokens)}</a>`)
+            : label;
+        } catch {
+          return label;
+        }
+      })
+    : value.replace(
+        /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
+        (_match, label: string, rawUrl: string) => {
+          try {
+            const url = new URL(rawUrl);
+            if (!url.hostname.includes('.')) return label;
+            return protect(
+              `<a href="${escapeHtml(url.toString())}">${renderInline(label)}</a>`,
+            );
+          } catch {
+            return label;
+          }
+        },
+      );
   value = value.replace(/(?<![\p{L}\p{N}_])#\p{L}[\p{L}\p{N}_]*/gu, (tag) =>
     protect(escapeHtml(tag.replace(/_+/g, "_").replace(/_$/, ""))),
   );
+  const renderNested = (text: string) => renderInline(text, articleFormat, articleFormat ? tokens : undefined);
   value = value.replace(/\*\*([^*\n]+)\*\*/g, (_match, text: string) =>
-    protect(`<b>${renderInline(text, tokens)}</b>`),
+    protect(`<b>${renderNested(text)}</b>`),
   );
   value = value.replace(
     /(^|[^\w])_([^_\n]+)_($|[^\w])/g,
     (_match, before: string, text: string, after: string) =>
-      `${before}${protect(`<i>${renderInline(text, tokens)}</i>`)}${after}`,
+      `${before}${protect(`<i>${renderNested(text)}</i>`)}${after}`,
   );
   value = escapeHtml(value)
     .replace(/`+/g, '')
@@ -98,7 +115,7 @@ function renderInline(source: string, tokens: string[] = []): string {
   );
 }
 
-function renderMarkdownToHtml(input: string) {
+function renderMarkdownToHtml(input: string, articleFormat: boolean) {
   const lines = input.replace(/\r\n?/g, '\n').split('\n');
   const blocks: string[] = [];
   let quote: string[] = [];
@@ -110,7 +127,7 @@ function renderMarkdownToHtml(input: string) {
   for (const line of lines) {
     const match = line.match(/^\s*>\s?(.*)$/);
     if (match) {
-      quote.push(renderInline(match[1]));
+      quote.push(renderInline(match[1], articleFormat));
       continue;
     }
     flushQuote();
@@ -118,7 +135,7 @@ function renderMarkdownToHtml(input: string) {
       if (blocks.length && blocks.at(-1) !== '') blocks.push('');
       continue;
     }
-    blocks.push(renderInline(line));
+    blocks.push(renderInline(line, articleFormat));
   }
   flushQuote();
   return blocks
@@ -180,7 +197,7 @@ export function renderTelegramAiPostingText(
   text: string,
   options: RenderOptions,
 ) {
-  const html = renderMarkdownToHtml(text);
+  const html = renderMarkdownToHtml(text, options.articleFormat === true);
   let markup = telegramHtmlToManagedMarkup(html)
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -250,7 +267,7 @@ function formatArticleAlternatives(body: string) {
 }
 
 export function formatTelegramAiPostingArticle(title: string, text: string) {
-  const cleanTitle = telegramAiPostingVisibleText(renderTelegramAiPostingText(title, {}))
+  const cleanTitle = telegramAiPostingVisibleText(renderTelegramAiPostingText(title, { articleFormat: true }))
     .replace(/[\s*]+/gu, ' ').trim();
   if (!cleanTitle) return text;
 
@@ -260,8 +277,8 @@ export function formatTelegramAiPostingArticle(title: string, text: string) {
   const [first, ...rest] = cleanedText.split('\n');
   const inline = /^(?:(?<emoji>\p{Extended_Pictographic}\uFE0F?)[ \t]+)?\*\*(?<title>[^*]+[.!?…])\*\*[ \t]+(?<body>\S.*)$/u.exec(first)?.groups;
   const comparableTitle = normalized(cleanTitle);
-  const inlineLead = inline && comparableTitle && normalized(renderTelegramAiPostingText(inline.title, {})) === comparableTitle ? inline : null;
-  const openingMarkup = renderTelegramAiPostingText(first, {});
+  const inlineLead = inline && comparableTitle && normalized(renderTelegramAiPostingText(inline.title, { articleFormat: true })) === comparableTitle ? inline : null;
+  const openingMarkup = renderTelegramAiPostingText(first, { articleFormat: true });
   const openingHasLink = /<(?:a href=|tg-time\b)/u.test(telegramMarkupToHtml(openingMarkup));
   const duplicateOpening = comparableTitle && !openingHasLink && normalized(openingMarkup) === comparableTitle;
   const body = inlineLead
