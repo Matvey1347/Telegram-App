@@ -225,7 +225,6 @@ export async function addTelegramAiPostingGlassWatermark(
       <circle cx="${radius}" cy="${radius}" r="${radius - rimWidth - 0.5}" fill="none" stroke="black" stroke-opacity="${0.28 * light}" stroke-width="${outline}"/>
       <circle cx="${radius}" cy="${radius}" r="${radius - 0.5}" fill="none" stroke="black" stroke-opacity="${0.4 * light}" stroke-width="${outline}"/>
       <circle cx="${radius}" cy="${radius}" r="${radius - Math.max(3, glassSize / 18)}" fill="none" stroke="white" stroke-opacity="${0.14 + 0.12 * (1 - light)}" stroke-width="1"/>
-      <path d="M ${radius * 0.3} ${radius * 0.52} A ${radius * 0.82} ${radius * 0.82} 0 0 1 ${radius * 0.98} ${radius * 0.17}" fill="none" stroke="white" stroke-opacity="0.9" stroke-width="${Math.max(1.4, glassSize / 34)}" stroke-linecap="round"/>
     </svg>`,
   );
   const backingDisc = Buffer.from(
