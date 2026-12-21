@@ -67,21 +67,16 @@ confirms each field.
 | `apps/web/src/components/features/growth/ad-sales/deal-pricing.tsx` | money field without visible currency ×1 | 118 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx` | money field without visible currency ×1 | 207 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/ai-configuration.tsx` | money field without visible currency ×1 | 239 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/operations/ai/ai-operations.tsx` | money field without visible currency ×1 | 207 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/content-agent-panel.tsx` | entity Select without option icons ×1 | 109 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `apps/web/src/components/features/operations/dashboard/dashboard-channel-break-even.tsx` | money field without visible currency ×1 | 104 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/operations/dashboard/dashboard-request-price-input.tsx` | money field without visible currency ×1 | 30 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/scheduled-tasks/scheduled-task-modals.tsx` | native number input ×1 | 154 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/ai-posting/ai-posting-generation-controls.tsx` | native number input ×1 | 36 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
-| `apps/web/src/components/features/telegram/ai-posting/ai-posting-images-section.tsx` | native number input ×1 | 156 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
+| `apps/web/src/components/features/telegram/ai-posting/ai-posting-images-section.tsx` | native number input ×1 | 174 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/ai-posting/ai-posting-length-editor.tsx` | native number input ×2 | 136, 144 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/ai-posting/ai-posting-mode-fields.tsx` | native number input ×1 | 32 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/ai-posting/ai-posting-sphere-weights.tsx` | native number input ×1 | 18 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/channel-analytics/channel-analytics-posts-table.tsx` | native number input ×2 | 515, 523 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
-| `apps/web/src/components/features/telegram/telegram/channel-economics-editor.tsx` | money field without visible currency ×4 | 254, 262, 285, 293 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/telegram/telegram/channel-post-sync-limit-field.tsx` | native number input ×1 | 20 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/managed-post-group-publication-modals.tsx` | native number input ×1 | 238 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
-| `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-editor.tsx` | money field without visible currency ×1 | 548 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-order.tsx` | entity Select without option icons ×1 | 234 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx` | native number input ×1 | 232 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx` | money field without visible currency ×1 | 149 | `CurrencyAmountInput` (currency always visible) | medium |
