@@ -5,6 +5,11 @@ import {
   inspectArchitectureExceptionInventory,
   inspectArchitectureSource,
 } from "./architecture-policy.mjs";
+import {
+  readAllowlist,
+  staleAllowlistFiles,
+  uiSharedControlsFailures,
+} from "./ui-shared-controls.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -100,6 +105,7 @@ const files = PRODUCTION_ROOTS.flatMap((sourceRoot) =>
   walk(path.join(root, sourceRoot)),
 ).sort();
 
+const uiAllowlist = readAllowlist();
 const warnings = [];
 const failures = [];
 
@@ -126,11 +132,10 @@ for (const file of files) {
     failures.push(`${file} is ${lines} lines, above hard policy ${limit}.`);
   }
 
+  const source = fs.readFileSync(path.join(root, file), "utf8");
   failures.push(
-    ...inspectArchitectureSource(
-      file,
-      fs.readFileSync(path.join(root, file), "utf8"),
-    ),
+    ...inspectArchitectureSource(file, source),
+    ...uiSharedControlsFailures(file, source, uiAllowlist),
   );
 }
 
@@ -142,6 +147,7 @@ for (const file of TRANSITION_BASELINE.keys()) {
   }
 }
 failures.push(...inspectArchitectureExceptionInventory(files));
+failures.push(...staleAllowlistFiles(uiAllowlist, files));
 
 if (warnings.length) {
   console.log(
