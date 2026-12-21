@@ -1,5 +1,5 @@
 import { readAutopilotRunCosts } from './telegram-ai-posting-autopilot-costs';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { appendChannelEndingSignature, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -39,6 +39,7 @@ import { isWomenPowerChannel } from './telegram-ai-posting-visual-direction';
 import {
   dailyEditorialProfile,
   dailyEditorialSlotLength,
+  hasDailyEditorialPlan,
   matchDailyEditorialSlots,
 } from './telegram-ai-posting-daily-editorial-slots';
 
@@ -188,9 +189,16 @@ export class TelegramAiPostingAutopilotChannelService {
       from: now.toISOString(),
       to: new Date(through).toISOString(),
     });
-    const content = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
-      .filter(({ scheduledAt }) => {
-        if (dailyEditorial) return Date.parse(scheduledAt) >= +now && dailyEditorialSlotLength(scheduledAt);
+    const channelOccurrences = occurrences[telegramChannelId] ?? [];
+    if (dailyEditorial && !hasDailyEditorialPlan(channelOccurrences)) {
+      summary.status = 'FAILED';
+      summary.errors.push('PUBLICATION_PLAN_REQUIRED');
+      summary.errorCount = 1;
+      return summary;
+    }
+    const content = autopilotContentSlots(channelOccurrences)
+      .filter(({ isOptional, scheduledAt }) => {
+        if (dailyEditorial) return !isOptional && Date.parse(scheduledAt) >= +now && dailyEditorialSlotLength(scheduledAt);
         return !postcardAutopilot || postcardSlotDaypart(scheduledAt);
       });
     const occupied = new Set(
@@ -274,6 +282,10 @@ export class TelegramAiPostingAutopilotChannelService {
           summary.scheduled++;
         } catch (error) {
           summary.errors.push(classifyAutopilotError(error));
+          const response = error instanceof HttpException ? error.getResponse() : null;
+          if (dailyEditorial && response && typeof response === 'object' && 'code' in response &&
+              (response.code === 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING' ||
+               response.code === 'TELEGRAM_MANAGED_POST_NOT_FOUND')) continue;
           break;
         }
       }

@@ -27,6 +27,11 @@ describe('Telegram AI posting renderer', () => {
     expect(telegramAiPostingAuthoredCharacters(body, 'Сила')).toBe(99);
   });
 
+  it('counts author hashtags while excluding the automatic signature footer', () => {
+    const body = 'Авторський #тег';
+    expect(telegramAiPostingAuthoredCharacters(`${body}\n\nСила | #рубрика`, 'Сила')).toBe([...body].length);
+  });
+
   it('converts model markdown into deterministic editor formatting', () => {
     const result = renderTelegramAiPostingText('**Жирный** и _курсив_', {});
     expect(result).toBe('**Жирный** и __курсив__');

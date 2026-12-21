@@ -25,6 +25,23 @@ export function dailyEditorialSlotLength(scheduledAt: string) {
   return slotLengths.get(kyivClock.format(new Date(scheduledAt)));
 }
 
+export function hasDailyEditorialPlan(
+  occurrences: TelegramPublicationSlotOccurrence[],
+) {
+  const lengthsBySlot = new Map<string, string>();
+  for (const slot of occurrences) {
+    if (slot.kind !== 'CONTENT' || slot.isOptional) continue;
+    const length = dailyEditorialSlotLength(slot.scheduledAt);
+    const previous = lengthsBySlot.get(slot.slotId);
+    if (!length || (previous && previous !== length)) return false;
+    lengthsBySlot.set(slot.slotId, length);
+  }
+  return (
+    lengthsBySlot.size === slotLengths.size &&
+    new Set(lengthsBySlot.values()).size === slotLengths.size
+  );
+}
+
 function object(value: Prisma.JsonValue | undefined) {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value
@@ -81,51 +98,68 @@ export async function matchDailyEditorialSlots(
   used: ReadonlySet<string>,
   profile: ReturnType<typeof dailyEditorialProfile>,
 ) {
-  const rows = await prisma.telegramManagedPost.findMany({
-    where: { ...draftWhere, id: { notIn: [...used] } },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 4 * DEFAULT_AUTOPILOT_STOCK_TARGET,
-    select: {
-      id: true,
-      text: true,
-      updatedAt: true,
-      aiPostingLengthId: true,
-      aiPostingApprovedWithoutEdits: true,
-      aiPostingGeneration: { select: { modelUsage: true } },
-    },
-  });
   const stock = new Map<string, { draft: string; expectedUpdatedAt: Date }[]>();
-  for (const draft of rows) {
-    const metadata = object(
-      object(draft.aiPostingGeneration?.modelUsage)?.editorialMetadata,
-    );
-    const generated =
-      Boolean(draft.aiPostingGeneration) &&
-      draft.aiPostingApprovedWithoutEdits !== false;
-    const generatedLength = generated
-      ? object(metadata?.length)?.id
-      : undefined;
-    const rubricName = object(metadata?.rubric)?.name;
-    const declared = draft.aiPostingLengthId ?? generatedLength;
-    const length = profile.match(
-      draft.text ?? '',
-      typeof declared === 'string'
-        ? localPostingLengthId(channelId, declared)
-        : undefined,
-      generated
-        ? typeof rubricName === 'string'
-          ? rubricName
-          : null
-        : undefined,
-    );
-    if (!length) continue;
-    const ids = stock.get(length) ?? [];
-    ids.push({ draft: draft.id, expectedUpdatedAt: draft.updatedAt });
-    stock.set(length, ids);
+  const demand = new Map<string, number>();
+  for (const slot of slots) {
+    const length = dailyEditorialSlotLength(slot.scheduledAt);
+    if (length && profile.hasLength(length))
+      demand.set(length, (demand.get(length) ?? 0) + 1);
+  }
+  const take = 4 * DEFAULT_AUTOPILOT_STOCK_TARGET;
+  let cursor: string | undefined;
+  while (demand.size) {
+    const rows = await prisma.telegramManagedPost.findMany({
+      where: { ...draftWhere, id: { notIn: [...used] } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take,
+      select: {
+        id: true,
+        text: true,
+        updatedAt: true,
+        aiPostingLengthId: true,
+        aiPostingApprovedWithoutEdits: true,
+        aiPostingGeneration: { select: { modelUsage: true } },
+      },
+    });
+    const lastId = rows.at(-1)?.id;
+    for (const draft of rows.reverse()) {
+      const metadata = object(
+        object(draft.aiPostingGeneration?.modelUsage)?.editorialMetadata,
+      );
+      const generated =
+        Boolean(draft.aiPostingGeneration) &&
+        draft.aiPostingApprovedWithoutEdits !== false;
+      const generatedLength = generated
+        ? object(metadata?.length)?.id
+        : undefined;
+      const rubricName = object(metadata?.rubric)?.name;
+      const declared = draft.aiPostingLengthId ?? generatedLength;
+      const length = profile.match(
+        draft.text ?? '',
+        typeof declared === 'string'
+          ? localPostingLengthId(channelId, declared)
+          : undefined,
+        generated
+          ? typeof rubricName === 'string'
+            ? rubricName
+            : null
+          : undefined,
+      );
+      if (!length || !demand.has(length)) continue;
+      const ids = stock.get(length) ?? [];
+      ids.push({ draft: draft.id, expectedUpdatedAt: draft.updatedAt });
+      stock.set(length, ids);
+      const remaining = demand.get(length)! - 1;
+      if (remaining) demand.set(length, remaining);
+      else demand.delete(length);
+    }
+    if (rows.length < take) break;
+    cursor = lastId;
   }
   return slots.flatMap((slot) => {
     const length = dailyEditorialSlotLength(slot.scheduledAt);
-    const draft = length && stock.get(length)?.pop();
+    const draft = length && stock.get(length)?.shift();
     return draft ? [{ slot, ...draft }] : [];
   });
 }

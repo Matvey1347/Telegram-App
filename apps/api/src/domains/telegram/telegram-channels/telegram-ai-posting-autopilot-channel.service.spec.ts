@@ -1,4 +1,4 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
@@ -193,14 +193,14 @@ describe('AI Posting Autopilot channel execution', () => {
         }],
       });
       calendar.occurrencesByChannels.mockResolvedValue({ channel: [
-        { ...slot(1), scheduledAt: kyivAt('09:10') },
+        { ...slot(1), slotId: '09:10', scheduledAt: kyivAt('09:10') },
         { ...slot(1, 'AD'), scheduledAt: kyivAt('12:10') },
-        { ...slot(1), scheduledAt: kyivAt('12:10') },
-        { ...slot(1), scheduledAt: kyivAt('13:10') },
+        { ...slot(1), slotId: '12:10', scheduledAt: kyivAt('12:10') },
+        { ...slot(1), isOptional: true, scheduledAt: kyivAt('13:10') },
         { ...slot(1, 'VP'), scheduledAt: kyivAt('17:10') },
-        { ...slot(1), scheduledAt: kyivAt('17:10') },
-        { ...slot(1), scheduledAt: kyivAt('20:10') },
-        { ...slot(2), scheduledAt: new Date(Date.parse(kyivAt('09:10')) + 86_400_000).toISOString() },
+        { ...slot(1), slotId: '17:10', scheduledAt: kyivAt('17:10') },
+        { ...slot(1), slotId: '20:10', scheduledAt: kyivAt('20:10') },
+        { ...slot(2), slotId: '09:10', scheduledAt: new Date(Date.parse(kyivAt('09:10')) + 86_400_000).toISOString() },
       ] });
 
       await service.run('workspace', 'channel', 'run', 'worker');
@@ -222,7 +222,7 @@ describe('AI Posting Autopilot channel execution', () => {
     }
   });
 
-  it('uses the checked revision and preserves editorial boundaries around decoration', async () => {
+  it.each(['ready', 'stale', 'optional'])('checks the editorial plan and draft revision (%s)', async (variant) => {
     const { service, prisma, calendar, publication } = make();
     const updatedAt = new Date('2026-12-22T00:00:00Z');
     jest.useFakeTimers({ now: updatedAt });
@@ -235,19 +235,27 @@ describe('AI Posting Autopilot channel execution', () => {
         ] },
       });
       prisma.telegramManagedPost.count.mockResolvedValue(150);
-      prisma.telegramManagedPost.findMany.mockResolvedValue([
+      prisma.telegramManagedPost.findMany
+        .mockResolvedValueOnce(Array.from({ length: 600 }, (_, i) => ({ id: `prefix-${i}`, text: 'а'.repeat(320) })))
+        .mockResolvedValueOnce([
         { id: 'short', updatedAt, text: `${'а'.repeat(95)} Сила` },
         { id: 'ultra', updatedAt, text: `💡 ${'а'.repeat(99)}\n\nСила`,
           aiPostingGeneration: { modelUsage: { editorialMetadata: { length: { id: 'ultra-short' } } } } },
       ]);
       calendar.occurrencesByChannels.mockResolvedValue({ channel: [
-        { ...slot(1), scheduledAt: '2026-12-22T07:10:00Z' },
-        { ...slot(1), scheduledAt: '2026-12-22T15:10:00Z' },
+        { ...slot(1), slotId: 'am', scheduledAt: '2026-12-22T07:10:00Z' },
+        { ...slot(1, 'CONTENT', 'OCCUPIED'), slotId: 'noon', scheduledAt: '2026-12-22T10:10:00Z' },
+        { ...slot(1), slotId: 'aft', scheduledAt: '2026-12-22T15:10:00Z' },
+        { ...slot(1, 'CONTENT', 'OCCUPIED'), slotId: 'eve', isOptional: variant === 'optional', scheduledAt: '2026-12-22T18:10:00Z' },
       ] });
 
-      await service.run('workspace', 'channel', 'run', 'worker');
+      if (variant === 'stale') publication.scheduleManagedPost.mockRejectedValueOnce(
+        new BadRequestException({ code: 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING' }),
+      );
+      const result = await service.run('workspace', 'channel', 'run', 'worker');
+      expect(result.scheduled).toBe(variant === 'optional' ? 0 : variant === 'stale' ? 1 : 2);
 
-      expect(publication.scheduleManagedPost.mock.calls.map((args) => [args[2], args[6]])).toEqual([
+      expect(publication.scheduleManagedPost.mock.calls.map((args) => [args[2], args[6]])).toEqual(variant === 'optional' ? [] : [
         ['ultra', updatedAt], ['short', updatedAt],
       ]);
     } finally {
@@ -280,8 +288,10 @@ describe('AI Posting Autopilot channel execution', () => {
         .mockResolvedValueOnce({ version: 2 })
         .mockResolvedValueOnce({ version: 3, publications: [{}, { savedPostId: 'new' }] });
       calendar.occurrencesByChannels.mockResolvedValue({ channel: [
-        { ...slot(1), scheduledAt: '2026-12-22T10:10:00Z' },
-        { ...slot(1), scheduledAt: '2026-12-22T15:10:00Z' },
+        { ...slot(1, 'CONTENT', 'OCCUPIED'), slotId: 'am', scheduledAt: '2026-12-22T07:10:00Z' },
+        { ...slot(1), slotId: 'noon', scheduledAt: '2026-12-22T10:10:00Z' },
+        { ...slot(1), slotId: 'aft', scheduledAt: '2026-12-22T15:10:00Z' },
+        { ...slot(1, 'CONTENT', 'OCCUPIED'), slotId: 'eve', scheduledAt: '2026-12-22T18:10:00Z' },
       ] });
       const result = await service.run('workspace', 'channel', 'run', 'worker');
       expect(result).toMatchObject({ generated: 1, scheduled: 1, errors: ['GENERATION_FAILED'] });

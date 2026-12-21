@@ -161,15 +161,20 @@ export function telegramAiPostingAuthoredCharacters(
   ending = '',
   generatedEmoji?: 'start' | 'end',
 ) {
-  let body = visibleText(extractHashtags(markup).text).trim();
+  let body = visibleText(markup).trim();
   const signature = visibleText(ending).trim();
-  const signatureStart = endingBlockStart(body, signature);
+  const tag = '#[\\p{L}][\\p{L}\\p{N}_]*';
+  const tags = `(?:${tag})(?: +${tag})*`;
+  const footer = body.replace(new RegExp(` \\| ${tags}$`, 'u'), ' |');
+  if (generatedEmoji) body = footer.replace(new RegExp(`\\n\\n${tags}$`, 'u'), '');
+  const signatureStart = endingBlockStart(generatedEmoji ? body : footer, signature);
   if (signatureStart >= 0) body = body.slice(0, signatureStart).trimEnd();
   if (generatedEmoji) {
     const decoration = generatedEmoji === 'end'
       ? new RegExp(` (?:${publicationEmoji.source})$`, 'u')
       : new RegExp(`^(?:${publicationEmoji.source}) +`, 'u');
-    body = body.replace(decoration, '').trim();
+    body = body.replace(decoration, '').trim()
+      .replace(new RegExp(`^${tags}\\n\\n`, 'u'), '');
   }
   return [...body].length;
 }
