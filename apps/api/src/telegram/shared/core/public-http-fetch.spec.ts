@@ -151,6 +151,17 @@ describe('fetchPublicMedia SSRF guard', () => {
     expect(lookup).toHaveBeenCalledTimes(1);
   });
 
+  it('times out a stuck DNS lookup instead of waiting for it', async () => {
+    jest.mocked(lookup).mockReturnValue(new Promise(() => undefined) as never);
+    await expect(
+      fetchPublicMedia('https://slow-dns.example/a.png', {
+        ...options,
+        timeoutMs: 30,
+      }),
+    ).rejects.toMatchObject({ code: 'TIMEOUT' });
+    expect(https.request).not.toHaveBeenCalled();
+  });
+
   it('downloads from a public CDN, also through a public redirect', async () => {
     jest
       .mocked(https.request)

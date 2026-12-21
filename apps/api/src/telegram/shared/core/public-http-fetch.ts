@@ -76,6 +76,24 @@ export function isUnsafeMediaUrl(url: URL) {
   return isIP(host) !== 0 && !isPublicAddress(host);
 }
 
+/** DNS counts against the same deadline as the request, so a stuck resolver cannot stall a publication. */
+async function resolveBeforeDeadline(hostname: string, deadline: number) {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      lookup(hostname, { all: true, verbatim: true }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new PublicFetchError('TIMEOUT')),
+          Math.max(1, deadline - Date.now()),
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchPublicMedia(
   value: string | URL,
   options: PublicFetchOptions,
@@ -103,7 +121,7 @@ export async function fetchPublicMedia(
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const addresses = isIP(hostname)
     ? [{ address: hostname, family: isIP(hostname) }]
-    : await lookup(hostname, { all: true, verbatim: true });
+    : await resolveBeforeDeadline(hostname, deadline);
   if (!addresses.length || addresses.some((a) => !isPublicAddress(a.address)))
     throw new PublicFetchError('HOST_BLOCKED');
   const pinned = addresses.find(({ family }) => family === 4) ?? addresses[0];

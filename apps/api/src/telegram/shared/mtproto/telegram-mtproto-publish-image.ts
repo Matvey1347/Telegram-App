@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { CustomFile } from 'telegram/client/uploads';
+import { readLocalStackMedia } from '../../../config/local-object-storage-reader';
 import {
-  fetchPublicMediaResponse,
+  fetchPublicMediaResponse as fetchPublicResponse,
   PublicFetchError,
 } from '../core/public-http-fetch';
 
@@ -19,6 +20,34 @@ const imageRequestHeaders = {
   'User-Agent':
     'Mozilla/5.0 (compatible; TelegramSystemImageFetcher/1.0; +https://telegram.org)',
 } as const;
+
+const localContentTypes: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  avif: 'image/avif',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+};
+
+/**
+ * Media the local AI-posting stack stored on its own disk (local database
+ * only, never production) is read from there; everything else is downloaded.
+ */
+const fetchPublicMediaResponse = async (
+  url: URL,
+  options: Parameters<typeof fetchPublicResponse>[1],
+) => {
+  const bytes = readLocalStackMedia(url.toString());
+  if (!bytes) return fetchPublicResponse(url, options);
+  const extension = url.pathname.split('.').pop()?.toLowerCase() ?? '';
+  return new Response(new Uint8Array(bytes), {
+    status: 200,
+    headers: { 'content-type': localContentTypes[extension] ?? 'image/jpeg' },
+  });
+};
 
 // Every hop is address-checked and pinned (SSRF guard, security-02); plain
 // HTTP stays accepted for legacy post media but never for private addresses.

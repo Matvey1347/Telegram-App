@@ -1,3 +1,6 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
 import {
   downloadTelegramPublishImage,
@@ -102,5 +105,33 @@ describe('downloadTelegramPublishImage', () => {
     await expect(
       downloadTelegramPublishMotion('http://10.0.0.5/v.mp4', 0, 'VIDEO'),
     ).rejects.toThrow('Media 1 URL points to a private or non-public address');
+  });
+
+  it('reads media of the local AI-posting stack from disk, not over the network', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'local-media-'));
+    mkdirSync(join(dir, 'posts'));
+    writeFileSync(
+      join(dir, 'posts', 'a.png'),
+      await sharp({
+        create: { width: 2, height: 2, channels: 3, background: '#112233' },
+      })
+        .png()
+        .toBuffer(),
+    );
+    const env = { ...process.env };
+    process.env.DATABASE_ENV = 'local';
+    process.env.LOCAL_OBJECT_STORAGE_DIR = dir;
+    delete process.env.B2_KEY_ID;
+    try {
+      const file = await downloadTelegramPublishImage(
+        'http://localhost:4310/local-object-storage/posts/a.png',
+        0,
+      );
+      expect(file.size).toBeGreaterThan(0);
+      expect(fetchPublicMediaResponse).not.toHaveBeenCalled();
+    } finally {
+      process.env = env;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
