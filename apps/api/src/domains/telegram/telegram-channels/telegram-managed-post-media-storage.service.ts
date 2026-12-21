@@ -10,6 +10,7 @@ import {
 import sharp from 'sharp';
 import { B2ObjectStorageService } from '../../../common/object-storage/b2-object-storage.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
+import { isUnsafeMediaUrl } from '../../../telegram/shared/core/public-http-fetch';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_TELEGRAM_POST_MEDIA_BYTES = 20 * 1024 * 1024;
@@ -32,7 +33,11 @@ export class TelegramManagedPostMediaStorageService {
     return imageUrls.map((value, index) => {
       try {
         const url = new URL(value.trim());
-        if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+        if (
+          !['http:', 'https:'].includes(url.protocol) ||
+          isUnsafeMediaUrl(url)
+        )
+          throw new Error();
         return url.toString();
       } catch {
         throw telegramPostsBadRequest(
@@ -124,7 +129,8 @@ export class TelegramManagedPostMediaStorageService {
   private validHttpUrl(value: string, index: number) {
     try {
       const url = new URL(value.trim());
-      if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+      if (!['http:', 'https:'].includes(url.protocol) || isUnsafeMediaUrl(url))
+        throw new Error();
       return url.toString();
     } catch {
       throw telegramPostsBadRequest(

@@ -31,7 +31,7 @@ export function AiPostingGenerationControls({
           </h2>
         </div>
         <div className="flex w-full flex-nowrap items-end gap-2">
-          <label className="w-16 shrink-0 text-xs text-neutral-400">
+          <label className="w-16 min-w-0 shrink-0 text-xs text-neutral-400">
             Число постов
             <Input
               aria-label="Число публикаций"
@@ -44,7 +44,7 @@ export function AiPostingGenerationControls({
             />
           </label>
           <Button
-            className="!px-3"
+            className="!px-3 shrink-0"
             onClick={onGenerate}
             disabled={pending || busy || !settingsReady}
           >

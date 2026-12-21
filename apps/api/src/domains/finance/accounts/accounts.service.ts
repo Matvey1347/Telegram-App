@@ -25,6 +25,17 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 
 const dec = (value: unknown) => Number(value ?? 0);
 
+function validateOpeningBalance(amount: number, memberId: string | null) {
+  if (amount < 0) {
+    throw new BadRequestException('Opening balance cannot be negative');
+  }
+  if (amount > 0 && !memberId) {
+    throw new BadRequestException(
+      'Assign a member before adding an opening investment',
+    );
+  }
+}
+
 @Injectable()
 export class AccountsService {
   constructor(
@@ -274,6 +285,7 @@ export class AccountsService {
         userId,
         dto.assignedMemberId,
       );
+    validateOpeningBalance(dto.initialBalance, assignedMemberId);
     if (dto.iconId !== undefined && dto.iconId !== null) {
       const icon = await this.prisma.icon.findFirst({
         where: { id: dto.iconId, workspaceId },
@@ -420,11 +432,7 @@ export class AccountsService {
       assignedMemberId === undefined
         ? account.assignedMemberId
         : assignedMemberId;
-    if (initialBalance > 0 && !finalAssignedMemberId) {
-      throw new BadRequestException(
-        'Assign a member before adding an opening investment',
-      );
-    }
+    validateOpeningBalance(initialBalance, finalAssignedMemberId);
     const [workspace, investmentCategory] =
       initialBalance > 0
         ? await Promise.all([

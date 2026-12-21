@@ -4,7 +4,7 @@ title: AI Posting: сохранение настроек канала с руб�
 project: nexeloq
 stage: 1
 origin: agent
-status: in_progress
+status: accepting
 order: 9426
 depends: []
 links: чат владельца 2026-12-20; ApplicationLog application.unhandled_exception 2026-12-20 22:23-22:25

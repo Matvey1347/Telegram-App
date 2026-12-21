@@ -182,6 +182,7 @@ export class TelegramSystemBotPostImportService {
       token: this.config.token!,
       scope,
       draft,
+      storage: this.config.storage,
     });
   }
 

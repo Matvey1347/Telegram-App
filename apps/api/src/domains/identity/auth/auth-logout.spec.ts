@@ -36,14 +36,19 @@ describe('logout session revocation', () => {
   });
 
   it('POST /auth/logout delegates to the service with the caller id', async () => {
-    const authService = { logout: jest.fn().mockResolvedValue({ success: true }) };
+    const authService = {
+      logout: jest.fn().mockResolvedValue({ success: true }),
+    };
     const controller = new AuthController(
       authService as never,
       {} as never,
       {} as never,
       {} as never,
     );
-    await controller.logout({ sub: 'user-1', email: 'a@example.test' });
+    await controller.logout({ sub: 'user-1', email: 'a@example.test' }, {
+      clearCookie: jest.fn(),
+      req: {},
+    } as never);
     expect(authService.logout).toHaveBeenCalledWith('user-1');
   });
 });

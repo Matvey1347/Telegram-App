@@ -4,7 +4,7 @@ title: AI Posting: водяной знак на публикациях в сти
 project: nexeloq
 stage: 2
 origin: owner
-status: in_progress
+status: accepting
 order: 9422
 depends: []
 links: чат владельца 2026-12-20
