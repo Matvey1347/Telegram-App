@@ -136,12 +136,38 @@ export class OperationalHistoryRetentionService {
             })
           : { count: 0 },
       ]);
+    const linkTokens = await this.deleteExpiredLinkTokens(now);
     return {
       updateLogs: deletedUpdates.count,
       deliveries: deletedDeliveries.count,
       scheduledTaskRuns: deletedTasks.count,
       systemBotUpdateLogs: deletedSystem.count,
+      systemBotLinkTokens: linkTokens,
     };
+  }
+
+  /** Deletes one bounded batch per run via the expiresAt index; active/unexpired links are never matched. */
+  private async deleteExpiredLinkTokens(now: Date) {
+    const cutoff = new Date(
+      now.getTime() -
+        OPERATIONAL_HISTORY_RETENTION_CONFIG.systemBotLinkTokenGraceHours *
+          60 *
+          60_000,
+    );
+    const rows = await this.prisma.systemBotLinkToken.findMany({
+      where: { expiresAt: { lt: cutoff } },
+      select: { id: true },
+      orderBy: { expiresAt: 'asc' },
+      take: OPERATIONAL_HISTORY_RETENTION_CONFIG.systemBotLinkTokenBatch,
+    });
+    if (!rows.length) return 0;
+    const result = await this.prisma.systemBotLinkToken.deleteMany({
+      where: {
+        id: { in: rows.map((row) => row.id) },
+        expiresAt: { lt: cutoff },
+      },
+    });
+    return result.count;
   }
 
   private cutoff(now: Date, days: number) {

@@ -43,6 +43,23 @@ describe('TelegramManagedPostMediaStorageService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('rejects media URLs with credentials, localhost or private literal IPs (SSRF)', async () => {
+    const service = new TelegramManagedPostMediaStorageService({
+      persistImmutableImages: jest.fn(),
+    } as unknown as B2ObjectStorageService);
+
+    for (const url of [
+      'http://127.0.0.1:8080/admin.png',
+      'http://localhost/a.png',
+      'https://169.254.169.254/latest/meta-data',
+      'https://user:secret@cdn.example.test/a.png',
+      'https://[::1]/a.png',
+    ])
+      await expect(service.persistImageUrls([url])).rejects.toMatchObject({
+        response: { code: 'TELEGRAM_POST_MEDIA_URL_INVALID' },
+      });
+  });
+
   it('persists uploaded or Telegram-downloaded image bytes in B2', async () => {
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x01]);
     const persistImmutableImages = jest.fn().mockResolvedValue({

@@ -116,15 +116,22 @@ test("brief tells executors not to wait for TDD seam confirmation", () => {
   assert.match(text, /не останавливайся с вопросом/);
 });
 
-test("every second non-critical launch prefers Claude, critical never", () => {
+test("only every fourth non-critical launch prefers Claude, critical never", () => {
   assert.deepEqual(preferFor(0, false), ["--prefer", "claude"]);
   assert.deepEqual(preferFor(1, false), []);
-  assert.deepEqual(preferFor(2, true), []);
+  assert.deepEqual(preferFor(2, false), []);
+  assert.deepEqual(preferFor(4, false), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(0, true), []);
 });
 
-test("a retried task always prefers Claude, even when critical", () => {
-  assert.deepEqual(preferFor(1, true, 1), ["--prefer", "claude"]);
-  assert.deepEqual(preferFor(1, true, 0), []);
+test("a first retry stays on Codex with a stronger tier and a rewritten brief; the second goes to Claude", () => {
+  assert.deepEqual(preferFor(0, false, 1), []);
+  assert.deepEqual(preferFor(1, true, 1), []);
+  assert.deepEqual(preferFor(1, true, 2), ["--prefer", "claude"]);
+  assert.equal(tierFor("build", { title: "Иконки", estimate: 1 }, false, 1), "complex");
+  assert.equal(tierFor("build", { title: "Иконки", estimate: 1 }, false, 0), "quick");
+  assert.match(brief("build", { id: 1, title: "t", body: "b" }, "abc", 1), /ПОВТОРНЫЙ ЗАПУСК/);
+  assert.doesNotMatch(brief("build", { id: 1, title: "t", body: "b" }, "abc", 0), /ПОВТОРНЫЙ ЗАПУСК/);
 });
 
 test("finish brief tells executors to take the next slice instead of stopping", () => {
@@ -177,4 +184,12 @@ test("a task out of attempts gets a fresh try after the rest period", () => {
   const at = (ms) => plan({ tasks, threads: [], now, state: { "finish:1": now - ms, "n:finish:1": LIMITS.maxAttempts }, load: 1 }).launch.length;
   assert.equal(at(LIMITS.exhaustedRetryMs - 60_000), 0, "still resting");
   assert.equal(at(LIMITS.exhaustedRetryMs + 60_000), 1, "retried after the rest");
+});
+
+test("stage 2 builds use free slots when few stage 1 builds are ready, and wait when many are", () => {
+  const few = [t(1, "queued", { stage: 1 }), t(2, "queued", { stage: 2 }), t(3, "queued", { stage: 2 })];
+  assert.deepEqual(plan({ tasks: few, threads: [], load: 1 }).launch.map((l) => l.task.id).sort(), [1, 2, 3]);
+  const many = [...Array.from({ length: 13 }, (_, i) => t(100 + i, "queued", { stage: 1 })), t(2, "queued", { stage: 2 })];
+  const ids = plan({ tasks: many, threads: [], load: 1 }).launch.map((l) => l.task.id);
+  assert.ok(!ids.includes(2), "stage 2 waits while a stage 1 backlog fills the slots");
 });

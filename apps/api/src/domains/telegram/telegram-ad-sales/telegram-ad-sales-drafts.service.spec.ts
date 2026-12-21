@@ -7,6 +7,7 @@ describe('TelegramAdSalesDraftsService', () => {
       findMany: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
+      upsert: jest.fn(),
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       deleteMany: jest.fn(),
@@ -22,24 +23,31 @@ describe('TelegramAdSalesDraftsService', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('stores a workspace-scoped form snapshot without creating a sale', async () => {
-    prisma.telegramAdSaleDraft.findFirst.mockResolvedValue(null);
-    prisma.telegramAdSaleDraft.create.mockResolvedValue({ id: 'draft-1' });
+  it('saves via one atomic upsert on the (workspace, author) pair', async () => {
+    prisma.telegramAdSaleDraft.upsert.mockResolvedValue({ id: 'draft-1' });
     await expect(
       service.create('user-1', {
-        title: 'Client',
+        title: ' Client ',
         payload: { placements: [] },
       }),
     ).resolves.toEqual({ id: 'draft-1' });
-    expect(prisma.telegramAdSaleDraft.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
+    expect(prisma.telegramAdSaleDraft.upsert).toHaveBeenCalledWith({
+      where: {
+        workspaceId_createdByUserId: {
           workspaceId: 'workspace-1',
           createdByUserId: 'user-1',
-          payload: { placements: [] },
-        }),
-      }),
-    );
+        },
+      },
+      create: {
+        workspaceId: 'workspace-1',
+        createdByUserId: 'user-1',
+        title: 'Client',
+        payload: { placements: [] },
+      },
+      update: { title: 'Client', payload: { placements: [] } },
+    });
+    expect(prisma.telegramAdSaleDraft.findFirst).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSaleDraft.create).not.toHaveBeenCalled();
   });
 
   it('returns only the latest saved form as the current draft', async () => {
@@ -50,32 +58,6 @@ describe('TelegramAdSalesDraftsService', () => {
       orderBy: { updatedAt: 'desc' },
       take: 1,
     });
-  });
-
-  it('updates the current draft instead of creating another draft record', async () => {
-    prisma.telegramAdSaleDraft.findFirst.mockResolvedValue({ id: 'draft-1' });
-    prisma.telegramAdSaleDraft.updateMany.mockResolvedValue({ count: 1 });
-    prisma.telegramAdSaleDraft.findUniqueOrThrow.mockResolvedValue({
-      id: 'draft-1',
-      payload: { placements: [{ channelId: 'channel-2' }] },
-    });
-
-    await expect(
-      service.create('user-1', {
-        title: 'Updated client',
-        payload: { placements: [{ channelId: 'channel-2' }] },
-      }),
-    ).resolves.toMatchObject({ id: 'draft-1' });
-    expect(prisma.telegramAdSaleDraft.create).not.toHaveBeenCalled();
-    expect(prisma.telegramAdSaleDraft.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: 'draft-1',
-          workspaceId: 'workspace-1',
-          createdByUserId: 'user-1',
-        },
-      }),
-    );
   });
 
   it('rejects deletion of a draft outside the current user workspace', async () => {

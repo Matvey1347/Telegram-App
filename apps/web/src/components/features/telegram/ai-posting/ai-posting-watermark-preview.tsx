@@ -6,6 +6,8 @@ export type AiPostingWatermarkPreviewSettings = {
   enabled: boolean;
   size: number;
   opacity: number;
+  /** Liquid Glass badge (default) or the flat white ring. */
+  glass?: boolean;
   legacySize?: number;
   x: number;
   y: number;
@@ -66,12 +68,13 @@ export function AiPostingWatermarkPreview({
           <button
             type="button"
             aria-label="Переместить водяной знак"
-            className="pointer-events-auto absolute aspect-square touch-none cursor-grab rounded-full border-2 border-white active:cursor-grabbing"
+            className={`pointer-events-auto absolute aspect-square touch-none cursor-grab rounded-full active:cursor-grabbing ${settings.glass === false ? "border-2 border-white" : "border border-white/80 bg-gradient-to-br from-white/30 via-white/5 to-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(255,255,255,0.5),0_6px_16px_rgba(0,0,0,0.3)]"}`}
             style={{
               "--watermark-size": `${settings.size}cqmin`,
               width: "var(--watermark-size)",
               left: `calc((100% - ${settings.size}cqmin) * ${settings.x / 100})`,
               top: `calc((100% - ${settings.size}cqmin) * ${settings.y / 100})`,
+              padding: settings.glass === false ? undefined : "calc(var(--watermark-size) * 0.07)",
               opacity: settings.opacity / 100,
             } as CSSProperties}
             onPointerDown={(event) => {
@@ -90,6 +93,13 @@ export function AiPostingWatermarkPreview({
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={avatarUrl} alt="" draggable={false} className="size-full rounded-full object-cover" />
+            {settings.glass === false ? null : (
+              // The glass lies over the picture: dome highlight and a shaded inner edge, as in the rendered badge.
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-[7%] rounded-full bg-[radial-gradient(circle_at_30%_22%,rgba(255,255,255,0.45),transparent_38%)] shadow-[inset_0_0_6px_rgba(0,0,0,0.35)]"
+              />
+            )}
           </button>
         </div>
       )}

@@ -41,6 +41,23 @@ describe('ad sale drafts public API', () => {
           Promise.resolve(rows.filter((r) => match(r, where))),
         findFirst: ({ where }: { where: Record<string, unknown> }) =>
           Promise.resolve(rows.find((r) => match(r, where)) ?? null),
+        upsert: ({
+          where,
+          create,
+          update,
+        }: {
+          where: { workspaceId_createdByUserId: Record<string, unknown> };
+          create: Record<string, unknown>;
+          update: Record<string, unknown>;
+        }) => {
+          const hit = rows.find((r) =>
+            match(r, where.workspaceId_createdByUserId),
+          );
+          if (hit) return Promise.resolve(Object.assign(hit, update));
+          const row = { ...create, id: `d${++seq}`, updatedAt: seq } as Row;
+          rows.push(row);
+          return Promise.resolve(row);
+        },
         create: ({ data }: { data: Record<string, unknown> }) => {
           const row = { ...data, id: `d${++seq}`, updatedAt: seq } as Row;
           rows.push(row);

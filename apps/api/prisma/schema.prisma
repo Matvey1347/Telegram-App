@@ -981,6 +981,7 @@ model User {
   createdAdHypotheses                       AdHypothesis[]                        @relation("AdHypothesisCreatedBy")
   createdTelegramChannelNetworks            TelegramChannelNetwork[]              @relation("TelegramChannelNetworkCreatedBy")
   createdTelegramAdSales                    TelegramAdSale[]                      @relation("TelegramAdSaleCreatedBy")
+  telegramAdSaleDrafts                      TelegramAdSaleDraft[]                 @relation("TelegramAdSaleDraftAuthor")
   createdTelegramAdSalePayments             TelegramAdSalePayment[]               @relation("TelegramAdSalePaymentCreatedBy")
   createdTelegramAdvertisers                TelegramAdvertiser[]                  @relation("TelegramAdvertiserCreatedBy")
   assignedTelegramAdvertiserTags            TelegramAdvertiserTagAssignment[]
@@ -1005,6 +1006,14 @@ model PasswordResetToken {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
+}
+
+model AuthLoginAttempt {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }
 
 enum PublicationNotificationDestination {
@@ -1132,6 +1141,7 @@ model Workspace {
   telegramAdPriceSnapshots               TelegramAdPriceSnapshot[]
   telegramAdInventoryDailySnapshots      TelegramAdInventoryDailySnapshot[]
   telegramAdSales                        TelegramAdSale[]
+  telegramAdSaleDrafts                   TelegramAdSaleDraft[]
   telegramAdSalePlacements               TelegramAdSalePlacement[]
   telegramAdSalePayments                 TelegramAdSalePayment[]
   telegramAdSalePaymentAllocations       TelegramAdSalePaymentAllocation[]
@@ -2832,8 +2842,25 @@ model TelegramAdSaleDraft {
   payload         Json
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy       User      @relation("TelegramAdSaleDraftAuthor", fields: [createdByUserId], references: [id], onDelete: Cascade)
 
-  @@index([workspaceId, createdByUserId, updatedAt])
+  @@unique([workspaceId, createdByUserId])
+}
+
+/// Older drafts that lost the one-draft-per-(workspace, author) uniqueness
+/// migration (r346). Kept with their full payload for manual review.
+model TelegramAdSaleDraftConflict {
+  id                String   @id
+  workspaceId       String
+  createdByUserId   String
+  title             String?
+  payload           Json
+  originalCreatedAt DateTime
+  originalUpdatedAt DateTime
+  archivedAt        DateTime @default(now())
+
+  @@index([workspaceId, createdByUserId])
 }
 
 model TelegramAdSalePlacement {
@@ -4633,6 +4660,7 @@ model TelegramBotUpdateLog {
   processedAt       DateTime?
   status            TelegramBotUpdateStatus @default(RECEIVED)
   error             String?
+  attempts          Int                     @default(1)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
@@ -6306,6 +6334,7 @@ model TelegramSystemBotUpdateLog {
   updateType  String
   status      String                        @default("PROCESSING")
   error       String?
+  attempts    Int                           @default(1)
   processedAt DateTime?
   createdAt   DateTime                      @default(now())
   updatedAt   DateTime                      @updatedAt
@@ -7580,6 +7609,8 @@ model BotAdAttribution {
 /// arrived through the System Bot (BOT-kind links). The dashboard sums these ready days (R282).
 model DashboardBotRequestDay {
   workspaceId   String
+  /// IANA zone the wall-clock day was computed in; '' marks legacy rows with an unverified zone.
+  timezone      String   @default("") @db.VarChar(64)
   day           String   @db.VarChar(10)
   totalRequests Int
   botRequests   Int
@@ -7587,7 +7618,7 @@ model DashboardBotRequestDay {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  @@id([workspaceId, day])
+  @@id([workspaceId, timezone, day])
 }
 
 /// A workspace's explicitly recorded theory experiment; metrics remain derived

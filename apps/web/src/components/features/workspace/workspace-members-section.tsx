@@ -23,7 +23,9 @@ import {
 } from "@/lib/api";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
+import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import {
   ErrorState,
   Button,
@@ -113,6 +115,8 @@ export function WorkspaceMembersSection({
   );
   const [tempPassword, setTempPassword] = useState<string>("");
   const [error, setError] = useState("");
+  const t = useOptionalI18n()?.t;
+  const [memberToRemove, setMemberToRemove] = useState<WorkspaceMember | null>(null);
   const [memberTab, setMemberTab] = useState<"investors" | "others">(
     "investors",
   );
@@ -439,7 +443,7 @@ export function WorkspaceMembersSection({
                         <ActionMenuItem
                           danger
                           icon={<Trash2 size={15} />}
-                          onClick={() => removeMutation.mutate(member.id)}
+                          onClick={() => setMemberToRemove(member)}
                         >
                           Remove member
                         </ActionMenuItem>
@@ -527,6 +531,17 @@ export function WorkspaceMembersSection({
         roles={roles.data ?? []}
         rolesLoading={roles.isLoading}
         rolesError={!!roles.error}
+      />
+      <ConfirmActionModal
+        open={memberToRemove !== null}
+        onClose={() => setMemberToRemove(null)}
+        entityName={(() => {
+          const name = memberToRemove?.user.name ?? memberToRemove?.user.email ?? "";
+          return t?.("common.confirm.removeMember.question", { name }) ?? `remove member ${name}`.trim();
+        })()}
+        label={t?.("common.confirm.removeMember.label") ?? "Remove member"}
+        description={t?.("common.confirm.removeMember.description") ?? "The member will lose access to this workspace."}
+        onConfirm={() => removeMutation.mutateAsync(memberToRemove!.id)}
       />
     </>
   );

@@ -8,7 +8,9 @@ import {
   aiPostingEnvironment,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
+  localSystemBotEnvironment,
   localTestBucketEnvironment,
+  persistedLocalSecrets,
   readEnvFile,
   resolveAiPostingPorts,
 } from "./dev-ai-posting-config.mjs";
@@ -103,6 +105,8 @@ async function main() {
     // Blank anything the API's, Prisma's or Next's own env-file lookup would load.
     envFileContents: { ...allEnvFileContents(envFile) },
     testBucket: localTestBucketEnvironment({ ...envFileContents, ...process.env }),
+    systemBot: localSystemBotEnvironment(envFileContents),
+    secrets: persistedLocalSecrets(),
   });
 
   const hasProduction = Boolean(envFileContents.DATABASE_URL_PRODUCTION);

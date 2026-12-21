@@ -28,6 +28,7 @@ import {
   nextPaymentVersion,
   paymentInclude,
   paymentVersionWhere,
+  repairPaymentStats,
   rethrowPaymentWriteConflict,
   updatePaymentNotes,
   validatePaymentAllocations,
@@ -58,7 +59,11 @@ export async function createPayment(
       where: { workspaceId, idempotencyKey: key },
       include: paymentInclude,
     });
-    if (existing) assertPaymentReplayMatches(existing, saleId, dto);
+    if (existing) {
+      assertPaymentReplayMatches(existing, saleId, dto);
+      if (sale.advertiserId)
+        await repairPaymentStats(operations, workspaceId, saleId);
+    }
     return existing;
   };
   const existing = await findIdempotent();
@@ -110,6 +115,7 @@ export async function createPayment(
         const currentSale = await tx.telegramAdSale.findFirst({
           where: { id: saleId, workspaceId },
           select: {
+            advertiserId: true,
             status: true,
             financeSkipped: true,
             settlementCurrency: true,
@@ -134,7 +140,7 @@ export async function createPayment(
             placements.every((placement) => placement.agreedPrice.lte(0)),
           dto.currency,
         );
-        return recordReceipt(
+        const receipt = await recordReceipt(
           tx,
           workspaceId,
           userId,
@@ -144,6 +150,14 @@ export async function createPayment(
           category,
           rate,
         );
+        if (currentSale.advertiserId) {
+          await operations.recalculateAdvertiserStats(
+            workspaceId,
+            currentSale.advertiserId,
+            tx,
+          );
+        }
+        return receipt;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     )
@@ -157,9 +171,6 @@ export async function createPayment(
       }
       rethrowPaymentWriteConflict(error);
     });
-  if (sale.advertiserId) {
-    await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);
-  }
   return operations.mapPayment(payment);
 }
 
