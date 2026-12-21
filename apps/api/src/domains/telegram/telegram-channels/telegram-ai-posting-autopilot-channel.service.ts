@@ -10,7 +10,7 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import {
-  readAutopilotCoverageDays,
+  effectiveAutopilotCoverageDays,
   AUTOPILOT_LEASE_MS,
   AUTOPILOT_REFILL_DAYS,
   autopilotRestartThreshold,
@@ -117,7 +117,7 @@ export class TelegramAiPostingAutopilotChannelService {
       return summary;
     }
     const targetReadyDrafts = readAutopilotStockTarget(settings.configuration);
-    const coverageDays = readAutopilotCoverageDays(settings.configuration);
+    const coverageDays = effectiveAutopilotCoverageDays(settings.configuration);
     summary.targetCoverageDays = coverageDays;
     const userId = actor.userId;
     await this.authorization.require(userId, 'posts.manage');
