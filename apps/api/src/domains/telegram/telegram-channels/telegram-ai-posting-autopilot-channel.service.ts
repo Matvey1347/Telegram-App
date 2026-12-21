@@ -86,6 +86,8 @@ export class TelegramAiPostingAutopilotChannelService {
       scheduleMode: 'NO_SCHEDULE',
       nextCheckHours: 24,
       errors: [] as string[],
+      errorCount: 0,
+      reportPostIds: [] as string[],
       costs: {} as Record<string, string>,
       unknownCosts: 0,
       spheres: [] as string[],

@@ -326,7 +326,7 @@ export class TelegramManagedPostQueryService {
     const where = this.managedWhere(workspaceId, channelId, query);
     if (query.autopilotRunId !== undefined) {
       const ids = await this.autopilotReportPostIds(workspaceId, channelId, query.autopilotRunId);
-      if (!ids.length) return createPaginatedResponse([], 0, pagination);
+      if (!ids.length) return { ...createPaginatedResponse([], 0, pagination), editorialPairs: undefined };
       where.id = { in: ids };
     }
     const statuses = this.statuses(query);
