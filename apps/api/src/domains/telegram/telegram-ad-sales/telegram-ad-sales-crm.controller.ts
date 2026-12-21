@@ -19,6 +19,7 @@ import {
   CreateTelegramAdvertiserDto,
   CreateTelegramAdvertiserTaskDto,
   TelegramAdvertiserActivitiesQueryDto,
+  TelegramAdvertiserLeadPriceQueryDto,
   TelegramAdvertiserSearchDto,
   TelegramAdvertiserTasksQueryDto,
   TelegramAdvertisersQueryDto,
@@ -62,6 +63,19 @@ export class TelegramAdSalesCrmController {
   @Get('advertisers/:id')
   getAdvertiser(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.legacyCrmService.getAdvertiserDetails(user.sub, id);
+  }
+
+  @Get('advertisers/:id/last-lead-price')
+  advertiserLastLeadPrice(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query() query: TelegramAdvertiserLeadPriceQueryDto,
+  ) {
+    return this.legacyCrmService.getAdvertiserLastLeadPrice(
+      user.sub,
+      id,
+      query.currency,
+    );
   }
 
   @Post('advertisers')

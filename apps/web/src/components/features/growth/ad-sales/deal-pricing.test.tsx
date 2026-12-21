@@ -86,4 +86,34 @@ describe("existing deal pricing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Placement" }));
     expect(screen.getByText("Sale origin")).toBeTruthy();
   });
+
+  it("prefills the client's last price per lead when the deal becomes a leads deal and keeps a typed price", async () => {
+    const last = vi.spyOn(telegramAdSalesApi, "getAdvertiserLastLeadPrice")
+      .mockReset().mockResolvedValue({ unitPrice: "12.5", currency: "UAH" });
+    open("en", { advertiserId: "client-1" });
+    fireEvent.click(screen.getByRole("button", { name: "Leads" }));
+    await waitFor(() => expect(screen.getByLabelText("Price per lead")).toHaveValue("12.5"));
+    expect(last).toHaveBeenCalledTimes(1);
+    expect(last).toHaveBeenCalledWith("client-1", "UAH");
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Placement" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leads" }));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("9");
+    expect(last).toHaveBeenCalledTimes(1);
+  });
+
+  it("fills the price of a freshly created leads deal that has none yet", async () => {
+    vi.spyOn(telegramAdSalesApi, "getAdvertiserLastLeadPrice")
+      .mockReset().mockResolvedValue({ unitPrice: "4", currency: "UAH" });
+    open("en", { advertiserId: "client-1", dealKind: "LEADS", leadUnitPrice: null, leadCount: null });
+    await waitFor(() => expect(screen.getByLabelText("Price per lead")).toHaveValue("4"));
+  });
+
+  it("asks nothing for a deal without a client and keeps the price empty", () => {
+    const last = vi.spyOn(telegramAdSalesApi, "getAdvertiserLastLeadPrice").mockReset();
+    open("en");
+    fireEvent.click(screen.getByRole("button", { name: "Leads" }));
+    expect(last).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("");
+  });
 });

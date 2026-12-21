@@ -65,11 +65,8 @@ export const telegramSupportApi = {
 };
 
 export async function watchSupport(signal: AbortSignal, changed: () => void) {
-  const { getAccessToken } = await import("@/lib/features/identity/auth");
   const headers: Record<string, string> = { Accept: "text/event-stream" };
-  const token = getAccessToken();
   const workspaceId = window.localStorage.getItem("selected-workspace-id");
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (workspaceId) headers["X-Workspace-Id"] = workspaceId;
   const baseUrl = String(api.defaults.baseURL ?? "").replace(/\/$/, "");
   const response = await fetch(`${baseUrl}${root}/events`, {

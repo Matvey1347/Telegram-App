@@ -518,6 +518,66 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(tx.transaction.create).not.toHaveBeenCalled();
   });
 
+  it('stores the planned lead price and count of a new leads deal without creating money', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    const request = plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+      ...dto,
+      dealKind: 'LEADS',
+      payment: undefined,
+      idempotencyKey: 'leads-2',
+      leadUnitPrice: 2.5,
+      leadCount: 40,
+      placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+    });
+    expect(validateSync(request, { whitelist: true })).toEqual([]);
+    await service.create('user-1', request);
+    expect(tx.telegramAdSale.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          dealKind: 'LEADS',
+          leadUnitPrice: 2.5,
+          leadCount: 40,
+        }),
+      }),
+    );
+    expect(tx.transaction.create).not.toHaveBeenCalled();
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    for (const bad of [
+      { leadCount: 0 },
+      { leadUnitPrice: -1 },
+      { leadCount: 1.5 },
+    ]) {
+      expect(
+        validateSync(
+          plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+            ...request,
+            ...bad,
+          }),
+          {
+            whitelist: true,
+          },
+        ).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('ignores a planned lead price on an ordinary placement deal', async () => {
+    const { service, tx } = setup();
+    await service.create('user-1', {
+      ...checkoutDto(),
+      leadUnitPrice: 2,
+      leadCount: 3,
+    } as CreateTelegramAdSaleCheckoutDto);
+    const data = (
+      tx.telegramAdSale.create.mock.calls[0][0] as {
+        data: Record<string, unknown>;
+      }
+    ).data;
+    expect(data).not.toHaveProperty('leadUnitPrice');
+    expect(data).not.toHaveProperty('leadCount');
+  });
+
   it('creates a finance-skipped checkout without a payment', async () => {
     const { service, prisma, tx, expectedSale } = setup();
     const { payment: _payment, ...reservation } = checkoutDto();

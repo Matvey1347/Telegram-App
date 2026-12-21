@@ -237,17 +237,17 @@
 | 345 | Nexeloq | 1 | Деплой: возобновление чистой установки БД после прерывания (database-02) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-02 | — |
 | 346 | Nexeloq | 1 | Черновики продаж: уникальность (workspace, автор) и атомарный upsert (database-03) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-03 | — |
 | 347 | Nexeloq | 1 | Черновики продаж: FK на workspace и очистка сирот (database-05) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-05 | 346 |
-| 348 | Nexeloq | 1 | Web: очистка кеша запросов при 401 и подтверждение разрушающих действий (frontend-07, frontend-04) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-07, frontend-04 | — |
+| 348 | Nexeloq | 1 | Web: очистка кеша запросов при 401 и подтверждение разрушающих действий (frontend-07, frontend-04) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-07, frontend-04 | — |
 | 349 | Nexeloq | 1 | Next-хосты: заголовки безопасности, CSP сначала Report-Only (frontend-03) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-03 | — |
 | 350 | Nexeloq | 1 | Выход: серверный отзыв сессии и вызов из logout() (frontend-02, срез 1) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-02 | 330 |
-| 351 | Nexeloq | 1 | Зависимости production: состав сборок и первая critical-группа (security-01, срез 1) | в работе | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | — |
+| 351 | Nexeloq | 1 | Зависимости production: состав сборок и первая critical-группа (security-01, срез 1) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | — |
 | 352 | Nexeloq | 1 | Зависимости production: оставшиеся critical-группы (security-01, срез 2) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | 351 |
 | 353 | Nexeloq | 1 | Зависимости разработки: critical-группы (security-02) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-02 | 351 |
 | 354 | Nexeloq | 1 | Публикационные маршруты: права posts.publish, posts.schedule и роль владельца (telegram-publication-05) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-05 | — |
 | 355 | Nexeloq | 1 | Боты: повторная обработка упавших обновлений (telegram-publication-06) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-06 | — |
 | 356 | Nexeloq | 1 | Проверить гипотезы аудита 2026-12-20 | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md H-1..H-5; docs/audits/2026-12-20-telegram-publication.md H1..H4; docs/audits/2026-12-20-database.md гипотезы; docs/audits/2026-12-20-backend.md гипотеза о пакетной оплате лидов; docs/audits/2026-12-20-security.md гипотезы | — |
 | 357 | Nexeloq | 1 | Аудит 2026-12-20: low-пункты и maintainability | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-*.md | — |
-| 358 | Nexeloq | 1 | Публикация: подбор PUBLISHING без claim и мёртвый порог зависания (telegram-publication-02, -12) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-02, telegram-publication-12 | 354 |
+| 358 | Nexeloq | 1 | Публикация: подбор PUBLISHING без claim и мёртвый порог зависания (telegram-publication-02, -12) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-02, telegram-publication-12 | 354 |
 | 359 | Nexeloq | 1 | Публикация: запись FAILED не затирает PUBLISHED, 409 при чужом claim (telegram-publication-03) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-03 | 358 |
 | 360 | Nexeloq | 1 | Публикация: классификация определённых отказов MTProto вместо UNKNOWN (telegram-publication-01) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-01 | 359, 356 |
 | 361 | Nexeloq | 1 | Публикация: освобождение ScheduleAdmission при определённом отказе (telegram-publication-04) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-04 | 360 |
@@ -261,7 +261,7 @@
 | 369 | Nexeloq | 1 | Зависимости: дерево транспорта Telegram и claims (security-01, отдельный срез) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | 368 |
 | 370 | Nexeloq | 1 | SSRF при скачивании медиа публикации (security-02) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-02 (high) | — |
 | 371 | Nexeloq | 1 | Ограничение попыток входа (security-03) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-03 (high) | — |
-| 372 | Nexeloq | 1 | Токен сессии в HttpOnly cookie вместо localStorage (security-05, срез после 350) | в работе | слова владельца 2026-12-19, GitHub #1255, аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md | 350 |
+| 372 | Nexeloq | 1 | Токен сессии в HttpOnly cookie вместо localStorage (security-05, срез после 350) | в работе | слова владельца 2026-12-19, GitHub #1255 и #1284, аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md | 350 |
 | 373 | Nexeloq | 1 | Проверка изображений по содержимому: promo (security-06, срез 1) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | — |
 | 374 | Nexeloq | 1 | Проверка изображений по содержимому: icons (security-06, срез 2) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | 373 |
 | 375 | Nexeloq | 1 | Публикация: осиротевшая часть нативного расписания у многочастного поста (H3) | в очереди | задача 356; аудит 2026-12-20: telegram-publication H3 | — |
@@ -363,6 +363,7 @@
 | 9422 | Nexeloq | 2 | AI Posting: водяной знак на публикациях в стиле Liquid Glass | на проде, идёт проверка агентом | чат владельца 2026-12-20 | — |
 | 9427 | Nexeloq | 2 | AI Posting: переключатель Liquid Glass у водяного знака, прозрачное стекло как в iOS, новая раскладка полей | проверено на проде | чат владельца 2026-12-20 | 9422 |
 | 9433 | Nexeloq | 2 | Водяной знак Liquid Glass: картинка под стеклом в тонкой оболочке, без увеличения и размытия | в работе | чат владельца 2026-12-21 | 9427 |
+| 9435 | Nexeloq | 2 | AI Posting: Liquid Glass, аватар канала прозрачный и вписан в стекло | в работе | чат владельца 2026-12-21 | 9433 |
 | 9437 | Nexeloq | 2 | AI Posting: превью водяного знака на сайте показывает тот же рендер, что уйдёт в Telegram | в работе | чат владельца 2026-12-21 | 9427 |
 | 9438 | Nexeloq | 2 | Security: обновить Next.js до 16.4.6 (предупреждение Security Insight) | в работе | чат владельца 2026-12-21 | — |
 | 277 | Nexeloq | 2 | Дашборд «Тест теорий», тест 2: впуск по 500 заявок в три канала (автостарт, первый день и неделя) | проверено на проде | слова владельца 2026-12-18; docs/dashboard/INTAKE_TEST.md | 110 |

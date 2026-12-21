@@ -4,7 +4,7 @@ title: Web: очистка кеша запросов при 401 и подтве�
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 348
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-07, frontend-04

@@ -357,6 +357,8 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         advertiserTelegram: payload.advertiserTelegram,
         advertiserContact: payload.advertiserContact,
         dealKind: payload.dealKind,
+        leadUnitPrice: payload.leadUnitPrice,
+        leadCount: payload.leadCount,
         origin: payload.origin,
         settlementCurrency: payload.paymentCurrency,
         assignedMemberId: payload.assignedMemberId,

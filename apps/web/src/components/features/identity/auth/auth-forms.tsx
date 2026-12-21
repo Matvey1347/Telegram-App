@@ -8,7 +8,6 @@ import { authApi } from "@/lib/api";
 import {
   consumeAuthReturnTo,
   getAuthRedirectParam,
-  setAccessToken,
 } from "@/lib/features/identity/auth";
 import { localizedAuthError } from "@/lib/features/identity/auth-error";
 import { resolveWorkspacePath } from "@/lib/features/workspace/workspace-route-access";
@@ -53,7 +52,6 @@ export function LoginForm() {
     try {
       const result = await authApi.login(values.email, values.password);
       clearPersistedQueryCache();
-      setAccessToken(result.accessToken);
       persistAuthenticatedLocale(result.user.locale);
       router.replace(
         resolveWorkspacePath(
@@ -153,7 +151,6 @@ export function RegisterForm() {
     try {
       const result = await authApi.register({ ...values, locale });
       clearPersistedQueryCache();
-      setAccessToken(result.accessToken);
       persistAuthenticatedLocale(result.user.locale);
       router.replace(consumeAuthReturnTo(getAuthRedirectParam()));
     } catch (caught) {

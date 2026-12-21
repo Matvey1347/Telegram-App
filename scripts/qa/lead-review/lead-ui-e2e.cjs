@@ -104,7 +104,6 @@ const changes = [];
     viewport: { width: 1440, height: 1000 },
   });
   await page.addInitScript(() => {
-    localStorage.setItem("telegram_system_access_token", "test-token");
     localStorage.setItem("selected-workspace-id", "test-workspace");
   });
   await page.route("**/*", (route) => {
@@ -286,7 +285,6 @@ const changes = [];
   mode = "denied";
   await page.evaluate(() => {
     localStorage.clear();
-    localStorage.setItem("telegram_system_access_token", "test-token");
     localStorage.setItem("selected-workspace-id", "test-workspace");
   });
   await page.reload();
