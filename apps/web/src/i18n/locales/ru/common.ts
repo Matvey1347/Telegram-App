@@ -376,6 +376,7 @@ const common = {
   "channelResources.autopilotOn": "Автопилот включён",
   "channelResources.autopilotReview": "Автопилот на проверке",
   "channelResources.autopilotOff": "Автопилот выключен",
+  "channelResources.mtprotoNewPosts": "Для новых постов автопилот предпочитает MTProto",
   "channelResources.botNewPosts": "Новые посты автопилота через Bot API",
   "channelResources.scheduledVia": "Контент запланирован через {transport}",
   "channelResources.emptyQueue": "Нет запланированного контента",

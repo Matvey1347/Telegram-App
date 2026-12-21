@@ -168,8 +168,12 @@ export function ChannelEconomicsSummary({
             {autopilotStatus}
           </span>
           <span>{queueStatus}</span>
-          {aiPosting.newAutopilotPostsRequireBot ? (
-            <span>{i18n?.t("channelResources.botNewPosts") ?? "Bot API for new Autopilot posts"}</span>
+          {aiPosting.autopilot === "ON" ? (
+            <span>
+              {aiPosting.newAutopilotPostsRequireBot
+                ? i18n?.t("channelResources.botNewPosts") ?? "Bot API for new Autopilot posts"
+                : i18n?.t("channelResources.mtprotoNewPosts") ?? "MTProto preferred for new Autopilot posts"}
+            </span>
           ) : null}
         </>
       ) : null}

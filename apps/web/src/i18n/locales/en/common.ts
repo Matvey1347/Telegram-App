@@ -375,6 +375,7 @@ const common = {
   "channelResources.autopilotOn": "Autopilot on",
   "channelResources.autopilotReview": "Autopilot review mode",
   "channelResources.autopilotOff": "Autopilot off",
+  "channelResources.mtprotoNewPosts": "MTProto preferred for new Autopilot posts",
   "channelResources.botNewPosts": "Bot API for new Autopilot posts",
   "channelResources.scheduledVia": "Content scheduled via {transport}",
   "channelResources.emptyQueue": "No content scheduled",
