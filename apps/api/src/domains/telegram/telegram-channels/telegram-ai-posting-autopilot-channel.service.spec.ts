@@ -299,6 +299,58 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
+  it.each([275, 0])(
+    'schedules Favorites from compatible stock only, with %i ready drafts',
+    async (readyDrafts) => {
+      const { service, prisma, calendar, publication, generator } = make();
+      const morning = { ...slot(1), scheduledAt: '2026-12-22T07:10:00.000Z' };
+      const night = { ...slot(1), scheduledAt: '2026-12-22T18:10:00.000Z' };
+      jest.useFakeTimers({ now: new Date('2026-12-21T00:00:00Z') });
+      try {
+        prisma.telegramChannel.findFirst.mockResolvedValue({ title: 'Улюблені листівки' });
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+          mode: 'AUTOPILOT',
+          draftExpirationDays: 60,
+          autopilotLastSummary: readyDrafts ? { topUpPending: true } : { batchRequest: { count: 10 } },
+          configuration: {
+            autopilotStockOnly: true,
+            autopilotScheduleViaBot: true,
+            autopilotStockTarget: 250,
+            rubrics: [{ id: 'night', name: 'Доброї ночі' }],
+          },
+        });
+        prisma.telegramManagedPost.count.mockResolvedValue(readyDrafts);
+        prisma.telegramManagedPost.findMany.mockResolvedValue(readyDrafts ? [
+          { id: 'morning', text: 'Доброго ранку!' },
+          { id: 'incompatible', text: 'Гарного дня!' },
+        ] : []);
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: [
+            morning,
+            { ...slot(1), state: 'OCCUPIED', scheduledAt: '2026-12-22T10:10:00.000Z' },
+            { ...slot(1, 'AD'), scheduledAt: '2026-12-22T11:10:00.000Z' },
+            { ...slot(1, 'VP'), scheduledAt: '2026-12-22T14:10:00.000Z' },
+            night,
+          ],
+        });
+
+        const result = await service.run('workspace', 'channel', 'retry-run', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls).toEqual(readyDrafts ? [
+          ['owner', 'channel', 'morning', expect.objectContaining({ scheduledAt: morning.scheduledAt }), undefined, true],
+        ] : []);
+        expect(generator.generate).not.toHaveBeenCalled();
+        expect(prisma.aiWorkspaceConfig.findUnique).not.toHaveBeenCalled();
+        expect(result).toMatchObject({
+          generated: 0, scheduled: readyDrafts ? 1 : 0, refillThrough: expect.any(String),
+          topUpPending: false, errors: [],
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it.each(['enabled', 'disabled', 'unconfigured'])(
     'keeps vacancies open when recovery makes no progress (%s)',
     async (recovery) => {
