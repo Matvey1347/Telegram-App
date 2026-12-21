@@ -49,6 +49,10 @@ const cases: Array<[string, Call]> = [
     'posts.editAny',
     async (g) => main(g).prepareBotImage(user, 'c', 'r', d as never),
   ],
+  [
+    'posts.editAny',
+    async (g) => main(g).previewWatermark(user, 'c', 'r', d as never),
+  ],
   ['posts.editAny', async (g) => main(g).review(user, 'c', 'r', d)],
   [
     'posts.editAny',
