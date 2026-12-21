@@ -14,6 +14,7 @@ import { CreateInvestmentDto, UpdateInvestmentDto } from './dto';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { FinanceCategoriesService } from '../finance-categories/finance-categories.service';
 
+import { lockAccountCurrency } from '../accounts/account-currency-lock';
 @Injectable()
 export class InvestmentsService {
   constructor(
@@ -153,6 +154,7 @@ export class InvestmentsService {
     const amountInPrimaryCurrency = dto.amount * exchangeRateToPrimary;
 
     return this.prisma.$transaction(async (tx) => {
+      await lockAccountCurrency(tx, [account]);
       const transaction = await tx.transaction.create({
         data: {
           workspaceId,
@@ -268,6 +270,7 @@ export class InvestmentsService {
     const notes = dto.notes ?? existing.notes ?? undefined;
 
     return this.prisma.$transaction(async (tx) => {
+      await lockAccountCurrency(tx, [account]);
       await tx.transaction.update({
         where: { id: transactionId },
         data: {

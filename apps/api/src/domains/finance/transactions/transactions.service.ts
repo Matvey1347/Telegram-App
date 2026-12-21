@@ -510,6 +510,7 @@ export class TransactionsService {
     delete transactionDto.expectedUpdatedAt;
     await this.purchaseChannels.ensureAvailable();
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockAccountCurrency(tx, [account]);
       const transaction = await tx.transaction
         .update({
           where: {
