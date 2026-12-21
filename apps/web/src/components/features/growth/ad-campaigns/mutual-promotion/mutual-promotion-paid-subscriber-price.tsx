@@ -1,7 +1,7 @@
 import type { MutualPromotionFolderListItem } from "@telegram-system/shared";
 import { Tooltip } from "@/components/ui/primitives";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
 
 type Channel = MutualPromotionFolderListItem["channels"][number];
 type KpiTone = "target" | "ok" | "stop" | "unknown";
@@ -11,10 +11,11 @@ export function MutualPromotionPaidSubscriberPrice({
 }: {
   channel: Channel;
 }) {
+  const formatMoney = useDisplayMoneyFormat();
   const price = channel.stats.subscriberPrice;
   if (channel.role !== "PAID" || price == null || !channel.stats.currency) return <>—</>;
 
-  const displayPrice = formatCompactMoney(price, channel.stats.currency);
+  const displayPrice = formatMoney(price, channel.stats.currency, "code", { compact: true });
   const tone = paidSubscriberKpiTone(channel);
   const toneClass = {
     target: "text-emerald-300",

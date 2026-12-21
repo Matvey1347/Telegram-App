@@ -128,6 +128,18 @@ describe('TelegramChannelCatalogService.findAll', () => {
             pendingJoinRequestsVerified: verified,
             adminLinks: [],
             sourceAccesses: [],
+            syncIncludeChannelStats: true,
+            autoSyncEnabled: true,
+            syncSourceStates: [
+              {
+                source: 'syncIncludeChannelStats',
+                status: 'success',
+                lastAttemptAt: new Date('2020-01-01T00:00:00Z'),
+                lastSuccessAt: new Date('2020-01-01T00:00:00Z'),
+                lastErrorCode: null,
+              },
+            ],
+            statsSnapshots: [],
             audienceSnapshots: [],
             adAnalyses: [],
             _count: { adAnalyses: 0 },
@@ -177,6 +189,11 @@ describe('TelegramChannelCatalogService.findAll', () => {
       requests,
     );
     expect(result.items[0]).not.toHaveProperty('publicationScheduleAssignment');
+    expect(result.items[0]).toMatchObject({
+      sourceHealth: {
+        syncIncludeChannelStats: { status: 'stale', isStale: true },
+      },
+    });
   });
 
   it('lists channels with a leftover test flag in Active and has no For Test counter', async () => {
@@ -236,4 +253,58 @@ describe('TelegramChannelCatalogService.findAll', () => {
     expect(wheres).toHaveLength(4);
     for (const where of wheres) expect(where).not.toHaveProperty('isTest');
   });
+});
+
+it('returns source health on the existing settings source response', async () => {
+  const prisma = {
+    telegramChannel: {
+      findFirst: jest.fn().mockResolvedValue({
+        syncSourceStates: [
+          {
+            source: 'syncIncludeChannelStats',
+            status: 'error',
+            lastAttemptAt: new Date('2026-12-20'),
+            lastSuccessAt: null,
+            lastErrorCode: 'CHANNEL_STATS_FAILED',
+          },
+        ],
+        statsSnapshots: [],
+        audienceSnapshots: [],
+      }),
+    },
+  };
+  const service = new TelegramChannelCatalogService(
+    prisma as never,
+    { analyticsSources: jest.fn().mockResolvedValue({ sources: [] }) } as never,
+    { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+  service.findOne = jest
+    .fn()
+    .mockResolvedValue({
+      id: 'channel-1',
+      autoSyncEnabled: true,
+      syncIncludeChannelStats: true,
+    });
+  const result = await service.analyticsSources('user-1', 'channel-1');
+  expect(result).toMatchObject({
+    sources: [],
+    sourceHealth: {
+      syncIncludeChannelStats: {
+        status: 'error',
+        errorCode: 'CHANNEL_STATS_FAILED',
+        lastSuccessAt: null,
+      },
+    },
+  });
+  expect(prisma.telegramChannel.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: 'channel-1', workspaceId: 'workspace-1' },
+    }),
+  );
 });

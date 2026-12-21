@@ -4,7 +4,7 @@ title: Водяной знак Liquid Glass: картинка под стекл�
 project: nexeloq
 stage: 2
 origin: owner
-status: in_progress
+status: accepting
 order: 9433
 depends: [9427]
 links: чат владельца 2026-12-21

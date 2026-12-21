@@ -4,10 +4,10 @@ title: Везде, где выводится юань (CNY), показыват�
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 9443
 depends: []
-links: чат владельца 2026-12-21
+links: чат владельца 2026-12-21; слова владельца 2026-12-19
 estimate: 2
 ---
 
@@ -28,3 +28,16 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 строк.
+
+## Решение координатора (2026-12-21)
+
+CNY остаётся реальной валютой данных (`CNY` в `SUPPORTED_CURRENCIES`, записи не меняем). Где пользователю показывается сумма в CNY, показываем её в UAH
+по существующему курсу (`/currencies/rates/latest` через `FinanceDisplayProvider`, мост через общий `getExchangeRate`). Нет курса: исходная сумма с кодом CNY и
+пометкой «Курс недоступен». UAH и остальные валюты без изменений. Один хелпер: `toDisplayMoney`/`formatDisplayMoney`/`displayCurrencyCode` в `apps/web/src/lib/features/finance/money.ts`.
+
+## Срезы и итог
+
+1. apps/web: хелпер `toDisplayMoney`/`formatDisplayMoney`/`formatFinanceDisplayAmount`/`displayCurrencyCode` + общие компоненты (`CurrencyAmount`, `DisplayMoneyAmount`, `NativeMoney`, `useDisplayMoneyFormat`), реклама, сети каналов, цена платного подписчика, отчёты дашборда, превью денег. Влит: PR #1285.
+2. Groshly (`products/finance`) исключён осознанно (решение координатора 2026-12-21): CNY там реальная валюта счёта пользователя, запрос владельца про Nexeloq; на клиенте Groshly нет источника курсов (конвертация серверная, по курсу на дату операции), валюта по умолчанию уже UAH. Нового источника курсов не заводим.
+
+Приёмка: в Nexeloq сумма в CNY показывается в UAH по существующему курсу; без курса — сумма с кодом CNY и пометкой «Курс недоступен»; записи не изменены.

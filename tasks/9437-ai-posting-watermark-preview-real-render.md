@@ -4,7 +4,7 @@ title: AI Posting: превью водяного знака на сайте по
 project: nexeloq
 stage: 2
 origin: owner
-status: in_progress
+status: accepting
 order: 9437
 depends: [9427]
 links: чат владельца 2026-12-21

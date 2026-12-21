@@ -22,6 +22,10 @@ import { TelegramChannelAudienceTrendReadService } from './telegram-channel-audi
 import { TelegramChannelTrafficAttributionService } from './telegram-channel-traffic-attribution.service';
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 import { DEFAULT_TELEGRAM_CHANNEL_POST_SYNC_LIMIT } from './telegram-channel-sync-limits';
+import {
+  buildChannelSourceHealth,
+  channelSourceEvidenceSelect,
+} from './channel-source-health';
 import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
 
 const CHANNEL_CARD_TREND_PERIOD_DAYS = 30;
@@ -147,6 +151,7 @@ export class TelegramChannelCatalogService {
         this.prisma.telegramChannel.findMany({
           where,
           include: {
+            ...channelSourceEvidenceSelect(workspaceId),
             presentationIcon: true,
             publicationScheduleAssignment: {
               select: { id: true },
@@ -180,6 +185,7 @@ export class TelegramChannelCatalogService {
               orderBy: { collectedAt: 'desc' },
               take: 1,
               select: {
+                collectedAt: true,
                 subscribersCount: true,
                 activeSubscribersEstimate: true,
                 viewRate: true,
@@ -297,6 +303,8 @@ export class TelegramChannelCatalogService {
         _count,
         presentationIcon,
         publicationScheduleAssignment,
+        syncSourceStates,
+        statsSnapshots,
         ...channelData
       } = channel;
       const audienceTrendPreview = audienceTrendByChannel.get(channel.id);
@@ -365,6 +373,12 @@ export class TelegramChannelCatalogService {
 
       return {
         ...channelData,
+        sourceHealth: buildChannelSourceHealth({
+          ...channel,
+          syncSourceStates,
+          statsSnapshots,
+          audienceSnapshots,
+        }),
         presentationIconPresentation: iconToResolvedEmoji(presentationIcon),
         timePosts: timePostsByChannel.get(channel.id) ?? [],
         preview: {
@@ -626,7 +640,24 @@ export class TelegramChannelCatalogService {
   async analyticsSources(userId: string, channelId: string) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
-    await this.findOne(userId, channelId);
-    return this.sourceAccessService.analyticsSources(workspaceId, channelId);
+    const channel = await this.findOne(userId, channelId);
+    const [sources, evidence] = await Promise.all([
+      this.sourceAccessService.analyticsSources(workspaceId, channelId),
+      this.prisma.telegramChannel.findFirst({
+        where: { id: channelId, workspaceId },
+        select: {
+          ...channelSourceEvidenceSelect(workspaceId),
+          audienceSnapshots: {
+            orderBy: { collectedAt: 'desc' },
+            take: 1,
+            select: { collectedAt: true },
+          },
+        },
+      }),
+    ]);
+    return {
+      ...sources,
+      sourceHealth: buildChannelSourceHealth({ ...channel, ...evidence }),
+    };
   }
 }
