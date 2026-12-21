@@ -105,7 +105,7 @@ describe("AppNavigation permissions", () => {
     expect(screen.queryByRole("link", { name: "Notifications" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Assets" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Roles" })).toBeNull();
-    expect(screen.getByRole("link", { name: "AI Usage" })).toHaveAttribute("href", "/settings/ai-usage");
+    expect(screen.getByRole("link", { name: "AI" })).toHaveAttribute("href", "/ai");
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   });
 
@@ -136,7 +136,7 @@ describe("AppNavigation permissions", () => {
     expect(screen.queryByText("Roles & access")).not.toBeInTheDocument();
 
     const operations = screen.getByRole("region", { name: "Operations" });
-    expect(operations).toContainElement(screen.getByRole("link", { name: "AI Usage" }));
+    expect(operations).toContainElement(screen.getByRole("link", { name: "AI" }));
     expect(operations).toContainElement(screen.getByRole("link", { name: "Scheduled tasks" }));
     expect(operations).toContainElement(screen.getByRole("link", { name: "Trash" }));
   });

@@ -544,7 +544,7 @@ describe("AiPostingTestConsole", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "настройки AI" })).toHaveAttribute(
       "href",
-      "/settings/ai-usage",
+      "/ai/usage",
     );
   });
 

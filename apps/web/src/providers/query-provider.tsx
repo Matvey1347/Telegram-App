@@ -7,17 +7,16 @@ import {
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
-import { PropsWithChildren, useState } from "react";
+import { PropsWithChildren, useEffect, useState } from "react";
 import {
   queryRetryDelay,
   shouldRetryQuery,
 } from "@/lib/http/development-query-retry";
 import { publicWebEnvironment } from "@/config/public-env";
-import { getAccessToken } from "@/lib/features/identity/auth";
+import { AUTH_TOKEN_KEY, SESSION_HINT, sessionHint } from "@/lib/features/identity/auth";
 import { accountKeys, workspaceKeys } from "@/lib/query-keys";
 
 const PERSISTED_QUERY_KEYS = [
-  "auth",
   "account-me",
   "account-shell",
   "dashboard-summary",
@@ -141,7 +140,7 @@ export function sessionGatedStorage(storage: Storage): Storage {
     getItem: (key) => storage.getItem(key),
     removeItem: (key) => storage.removeItem(key),
     setItem: (key, value) => {
-      if (getAccessToken()) storage.setItem(key, value);
+      if (sessionHint() === "active") storage.setItem(key, value);
     },
   };
 }
@@ -325,6 +324,14 @@ export function createAppQueryClient() {
 
 export function QueryProvider({ children }: PropsWithChildren) {
   const [queryClient] = useState(createAppQueryClient);
+  useEffect(() => {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    const reset = (event: StorageEvent) => {
+      if (event.key === SESSION_HINT) window.location.reload();
+    };
+    window.addEventListener("storage", reset);
+    return () => window.removeEventListener("storage", reset);
+  }, []);
   const [persister] = useState(() =>
     typeof window === "undefined" || publicWebEnvironment.liveMode
       ? null
@@ -336,8 +343,8 @@ export function QueryProvider({ children }: PropsWithChildren) {
   );
   const [buster] = useState(() => {
     if (typeof window === "undefined") return "server";
-    // Key families changed; do not hydrate pre-v2 root/list collisions.
-    return `cache-v2:workspace:${window.localStorage.getItem("selected-workspace-id") ?? "none"}`;
+    // Never restore an old authenticated identity before the cookie is verified.
+    return `cache-v3:workspace:${window.localStorage.getItem("selected-workspace-id") ?? "none"}`;
   });
 
   if (!persister) {

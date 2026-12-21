@@ -585,6 +585,12 @@ export class TelegramAdSalesCheckoutService {
                 resolvedAdvertiser?.companyName ??
                 (dto.advertiserCompanyName?.trim() || null),
               dealKind: dto.dealKind ?? 'PLACEMENT',
+              ...(dto.dealKind === 'LEADS'
+                ? {
+                    leadUnitPrice: dto.leadUnitPrice ?? null,
+                    leadCount: dto.leadCount ?? null,
+                  }
+                : {}),
               origin: dto.origin,
               settlementCurrency: dto.settlementCurrency,
               idempotencyKey,

@@ -3,28 +3,23 @@ import { resolveBrowserApiBase } from '../../http/api-base';
 
 export const AUTH_TOKEN_KEY = 'telegram_system_access_token';
 export const AUTH_RETURN_TO_KEY = 'telegram_system_auth_return_to';
-export const AUTH_TOKEN_CHANGED_EVENT = 'telegram-system-auth-token-changed';
+export const SESSION_HINT = 'telegram_system_session_state';
 const AUTH_PATHS = new Set(['/login', '/register', '/forgot-password', '/reset-password']);
 
 export function isAuthPath(pathname: string): boolean {
   return AUTH_PATHS.has(pathname);
 }
 
-export function getAccessToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem(AUTH_TOKEN_KEY);
+// A hint for cache writes and cross-tab logout. Only /auth/me grants access.
+export function sessionHint() {
+  return typeof window === 'undefined' ? null : localStorage.getItem(SESSION_HINT);
 }
 
-export function setAccessToken(token: string): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(AUTH_TOKEN_KEY, token);
-  window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
-}
-
-export function clearAccessToken(): void {
+export function markSession(state: 'active' | 'signed-out') {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(AUTH_TOKEN_KEY);
-  window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
+  localStorage.setItem(SESSION_HINT, state);
+  window.dispatchEvent(new Event(SESSION_HINT));
 }
 
 export function rememberAuthReturnTo(path?: string): void {
@@ -72,11 +67,10 @@ export function normalizeAuthReturnTo(path?: string | null): string | null {
 
 const LOGOUT_REVOKE_TIMEOUT_MS = 3000;
 
-async function revokeServerSession(token: string): Promise<void> {
+async function revokeServerSession(): Promise<void> {
   try {
     await fetch(`${resolveBrowserApiBase(publicWebEnvironment.apiUrl)}/auth/logout`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
       credentials: 'include',
       keepalive: true,
       signal: AbortSignal.timeout(LOGOUT_REVOKE_TIMEOUT_MS),
@@ -87,9 +81,8 @@ async function revokeServerSession(token: string): Promise<void> {
 }
 
 export async function logout({ redirect = true }: { redirect?: boolean } = {}): Promise<void> {
-  const token = getAccessToken();
-  if (token) await revokeServerSession(token);
-  clearAccessToken();
+  await revokeServerSession();
+  markSession('signed-out');
   if (redirect && typeof window !== 'undefined') {
     window.location.href = '/login';
   }
