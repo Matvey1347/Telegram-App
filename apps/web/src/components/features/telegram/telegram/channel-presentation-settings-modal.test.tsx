@@ -149,6 +149,25 @@ describe("ChannelPresentationSettingsModal", () => {
     ).toBeInTheDocument();
   });
 
+  it("marks the six setup links as required and leaves Folders optional", () => {
+    renderModal();
+
+    for (const label of [
+      "Public channel link",
+      "Main invite link",
+      "Invite link for VP",
+      "Invite link for bot",
+      "Invite link for newsletter",
+      "Invite link for audience transfer",
+    ]) {
+      expect(screen.getByText(label)).toHaveTextContent(`${label}*`);
+    }
+
+    expect(screen.getByText("Invite link for Folders")).toHaveTextContent(
+      /^Invite link for Folders$/,
+    );
+  });
+
   it("marks only an explicit picker choice as dirty in the embedded draft", () => {
     const { onDraftChange } = renderModal();
     fireEvent.click(screen.getByRole("button", { name: "Choose emoji" }));

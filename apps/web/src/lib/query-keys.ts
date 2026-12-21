@@ -227,6 +227,7 @@ export const telegramPostKeys = {
       status?: string;
       search?: string;
       all?: boolean;
+      autopilotRunId?: string;
     },
   ) => [...telegramPostKeys.managedLists(channelId), params] as const,
   managedDetail: (channelId: string, postId: string) =>
