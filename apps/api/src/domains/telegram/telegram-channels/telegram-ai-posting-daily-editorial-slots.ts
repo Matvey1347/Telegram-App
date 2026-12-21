@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { TelegramPublicationSlotOccurrence } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { AUTOPILOT_STOCK_CAP } from './telegram-ai-posting-autopilot-policy';
+import { DEFAULT_AUTOPILOT_STOCK_TARGET } from './telegram-ai-posting-autopilot-policy';
 import { localPostingLengthId } from './telegram-ai-posting-length-id';
 import {
   emojiVoteRubric,
@@ -84,7 +84,7 @@ export async function matchDailyEditorialSlots(
   const rows = await prisma.telegramManagedPost.findMany({
     where: { ...draftWhere, id: { notIn: [...used] } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 4 * AUTOPILOT_STOCK_CAP,
+    take: 4 * DEFAULT_AUTOPILOT_STOCK_TARGET,
     select: {
       id: true,
       text: true,
