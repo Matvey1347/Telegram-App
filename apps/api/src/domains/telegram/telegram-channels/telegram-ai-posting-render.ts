@@ -169,13 +169,25 @@ export function telegramAiPostingAuthoredCharacters(
   const footer = body.replace(new RegExp(` \\| ${tags}$`, 'u'), ' |');
   const signatureStart = endingBlockStart(footer, signature);
   if (signatureStart >= 0) body = body.slice(0, signatureStart).trimEnd();
+  let trailingTags = '';
+  if (signatureStart < 0 && signature) {
+    const tagBlock = body.match(new RegExp(`\\n\\n${tags}$`, 'u'));
+    if (tagBlock?.index !== undefined) {
+      const prefix = body.slice(0, tagBlock.index);
+      const start = endingBlockStart(prefix, signature);
+      if (start >= 0) {
+        body = prefix.slice(0, start).trimEnd();
+        trailingTags = tagBlock[0];
+      }
+    }
+  }
   if (generatedEmoji) {
     const decoration = generatedEmoji === 'end'
       ? new RegExp(` (?:${publicationEmoji.source})$`, 'u')
       : new RegExp(`^(?:${publicationEmoji.source}) +`, 'u');
     body = body.replace(decoration, '').trim();
   }
-  return [...body].length;
+  return [...(body + trailingTags).trim()].length;
 }
 
 export function telegramAiPostingSourceCharacters(text: string, ending: string) {

@@ -224,9 +224,10 @@ describe('AI Posting Autopilot channel execution', () => {
     }
   });
 
-  it.each(['ready', 'stale', 'buttons', 'optional', 'extra'])('checks the editorial plan and draft revision (%s)', async (variant) => {
+  it.each(['ready', 'stale', 'buttons', 'sole-buttons', 'optional', 'extra'])('checks the editorial plan and draft revision (%s)', async (variant) => {
     const { service, prisma, calendar, publication, generator } = make();
-    const candidateRejected = variant === 'stale' || variant === 'buttons';
+    const soleVacancy = variant === 'sole-buttons';
+    const candidateRejected = variant === 'stale' || variant === 'buttons' || soleVacancy;
     const updatedAt = new Date('2026-12-22T00:00:00Z');
     jest.useFakeTimers({ now: updatedAt });
     try {
@@ -254,9 +255,9 @@ describe('AI Posting Autopilot channel execution', () => {
       calendar.occurrencesByChannels.mockResolvedValue({ channel: [
         { ...slot(1), slotId: 'am', scheduledAt: '2026-12-22T07:10:00Z' },
         { ...slot(1, 'CONTENT', 'OCCUPIED'), slotId: 'noon', scheduledAt: '2026-12-22T10:10:00Z' },
-        { ...slot(1), slotId: 'aft', scheduledAt: '2026-12-22T15:10:00Z' },
+        { ...slot(1, 'CONTENT', soleVacancy ? 'OCCUPIED' : 'AVAILABLE'), slotId: 'aft', scheduledAt: '2026-12-22T15:10:00Z' },
         { ...slot(1, 'CONTENT', 'OCCUPIED'), slotId: 'eve', isOptional: variant === 'optional', scheduledAt: '2026-12-22T18:10:00Z' },
-        ...(candidateRejected ? [{ ...slot(2), slotId: 'aft', scheduledAt: '2026-12-23T15:10:00Z' }] : []),
+        ...(candidateRejected && !soleVacancy ? [{ ...slot(2), slotId: 'aft', scheduledAt: '2026-12-23T15:10:00Z' }] : []),
         ...(variant === 'extra' ? [{ ...slot(1), slotId: 'extra', scheduledAt: '2026-12-22T19:10:00Z' }] : []),
       ] });
 
@@ -266,9 +267,9 @@ describe('AI Posting Autopilot channel execution', () => {
       );
       if (candidateRejected) generator.generate.mockReset().mockResolvedValue({ failures: [], generated: [] });
       const result = await service.run('workspace', 'channel', 'run', 'worker');
-      if (candidateRejected) expect(generator.generate.mock.calls.map((args) => args[10])).toEqual([['short']]);
+      if (candidateRejected) expect(generator.generate.mock.calls.map((args) => args[10])).toEqual([soleVacancy ? ['ultra-short'] : ['ultra-short', 'short']]);
       const invalid = variant === 'optional' || variant === 'extra';
-      expect(result.scheduled).toBe(invalid ? 0 : candidateRejected ? 1 : 2);
+      expect(result.scheduled).toBe(invalid || soleVacancy ? 0 : candidateRejected ? 1 : 2);
       if (invalid) {
         expect(result).toMatchObject({ status: 'FAILED', errors: ['PUBLICATION_PLAN_REQUIRED'] });
         expect(prisma.telegramManagedPost.findMany).not.toHaveBeenCalled();
@@ -279,7 +280,7 @@ describe('AI Posting Autopilot channel execution', () => {
       }
 
       expect(publication.scheduleManagedPost.mock.calls.map((args) => [args[2], args[6]])).toEqual(invalid ? [] : [
-        ['ultra', updatedAt], ['short', updatedAt],
+        ['ultra', updatedAt], ...(!soleVacancy ? [['short', updatedAt]] : []),
       ]);
     } finally {
       jest.useRealTimers();

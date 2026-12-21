@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { TelegramPublicationSlotOccurrence } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { DEFAULT_AUTOPILOT_STOCK_TARGET } from './telegram-ai-posting-autopilot-policy';
@@ -122,7 +122,18 @@ export async function matchDailyEditorialSlots(
   let cursor: string | undefined;
   while (demand.size) {
     const rows = await prisma.telegramManagedPost.findMany({
-      where: { ...draftWhere, id: { notIn: [...used] } },
+      where: {
+        id: { notIn: [...used] },
+        AND: [
+          draftWhere,
+          {
+            OR: [
+              { buttonRows: { equals: Prisma.AnyNull } },
+              { buttonRows: { equals: [] } },
+            ],
+          },
+        ],
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take,

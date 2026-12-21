@@ -287,6 +287,7 @@ export class TelegramAiPostingAutopilotChannelService {
               (response.code === 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING' ||
                response.code === 'TELEGRAM_MANAGED_POST_NOT_FOUND' ||
                response.code === 'TELEGRAM_AUTOPILOT_DRAFT_INLINE_BUTTONS')) {
+            attemptedSlots.delete(slot.scheduledAt);
             candidateErrors.push(classifyAutopilotError(error));
             continue;
           }

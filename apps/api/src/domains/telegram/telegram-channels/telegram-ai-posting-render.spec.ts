@@ -33,6 +33,16 @@ describe('Telegram AI posting renderer', () => {
     expect(telegramAiPostingAuthoredCharacters(`${body}\n\nСила | #рубрика`, 'Сила')).toBe([...body].length);
   });
 
+  it('counts 95 characters in an older generated caption with tags below the signature', () => {
+    const body = 'а'.repeat(88);
+    expect(telegramAiPostingAuthoredCharacters(
+      `💡 ${body}\n\nКанал\n\n#пост`, 'Канал', 'start',
+    )).toBe(95);
+    expect(telegramAiPostingAuthoredCharacters(
+      `${body} 💡\n\nКанал\n\n#пост`, 'Канал', 'end',
+    )).toBe(95);
+  });
+
   it('converts model markdown into deterministic editor formatting', () => {
     const result = renderTelegramAiPostingText('**Жирный** и _курсив_', {});
     expect(result).toBe('**Жирный** и __курсив__');
