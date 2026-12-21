@@ -506,6 +506,8 @@ describe("ChannelEconomicsSummary", () => {
     expect(
       screen.getByRole("button", { name: "Delete Weekend" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit Weekend" })).toHaveClass("bg-blue-600");
+    expect(screen.getByRole("button", { name: "Delete Weekend" })).toHaveClass("border-red-700", "text-red-300");
 
     await userEvent.click(
       screen.getByRole("button", { name: "Enable Weekend" }),

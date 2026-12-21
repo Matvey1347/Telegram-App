@@ -31,6 +31,7 @@ import {
   telegramPostsBadRequest,
 } from './telegram-posts.errors';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import { rejectLiveForeignClaim } from './telegram-managed-post-claim-guard';
 import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
 import type { TelegramManagedPost } from '@prisma/client';
 import { publicationScheduleTimeAtInstant } from './telegram-publication-schedule-times';
@@ -236,6 +237,7 @@ export class TelegramManagedPostPublicationService {
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
+    await rejectLiveForeignClaim(this.prisma, workspaceId, channelId, postId);
     // An authenticated manual retry can reset a definite rejection. Accepted
     // and uncertain operations remain protected against duplicate publication.
     if (!productionOperatorRequest.getStore())

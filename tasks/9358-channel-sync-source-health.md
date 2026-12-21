@@ -3,7 +3,7 @@ id: 9358
 title: Sources — свежесть и ошибки сбора данных канала
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9358
 depends: [9356]
 links: слова владельца 2026-12-19, уточнение 2026-12-20

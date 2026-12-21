@@ -4,7 +4,7 @@ title: Аудит интерфейса: нативные и самописные
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: in_progress
 order: 9442
 depends: []
 links: чат владельца 2026-12-21 («оплатили заявки» — стандартный дейтпикер, Select без иконок, поля финансов не наши)
@@ -28,3 +28,10 @@ estimate: 5
 ## Приёмка
 
 Таблица аудита и карточки срезов в main; проверка запускается в CI.
+
+## Результат (первый PR)
+
+Таблица `docs/audits/2026-12-21-ui-shared-components.md` (воспроизводится `pnpm audit:ui-shared-controls`),
+проверка `scripts/quality/ui-shared-controls.mjs` встроена в `pnpm architecture:check`
+(список разрешённых мест `scripts/quality/ui-shared-controls-allowlist.json`, только сокращается).
+Срезы: 9450–9458.

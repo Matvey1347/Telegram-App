@@ -8,6 +8,8 @@ export type AiPostingWatermarkPreviewSettings = {
   opacity: number;
   /** Liquid Glass badge (default) or the flat white ring. */
   glass?: boolean;
+  /** How the avatar sits in the glass (auto, badge, light, glass); rendered by the server. */
+  look?: string;
   legacySize?: number;
   x: number;
   y: number;
