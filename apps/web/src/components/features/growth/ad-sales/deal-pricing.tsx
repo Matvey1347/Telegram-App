@@ -15,6 +15,12 @@ export function pricingDraft(sale: TelegramAdSale) {
 
 type Draft = ReturnType<typeof pricingDraft>;
 
+/** Fills an empty lead price with the one the client paid last time; typed input is never replaced. */
+export function withRememberedLeadPrice(draft: Draft, remembered: { unitPrice: string | null } | null | undefined): Draft {
+  if (draft.kind !== "LEADS" || draft.price.trim() !== "" || !remembered?.unitPrice) return draft;
+  return { ...draft, price: remembered.unitPrice };
+}
+
 export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
   const i18n = useOptionalI18n();
   const summary = payLeadsSummary(draft.price, { [sale.id]: draft.count });
