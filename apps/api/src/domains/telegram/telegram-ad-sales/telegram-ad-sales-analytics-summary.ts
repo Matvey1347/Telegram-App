@@ -57,13 +57,30 @@ export function buildAdSalesAnalyticsSummary(params: {
     (sum, placement) => sum.add(outstandingAdSalesPlacement(placement)),
     decimal(0),
   );
-  const actualViews = params.dataset.placements.reduce(
+  // Leads deals count as leads, not as ordinary advertising: they stay out of
+  // placement counts, CPM and underpricing (their money is still in revenue).
+  const adPlacements = params.dataset.placements.filter(
+    (placement) => placement.sale.dealKind !== 'LEADS',
+  );
+  const leadDeals = new Map<string, number>();
+  for (const placement of params.dataset.placements) {
+    if (placement.sale.dealKind !== 'LEADS') continue;
+    leadDeals.set(
+      placement.telegramAdSaleId ?? placement.sale.id,
+      placement.sale.leadCount ?? 0,
+    );
+  }
+  const adRevenue = adPlacements.reduce(
+    (sum, placement) => sum.add(decimal(placement.agreedPrice)),
+    decimal(0),
+  );
+  const actualViews = adPlacements.reduce(
     (sum, placement) => sum + (placement.actualViewsFinal ?? 0),
     0,
   );
   const averageCpm =
-    actualViews > 0 ? totalRevenue.div(actualViews).mul(1000) : decimal(0);
-  const underpricingLoss = params.dataset.placements.reduce(
+    actualViews > 0 ? adRevenue.div(actualViews).mul(1000) : decimal(0);
+  const underpricingLoss = adPlacements.reduce(
     (sum, placement) => {
       const minimum = decimal(placement.minimumPrice);
       const agreed = decimal(placement.agreedPrice);
@@ -105,9 +122,12 @@ export function buildAdSalesAnalyticsSummary(params: {
       : null,
     paidRevenue: decimalToString(paidRevenue),
     accountsReceivable: decimalToString(outstanding),
-    upcomingPlacements: params.dataset.placements.filter(
+    upcomingPlacements: adPlacements.filter(
       (placement) => placement.scheduledAt > now,
     ).length,
+    adPlacementsCount: adPlacements.length,
+    leadDealsCount: leadDeals.size,
+    leadsCount: [...leadDeals.values()].reduce((sum, count) => sum + count, 0),
     availableSlotsNext7Days: inventory.availableSlots,
     slotFillRate: Number((inventory.bookingFillRate * 100).toFixed(2)),
     averageCpm: decimalToString(averageCpm),

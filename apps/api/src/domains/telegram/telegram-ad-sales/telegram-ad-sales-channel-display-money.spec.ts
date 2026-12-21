@@ -7,7 +7,7 @@ it('values channel sale metrics at their source dates and keeps missing currenci
   const calculatedAt = new Date('2026-08-03T10:00:00Z');
   const sale = {
     id: 'sale', advertiserName: 'Advertiser', status: 'CONFIRMED' as const,
-    createdAt: soldAt, settlementCurrency: 'USD',
+    createdAt: soldAt, settlementCurrency: 'USD', dealKind: 'PLACEMENT' as const, leadCount: null,
   };
   const payment = {
     amount: decimal(40), amountInPrimaryCurrency: decimal(1_680), paidAt,
