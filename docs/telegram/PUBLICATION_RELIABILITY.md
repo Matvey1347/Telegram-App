@@ -85,6 +85,24 @@ another reader cannot clear an unresolved claim. Channel reset takes explicit
 post IDs and reports each item separately. An empty selection performs zero
 remote mutations. This flow does not own advertising or VP posts.
 
+A pending explicit Bot API conversion can be recovered with a standalone
+`PATCH /api/telegram-channels/:id/managed-posts/:postId` containing
+`{"recoverNativeScheduleToBotApi":true}`. Recovery uses the saved bot and
+payload. The original MTProto sender must still see every scheduled ID with
+the expected content and future Telegram timestamp. The claim rotates by
+compare-and-set before deletion; a stale owner cannot open local delivery.
+Only an acknowledgement covering every ID for the same channel without a
+publication mapping opens the Bot API deadline.
+
+A missing ID leaves the conversion unconfirmed. Recovery would require a
+durable Telegram cancellation acknowledgement for that exact channel and
+all original IDs, or equivalent authoritative evidence that they were removed
+and never published. A different reader's queue, partial ID matches and absence
+from a bounded history scan do not establish this. Once the scheduled time
+passes, resolve positive native publication evidence to the live message IDs
+before considering any new delivery. This PATCH leaves the claim in place and
+does not enqueue an overdue send.
+
 Per-post claims and a dispatch context fence replace whole-batch waiting.
 A 30-second dispatch deadline aborts the transport and fences preparation that
 resumes later. Fencing is rechecked after the database ownership read and before

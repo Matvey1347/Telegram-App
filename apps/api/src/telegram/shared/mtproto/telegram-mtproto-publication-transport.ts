@@ -273,6 +273,7 @@ export class TelegramMtprotoPublicationTransport {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduleAt?: Date;
+    beforeDelete?: () => Promise<void>;
   }) {
     return withTelegramPublicationDeadline({
       timeoutMs: 60_000,
@@ -287,6 +288,10 @@ export class TelegramMtprotoPublicationTransport {
           resolved?.peer ||
           (await client.getInputEntity(params.channelRef as string));
         checkpoint();
+        if (params.beforeDelete) {
+          await params.beforeDelete();
+          checkpoint();
+        }
         const result = await client.invoke(
           new Api.messages.DeleteScheduledMessages({
             peer,

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Logger } from '@nestjs/common';
+import { ConflictException, type Logger } from '@nestjs/common';
 import {
   Prisma,
   TelegramManagedPostStatus,
@@ -43,6 +43,7 @@ export type NativeCancellationBotConversion = {
     mediaItems?: Prisma.InputJsonArray;
   };
   recordRevision: () => Promise<unknown>;
+  recoverFrom?: string;
 };
 
 export async function cancelNativeManagedPost(
@@ -58,6 +59,7 @@ export async function cancelNativeManagedPost(
   conversion?: NativeCancellationBotConversion,
 ) {
   const { prisma, mtprotoClient, access, logger } = deps;
+  const recovering = conversion?.recoverFrom;
   if (!post.telegramScheduledMessageIds.length) {
     if (
       post.scheduleMode === 'TELEGRAM_NATIVE' ||
@@ -95,7 +97,7 @@ export async function cancelNativeManagedPost(
     workspaceId,
     telegramChannelId: post.telegramChannelId,
   };
-  const scheduledIdentity = {
+  const scheduledIdentity: Prisma.TelegramManagedPostWhereInput = {
     ...where,
     status: TelegramManagedPostStatus.SCHEDULED,
     scheduledAt: scheduleAt,
@@ -115,46 +117,68 @@ export async function cancelNativeManagedPost(
     });
     return previous?.deliveryClaimOwner;
   };
-  if (scheduleAt.getTime() <= Date.now()) {
+  const planned = Math.floor(scheduleAt.getTime() / 1000);
+  const remoteDeadline = recovering ? new Date(planned * 1000) : scheduleAt;
+  if (remoteDeadline.getTime() <= Date.now()) {
+    if (recovering)
+      throw new ConflictException(
+        'The original Telegram publication time has elapsed.',
+      );
     const previous = await readAcknowledgement();
     if (previous) return previous;
     throw new Error(
       'The original future Telegram schedule must be verified before cancellation.',
     );
   }
-  const claim = await prisma.telegramManagedPost.updateMany({
-    where: {
-      ...scheduledIdentity,
-      ...(post.updatedAt ? { updatedAt: post.updatedAt } : {}),
-      deliveryClaimOwner: null,
-      sendOperations: { none: {} },
-      OR: [
-        { nativeRecovery: { is: null } },
-        {
-          nativeRecovery: {
-            is: {
-              status: 'ACKED',
-              scheduledAt: scheduleAt,
-              sourceId: post.sourceId,
-              newMessageIds: { equals: post.telegramScheduledMessageIds },
-            },
+  const conversionIdentity = conversion && {
+    botApiConversionIntent: { equals: conversion.target },
+    telegramChannel: {
+      is: { isActive: true, telegramChatId: post.telegramChannel.telegramChatId },
+    },
+  };
+  const claimable: Prisma.TelegramManagedPostWhereInput = {
+    ...scheduledIdentity,
+    ...(post.updatedAt ? { updatedAt: post.updatedAt } : {}),
+    deliveryClaimOwner: recovering ?? null,
+    ...(recovering && conversionIdentity),
+    sendOperations: { none: {} },
+    OR: [
+      { nativeRecovery: { is: null } },
+      {
+        nativeRecovery: {
+          is: {
+            status: 'ACKED',
+            scheduledAt: scheduleAt,
+            sourceId: post.sourceId,
+            newMessageIds: { equals: post.telegramScheduledMessageIds },
           },
         },
-      ],
-    },
-    data: {
-      deliveryClaimOwner: owner,
-      deliveryClaimExpiresAt: new Date('9999-12-31T00:00:00Z'),
-      ...(conversion && { botApiConversionIntent: conversion.target }),
-    },
-  });
-  if (claim.count !== 1) {
+      },
+    ],
+  };
+  const acquireClaim = () =>
+    prisma.telegramManagedPost.updateMany({
+      where: claimable,
+      data: {
+        deliveryClaimOwner: owner,
+        deliveryClaimExpiresAt: new Date('9999-12-31T00:00:00Z'),
+        ...(conversion &&
+          !recovering && { botApiConversionIntent: conversion.target }),
+      },
+    });
+  if (!recovering && (await acquireClaim()).count !== 1) {
     const previous = await readAcknowledgement();
     if (previous) return previous;
     throw new Error(
       'The Telegram cancellation is active or requires reconciliation.',
     );
   }
+  const ownedSchedule: Prisma.TelegramManagedPostWhereInput = {
+    ...scheduledIdentity,
+    deliveryClaimOwner: owner,
+    ...conversionIdentity,
+    ...(conversion && { sendOperations: { none: {} } }),
+  };
   let started = false;
   try {
     const overlapping = await prisma.telegramManagedPost.findFirst({
@@ -194,7 +218,6 @@ export async function cancelNativeManagedPost(
       );
       throw error;
     }
-    const planned = Math.floor(scheduleAt.getTime() / 1000);
     if (
       !nativeScheduleContentMatches(post, queue) ||
       !post.telegramScheduledMessageIds.every((id) => {
@@ -206,17 +229,42 @@ export async function cancelNativeManagedPost(
         'The original Telegram schedule could not be verified. Reconcile before cancellation.',
       );
     }
-    if (conversion) await conversion.recordRevision();
+    if (conversion && !recovering) await conversion.recordRevision();
     started = true;
     await mtprotoClient.deleteScheduledPost({
       ...credentials,
       channel: channelReference,
       messageIds: post.telegramScheduledMessageIds,
-      scheduleAt,
+      scheduleAt: remoteDeadline,
+      ...(conversion && {
+        beforeDelete: async () => {
+          if (recovering) {
+            // Rotate the blocking claim only after verifying the original queue.
+            if ((await acquireClaim()).count !== 1)
+              throw new Error('The previous cancellation claim changed.');
+            await conversion.recordRevision();
+          }
+          if (
+            (await prisma.telegramManagedPost.count({
+              where: ownedSchedule,
+            })) !== 1
+          )
+            throw new Error(
+              'The cancellation claim changed before Telegram deletion.',
+            );
+        },
+      }),
     });
     // The local queue projection is the durable acknowledgement for a conversion.
+    if (recovering && remoteDeadline.getTime() <= Date.now())
+      throw new Error('The original Telegram publication time has elapsed.');
     const ack = await prisma.telegramManagedPost.updateMany({
-      where: { ...scheduledIdentity, deliveryClaimOwner: owner },
+      where: {
+        ...ownedSchedule,
+        ...(recovering && {
+          scheduledAt: { equals: scheduleAt, gt: new Date() },
+        }),
+      },
       data: conversion
         ? {
             ...conversion.target,
@@ -238,9 +286,15 @@ export async function cancelNativeManagedPost(
     if (ack.count !== 1)
       throw new Error('The Telegram cancellation requires reconciliation.');
     return acknowledgedOwner;
+  } catch (error) {
+    if (recovering)
+      throw new ConflictException(
+        'Telegram cancellation remains unconfirmed. Verify the original schedule before recovering.',
+      );
+    throw error;
   } finally {
     // A missing acknowledgement permanently fences automatic cancellation retries.
-    if (!started) {
+    if (!recovering && !started) {
       await prisma.telegramManagedPost.updateMany({
         where: { ...where, deliveryClaimOwner: owner },
         data: {

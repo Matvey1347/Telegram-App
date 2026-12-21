@@ -33,6 +33,7 @@ function fixture() {
         >()
         .mockResolvedValueOnce(post)
         .mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(1),
       updateMany: jest.fn(({ where, data }: PrismaWrite) => {
         writes.push({ where, data });
         savedPost = { ...savedPost, ...data };
@@ -53,7 +54,19 @@ function fixture() {
       },
     ]),
   };
-  const deleteScheduledPost = jest.fn().mockResolvedValue(undefined);
+  const deleteScheduledPost = jest.fn(
+    async ({ beforeDelete }: { beforeDelete?: () => Promise<void> }) => {
+      await beforeDelete?.();
+    },
+  );
+  const readQueue = jest.fn().mockResolvedValue([
+    {
+      id: '17',
+      date: post.scheduledAt.toISOString(),
+      hasMedia: true,
+      text: 'Link',
+    },
+  ]);
   const service = createTelegramChannelsTestHarness(
     prisma as never,
     {} as never,
@@ -61,14 +74,7 @@ function fixture() {
     {} as never,
     {
       deleteScheduledPost,
-      getScheduledHistory: async () => [
-        {
-          id: '17',
-          date: post.scheduledAt.toISOString(),
-          hasMedia: true,
-          text: 'Link',
-        },
-      ],
+      getScheduledHistory: readQueue,
     } as never,
     sources as never,
     {} as never,
@@ -94,6 +100,8 @@ function fixture() {
     post,
     writes,
     deleteScheduledPost,
+    readQueue,
+    connectedAccount: service['connectedAccount'],
     isCommitted: () => savedPost.scheduleMode === 'LOCAL',
     convert: (
       dto: UpdateTelegramManagedPostDto = {
@@ -233,4 +241,94 @@ it('does not wake local delivery when cancellation was not acknowledged', async 
   } finally {
     scheduledTaskWakeNotifier.off('changed', wake);
   }
+});
+
+describe('explicit conversion recovery', () => {
+  function pendingConversion(scheduledAt?: Date) {
+    const test = fixture();
+    const claimOwner = 'native-cancel:previous';
+    test.prisma.telegramManagedPost.findFirst
+      .mockReset()
+      .mockResolvedValueOnce({
+        ...test.post,
+        ...(scheduledAt && { scheduledAt }),
+        deliveryClaimOwner: claimOwner,
+        botApiConversionIntent: { sourceId: 'bot', text: 'Prepared caption' },
+      } as typeof test.post)
+      .mockResolvedValue(null);
+    return {
+      ...test,
+      claimOwner,
+      recover: () => test.convert({ recoverNativeScheduleToBotApi: true }),
+    };
+  }
+
+  it('converts from the saved intent under a new fence after checking the original sender', async () => {
+    const {
+      recover,
+      post,
+      writes,
+      claimOwner,
+      connectedAccount,
+      deleteScheduledPost,
+    } = pendingConversion();
+    await expect(recover()).resolves.toMatchObject({
+      text: 'Prepared caption',
+      sourceId: 'bot',
+      scheduleMode: 'LOCAL',
+      scheduledAt: post.scheduledAt,
+      publicationSlotId: post.publicationSlotId,
+    });
+    expect(connectedAccount).toHaveBeenCalledWith(
+      'workspace',
+      'channel',
+      'account',
+    );
+    expect(deleteScheduledPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: expect.objectContaining({ telegramChatId: '123' }),
+        messageIds: ['17'],
+      }),
+    );
+    expect(writes[0].where.deliveryClaimOwner).toBe(claimOwner);
+    expect(writes[0].data.deliveryClaimOwner).not.toBe(claimOwner);
+    expect(writes[1].where.deliveryClaimOwner).toBe(
+      writes[0].data.deliveryClaimOwner,
+    );
+  });
+
+  it('keeps the previous claim when an original ID is absent', async () => {
+    const { recover, readQueue, deleteScheduledPost, writes } =
+      pendingConversion();
+    readQueue.mockResolvedValue([]);
+    await expect(recover()).rejects.toMatchObject({ status: 409 });
+    expect(deleteScheduledPost).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+
+  it('leaves a past native schedule for publication reconciliation', async () => {
+    const { recover, readQueue, deleteScheduledPost, writes } =
+      pendingConversion(new Date(Date.now() - 1_000));
+    await expect(recover()).rejects.toThrow('publication time has elapsed');
+    expect(readQueue).not.toHaveBeenCalled();
+    expect(deleteScheduledPost).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+
+  it('keeps Bot API delivery fenced when the original claim changes before deletion', async () => {
+    const { recover, prisma, isCommitted } = pendingConversion();
+    prisma.telegramManagedPost.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(recover()).rejects.toMatchObject({ status: 409 });
+    expect(prisma.telegramManagedPost.updateMany).toHaveBeenCalledTimes(1);
+    expect(isCommitted()).toBe(false);
+  });
+
+  it('cannot project local delivery after losing its fence', async () => {
+    const { recover, prisma, isCommitted } = pendingConversion();
+    prisma.telegramManagedPost.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    await expect(recover()).rejects.toMatchObject({ status: 409 });
+    expect(isCommitted()).toBe(false);
+  });
 });

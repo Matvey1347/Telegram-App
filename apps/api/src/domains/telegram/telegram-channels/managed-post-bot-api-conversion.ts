@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma, TelegramManagedPost } from '@prisma/client';
 import type { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
@@ -11,6 +12,7 @@ import {
 } from './telegram-channels.internal';
 import type { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
+import type { NativeCancellationBotConversion } from './telegram-managed-post-native-cancellation';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export function botApiConversionWhere(
@@ -48,6 +50,47 @@ export function botApiConversionWhere(
     telegramMessageIds: { isEmpty: true },
     publishedAt: null,
     OR: [{ scheduleMode: 'TELEGRAM_NATIVE' }, { scheduleMode: null }],
+  };
+}
+
+export function pendingBotApiConversion(post: TelegramManagedPost): {
+  owner: string;
+  target: NativeCancellationBotConversion['target'];
+} {
+  const owner = post.deliveryClaimOwner;
+  const intent = post.botApiConversionIntent;
+  if (
+    !owner?.startsWith('native-cancel:') ||
+    !intent ||
+    typeof intent !== 'object' ||
+    Array.isArray(intent)
+  ) {
+    throw new ConflictException(
+      'No pending Bot API conversion can be recovered.',
+    );
+  }
+  const { sourceId, text, imageUrls, mediaItems } = intent;
+  if (
+    typeof sourceId !== 'string' ||
+    !sourceId ||
+    (text !== undefined && typeof text !== 'string') ||
+    (imageUrls !== undefined &&
+      (!Array.isArray(imageUrls) ||
+        !imageUrls.every((url) => typeof url === 'string'))) ||
+    (mediaItems !== undefined && !Array.isArray(mediaItems))
+  ) {
+    throw new ConflictException(
+      'The saved Bot API conversion plan could not be verified.',
+    );
+  }
+  return {
+    owner,
+    target: {
+      sourceId,
+      ...(text !== undefined && { text }),
+      ...(imageUrls !== undefined && { imageUrls }),
+      ...(mediaItems !== undefined && { mediaItems }),
+    },
   };
 }
 

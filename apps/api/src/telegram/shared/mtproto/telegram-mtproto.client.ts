@@ -636,6 +636,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduleAt?: Date;
+    beforeDelete?: () => Promise<void>;
   }) {
     return this.publicationTransport.deleteScheduledPost(params);
   }
