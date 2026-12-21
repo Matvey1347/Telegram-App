@@ -84,7 +84,8 @@ function fixture() {
     service['cancelScheduledManagedPost'],
   );
   service['workspace'] = jest.fn().mockResolvedValue('workspace');
-  service['connectedAccount'] = jest.fn().mockResolvedValue({ id: 'account' });
+  const connectedAccount = jest.fn().mockResolvedValue({ id: 'account' });
+  service['connectedAccount'] = connectedAccount;
   service['accountCredentials'] = jest.fn().mockReturnValue({});
   service['createManagedPostRevision'] = jest.fn();
   service['attachManagedPostIcons'] = jest.fn((posts: unknown[]) =>
@@ -101,7 +102,7 @@ function fixture() {
     writes,
     deleteScheduledPost,
     readQueue,
-    connectedAccount: service['connectedAccount'],
+    connectedAccount,
     isCommitted: () => savedPost.scheduleMode === 'LOCAL',
     convert: (
       dto: UpdateTelegramManagedPostDto = {
@@ -145,10 +146,8 @@ it('keeps content and slot, projects the acknowledged cancellation, and wakes af
       cancelScheduledManagedPost.mock.invocationCallOrder[0],
     );
     expect(writes).toHaveLength(2);
-    expect(writes[0].data).toMatchObject({
-      deliveryClaimOwner: expect.stringMatching(/^native-cancel:/),
-      botApiConversionIntent: { sourceId: 'bot' },
-    });
+    expect(writes[0].data.deliveryClaimOwner).toMatch(/^native-cancel:/);
+    expect(writes[0].data.botApiConversionIntent).toEqual({ sourceId: 'bot' });
     expect(writes[1].where).toMatchObject({
       deliveryClaimOwner: writes[0].data.deliveryClaimOwner,
       scheduledAt: post.scheduledAt,
@@ -284,12 +283,10 @@ describe('explicit conversion recovery', () => {
       'channel',
       'account',
     );
-    expect(deleteScheduledPost).toHaveBeenCalledWith(
-      expect.objectContaining({
-        channel: expect.objectContaining({ telegramChatId: '123' }),
-        messageIds: ['17'],
-      }),
-    );
+    expect(deleteScheduledPost.mock.calls[0][0]).toMatchObject({
+      channel: { telegramChatId: '123' },
+      messageIds: ['17'],
+    });
     expect(writes[0].where.deliveryClaimOwner).toBe(claimOwner);
     expect(writes[0].data.deliveryClaimOwner).not.toBe(claimOwner);
     expect(writes[1].where.deliveryClaimOwner).toBe(

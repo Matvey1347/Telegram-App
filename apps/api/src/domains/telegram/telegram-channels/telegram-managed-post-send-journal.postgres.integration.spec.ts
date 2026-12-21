@@ -744,7 +744,12 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     await db.postGroup.delete({ where: { id: group.id } });
   });
 
-  it.each([false, true])('exposes one Bot API delivery after an interrupted ACK commit (recovery=%s)', async (recover) => {
+  it.each([false, true])(
+    'exposes one Bot API delivery after an interrupted ACK commit (recovery=%s)',
+    expectBotDeliveryAfterAck,
+  );
+
+  async function expectBotDeliveryAfterAck(recover: boolean) {
     const scheduledAt = new Date(Date.now() + 300_000);
     const telegramChatId = '700000001';
     await db.telegramChannel.update({
@@ -775,21 +780,26 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       },
     });
     let loseResponse = recover;
-    const nativeDelete = jest.fn(async ({ beforeDelete }: { beforeDelete: () => Promise<void> }) => {
-      await beforeDelete();
-      expect(await secondDb.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } }))
-        .toMatchObject({
+    const nativeDelete = jest.fn(
+      async ({ beforeDelete }: { beforeDelete: () => Promise<void> }) => {
+        await beforeDelete();
+        expect(
+          await secondDb.telegramManagedPost.findUniqueOrThrow({
+            where: { id: postId },
+          }),
+        ).toMatchObject({
           text: 'Integration fixture only',
           scheduleMode: 'TELEGRAM_NATIVE',
           deliveryClaimOwner: expect.stringMatching(/^native-cancel:/),
           botApiConversionIntent: { sourceId: 'bot', text: 'Prepared caption' },
         });
-      if (loseResponse) {
-        loseResponse = false;
-        throw new Error('Uncertain cancellation, original ID remains');
-      }
-      remoteAcknowledged = true;
-    });
+        if (loseResponse) {
+          loseResponse = false;
+          throw new Error('Uncertain cancellation, original ID remains');
+        }
+        remoteAcknowledged = true;
+      },
+    );
     const conversion = createTelegramChannelsTestHarness(
       conversionDb as never,
       {} as never,
@@ -820,16 +830,19 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     conversion['checkBotPublishingAccess'] = jest.fn().mockResolvedValue(true);
     conversion['createManagedPostRevision'] = jest.fn();
 
-    const convert = () => conversion.updateManagedPost(userId, channelId, postId, {
-      convertNativeScheduleToBotApi: true,
-      text: 'Prepared caption',
-    });
+    const convert = () =>
+      conversion.updateManagedPost(userId, channelId, postId, {
+        convertNativeScheduleToBotApi: true,
+        text: 'Prepared caption',
+      });
     if (recover) {
       await expect(convert()).rejects.toThrow('Uncertain cancellation');
       await expect(convert()).rejects.toMatchObject({ status: 409 });
-      await expect(conversion.updateManagedPost(userId, channelId, postId, {
-        recoverNativeScheduleToBotApi: true,
-      })).rejects.toMatchObject({ status: 409 });
+      await expect(
+        conversion.updateManagedPost(userId, channelId, postId, {
+          recoverNativeScheduleToBotApi: true,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
       expect(nativeDelete).toHaveBeenCalledTimes(2);
     } else {
       await expect(convert()).rejects.toThrow('Interrupted after ACK commit');
@@ -872,7 +885,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         deliveryClaimOwner: null,
         botApiConversionIntent: null,
       });
-  });
+  }
 
   it('keeps the native cancellation ACK across a failed reset transaction', async () => {
     const scheduledAt = new Date(Date.now() + 300_000);

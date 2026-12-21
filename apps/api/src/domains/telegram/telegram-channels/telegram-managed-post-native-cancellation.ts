@@ -133,7 +133,10 @@ export async function cancelNativeManagedPost(
   const conversionIdentity = conversion && {
     botApiConversionIntent: { equals: conversion.target },
     telegramChannel: {
-      is: { isActive: true, telegramChatId: post.telegramChannel.telegramChatId },
+      is: {
+        isActive: true,
+        telegramChatId: post.telegramChannel.telegramChatId,
+      },
     },
   };
   const claimable: Prisma.TelegramManagedPostWhereInput = {
