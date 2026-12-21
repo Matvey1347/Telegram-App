@@ -77,7 +77,9 @@ describe('LoginRateLimitService', () => {
 
 describe('AuthController.login', () => {
   const build = (consume: jest.Mock) => {
-    const authService = { login: jest.fn().mockResolvedValue({ token: 't' }) };
+    const authService = {
+      login: jest.fn().mockResolvedValue({ accessToken: 't' }),
+    };
     const limiter = { consume, reset: jest.fn() };
     const controller = new AuthController(
       authService as never,
@@ -95,7 +97,7 @@ describe('AuthController.login', () => {
     await controller.login(
       dto,
       req as never,
-      { setHeader: jest.fn() } as never,
+      { setHeader: jest.fn(), cookie: jest.fn() } as never,
     );
     expect(limiter.consume).toHaveBeenCalledWith('9.9.9.9', 'a@x.test');
     expect(limiter.reset).toHaveBeenCalledWith('a@x.test');
