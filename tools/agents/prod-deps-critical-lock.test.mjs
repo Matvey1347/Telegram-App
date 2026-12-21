@@ -1,0 +1,29 @@
+// security-01 (task 351, slice 1): the two remaining critical GHSA in `pnpm audit --prod`
+// (GHSA-jqcg-44mw-7w3h proxy-addr < 2.0.8, GHSA-ghv9-86vm-4v8m cross-spawn 7.0.x < 7.1.0)
+// must not return to pnpm-lock.yaml.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const lock = readFileSync(new URL('../../pnpm-lock.yaml', import.meta.url), 'utf8');
+const parse = (v) => v.split('.').map(Number);
+const gte = (a, b) => {
+  for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i] > b[i];
+  return true;
+};
+const versionsOf = (name) =>
+  [...lock.matchAll(new RegExp(`^  ${name}@(\\d+\\.\\d+\\.\\d+):`, 'gm'))].map((m) => m[1]);
+
+for (const [name, min] of [
+  ['proxy-addr', '2.0.8'],
+  ['cross-spawn', '7.1.0'],
+]) {
+  test(`${name} stays at or above the patched ${min} in the lockfile`, () => {
+    const versions = versionsOf(name);
+    assert.ok(versions.length > 0, `${name} missing from lockfile`);
+    for (const v of versions) {
+      if (name === 'cross-spawn' && parse(v)[0] !== 7) continue; // 6.x line is patched separately
+      assert.ok(gte(parse(v), parse(min)), `${name}@${v} is below ${min}`);
+    }
+  });
+}
