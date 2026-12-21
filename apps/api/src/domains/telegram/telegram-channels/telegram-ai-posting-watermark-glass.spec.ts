@@ -150,5 +150,19 @@ describe('AI Posting Liquid Glass watermark', () => {
       const empty = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
       expect(Math.abs(mean(await sampleAt(framed, 0)) - mean(await sampleAt(empty, 0)))).toBeGreaterThan(25);
     });
+
+    it('puts a white backing under the badge on a busy photo (ornaments) but not on calm ground', async () => {
+      const busy = await checkerboard(400, 400);
+      const calm = await photo({ r: 60, g: 70, b: 90 });
+      const busyBounds = telegramAiPostingWatermarkBounds(400, 400, 20, 100, 100);
+      const spot = async (base: Buffer) => {
+        const output = await addTelegramAiPostingAvatarWatermark(base, await mark('#f0f0ea', null), 20, 100, 100, 100, true);
+        return region(output, busyBounds.left + Math.round(busyBounds.ringSize * 0.3), busyBounds.top + Math.round(busyBounds.ringSize / 2) - 2, 4);
+      };
+      const onBusy = await spot(busy);
+      expect(mean(onBusy.data)).toBeGreaterThan(180); // a mostly white disc, not the black/white checkers
+      expect(spread(onBusy.data)).toBeLessThan(60);
+      expect(mean((await spot(calm)).data)).toBeLessThan(140); // the calm dark photo stays dark
+    });
   });
 });

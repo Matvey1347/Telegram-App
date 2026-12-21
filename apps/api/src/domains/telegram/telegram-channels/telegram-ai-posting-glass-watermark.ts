@@ -10,19 +10,27 @@ const smoothstep = (from: number, to: number, value: number) => {
 const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /**
- * Brightness (0-255) of the photo under the badge, used to pick the glass style: on a dark photo the glass is lit
- * (frost + bright rim, light emblem), on a light photo it is smoked (dark rim line, dark emblem, deeper shadow).
+ * Brightness (0-255) and detail ("spread", the standard deviation of the brightness) of the photo under the badge.
+ * Brightness picks the glass style (lit on a dark photo, smoked on a light one); a high spread (ornaments, foliage,
+ * text) means the emblem would merge with the picture, so the badge gets a white backing.
  */
-export async function telegramAiPostingBackdropLuma(imageBytes: Buffer, left: number, top: number, side: number) {
+export async function telegramAiPostingBackdropStats(imageBytes: Buffer, left: number, top: number, side: number) {
   const { data } = await sharp(imageBytes)
     .extract({ left, top, width: side, height: side })
-    .resize(12, 12, { fit: 'fill' })
+    .resize(48, 48, { fit: 'fill' })
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  let total = 0;
-  for (let index = 0; index < data.length; index += 3) total += luma(data[index], data[index + 1], data[index + 2]);
-  return total / (data.length / 3);
+  const values: number[] = [];
+  for (let index = 0; index < data.length; index += 3) values.push(luma(data[index], data[index + 1], data[index + 2]));
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const spread = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+  return { luma: mean, spread };
+}
+
+/** 0 on calm ground, up to 0.85 on a busy one (ornaments, foliage, lettering). */
+export function telegramAiPostingBackingStrength(spread: number) {
+  return 0.85 * smoothstep(20, 38, spread);
 }
 
 /**
@@ -167,7 +175,10 @@ export async function addTelegramAiPostingGlassWatermark(
   const glassSize = Math.max(1, Math.min(ringSize, width - left, height - top));
   const opacity = Math.min(100, Math.max(10, opacityPercent)) / 100;
   const radius = glassSize / 2;
-  const backdropLuma = await telegramAiPostingBackdropLuma(imageBytes, left, top, glassSize);
+  const stats = await telegramAiPostingBackdropStats(imageBytes, left, top, glassSize);
+  const backing = telegramAiPostingBackingStrength(stats.spread);
+  // With a white backing the emblem sits on a light ground whatever the photo is.
+  const backdropLuma = stats.luma * (1 - backing) + 245 * backing;
   // 0 on a dark photo ... 1 on a light one.
   const light = smoothstep(70, 190, backdropLuma);
   const avatarSize = Math.max(1, Math.round(glassSize * 0.84));
@@ -217,8 +228,12 @@ export async function addTelegramAiPostingGlassWatermark(
       <path d="M ${radius * 0.3} ${radius * 0.52} A ${radius * 0.82} ${radius * 0.82} 0 0 1 ${radius * 0.98} ${radius * 0.17}" fill="none" stroke="white" stroke-opacity="0.9" stroke-width="${Math.max(1.4, glassSize / 34)}" stroke-linecap="round"/>
     </svg>`,
   );
+  const backingDisc = Buffer.from(
+    `<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg"><circle cx="${radius}" cy="${radius}" r="${radius}" fill="white" fill-opacity="${backing}"/></svg>`,
+  );
   const glass = await sharp(lens)
     .composite([
+      { input: backingDisc },
       { input: emblem, left: inset, top: inset },
       { input: overlay },
       { input: Buffer.from(`<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white" fill-opacity="${opacity}"/></svg>`), blend: 'dest-in' },
