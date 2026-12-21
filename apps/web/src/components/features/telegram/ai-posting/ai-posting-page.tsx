@@ -80,6 +80,8 @@ type Config = {
   channelAvatarWatermarkLook?: string;
   channelAvatarWatermarkX?: number;
   channelAvatarWatermarkY?: number;
+  autopilotStockTarget?: number;
+  autopilotCoverageDays?: number;
 };
 const initial: Config = {
   language: "",
@@ -342,9 +344,6 @@ export function AiPostingPage({
                   look: config.channelAvatarWatermarkLook ?? "auto",
                   x: config.channelAvatarWatermarkX ?? 100,
                   y: config.channelAvatarWatermarkY ?? 100,
-                  legacySize: settings.data?.configuration.useChannelAvatarInMedia
-                    ? settings.data.configuration.channelAvatarWatermarkSize ?? 12
-                    : undefined,
                   onPositionChange: (x, y) => patch({
                     channelAvatarWatermarkX: x,
                     channelAvatarWatermarkY: y,

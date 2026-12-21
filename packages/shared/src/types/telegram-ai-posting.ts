@@ -1,3 +1,9 @@
+export type TelegramChannelAiPostingSummary = {
+  autopilot: 'OFF' | 'ON' | 'REVIEW';
+  newAutopilotPostsRequireBot: boolean;
+  scheduledTransports: Record<'BOT' | 'MTPROTO' | 'UNKNOWN', number>;
+};
+
 export const MAX_TELEGRAM_AI_POSTING_BATCH_SIZE = 10;
 
 export const DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT = 80;

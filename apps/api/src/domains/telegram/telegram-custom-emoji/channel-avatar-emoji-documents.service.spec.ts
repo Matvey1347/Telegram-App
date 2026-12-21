@@ -159,7 +159,10 @@ describe('System channel avatar emoji document separation', () => {
     expect(result.packs[0].emojis.map((emoji) => emoji.documentId)).toEqual(
       assets.slice(0, 2).map((asset) => asset.customEmojiId),
     );
-    expect(result.packs[0].emojis[0].assetUrl).toBe(assets[0].imageUrl);
+    expect(result.packs[0].emojis[0]).toMatchObject({
+      alt: '📣',
+      assetUrl: assets[0].imageUrl,
+    });
     expect(importing).not.toHaveBeenCalled();
     expect(mtproto.getCustomEmojiPack).not.toHaveBeenCalled();
     expect(storage.uploadMany).not.toHaveBeenCalled();

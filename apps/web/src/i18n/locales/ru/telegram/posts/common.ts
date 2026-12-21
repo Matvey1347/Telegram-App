@@ -1,6 +1,8 @@
 import type en from "@/i18n/locales/en/telegram/posts/common";
 
 const messages = {
+  "telegram.posts.autopilotReport.title": "Публикации из запуска автопилота",
+  "telegram.posts.autopilotReport.unavailable": "Публикации из этого запуска недоступны.",
   "telegram.posts.title": "Публикации Telegram",
   "telegram.posts.subtitle":
     "Создавайте черновики, публикуйте сразу или планируйте публикации в Telegram",

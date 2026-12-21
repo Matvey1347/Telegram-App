@@ -285,6 +285,33 @@ export class TelegramManagedPostQueryService {
     );
   }
 
+  private async autopilotReportPostIds(workspaceId: string, channelId: string, runId: string) {
+    const run = await this.prisma.telegramAiPostingAutopilotRun.findFirst({
+      where: { id: runId, workspaceId, telegramChannelId: channelId },
+      select: { summary: true },
+    });
+    if (!run) return [];
+    const summary = run.summary;
+    if (summary && typeof summary === 'object' && !Array.isArray(summary) && Array.isArray(summary.reportPostIds)) {
+      return summary.reportPostIds.filter((id): id is string => typeof id === 'string');
+    }
+
+    // Previously sent reports can be resolved using the stored generation ledger.
+    const operations = await this.prisma.aiOperation.findMany({
+      where: {
+        workspaceId,
+        aiPostingChannelId: channelId,
+        aiPostingAutopilotRunId: runId,
+        aiPostingManagedPostId: { not: null },
+      },
+      select: { aiPostingManagedPostId: true },
+      distinct: ['aiPostingManagedPostId'],
+    });
+    return operations.flatMap(({ aiPostingManagedPostId }) =>
+      aiPostingManagedPostId ? [aiPostingManagedPostId] : [],
+    );
+  }
+
   async managedPosts(
     userId: string,
     channelId: string,
@@ -297,10 +324,14 @@ export class TelegramManagedPostQueryService {
     )) as unknown as ManagedPostQueryChannel;
     const pagination = normalizePagination(query);
     const where = this.managedWhere(workspaceId, channelId, query);
+    if (query.autopilotRunId !== undefined) {
+      const ids = await this.autopilotReportPostIds(workspaceId, channelId, query.autopilotRunId);
+      if (!ids.length) return { ...createPaginatedResponse([], 0, pagination), editorialPairs: undefined };
+      where.id = { in: ids };
+    }
     const statuses = this.statuses(query);
-    const includeSynthetic =
-      !statuses.length ||
-      statuses.includes(TelegramManagedPostStatus.PUBLISHED);
+    const includeSynthetic = query.autopilotRunId === undefined &&
+      (!statuses.length || statuses.includes(TelegramManagedPostStatus.PUBLISHED));
     const [syntheticTotal, managedTotal] = await Promise.all([
       includeSynthetic
         ? this.syntheticRead.count(workspaceId, channelId, query.search)

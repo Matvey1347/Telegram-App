@@ -1,0 +1,194 @@
+import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
+import { publishManagedPostViaBot } from './telegram-managed-post-publisher-bot';
+
+const documentId = '5771763471125323514';
+const photo = 'https://example.com/card.jpg';
+const emoji = {
+  type: 'custom_emoji',
+  offset: 3,
+  length: 2,
+  custom_emoji_id: documentId,
+};
+const bold = { type: 'bold', offset: 0, length: 2 };
+
+function fixture(alt = '📢') {
+  const presentation = new TelegramManagedPostPresentationService({} as never);
+  const mediaItems = [{ kind: 'PHOTO' as const, url: photo }];
+  const render = presentation.renderManagedPostText(
+    `**Hi** ![${alt}](tg://emoji?id=${documentId})`,
+    mediaItems,
+  );
+  const update = jest.fn();
+  const findMany = jest.fn().mockResolvedValue([{ customEmojiId: documentId }]);
+  const sendOperation = jest.fn(
+    async (
+      _ordinal: number,
+      _payload: unknown,
+      send: () => Promise<unknown>,
+      extract: (result: unknown) => string[],
+    ) => extract(await send()),
+  );
+  return {
+    update,
+    sendOperation,
+    input: {
+      prisma: {
+        telegramManagedPost: { update },
+        channelAvatarEmojiAsset: { findMany },
+      } as never,
+      channelAccess: {
+        botTokenForSource: async () => '123:test-token',
+        botChatId: () => '-100123',
+      },
+      botApi: new TelegramBotApiClient(),
+      presentation,
+      sendOperation: sendOperation as never,
+      workspaceId: 'workspace',
+      channel: { id: 'channel' } as never,
+      post: {
+        id: 'post',
+        workspaceId: 'workspace',
+        telegramChannelId: 'channel',
+        status: 'PUBLISHING' as const,
+        telegramMessageIds: [],
+      },
+      source: { sourceId: 'system-bot', sourceType: 'BOT' as const },
+      buttonRows: [],
+      mediaItems,
+      render,
+      hasAcknowledgedActor: false,
+      isOperatorRequest: false,
+      repairOrganicPhotoEmoji: true,
+    },
+  };
+}
+
+function ack(entities: unknown[] = [bold, emoji]) {
+  return Response.json({
+    ok: true,
+    result: {
+      message_id: 9014,
+      date: 1797876604,
+      chat: { id: -100123, type: 'channel', title: 'Postcards' },
+      photo: [
+        { file_id: 'photo', file_unique_id: 'unique', width: 800, height: 600 },
+      ],
+      caption: 'Hi 📣',
+      caption_entities: entities,
+    },
+  });
+}
+
+afterEach(() => jest.restoreAllMocks());
+
+it('sends an old avatar token with its Telegram sticker ALT and leaves a complete ACK alone', async () => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(ack());
+  const { input, sendOperation, update } = fixture();
+  const result = await publishManagedPostViaBot(input);
+  const [url, init] = fetchMock.mock.calls[0];
+  expect(String(url)).toMatch(/\/sendPhoto$/);
+  expect(JSON.parse(String(init?.body))).toEqual({
+    chat_id: '-100123',
+    photo,
+    caption: 'Hi 📣',
+    caption_entities: [bold, emoji],
+  });
+  expect(sendOperation.mock.calls[0][1]).toMatchObject({
+    method: 'sendPhoto',
+    body: { caption: 'Hi 📢' },
+  });
+  expect(result).toEqual({
+    messageIds: ['9014'],
+    needsEmojiRepair: false,
+    verifyPhotoCaption: true,
+    captionHtml:
+      '<b>Hi</b> <tg-emoji emoji-id="5771763471125323514">📣</tg-emoji>',
+  });
+  expect(update).toHaveBeenCalledTimes(1);
+});
+
+it('flags an ACK missing the emoji for in-place repair without sending twice', async () => {
+  const fetchMock = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(ack([bold]));
+  const { input } = fixture('📣');
+  await expect(publishManagedPostViaBot(input)).resolves.toMatchObject({
+    messageIds: ['9014'],
+    needsEmojiRepair: true,
+    captionHtml: expect.stringContaining('>📣</tg-emoji>'),
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('uses Unicode only after Telegram explicitly rejects custom emoji', async () => {
+  const fetchMock = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json(
+        {
+          ok: false,
+          error_code: 400,
+          description: 'Bad Request: CUSTOM_EMOJI_NOT_ALLOWED',
+        },
+        { status: 400 },
+      ),
+    )
+    .mockResolvedValueOnce(ack([bold]));
+  const { input, sendOperation } = fixture();
+  await expect(publishManagedPostViaBot(input)).resolves.toMatchObject({
+    messageIds: ['9014'],
+    needsEmojiRepair: true,
+  });
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({
+    caption: 'Hi 📣',
+    caption_entities: [bold],
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(sendOperation).toHaveBeenCalledTimes(1);
+});
+
+it('does not send again when Telegram might already have accepted the photo', async () => {
+  const fetchMock = jest
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('response lost'));
+  const { input, update } = fixture();
+  await expect(publishManagedPostViaBot(input)).rejects.toThrow(
+    'response lost',
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it('treats a 502 with a contradictory custom emoji rejection body as ambiguous', async () => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json(
+      {
+        ok: false,
+        error_code: 400,
+        description: 'Bad Request: CUSTOM_EMOJI_NOT_ALLOWED',
+      },
+      { status: 502 },
+    ),
+  );
+  const { input, update } = fixture();
+  await expect(publishManagedPostViaBot(input)).rejects.toMatchObject({
+    kind: 'TRANSIENT',
+    explicitRejected: false,
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it('rechecks a durable photo ACK without resending the photo', async () => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch');
+  const { input, sendOperation } = fixture();
+  sendOperation.mockResolvedValueOnce(['9014']);
+  await expect(publishManagedPostViaBot(input)).resolves.toMatchObject({
+    messageIds: ['9014'],
+    needsEmojiRepair: true,
+    verifyPhotoCaption: true,
+    captionHtml: expect.stringContaining('>📣</tg-emoji>'),
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+});

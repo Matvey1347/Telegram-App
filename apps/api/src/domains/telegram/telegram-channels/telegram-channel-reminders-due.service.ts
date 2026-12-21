@@ -95,9 +95,7 @@ export class TelegramChannelRemindersDueService {
             channels.map(({ id }) => id),
             now,
             new Map(),
-            8,
-            true,
-            false,
+            { lookaheadDays: 8, includeToday: true, includeDraftCounts: false },
           );
           if (
             !(await this.prisma.workspace.findFirst({
