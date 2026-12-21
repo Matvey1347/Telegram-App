@@ -1,5 +1,10 @@
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 
+type DeliveredReport = {
+  body: string;
+  metadata: { telegramHtml: string };
+};
+
 describe('TelegramAiPostingAutopilotNotificationService', () => {
   const setup = () => {
     const notify = jest.fn().mockResolvedValue({ failed: 0 });
@@ -35,6 +40,77 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
       prisma,
     };
   };
+
+  const scheduledSummary = {
+    coverageDays: 4,
+    targetCoverageDays: 14,
+    criticalDraftThreshold: 10,
+    readyDrafts: 3,
+    generated: 2,
+    scheduled: 3,
+    scheduledInWindow: 8,
+    errors: [],
+    scheduleMode: 'LOCAL',
+  };
+
+  it.each([
+    ['LOCAL', 3, ' · Bot API (локально)'],
+    ['TELEGRAM_NATIVE', 3, ' · MTProto (нативно)'],
+    ['MIXED', 3, ' · смешанно (Bot API + MTProto)'],
+    ['NO_SCHEDULE', 0, ''],
+    ['UNKNOWN', 3, ''],
+  ])(
+    'reports %s for %i newly scheduled posts',
+    async (scheduleMode, scheduled, suffix) => {
+      const { service, notify } = setup();
+      await service.emitRunSummary('ws', 'channel', 'run', {
+        ...scheduledSummary,
+        scheduleMode,
+        scheduled,
+      });
+
+      const [report] = notify.mock.calls[0] as [DeliveredReport];
+      const line = `В расписании · +${scheduled}${suffix}`;
+      expect(report.body.split('\n')).toContain(line);
+      expect(report.metadata.telegramHtml).toContain(line);
+    },
+  );
+
+  it('reports the combined and individual modes of scheduled posts', async () => {
+    const { service, notify } = setup();
+    await service.emitCombinedRunSummary('ws', [
+      { channelId: 'local', runId: 'run-local', result: scheduledSummary },
+      {
+        channelId: 'native',
+        runId: 'run-native',
+        result: {
+          ...scheduledSummary,
+          scheduled: 2,
+          scheduleMode: 'TELEGRAM_NATIVE',
+        },
+      },
+      {
+        channelId: 'idle',
+        runId: 'run-idle',
+        result: {
+          ...scheduledSummary,
+          scheduled: 0,
+          scheduleMode: 'NO_SCHEDULE',
+        },
+      },
+    ]);
+
+    const [report] = notify.mock.calls[0] as [DeliveredReport];
+    for (const line of [
+      'В расписании · +5 · смешанно (Bot API + MTProto)',
+      '+3 в расписании · Bot API (локально)',
+      '+2 в расписании · MTProto (нативно)',
+      '+0 в расписании · уточняется',
+    ]) {
+      expect(report.body).toContain(line);
+      expect(report.metadata.telegramHtml).toContain(line);
+    }
+  });
 
   it('routes one compact report with errors to the chosen destination', async () => {
     const { service, notify } = setup();
