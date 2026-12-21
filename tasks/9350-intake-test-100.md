@@ -3,7 +3,7 @@ id: 9350
 title: Тест теории 1 — впуск 100 заявок вместо 500
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9350
 depends: []
 links: слова владельца 2026-12-19, уточнение 2026-12-20
