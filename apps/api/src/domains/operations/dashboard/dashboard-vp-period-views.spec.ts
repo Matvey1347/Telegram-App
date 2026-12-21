@@ -50,7 +50,7 @@ describe('VP period views', () => {
     };
     const report = (now = new Date('2026-12-21')) =>
       readVpPeriodViews(prisma as never, 'w', ['postcard'], from, to, now);
-    await expect(report()).resolves.toEqual({
+    await expect(report()).resolves.toMatchObject({
       views: 130,
       estimated: false,
       reason: null,
@@ -65,21 +65,39 @@ describe('VP period views', () => {
       collectedAt: new Date(+from - 3_600_000),
       viewsCount: 90,
     });
-    await expect(report()).resolves.toEqual({
+    await expect(report()).resolves.toMatchObject({
       views: 140,
-      estimated: true,
-      reason: 'snapshot_boundary_approximation',
+      estimated: false,
+      reason: null,
     });
     snapshots[0] = {
       telegramPostId: 'old',
       collectedAt: new Date(+from + 3_600_000),
       viewsCount: 110,
     };
-    await expect(report()).resolves.toEqual({
+    await expect(report()).resolves.toMatchObject({
       views: 120,
       estimated: true,
-      reason: 'snapshot_boundary_approximation',
+      reason: 'snapshot_after_boundary',
+      estimatedAgeHours: 1,
     });
+    snapshots[0] = {
+      telegramPostId: 'old',
+      collectedAt: new Date(+from - 7 * 3_600_000),
+      viewsCount: 90,
+    };
+    await expect(report()).resolves.toMatchObject({
+      views: 140,
+      estimated: true,
+      reason: 'snapshot_before_boundary',
+      estimatedAgeHours: 7,
+    });
+    snapshots[0].viewsCount = 200;
+    await expect(report()).resolves.toMatchObject({
+      views: null,
+      reason: 'inconsistent_snapshots',
+    });
+    snapshots[0].viewsCount = 90;
     deliveries[0].deletedAt = to;
     snapshots[1] = {
       telegramPostId: 'old',

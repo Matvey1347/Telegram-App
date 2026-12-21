@@ -102,6 +102,7 @@ export async function theoryPeriodReport(
     leads,
     left,
     viewsEstimated: periodViews.estimated,
+    viewsEstimateHours: periodViews.estimatedAgeHours,
     viewsReason: periodViews.reason,
     leadsReason: leads == null ? 'no_observation' : null,
     leftReason: left == null ? 'no_observation' : null,

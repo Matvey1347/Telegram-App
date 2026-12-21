@@ -2,6 +2,9 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 
 // Match the existing dashboard evidence freshness window.
 const TOLERANCE = 48 * 60 * 60 * 1000;
+// A sample up to six hours before a boundary is considered timely. This is a
+// reporting threshold, not a claim about the configured sync interval.
+const TIMELY = 6 * 60 * 60 * 1000;
 type Snapshot = {
   telegramPostId: string;
   collectedAt: Date;
@@ -19,6 +22,7 @@ export async function readVpPeriodViews(
   const missing = (reason: string) => ({
     views: null,
     estimated: false,
+    estimatedAgeHours: null,
     reason,
   });
   if (!channelIds.length || from > to) return missing('no_posts');
@@ -131,8 +135,26 @@ export async function readVpPeriodViews(
       .sort((a, b) => +b.collectedAt - +a.collectedAt)[0];
     return before ?? nearby.sort((a, b) => +a.collectedAt - +b.collectedAt)[0];
   };
-  let views = 0,
-    estimated = false;
+  let views = 0;
+  let reason: 'snapshot_after_boundary' | 'snapshot_before_boundary' | null =
+    null;
+  let estimatedAgeHours: number | null = null;
+  const mark = (snapshot: Snapshot | undefined, boundary: Date) => {
+    if (!snapshot) return;
+    const offset = +snapshot.collectedAt - +boundary;
+    const next =
+      offset > 0
+        ? 'snapshot_after_boundary'
+        : offset < -TIMELY
+          ? 'snapshot_before_boundary'
+          : null;
+    if (!next || (reason === 'snapshot_after_boundary' && next !== reason))
+      return;
+    const hours = Math.ceil(Math.abs(offset) / 3_600_000);
+    estimatedAgeHours =
+      reason === next ? Math.max(estimatedAgeHours ?? 0, hours) : hours;
+    reason = next;
+  };
   for (const [id, post] of posts) {
     const rows = byPost.get(id) ?? [];
     const lastValid = post.deleted ? post.end : now;
@@ -146,13 +168,13 @@ export async function readVpPeriodViews(
     const delta = Number(closing.viewsCount) - Number(opening?.viewsCount ?? 0);
     if (delta < 0) return missing('inconsistent_snapshots');
     views += delta;
-    estimated ||=
-      +closing.collectedAt !== +post.end ||
-      (opening != null && +opening.collectedAt !== +from);
+    mark(closing, post.end);
+    mark(opening, from);
   }
   return {
     views,
-    estimated,
-    reason: estimated ? 'snapshot_boundary_approximation' : null,
+    estimated: reason != null,
+    estimatedAgeHours,
+    reason,
   };
 }

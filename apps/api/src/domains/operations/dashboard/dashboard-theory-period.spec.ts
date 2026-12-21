@@ -85,6 +85,7 @@ describe('theory evidence period report', () => {
       periodReport: {
         views: 400,
         viewsEstimated: false,
+        viewsEstimateHours: null,
         leads: 8,
         left: 2,
         cost: 420,
@@ -112,6 +113,25 @@ describe('theory evidence period report', () => {
         },
       ],
     ]);
+    prisma.telegramPostMetricSnapshot.findMany.mockResolvedValue([
+      {
+        telegramPostId: 'post',
+        collectedAt: new Date(+to - 7 * 3_600_000),
+        viewsCount: 400,
+      },
+    ]);
+    const estimated = await service.theoryEvidence('actor', {
+      dateFrom: '2026-12-12',
+      dateTo: '2026-12-20',
+    });
+    expect(estimated).toMatchObject({
+      periodReport: {
+        views: 400,
+        viewsEstimated: true,
+        viewsReason: 'snapshot_before_boundary',
+        viewsEstimateHours: 7,
+      },
+    });
     prisma.transaction.findMany.mockClear();
     prisma.mutualPromotionPostDelivery.findMany.mockResolvedValue([]);
     prisma.mutualPromotionFolderParticipant.findMany.mockResolvedValue([
