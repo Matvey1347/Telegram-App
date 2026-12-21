@@ -1,4 +1,5 @@
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 
@@ -94,6 +95,8 @@ function setup(overrides: Record<string, unknown> = {}) {
   return {
     schedule,
     deliver,
+    publication,
+    prisma,
     scheduledAt,
     postTable,
     sourcesForChannel,
@@ -125,6 +128,65 @@ describe('Autopilot Bot API scheduling', () => {
     } finally {
       scheduledTaskWakeNotifier.off('changed', wake);
     }
+  });
+
+  it('schedules a ready Technique photo draft via Bot API with stock-only enabled', async () => {
+    const text = 'Т'.repeat(701);
+    const photo = 'https://media.example/technique.jpg';
+    const h = setup({ text, imageUrls: [photo] });
+    const scheduledAt = h.scheduledAt.toISOString();
+    const slot = { id: 'editorial', time: scheduledAt.slice(11, 16) };
+    const generator = { generate: jest.fn() };
+    h.prisma.telegramChannel.findFirst.mockResolvedValue({
+      id: 'channel', title: 'Техніка',
+    } as never);
+    h.postTable.findFirst.mockResolvedValueOnce(null);
+    h.postTable.findMany.mockResolvedValueOnce([{ id: 'post' }]);
+    const prisma = Object.assign(h.prisma, {
+      telegramManagedPost: Object.assign(h.postTable, { count: jest.fn().mockResolvedValue(1) }),
+      telegramAiPostingSettings: {
+        findFirst: jest.fn().mockResolvedValue({
+          mode: 'AUTOPILOT',
+          draftExpirationDays: 60,
+          configuration: { autopilotStockOnly: true, autopilotScheduleViaBot: true },
+          autopilotLastSummary: { topUpPending: true },
+        }),
+      },
+      workspaceMember: { findFirst: jest.fn().mockResolvedValue({ userId: 'editor' }) },
+      telegramChannelPublicationScheduleAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          selectionMode: 'FULL', selectedSlots: [], schedule: { slots: [slot] },
+        }),
+      },
+      telegramPublicationScheduleSlot: {
+        findFirst: jest.fn().mockResolvedValue({ ...slot, schedule: { workspace: { timezone: 'UTC' } } }),
+      },
+      telegramAiPostingAutopilotRun: { update: jest.fn() },
+      telegramAiPostingAutopilotStage: { create: jest.fn() },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+    });
+    const service = new TelegramAiPostingAutopilotChannelService(
+      prisma as never,
+      generator as never,
+      {} as never,
+      { occurrencesByChannels: jest.fn().mockResolvedValue({
+        channel: [{ kind: 'CONTENT', state: 'AVAILABLE', slotId: slot.id, scheduledAt }],
+      }) } as never,
+      h.publication,
+      { require: jest.fn() } as never,
+    );
+
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      scheduled: 1, generated: 0, scheduleMode: 'LOCAL', errors: [],
+    });
+    expect(h.postTable.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        status: 'SCHEDULED', sourceType: 'BOT', botOnlySchedule: true,
+        publicationSlotId: slot.id, scheduledAt: h.scheduledAt,
+      }),
+    }));
+    expect(generator.generate).not.toHaveBeenCalled();
+    expect(h.sendJournal.forPost).not.toHaveBeenCalled();
   });
 
   it('keeps inline-button drafts out of the Autopilot Bot API queue', async () => {
