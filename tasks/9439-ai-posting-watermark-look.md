@@ -1,6 +1,17 @@
-# 9439 — AI Posting: вид знака в стекле (всегда светлый / стеклянный шар / на весь круг)
+---
+id: 9439
+title: AI Posting: вид знака в стекле (всегда светлый / стеклянный шар / на весь круг)
+project: nexeloq
+stage: 2
+origin: owner
+status: in_progress
+order: 9439
+depends: [9435]
+links: чат владельца 2026-12-21
+estimate: 1
+---
 
-Статус: building
+# Вид знака в стекле
 
 ## Задача
 
