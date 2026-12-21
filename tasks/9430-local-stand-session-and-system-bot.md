@@ -4,7 +4,7 @@ title: Локальный стенд AI Posting: вход не слетает п
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9430
 depends: []
 links: чат владельца 2026-12-21
