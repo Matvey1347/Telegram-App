@@ -68,7 +68,7 @@ export function outcomesFromSyncSteps(steps: SyncStepResult[]): SourceResult[] {
     managed_posts: 'syncIncludeManagedPosts',
     audience_snapshot: 'syncIncludeAudienceSnapshot',
   };
-  return steps.flatMap((step) => {
+  return steps.flatMap<SourceResult>((step) => {
     const source = keys[step.step];
     const disabledBackfill =
       step.step === 'older_post_backfill' && step.metadata?.disabled === true;
