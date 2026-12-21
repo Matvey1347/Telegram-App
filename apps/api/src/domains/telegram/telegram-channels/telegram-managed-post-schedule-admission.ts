@@ -319,7 +319,6 @@ async function claimOrdinaryContentSlot(
   const organic = await tx.telegramManagedPost.findUnique({
     where: {
       ...organicScheduleAdmissionWhere(post),
-      origin: 'SYSTEM',
       publicationSlotId,
       publicationSlot: { is: { kind: 'CONTENT' } },
     },
