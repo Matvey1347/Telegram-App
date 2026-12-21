@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma, TelegramManagedPost } from '@prisma/client';
 import type { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { fitsTelegramRichHtmlLimits } from '@api/telegram/shared/markup/telegram-rich-html-limits';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { orderedBotPublishingSources } from './managed-post-publishing-source';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -64,9 +65,10 @@ export async function preflightBotApiConversion(
   replacement: { text?: string; media?: unknown },
 ) {
   const text = replacement.text ?? post.text ?? '';
-  const media = replacement.media === undefined
-    ? normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)
-    : normalizeTelegramPostMediaItems(replacement.media);
+  const media =
+    replacement.media === undefined
+      ? normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)
+      : normalizeTelegramPostMediaItems(replacement.media);
   if (!text.trim() && !media.length)
     throw telegramPostsBadRequest(
       'TELEGRAM_POST_NOT_EDITABLE',
@@ -99,18 +101,45 @@ export async function preflightBotApiConversion(
     undefined,
     mode,
   );
-  if (bot.richHtml || !isDeepStrictEqual(native, bot))
+  const preserveLongPhotoCaption =
+    post.telegramScheduledMessageIds.length === 1 &&
+    media.length === 1 &&
+    media[0].kind === 'PHOTO' &&
+    native.publishMode === 'MEDIA_WITH_CAPTION' &&
+    bot.followupHtmlParts.length > 0;
+  if (
+    !preserveLongPhotoCaption &&
+    (bot.richHtml || !isDeepStrictEqual(native, bot))
+  )
     throw telegramPostsBadRequest(
       'TELEGRAM_POST_NOT_EDITABLE',
       'Bot API delivery would change the original message layout.',
     );
+  if (preserveLongPhotoCaption) {
+    const { richHtml } = presentation.renderManagedPostText(
+      resolvedText,
+      media,
+      undefined,
+      mode,
+      true,
+    );
+    if (!richHtml || !fitsTelegramRichHtmlLimits(richHtml))
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_NOT_EDITABLE',
+        'This caption exceeds Telegram Rich Message formatting limits.',
+      );
+  }
 
   if (access.isProductionDeliveryRuntime()) {
     for (const source of orderedBotPublishingSources(sources)) {
       const verified = await access
         .checkBotPublishingAccess(post.workspaceId, source.sourceId, channel)
         .catch(() => false);
-      if (verified) return source;
+      if (verified)
+        return {
+          source,
+          richPhoto: preserveLongPhotoCaption ? media[0] : undefined,
+        };
     }
   }
   throw telegramPostsBadRequest(
