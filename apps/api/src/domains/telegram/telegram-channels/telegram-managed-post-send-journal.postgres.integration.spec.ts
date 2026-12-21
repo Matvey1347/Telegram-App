@@ -18,6 +18,7 @@ import {
   type ManagedPostSendInput,
 } from './telegram-managed-post-send-journal.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
+import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
@@ -113,6 +114,11 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     if (workspaceId)
       await db.workspace.deleteMany({ where: { id: workspaceId } });
     if (userId) await db.user.deleteMany({ where: { id: userId } });
+    expect(await db.telegramManagedPost.count({ where: { id: postId } })).toBe(
+      0,
+    );
+    expect(await db.workspace.count({ where: { id: workspaceId } })).toBe(0);
+    expect(await db.user.count({ where: { id: userId } })).toBe(0);
   });
   afterAll(async () => {
     await Promise.all([db?.$disconnect(), secondDb?.$disconnect()]);
@@ -552,6 +558,22 @@ integration('Publication durable ownership with real PostgreSQL', () => {
   });
 
   it('fences two dispatcher instances so exactly one publishes a post', async () => {
+    const marker = `ZZ-359-20261222-${randomUUID()}`;
+    console.log('R359 fixture', {
+      marker,
+      workspaceId,
+      userId,
+      channelId,
+      postId,
+    });
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { text: marker },
+    });
+    await db.telegramChannel.update({
+      where: { id: channelId },
+      data: { telegramChatId: '-100123' },
+    });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -559,25 +581,53 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     let completed = false;
     const remote = jest.fn(async () => {
       await gate;
-      return ['1003'];
+      return { message_id: 1003 };
     });
+    const source = {
+      sourceType: 'BOT',
+      sourceId: randomUUID(),
+      permissions: { canPostMessages: true },
+    };
+    const actualPublisher = new TelegramManagedPostPublisherService(
+      db as never,
+      journal,
+      {} as never,
+      { sourcesForChannel: jest.fn().mockResolvedValue([source]) } as never,
+      { call: remote } as never,
+      {
+        botTokenForSource: async () => 'test-only',
+        botChatId: () => '-100123',
+        mtprotoChannelReference: () => ({ telegramChatId: '-100123' }),
+        isCapabilityStale: () => false,
+        telegramMessageUrlsForPost: () => [],
+      } as never,
+      {
+        resolveInternalPostLinksForPublish: async () => marker,
+        renderManagedPostText: () => ({
+          textHtmlParts: [marker],
+          publishMode: 'TEXT_ONLY',
+        }),
+      } as never,
+      { createManagedPostRevision: jest.fn() } as never,
+      { normalizePostGroupNumbering: jest.fn() } as never,
+      { persistImageUrls: async () => [] } as never,
+      {
+        restoreCustomEmojiAfterBotDelivery: jest
+          .fn()
+          .mockResolvedValue(undefined),
+      } as never,
+      {} as never,
+    );
     const publisher = {
-      publishManagedPost: jest.fn(async () => {
-        const ids = await journal.runOperation(
-          input(),
-          remote,
-          (value) => value,
-        );
-        await db.telegramManagedPost.update({
-          where: { id: postId },
-          data: {
-            status: 'PUBLISHED',
-            telegramMessageIds: ids,
-            publishedAt: new Date(),
-          },
-        });
-        completed = true;
-      }),
+      publishManagedPost: jest.fn(
+        async (
+          ...args: Parameters<typeof actualPublisher.publishManagedPost>
+        ) => {
+          const result = await actualPublisher.publishManagedPost(...args);
+          completed = true;
+          return result;
+        },
+      ),
     };
     const moduleRef = {
       resolve: jest
