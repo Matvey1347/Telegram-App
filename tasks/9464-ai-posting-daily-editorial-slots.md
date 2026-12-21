@@ -1,11 +1,11 @@
 ---
-id: 9461
+id: 9464
 title: Автопилот «Жіноча сила» подбирает длину поста по времени в Киеве
 project: nexeloq
 stage: 1
 status: in_progress
 order: 11
-depends: [9460]
+depends: [9462]
 links: issue #1374
 origin: owner
 estimate: 2

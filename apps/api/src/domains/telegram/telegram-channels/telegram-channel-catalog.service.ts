@@ -268,6 +268,7 @@ export class TelegramChannelCatalogService {
             observedPendingJoinRequests(channel),
           ]),
         ),
+        { includeAiPosting: true },
       ),
       this.telegramChannelAudienceTrendReadService.summariesForChannels(
         workspaceId,

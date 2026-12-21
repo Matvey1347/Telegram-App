@@ -23,6 +23,56 @@ const scheduledPost = (
 });
 
 describe('TelegramChannelBookingReadService', () => {
+  it('reports the current organic queue independently of the Autopilot cutover setting', async () => {
+    const future = '2026-08-24T12:00:00Z';
+    const findMany = jest.fn().mockResolvedValue([
+      scheduledPost('mixed', future, { scheduleMode: 'LOCAL', botOnlySchedule: true }),
+      scheduledPost('mixed', future, { telegramScheduledMessageIds: ['42'] }),
+      scheduledPost('mixed', future, { sourceType: 'BOT', group: { systemKey: 'ADVERTISE' } }),
+      scheduledPost('mixed', future, { sourceType: 'BOT', group: { systemKey: 'MUTUAL_PROMOTION' } }),
+      scheduledPost('cutover', future, { scheduleMode: 'TELEGRAM_NATIVE' }),
+      scheduledPost('legacy', future),
+      scheduledPost('bot', future, { sourceType: 'BOT' }),
+    ]);
+    const queryRaw = jest.fn().mockResolvedValue([
+      { telegramChannelId: 'mixed', mode: 'AUTOPILOT', autopilotEnabled: true, scheduleViaBot: true },
+      { telegramChannelId: 'cutover', mode: 'AUTOPILOT', autopilotEnabled: true, scheduleViaBot: true },
+      { telegramChannelId: 'empty', mode: 'REVIEW', autopilotEnabled: true, scheduleViaBot: null },
+    ]);
+    const service = new TelegramChannelBookingReadService({
+      $queryRaw: queryRaw,
+      workspace: { findUnique: jest.fn().mockResolvedValue({ timezone: 'UTC' }) },
+      telegramManagedPost: { findMany, groupBy: jest.fn().mockResolvedValue([]) },
+    } as never);
+
+    const result = await service.summariesForChannels(
+      'workspace-1', ['mixed', 'cutover', 'legacy', 'bot', 'empty'],
+      new Date('2026-08-23T10:00:00Z'), new Map(), { includeAiPosting: true },
+    );
+
+    expect(result.get('mixed')?.aiPosting).toEqual({
+      autopilot: 'ON',
+      newAutopilotPostsRequireBot: true,
+      scheduledTransports: { BOT: 1, MTPROTO: 1, UNKNOWN: 0 },
+    });
+    expect(result.get('cutover')?.aiPosting).toMatchObject({
+      newAutopilotPostsRequireBot: true,
+      scheduledTransports: { BOT: 0, MTPROTO: 1, UNKNOWN: 0 },
+    });
+    expect(result.get('legacy')?.aiPosting).toMatchObject({
+      autopilot: 'OFF',
+      scheduledTransports: { BOT: 0, MTPROTO: 0, UNKNOWN: 1 },
+    });
+    expect(result.get('empty')?.aiPosting).toEqual({
+      autopilot: 'REVIEW',
+      newAutopilotPostsRequireBot: false,
+      scheduledTransports: { BOT: 0, MTPROTO: 0, UNKNOWN: 0 },
+    });
+    expect(result.get('bot')?.aiPosting?.scheduledTransports.BOT).toBe(1);
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
   it('returns the first free calendar day instead of the furthest booking', async () => {
     const findMany = jest
       .fn()
@@ -60,6 +110,7 @@ describe('TelegramChannelBookingReadService', () => {
         workspaceId: 'workspace-1',
         telegramChannelId: { in: ['channel-1'] },
         adSalePlacements: { none: {} },
+        mutualPromotionDelivery: { is: null },
         AND: [
           {
             OR: [
@@ -120,7 +171,7 @@ describe('TelegramChannelBookingReadService', () => {
         groupBy: jest.fn().mockResolvedValue([]),
       },
     } as never);
-    const result = await service.summariesForChannels('workspace-1', ['channel-1'], new Date('2026-09-14T10:00:00Z'), new Map(), 32, true, false);
+    const result = await service.summariesForChannels('workspace-1', ['channel-1'], new Date('2026-09-14T10:00:00Z'), new Map(), { lookaheadDays: 32, includeToday: true, includeDraftCounts: false });
     expect(result.get('channel-1')).toEqual(expect.objectContaining({ hasPostsToday: false, bookedThroughDate: '2026-09-15' }));
   });
 

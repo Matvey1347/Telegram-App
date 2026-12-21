@@ -6,7 +6,9 @@ import {
 } from '@prisma/client';
 import { Api, type TelegramClient } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
+import { ChatAdminRequiredError } from 'telegram/errors';
 import { TelegramSourceAccessService } from '../imports/telegram-source-access.service';
+import { ScheduledCancellationRejected } from './telegram-scheduled-cancellation-ack';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
 
 function inviteReader(creatorId: number) {
@@ -28,29 +30,76 @@ function inviteReader(creatorId: number) {
 }
 
 describe('Owner transfer diagnosis — regression coverage', () => {
-  it.each(['deleted', 'published', 'other channel'] as const)(
+  it.each([
+    'deleted',
+    'published',
+    'other channel',
+    'incomplete',
+    'updates too long',
+    'empty updates',
+    'unrelated updates',
+    'permission rejected',
+    'lost reply',
+  ] as const)(
     'OT-05 requires an explicit cancellation ACK for the exact channel (%s)',
     async (outcome) => {
       const mtproto = new TelegramMtprotoClient();
       const channelId = returnBigInt(407);
-      const peer = new Api.InputPeerChannel({ channelId, accessHash: returnBigInt(1) });
+      const peer = new Api.InputPeerChannel({
+        channelId,
+        accessHash: returnBigInt(1),
+      });
       const update = new Api.UpdateDeleteScheduledMessages({
-        peer: new Api.PeerChannel({ channelId: outcome === 'other channel' ? returnBigInt(408) : channelId }),
-        messages: [17],
+        peer: new Api.PeerChannel({
+          channelId:
+            outcome === 'other channel' ? returnBigInt(408) : channelId,
+        }),
+        messages: outcome === 'incomplete' ? [18] : [17],
         sentMessages: outcome === 'published' ? [99] : undefined,
       });
+      const reply = outcome === 'updates too long'
+        ? new Api.UpdatesTooLong()
+        : outcome === 'empty updates' || outcome === 'unrelated updates'
+          ? new Api.Updates({
+              updates: outcome === 'empty updates' ? [] : [
+                new Api.UpdateUserStatus({ userId: returnBigInt(1), status: new Api.UserStatusEmpty() }),
+              ],
+              users: [], chats: [], date: 1, seq: 1,
+            })
+          : new Api.UpdateShort({ update, date: 1 });
       const client = {
         getInputEntity: jest.fn().mockResolvedValue(peer),
-        invoke: jest.fn().mockResolvedValue(new Api.UpdateShort({ update, date: 1 })),
+        invoke: jest.fn(async (request: Api.messages.DeleteScheduledMessages) => {
+          if (outcome === 'permission rejected') throw new ChatAdminRequiredError({ request });
+          if (outcome === 'lost reply') throw new Error('Lost reply');
+          return reply;
+        }),
       } as unknown as TelegramClient;
       jest.spyOn(mtproto, 'createClient').mockResolvedValue(client);
       jest.spyOn(mtproto, 'closeClient').mockResolvedValue(undefined);
       const deletion = mtproto.deleteScheduledPost({
-        apiId: '1', apiHash: 'fixture', session: 'fixture', channelRef: '@fixture',
-        messageIds: ['17'], scheduleAt: new Date(Date.now() + 300_000),
+        apiId: '1',
+        apiHash: 'fixture',
+        session: 'fixture',
+        channelRef: '@fixture',
+        messageIds: ['17'],
+        beforeDelete: () => Promise.resolve(),
+        scheduleAt: new Date(Date.now() + 300_000),
       });
-      if (outcome === 'deleted') await expect(deletion).resolves.toBeUndefined();
-      else await expect(deletion).rejects.toThrow('did not acknowledge');
+      if (outcome === 'deleted')
+        await expect(deletion).resolves.toBeUndefined();
+      else if (outcome === 'permission rejected')
+        await expect(deletion).rejects.toBeInstanceOf(
+          ScheduledCancellationRejected,
+        );
+      else {
+        await expect(deletion).rejects.not.toBeInstanceOf(
+          ScheduledCancellationRejected,
+        );
+        await expect(deletion).rejects.toThrow(
+          outcome === 'lost reply' ? 'Lost reply' : 'did not acknowledge',
+        );
+      }
     },
   );
 
