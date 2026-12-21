@@ -55,7 +55,7 @@ function greetingDaypart(value: string): Daypart | undefined {
     nightWish.test(greeting) ||
     (evening &&
       (greeting
-        .split(/\s*(?:\/|,|\s(?:та|й|і)\s)\s*/u)
+        .split(/\s*(?:\/|,|[-–—]|\s(?:та|й|і)\s)\s*/u)
         .slice(1)
         .some((part) => nightWish.test(part)) ||
         nightWish.test(greetings[1] ?? '')))
@@ -75,10 +75,9 @@ function greetingDaypart(value: string): Daypart | undefined {
 export function postcardRecoveryPlan(
   configuration: Prisma.JsonValue | undefined,
   gaps: TelegramPublicationSlotOccurrence[],
-  lastDaypart: unknown,
 ) {
   const rubrics = jsonObject(configuration)?.rubrics;
-  if (!Array.isArray(rubrics)) return undefined;
+  if (!Array.isArray(rubrics)) return [];
   const options = new Map<Daypart, { rubricIds: string[]; count: number }>();
   for (const { scheduledAt } of gaps) {
     const daypart = postcardSlotDaypart(scheduledAt);
@@ -99,12 +98,15 @@ export function postcardRecoveryPlan(
     });
     if (rubricIds.length) options.set(daypart, { rubricIds, count: 1 });
   }
-  const eligible = [...options];
-  if (!eligible.length) return undefined;
-  const previous = eligible.findIndex(([daypart]) => daypart === lastDaypart);
-  const [daypart, { rubricIds, count }] =
-    eligible[(previous + 1) % eligible.length];
-  return { daypart, rubricIds, count: Math.min(count, MAX_RECOVERY_ATTEMPTS) };
+  const eligible = [...options.values()];
+  let budget = MAX_RECOVERY_ATTEMPTS;
+  // Gaps arrive in schedule order. Reserve one attempt for each later daypart.
+  return eligible.map(({ rubricIds, count }, index) => {
+    const reserved = eligible.length - index - 1;
+    const attempts = Math.min(count, budget - reserved);
+    budget -= attempts;
+    return { rubricIds, count: attempts };
+  });
 }
 
 export async function matchAutopilotPostcardSlots(
@@ -143,12 +145,10 @@ export async function matchAutopilotPostcardSlots(
     const caption = telegramAiPostingVisibleText(draft.text ?? '');
     const letteringDaypart = greetingDaypart(wish);
     const captionDaypart = greetingDaypart(caption);
-    const mixedEveningNight =
-      [letteringDaypart, captionDaypart].includes('evening') &&
-      [letteringDaypart, captionDaypart].includes('night');
-    const greeting = mixedEveningNight
-      ? 'night'
-      : (letteringDaypart ?? captionDaypart);
+    const greeting =
+      letteringDaypart === 'night' || captionDaypart === 'night'
+        ? 'night'
+        : (letteringDaypart ?? captionDaypart);
     const rubricDaypart =
       typeof rubric === 'string' ? greetingDaypart(rubric) : undefined;
     // The saved greeting describes the image. An older explicit rubric can supply
@@ -158,11 +158,7 @@ export async function matchAutopilotPostcardSlots(
       greeting &&
       rubricDaypart &&
       greeting !== rubricDaypart;
-    if (
-      conflictingRubric &&
-      !(greeting === 'night' && rubricDaypart === 'evening')
-    )
-      continue;
+    if (conflictingRubric && greeting !== 'night') continue;
     const daypart = greeting ?? rubricDaypart;
     if (daypart) stock[daypart].push(draft.id);
   }
