@@ -180,7 +180,8 @@ export function autopilotCombinedReportLines(
       : []),
     ...items.flatMap(({ channel, metrics, postsHref }) => [
       postsHref
-        ? { ...channelHeading(channel, postsHref), quote: true }
+        // The combined report never links the channel itself (its invite can carry an access token): only «Посты» is a link.
+        ? { ...channelHeading({ ...channel, href: undefined }, postsHref), quote: true }
         : { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
       {
         ...quoted(''),

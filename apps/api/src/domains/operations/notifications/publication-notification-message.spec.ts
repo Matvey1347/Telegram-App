@@ -138,4 +138,16 @@ describe('autopilot report posts link', () => {
     expect(combined).toContain('channelId=channel">Посты</a>');
     expect(combined).toContain('channelId=b">Посты</a>');
   });
+
+  it('never links a private invite of a channel in a combined report, only the posts link', () => {
+    const html = publicationNotificationHtml(
+      autopilotCombinedReportLines([
+        { channel: { ...channel, href: 'https://t.me/+privateInviteToken' } as typeof channel, metrics, postsHref },
+        { channel: { ...channel, id: 'b', title: 'Second' }, metrics, postsHref: 'https://app.example/telegram-posts?channelId=b' },
+      ]),
+    );
+    expect(html).not.toContain('t.me/');
+    expect(html).not.toContain('privateInviteToken');
+    expect(html).toContain('channelId=channel">Посты</a>');
+  });
 });
