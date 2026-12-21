@@ -1,0 +1,120 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import type { WorkspaceService } from '../../../common/workspace.service';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramAiPostingContentModelService } from './telegram-ai-posting-content-model.service';
+import { TelegramAiPostingService } from './telegram-ai-posting.service';
+
+const connectionString = process.env.AI_POSTING_SETTINGS_TEST_DATABASE_URL;
+const integration = connectionString ? describe : describe.skip;
+
+integration('AI Posting settings transactions in PostgreSQL', () => {
+  let db: PrismaClient;
+
+  beforeAll(() => {
+    const url = new URL(connectionString!);
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      !/^\/ai_posting_settings_qa_[a-zA-Z0-9_]+$/.test(url.pathname)
+    ) {
+      throw new Error('Settings integration requires a localhost ai_posting_settings_qa_* scratch database');
+    }
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  });
+
+  afterAll(async () => {
+    await db?.$disconnect();
+  });
+
+  it('rolls back a large replacement after writing its links and permits a retry', async () => {
+    const workspace = await db.workspace.create({ data: { name: 'Synthetic settings QA' } });
+    try {
+      const { id: channelId } = await db.telegramChannel.create({
+        data: { workspaceId: workspace.id, title: 'Synthetic settings QA' },
+      });
+      const membership = {
+        resolveWorkspaceIdForUser: async () => workspace.id,
+      } as WorkspaceService;
+      const model = new TelegramAiPostingContentModelService();
+      const service = new TelegramAiPostingService(db as PrismaService, membership, model);
+      const where = { workspaceId: workspace.id, telegramChannelId: channelId };
+      const snapshot = () => Promise.all([
+        db.telegramAiPostingSettings.findFirstOrThrow({ where }),
+        db.telegramAiPostingIdea.findFirstOrThrow({ where }),
+        db.telegramAiPostingSphere.findMany({ where, orderBy: { id: 'asc' } }),
+        db.telegramAiPostingLength.findMany({ where, orderBy: { id: 'asc' } }),
+        db.telegramAiPostingRubric.findMany({
+          where,
+          include: { lengths: { orderBy: { lengthId: 'asc' } } },
+          orderBy: { id: 'asc' },
+        }),
+      ]);
+
+      const configuration = {
+        historyMode: 'all',
+        hashtags: 'disabled',
+        imageMode: 'hybrid',
+        topic: 'Synthetic editorial topic',
+        mediaPreferences: Array.from({ length: 12 }, (_, i) => ({
+          id: `media-${i}`, name: `Media ${i}`, description: '', emoji: '🎨', references: [],
+        })),
+        spheres: Array.from({ length: 44 }, (_, i) => ({
+          id: `sphere-${i}`, name: `Sphere ${i}`, parentId: i < 10 ? null : `sphere-${i % 10}`,
+          mediaPreferenceId: `media-${i % 12}`,
+        })).reverse(),
+        rubrics: Array.from({ length: 31 }, (_, i) => ({
+          id: `rubric-${i}`, name: `Rubric ${i}`, sphereId: `sphere-${i + 10}`,
+          emojiIconId: `icon-${i}`, lengthIds: ['short', 'long'],
+        })),
+      };
+      const saved = await service.save('qa-user', channelId, { configuration });
+      const before = await snapshot();
+      const read = await service.get('qa-user', channelId);
+      expect(read.configuration.spheres).toHaveLength(44);
+      expect(read.configuration.lengths).toHaveLength(4);
+      expect(read.configuration.rubrics).toHaveLength(31);
+      const rubric = read.configuration.rubrics.find(({ id }) => id === 'rubric-30');
+      expect(rubric).toMatchObject({ sphereId: 'sphere-40', emojiIconId: 'icon-30' });
+      expect(rubric?.lengthIds.toSorted()).toEqual(['long', 'short']);
+
+      const failure = new Error('Synthetic failure after inserting all rubric links');
+      const failingDb = db.$extends({
+        query: {
+          telegramAiPostingRubricLength: {
+            async createMany({ args, query }) {
+              const result = await query(args);
+              expect(result.count).toBe(62);
+              throw failure;
+            },
+          },
+        },
+      });
+      const failingService = new TelegramAiPostingService(
+        failingDb as unknown as PrismaService, membership, model,
+      );
+      const replacement = {
+        configuration: {
+          ...configuration,
+          topic: 'Replacement editorial topic',
+          rubrics: configuration.rubrics.map((rubric) => ({
+            ...rubric, name: `Replacement ${rubric.name}`, lengthIds: ['medium', 'ultra-short'],
+          })),
+        },
+        expectedConfigurationVersion: saved.configurationVersion,
+      };
+      await expect(failingService.save('qa-user', channelId, replacement)).rejects.toBe(failure);
+      expect(await snapshot()).toEqual(before);
+
+      const retried = await service.save('qa-user', channelId, replacement);
+      expect(retried.configurationVersion).toBe(saved.configurationVersion + 1);
+      const updated = await service.get('qa-user', channelId);
+      expect(updated.configuration.topic).toBe('Replacement editorial topic');
+      expect(updated.configuration.rubrics).toHaveLength(31);
+      const updatedRubric = updated.configuration.rubrics.find(({ id }) => id === 'rubric-30');
+      expect(updatedRubric).toMatchObject({ name: 'Replacement Rubric 30', emojiIconId: 'icon-30' });
+      expect(updatedRubric?.lengthIds.toSorted()).toEqual(['medium', 'ultra-short']);
+    } finally {
+      await db.workspace.delete({ where: { id: workspace.id } });
+    }
+  });
+});
