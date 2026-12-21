@@ -4,7 +4,7 @@ title: Web: кнопка ремонта истории CRM не обновляе
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 379
 depends: []
 links: задача 378; задача 356: H-5
@@ -28,3 +28,7 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 рукописных строк, секреты не печатать.
+
+## Результат
+
+Уже исправлено в #1251 (`invalidateQueries` по messages/conversations/inbox после ремонта) с регрессионным тестом `crm-history-repair-button.test.tsx`; на main тест зелёный. Новый код не потребовался.
