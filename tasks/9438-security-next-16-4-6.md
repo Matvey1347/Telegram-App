@@ -4,7 +4,7 @@ title: Security: обновить Next.js до 16.4.6 (предупрежден�
 project: nexeloq
 stage: 2
 origin: owner
-status: in_progress
+status: accepting
 order: 9438
 depends: []
 links: чат владельца 2026-12-21
