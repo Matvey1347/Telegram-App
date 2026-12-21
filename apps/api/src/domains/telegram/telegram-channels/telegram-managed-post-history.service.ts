@@ -446,7 +446,7 @@ export class TelegramManagedPostHistoryService {
         workspaceId,
         channelId,
       );
-      localBotSource = explicitConversion
+      const conversion = explicitConversion
         ? await preflightBotApiConversion(
             post,
             channel,
@@ -460,21 +460,29 @@ export class TelegramManagedPostHistoryService {
             {
               text: recovery?.target.text ?? dto.text ?? undefined,
               media: recovery?.target.mediaItems ?? nextMedia?.mediaItems,
-              publishMode: recovery?.target.publishMode,
+              savedIntent: recovery?.target,
             },
           )
-        : sources.find(
-            (source) =>
-              source.sourceType === TelegramSourceType.BOT &&
-              source.permissions.canPostMessages,
-          );
+        : undefined;
+      localBotSource =
+        conversion?.source ??
+        sources.find(
+          (source) =>
+            source.sourceType === TelegramSourceType.BOT &&
+            source.permissions.canPostMessages,
+        );
       if (!localBotSource) {
         throw telegramPostsBadRequest(
           'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
           'Publishing inline buttons requires a workspace bot with posting permission for this channel.',
         );
       }
-      if (explicitConversion) {
+      if (conversion) {
+        const richMedia =
+          conversion.richPhoto &&
+          (await this.telegramManagedPostMediaStorageService.prepareRichPhoto(
+            conversion.richPhoto,
+          ));
         const acknowledged =
           await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
             workspaceId,
@@ -486,6 +494,7 @@ export class TelegramManagedPostHistoryService {
                 sourceId: localBotSource.sourceId,
                 ...(dto.text != null && { text: dto.text }),
                 ...nextMedia,
+                ...(richMedia && { ...richMedia, publishMode: 'RICH_MESSAGE' }),
               },
               recordRevision: () =>
                 this.telegramManagedPostRevisionStore.createManagedPostRevision(

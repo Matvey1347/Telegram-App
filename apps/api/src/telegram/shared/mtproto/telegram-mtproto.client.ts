@@ -415,7 +415,7 @@ export class TelegramMtprotoClient {
       apiHash: string;
       session: string;
     },
-    options: { includeChannelPhotos?: boolean } = {},
+    options: { includeChannelPhotos?: boolean; includeProfile?: boolean } = {},
   ) {
     return this.accounts.getAdminChannelsWithProfile(params, options);
   }
@@ -527,6 +527,7 @@ export class TelegramMtprotoClient {
     onProgress?: InviteLinksProgressCallback,
     onInviteLinkLoaded?: InviteLinkLoadedCallback,
     createdFrom?: Date | null,
+    isCreator?: boolean,
   ): Promise<TelegramInviteLinksResult> {
     return this.inviteLinks.getAllChannelInviteLinksInternal(
       client,
@@ -534,6 +535,7 @@ export class TelegramMtprotoClient {
       onProgress,
       onInviteLinkLoaded,
       createdFrom,
+      isCreator,
     );
   }
 
