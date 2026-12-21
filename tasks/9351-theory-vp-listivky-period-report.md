@@ -4,7 +4,7 @@ title: Теория «ВП только в листовках»: итоги за
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9351
 depends: [106, 107, 111]
 links: слова владельца 2026-12-19; уточнение владельца 2026-12-20

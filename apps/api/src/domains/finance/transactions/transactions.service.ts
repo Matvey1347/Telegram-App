@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -155,7 +156,9 @@ export class TransactionsService {
       }),
       this.prisma.transaction.count({ where }),
     ]);
-    const linkedPayments = query.displayCurrency ? items.map(getTransactionAdSalePayment) : undefined;
+    const linkedPayments = query.displayCurrency
+      ? items.map(getTransactionAdSalePayment)
+      : undefined;
     const [enrichedItems, displayAmounts] = await Promise.all([
       this.purchaseChannels.attach(workspaceId, items),
       query.displayCurrency
@@ -172,11 +175,20 @@ export class TransactionsService {
                 ...rows,
                 ...payment.allocations.map((allocation) => ({
                   id: `${id}:allocation:${allocation.placementId}`,
-                  amount: String(allocation.amount), currency: allocation.currency, date: paidAt,
+                  amount: String(allocation.amount),
+                  currency: allocation.currency,
+                  date: paidAt,
                 })),
-                ...(payment.unallocatedAmount > 0 ? [{
-                  id: `${id}:unallocated`, amount: String(payment.unallocatedAmount), currency, date,
-                }] : []),
+                ...(payment.unallocatedAmount > 0
+                  ? [
+                      {
+                        id: `${id}:unallocated`,
+                        amount: String(payment.unallocatedAmount),
+                        currency,
+                        date,
+                      },
+                    ]
+                  : []),
               ];
             }),
           )
@@ -187,9 +199,13 @@ export class TransactionsService {
         const presented = presentTransaction(item, linkedPayments?.[index]);
         const payment = presented.adSalePayment;
         if (payment && displayAmounts) {
-          payment.displayUnallocatedAmount = displayAmounts.get(`${item.id}:unallocated`);
+          payment.displayUnallocatedAmount = displayAmounts.get(
+            `${item.id}:unallocated`,
+          );
           payment.allocations.forEach((allocation) => {
-            allocation.displayAmount = displayAmounts.get(`${item.id}:allocation:${allocation.placementId}`);
+            allocation.displayAmount = displayAmounts.get(
+              `${item.id}:allocation:${allocation.placementId}`,
+            );
           });
         }
         return { ...presented, displayAmount: displayAmounts?.get(item.id) };
@@ -386,6 +402,14 @@ export class TransactionsService {
       if (!updated) throw new NotFoundException('Transaction not found');
       return presentTransaction(updated);
     }
+    const conflict = () =>
+      new ConflictException('Transaction changed. Reload and retry.');
+    if (
+      dto.expectedUpdatedAt !== undefined &&
+      new Date(dto.expectedUpdatedAt).getTime() !== existing.updatedAt.getTime()
+    ) {
+      throw conflict();
+    }
     const assignedMemberId =
       dto.assignedMemberId === undefined
         ? undefined
@@ -399,9 +423,7 @@ export class TransactionsService {
     const type = dto.type ?? existing.type;
     const categoryId = dto.categoryId ?? existing.categoryId;
     const memberId =
-      dto.memberId === undefined
-        ? (existing.memberId ?? undefined)
-        : (dto.memberId ?? undefined);
+      dto.memberId === undefined ? existing.memberId : dto.memberId;
 
     if (!categoryId) {
       throw new BadRequestException('categoryId is required');
@@ -411,7 +433,7 @@ export class TransactionsService {
       workspaceId,
       type,
       categoryId,
-      memberId,
+      memberId: memberId ?? undefined,
     });
 
     const amount = dto.amount ?? Number(existing.amount);
@@ -486,25 +508,43 @@ export class TransactionsService {
     delete transactionDto.expectedUpdatedAt;
     await this.purchaseChannels.ensureAvailable();
     const updated = await this.prisma.$transaction(async (tx) => {
-      const transaction = await tx.transaction.update({
-        where: { id },
-        data: {
-          ...transactionDto,
-          categoryId: category.id,
-          category: category.name,
-          telegramChannelId: transactionChannel?.id ?? null,
-          memberId,
-          date: dto.date ? new Date(dto.date) : undefined,
-          currency: account.currency,
-          exchangeRateToPrimary: rate,
-          amountInPrimaryCurrency: keepsEquivalent
-            ? existing.amountInPrimaryCurrency
-            : amount * rate,
-          iconId: dto.iconId === undefined ? undefined : dto.iconId,
-          assignedMemberId,
-        },
-        include: transactionReadInclude,
-      });
+      const transaction = await tx.transaction
+        .update({
+          where: {
+            id,
+            workspaceId,
+            deletedAt: null,
+            updatedAt: existing.updatedAt,
+          },
+          data: {
+            ...transactionDto,
+            updatedAt: new Date(
+              Math.max(Date.now(), Number(existing.updatedAt) + 1),
+            ),
+            categoryId: category.id,
+            category: category.name,
+            telegramChannelId: transactionChannel?.id ?? null,
+            memberId,
+            date: dto.date ? new Date(dto.date) : undefined,
+            currency: account.currency,
+            exchangeRateToPrimary: rate,
+            amountInPrimaryCurrency: keepsEquivalent
+              ? existing.amountInPrimaryCurrency
+              : amount * rate,
+            iconId: dto.iconId === undefined ? undefined : dto.iconId,
+            assignedMemberId,
+          },
+          include: transactionReadInclude,
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2025'
+          ) {
+            throw conflict();
+          }
+          throw error;
+        });
       await this.purchaseChannels.sync(
         tx,
         workspaceId,
