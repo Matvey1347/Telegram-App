@@ -359,7 +359,7 @@ export class TelegramAiPostingGeneratorService {
       });
     });
     const autopilotRunId = typeof autopilot === 'string' ? autopilot : autopilot?.id;
-    const autopilotLeaseOwner = typeof autopilot === 'object' ? autopilot.leaseOwner : undefined;
+    const autopilotLeaseOwner = typeof autopilot === 'string' ? undefined : autopilot?.leaseOwner;
     const inventory = autopilotRunId
       ? await readAiPostingEditorialHistory(this.prisma, workspaceId, channelId, config.historyMode, config.historyFrom)
       : null;

@@ -70,7 +70,8 @@ export class TelegramAiPostingAutopilotChannelService {
           mode: true,
           draftExpirationDays: true,
           autopilotLastSummary: true,
-          [expiry]: true,
+          autopilotLeaseExpiresAt: true,
+          autopilotCappedLeaseExpiresAt: true,
           configuration: includeConfiguration,
         },
       });
