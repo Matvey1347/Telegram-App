@@ -12,7 +12,7 @@ describe('TelegramAiPostingAutopilotService', () => {
 
   const row = {
     id: 'settings', workspaceId: 'ws', telegramChannelId: 'channel',
-    configurationVersion: 3, autopilotNextRunAt: new Date(), autopilotRetryOfRunId: null,
+    configurationVersion: 3, autopilotNextRunAt: new Date(), autopilotCappedNextRunAt: null, autopilotRetryOfRunId: null,
   };
   function setup(postingAutopilotEnabled = true) {
     const prisma = {
@@ -42,6 +42,15 @@ describe('TelegramAiPostingAutopilotService', () => {
     expect(prisma.telegramAiPostingSettings.findMany).not.toHaveBeenCalled();
   });
 
+  it('wakes on the capped lane when the ordinary lane has no due work', async () => {
+    const { service, prisma } = setup();
+    const due = new Date();
+    prisma.telegramAiPostingSettings.findFirst
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ autopilotCappedNextRunAt: due }).mockResolvedValueOnce(null);
+    await expect(service.nextDueAt()).resolves.toEqual(due);
+  });
+
   it('runs under the claimed workspace context, releases its lease and reports the result', async () => {
     const { service, prisma, channel, notifications, moduleRef } = setup();
     prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 1 });
@@ -59,7 +68,7 @@ describe('TelegramAiPostingAutopilotService', () => {
     const { service, prisma, channel, notifications } = setup();
     const runIds = ['a', 'b', 'c'].map((letter) => 'manual-batch-' + letter.repeat(40));
     prisma.telegramAiPostingSettings.findMany.mockResolvedValue(runIds.map((id, index) => ({
-      ...row, id, telegramChannelId: 'channel-' + index,
+      ...row, id, telegramChannelId: 'channel-' + index, autopilotNextRunAt: null, autopilotCappedNextRunAt: new Date(),
       autopilotLastSummary: { cappedBatchRequest: { count: 1, runId: id, consolidateReport: index === 0 } },
     })));
     prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 1 });
@@ -90,7 +99,8 @@ describe('TelegramAiPostingAutopilotService', () => {
     const id = 'manual-batch-' + 'a'.repeat(40);
     const deadlineAt = new Date(Date.now() + 30000);
     prisma.telegramAiPostingSettings.findMany.mockResolvedValue([{
-      ...row, autopilotLastSummary: { cappedBatchRequest: { count: 40, runId: id } },
+      ...row, autopilotNextRunAt: null, autopilotCappedNextRunAt: new Date(),
+      autopilotLastSummary: { cappedBatchRequest: { count: 40, runId: id } },
     }]);
     prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 1 });
     prisma.telegramAiPostingAutopilotRun.updateMany
@@ -98,7 +108,7 @@ describe('TelegramAiPostingAutopilotService', () => {
     prisma.aiOperation.findFirst.mockResolvedValueOnce({ deadlineAt }).mockResolvedValueOnce(null);
     await service.processDueBatch();
     expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      data: { autopilotNextRunAt: deadlineAt, autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },
+      data: { autopilotNextRunAt: null, autopilotCappedNextRunAt: deadlineAt, autopilotLeaseOwner: null, autopilotCappedLeaseExpiresAt: null },
     }));
     expect(channel.run).not.toHaveBeenCalled();
 

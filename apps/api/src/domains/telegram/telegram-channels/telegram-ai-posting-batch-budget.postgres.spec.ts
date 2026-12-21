@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { AiAdmissionService, type AiExecutionRequest } from '../../operations/ai/ai-admission.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
 import { AiModelRegistry } from '../../operations/ai/ai-model-registry';
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
@@ -56,7 +57,7 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       const pending = await prisma.telegramAiPostingSettings.findUniqueOrThrow({
         where: { telegramChannelId: channels[denied[0]] },
       });
-      expect(pending).toMatchObject({ autopilotEnabled: true, autopilotLastSummary: null, autopilotNextRunAt: null });
+      expect(pending).toMatchObject({ autopilotEnabled: true, autopilotLastSummary: null, autopilotNextRunAt: null, autopilotCappedNextRunAt: null });
       const channelId = channels.find((_, index) => index !== denied[0])!;
       if (approved)
         await expect(request(channels[denied[0]], 1)).rejects.toThrow('AI_BUDGET_EXHAUSTED');
@@ -73,7 +74,31 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       const run = await prisma.telegramAiPostingAutopilotRun.findFirstOrThrow({
         where: { workspaceId, telegramChannelId: channelId },
       });
-      await prisma.telegramAiPostingAutopilotRun.update({ where: { id: run.id }, data: { status: 'RUNNING' } });
+      // A rolled-back worker has only the ordinary deadline in its due predicate.
+      expect(await prisma.telegramAiPostingSettings.count({
+        where: { workspaceId, autopilotEnabled: true, autopilotNextRunAt: { lte: new Date() } },
+      })).toBe(0);
+      expect(await prisma.telegramAiPostingSettings.count({
+        where: { workspaceId, autopilotEnabled: true, autopilotCappedNextRunAt: { lte: new Date() } },
+      })).toBe(approved ? 2 : 3);
+      await expect(prisma.telegramAiPostingSettings.update({
+        where: { telegramChannelId: channelId },
+        data: { autopilotNextRunAt: new Date(), autopilotLastSummary: {} },
+      })).rejects.toThrow('TelegramAiPostingSettings_exclusive_due');
+      const queued = await prisma.telegramAiPostingSettings.findUniqueOrThrow({ where: { telegramChannelId: channelId } });
+      expect(queued.autopilotLastSummary).toMatchObject({ cappedBatchRequest: { runId: run.id } });
+
+      const originalOwner = randomUUID();
+      await prisma.telegramAiPostingSettings.update({
+        where: { telegramChannelId: channelId },
+        data: { autopilotLeaseOwner: originalOwner, autopilotCappedLeaseExpiresAt: new Date(Date.now() + 120000) },
+      });
+      expect(await prisma.telegramAiPostingSettings.count({
+        where: { workspaceId, telegramChannelId: channelId, autopilotLeaseExpiresAt: { gt: new Date() } },
+      })).toBe(0);
+      await prisma.telegramAiPostingAutopilotRun.update({
+        where: { id: run.id }, data: { status: 'RUNNING', generationLeaseOwner: originalOwner },
+      });
       await prisma.aiBudgetPeriod.updateMany({
         where: { workspaceId, scope: run.id }, data: { spent: spentBeforeCall },
       });
@@ -90,10 +115,10 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       const worker = () => new AiAdmissionService(prisma as never, registry, {
         enabled: true, configured: true, usageSource: 'PRODUCTION',
       } as never);
-      const requestAi = (): AiExecutionRequest => ({
+      const requestAi = (autopilotLeaseOwner = originalOwner): AiExecutionRequest => ({
         userId: 'actor', workspaceId, businessObjectId: channelId, mode: 'AUTOMATIC',
         operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
-        category: 'TELEGRAM_POSTING_TEXT', input: 'Synthetic caption',
+        category: 'TELEGRAM_POSTING_TEXT', input: 'Synthetic caption', autopilotLeaseOwner,
         aiPosting: { channelId, autopilotRunId: run.id, postingMode: 'AUTOMATIC' },
       });
       const admissions = await Promise.allSettled([worker().admit(requestAi()), worker().admit(requestAi())]);
@@ -101,6 +126,29 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       expect(admissions.find(({ status }) => status === 'rejected')).toMatchObject({
         reason: expect.objectContaining({ message: 'AI_BUDGET_EXHAUSTED' }),
       });
+      if (approved) {
+        const replacementOwner = randomUUID();
+        const staleRequest = requestAi();
+        let stale!: Promise<PromiseSettledResult<unknown>>;
+        await prisma.$transaction(async (tx) => {
+          await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
+          stale = Promise.allSettled([worker().admit(staleRequest)]).then(([result]) => result);
+          await tx.telegramAiPostingSettings.update({
+            where: { telegramChannelId: channelId },
+            data: { autopilotCappedLeaseExpiresAt: new Date(0) },
+          });
+          const claimed = await tx.telegramAiPostingSettings.updateMany({
+            where: { workspaceId, telegramChannelId: channelId, autopilotCappedLeaseExpiresAt: { lte: new Date() } },
+            data: { autopilotLeaseOwner: replacementOwner, autopilotCappedLeaseExpiresAt: new Date(Date.now() + 120000) },
+          });
+          expect(claimed.count).toBe(1);
+        });
+        await expect(stale).resolves.toMatchObject({
+          status: 'rejected', reason: expect.objectContaining({ message: 'AI_BATCH_BUDGET_LEASE_LOST' }),
+        });
+        // Even the new lease owner may not send work for a run started by the previous owner.
+        await expect(worker().admit(requestAi(replacementOwner))).rejects.toThrow('AI_BATCH_BUDGET_UNAVAILABLE');
+      }
       expect(await prisma.aiOperation.count({ where: { workspaceId } })).toBe(1);
     } finally {
       await prisma.telegramAiPostingAutopilotRun.deleteMany({ where: { workspaceId } });

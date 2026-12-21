@@ -38,32 +38,34 @@ export class TelegramAiPostingAutopilotService {
   async nextDueAt() {
     if (this.deployment?.postingAutopilotEnabled === false) return null;
     const now = new Date();
-    const [next, leased, deliveryAt] = await Promise.all([
-      this.prisma.telegramAiPostingSettings.findFirst({
-        where: {
-          autopilotEnabled: true,
-          mode: { in: ['AUTOPILOT', 'REVIEW'] },
-          autopilotNextRunAt: { not: null },
-          OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: now } }],
-        },
-        orderBy: { autopilotNextRunAt: 'asc' },
-        select: { autopilotNextRunAt: true },
-      }),
-      this.prisma.telegramAiPostingSettings.findFirst({
-        where: {
-          autopilotEnabled: true, mode: { in: ['AUTOPILOT', 'REVIEW'] },
-          autopilotNextRunAt: { lte: now }, autopilotLeaseExpiresAt: { gt: now },
-        },
-        orderBy: { autopilotLeaseExpiresAt: 'asc' },
-        select: { autopilotLeaseExpiresAt: true },
-      }),
+    const nextInLane = async (
+      field: 'autopilotNextRunAt' | 'autopilotCappedNextRunAt',
+      expiry: 'autopilotLeaseExpiresAt' | 'autopilotCappedLeaseExpiresAt',
+    ) => {
+      const active = { autopilotEnabled: true, mode: { in: ['AUTOPILOT', 'REVIEW'] } };
+      const [next, leased] = await Promise.all([
+        this.prisma.telegramAiPostingSettings.findFirst({
+          where: {
+            ...active, [field]: { not: null },
+            OR: [{ [expiry]: null }, { [expiry]: { lte: now } }],
+          },
+          orderBy: { [field]: 'asc' }, select: { [field]: true },
+        }),
+        this.prisma.telegramAiPostingSettings.findFirst({
+          where: { ...active, [field]: { lte: now }, [expiry]: { gt: now } },
+          orderBy: { [expiry]: 'asc' }, select: { [expiry]: true },
+        }),
+      ]);
+      return [next?.[field], leased?.[expiry]];
+    };
+    const [normal, capped, deliveryAt] = await Promise.all([
+      nextInLane('autopilotNextRunAt', 'autopilotLeaseExpiresAt'),
+      nextInLane('autopilotCappedNextRunAt', 'autopilotCappedLeaseExpiresAt'),
       this.moduleRef
-        .resolve(AiPostingAutopilotNotificationsService, undefined, {
-          strict: false,
-        })
+        .resolve(AiPostingAutopilotNotificationsService, undefined, { strict: false })
         .then((service) => service.nextDueDeliveryAt()),
     ]);
-    const values = [next?.autopilotNextRunAt, leased?.autopilotLeaseExpiresAt, deliveryAt]
+    const values = [...normal, ...capped, deliveryAt]
       .filter((value): value is Date => value instanceof Date)
       .sort((left, right) => left.getTime() - right.getTime());
     return values[0] ?? null;
@@ -79,13 +81,12 @@ export class TelegramAiPostingAutopilotService {
       where: {
         autopilotEnabled: true,
         mode: { in: ['AUTOPILOT', 'REVIEW'] },
-        autopilotNextRunAt: { lte: now },
         OR: [
-          { autopilotLeaseExpiresAt: null },
-          { autopilotLeaseExpiresAt: { lte: now } },
+          { autopilotNextRunAt: { lte: now }, OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: now } }] },
+          { autopilotCappedNextRunAt: { lte: now }, OR: [{ autopilotCappedLeaseExpiresAt: null }, { autopilotCappedLeaseExpiresAt: { lte: now } }] },
         ],
       },
-      orderBy: { autopilotNextRunAt: 'asc' },
+      orderBy: [{ autopilotCappedNextRunAt: { sort: 'asc', nulls: 'last' } }, { autopilotNextRunAt: 'asc' }],
       take: Math.min(20, Math.max(1, limit)),
       select: {
         id: true,
@@ -93,6 +94,7 @@ export class TelegramAiPostingAutopilotService {
         telegramChannelId: true,
         configurationVersion: true,
         autopilotNextRunAt: true,
+        autopilotCappedNextRunAt: true,
         autopilotRetryOfRunId: true,
         autopilotLastSummary: true,
         updatedAt: true,
@@ -129,7 +131,9 @@ export class TelegramAiPostingAutopilotService {
       }
     }
     const reports = new Map<string, { channelId: string; runId: string; result: Parameters<TelegramAiPostingAutopilotNotificationService['emitRunSummary']>[3] }[]>();
+    const isCapped = (row: typeof due[number]) => !!row.autopilotCappedNextRunAt || hasCappedAutopilotBatch(row.autopilotLastSummary);
     const processRow = async (row: typeof due[number]) => {
+      const expiry = isCapped(row) ? 'autopilotCappedLeaseExpiresAt' : 'autopilotLeaseExpiresAt';
       const owner = randomUUID();
       let claim: { count: number };
       try {
@@ -139,15 +143,16 @@ export class TelegramAiPostingAutopilotService {
             autopilotEnabled: true,
             mode: { in: ['AUTOPILOT', 'REVIEW'] },
             autopilotNextRunAt: row.autopilotNextRunAt,
+            autopilotCappedNextRunAt: row.autopilotCappedNextRunAt,
             updatedAt: row.updatedAt,
             OR: [
-              { autopilotLeaseExpiresAt: null },
-              { autopilotLeaseExpiresAt: { lte: now } },
+              { [expiry]: null },
+              { [expiry]: { lte: now } },
             ],
           },
           data: {
             autopilotLeaseOwner: owner,
-            autopilotLeaseExpiresAt: new Date(Date.now() + AUTOPILOT_LEASE_MS),
+            [expiry]: new Date(Date.now() + AUTOPILOT_LEASE_MS),
           },
         });
       } catch {
@@ -156,7 +161,7 @@ export class TelegramAiPostingAutopilotService {
       }
       if (!claim.count) return;
       totals.processed++;
-      if (hasCappedAutopilotBatch(row.autopilotLastSummary)) {
+      if (isCapped(row)) {
         const batch = readAutopilotBatchRun(row.autopilotLastSummary);
         try {
           const result = await this.processCappedBatch(row, owner, batch);
@@ -350,11 +355,11 @@ export class TelegramAiPostingAutopilotService {
         }
       }
     };
-    const manual = due.filter((row) => hasCappedAutopilotBatch(row.autopilotLastSummary));
+    const manual = due.filter(isCapped);
     for (let index = 0; index < manual.length; index += 3)
       await Promise.all(manual.slice(index, index + 3).map(processRow));
     for (const row of due)
-      if (!hasCappedAutopilotBatch(row.autopilotLastSummary)) await processRow(row);
+      if (!isCapped(row)) await processRow(row);
     for (const [workspaceId, items] of reports)
       await this.notifications.emitCombinedRunSummary(workspaceId, items);
     return totals;
@@ -372,7 +377,7 @@ export class TelegramAiPostingAutopilotService {
     const started = runWhere && this.deployment?.postingCappedBatchEnabled
       ? await this.prisma.telegramAiPostingAutopilotRun.updateMany({
           where: { ...runWhere, status: 'QUEUED' },
-          data: { status: 'RUNNING', currentStage: 'START' },
+          data: { status: 'RUNNING', currentStage: 'START', generationLeaseOwner: owner },
         })
       : null;
     let result: AutopilotResult | undefined;
@@ -389,7 +394,7 @@ export class TelegramAiPostingAutopilotService {
       // Fence any late admission before checking for operations already dispatched.
       await acquirePostgresTransactionLock(tx, `internal-ai:${row.workspaceId}`);
       const now = new Date();
-      const lease = { id: row.id, autopilotLeaseOwner: owner, autopilotLeaseExpiresAt: { gt: now } };
+      const lease = { id: row.id, autopilotLeaseOwner: owner, autopilotCappedLeaseExpiresAt: { gt: now } };
       const settings = await tx.telegramAiPostingSettings.findFirst({
         where: lease, select: { autopilotEnabled: true },
       });
@@ -424,9 +429,10 @@ export class TelegramAiPostingAutopilotService {
       const released = await tx.telegramAiPostingSettings.updateMany({
         where: lease,
         data: {
-          autopilotNextRunAt: settings.autopilotEnabled ? inFlight?.deadlineAt ?? next : null,
+          autopilotNextRunAt: !inFlight && settings.autopilotEnabled ? next : null,
+          autopilotCappedNextRunAt: inFlight?.deadlineAt ?? null,
           autopilotLeaseOwner: null,
-          autopilotLeaseExpiresAt: null,
+          autopilotCappedLeaseExpiresAt: null,
           ...(inFlight ? {} : {
             autopilotLastStatus: result?.status ?? 'FAILED',
             autopilotLastRunAt: now,
@@ -476,6 +482,7 @@ export class TelegramAiPostingAutopilotService {
         workspaceId,
         telegramChannelId: channelId,
         autopilotEnabled: true,
+        autopilotCappedNextRunAt: null,
       },
       data: { autopilotNextRunAt: new Date(), autopilotRetryOfRunId: run.id },
     });

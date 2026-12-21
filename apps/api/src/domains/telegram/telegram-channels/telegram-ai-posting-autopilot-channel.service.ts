@@ -1,3 +1,4 @@
+import { AUTOPILOT_BATCH_RUN_PREFIX } from '../../operations/ai/ai-autopilot-batch-budget';
 import { telegramAiPostingPostcardProfile as postcardProfile } from './telegram-channel-postcard-profile';
 import { readAutopilotRunCosts } from './telegram-ai-posting-autopilot-costs';
 import { Injectable } from '@nestjs/common';
@@ -49,6 +50,7 @@ export class TelegramAiPostingAutopilotChannelService {
   ) {
     const now = new Date();
     const scope = { workspaceId, telegramChannelId };
+    const expiry = runId.startsWith(AUTOPILOT_BATCH_RUN_PREFIX) ? 'autopilotCappedLeaseExpiresAt' : 'autopilotLeaseExpiresAt';
     const leaseWhere = {
       ...scope,
       autopilotEnabled: true,
@@ -58,7 +60,7 @@ export class TelegramAiPostingAutopilotChannelService {
       this.prisma.telegramAiPostingSettings.findFirst({
         where: {
           ...leaseWhere,
-          autopilotLeaseExpiresAt: { gt: new Date() },
+          [expiry]: { gt: new Date() },
           telegramChannel: { isActive: true },
         },
         select: {
@@ -66,7 +68,7 @@ export class TelegramAiPostingAutopilotChannelService {
           mode: true,
           draftExpirationDays: true,
           autopilotLastSummary: true,
-          autopilotLeaseExpiresAt: true,
+          [expiry]: true,
         },
       });
     const settings = await lease();
@@ -252,7 +254,7 @@ export class TelegramAiPostingAutopilotChannelService {
     const consumeBatchRequest = async () => {
       const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
       const consumed = await this.prisma.telegramAiPostingSettings.updateMany({
-        where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
+        where: { ...leaseWhere, [expiry]: { gt: new Date() } },
         data: { autopilotLastSummary: rest as Prisma.InputJsonObject },
       });
       if (!consumed.count) {
@@ -299,12 +301,12 @@ export class TelegramAiPostingAutopilotChannelService {
               stopped = true;
               break;
             }
-            if (current.autopilotLeaseExpiresAt &&
-                +current.autopilotLeaseExpiresAt - Date.now() < AUTOPILOT_LEASE_MS / 2) {
+            const expiresAt = current[expiry];
+            if (expiresAt && +expiresAt - Date.now() < AUTOPILOT_LEASE_MS / 2) {
               const refreshedAt = new Date();
               const renewed = await this.prisma.telegramAiPostingSettings.updateMany({
-                where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: refreshedAt } },
-                data: { autopilotLeaseExpiresAt: new Date(+refreshedAt + AUTOPILOT_LEASE_MS) },
+                where: { ...leaseWhere, [expiry]: { gt: refreshedAt } },
+                data: { [expiry]: new Date(+refreshedAt + AUTOPILOT_LEASE_MS) },
               });
               if (!renewed.count) {
                 stopped = true;
@@ -320,7 +322,9 @@ export class TelegramAiPostingAutopilotChannelService {
             );
             attempted += count;
             const readyBeforeBatch = freshIds.length;
-            const generated = await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+            const generated = await this.generator.generate(
+              userId, telegramChannelId, count, 'AUTOMATIC', capped ? { id: runId, leaseOwner } : runId,
+            );
             if (reviewOnly) reviewDrafts = {
               testRunId: generated.runId,
               indices: generated.generated.flatMap((item) =>

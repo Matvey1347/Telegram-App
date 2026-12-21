@@ -27,13 +27,28 @@ export async function reserveAutopilotBatchOperation(
   workspaceId: string,
   channelId: string,
   runId: string,
+  leaseOwner: string | undefined,
   cost: Prisma.Decimal,
-  now: Date,
+  deadlineAt: Date,
 ) {
+  if (!leaseOwner) throw new ConflictException('AI_BATCH_BUDGET_LEASE_LOST');
+  // Take the same row lock as the scheduler's conditional lease claim.
+  const active = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "TelegramAiPostingSettings"
+    WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" = ${channelId}
+      AND "autopilotEnabled" AND "mode" = 'AUTOPILOT' AND "autopilotCappedNextRunAt" IS NOT NULL
+      AND "autopilotLeaseOwner" = ${leaseOwner} AND "autopilotCappedLeaseExpiresAt" > ${deadlineAt}
+      AND ${deadlineAt} > (clock_timestamp() AT TIME ZONE 'UTC')
+      AND COALESCE("autopilotLastSummary" #>> '{cappedBatchRequest,runId}',
+                   "autopilotLastSummary" #>> '{batchRequest,runId}') = ${runId}
+    FOR UPDATE
+  `;
+  if (!active.length) throw new ConflictException('AI_BATCH_BUDGET_LEASE_LOST');
+  const now = new Date();
   const key = batchBudgetKey(workspaceId, runId);
   const [run, bucket] = await Promise.all([
     tx.telegramAiPostingAutopilotRun.findFirst({
-      where: { id: runId, workspaceId, telegramChannelId: channelId, status: 'RUNNING' },
+      where: { id: runId, workspaceId, telegramChannelId: channelId, status: 'RUNNING', generationLeaseOwner: leaseOwner },
       select: { summary: true },
     }),
     tx.aiBudgetPeriod.findUnique({ where: { workspaceId_scope_period_periodStart: key } }),

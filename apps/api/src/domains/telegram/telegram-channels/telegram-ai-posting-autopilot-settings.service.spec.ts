@@ -146,6 +146,7 @@ describe('AI Posting Autopilot activation', () => {
     const { service, prisma, auth } = setup();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', updatedAt: new Date('2026-12-20T20:00:00Z'), autopilotLastSummary: { topUpPending: false },
+      autopilotNextRunAt: new Date('2026-12-22T00:00:00Z'),
     });
     await expect(service.requestBatch('user', 'channel', { ...allocation, count: 40 })).resolves.toMatchObject({ queued: true, count: 40, runId: expect.stringMatching(/^manual-batch-/) });
     expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -155,8 +156,10 @@ describe('AI Posting Autopilot activation', () => {
         OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: expect.any(Date) } }],
       }),
       data: {
-        autopilotLastSummary: { topUpPending: false, cappedBatchRequest: { count: 40, runId: expect.any(String), batchId: allocation.batchId, budgetPolicy: 'STANDARD', spendLimitCents: 200, consolidateReport: false, resumeAt: null } },
-        autopilotNextRunAt: expect.any(Date),
+        autopilotLastSummary: { topUpPending: false, cappedBatchRequest: { count: 40, runId: expect.any(String), batchId: allocation.batchId, budgetPolicy: 'STANDARD', spendLimitCents: 200, consolidateReport: false, resumeAt: '2026-12-22T00:00:00.000Z' } },
+        autopilotNextRunAt: null,
+        autopilotCappedNextRunAt: expect.any(Date),
+        autopilotLeaseExpiresAt: null,
       },
     }));
     expect(auth.require.mock.calls).toEqual([['user', 'posts.manage'], ['user', 'operations.executeAi']]);

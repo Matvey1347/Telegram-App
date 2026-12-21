@@ -455,7 +455,7 @@ describe('AI Posting Autopilot channel execution', () => {
       ({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: 'draft' })) }));
     await expect(service.run('workspace', 'channel', batchRunId, 'worker')).resolves.toMatchObject({ generated: count });
     const portions = Array.from({ length: Math.ceil(count / 10) }, (_, index) =>
-      [Math.min(10, count - index * 10), batchRunId]);
+      [Math.min(10, count - index * 10), { id: batchRunId, leaseOwner: 'worker' }]);
     expect(generator.generate.mock.calls.map((call) => [call[2], call[4]])).toEqual(portions);
   });
 

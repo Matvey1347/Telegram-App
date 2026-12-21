@@ -89,7 +89,7 @@ export class AiGateway {
         {
           ...admitted.config,
           ...(admitted.operation.aiPostingAutopilotRunId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX)
-            ? { enforceInputTokenLimit: true } : {}),
+            ? { enforceInputTokenLimit: true, dispatchDeadlineAt: admitted.operation.deadlineAt } : {}),
           timeoutMs: Math.max(
             1,
             admitted.operation.deadlineAt.getTime() - Date.now(),

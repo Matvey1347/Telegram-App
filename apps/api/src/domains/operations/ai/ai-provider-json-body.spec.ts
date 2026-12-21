@@ -35,4 +35,25 @@ describe('AiProvider capped posting', () => {
       fetch.mockRestore();
     }
   });
+
+  it('does not send generation when the lease deadline passes during token counting', async () => {
+    const registry = new AiModelRegistry();
+    const provider = new AiProvider({ key: () => 'test' } as never, registry);
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const fetch = jest.spyOn(global, 'fetch').mockImplementation(async () => {
+      clock.mockReturnValue(now + 100);
+      return new Response(JSON.stringify({ input_tokens: 10 }));
+    });
+    try {
+      await expect(provider.execute('topic', {
+        ...registry.category('TELEGRAM_POSTING_PLAN'), enforceInputTokenLimit: true,
+        dispatchDeadlineAt: new Date(now + 100),
+      })).resolves.toMatchObject({ generationStarted: false, errorCategory: 'TIMEOUT' });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fetch.mockRestore();
+      clock.mockRestore();
+    }
+  });
 });

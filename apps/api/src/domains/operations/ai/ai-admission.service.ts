@@ -309,13 +309,15 @@ export class AiAdmissionService {
       const reservedCost = reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
         .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
       const runId = request.aiPosting?.autopilotRunId;
+      const deadlineAt = new Date(now.getTime() + config.timeoutMs);
       let autopilotBatchId: string | undefined;
       if (runId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX)) {
         // Image endpoints cannot enforce this token reservation; search can bill tool content.
         if (request.category === 'TELEGRAM_POSTING_IMAGE' || request.postingImageSearch)
           throw new ConflictException('AI_BATCH_BUDGET_PROVIDER_UNBOUNDED');
         autopilotBatchId = await reserveAutopilotBatchOperation(
-          tx, request.workspaceId, request.aiPosting!.channelId, runId, reservedCost, new Date(),
+          tx, request.workspaceId, request.aiPosting!.channelId, runId, request.autopilotLeaseOwner,
+          reservedCost, deadlineAt,
         );
       }
       if (request.image && request.category === 'LEAD_AD_CLASSIFICATION') {
@@ -447,7 +449,7 @@ export class AiAdmissionService {
           pricingSnapshot: request.postingImageSearch ? { ...price, webSearchCallUsd: AI_POSTING_SEARCH_CALL_USD } : price,
           pricingVersion: price.version,
           pricingEffectiveAt: new Date(price.effectiveAt),
-          deadlineAt: new Date(now.getTime() + config.timeoutMs),
+          deadlineAt,
           expiresAt: new Date(now.getTime() + 90 * 86400000),
           createdAt: now,
         },

@@ -1917,6 +1917,8 @@ model TelegramAiPostingSettings {
   aiDailyBudget        Decimal?        @db.Decimal(24, 12)
   aiMonthlyBudget      Decimal?        @db.Decimal(24, 12)
   autopilotNextRunAt   DateTime?
+  autopilotCappedNextRunAt DateTime?
+  autopilotCappedLeaseExpiresAt DateTime?
   autopilotRetryOfRunId String?
   autopilotLeaseOwner  String?
   autopilotLeaseExpiresAt DateTime?
@@ -1932,6 +1934,7 @@ model TelegramAiPostingSettings {
 
   @@index([workspaceId, autopilotEnabled])
   @@index([autopilotEnabled, autopilotNextRunAt])
+  @@index([autopilotEnabled, autopilotCappedNextRunAt], map: "TelegramAiPostingSettings_capped_due_idx")
   @@index([mode, autopilotNextRunAt], map: "TelegramAiPostingSettings_mode_nextRun_idx")
 }
 
@@ -2127,6 +2130,7 @@ model TelegramAiPostingAutopilotRun {
   trigger           String
   status            String
   currentStage      String?
+  generationLeaseOwner String?
   attempts          Int      @default(1)
   startedAt         DateTime @default(now())
   completedAt       DateTime?

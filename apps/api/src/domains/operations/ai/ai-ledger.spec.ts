@@ -225,6 +225,7 @@ describe('AI locked admission and settlement', () => {
 
   function manualBatch() {
     const h = harness('PRODUCTION');
+    h.tx.$queryRaw.mockResolvedValue([{ id: 'settings' }]);
     h.workspace.aiPostingUnlimited = true;
     h.workspace.automaticEnabled = true;
     Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_TEXT'), {
@@ -239,7 +240,7 @@ describe('AI locked admission and settlement', () => {
     h.tx.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({ summary: { spendLimitCents: 1, batchId } });
     const request = () => ({
       ...h.request(), mode: 'AUTOMATIC' as const, category: 'TELEGRAM_POSTING_TEXT' as const,
-      businessObjectId: 'channel',
+      businessObjectId: 'channel', autopilotLeaseOwner: 'worker',
       aiPosting: { channelId: 'channel', autopilotRunId: runId, postingMode: 'AUTOMATIC' as const,
         dailyBudget: null, monthlyBudget: null },
     });

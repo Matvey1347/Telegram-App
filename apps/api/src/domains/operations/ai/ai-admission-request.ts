@@ -43,6 +43,8 @@ export type AiExecutionRequest = {
   signal?: AbortSignal;
   /** Server-only authorization performed within the admission transaction. */
   admissionGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** Owner of the server-side lease that started a capped Autopilot run. */
+  autopilotLeaseOwner?: string;
 };
 export const operationFingerprint = (request: AiExecutionRequest) =>
   createHash('sha256')

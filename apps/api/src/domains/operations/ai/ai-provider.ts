@@ -41,7 +41,7 @@ export class AiProvider {
   ) {}
   async execute(
     input: string,
-    config: AiCategoryConfiguration & { enforceInputTokenLimit?: boolean },
+    config: AiCategoryConfiguration & { enforceInputTokenLimit?: boolean; dispatchDeadlineAt?: Date },
     callerSignal?: AbortSignal,
     instructions?: string,
     image?: { mime: 'image/jpeg'; data: Buffer },
@@ -64,6 +64,7 @@ export class AiProvider {
     });
     try {
       if (controller.signal.aborted) return empty('ABORTED');
+      if (config.dispatchDeadlineAt && config.dispatchDeadlineAt.getTime() <= Date.now()) return empty('TIMEOUT');
       if (postingImageSearch) {
         generationStarted = true;
         const response = await this.post('', postingImageSearchPayload(config.modelId, input, postingImageSearch.domain), controller.signal);
@@ -212,6 +213,7 @@ export class AiProvider {
       if ((!postingCategory || config.enforceInputTokenLimit) && counted.body.input_tokens > config.maxInputTokens)
         return empty('INPUT_TOKEN_LIMIT');
       if (controller.signal.aborted) return empty('ABORTED');
+      if (config.dispatchDeadlineAt && config.dispatchDeadlineAt.getTime() <= Date.now()) return empty('TIMEOUT');
       generationStarted = true;
       const response = await this.post('', payload, controller.signal);
       const usage = parseUsage(response.body.usage);

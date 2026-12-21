@@ -65,6 +65,7 @@ export class TelegramAiPostingAutopilotSettingsService {
         configurationVersion: true,
         autopilotEnabled: true,
         draftExpirationDays: true,
+        autopilotCappedNextRunAt: true,
       },
     });
     if (dto.enabled && !settings?.autopilotEnabled) {
@@ -91,7 +92,7 @@ export class TelegramAiPostingAutopilotSettingsService {
         data: {
           autopilotEnabled: true,
           mode: 'AUTOPILOT',
-          autopilotNextRunAt: new Date(),
+          autopilotNextRunAt: settings.autopilotCappedNextRunAt ? null : new Date(),
           targetCoverageDays: AUTOPILOT_COVERAGE_DAYS,
           criticalCoverageDays: AUTOPILOT_REFILL_DAYS,
           draftExpirationDays: Math.max(
@@ -153,7 +154,7 @@ export class TelegramAiPostingAutopilotSettingsService {
               resumeAt: settings.autopilotNextRunAt?.toISOString() ?? null,
             } } : { batchRequest: { count } }),
           },
-          autopilotNextRunAt: now,
+          ...(allocation ? { autopilotNextRunAt: null, autopilotLeaseExpiresAt: null, autopilotCappedNextRunAt: now } : { autopilotNextRunAt: now }),
         },
       });
       if (!queued.count) throw new ConflictException('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
@@ -223,6 +224,7 @@ export class TelegramAiPostingAutopilotSettingsService {
         select: {
           autopilotEnabled: true,
           autopilotNextRunAt: true,
+          autopilotCappedNextRunAt: true,
           autopilotLeaseExpiresAt: true,
           autopilotLastStatus: true,
           autopilotLastError: true,
@@ -319,7 +321,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       automaticGenerationAvailable,
       drafts,
       draftsToGenerate: Math.max(0, cadence.targetReadyDrafts - readyDrafts),
-      nextRunAt: settings?.autopilotNextRunAt?.toISOString() ?? null,
+      nextRunAt: (settings?.autopilotCappedNextRunAt ?? settings?.autopilotNextRunAt)?.toISOString() ?? null,
       lastStatus: settings?.autopilotLastStatus ?? null,
       lastError: settings?.autopilotLastError ?? null,
       activeStage: active?.currentStage ?? null,

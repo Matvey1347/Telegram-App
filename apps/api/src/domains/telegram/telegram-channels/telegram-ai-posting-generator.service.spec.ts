@@ -142,7 +142,7 @@ describe('TelegramAiPostingGeneratorService', () => {
       };
     });
 
-    const result = await service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', runId);
+    const result = await service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', { id: runId, leaseOwner: 'worker' });
     expect(result.generated).toMatchObject([{ mediaReadiness: 'READY', imageUrl: 'https://media.example/lake.jpg' }]);
     expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
     expect(prisma.telegramAiPostingTestRun.update).toHaveBeenCalled();

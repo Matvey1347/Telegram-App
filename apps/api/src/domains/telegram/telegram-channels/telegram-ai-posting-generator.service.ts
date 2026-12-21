@@ -60,6 +60,8 @@ const normalize = (value: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+type AutopilotGeneration = string | { id: string; leaseOwner: string };
+
 @Injectable()
 export class TelegramAiPostingGeneratorService {
   constructor(
@@ -76,7 +78,7 @@ export class TelegramAiPostingGeneratorService {
     channelId: string,
     count: number,
     mode: 'MANUAL' | 'AUTOMATIC' = 'MANUAL',
-    autopilotRunId?: string,
+    autopilot?: AutopilotGeneration,
     onProgress?: (
       item: TelegramAiPostingProgress,
       current: number,
@@ -140,7 +142,7 @@ export class TelegramAiPostingGeneratorService {
         settings,
         mode,
         run.id,
-        autopilotRunId,
+        autopilot,
         onProgress,
         channel?.language ?? '',
         channel?.photoUrl ?? null,
@@ -223,7 +225,7 @@ export class TelegramAiPostingGeneratorService {
     },
     mode: 'MANUAL' | 'AUTOMATIC',
     testRunId: string,
-    autopilotRunId?: string,
+    autopilot?: AutopilotGeneration,
     onProgress?: (
       item: TelegramAiPostingProgress,
       current: number,
@@ -356,6 +358,8 @@ export class TelegramAiPostingGeneratorService {
         ];
       });
     });
+    const autopilotRunId = typeof autopilot === 'string' ? autopilot : autopilot?.id;
+    const autopilotLeaseOwner = typeof autopilot === 'object' ? autopilot.leaseOwner : undefined;
     const inventory = autopilotRunId
       ? await readAiPostingEditorialHistory(this.prisma, workspaceId, channelId, config.historyMode, config.historyFrom)
       : null;
@@ -396,7 +400,7 @@ export class TelegramAiPostingGeneratorService {
       return write;
     };
     const execute = telegramAiPostingBatchExecutor(async (request) => {
-      if (autopilotRunId) {
+      if (autopilotRunId && !autopilotLeaseOwner) {
         const active = await this.prisma.telegramAiPostingSettings.findFirst({
           where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true, autopilotLeaseExpiresAt: { gt: new Date() } },
           select: { id: true },
@@ -404,9 +408,9 @@ export class TelegramAiPostingGeneratorService {
         if (!active) throw new TelegramAiPostingRunStopped();
       }
       if (autopilotRunId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX) &&
-          request.aiPosting?.autopilotRunId !== autopilotRunId)
+          (!autopilotLeaseOwner || request.aiPosting?.autopilotRunId !== autopilotRunId))
         throw new ConflictException('AI_BATCH_BUDGET_CONTEXT_REQUIRED');
-      return this.gateway.execute(request);
+      return this.gateway.execute(autopilotLeaseOwner ? { ...request, autopilotLeaseOwner } : request);
     }, assertActive);
     const invocationContext = {
       userId, workspaceId, channelId, testRunId, autopilotRunId, mode,
