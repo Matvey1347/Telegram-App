@@ -46,6 +46,7 @@ describe('expired native duplicate dispatch', () => {
     const published = {
       ...scheduled,
       id: '907',
+      cancellationIdentity: 'published-photo-with-entities',
       date: '2026-01-01T10:00:31.000Z',
     };
     const post = {
@@ -97,9 +98,7 @@ describe('expired native duplicate dispatch', () => {
     };
     const mtproto = {
       getScheduledHistory: jest.fn().mockResolvedValue([scheduled]),
-      getManagedPostMessages: jest
-        .fn()
-        .mockResolvedValue({ published: [published] }),
+      getPublishedIdentity: jest.fn().mockResolvedValue(published),
       deleteScheduledPost: jest.fn(),
     };
     const service = new TelegramExpiredNativeDuplicateService(
@@ -158,8 +157,8 @@ describe('expired native duplicate dispatch', () => {
       'FINALIZED',
       'reconciled',
     ]);
-    expect(f.mtproto.getManagedPostMessages).toHaveBeenLastCalledWith(
-      expect.objectContaining({ publishedMessageIds: ['907'] }),
+    expect(f.mtproto.getPublishedIdentity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ messageId: '907' }),
     );
     expect(f.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -169,6 +168,24 @@ describe('expired native duplicate dispatch', () => {
         }),
       }),
     );
+  });
+
+  it('rejects a changed published identity during readback even with the same caption and media type', async () => {
+    const f = fixture();
+    f.mtproto.deleteScheduledPost.mockImplementation(async (request) => {
+      request.operatorWithdrawal.expiredDuplicate.verifyPublished(f.published);
+      await request.operatorWithdrawal.markDispatching();
+      await request.operatorWithdrawal.recordDeletionAck();
+      request.operatorWithdrawal.expiredDuplicate.verifyPublished({
+        ...f.published,
+        cancellationIdentity: 'changed-caption-entities',
+      });
+    });
+    const input = await f.approve();
+    await expect(
+      f.service.withdraw('owner', 'channel', 'post', input),
+    ).rejects.toThrow('journal were retained');
+    expect(f.steps).toEqual(['PREPARED', 'DISPATCHING', 'ACKED']);
   });
 
   it('retains the fence after unknown dispatch and refuses a second delete', async () => {

@@ -665,6 +665,12 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.getPublishedPhotoCaption(params);
   }
 
+  getPublishedIdentity(
+    params: Parameters<TelegramMtprotoPublicationTransport['getPublishedIdentity']>[0],
+  ) {
+    return this.publicationTransport.getPublishedIdentity(params);
+  }
+
   async getManagedPostMessages(params: {
     apiId: string;
     apiHash: string;

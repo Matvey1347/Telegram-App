@@ -302,16 +302,9 @@ export class TelegramMtprotoPublicationTransport {
         const duplicate = params.operatorWithdrawal?.expiredDuplicate;
         const verifyPublished = async () => {
           if (!duplicate || !resolved) return;
-          const [message, ...extra] = await client.getMessages(resolved.entity, {
-            ids: [Number(duplicate.publishedId)],
-          });
-          if (!(message instanceof Api.Message) ||
-              !(peer instanceof Api.InputPeerChannel) ||
-              !(message.peerId instanceof Api.PeerChannel) ||
-              !peer.channelId.equals(message.peerId.channelId) ||
-              String(message.id) !== duplicate.publishedId || extra.length)
-            throw new Error('The distinct published message could not be verified.');
-          duplicate.verifyPublished(this.serializeManagedPostMessage(message, false));
+          duplicate.verifyPublished(await this.readPublishedIdentity(
+            client, resolved, duplicate.publishedId,
+          ));
           checkpoint();
         };
         if (params.operatorWithdrawal) {
@@ -445,6 +438,36 @@ export class TelegramMtprotoPublicationTransport {
         return { text: message.message, entities: message.entities ?? [] };
       },
     });
+  }
+
+  getPublishedIdentity(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    messageId: string;
+  }) {
+    return withTelegramReadDeadline({
+      timeoutMs: 30_000,
+      label: 'Telegram published-copy identity lookup',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run: async (client) => this.readPublishedIdentity(
+        client, await this.context.resolveStoredChannel(client, params.channel), params.messageId,
+      ),
+    });
+  }
+
+  private async readPublishedIdentity(
+    client: TelegramClient,
+    { peer, entity }: Awaited<ReturnType<Dependencies['resolveStoredChannel']>>,
+    id: string,
+  ): Promise<TelegramScheduledMessage> {
+    const [message, ...extra] = await client.getMessages(entity, { ids: [Number(id)] });
+    const snapshot = scheduledCancellationSnapshot(message, peer);
+    if (!snapshot || String(message.id) !== id || extra.length)
+      throw new Error('The distinct published message has no supported exact identity.');
+    return { ...this.serializeManagedPostMessage(message, false), cancellationIdentity: snapshot.identity };
   }
 
   async getManagedPostMessages(params: {

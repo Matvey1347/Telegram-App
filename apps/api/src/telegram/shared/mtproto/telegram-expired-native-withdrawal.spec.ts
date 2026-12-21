@@ -107,3 +107,67 @@ it('deletes only the expired scheduled ID and verifies the published copy on the
     'published',
   ]);
 });
+
+it('binds ordinary photo identity and UTF-16 caption entities to the published evidence', async () => {
+  const channelId = returnBigInt(512);
+  const peer = new Api.InputPeerChannel({
+    channelId,
+    accessHash: returnBigInt(1),
+  });
+  const peerId = new Api.PeerChannel({ channelId });
+  const photo = (id: number) =>
+    new Api.MessageMediaPhoto({
+      photo: new Api.Photo({
+        id: returnBigInt(id),
+        accessHash: returnBigInt(7),
+        fileReference: Buffer.from([1]),
+        date: 1,
+        sizes: [],
+        dcId: 1,
+      }),
+    });
+  const message = (media: Api.TypeMessageMedia, offset: number) =>
+    new Api.Message({
+      id: 907,
+      peerId,
+      date: 1,
+      message: '🚁 Caption',
+      media,
+      entities: [
+        new Api.MessageEntityTextUrl({
+          offset,
+          length: 7,
+          url: 'https://example.invalid',
+        }),
+      ],
+    });
+  const getMessages = jest
+    .fn()
+    .mockResolvedValueOnce([message(photo(10), 3)])
+    .mockResolvedValueOnce([message(photo(10), 2)])
+    .mockResolvedValueOnce([message(photo(11), 3)])
+    .mockResolvedValueOnce([message(new Api.MessageMediaDocument({}), 2)]);
+  const transport = new TelegramMtprotoPublicationTransport({
+    createClient: jest.fn().mockResolvedValue({ getMessages }),
+    closeClient: jest.fn().mockResolvedValue(undefined),
+    resolveStoredChannel: jest.fn().mockResolvedValue({ peer, entity: peer }),
+    toTelegramDate: (timestamp: number) => new Date(timestamp * 1000),
+  } as never);
+  const read = () =>
+    transport.getPublishedIdentity({
+      apiId: '1',
+      apiHash: 'fake',
+      session: 'fake',
+      messageId: '907',
+      channel: { telegramChatId: '512', username: null },
+    });
+  const original = await read();
+  expect(original.cancellationIdentity).toMatch(/^[a-f0-9]{64}$/);
+  expect((await read()).cancellationIdentity).not.toBe(
+    original.cancellationIdentity,
+  );
+  expect((await read()).cancellationIdentity).not.toBe(
+    original.cancellationIdentity,
+  );
+  await expect(read()).rejects.toThrow('no supported exact identity');
+});

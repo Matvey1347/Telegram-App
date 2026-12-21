@@ -225,25 +225,26 @@ export class TelegramRemoteScheduledPostImportService {
               existingImported.telegramScheduledMessageIds ??
               existingImported.telegramMessageIds
             ).some((messageId, index) => messageId !== item.messageIds[index]));
+        const unchangedImport = {
+          id: existingImported.id,
+          updatedAt: existingImported.updatedAt,
+          OR: [
+            { deliveryClaimOwner: null },
+            {
+              NOT: {
+                deliveryClaimOwner: {
+                  startsWith: 'expired-native-duplicate:',
+                },
+              },
+            },
+          ],
+        };
         if (shouldReviveImportedPost) {
           const previousGroupId = existingImported.groupId;
           const revived = await this.prisma
             .$transaction(async (tx) => {
               const updated = await tx.telegramManagedPost.update({
-                where: {
-                  id: existingImported.id,
-                  updatedAt: existingImported.updatedAt,
-                  OR: [
-                    { deliveryClaimOwner: null },
-                    {
-                      NOT: {
-                        deliveryClaimOwner: {
-                          startsWith: 'expired-native-duplicate:',
-                        },
-                      },
-                    },
-                  ],
-                },
+                where: unchangedImport,
                 data: {
                   title: nextTitle,
                   text: nextText,
@@ -284,14 +285,7 @@ export class TelegramRemoteScheduledPostImportService {
               }
               return updated;
             })
-            .catch((error: unknown) => {
-              if (
-                error instanceof Prisma.PrismaClientKnownRequestError &&
-                error.code === 'P2025'
-              )
-                return null;
-              throw error;
-            });
+            .catch(skipChangedImport);
           if (!revived) continue;
           if (previousGroupId !== importedSystemGroup.id) {
             nextImportedGroupPosition += 1;
@@ -304,22 +298,28 @@ export class TelegramRemoteScheduledPostImportService {
           revivedScheduled += 1;
         } else if (shouldAttachImportedGroup) {
           const previousGroupId = existingImported.groupId;
-          const repaired = await this.prisma.$transaction(async (tx) => {
-            const updated = await tx.telegramManagedPost.update({
-              where: { id: existingImported.id },
-              data: {
-                groupId: importedSystemGroup.id,
-                groupPosition: nextImportedGroupPosition,
-              },
-            });
-            if (previousGroupId && previousGroupId !== importedSystemGroup.id) {
-              await this.telegramPostGroupsService.normalizePostGroupNumbering(
-                tx,
-                previousGroupId,
-              );
-            }
-            return updated;
-          });
+          const repaired = await this.prisma
+            .$transaction(async (tx) => {
+              const updated = await tx.telegramManagedPost.update({
+                where: unchangedImport,
+                data: {
+                  groupId: importedSystemGroup.id,
+                  groupPosition: nextImportedGroupPosition,
+                },
+              });
+              if (
+                previousGroupId &&
+                previousGroupId !== importedSystemGroup.id
+              ) {
+                await this.telegramPostGroupsService.normalizePostGroupNumbering(
+                  tx,
+                  previousGroupId,
+                );
+              }
+              return updated;
+            })
+            .catch(skipChangedImport);
+          if (!repaired) continue;
           existingImportedPostsByRemoteImportKey.set(
             item.remoteImportKey,
             repaired,
@@ -527,4 +527,13 @@ export class TelegramRemoteScheduledPostImportService {
     if (!normalized) return 'Telegram scheduled post';
     return normalized.slice(0, 80);
   }
+}
+
+function skipChangedImport(error: unknown) {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+  )
+    return null;
+  throw error;
 }
