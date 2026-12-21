@@ -261,6 +261,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
       }
     };
     let timer: NodeJS.Timeout | undefined;
+    let completed = false;
     try {
       await Promise.race([
         execute(),
@@ -276,6 +277,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
           timer.unref?.();
         }),
       ]);
+      completed = true;
     } catch (error) {
       const outcome = await this.journal.summarise(
         post.id,
@@ -313,6 +315,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
           deliveryNextAttemptAt: retryAt,
         },
       });
+      completed = true;
       const alertState =
         outcome.state === 'BLOCKED' && outcome.senderRefused
           ? sendersExhausted
@@ -332,7 +335,10 @@ export class TelegramManagedPostDeliveryDispatcherService {
       if (timer) clearTimeout(timer);
       await this.prisma.telegramManagedPost.updateMany({
         where: { id: post.id, deliveryClaimOwner: owner },
-        data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
+        data: {
+          deliveryClaimOwner: null,
+          deliveryClaimExpiresAt: completed ? null : new Date(),
+        },
       });
       notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');
       notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');

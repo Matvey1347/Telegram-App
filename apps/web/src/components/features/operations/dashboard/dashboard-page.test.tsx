@@ -442,11 +442,11 @@ describe("dashboard", () => {
     vi.mocked(setDashboardTheoryStart).mockResolvedValue({ ...vp, startedOn: "2026-11-16" });
     page();
     await screen.findByRole("heading", { name: "Cross-promotion only in Listivky" });
-    expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({dateFrom: "2026-11-12", dateTo: "2026-12-02"});
+    expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({dateFrom: "2026-11-12"});
     fireEvent.click(screen.getByRole("button", {name: "Select Start date"}));
     fireEvent.click(screen.getByRole("button", {name: "16"}));
     fireEvent.click(screen.getByRole("button", {name: "Save start"}));
-    await waitFor(() => expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({dateFrom: "2026-11-16", dateTo: "2026-12-02"}));
+    await waitFor(() => expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({dateFrom: "2026-11-16"}));
     expect(setDashboardTheoryStart).toHaveBeenCalledWith("v", "2026-11-16");
   });
   it("shows both Russian test names to a viewer without date controls", async () => {
@@ -497,6 +497,30 @@ describe("dashboard", () => {
     expect(
       screen.getByRole("button", { name: "Completed (1)" }),
     ).toBeInTheDocument();
+  });
+  it("keeps VP totals off other completed theories", async () => {
+    vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "v", tests: [
+      { ...vp, id: "other", title: "Other experiment", endedOn: "2026-11-25" },
+      { ...vp, endedOn: "2026-11-30" },
+    ] });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Completed (2)" }));
+    expect(await screen.findByRole("heading", { name: "Other experiment" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cross-promotion results" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Other experiment ·/ }));
+    fireEvent.click(screen.getByRole("option", { name: /ВП только в Листівках/ }));
+    expect(await screen.findByRole("region", { name: "Cross-promotion results" })).toBeInTheDocument();
+  });
+  it("loads VP totals for the experiment period independently of the dashboard range", async () => {
+    vi.mocked(getDashboardTheoryEvidence).mockResolvedValue({
+      ...comparison.postcardTheory.selected,
+      periodReport: { views: 1000, leads: 10, left: 3, cost: 420, currency: "UAH",
+        viewsEstimated: false, viewsEstimateHours: null, viewsReason: null, leadsReason: null,
+        leftReason: null, costReason: null, costPerLead: 42, costPerView: 0.42, costPerThousandViews: 420 },
+    });
+    page();
+    expect(await screen.findByRole("region", { name: "Cross-promotion results" })).toHaveTextContent("1,000");
+    expect(getDashboardTheoryEvidence).toHaveBeenCalledWith({ dateFrom: "2026-11-12" });
   });
   it("shows the grid picture and opens its channels on click", async () => {
     page();

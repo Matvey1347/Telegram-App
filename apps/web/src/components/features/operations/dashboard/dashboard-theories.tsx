@@ -30,10 +30,12 @@ import {
 } from "@/lib/api";
 import { dashboardKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
 import { formatDashboardDate, type DashboardPeriod } from "./dashboard-period";
 
 import { NetworkPicture } from "./dashboard-theory-network-view";
 import { IntakeTest } from "./dashboard-intake-test-view";
+import { TheoryPeriodReport } from "./dashboard-theory-period-report";
 
 export function DashboardTheories({
   evidence,
@@ -46,7 +48,9 @@ export function DashboardTheories({
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const client = useQueryClient();
-  const today = formatDashboardDate(new Date());
+  const workspaceContext = useAppShellWorkspace();
+  const timezone = workspaceContext?.availableWorkspaces.find((item) => item.id === workspaceContext.workspaceId)?.timezone ?? "UTC";
+  const today = formatDashboardDate(new Date(), timezone);
   const [tab, setTab] = useState<"active" | "completed">("active");
   const [selectedId, setSelectedId] = useState("");
   const [end, setEnd] = useState(today);
@@ -64,15 +68,17 @@ export function DashboardTheories({
   const dateFrom = selected?.startedOn ?? period.dateFrom;
   const dateTo = selected?.endedOn ?? (selected ? today : period.dateTo);
   const different = dateFrom !== period.dateFrom || dateTo !== period.dateTo;
+  const isVp = Boolean(selected && selected.id === query.data?.vpTestId);
+  const needsSelection = Boolean(selected && (isVp || different));
   const selection = useQuery({
-    queryKey: dashboardKeys.theoryEvidence(dateFrom, dateTo),
-    queryFn: () => getDashboardTheoryEvidence({ dateFrom, dateTo }),
-    enabled: Boolean(selected && different && dateFrom <= dateTo),
+    queryKey: dashboardKeys.theoryEvidence(dateFrom, dateTo, workspaceContext?.workspaceId, timezone),
+    queryFn: () => getDashboardTheoryEvidence(isVp && !selected?.endedOn ? { dateFrom } : { dateFrom, dateTo }),
+    enabled: Boolean(needsSelection && (!selected?.endedOn || dateFrom <= dateTo)),
     placeholderData: () => undefined,
-    staleTime: 900_000,
+    staleTime: isVp ? 86_400_000 : 900_000,
+    gcTime: isVp ? 86_400_000 : 300_000,
   });
-  const selectedEvidence =
-    selected && different ? selection.data : evidence?.selected;
+  const selectedEvidence = needsSelection ? selection.data : evidence?.selected;
   const workspace = () => localStorage.getItem("selected-workspace-id");
   const [draft, setDraft] = useState<{ id: string; date: string }>();
   const start = draft && draft.id === selected?.id ? draft.date : selected?.startedOn;
@@ -236,6 +242,9 @@ export function DashboardTheories({
           )}
         </div>
       ) : null}
+      {selected && isVp && !selection.isFetching && !selection.isError && (
+        <TheoryPeriodReport from={selected.startedOn} endedOn={selected.endedOn} report={selectedEvidence?.periodReport} ru={Boolean(ru)} />
+      )}
       {(save.isError || complete.isError) && (
         <p role="alert" className="text-sm text-rose-300">
           {ru ? "Не удалось сохранить тест." : "Could not save the experiment."}
@@ -243,9 +252,9 @@ export function DashboardTheories({
       )}
       {selected && (
         <>
-          {selection.isFetching && different ? (
+          {selection.isFetching && needsSelection ? (
             <Skeleton className="h-32 w-full" />
-          ) : selection.isError && different ? (
+          ) : selection.isError && needsSelection ? (
             <ErrorState
               text={
                 ru

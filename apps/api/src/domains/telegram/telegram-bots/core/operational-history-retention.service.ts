@@ -8,6 +8,7 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { OPERATIONAL_HISTORY_RETENTION_CONFIG } from './operational-history-retention.config';
 
 const DAY_MS = 24 * 60 * 60_000;
+const BATCH_SIZE = 500;
 
 @Injectable()
 export class OperationalHistoryRetentionService {
@@ -24,7 +25,7 @@ export class OperationalHistoryRetentionService {
     );
     const [updates, deliveries, taskRuns, systemBotUpdates] = await Promise.all(
       [
-        this.prisma.telegramBotUpdateLog.deleteMany({
+        this.prisma.telegramBotUpdateLog.findMany({
           where: {
             createdAt: { lt: botCutoff },
             status: {
@@ -36,8 +37,10 @@ export class OperationalHistoryRetentionService {
               ],
             },
           },
+          select: { id: true },
+          take: BATCH_SIZE,
         }),
-        this.prisma.telegramBotDelivery.deleteMany({
+        this.prisma.telegramBotDelivery.findMany({
           where: {
             createdAt: { lt: botCutoff },
             status: {
@@ -48,8 +51,10 @@ export class OperationalHistoryRetentionService {
               ],
             },
           },
+          select: { id: true },
+          take: BATCH_SIZE,
         }),
-        this.prisma.scheduledTaskRun.deleteMany({
+        this.prisma.scheduledTaskRun.findMany({
           where: {
             finishedAt: { lt: taskCutoff },
             status: {
@@ -60,21 +65,83 @@ export class OperationalHistoryRetentionService {
               ],
             },
           },
+          select: { id: true },
+          take: BATCH_SIZE,
         }),
-        this.prisma.telegramSystemBotUpdateLog.deleteMany({
+        this.prisma.telegramSystemBotUpdateLog.findMany({
           where: {
             createdAt: { lt: botCutoff },
             status: { in: ['PROCESSED', 'FAILED'] },
           },
+          select: { id: true },
+          take: BATCH_SIZE,
         }),
       ],
     );
+    const [deletedUpdates, deletedDeliveries, deletedTasks, deletedSystem] =
+      await Promise.all([
+        updates.length
+          ? this.prisma.telegramBotUpdateLog.deleteMany({
+              where: {
+                id: { in: updates.map(({ id }) => id) },
+                createdAt: { lt: botCutoff },
+                status: {
+                  in: [
+                    TelegramBotUpdateStatus.PROCESSED,
+                    TelegramBotUpdateStatus.SKIPPED,
+                    TelegramBotUpdateStatus.FAILED,
+                    TelegramBotUpdateStatus.DUPLICATE,
+                  ],
+                },
+              },
+            })
+          : { count: 0 },
+        deliveries.length
+          ? this.prisma.telegramBotDelivery.deleteMany({
+              where: {
+                id: { in: deliveries.map(({ id }) => id) },
+                createdAt: { lt: botCutoff },
+                status: {
+                  in: [
+                    TelegramBotDeliveryStatus.SENT,
+                    TelegramBotDeliveryStatus.FAILED,
+                    TelegramBotDeliveryStatus.CANCELLED,
+                  ],
+                },
+              },
+            })
+          : { count: 0 },
+        taskRuns.length
+          ? this.prisma.scheduledTaskRun.deleteMany({
+              where: {
+                id: { in: taskRuns.map(({ id }) => id) },
+                finishedAt: { lt: taskCutoff },
+                status: {
+                  in: [
+                    ScheduledTaskRunStatus.SUCCESS,
+                    ScheduledTaskRunStatus.FAILED,
+                    ScheduledTaskRunStatus.SKIPPED,
+                  ],
+                },
+              },
+            })
+          : { count: 0 },
+        systemBotUpdates.length
+          ? this.prisma.telegramSystemBotUpdateLog.deleteMany({
+              where: {
+                id: { in: systemBotUpdates.map(({ id }) => id) },
+                createdAt: { lt: botCutoff },
+                status: { in: ['PROCESSED', 'FAILED'] },
+              },
+            })
+          : { count: 0 },
+      ]);
     const linkTokens = await this.deleteExpiredLinkTokens(now);
     return {
-      updateLogs: updates.count,
-      deliveries: deliveries.count,
-      scheduledTaskRuns: taskRuns.count,
-      systemBotUpdateLogs: systemBotUpdates.count,
+      updateLogs: deletedUpdates.count,
+      deliveries: deletedDeliveries.count,
+      scheduledTaskRuns: deletedTasks.count,
+      systemBotUpdateLogs: deletedSystem.count,
       systemBotLinkTokens: linkTokens,
     };
   }

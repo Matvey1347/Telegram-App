@@ -4,7 +4,7 @@ title: Web: внешние img в превью поста раскрывают I
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 377
 depends: []
 links: задача 356; аудит 2026-12-20: frontend H-4

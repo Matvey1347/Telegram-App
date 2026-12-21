@@ -1,5 +1,6 @@
 import 'reflect-metadata';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreateTransactionDto, UpdateTransactionDto } from './dto';
@@ -23,6 +24,8 @@ function makeService(
     currency: 'USD',
     exchangeRateToPrimary: 40,
     amountInPrimaryCurrency: 4000,
+    updatedAt: date,
+    deletedAt: null,
     date,
     categoryId: 'cat-1',
     category: 'Other',
@@ -40,7 +43,12 @@ function makeService(
         .fn()
         .mockResolvedValue({ id: 'account-1', currency: accountCurrency }),
     },
-    transactionCategory: { findFirst: jest.fn().mockResolvedValue(category) },
+    transactionCategory: {
+      findFirst: jest.fn().mockResolvedValue(policyCategory),
+    },
+    workspaceMember: {
+      findFirst: jest.fn().mockResolvedValue({ id: 'member-1' }),
+    },
     transaction: {
       findFirst: jest.fn().mockResolvedValue(existing),
       create: jest.fn().mockResolvedValue({ id: 'tx-1' }),
@@ -69,17 +77,153 @@ function makeService(
     { getRate } as never,
     { ensureSystemCategories: jest.fn() } as never,
     undefined,
-    { validate: jest.fn().mockResolvedValue(policyCategory) } as never,
+    undefined,
     sync,
   );
-  return { prisma, service, getRate, sync };
+  return { prisma, service, getRate, sync, existing };
 }
 
 type Call = [{ data: Record<string, unknown> }];
 const updateData = (prisma: ReturnType<typeof makeService>['prisma']) =>
   (prisma.transaction.update.mock.calls as Call[])[0][0].data;
 
+describe('ordinary transaction PATCH', () => {
+  const missingRow = () =>
+    new Prisma.PrismaClientKnownRequestError('Record not found', {
+      code: 'P2025',
+      clientVersion: Prisma.prismaVersion.client,
+    });
+  it.each(['', null, undefined])(
+    'applies memberId %p to an existing link',
+    async (value) => {
+      const { prisma, service, existing } = makeService();
+      prisma.transaction.findFirst.mockResolvedValue({
+        ...existing,
+        memberId: 'member-1',
+      });
+      const dto = plainToInstance(
+        UpdateTransactionDto,
+        value === undefined ? { description: 'new' } : { memberId: value },
+      );
+      await service.update('u', 'tx-1', dto);
+      expect(updateData(prisma).memberId).toBe(
+        value === undefined ? 'member-1' : null,
+      );
+    },
+  );
+
+  it('cannot clear the investor', async () => {
+    const { prisma, service, existing } = makeService('USD', 'USD', {
+      ...category,
+      key: 'investment',
+    });
+    prisma.transaction.findFirst.mockResolvedValue({
+      ...existing,
+      memberId: 'member-1',
+    });
+    await expect(
+      service.update('u', 'tx-1', { memberId: null }),
+    ).rejects.toThrow('memberId is required for Investment');
+    expect(prisma.transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale client version before writing', async () => {
+    const { prisma, service } = makeService();
+    await expect(
+      service.update('u', 'tx-1', {
+        expectedUpdatedAt: new Date(0).toISOString(),
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a description based on the snapshot before a concurrent amount change', async () => {
+    const { prisma, service, existing } = makeService('USD', 'USD');
+    let row = {
+      ...existing,
+      exchangeRateToPrimary: 1,
+      amountInPrimaryCurrency: 100,
+    };
+    let release!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    prisma.transaction.findFirst.mockImplementation(async () => {
+      const snapshot = { ...row };
+      if (prisma.transaction.findFirst.mock.calls.length === 2) release();
+      await barrier;
+      return snapshot;
+    });
+    prisma.transaction.update.mockImplementation(
+      ({
+        where,
+        data,
+      }: {
+        where: Partial<typeof row>;
+        data: Partial<typeof row>;
+      }) => {
+        if (where.updatedAt && where.updatedAt !== row.updatedAt) {
+          return Promise.reject(missingRow());
+        }
+        row = { ...row, ...data, updatedAt: new Date(date.getTime() + 1) };
+        return Promise.resolve(row);
+      },
+    );
+    const [amount, note] = await Promise.allSettled([
+      service.update('u', 'tx-1', { amount: 150 }),
+      service.update('u', 'tx-1', { description: 'new' }),
+    ]);
+    expect(amount.status).toBe('fulfilled');
+    expect(note.status).toBe('rejected');
+    if (note.status === 'rejected')
+      expect(note.reason).toBeInstanceOf(ConflictException);
+    expect(row).toMatchObject({ amount: 150, amountInPrimaryCurrency: 150 });
+  });
+
+  it('conflicts if the row is deleted after reading', async () => {
+    const { service, prisma } = makeService();
+    prisma.transaction.update.mockRejectedValueOnce(missingRow());
+    await expect(service.update('u', 'tx-1', {})).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(prisma.transaction.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 'tx-1',
+          workspaceId: 'ws-1',
+          deletedAt: null,
+          updatedAt: date,
+        },
+      }),
+    );
+  });
+});
+
 describe('transaction exchange rate', () => {
+  it('rejects moving USD to PLN even with a primary-currency rate', async () => {
+    const { service, prisma } = makeService();
+    prisma.account.findFirst.mockResolvedValue({ id: 'pln', currency: 'PLN' });
+    await expect(
+      service.update('u', 'tx-1', {
+        accountId: 'pln',
+        exchangeRateToPrimary: 10,
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('moves USD between USD accounts without revaluing it', async () => {
+    const { service, prisma } = makeService();
+    prisma.account.findFirst.mockResolvedValue({ id: 'usd', currency: 'USD' });
+    await service.update('u', 'tx-1', { accountId: 'usd' });
+    expect(updateData(prisma)).toMatchObject({
+      accountId: 'usd',
+      currency: 'USD',
+      exchangeRateToPrimary: 40,
+      amountInPrimaryCurrency: 4000,
+    });
+  });
+
   it('keeps the stored rate and equivalent when only the description changes', async () => {
     const { prisma, service, getRate, sync } = makeService();
     await service.update('u', 'tx-1', { description: 'new' });
