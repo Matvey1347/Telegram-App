@@ -63,7 +63,7 @@
 | 113 | Nexeloq | 1 | Устранить исчерпание heap Node в API typecheck на CI | проверено на проде | PR #141; подтверждено повторным CI #131, #139 и #140 | — |
 | 135 | Groshly | 1 | Groshly: поле ввода чата как в Telegram (поднимается над клавиатурой без прыжков и зазора) | проверено на проде | просьба владельца 2026-12-14 (скриншоты AI-чата Groshly против Telegram на iPhone) | — |
 | 75 | Nexeloq | 1 | Запуск только затронутых тестов и короткий вывод команд | проверено на проде | PR #143 | 72 |
-| 9269 | Nexeloq | 1 | Tenant isolation: Stripe webhook ищет подписку глобально по id | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая), https://github.com/Matvey1347/Telegram-App/pull/1159 | — |
+| 9269 | Nexeloq | 1 | Tenant isolation: Stripe webhook ищет подписку глобально по id | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая), https://github.com/Matvey1347/Telegram-App/pull/1159 | — |
 | 11 | Nexeloq | 1 | CI web-checks не зависит от текущей даты (тест ad-sale-modal) | проверено на проде | issue #38, PR #39 | 0 |
 | 130 | Groshly | 1 | Groshly: иконка при установке на экран «Домой» (PWA) | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/370; R43 (запуск Groshly), R46 (иконки); найдено владельцем 2026-12-14 | — |
 | 136 | Nexeloq | 1 | Nexeloq CRM: поле ввода чата как в Telegram (над клавиатурой, без зазора и прыжков) | проверено на проде | просьба владельца 2026-12-14 (скриншоты CRM-чата на iPhone); общий слой с задачей 135 | 135 |
