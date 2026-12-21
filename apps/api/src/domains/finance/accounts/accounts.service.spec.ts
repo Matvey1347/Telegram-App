@@ -47,8 +47,11 @@ describe('AccountsService', () => {
     authorization.can.mockResolvedValue(false);
     prisma.account.findMany.mockResolvedValue([]);
     prisma.account.count.mockResolvedValue(0);
-    prisma.$transaction.mockImplementation((operations: Promise<unknown>[]) =>
-      Promise.all(operations),
+    prisma.$transaction.mockImplementation(
+      (operations: Promise<unknown>[] | ((tx: unknown) => unknown)) =>
+        typeof operations === 'function'
+          ? operations(prisma)
+          : Promise.all(operations),
     );
     prisma.workspace.findUniqueOrThrow.mockResolvedValue({
       primaryCurrency: 'UAH',
