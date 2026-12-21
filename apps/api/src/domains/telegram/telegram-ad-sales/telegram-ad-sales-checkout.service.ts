@@ -1,3 +1,4 @@
+import { lockAccountCurrency } from '../../finance/accounts/account-currency-lock';
 import {
   assertFitsMoneyColumns,
   fullyAllocatedChannel,
@@ -11,11 +12,7 @@ import {
   normalizeCheckoutPayment,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
   TelegramAdCrmDealStage,
@@ -44,10 +41,7 @@ import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
-import {
-  CreateTelegramAdSaleCheckoutDto,
-  CreateTelegramAdSaleCheckoutPaymentDto,
-} from './dto';
+import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 
@@ -695,6 +689,7 @@ export class TelegramAdSalesCheckoutService {
               payment.amount,
               createdPlacements,
             );
+            await lockAccountCurrency(tx, [account]);
             const transaction = await tx.transaction.create({
               data: {
                 workspaceId,

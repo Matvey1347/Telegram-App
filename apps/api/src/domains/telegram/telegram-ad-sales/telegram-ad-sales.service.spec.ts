@@ -2785,6 +2785,7 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramAdSalePayment.findFirst.mockResolvedValue(null);
     prisma.$transaction.mockImplementation(async (callback: any) =>
       callback({
+        $queryRaw: jest.fn().mockResolvedValue([{ currency: 'USD' }]),
         account: {
           findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }),
         },
