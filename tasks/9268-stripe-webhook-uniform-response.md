@@ -3,7 +3,7 @@ id: 9268
 title: Tenant isolation: Stripe webhook раскрывает наличие конфигурации по configId
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 3
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая)
@@ -28,3 +28,7 @@ estimate: 2
 ## Приёмка
 
 Локально: оба случая неразличимы; валидное событие обрабатывается как раньше. ≤300 строк.
+
+## Результат
+
+Исправлено в #1200 (aba3ede07): отсутствующая, незавершённая и настроенная конфигурация до проверки подписи отвечают одинаковым BadRequest. Регрессия в stripe-webhook.service.spec.ts проходит локально.

@@ -4,7 +4,7 @@ title: Измерения по гипотезам аудита 2026-12-20 (ос�
 project: nexeloq
 stage: 1
 origin: agent
-status: in_progress
+status: accepting
 order: 378
 depends: [356]
 links: задача 356; аудит 2026-12-20: frontend H-3, H-5; database; backend; security

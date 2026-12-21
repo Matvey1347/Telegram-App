@@ -4,7 +4,7 @@ title: Web: внешние img в превью поста раскрывают I
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: done
 order: 377
 depends: []
 links: задача 356; аудит 2026-12-20: frontend H-4
@@ -28,3 +28,5 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 рукописных строк, регрессионный тест обязателен.
+
+проверено: 2026-12-21 UTC, версия 73657e48fdb448dc23c3100d185d0b8d85f47867 (содержит 02203052c, PR #1152), внешняя картинка в превью не грузится до клика и получает referrerpolicy=no-referrer; vitest telegram-post-preview-external-image 2/2 зелёные; записей на проде нет.

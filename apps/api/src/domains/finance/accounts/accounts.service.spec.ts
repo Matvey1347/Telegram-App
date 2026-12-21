@@ -1,3 +1,7 @@
+import { BadRequestException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { CreateAccountDto } from './dto';
 import { AccountsService } from './accounts.service';
 
 describe('AccountsService', () => {
@@ -14,7 +18,10 @@ describe('AccountsService', () => {
     transactionCategory: { findUniqueOrThrow: jest.fn() },
     $transaction: jest.fn(),
   };
-  const workspaceService = { resolveWorkspaceIdForUser: jest.fn() };
+  const workspaceService = {
+    resolveWorkspaceIdForUser: jest.fn(),
+    resolveAssignedMemberId: jest.fn(),
+  };
   const conversion = { convertCurrency: jest.fn(), getRate: jest.fn(), prepareRateSource: jest.fn() };
   const categories = { ensureSystemCategories: jest.fn() };
   const authorization = {
@@ -52,6 +59,79 @@ describe('AccountsService', () => {
     conversion.getRate.mockResolvedValue(40);
     categories.ensureSystemCategories.mockResolvedValue(undefined);
   });
+
+  it('rejects a negative opening balance in the create request', () => {
+    const dto = plainToInstance(CreateAccountDto, {
+      name: 'Cash',
+      currency: 'USD',
+      initialBalance: -1,
+    });
+    expect(validateSync(dto).map((error) => error.property)).toEqual([
+      'initialBalance',
+    ]);
+  });
+
+  it.each([
+    { initialBalance: 100, assignedMemberId: null },
+    { initialBalance: -1, assignedMemberId: 'member-1' },
+  ])('rejects invalid opening funding before writes: %j', async (funding) => {
+    workspaceService.resolveAssignedMemberId.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      assignedMemberId: funding.assignedMemberId,
+    });
+    await expect(
+      service.create('user-1', { name: 'Cash', currency: 'USD', ...funding }),
+    ).rejects.toThrow(BadRequestException);
+    expect(categories.ensureSystemCategories).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { initialBalance: 0, assignedMemberId: null, count: 0 },
+    { initialBalance: 100, assignedMemberId: 'member-1', count: 1 },
+  ])(
+    'records the opening contribution exactly once when funded: %j',
+    async ({ initialBalance, assignedMemberId, count }) => {
+      workspaceService.resolveAssignedMemberId.mockResolvedValue({
+        workspaceId: 'workspace-1',
+        assignedMemberId,
+      });
+      prisma.transactionCategory.findUniqueOrThrow.mockResolvedValue({
+        id: 'investment-category',
+        name: 'Investment',
+      });
+      const tx = {
+        account: { create: jest.fn().mockResolvedValue({ id: 'cash' }) },
+        transaction: {
+          create: jest
+            .fn()
+            .mockResolvedValue({ id: 'income', date: new Date() }),
+        },
+        investment: { create: jest.fn<void, [unknown]>() },
+      };
+      prisma.$transaction.mockImplementationOnce(
+        (run: (db: typeof tx) => unknown) => run(tx),
+      );
+      await service.create('user-1', {
+        name: 'Cash',
+        currency: 'USD',
+        initialBalance,
+        assignedMemberId,
+      });
+      expect(tx.account.create).toHaveBeenCalledTimes(1);
+      expect(tx.transaction.create).toHaveBeenCalledTimes(count);
+      expect(tx.investment.create).toHaveBeenCalledTimes(count);
+      if (count) {
+        expect(tx.investment.create.mock.calls[0][0]).toMatchObject({
+          data: {
+            amount: 100,
+            workspaceMemberId: 'member-1',
+            transactionId: 'income',
+          },
+        });
+      }
+    },
+  );
 
   it('loads only the current member’s active accounts for the My accounts tab', async () => {
     await service.findAll('user-1', { scope: 'mine' });

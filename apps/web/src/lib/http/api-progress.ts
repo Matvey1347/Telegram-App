@@ -3,7 +3,6 @@ import type {
   BulkActionResultItem,
   StreamEvent,
 } from "@telegram-system/shared";
-import { getAccessToken } from "../features/identity/auth";
 import { apiBaseUrl, beginApiRequest } from "./api-client";
 import { fetchApiStream } from "./production-confirmation";
 
@@ -99,8 +98,6 @@ async function streamAction<TResult, TItem = BulkActionResultItem>(
     Accept: "application/x-ndjson",
     "X-Correlation-Id": correlationId,
   };
-  const token = getAccessToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (typeof window !== "undefined") {
     const workspaceId = localStorage.getItem("selected-workspace-id");
     if (workspaceId) headers["X-Workspace-Id"] = workspaceId;

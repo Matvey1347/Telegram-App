@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { IconButton } from "@/components/ui/buttons";
 import type {
   MutualPromotionFolderPost,
   TelegramSystemBotPostDraft,
@@ -115,27 +115,20 @@ export function MutualPromotionSavedPostCard({
         </div>
         {editable ? (
           <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className="h-8 !px-2.5"
+            <IconButton
+              size="sm"
               aria-label={`Edit publication ${index + 1}`}
               onClick={beginEditing}
               disabled={saving || editing}
-            >
-              <Pencil size={16} />
-            </Button>
+            />
             {removable ? (
-              <Button
-                type="button"
-                variant="danger"
-                className="h-8 !px-2.5"
+              <IconButton
+                kind="delete"
+                size="sm"
                 aria-label={`Remove publication ${index + 1}`}
                 onClick={() => void onRemove(post.id).catch(() => undefined)}
                 disabled={saving}
-              >
-                <Trash2 size={16} />
-              </Button>
+              />
             ) : null}
           </div>
         ) : null}

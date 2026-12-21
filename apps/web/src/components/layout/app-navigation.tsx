@@ -100,7 +100,7 @@ const groups: readonly NavigationGroup[] = [
   {
     label: "navigation.operations",
     children: [
-      { label: "navigation.aiUsage", href: "/settings/ai-usage", icon: ChartNoAxesCombined, permissionIds: ["operations.viewAiUsage", "operations.manageAi"] },
+      { label: "navigation.ai", href: "/ai", icon: ChartNoAxesCombined, permissionIds: ["operations.viewAiUsage", "operations.manageAi"] },
       { label: "navigation.scheduledTasks", href: "/scheduled-tasks", icon: CalendarClock, featureId: "operations" },
       { label: "navigation.trash", href: "/trash", icon: Trash2, featureId: "operations", permissionIds: ["operations.restoreTrash"] },
     ],

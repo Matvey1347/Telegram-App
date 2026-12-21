@@ -15,13 +15,15 @@ import {
 } from "lucide-react";
 import type {
   CurrencySettings,
+  ExchangeRate,
   TelegramChannelNetwork,
   TelegramChannelNetworkMember,
 } from "@/lib/api";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { Tooltip } from "@/components/ui/primitives";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { formatDisplayMoney, toDisplayMoney } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { TelegramChannelAvatarList } from "./telegram-channel-avatar-list";
 import {
@@ -47,29 +49,33 @@ function percent(value: unknown) {
   return value == null ? "—" : `${number(value, 1)}%`;
 }
 
-function money(
-  amount: number | null | undefined,
-  currency: string | null | undefined,
-  settings?: CurrencySettings | null,
-) {
-  return amount == null
-    ? "—"
-    : formatCompactMoney(
-        amount,
-        currency || settings?.primaryCurrency,
-        settings?.currencyDisplayMode,
-      );
-}
-
-function compactMoney(
-  amount: number | null | undefined,
-  currency: string | null | undefined,
-  settings?: CurrencySettings | null,
-) {
-  if (amount == null || Math.abs(amount) < 10_000) {
-    return money(amount, currency, settings);
-  }
-  return `${number(amount / 1_000, 1)}K ${currency || settings?.primaryCurrency || ""}`.trim();
+function makeMoneyFormatters(rates: ExchangeRate[] | undefined) {
+  const money = (
+    amount: number | null | undefined,
+    currency: string | null | undefined,
+    settings?: CurrencySettings | null,
+  ) =>
+    amount == null
+      ? "—"
+      : formatDisplayMoney(
+          amount,
+          currency || settings?.primaryCurrency,
+          rates,
+          settings?.currencyDisplayMode,
+          { compact: true },
+        );
+  const compactMoney = (
+    amount: number | null | undefined,
+    currency: string | null | undefined,
+    settings?: CurrencySettings | null,
+  ) => {
+    if (amount == null || Math.abs(amount) < 10_000) {
+      return money(amount, currency, settings);
+    }
+    const shown = toDisplayMoney(amount, currency || settings?.primaryCurrency, rates);
+    return `${number(shown.amount / 1_000, 1)}K ${shown.currency}`.trim();
+  };
+  return { money, compactMoney };
 }
 
 function positiveAmount(value: unknown) {
@@ -134,6 +140,7 @@ function FormatPrice({
   currency?: string | null;
   settings?: CurrencySettings | null;
 }) {
+  const { money } = makeMoneyFormatters(useFinanceDisplay().rates);
   return (
     <div className="min-w-0 rounded-md border border-neutral-800/80 bg-neutral-950/55 px-2 py-1.5">
       <p className="text-[11px] font-medium text-neutral-300">{label}</p>
@@ -168,6 +175,7 @@ export function TelegramNetworkCard({
   onDelete: () => void;
 }) {
   const i18n = useOptionalI18n();
+  const { money, compactMoney } = makeMoneyFormatters(useFinanceDisplay().rates);
   const summary = network.summary;
   const economics = summary.assetEconomics;
   const economicsCurrency = economics?.currency || summary.currency;

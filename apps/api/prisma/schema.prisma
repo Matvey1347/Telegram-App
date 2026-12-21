@@ -1008,6 +1008,14 @@ model PasswordResetToken {
   @@index([expiresAt])
 }
 
+model AuthLoginAttempt {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
 enum PublicationNotificationDestination {
   IN_APP
   TELEGRAM_GROUP
@@ -1839,6 +1847,7 @@ model TelegramChannel {
   postPlannerSlots              TelegramPostPlannerSlot[]
   postGroups                    PostGroup[]
   statsSnapshots                TelegramChannelStatsSnapshot[]
+  syncSourceStates              TelegramChannelSyncSourceState[]
   audienceSnapshots             TelegramChannelAudienceSnapshot[]
   networkMembers                TelegramChannelNetworkMember[]
   statsPoints                   TelegramChannelStatsPoint[]
@@ -2430,6 +2439,18 @@ model TelegramChannelAdAnalysis {
   @@index([workspaceId, analyzedAt])
   @@index([workspaceId, status])
   @@index([workspaceId, assignedMemberId])
+}
+
+model TelegramChannelSyncSourceState {
+  channelId       String
+  source          String
+  status          String
+  lastAttemptAt   DateTime
+  lastSuccessAt   DateTime?
+  lastErrorCode   String?
+  channel         TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, source])
 }
 
 model TelegramChannelDailyStats {
@@ -4663,6 +4684,7 @@ model TelegramBotUpdateLog {
   @@unique([runtimeInstanceId, updateId])
   @@index([workspaceId, runtimeInstanceId, receivedAt], map: "TelegramBotUpdateLog_workspace_runtime_received_idx")
   @@index([status, receivedAt])
+  @@index([status, createdAt])
 }
 
 model TelegramBotDelivery {
@@ -4703,6 +4725,7 @@ model TelegramBotDelivery {
 
   @@unique([botIntegrationId, idempotencyKey])
   @@index([status, scheduledAt])
+  @@index([status, createdAt])
   @@index([lockedUntil])
   @@index([workspaceId, botIntegrationId])
   @@index([runtimeInstanceId])

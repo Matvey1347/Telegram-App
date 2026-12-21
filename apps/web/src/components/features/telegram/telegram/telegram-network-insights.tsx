@@ -8,8 +8,9 @@ import type {
   TelegramChannelTrafficAttributionPreview,
   TelegramChannelTrendMetric,
 } from "@telegram-system/shared";
-import { formatCompactMoney } from "@/lib/features/finance/money";
-import { telegramChannelNetworksApi, type CurrencySettings } from "@/lib/api";
+import { formatDisplayMoney } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import { telegramChannelNetworksApi, type CurrencySettings, type ExchangeRate } from "@/lib/api";
 import { telegramChannelNetworkKeys } from "@/lib/query-keys";
 import { TelegramPerformanceHistoryPanel } from "./telegram-performance-history-panel";
 import { TelegramDynamicsModal } from "./telegram-dynamics-modal";
@@ -39,10 +40,11 @@ function money(
   value: number | null | undefined,
   currency: string,
   settings?: CurrencySettings | null,
+  rates?: ExchangeRate[],
 ) {
   return value == null
     ? "—"
-    : formatCompactMoney(value, currency, settings?.currencyDisplayMode);
+    : formatDisplayMoney(value, currency, rates, settings?.currencyDisplayMode, { compact: true });
 }
 
 function trendPresentation(value: number | null | undefined) {
@@ -156,6 +158,7 @@ export function NetworkTrafficAttributionSummary({
 }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const rates = useFinanceDisplay().rates;
   if (!traffic?.sources.length) return null;
   const attributionPeriod = formatTrafficAttributionPeriod(
     traffic.attributionPeriod,
@@ -294,6 +297,7 @@ export function NetworkTrafficAttributionSummary({
                   traffic.retainedSubscriberCost,
                 traffic.currency,
                 currencySettings,
+                rates,
               )}
             </strong>
           </span>

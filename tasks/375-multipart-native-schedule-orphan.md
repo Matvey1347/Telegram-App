@@ -4,7 +4,7 @@ title: Публикация: осиротевшая часть нативног�
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 375
 depends: []
 links: задача 356; аудит 2026-12-20: telegram-publication H3
