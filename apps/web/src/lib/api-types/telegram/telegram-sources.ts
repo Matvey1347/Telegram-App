@@ -116,6 +116,7 @@ export type TelegramChannelSourceAccess = TelegramInviteLinkAccountPreference & 
   canBeUsedForAnalytics: boolean;
 };
 export type TelegramAnalyticsSources = {
+  sourceHealth?: import("@telegram-system/shared").TelegramChannelSourcesHealth;
   channel: {
     id: string;
     telegramChatId?: string | null;
