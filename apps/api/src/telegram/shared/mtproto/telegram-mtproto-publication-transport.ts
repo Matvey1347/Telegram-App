@@ -299,9 +299,30 @@ export class TelegramMtprotoPublicationTransport {
         const peer =
           resolved?.peer ||
           (await client.getInputEntity(params.channelRef as string));
+        const duplicate = params.operatorWithdrawal?.expiredDuplicate;
+        const verifyPublished = async () => {
+          if (!duplicate || !resolved) return;
+          const [message, ...extra] = await client.getMessages(resolved.entity, {
+            ids: [Number(duplicate.publishedId)],
+          });
+          if (!(message instanceof Api.Message) ||
+              !(peer instanceof Api.InputPeerChannel) ||
+              !(message.peerId instanceof Api.PeerChannel) ||
+              !peer.channelId.equals(message.peerId.channelId) ||
+              String(message.id) !== duplicate.publishedId || extra.length)
+            throw new Error('The distinct published message could not be verified.');
+          duplicate.verifyPublished(this.serializeManagedPostMessage(message, false));
+          checkpoint();
+        };
         if (params.operatorWithdrawal) {
           const user = await client.getMe();
-          if (!params.verifyBeforeDelete || !params.scheduleAt ||
+          const deadlineVerified = duplicate
+            ? !params.scheduleAt && Number.isFinite(duplicate.scheduledAt.getTime()) &&
+              duplicate.scheduledAt.getTime() <= Date.now() && params.messageIds.length === 1 &&
+              /^[1-9]\d{0,9}$/.test(duplicate.publishedId) &&
+              Number(duplicate.publishedId) <= 2_147_483_647 && !params.messageIds.includes(duplicate.publishedId)
+            : Boolean(params.scheduleAt);
+          if (!params.verifyBeforeDelete || !deadlineVerified ||
               !resolved || !(user instanceof Api.User) ||
               user.id.toString() !== params.operatorWithdrawal.telegramUserId ||
               (!resolved.channel.isCreator && !resolved.channel.adminRights?.deleteMessages)) {
@@ -313,6 +334,7 @@ export class TelegramMtprotoPublicationTransport {
           await params.beforeDelete();
           checkpoint();
         }
+        await verifyPublished();
         if (params.verifyBeforeDelete) {
           const queue = await this.readScheduledHistory(
             client,
@@ -354,6 +376,7 @@ export class TelegramMtprotoPublicationTransport {
           if (queue.some((message) => params.messageIds.includes(message.id)))
             throw new Error('Telegram still lists an original scheduled ID after deletion.');
           checkpoint();
+          await verifyPublished();
         } else if (params.scheduleAt)
           assertScheduledCancellationAck(
             result,

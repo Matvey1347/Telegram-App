@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  Prisma,
   TelegramManagedPostIdVerificationStatus,
   TelegramManagedPostLinkSource,
   TelegramManagedPostRemoteStatus,
@@ -226,44 +227,72 @@ export class TelegramRemoteScheduledPostImportService {
             ).some((messageId, index) => messageId !== item.messageIds[index]));
         if (shouldReviveImportedPost) {
           const previousGroupId = existingImported.groupId;
-          const revived = await this.prisma.$transaction(async (tx) => {
-            const updated = await tx.telegramManagedPost.update({
-              where: { id: existingImported.id },
-              data: {
-                title: nextTitle,
-                text: nextText,
-                imageUrls: importedImageUrls,
-                origin: 'TELEGRAM',
-                remoteImportKey: item.remoteImportKey,
-                status: TelegramManagedPostStatus.SCHEDULED,
-                scheduledAt: nextScheduledAt,
-                telegramScheduledMessageIds: item.messageIds,
-                telegramMessageIds: [],
-                telegramMessageUrls: [],
-                telegramIdVerificationStatus:
-                  TelegramManagedPostIdVerificationStatus.UNVERIFIED,
-                telegramRemoteStatus: TelegramManagedPostRemoteStatus.SCHEDULED,
-                sourceType: TelegramSourceType.MTPROTO,
-                sourceId: params.account.id ?? null,
-                assignedMemberId: nextAssignedMemberId,
-                groupId: importedSystemGroup.id,
-                groupPosition:
-                  previousGroupId === importedSystemGroup.id
-                    ? existingImported.groupPosition
-                    : nextImportedGroupPosition,
-                lastError: null,
-                lastTelegramSyncedAt: new Date(),
-                lastTelegramSyncNote: 'Synced from Telegram scheduled history.',
-              },
+          const revived = await this.prisma
+            .$transaction(async (tx) => {
+              const updated = await tx.telegramManagedPost.update({
+                where: {
+                  id: existingImported.id,
+                  updatedAt: existingImported.updatedAt,
+                  OR: [
+                    { deliveryClaimOwner: null },
+                    {
+                      NOT: {
+                        deliveryClaimOwner: {
+                          startsWith: 'expired-native-duplicate:',
+                        },
+                      },
+                    },
+                  ],
+                },
+                data: {
+                  title: nextTitle,
+                  text: nextText,
+                  imageUrls: importedImageUrls,
+                  origin: 'TELEGRAM',
+                  remoteImportKey: item.remoteImportKey,
+                  status: TelegramManagedPostStatus.SCHEDULED,
+                  scheduledAt: nextScheduledAt,
+                  telegramScheduledMessageIds: item.messageIds,
+                  telegramMessageIds: [],
+                  telegramMessageUrls: [],
+                  telegramIdVerificationStatus:
+                    TelegramManagedPostIdVerificationStatus.UNVERIFIED,
+                  telegramRemoteStatus:
+                    TelegramManagedPostRemoteStatus.SCHEDULED,
+                  sourceType: TelegramSourceType.MTPROTO,
+                  sourceId: params.account.id ?? null,
+                  assignedMemberId: nextAssignedMemberId,
+                  groupId: importedSystemGroup.id,
+                  groupPosition:
+                    previousGroupId === importedSystemGroup.id
+                      ? existingImported.groupPosition
+                      : nextImportedGroupPosition,
+                  lastError: null,
+                  lastTelegramSyncedAt: new Date(),
+                  lastTelegramSyncNote:
+                    'Synced from Telegram scheduled history.',
+                },
+              });
+              if (
+                previousGroupId &&
+                previousGroupId !== importedSystemGroup.id
+              ) {
+                await this.telegramPostGroupsService.normalizePostGroupNumbering(
+                  tx,
+                  previousGroupId,
+                );
+              }
+              return updated;
+            })
+            .catch((error: unknown) => {
+              if (
+                error instanceof Prisma.PrismaClientKnownRequestError &&
+                error.code === 'P2025'
+              )
+                return null;
+              throw error;
             });
-            if (previousGroupId && previousGroupId !== importedSystemGroup.id) {
-              await this.telegramPostGroupsService.normalizePostGroupNumbering(
-                tx,
-                previousGroupId,
-              );
-            }
-            return updated;
-          });
+          if (!revived) continue;
           if (previousGroupId !== importedSystemGroup.id) {
             nextImportedGroupPosition += 1;
           }

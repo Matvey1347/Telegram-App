@@ -116,6 +116,11 @@ export type TelegramLongLike =
     };
 
 export type TelegramOperatorScheduledWithdrawal = {
+  expiredDuplicate?: {
+    scheduledAt: Date;
+    publishedId: string;
+    verifyPublished: (message: TelegramScheduledMessage) => void;
+  };
   telegramUserId: string;
   markDispatching: () => Promise<void>;
   recordNotDispatched: () => Promise<void>;
