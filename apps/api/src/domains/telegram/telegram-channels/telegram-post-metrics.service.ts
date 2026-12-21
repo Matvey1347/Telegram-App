@@ -29,6 +29,7 @@ import {
   MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT,
 } from './telegram-channel-sync-limits';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
+import { trackChannelSource } from './channel-source-state';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import {
@@ -90,6 +91,18 @@ export class TelegramPostMetricsService {
       messageIds?: string[];
       captureAgeSnapshots?: boolean;
     },
+    onProgress?: BulkProgressCallback,
+    progressStep = { current: 3, total: 8 },
+  ) {
+    const collect = () => this.collectPostsMetricsForWorkspace(workspaceId, channelId, dto, onProgress, progressStep);
+    return dto.messageIds?.length ? collect() : trackChannelSource(this.prisma, workspaceId, channelId,
+      'syncIncludePostMetrics', 'POST_METRICS', collect);
+  }
+
+  private async collectPostsMetricsForWorkspace(
+    workspaceId: string,
+    channelId: string,
+    dto: { telegramUserAccountId?: string; postLimit?: number; messageIds?: string[]; captureAgeSnapshots?: boolean },
     onProgress?: BulkProgressCallback,
     progressStep = { current: 3, total: 8 },
   ) {

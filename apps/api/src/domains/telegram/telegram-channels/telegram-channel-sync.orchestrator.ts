@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { TelegramChannelDataType } from '@prisma/client';
 import type { ResolvedTelegramEntity } from '@api/telegram/shared/imports/telegram-import.helpers';
 import type { SyncStepResult } from '@telegram-system/shared';
@@ -19,6 +19,7 @@ import {
 import { TelegramManagedPostRemoteSyncService } from './telegram-managed-post-remote-sync.service';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
 import { TelegramChannelSyncResultService } from './telegram-channel-sync-result.service';
+import { outcomesFromSyncSteps, recordChannelSourceResults } from './channel-source-state';
 
 @Injectable()
 export class TelegramChannelSyncOrchestrator {
@@ -301,6 +302,7 @@ export class TelegramChannelSyncOrchestrator {
                 'older_post_backfill',
                 olderPostsStartedAt,
                 'No older posts were available for backfill',
+                { disabled: olderPostsBackfill?.skipped === true },
               ),
         );
       } catch (error) {
@@ -431,6 +433,9 @@ export class TelegramChannelSyncOrchestrator {
             ),
       );
     }
+    try { await recordChannelSourceResults(this.prisma, workspaceId, channelId,
+      outcomesFromSyncSteps(steps).filter((row) => row.status !== 'success' || !['syncIncludeChannelStats', 'syncIncludePostMetrics'].includes(row.source))); }
+    catch { Logger.warn('Could not record channel source state', TelegramChannelSyncOrchestrator.name); }
     admissionAnalytics = await this.telegramChannelAdmissionSyncService.process(
       {
         workspaceId,

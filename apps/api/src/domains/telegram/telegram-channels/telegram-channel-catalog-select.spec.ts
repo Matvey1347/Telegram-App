@@ -111,6 +111,21 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
   });
 });
 
+it('returns persisted source results in the existing settings source response', async () => {
+  const prisma = { telegramChannelSyncSourceState: { findMany: jest.fn().mockResolvedValue([
+    { source: 'syncIncludeChannelStats', status: 'error', lastSuccessAt: null, lastErrorCode: 'CHANNEL_STATS_FAILED' },
+  ]) } };
+  const service = new TelegramChannelCatalogService(prisma as never,
+    { analyticsSources: jest.fn().mockResolvedValue({ sources: [] }) } as never,
+    { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
+    {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+  service.findOne = jest.fn().mockResolvedValue({ id: 'channel-1' });
+  expect(await service.analyticsSources('user-1', 'channel-1')).toMatchObject({ sources: [], sourceResults: [
+    { source: 'syncIncludeChannelStats', status: 'error', lastErrorCode: 'CHANNEL_STATS_FAILED' },
+  ] });
+  expect(prisma.telegramChannelSyncSourceState.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { channelId: 'channel-1', channel: { workspaceId: 'workspace-1' } } }));
+});
+
 describe('TelegramChannelCatalogService.findAll', () => {
   it.each([
     [false, null],
