@@ -146,16 +146,26 @@ export async function releaseManagedPostSchedule(
   });
 }
 
+export type AutopilotBotSchedule = {
+  publicationSlotId?: string;
+  expectedUpdatedAt?: Date;
+};
+
 export async function persistLocalManagedPostSchedule(
   prisma: PrismaService,
   post: Schedule &
     Pick<TelegramManagedPost, 'scheduleMode' | 'botOnlySchedule'>,
   scheduleAt: Date,
   source: { sourceId: string; sourceType: TelegramSourceType },
-  autopilotBotSchedule?: { publicationSlotId?: string },
+  autopilotBotSchedule?: AutopilotBotSchedule,
 ) {
   return prisma
     .$transaction(async (tx) => {
+      const expectedUpdatedAt = autopilotBotSchedule?.expectedUpdatedAt ?? post.updatedAt;
+      if (+expectedUpdatedAt !== +post.updatedAt)
+        throw new ManagedPostScheduleAdmissionError(
+          'TELEGRAM_POST_CHANGED_DURING_SCHEDULING', changedScheduleMessage,
+        );
       await admitManagedPostSchedule(tx, post, scheduleAt);
       const updated = await tx.telegramManagedPost.update({
         where: {
@@ -164,7 +174,7 @@ export async function persistLocalManagedPostSchedule(
               workspaceId: post.workspaceId,
               telegramChannelId: post.telegramChannelId,
             }),
-            updatedAt: post.updatedAt,
+            updatedAt: expectedUpdatedAt,
             deliveryClaimOwner: null,
           }),
           id: post.id,

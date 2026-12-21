@@ -6,6 +6,12 @@ import {
 } from './telegram-ai-posting-render';
 
 describe('Telegram AI posting renderer', () => {
+  it('preserves a signature word inside the authored paragraph', () => {
+    const body = `${'а'.repeat(95)} Сила`;
+    expect(renderTelegramAiPostingText(body, { ending: 'Сила', endingBlocksOnly: true }))
+      .toBe(`${body}\n\nСила`);
+  });
+
   it('converts model markdown into deterministic editor formatting', () => {
     const result = renderTelegramAiPostingText('**Жирный** и _курсив_', {});
     expect(result).toBe('**Жирный** и __курсив__');

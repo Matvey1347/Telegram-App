@@ -219,6 +219,73 @@ describe('AI Posting Autopilot channel execution', () => {
     }
   });
 
+  it('uses the checked revision and preserves editorial boundaries around decoration', async () => {
+    const { service, prisma, calendar, publication } = make();
+    const updatedAt = new Date('2026-12-22T00:00:00Z');
+    jest.useFakeTimers({ now: updatedAt });
+    try {
+      prisma.telegramChannel.findFirst.mockResolvedValue({
+        title: 'Жіноча сила🍃', aiPostingSettings: { configuration: { ending: 'Сила', lengths: [
+          { id: 'ultra-short', minCharacters: 0, maxCharacters: 99 },
+          { id: 'short', minCharacters: 100, maxCharacters: 299 },
+        ] } },
+      });
+      prisma.telegramManagedPost.count.mockResolvedValue(150);
+      prisma.telegramManagedPost.findMany.mockResolvedValue([
+        { id: 'short', updatedAt, text: `${'а'.repeat(95)} Сила` },
+        { id: 'ultra', updatedAt, text: `💡 ${'а'.repeat(99)}\n\nСила`,
+          aiPostingGeneration: { modelUsage: { editorialMetadata: { length: { id: 'ultra-short' } } } } },
+      ]);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [
+        { ...slot(1), scheduledAt: '2026-12-22T07:10:00Z' },
+        { ...slot(1), scheduledAt: '2026-12-22T15:10:00Z' },
+      ] });
+
+      await service.run('workspace', 'channel', 'run', 'worker');
+
+      expect(publication.scheduleManagedPost.mock.calls.map((args) => [args[2], args[6]])).toEqual([
+        ['ultra', updatedAt], ['short', updatedAt],
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('saves and schedules the next refill draft when the first fails approval', async () => {
+    const { service, prisma, calendar, publication, generator, testRuns } = make();
+    jest.useFakeTimers({ now: new Date('2026-12-22T08:00:00Z') });
+    try {
+      prisma.telegramChannel.findFirst.mockResolvedValue({
+        title: 'Жіноча сила🍃', aiPostingSettings: { configuration: { lengths: [
+          { id: 'long', minCharacters: 700 }, { id: 'short', minCharacters: 100, maxCharacters: 299 },
+        ] } },
+      });
+      const fresh = { id: 'new', text: 'а'.repeat(175), aiPostingLengthId: 'channel::short' };
+      prisma.telegramManagedPost.findMany.mockResolvedValueOnce([]).mockResolvedValue([fresh]);
+      generator.generate.mockReset().mockResolvedValue({
+        runId: 'refill', version: 1, failures: [], generated: [
+          { imageUrl: 'image', mediaReadiness: 'READY', text: 'а'.repeat(3977),
+            editorialMetadata: { length: { id: 'long' } } },
+          { imageUrl: 'image', mediaReadiness: 'READY', text: fresh.text,
+            editorialMetadata: { length: { id: 'short' } } },
+        ],
+      });
+      testRuns.reviewPublication.mockReset()
+        .mockRejectedValueOnce(new Error('AI_POSTING_EDIT_TEXT_INVALID'))
+        .mockResolvedValueOnce({ version: 2 })
+        .mockResolvedValueOnce({ version: 3, publications: [{}, { savedPostId: 'new' }] });
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [
+        { ...slot(1), scheduledAt: '2026-12-22T10:10:00Z' },
+        { ...slot(1), scheduledAt: '2026-12-22T15:10:00Z' },
+      ] });
+      const result = await service.run('workspace', 'channel', 'run', 'worker');
+      expect(result).toMatchObject({ generated: 1, scheduled: 1, errors: ['GENERATION_FAILED'] });
+      expect(publication.scheduleManagedPost.mock.calls[0]?.[2]).toBe('new');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it.each([
     ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00'],
     ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00'],

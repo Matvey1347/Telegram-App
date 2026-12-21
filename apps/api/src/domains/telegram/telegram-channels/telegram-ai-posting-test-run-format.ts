@@ -1,5 +1,18 @@
 import { telegramHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegram-markup';
 
+import { ConflictException } from '@nestjs/common';
+import { telegramAiPostingVisibleText } from './telegram-ai-posting-render';
+
+export function assertTelegramAiPostingEditableText(
+  value: string | undefined,
+  limit: number,
+  useVisibleLength = false,
+): asserts value is string {
+  const text = useVisibleLength ? telegramAiPostingVisibleText(value ?? '') : value;
+  if (!text?.trim() || text.length > limit)
+    throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
+}
+
 export function preserveTelegramAiPostingReferences(text: string, original: string, config: Record<string, unknown>, feedback = '') {
   let result = text.trim();
   const removeLinks = /(?:удал|убер|видал|прибери|remove).{0,50}(?:ссыл|посилан|link)/iu.test(feedback);

@@ -221,6 +221,23 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
+  it('approves editorial refill markup based on its displayed Telegram length', async () => {
+    const link = `https://example.test/${'x'.repeat(199)}`;
+    const text = `[${'а'.repeat(3977)}](${link})`;
+    expect(text).toHaveLength(4201);
+    prisma.telegramAiPostingTestRun.findFirst.mockResolvedValueOnce({
+      id: 'refill', status: 'COMPLETED', version: 1,
+      publications: [{
+        text, status: 'PENDING', mediaReadiness: 'READY', imageUrl: 'stored-image',
+        editorialMetadata: { length: { id: 'long', minCharacters: 700 } },
+      }],
+    });
+    const approved = await testRuns.reviewPublication(
+      'user-1', 'channel-1', 'refill', 0, 1, 'approve', undefined, true,
+    );
+    expect(approved.publications[0].status).toBe('APPROVED');
+  });
+
   it('repairs an overlong short vote without losing its reaction choices or media brief', async () => {
     const topic = 'Як обрати темп роботи, який вам підходить?';
     const choices = ['Спокійний ритм', 'Більше змін'];

@@ -7,6 +7,7 @@ export const TELEGRAM_AI_POSTING_CAPTION_LIMIT = 900;
 
 type RenderOptions = {
   ending?: string;
+  endingBlocksOnly?: boolean;
   hashtags?: string;
 };
 
@@ -145,11 +146,31 @@ function extractHashtags(markup: string) {
   };
 }
 
-export function telegramAiPostingAuthoredCharacters(markup: string, ending: string) {
+export const emojiVoteRubric = /(?:дві\s+реакції|две\s+реакции|two\s+(?:emoji\s+)?reactions|обираєте\s+наступну\s+тему)/iu;
+export const publicationEmoji = /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/gu;
+
+function endingBlockStart(text: string, signature: string) {
+  if (!signature) return -1;
+  const body = text.endsWith(' |') ? text.slice(0, -2) : text;
+  if (body === signature) return 0;
+  return body.endsWith(`\n\n${signature}`) ? body.length - signature.length : -1;
+}
+
+export function telegramAiPostingAuthoredCharacters(
+  markup: string,
+  ending = '',
+  generatedEmoji?: 'start' | 'end',
+) {
   let body = visibleText(extractHashtags(markup).text).trim();
   const signature = visibleText(ending).trim();
-  if (signature && body.endsWith(`${signature} |`)) body = body.slice(0, -2).trimEnd();
-  if (signature && body.endsWith(signature)) body = body.slice(0, -signature.length).trimEnd();
+  const signatureStart = endingBlockStart(body, signature);
+  if (signatureStart >= 0) body = body.slice(0, signatureStart).trimEnd();
+  if (generatedEmoji) {
+    const decoration = generatedEmoji === 'end'
+      ? new RegExp(` (?:${publicationEmoji.source})$`, 'u')
+      : new RegExp(`^(?:${publicationEmoji.source}) +`, 'u');
+    body = body.replace(decoration, '');
+  }
   return [...body].length;
 }
 
@@ -164,9 +185,15 @@ export function renderTelegramAiPostingText(
     .trim();
   const ending = options.ending ?? '';
   const endingVisible = visibleText(ending).trim();
-  if (endingVisible && visibleText(markup).trimEnd().endsWith(endingVisible)) {
-    const duplicateStart = visibleSuffixStart(markup, endingVisible);
-    if (duplicateStart >= 0) markup = markup.slice(0, duplicateStart).trimEnd();
+  if (endingVisible) {
+    const markupVisible = visibleText(markup).trimEnd();
+    const hasEnding = options.endingBlocksOnly
+      ? endingBlockStart(markupVisible, endingVisible) >= 0
+      : markupVisible.endsWith(endingVisible);
+    if (hasEnding) {
+      const duplicateStart = visibleSuffixStart(markup, endingVisible);
+      if (duplicateStart >= 0) markup = markup.slice(0, duplicateStart).trimEnd();
+    }
   }
   const extracted = extractHashtags(markup);
   const hashtags = extracted.hashtags;

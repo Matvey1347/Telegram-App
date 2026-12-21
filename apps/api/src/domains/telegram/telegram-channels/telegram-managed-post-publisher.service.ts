@@ -1,5 +1,6 @@
 import {
   admitManagedPostSchedule,
+  type AutopilotBotSchedule,
   managedPostScheduleAdmissionHttpError,
   persistLocalManagedPostSchedule,
   releaseManagedPostSchedule,
@@ -93,7 +94,7 @@ export class TelegramManagedPostPublisherService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-    autopilotBotSchedule?: { publicationSlotId?: string },
+    autopilotBotSchedule?: AutopilotBotSchedule,
   ): Promise<
     Prisma.TelegramManagedPostGetPayload<{
       include: typeof managedPostPublisherInclude;

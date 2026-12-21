@@ -232,7 +232,8 @@ export class TelegramAiPostingAutopilotChannelService {
         : dailyEditorial
           ? await matchDailyEditorialSlots(this.prisma, draftWhere, telegramChannelId, availableSlots, used, dailyEditorial)
           : await stockAssignments();
-      for (const { draft, slot } of assignments) {
+      for (const assignment of assignments) {
+        const { draft, slot } = assignment;
         if (!(await lease())) {
           stopped = true;
           break;
@@ -251,6 +252,9 @@ export class TelegramAiPostingAutopilotChannelService {
             },
             undefined,
             Boolean(dailyEditorial) || configuredScheduleViaBot,
+            ...('expectedUpdatedAt' in assignment && assignment.expectedUpdatedAt instanceof Date
+              ? [assignment.expectedUpdatedAt] as const
+              : []),
           );
           occupied.add(slot.scheduledAt);
           summary.scheduleMode =
@@ -389,45 +393,55 @@ export class TelegramAiPostingAutopilotChannelService {
                 item.mediaReadiness === 'READY' && item.imageUrl ? [item.publicationIndex] : []),
             };
             let version = generated.version;
+            const reviewOptions: [value?: string, editorialAutopilot?: boolean] =
+              dailyEditorial ? [undefined, true] : [];
             for (const [index, item] of generated.generated.entries()) {
               if (reviewOnly || item.mediaReadiness !== 'READY' || !item.imageUrl)
                 continue;
               if (targetLengths) {
                 const expected = targetLengths[item.publicationIndex ?? index];
                 if (!expected || item.editorialMetadata?.length?.id !== expected ||
-                    dailyEditorial?.match(item.text, expected) !== expected)
+                    dailyEditorial?.match(item.text, expected, item.editorialMetadata?.rubric?.name ?? null) !== expected)
                   continue;
               }
               if (!(await lease())) {
                 stopped = true;
                 break;
               }
-              const approved = await this.testRuns.reviewPublication(
-                userId,
-                telegramChannelId,
-                generated.runId,
-                index,
-                version,
-                'approve',
-              );
-              version = approved.version;
-              const saved = await this.testRuns.reviewPublication(
-                userId,
-                telegramChannelId,
-                generated.runId,
-                index,
-                version,
-                'save',
-              );
-              version = saved.version;
-              const savedPostId = saved.publications?.[index]?.savedPostId;
-              if (savedPostId) {
-                freshIds.push(savedPostId);
-                summary.generated++;
-                if (item.editorialMetadata?.sphere?.name)
-                  summary.spheres.push(item.editorialMetadata.sphere.name);
-                if (item.editorialMetadata?.rubric?.name)
-                  summary.rubrics.push(item.editorialMetadata.rubric.name);
+              try {
+                const approved = await this.testRuns.reviewPublication(
+                  userId,
+                  telegramChannelId,
+                  generated.runId,
+                  index,
+                  version,
+                  'approve',
+                  ...reviewOptions,
+                );
+                version = approved.version;
+                const saved = await this.testRuns.reviewPublication(
+                  userId,
+                  telegramChannelId,
+                  generated.runId,
+                  index,
+                  version,
+                  'save',
+                  ...reviewOptions,
+                );
+                version = saved.version;
+                const savedPostId = saved.publications?.[index]?.savedPostId;
+                if (savedPostId) {
+                  freshIds.push(savedPostId);
+                  summary.generated++;
+                  if (item.editorialMetadata?.sphere?.name)
+                    summary.spheres.push(item.editorialMetadata.sphere.name);
+                  if (item.editorialMetadata?.rubric?.name)
+                    summary.rubrics.push(item.editorialMetadata.rubric.name);
+                }
+              } catch (error) {
+                if (!dailyEditorial || (error instanceof Error && error.message === 'AI_POSTING_TEST_RUN_CHANGED'))
+                  throw error;
+                summary.errors.push(classifyAutopilotError(error));
               }
             }
             if (reviewOnly)

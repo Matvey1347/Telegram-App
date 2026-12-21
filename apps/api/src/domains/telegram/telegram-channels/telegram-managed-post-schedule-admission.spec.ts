@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import {
   admitManagedPostSchedule,
   managedPostScheduleAdmissionHttpError,
+  persistLocalManagedPostSchedule,
 } from './telegram-managed-post-schedule-admission';
 
 const post = {
@@ -76,6 +77,19 @@ describe('managed post schedule admission refusals', () => {
     ).findUnique = async () => null;
     const response = await refusal(client);
     expect(response.code).toBe('TELEGRAM_POST_CHANGED_DURING_SCHEDULING');
+  });
+
+  it('refuses an edit after the editorial revision was checked, before occupying the slot', async () => {
+    const insert = jest.fn();
+    const prisma = { $transaction: jest.fn(async (run) => run(tx({ create: insert }))) };
+    await expect(persistLocalManagedPostSchedule(
+      prisma as never,
+      { ...post, scheduleMode: null, botOnlySchedule: false, updatedAt: new Date(+post.updatedAt + 1) },
+      at,
+      { sourceId: 'bot', sourceType: 'BOT' },
+      { publicationSlotId: 'slot', expectedUpdatedAt: post.updatedAt },
+    )).rejects.toHaveProperty('response.code', 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING');
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it('admits a different post in the same second', async () => {

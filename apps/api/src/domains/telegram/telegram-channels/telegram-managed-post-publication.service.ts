@@ -275,6 +275,7 @@ export class TelegramManagedPostPublicationService {
       total: number,
     ) => void,
     autopilotScheduleViaBot = false,
+    expectedUpdatedAt?: Date,
   ) {
     const scheduledAt = new Date(dto.scheduledAt);
     if (scheduledAt.getTime() <= Date.now())
@@ -357,7 +358,7 @@ export class TelegramManagedPostPublicationService {
         userId,
         false,
         undefined,
-        { publicationSlotId: dto.publicationSlotId },
+        { publicationSlotId: dto.publicationSlotId, ...(expectedUpdatedAt && { expectedUpdatedAt }) },
       );
     }
     await this.prisma.telegramManagedPost.updateMany({

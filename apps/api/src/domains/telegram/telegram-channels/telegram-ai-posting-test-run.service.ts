@@ -20,6 +20,7 @@ import { resolveEditorialDraftClassification } from './telegram-managed-draft-ed
 import { telegramHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegram-markup';
 import {
   applyTelegramAiPostingTestRunFormatting,
+  assertTelegramAiPostingEditableText,
   preserveTelegramAiPostingReferences,
 } from './telegram-ai-posting-test-run-format';
 import {
@@ -172,6 +173,7 @@ export class TelegramAiPostingTestRunService {
       | 'regenerate-text'
       | 'regenerate-image',
     value?: string,
+    editorialAutopilot = false,
   ) {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
     const run = await this.prisma.telegramAiPostingTestRun.findFirst({
@@ -181,7 +183,8 @@ export class TelegramAiPostingTestRunService {
     if (run.version !== expectedVersion || run.status === 'RUNNING')
       throw new ConflictException('AI_POSTING_TEST_RUN_CHANGED');
     const decoded = decodeAiPostingRunPublications(run.publications);
-    const publications = decoded.publications.map((value) => {
+    const publications = decoded.publications.map((value, position) => {
+      if (editorialAutopilot && position !== index) return value as TestPublication;
       if (!value || typeof value !== 'object' || Array.isArray(value))
         return value as TestPublication;
       const publication = value as Record<string, unknown>;
@@ -655,8 +658,7 @@ export class TelegramAiPostingTestRunService {
     if (action === 'reject' && !value?.trim())
       throw new ConflictException('AI_POSTING_REJECTION_REASON_REQUIRED');
     if (action === 'edit') {
-      if (!value?.trim() || value.length > textLimit)
-        throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
+      assertTelegramAiPostingEditableText(value, textLimit);
       item.text = value;
       item.status = 'EDITED';
       item.ownerEdited = true;
@@ -664,8 +666,7 @@ export class TelegramAiPostingTestRunService {
     } else if (action === 'approve') {
       if (item.status === 'REJECTED')
         throw new ConflictException('AI_POSTING_REJECTED_CONTENT_MUST_CHANGE');
-      if (!item.text.trim() || item.text.length > textLimit)
-        throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
+      assertTelegramAiPostingEditableText(item.text, textLimit, editorialAutopilot);
       item.status = 'APPROVED';
       item.rejectionReason = null;
     } else if (action === 'reject') {
@@ -676,8 +677,7 @@ export class TelegramAiPostingTestRunService {
         throw new ConflictException('AI_POSTING_APPROVAL_REQUIRED');
       if (value !== undefined && value !== item.text)
         throw new ConflictException('AI_POSTING_APPROVED_CONTENT_CHANGED');
-      if (!item.text.trim() || item.text.length > textLimit)
-        throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
+      assertTelegramAiPostingEditableText(item.text, textLimit, editorialAutopilot);
       const prepared = await this.posts.prepareManagedPostCreate(
         userId,
         channelId,

@@ -6,13 +6,16 @@ import type { AiCategory, TelegramAiPostingOperationContext } from '@telegram-sy
 import { TelegramAiPostingImageService } from './telegram-ai-posting-image.service';
 import { TelegramAiPostingSourceService } from './telegram-ai-posting-source.service';
 import {
+  emojiVoteRubric,
+  publicationEmoji,
   renderTelegramAiPostingText,
+  telegramAiPostingAuthoredCharacters,
   telegramAiPostingShortenPrompt,
   telegramAiPostingVisibleText,
   TELEGRAM_AI_POSTING_CAPTION_LIMIT,
   validateTelegramAiPostingCaption,
 } from './telegram-ai-posting-render';
-import { telegramAiPostingVisualBrief, type TelegramAiPostingVisualDirection } from './telegram-ai-posting-visual-direction';
+import { isWomenPowerChannel, telegramAiPostingVisualBrief, type TelegramAiPostingVisualDirection } from './telegram-ai-posting-visual-direction';
 import { publicationEmojiInstruction } from './telegram-ai-posting-prompts';
 import { telegramAiPostingDraftContext } from './telegram-ai-posting-draft-context';
 import { telegramAiPostingGenerationErrorCode } from './telegram-ai-posting-generation-outcome';
@@ -31,9 +34,7 @@ const normalize = (value: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-const emojiVoteRubric = /(?:дві\s+реакції|две\s+реакции|two\s+(?:emoji\s+)?reactions|обираєте\s+наступну\s+тему)/iu;
 
-const publicationEmoji = /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/gu;
 
 function normalizeVoteOptions(text: string) {
   const option = new RegExp(
@@ -200,6 +201,7 @@ export async function generateTelegramAiPostingDraft(
     input.config,
   );
   const postcardProfile = telegramAiPostingPostcardProfile(input.channelTitle);
+  const dailyEditorial = isWomenPowerChannel(input);
   const imageMode = input.imageMode ?? input.config.imageMode ?? 'found';
   const imagePreferences = (input.visualDirection ? [] : configuredMediaPreferences).filter(({ purpose }) =>
     imageMode === 'found' ? purpose !== 'GENERATION' :
@@ -357,7 +359,11 @@ export async function generateTelegramAiPostingDraft(
       allowedLengths,
     );
     const requiresEmojiVote = emojiVoteRubric.test(rubric?.name ?? "");
-    const renderConfig = requiresEmojiVote ? { ...input.config, emojiPolicy: "contextual" } : input.config;
+    const renderConfig: typeof input.config = {
+      ...input.config,
+      ...(requiresEmojiVote && { emojiPolicy: 'contextual' }),
+      endingBlocksOnly: dailyEditorial,
+    };
     selectedPreference = assignedPreference
       ?? imagePreferences[styleIndex];
     selectedMediaPreference = selectedPreference
@@ -481,7 +487,11 @@ export async function generateTelegramAiPostingDraft(
       hashtags: 'disabled',
     });
     const visibleText = telegramAiPostingVisibleText(reviewText);
-    const visibleCharacters = [...visibleText].length;
+    const visibleCharacters = dailyEditorial
+      ? telegramAiPostingAuthoredCharacters(
+          draft.text, String(renderConfig.ending ?? ''), renderConfig.emojiPolicy === 'end' ? 'end' : 'start',
+        )
+      : [...visibleText].length;
     if (/(?:_){2,}|(?:^|\n)[^\p{L}\p{N}\n]*['’]\p{L}{1,5}(?=\n|$)/u.test(visibleText) ||
         /(?:^|\s)_(?=\s|[,.!?]|$)/u.test(visibleText)) {
       lastFailureCode = 'AI_POSTING_CAPTION_INVALID';

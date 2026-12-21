@@ -3,7 +3,10 @@ import type { TelegramPublicationSlotOccurrence } from '@telegram-system/shared'
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { AUTOPILOT_STOCK_CAP } from './telegram-ai-posting-autopilot-policy';
 import { localPostingLengthId } from './telegram-ai-posting-length-id';
-import { telegramAiPostingAuthoredCharacters } from './telegram-ai-posting-render';
+import {
+  emojiVoteRubric,
+  telegramAiPostingAuthoredCharacters,
+} from './telegram-ai-posting-render';
 
 const kyivClock = new Intl.DateTimeFormat('uk-UA', {
   timeZone: 'Europe/Kyiv',
@@ -49,8 +52,17 @@ export function dailyEditorialProfile(
   }
   return {
     hasLength: (id: string) => ranges.has(id),
-    match(text: string, declared?: string) {
-      const count = telegramAiPostingAuthoredCharacters(text, ending);
+    match(text: string, declared?: string, generatedRubric?: string | null) {
+      const emoji =
+        config?.emojiPolicy === 'end' &&
+        !emojiVoteRubric.test(generatedRubric ?? '')
+          ? 'end'
+          : 'start';
+      const count = telegramAiPostingAuthoredCharacters(
+        text,
+        ending,
+        generatedRubric === undefined ? undefined : emoji,
+      );
       if (!count) return undefined;
       const candidates = [...ranges].filter(
         ([, { min, max }]) => min <= count && count <= max,
@@ -76,35 +88,44 @@ export async function matchDailyEditorialSlots(
     select: {
       id: true,
       text: true,
+      updatedAt: true,
       aiPostingLengthId: true,
       aiPostingApprovedWithoutEdits: true,
       aiPostingGeneration: { select: { modelUsage: true } },
     },
   });
-  const stock = new Map<string, string[]>();
+  const stock = new Map<string, { draft: string; expectedUpdatedAt: Date }[]>();
   for (const draft of rows) {
     const metadata = object(
       object(draft.aiPostingGeneration?.modelUsage)?.editorialMetadata,
     );
-    const generatedLength =
-      draft.aiPostingApprovedWithoutEdits !== false
-        ? object(metadata?.length)?.id
-        : undefined;
+    const generated =
+      Boolean(draft.aiPostingGeneration) &&
+      draft.aiPostingApprovedWithoutEdits !== false;
+    const generatedLength = generated
+      ? object(metadata?.length)?.id
+      : undefined;
+    const rubricName = object(metadata?.rubric)?.name;
     const declared = draft.aiPostingLengthId ?? generatedLength;
     const length = profile.match(
       draft.text ?? '',
       typeof declared === 'string'
         ? localPostingLengthId(channelId, declared)
         : undefined,
+      generated
+        ? typeof rubricName === 'string'
+          ? rubricName
+          : null
+        : undefined,
     );
     if (!length) continue;
     const ids = stock.get(length) ?? [];
-    ids.push(draft.id);
+    ids.push({ draft: draft.id, expectedUpdatedAt: draft.updatedAt });
     stock.set(length, ids);
   }
   return slots.flatMap((slot) => {
     const length = dailyEditorialSlotLength(slot.scheduledAt);
     const draft = length && stock.get(length)?.pop();
-    return draft ? [{ slot, draft }] : [];
+    return draft ? [{ slot, ...draft }] : [];
   });
 }
