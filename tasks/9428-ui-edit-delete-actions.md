@@ -4,7 +4,7 @@ title: Единые кнопки «Редактировать»/«Удалить
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9428
 depends: []
 links: чат владельца 2026-12-21; продолжение: задача 9429

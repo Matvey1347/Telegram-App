@@ -84,6 +84,7 @@ export class TelegramSystemBotPromoFlowService {
         token: this.config.token!,
         scope,
         draft: replaced.post,
+        storage: this.config.storage,
       }).catch(() => undefined);
       return this.render(scope, next);
     }

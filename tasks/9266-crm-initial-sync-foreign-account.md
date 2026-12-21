@@ -3,10 +3,10 @@ id: 9266
 title: Tenant isolation CRM P1: initial-sync пишет sync state чужого аккаунта
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 1
 depends: []
-links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P1); высокий приоритет
+links: Исправлено в [PR #1156](https://github.com/Matvey1347/Telegram-App/pull/1156) · 5cd129041 · аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P1); высокий приоритет
 origin: agent
 estimate: 3
 ---
@@ -29,3 +29,7 @@ POST `/telegram-crm/accounts/:accountId/initial-sync` (`telegram-crm-runtime.con
 ## Приёмка
 
 Локально: чужой accountId даёт отказ без побочных записей, свой initial-sync проходит. Объём ≤300 строк. Публикационную линию не трогать.
+
+## Локальная приёмка 2026-12-20
+
+В изолированной PostgreSQL вызов syncAccount для чужого аккаунта вернул 404. Строка состояния, включая ошибки и курсор, не изменилась. Свой аккаунт прошёл создание и повторную синхронизацию до COMPLETED. Авторизация и Telegram имитированы. Данные ZZ-9266-20261220-1 и ZZ-9266-20261220-2 удалены, остаток проверен. Jest 20/20, CI 7/7. Прод проверяет отдельный агент.
