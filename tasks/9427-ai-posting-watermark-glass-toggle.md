@@ -35,3 +35,4 @@ API: `...watermark-glass.spec.ts` (кольцо при выключенном, �
 ## Статус
 
 accepting: переключатель Liquid Glass, прозрачное стекло и раскладка полей слиты в main через PR #1201 (коммит 29022c32e). Регрессионные тесты зелёные на main: telegram-ai-posting-watermark-glass (API) и ai-posting-images-section (веб). Ручная приёмка на проде не выполнялась: тестовых записей не создавалось.
+Проверка прода: https://api.nexeloq.com/api/health, version ff668dd4646c1e808278d0a9038467cb2fd78038 (UTC 2026-12-21 00:40); 29022c32e является предком этого SHA (git merge-base --is-ancestor). Значит код на проде.
