@@ -210,7 +210,7 @@ export class TelegramChannelBookingReadService {
       ` : Promise.resolve([]),
     ]);
     const aiPostingSettingsByChannel = new Map(
-      aiPostingSettings.map((settings) => [settings.telegramChannelId, settings]),
+      aiPostingSettings.map((settings) => [settings.telegramChannelId, settings] as const),
     );
     const timezone = workspace?.timezone || 'UTC';
     const toDateKey = createDateKeyFormatter(timezone);
