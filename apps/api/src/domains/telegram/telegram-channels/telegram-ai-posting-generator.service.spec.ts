@@ -89,6 +89,65 @@ describe('TelegramAiPostingGeneratorService', () => {
     prisma.telegramAiPostingTestRun.updateMany.mockReset().mockResolvedValue({ count: 1 });
   });
 
+  it('produces a READY draft via the catalog for a budgeted batch configured for generated images', async () => {
+    const runId = 'manual-batch-' + 'a'.repeat(40);
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { language: 'en', imageMode: 'ai', imageSearchSources: ['https://pinterest.com'] },
+      configurationVersion: 1, autopilotEnabled: true,
+    });
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', title: 'Nature' });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+
+    const catalog = new TelegramAiPostingSourceService(prisma as never);
+    const photo = 'https://photos.example/mountain-lake.jpg';
+    if (process.env.AI_POSTING_LIVE_FREE_CATALOG === '1') {
+      jest.spyOn(catalog as unknown as { fetchPublic(url: string): Promise<Buffer> }, 'fetchPublic')
+        .mockImplementation(async (url) => {
+          if (!['api.openverse.org', 'commons.wikimedia.org', 'upload.wikimedia.org', 'live.staticflickr.com'].includes(new URL(url).hostname))
+            throw new Error('Catalog host is outside the live test allowlist');
+          const { stdout } = await promisify(execFile)('curl', ['-fsS', '--max-time', '6', '--max-filesize', '5242880', url], { encoding: 'buffer', maxBuffer: 5 * 1024 * 1024 });
+          return stdout;
+        });
+    } else {
+      const fixture = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#456789' } }).jpeg().toBuffer();
+      jest.spyOn(catalog as unknown as { fetchPublic(url: string): Promise<Buffer> }, 'fetchPublic')
+        .mockImplementation(async (url) => {
+          if (url.startsWith('https://api.openverse.org/'))
+            return Buffer.from(JSON.stringify({ results: [{ url: photo, license: 'cc0' }] }));
+          if (url === photo) return fixture;
+          throw new Error('Unexpected catalog URL');
+        });
+    }
+    const media = { persistImageBytes: jest.fn(async ([file]: { bytes: Buffer }[]) => {
+      expect((await sharp(file.bytes).metadata()).width).toBeGreaterThanOrEqual(400);
+      return ['https://media.example/lake.jpg'];
+    }) };
+    const resolution = new TelegramAiPostingImageService(gateway as never, catalog, media as never);
+    images.resolve.mockImplementation((input) => resolution.resolve(input));
+    gateway.execute.mockImplementation(({ aiPosting, category, image, postingImageSearch }) => {
+      expect(aiPosting.autopilotRunId).toBe(runId);
+      expect(postingImageSearch).toBeUndefined();
+      expect(category).not.toBe('TELEGRAM_POSTING_IMAGE');
+      return {
+        operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+        result: category === 'TELEGRAM_POSTING_PLAN'
+          ? { reply: '{"topics":["Photographing a mountain lake"]}' }
+          : category === 'TELEGRAM_POSTING_TEXT'
+            ? { title: 'Still water', text: 'Photograph the reflected mountain while the lake is calm.', imagePrompt: 'Mountain lake', imageSearchQuery: 'mountain lake, mountain reflection', imageStyleIndex: 0 }
+            : { reply: image ? '{"candidateIndex":1,"candidateObservation":"A photograph of a lake below mountains"}' : '{"approved":true,"reasons":[]}' },
+      };
+    });
+
+    const result = await service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', runId);
+    expect(result.generated).toMatchObject([{ mediaReadiness: 'READY', imageUrl: 'https://media.example/lake.jpg' }]);
+    expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramAiPostingTestRun.update).toHaveBeenCalled();
+  }, 25000);
+
   it('rotates neglected subspheres and configured lengths across repeated batches', () => {
     const config = {
       spheres: [
@@ -192,65 +251,6 @@ describe('TelegramAiPostingGeneratorService', () => {
       searchDescription: 'Locate a real photograph of the named author',
     }));
   });
-
-  it('produces a READY draft via the catalog for a budgeted batch configured for generated images', async () => {
-    const runId = 'manual-batch-' + 'a'.repeat(40);
-    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
-      configuration: { language: 'en', imageMode: 'ai', imageSearchSources: ['https://pinterest.com'] },
-      configurationVersion: 1, autopilotEnabled: true,
-    });
-    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', title: 'Nature' });
-    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
-    sources.collect.mockResolvedValue({
-      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
-      sourceContexts: [], imageCandidates: [], sourceRefs: [],
-    });
-
-    const catalog = new TelegramAiPostingSourceService(prisma as never);
-    const photo = 'https://photos.example/mountain-lake.jpg';
-    if (process.env.AI_POSTING_LIVE_FREE_CATALOG === '1') {
-      jest.spyOn(catalog as unknown as { fetchPublic(url: string): Promise<Buffer> }, 'fetchPublic')
-        .mockImplementation(async (url) => {
-          if (!['api.openverse.org', 'commons.wikimedia.org', 'upload.wikimedia.org', 'live.staticflickr.com'].includes(new URL(url).hostname))
-            throw new Error('Catalog host is outside the live test allowlist');
-          const { stdout } = await promisify(execFile)('curl', ['-fsS', '--max-time', '6', '--max-filesize', '5242880', url], { encoding: 'buffer', maxBuffer: 5 * 1024 * 1024 });
-          return stdout;
-        });
-    } else {
-      const fixture = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#456789' } }).jpeg().toBuffer();
-      jest.spyOn(catalog as unknown as { fetchPublic(url: string): Promise<Buffer> }, 'fetchPublic')
-        .mockImplementation(async (url) => {
-          if (url.startsWith('https://api.openverse.org/'))
-            return Buffer.from(JSON.stringify({ results: [{ url: photo, license: 'cc0' }] }));
-          if (url === photo) return fixture;
-          throw new Error('Unexpected catalog URL');
-        });
-    }
-    const media = { persistImageBytes: jest.fn(async ([file]: { bytes: Buffer }[]) => {
-      expect((await sharp(file.bytes).metadata()).width).toBeGreaterThanOrEqual(400);
-      return ['https://media.example/lake.jpg'];
-    }) };
-    const resolution = new TelegramAiPostingImageService(gateway as never, catalog, media as never);
-    images.resolve.mockImplementation((input) => resolution.resolve(input));
-    gateway.execute.mockImplementation(({ aiPosting, category, image, postingImageSearch }) => {
-      expect(aiPosting.autopilotRunId).toBe(runId);
-      expect(postingImageSearch).toBeUndefined();
-      expect(category).not.toBe('TELEGRAM_POSTING_IMAGE');
-      return {
-        operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
-        result: category === 'TELEGRAM_POSTING_PLAN'
-          ? { reply: '{"topics":["Photographing a mountain lake"]}' }
-          : category === 'TELEGRAM_POSTING_TEXT'
-            ? { title: 'Still water', text: 'Photograph the reflected mountain while the lake is calm.', imagePrompt: 'Mountain lake', imageSearchQuery: 'mountain lake, mountain reflection', imageStyleIndex: 0 }
-            : { reply: image ? '{"candidateIndex":1,"candidateObservation":"A photograph of a lake below mountains"}' : '{"approved":true,"reasons":[]}' },
-      };
-    });
-
-    const result = await service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', runId);
-    expect(result.generated).toMatchObject([{ mediaReadiness: 'READY', imageUrl: 'https://media.example/lake.jpg' }]);
-    expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
-    expect(prisma.telegramAiPostingTestRun.update).toHaveBeenCalled();
-  }, 25000);
 
   it('repairs an overlong short vote without losing its reaction choices or media brief', async () => {
     const topic = 'Як обрати темп роботи, який вам підходить?';
