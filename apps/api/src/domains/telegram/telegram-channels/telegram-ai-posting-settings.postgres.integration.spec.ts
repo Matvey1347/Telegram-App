@@ -34,7 +34,7 @@ integration('AI Posting settings transactions in PostgreSQL', () => {
       });
       const membership = {
         resolveWorkspaceIdForUser: async () => workspace.id,
-      } as WorkspaceService;
+      } as unknown as WorkspaceService;
       const model = new TelegramAiPostingContentModelService();
       const service = new TelegramAiPostingService(db as PrismaService, membership, model);
       const where = { workspaceId: workspace.id, telegramChannelId: channelId };
