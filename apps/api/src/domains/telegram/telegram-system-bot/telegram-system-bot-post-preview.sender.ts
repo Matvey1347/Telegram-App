@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { readLocalObject } from '@api/common/object-storage/local-object-storage';
 import {
   normalizeTelegramPostButtonRows,
   normalizeTelegramButtonUrl,
@@ -18,8 +19,10 @@ export async function sendTelegramSystemBotPostPreview(input: {
   token: string;
   scope: TelegramSystemBotPostFlowScope;
   draft: TelegramSystemBotPostPreviewDraft;
+  /** Config reader that locates the local object storage; absent means every media URL is sent as is. */
+  storage?: { get(name: string): string | undefined };
 }) {
-  const { api, token, scope, draft } = input;
+  const { api, token, scope, draft, storage } = input;
   const text = String(draft.text ?? '');
   const formattedText = telegramMarkupToHtml(text);
   // The editable source stores Custom Emoji as a descriptive Markdown token.
@@ -79,7 +82,14 @@ export async function sendTelegramSystemBotPostPreview(input: {
       parse_mode: 'HTML',
       reply_markup: replyMarkup,
     };
-    if (media.kind === 'PHOTO') {
+    // The local stack stores media on localhost, which Telegram cannot fetch: upload those bytes instead of a URL.
+    const localPhoto = media.kind === 'PHOTO' && storage
+      ? readLocalObject(storage, media.url)
+      : null;
+    if (media.kind === 'PHOTO' && localPhoto) {
+      const sent = await api.sendPhotoFile(token, commonBody, localPhoto);
+      messageIds.push(sent.message_id);
+    } else if (media.kind === 'PHOTO') {
       const sent = await api.sendPhoto(token, {
         ...commonBody,
         photo: media.url,
