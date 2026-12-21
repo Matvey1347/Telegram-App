@@ -30,6 +30,7 @@ import {
   TelegramUserAccountStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
@@ -486,6 +487,11 @@ export class TelegramManagedPostPublisherService {
             ids,
             mediaItems.length,
           );
+      const reportPublication =
+        !scheduleAt &&
+        channel.organicBotPublicationNotificationsEnabled &&
+        source.sourceType === TelegramSourceType.BOT &&
+        !(_count?.adSalePlacements ?? 0);
       const published = await this.prisma.$transaction(async (tx) => {
         const firstMessageId = scheduleAt ? null : ids[0];
         const linkedTelegramPost =
@@ -508,6 +514,10 @@ export class TelegramManagedPostPublisherService {
             scheduledAt: scheduleAt ?? null,
             scheduleMode: scheduleAt ? 'TELEGRAM_NATIVE' : null,
             publishedAt: scheduleAt ? null : new Date(),
+            ...(reportPublication && {
+              organicBotPublicationReportDueAt: new Date(),
+              organicBotPublicationAcceptedSlot: post.scheduledAt,
+            }),
             deleteAt:
               scheduleAt || !post.deleteAfterHours
                 ? null
@@ -558,6 +568,10 @@ export class TelegramManagedPostPublisherService {
           );
         return canonical;
       });
+      if (reportPublication)
+        notifyScheduledTaskDueWorkChanged(
+          'telegram.managed_posts.organic_bot_report',
+        );
       if (repairEmoji) void repairEmoji().catch(() => undefined);
       return notifyManagedPostSchedulePersisted(
         published,
