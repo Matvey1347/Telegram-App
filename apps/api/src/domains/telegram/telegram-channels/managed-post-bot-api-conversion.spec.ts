@@ -1,16 +1,17 @@
+import type { TelegramPostMediaItem } from '@telegram-system/shared';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import type { UpdateTelegramManagedPostDto } from './dto';
 
-function fixture() {
+function fixture(caption?: string) {
   const post = {
     id: 'post',
     workspaceId: 'workspace',
     telegramChannelId: 'channel',
     title: 'Post',
-    text: '[Link](https://example.com/)',
+    text: caption ?? '[Link](https://example.com/)',
     imageUrls: ['https://example.com/photo.jpg'],
-    mediaItems: [],
+    mediaItems: [] as TelegramPostMediaItem[],
     buttonRows: [],
     scheduledAt: new Date(Date.now() + 60 * 60_000),
     telegramScheduledMessageIds: ['17'],
@@ -66,7 +67,7 @@ function fixture() {
           id: '17',
           date: post.scheduledAt.toISOString(),
           hasMedia: true,
-          text: 'Link',
+          text: caption ?? 'Link',
         },
       ],
     } as never,
@@ -130,6 +131,7 @@ it('keeps content and slot, projects the acknowledged cancellation, and wakes af
       sourceId: 'bot',
       scheduleMode: 'LOCAL',
       botOnlySchedule: true,
+      publishMode: 'MEDIA_WITH_CAPTION',
       telegramScheduledMessageIds: [],
       telegramRemoteStatus: 'NONE',
     });
@@ -209,16 +211,48 @@ it('retains the native schedule when the posting bot cannot be verified', async 
   expect(writes).toHaveLength(0);
 });
 
-it('rejects a conversion that would split an existing premium caption', async () => {
-  const { convert, cancelScheduledManagedPost, post, prisma } = fixture();
-  prisma.telegramManagedPost.findFirst.mockReset().mockResolvedValue({
-    ...post,
-    text: 'a'.repeat(1025),
-    captionLengthMaxUsed: 4096,
+it('persists Rich Message for a single photo with a long native caption', async () => {
+  const caption = 'Ж'.repeat(4096);
+  const { convert, post, prisma, writes } = fixture(caption);
+  prisma.telegramManagedPost.findFirst
+    .mockReset()
+    .mockResolvedValueOnce({ ...post, captionLengthMaxUsed: 4096 })
+    .mockResolvedValue(null);
+  await expect(convert()).resolves.toMatchObject({
+    text: caption,
+    imageUrls: post.imageUrls,
+    publicationSlotId: post.publicationSlotId,
+    scheduledAt: post.scheduledAt,
+    publishMode: 'RICH_MESSAGE',
+    scheduleMode: 'LOCAL',
   });
-  await expect(convert()).rejects.toThrow('original message layout');
-  expect(cancelScheduledManagedPost).not.toHaveBeenCalled();
+  expect(writes[0].data).toMatchObject({
+    botApiConversionIntent: { sourceId: 'bot', publishMode: 'RICH_MESSAGE' },
+  });
 });
+
+it.each([
+  { imageUrls: ['https://example.com/a.jpg', 'https://example.com/b.jpg'] },
+  {
+    mediaItems: [
+      { kind: 'VIDEO' as const, url: 'https://example.com/video.mp4' },
+    ],
+  },
+  { telegramScheduledMessageIds: ['17', '18'] },
+])(
+  'rejects a layout change outside the single-photo case (%j)',
+  async (changes) => {
+    const { convert, cancelScheduledManagedPost, post, prisma } = fixture();
+    prisma.telegramManagedPost.findFirst.mockReset().mockResolvedValue({
+      ...post,
+      text: 'Ж'.repeat(1025),
+      captionLengthMaxUsed: 4096,
+      ...changes,
+    });
+    await expect(convert()).rejects.toThrow('original message layout');
+    expect(cancelScheduledManagedPost).not.toHaveBeenCalled();
+  },
+);
 
 it('does not wake local delivery when cancellation was not acknowledged', async () => {
   const { convert, deleteScheduledPost, writes } = fixture();

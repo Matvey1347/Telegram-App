@@ -46,6 +46,7 @@ export class TelegramManagedPostPresentationService {
       messageLengthMax: TELEGRAM_TEXT_MESSAGE_LIMIT,
     },
     longTextMode: 'IMAGES_THEN_TEXT' | 'CAPTION_THEN_TEXT' = 'IMAGES_THEN_TEXT',
+    forceRichMessage = false,
   ): ManagedPostPublishRender {
     const mediaItems =
       mediaInput.length && typeof mediaInput[0] === 'string'
@@ -57,7 +58,7 @@ export class TelegramManagedPostPresentationService {
     const mediaCount = mediaItems.length;
     const html = telegramMarkupToHtml(text);
     const richHtml =
-      requiresNativeTelegramRichMessage(text) &&
+      (forceRichMessage || requiresNativeTelegramRichMessage(text)) &&
       mediaItems.every((item) => item.kind === 'PHOTO')
         ? [
             ...imageUrls.map(

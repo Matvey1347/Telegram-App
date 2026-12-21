@@ -64,9 +64,10 @@ export async function preflightBotApiConversion(
   replacement: { text?: string; media?: unknown },
 ) {
   const text = replacement.text ?? post.text ?? '';
-  const media = replacement.media === undefined
-    ? normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)
-    : normalizeTelegramPostMediaItems(replacement.media);
+  const media =
+    replacement.media === undefined
+      ? normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)
+      : normalizeTelegramPostMediaItems(replacement.media);
   if (!text.trim() && !media.length)
     throw telegramPostsBadRequest(
       'TELEGRAM_POST_NOT_EDITABLE',
@@ -99,7 +100,16 @@ export async function preflightBotApiConversion(
     undefined,
     mode,
   );
-  if (bot.richHtml || !isDeepStrictEqual(native, bot))
+  const preserveLongPhotoCaption =
+    post.telegramScheduledMessageIds.length === 1 &&
+    media.length === 1 &&
+    media[0].kind === 'PHOTO' &&
+    native.publishMode === 'MEDIA_WITH_CAPTION' &&
+    bot.followupHtmlParts.length > 0;
+  if (
+    !preserveLongPhotoCaption &&
+    (bot.richHtml || !isDeepStrictEqual(native, bot))
+  )
     throw telegramPostsBadRequest(
       'TELEGRAM_POST_NOT_EDITABLE',
       'Bot API delivery would change the original message layout.',
@@ -110,7 +120,13 @@ export async function preflightBotApiConversion(
       const verified = await access
         .checkBotPublishingAccess(post.workspaceId, source.sourceId, channel)
         .catch(() => false);
-      if (verified) return source;
+      if (verified)
+        return {
+          source,
+          ...(preserveLongPhotoCaption && {
+            publishMode: 'RICH_MESSAGE' as const,
+          }),
+        };
     }
   }
   throw telegramPostsBadRequest(
