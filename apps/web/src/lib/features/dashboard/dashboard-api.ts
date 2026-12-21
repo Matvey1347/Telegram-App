@@ -18,7 +18,7 @@ export function createDashboardApi(api: AxiosInstance) {
           params: { ...params, includeSales: false },
         })
       ).data,
-    getTheoryEvidence: async (params: { dateFrom: string; dateTo: string }) =>
+    getTheoryEvidence: async (params: { dateFrom: string; dateTo?: string }) =>
       (
         await api.get<DashboardPostcardEvidence>("/dashboard/theory-evidence", {
           params,

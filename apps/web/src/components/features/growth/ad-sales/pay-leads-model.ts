@@ -1,3 +1,5 @@
+import { localDateTimeInputToIso } from "@/components/ui/time-input";
+
 export type PayLeadsCounts = Record<string, string>;
 
 export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
@@ -30,12 +32,29 @@ export function buildPayLeadsPayload(input: {
   paidAt: string;
   unitPrice: string;
   counts: PayLeadsCounts;
+  idempotencyKey?: string;
 }) {
   return {
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     accountId: input.accountId,
     currency: input.currency,
     paidAt: input.paidAt,
     unitPrice: Number(input.unitPrice.replace(",", ".")),
     sales: payLeadsSummary(input.unitPrice, input.counts).rows,
   };
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+export const localDateKey = (now: Date) =>
+  `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+export const localTimeKey = (now: Date) => `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+/**
+ * Payment instant for the optional date fields: no date means "now", a date without a
+ * time takes the current time of day, an unparsable time returns null.
+ */
+export function resolvePaidAt(date: string, time: string, now: Date = new Date()): string | null {
+  const day = date.trim();
+  if (!day) return now.toISOString();
+  return localDateTimeInputToIso(day, time.trim() || localTimeKey(now));
 }
