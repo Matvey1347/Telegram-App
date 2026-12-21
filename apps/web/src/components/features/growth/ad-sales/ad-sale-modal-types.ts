@@ -35,6 +35,8 @@ export type AdSaleModalProps = {
     signal?: AbortSignal,
   ) => Promise<TelegramAdQuotePreviewBatchResponse>;
   onSearchAdvertisers: (query: string) => Promise<TelegramAdvertiser[]>;
+  /** Last price per lead the client paid; prefills the leads price. */
+  onLoadLeadPrice?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
   onSubmit: (payload: {
     externalChannelOwner?: string;
     advertiserId?: string | null;
@@ -44,6 +46,8 @@ export type AdSaleModalProps = {
     advertiserContact?: string;
     notes?: string;
     dealKind?: "LEADS";
+    leadUnitPrice?: number;
+    leadCount?: number;
     origin?: TelegramAdSaleOrigin;
     assignedMemberId?: string | null;
     financeSkipped: boolean;

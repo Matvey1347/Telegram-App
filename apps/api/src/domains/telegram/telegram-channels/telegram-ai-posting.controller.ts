@@ -221,6 +221,16 @@ export class TelegramAiPostingController {
     return this.testRuns.prepareBotImage(user.sub, channelId, runId, input);
   }
 
+  @Post('test-runs/:runId/watermark-preview') async previewWatermark(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+    @Param('runId') runId: string,
+    @Body() input: Parameters<TelegramAiPostingTestRunService['previewWatermark']>[3],
+  ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
+    return this.testRuns.previewWatermark(user.sub, channelId, runId, input);
+  }
+
   @Post('test-runs/:runId/review') async review(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,

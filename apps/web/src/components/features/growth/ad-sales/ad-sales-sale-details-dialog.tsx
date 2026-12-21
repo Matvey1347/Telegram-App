@@ -86,6 +86,9 @@ export function AdSalesSaleDetailsDialog({
       onSearchAdvertisers={(query) =>
         telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 })
       }
+      onLoadLeadPrice={(advertiserId, currency) =>
+        telegramAdSalesApi.getAdvertiserLastLeadPrice(advertiserId, currency)
+      }
       onCreatePayment={async (sale, payload) => {
         try {
           await telegramAdSalesApi.createPayment(sale.id, payload);

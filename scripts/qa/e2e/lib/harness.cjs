@@ -109,10 +109,10 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
 
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ['--disable-background-networking'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 }, timezoneId: TIMEZONE });
-  await context.addInitScript(({ token, workspaceId }) => {
-    localStorage.setItem('telegram_system_access_token', token);
+  await context.addCookies([{ name: 'session', value: auth.accessToken, url: new URL(API).origin, httpOnly: true, sameSite: 'Lax' }]);
+  await context.addInitScript((workspaceId) => {
     localStorage.setItem('selected-workspace-id', workspaceId);
-  }, { token: auth.accessToken, workspaceId });
+  }, workspaceId);
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
     return ['localhost', '127.0.0.1'].includes(url.hostname) || ['data:', 'blob:'].includes(url.protocol) ? route.continue() : route.abort();
@@ -122,7 +122,7 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
 
   const readApi = async (path) => {
     const result = await page.evaluate(async ({ api, path }) => {
-      const r = await fetch(api + path, { headers: { authorization: 'Bearer ' + localStorage.getItem('telegram_system_access_token'), 'X-Workspace-Id': localStorage.getItem('selected-workspace-id') } });
+      const r = await fetch(api + path, { credentials: 'include', headers: { 'X-Workspace-Id': localStorage.getItem('selected-workspace-id') } });
       return { status: r.status, body: await r.json() };
     }, { api: API, path });
     assert.equal(result.status, 200, path + ' -> ' + result.status);

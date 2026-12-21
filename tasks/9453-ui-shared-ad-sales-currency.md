@@ -17,13 +17,14 @@ estimate: 3
 
 ## Что сделать
 
-Файлы (3–5, до 300 строк):
+Файлы (3–6, до 300 строк):
 
 - `apps/web/src/components/features/growth/ad-sales/ad-sale-modal.tsx`
 - `apps/web/src/components/features/growth/ad-sales/ad-sale-network-pricing.tsx`
 - `apps/web/src/components/features/growth/ad-sales/ad-sale-placement-card.tsx`
 - `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx`
 - `apps/web/src/components/features/growth/ad-sales/deal-pricing.tsx`
+- `apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx` (цена за лид; дата и счёт уже в #1260)
 
 Заменить на общие компоненты: CurrencyAmountInput. Убрать записи этих файлов из
 `scripts/quality/ui-shared-controls-allowlist.json` (`pnpm audit:ui-shared-controls --write`).

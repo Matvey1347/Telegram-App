@@ -97,8 +97,9 @@ export function DealOverview(props: {
   origin: TelegramAdSale["origin"];
   sellerMemberId: string;
   buyerContact: string;
-  returnField: React.ReactNode;
-  pricingField: React.ReactNode;
+  kindSwitch: React.ReactNode;
+  /** Price and count fields of a leads deal; null for a placement deal (then «Sale origin» shows). */
+  leadFields: React.ReactNode;
   pricingTotal: string | null;
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
@@ -154,6 +155,7 @@ export function DealOverview(props: {
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
+        <div>{props.kindSwitch}</div>
         <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-3 xl:items-end">
           <CrmClientField
             contact={props.buyerContact}
@@ -164,13 +166,13 @@ export function DealOverview(props: {
             onSelect={props.onSelectAdvertiser}
             onSearchAdvertisers={props.onSearchAdvertisers ?? (async () => [])}
           />
-          <FormField label="Sale origin">
+          {props.leadFields ?? <FormField label="Sale origin">
             <CustomSelect
               value={props.origin}
               onChange={(v) => props.onOrigin(v as TelegramAdSale["origin"])}
               options={adSaleOriginOptions}
             />
-          </FormField>
+          </FormField>}
           <FormField label="Sold by">
             <MemberSelect
               value={props.sellerMemberId}
@@ -178,8 +180,6 @@ export function DealOverview(props: {
             />
           </FormField>
         </div>
-        {props.pricingField}
-        {props.returnField}
         {props.sale.externalChannelOwner && (
           <p className="text-sm text-neutral-300">External channels · {props.sale.externalChannelOwner}</p>
         )}

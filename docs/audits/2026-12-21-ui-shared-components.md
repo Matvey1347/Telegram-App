@@ -2,8 +2,8 @@
 
 Task 9442. Owner's words (2026-12-21): the service has one shared Select with
 icons (account choice in Finance) and shared money/date fields, yet new modals
-such as "Оплатили заявки" ship a browser date-time picker, a Select without icons
-and a money field without a currency.
+such as "Оплатили заявки" shipped a browser date-time picker, a Select without icons
+and a money field without a currency (the first two are already fixed in #1260).
 
 ## How to reproduce
 
@@ -36,6 +36,7 @@ Priority: high = money or date UI the owner sees daily; medium = same class of
 defect; low = counts/backdrops that need a decision, not a rewrite. Layout
 backdrops (`app-shell`, `notification-panel`, Finance drawers) are reviewed and
 stay allow-listed; `campaign-multi-value-select.tsx` moves to `MultiSelect`.
+`pay-leads-modal.tsx`: date and account Select were fixed in #1260; only its price field remains (slice 9453).
 Slice cards: `tasks/9450` … `tasks/9458` (3-5 files each, 390 px before/after).
 Money-vs-count for `native-number-input` is decided by field name; the slice owner
 confirms each field.
@@ -48,7 +49,6 @@ confirms each field.
 | `apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-folder-detail-modal.tsx` | native number input ×1 | 71 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
 | `apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-participants-editor.tsx` | native number input ×1 | 267 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-material-import.tsx` | browser date/time picker ×1 | 154 | `DateInput` / `DateRangeInput` / `TimeInput` | high |
-| `apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx` | browser date/time picker ×1 | 195 | `DateInput` / `DateRangeInput` / `TimeInput` | high |
 | `apps/web/src/components/features/operations/ai/ai-configuration.tsx` | native number input ×2 | 272, 294 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
 | `apps/web/src/components/features/telegram/telegram/telegram-channels-analysis-modal.tsx` | native number input ×1 | 100 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
 | `apps/web/src/components/features/telegram/telegram/telegram-invite-link-create-inline.tsx` | native number input ×2 | 284, 349 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
@@ -56,7 +56,7 @@ confirms each field.
 | `apps/web/src/components/features/finance/internal/transaction-modal.tsx` | entity Select without option icons ×2 | 436, 471 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-participants-editor.tsx` | entity Select without option icons ×1 | 173 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/ad-campaign-tracking-page.tsx` | entity Select without option icons ×1 | 157 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `apps/web/src/components/features/growth/ad-sales/ad-sale-modal.tsx` | money field without visible currency ×1 | 581 | `CurrencyAmountInput` (currency always visible) | medium |
+| `apps/web/src/components/features/growth/ad-sales/ad-sale-modal.tsx` | money field without visible currency ×1 | 592 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/growth/ad-sales/ad-sale-network-pricing.tsx` | money field without visible currency ×1 | 192 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/growth/ad-sales/ad-sale-placement-card.tsx` | money field without visible currency ×1 | 256 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx` | money field without visible currency ×1 | 256 | `CurrencyAmountInput` (currency always visible) | medium |
@@ -64,12 +64,11 @@ confirms each field.
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-channel-picker.tsx` | entity Select without option icons ×1 | 59 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-form.tsx` | entity Select without option icons ×1 | 90 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-settings.tsx` | entity Select without option icons ×1 | 97 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `apps/web/src/components/features/growth/ad-sales/deal-pricing.tsx` | money field without visible currency ×1 | 67 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx` | money field without visible currency ×1 | 203 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx` | entity Select without option icons ×1 | 182 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
+| `apps/web/src/components/features/growth/ad-sales/deal-pricing.tsx` | money field without visible currency ×1 | 118 | `CurrencyAmountInput` (currency always visible) | medium |
+| `apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx` | money field without visible currency ×1 | 207 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/ai-configuration.tsx` | money field without visible currency ×1 | 239 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/ai-operations.tsx` | money field without visible currency ×1 | 207 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/operations/ai/content-agent-panel.tsx` | entity Select without option icons ×1 | 114 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
+| `apps/web/src/components/features/operations/ai/content-agent-panel.tsx` | entity Select without option icons ×1 | 109 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/operations/dashboard/dashboard-channel-break-even.tsx` | money field without visible currency ×1 | 104 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/dashboard/dashboard-request-price-input.tsx` | money field without visible currency ×1 | 30 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/scheduled-tasks/scheduled-task-modals.tsx` | native number input ×1 | 154 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
