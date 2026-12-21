@@ -86,6 +86,28 @@ export class TransactionsService {
     );
   }
 
+  private async validateExplicitRate(
+    workspaceId: string,
+    currency: string,
+    rate?: number,
+  ) {
+    if (rate === undefined) return;
+    if (!Number.isFinite(rate) || rate <= 0) {
+      throw new BadRequestException('Exchange rate must be positive');
+    }
+    if (rate === 1) return;
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { primaryCurrency: true },
+    });
+    if (!workspace) throw new NotFoundException('Workspace not found');
+    if (currency === workspace.primaryCurrency) {
+      throw new BadRequestException(
+        'Exchange rate for the primary currency must be 1',
+      );
+    }
+  }
+
   async findAll(userId: string, query: TransactionQueryDto = {}) {
     const { workspaceId, memberId } = await this.authorization.require(
       userId,
@@ -255,6 +277,11 @@ export class TransactionsService {
       },
     );
 
+    await this.validateExplicitRate(
+      workspaceId,
+      account.currency,
+      dto.exchangeRateToPrimary,
+    );
     const exchangeRateToPrimary =
       dto.exchangeRateToPrimary ??
       (await this.resolveRateToPrimary(workspaceId, account.currency));
@@ -442,9 +469,21 @@ export class TransactionsService {
       },
     );
 
+    await this.validateExplicitRate(
+      workspaceId,
+      account.currency,
+      dto.exchangeRateToPrimary,
+    );
+    const revalue =
+      account.currency !== existing.currency ||
+      (dto.date !== undefined &&
+        new Date(dto.date).toISOString().slice(0, 10) !==
+          existing.date.toISOString().slice(0, 10));
     const rate =
       dto.exchangeRateToPrimary ??
-      (await this.resolveRateToPrimary(workspaceId, account.currency));
+      (revalue
+        ? await this.resolveRateToPrimary(workspaceId, account.currency)
+        : Number(existing.exchangeRateToPrimary));
     const transactionDto = { ...dto };
     delete transactionDto.telegramChannelId;
     delete transactionDto.expectedUpdatedAt;
@@ -459,7 +498,14 @@ export class TransactionsService {
           telegramChannelId: transactionChannel?.id ?? null,
           memberId,
           date: dto.date ? new Date(dto.date) : undefined,
-          amountInPrimaryCurrency: amount * rate,
+          currency: account.currency,
+          exchangeRateToPrimary: rate,
+          amountInPrimaryCurrency:
+            dto.amount === undefined &&
+            dto.exchangeRateToPrimary === undefined &&
+            !revalue
+              ? existing.amountInPrimaryCurrency
+              : amount * rate,
           iconId: dto.iconId === undefined ? undefined : dto.iconId,
           assignedMemberId,
         },

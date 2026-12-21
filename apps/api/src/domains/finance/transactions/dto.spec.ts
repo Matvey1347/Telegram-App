@@ -4,6 +4,26 @@ import { validateSync } from 'class-validator';
 import { CreateTransactionDto, UpdateTransactionDto } from './dto';
 
 describe('Transaction DTOs', () => {
+  it.each([CreateTransactionDto, UpdateTransactionDto])(
+    'accepts only positive optional exchange rates in %s',
+    (Dto) => {
+      for (const [rate, valid] of [
+        [0, false],
+        [1, true],
+        [0.25, true],
+        [undefined, true],
+      ] as const) {
+        const dto = plainToInstance(Dto as new () => object, {
+          exchangeRateToPrimary: rate,
+        });
+        expect(
+          validateSync(dto).some(
+            (error) => error.property === 'exchangeRateToPrimary',
+          ),
+        ).toBe(!valid);
+      }
+    },
+  );
   it('omits an empty optional member id when creating a transaction', () => {
     const dto = plainToInstance(CreateTransactionDto, { memberId: '   ' });
 
