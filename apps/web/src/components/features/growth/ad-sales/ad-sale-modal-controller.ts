@@ -12,6 +12,7 @@ import {
   isValidZonedDateTimeInput,
   sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { payLeadsSummary } from "./pay-leads-model";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
 import type { QuoteRequestDraft, SalePlacementDraft } from "./ad-sale-types";
@@ -61,7 +62,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   });
   // prettier-ignore
   const {
-    leads, setLeads, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
@@ -290,7 +291,11 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
 
   const paymentInstant = financeSkipped ? null : resolvePaymentTime(paymentDate, paymentTime, workspaceTimezone);
   const validPaymentDate = financeSkipped || paymentInstant !== null;
-  const canSubmit = validPaymentDate && (externalSale ? Boolean(
+  // Planned price and count of a leads deal are optional, but a half-filled or invalid pair blocks saving.
+  const leadFilled = leads && (leadPricing.price.trim() !== "" || leadPricing.count.trim() !== "");
+  const leadSummary = payLeadsSummary(leadPricing.price, { lead: leadPricing.count });
+  const leadPricingInvalid = leadFilled && leadSummary.invalid;
+  const canSubmit = validPaymentDate && !leadPricingInvalid && (externalSale ? Boolean(
     externalChannelOwner.trim() && selectedAccount?.isActive &&
     /^\d+(?:[.,]\d{1,2})?$/.test(externalAmount.trim()) && Number.isFinite(paymentAmount) && paymentAmount > 0 &&
     (selectedAdvertiserId || isExternalAdSaleClientContact(advertiserContact))
@@ -349,6 +354,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
             : advertiserTelegram.trim() || undefined,
         advertiserContact: normalizedContact || undefined,
         ...(leads ? { dealKind: "LEADS" as const } : {}),
+        ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
         origin: leads ? undefined : saleOrigin,
         assignedMemberId: assignedMemberId || null,
         financeSkipped,
@@ -440,7 +446,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     );
   // prettier-ignore
   return {
-    leads, setLeads, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
@@ -454,7 +460,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
-    loadPublishedPosts, canSubmit, submit, sharedPostActive, continueDraft, deleteDraft,
+    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, deleteDraft,
     createNewDraft, showDraftPicker, currentDraft, restoreDraft,
   };
 }

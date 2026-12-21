@@ -732,6 +732,28 @@ describe("AdSaleModal", () => {
     });
   });
 
+  it("sends the planned lead price and count, blocks an invalid pair, and sends nothing when left empty", async () => {
+    const onSubmit = vi.fn().mockResolvedValue({});
+    renderModal({ onSubmit });
+    fireEvent.click(screen.getByRole("button", { name: "Leads" }));
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "2,5" } });
+    expect((screen.getByRole("button", { name: "Create sale" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Lead count"), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ dealKind: "LEADS", leadUnitPrice: 2.5, leadCount: 40 });
+  });
+
+  it("leaves the planned lead fields out of the payload when they are empty", async () => {
+    const onSubmit = vi.fn().mockResolvedValue({});
+    renderModal({ onSubmit });
+    fireEvent.click(screen.getByRole("button", { name: "Leads" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("leadUnitPrice");
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("leadCount");
+  });
+
   it("creates a free deal without showing finance fields or submitting a payment", async () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit });
