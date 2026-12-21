@@ -23,17 +23,28 @@ export function dailyEditorialSlotLength(scheduledAt: string) {
 }
 
 function object(value: Prisma.JsonValue | undefined) {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value
+    : undefined;
 }
 
-export function dailyEditorialProfile(configuration: Prisma.JsonValue | undefined, defaultEnding: string) {
+export function dailyEditorialProfile(
+  configuration: Prisma.JsonValue | undefined,
+  defaultEnding: string,
+) {
   const config = object(configuration);
-  const ending = typeof config?.ending === 'string' && config.ending.trim() ? config.ending : defaultEnding;
+  const ending =
+    typeof config?.ending === 'string' && config.ending.trim()
+      ? config.ending
+      : defaultEnding;
   const ranges = new Map<string, { min: number; max: number }>();
   for (const row of Array.isArray(config?.lengths) ? config.lengths : []) {
     const { id, minCharacters, maxCharacters } = object(row) ?? {};
-    if (typeof id === 'string' && typeof minCharacters === 'number' &&
-        (maxCharacters == null || typeof maxCharacters === 'number'))
+    if (
+      typeof id === 'string' &&
+      typeof minCharacters === 'number' &&
+      (maxCharacters == null || typeof maxCharacters === 'number')
+    )
       ranges.set(id, { min: minCharacters, max: maxCharacters ?? Infinity });
   }
   return {
@@ -41,7 +52,9 @@ export function dailyEditorialProfile(configuration: Prisma.JsonValue | undefine
     match(text: string, declared?: string) {
       const count = telegramAiPostingAuthoredCharacters(text, ending);
       if (!count) return undefined;
-      const candidates = [...ranges].filter(([, { min, max }]) => min <= count && count <= max);
+      const candidates = [...ranges].filter(
+        ([, { min, max }]) => min <= count && count <= max,
+      );
       if (declared) return candidates.find(([id]) => id === declared)?.[0];
       return candidates.length === 1 ? candidates[0][0] : undefined;
     },
@@ -70,13 +83,20 @@ export async function matchDailyEditorialSlots(
   });
   const stock = new Map<string, string[]>();
   for (const draft of rows) {
-    const metadata = object(object(draft.aiPostingGeneration?.modelUsage)?.editorialMetadata);
-    const generatedLength = draft.aiPostingApprovedWithoutEdits !== false
-      ? object(metadata?.length)?.id
-      : undefined;
+    const metadata = object(
+      object(draft.aiPostingGeneration?.modelUsage)?.editorialMetadata,
+    );
+    const generatedLength =
+      draft.aiPostingApprovedWithoutEdits !== false
+        ? object(metadata?.length)?.id
+        : undefined;
     const declared = draft.aiPostingLengthId ?? generatedLength;
-    const length = profile.match(draft.text ?? '',
-      typeof declared === 'string' ? localPostingLengthId(channelId, declared) : undefined);
+    const length = profile.match(
+      draft.text ?? '',
+      typeof declared === 'string'
+        ? localPostingLengthId(channelId, declared)
+        : undefined,
+    );
     if (!length) continue;
     const ids = stock.get(length) ?? [];
     ids.push(draft.id);
