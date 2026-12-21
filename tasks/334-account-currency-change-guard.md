@@ -4,7 +4,7 @@ title: Счета: запрет смены валюты при истории д
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: in_progress
 order: 334
 depends: [333]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-03

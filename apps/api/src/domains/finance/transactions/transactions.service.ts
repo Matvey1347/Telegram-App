@@ -288,6 +288,15 @@ export class TransactionsService {
       { explicitRate: dto.exchangeRateToPrimary },
     );
     const created = await this.prisma.$transaction(async (tx) => {
+      // Pairs with the currency change lock in AccountsService.update.
+      const [locked] = await tx.$queryRaw<
+        { currency: string }[]
+      >`SELECT "currency" FROM "Account" WHERE "id" = ${account.id} FOR SHARE`;
+      if (locked?.currency !== account.currency) {
+        throw new ConflictException(
+          'Account currency changed; reload and retry',
+        );
+      }
       const transaction = await tx.transaction.create({
         data: {
           workspaceId,

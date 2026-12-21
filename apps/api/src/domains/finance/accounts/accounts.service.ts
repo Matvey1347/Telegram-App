@@ -474,6 +474,35 @@ export class AccountsService {
     const checksCurrency = dto.currency !== undefined || initialBalance > 0;
     const updated = await this.prisma.$transaction(
       async (tx) => {
+        if (currencyChanged) {
+          // Row lock: concurrent postings take FOR SHARE on this row, so they
+          // either land before this check or wait and then see the new currency.
+          const [locked] = await tx.$queryRaw<
+            { initialBalance: Prisma.Decimal | null }[]
+          >`SELECT "initialBalance" FROM "Account" WHERE "id" = ${id} FOR UPDATE`;
+          const hasHistory =
+            Number(locked?.initialBalance ?? 0) !== 0 ||
+            (await tx.transaction.findFirst({
+              where: { workspaceId, accountId: id },
+              select: { id: true },
+            })) ||
+            (await tx.transfer.findFirst({
+              where: {
+                workspaceId,
+                OR: [{ fromAccountId: id }, { toAccountId: id }],
+              },
+              select: { id: true },
+            })) ||
+            (await tx.telegramAdSalePayment.findFirst({
+              where: { workspaceId, accountId: id },
+              select: { id: true },
+            }));
+          if (hasHistory) {
+            throw new BadRequestException(
+              'Cannot change the currency of an account with movement history',
+            );
+          }
+        }
         if (checksCurrency) {
           const current = await tx.account.findFirst({
             where: { id, workspaceId, deletedAt: null },
@@ -490,17 +519,6 @@ export class AccountsService {
               'Account changed before financial update; reload and retry',
             );
           }
-        }
-        if (
-          currencyChanged &&
-          (await tx.telegramAdSalePayment.findFirst({
-            where: { workspaceId, accountId: id },
-            select: { id: true },
-          }))
-        ) {
-          throw new BadRequestException(
-            'Cannot change the currency of an account with advertising payment history',
-          );
         }
         const next = await tx.account.update({
           where: { id },
@@ -564,7 +582,9 @@ export class AccountsService {
         }
         return next;
       },
-      checksCurrency
+      // A currency change runs READ COMMITTED: the row lock above must be
+      // followed by statements that see postings committed while it waited.
+      checksCurrency && !currencyChanged
         ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
         : undefined,
     );
