@@ -492,13 +492,15 @@ export class TelegramMtprotoPublicationTransport {
             hash: returnBigInt(0),
           }),
         );
-        const identityIds = new Set(params.cancellationIdentityForIds);
-        return completeTelegramScheduledMessages(result).map((message) => ({
-          ...this.serializeManagedPostMessage(message, true),
-          ...(identityIds.has(String(message.id)) && {
-            cancellationIdentity: scheduledCancellationIdentity(message, peer),
-          }),
-        }));
+        const identityIds = params.cancellationIdentityForIds
+          ? new Set(params.cancellationIdentityForIds)
+          : undefined;
+        return completeTelegramScheduledMessages(result).map((message) => {
+          const scheduled = this.serializeManagedPostMessage(message, true);
+          if (identityIds?.has(scheduled.id))
+            scheduled.cancellationIdentity = scheduledCancellationIdentity(message, peer);
+          return scheduled;
+        });
       },
     });
   }

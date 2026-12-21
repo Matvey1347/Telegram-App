@@ -106,9 +106,9 @@ For an unconfirmed legacy claim with a visible native schedule, record the
 original sender, channel, IDs and deadline and let Telegram publish it in its
 existing slot. Verify the live message IDs from the original account after
 the deadline and attach that evidence to the incident for reconciliation.
-A missing ID requires a durable Telegram cancellation receipt covering the
-exact original channel and IDs, or equivalent authoritative evidence that
-they were removed and never published. A different reader's queue, partial ID
+When an ID is missing, reopening Bot API delivery requires a durable Telegram
+cancellation receipt covering the exact original channel and IDs, or
+equivalent authoritative evidence that they were removed and never published. A different reader's queue, partial ID
 matches and absence from bounded history do not establish this. Keep the claim
 fenced until an audited reconciliation resolves the recorded outcome.
 
