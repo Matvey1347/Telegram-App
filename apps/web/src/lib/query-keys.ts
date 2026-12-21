@@ -67,8 +67,8 @@ export const dashboardKeys = {
   comparisonRoot: () => ["dashboard-summary", "comparison"] as const,
   comparison: (dateFrom: string, dateTo: string, displayCurrency?: string) =>
     ["dashboard-summary", "comparison", dateFrom, dateTo, "v2", ...(displayCurrency ? [displayCurrency] : [])] as const,
-  theoryEvidence: (dateFrom: string, dateTo: string) =>
-    ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v1"] as const,
+  theoryEvidence: (dateFrom: string, dateTo: string, workspaceId = "", timezone = "") =>
+    ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v2", workspaceId, timezone] as const,
   theories: () => ["dashboard-theories"] as const,
   intakeTest: () => ["dashboard-theories", "intake-test", "v1"] as const,
   summary: (
