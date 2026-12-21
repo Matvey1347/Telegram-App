@@ -30,6 +30,18 @@ describe("useAiPostingWatermarkRender", () => {
     expect(result.current.renderedUrl).toBeNull();
   });
 
+  it("sends the look of the badge and renders again when it changes", async () => {
+    const { result, rerender } = renderHook(
+      (props: { look: string }) =>
+        useAiPostingWatermarkRender({ channelId: "c", runId: "r", index: 0, active: true, sourceKey: "photo-1", delayMs: 0, settings: { ...settings, ...props } }),
+      { wrapper, initialProps: { look: "auto" } },
+    );
+    await waitFor(() => expect(result.current.renderedUrl).not.toBeNull());
+    rerender({ look: "light" });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ look: "light" }));
+  });
+
   it("never shows the render of another photo: a new source key renders again and starts empty", async () => {
     const { result, rerender } = renderHook(
       (props: { sourceKey: string }) =>

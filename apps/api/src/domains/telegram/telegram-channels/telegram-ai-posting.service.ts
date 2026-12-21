@@ -1,4 +1,5 @@
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
+import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import {
   BadRequestException,
@@ -34,6 +35,7 @@ const defaults = {
   channelAvatarWatermarkSize: 12,
   channelAvatarWatermarkOpacity: 100,
   channelAvatarWatermarkGlass: true,
+  channelAvatarWatermarkLook: 'auto',
 };
 const defaultLengths = [
   { id: 'ultra-short', name: 'Ультракороткая', emoji: '⚡', minCharacters: 0, maxCharacters: 99 },
@@ -109,7 +111,7 @@ export class TelegramAiPostingService {
       'historyMode', 'historyFrom', 'variedLength', 'emojiPolicy', 'ending',
       'hashtags', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
-      'channelAvatarWatermarkSize', 'channelAvatarWatermarkOpacity', 'channelAvatarWatermarkGlass',
+      'channelAvatarWatermarkSize', 'channelAvatarWatermarkOpacity', 'channelAvatarWatermarkGlass', 'channelAvatarWatermarkLook',
       'channelAvatarWatermarkX', 'channelAvatarWatermarkY', 'style', 'visualStyle', 'visualVariety', 'sphereWeights',
     ];
     const { defaultInviteLink, publicInviteLink, ...channelData } = channel;
@@ -418,6 +420,7 @@ export class TelegramAiPostingService {
       imageAvoidances: Array.isArray(configuration.imageAvoidances) ? configuration.imageAvoidances.filter((item): item is string => typeof item === 'string').slice(0, 100) : [],
       useChannelAvatarInMedia: configuration.useChannelAvatarInMedia === true,
       channelAvatarWatermarkGlass: configuration.channelAvatarWatermarkGlass !== false,
+      channelAvatarWatermarkLook: normalizeTelegramAiPostingWatermarkLook(configuration.channelAvatarWatermarkLook),
       channelAvatarWatermarkX: normalizeWatermarkPosition(configuration.channelAvatarWatermarkX),
       channelAvatarWatermarkY: normalizeWatermarkPosition(configuration.channelAvatarWatermarkY),
       channelAvatarWatermarkSize: Math.min(30, Math.max(5, Number(configuration.channelAvatarWatermarkSize) || 12)),
