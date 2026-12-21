@@ -19,4 +19,23 @@ describe("AI Posting watermark preview", () => {
     expect(watermark.style.getPropertyValue("--watermark-size")).toBe("20cqmin");
     expect(watermark.style.opacity).toBe("0.25");
   });
+
+  it("draws the flat ring unless Liquid Glass is explicitly true", () => {
+    const base = { enabled: true, size: 12, opacity: 100, x: 100, y: 100, onPositionChange: vi.fn() };
+    const look = (glass?: boolean) => {
+      const { unmount } = render(
+        <AiPostingWatermarkPreview
+          imageUrl="https://example.test/photo.jpg"
+          avatarUrl="https://example.test/avatar.jpg"
+          settings={{ ...base, ...(glass === undefined ? {} : { glass }) }}
+        />,
+      );
+      const className = screen.getByRole("button", { name: "Переместить водяной знак" }).className;
+      unmount();
+      return className.includes("border-2 border-white");
+    };
+    expect(look()).toBe(true);
+    expect(look(false)).toBe(true);
+    expect(look(true)).toBe(false);
+  });
 });
