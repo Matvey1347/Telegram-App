@@ -46,6 +46,7 @@ export type ChannelScore = {
   id: string;
   title: string;
   channelStatsSyncEnabled?: boolean;
+  channelStatsHealth?: DashboardComparison["periods"][number]["channels"][number]["channelStatsHealth"];
   hasMovement: boolean;
   avatar: DashboardComparison["periods"][number]["channels"][number]["avatarPresentation"];
   score: number | null;
@@ -211,6 +212,7 @@ export function scoreChannels(data: DashboardComparison): ChannelScore[] {
         id: channel.id,
         title: channel.title,
         channelStatsSyncEnabled: channel.channelStatsSyncEnabled,
+        channelStatsHealth: channel.channelStatsHealth,
         hasMovement,
         avatar: channel.avatarPresentation,
         score,

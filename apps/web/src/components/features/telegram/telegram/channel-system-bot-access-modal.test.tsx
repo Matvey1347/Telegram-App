@@ -5,7 +5,31 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChannelSystemBotAccessModal,
   ChannelSystemBotBadge,
+  ChannelStatusBadges,
 } from "./channel-system-bot-access-modal";
+
+it("marks stale channel statistics only while automatic collection is enabled", () => {
+  const health = {
+    enabled: true,
+    status: "error",
+    lastSuccessAt: "2026-10-01T00:00:00Z",
+    ageDays: 10,
+    isStale: true,
+    autoSyncEnabled: true,
+    errorCode: "CHANNEL_STATS_FAILED",
+  } as const;
+  const { rerender } = render(
+    <ChannelStatusBadges archived={false} statsHealth={health} />,
+  );
+  expect(screen.getByText("Data stale")).toBeInTheDocument();
+  rerender(
+    <ChannelStatusBadges
+      archived={false}
+      statsHealth={{ ...health, autoSyncEnabled: false }}
+    />,
+  );
+  expect(screen.queryByText("Data stale")).not.toBeInTheDocument();
+});
 
 const { checkSystemBotAccess, pushToast } = vi.hoisted(() => ({
   checkSystemBotAccess: vi.fn(),
