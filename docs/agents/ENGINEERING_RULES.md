@@ -268,6 +268,7 @@ credentials). Never create test transactions, debts, subscriptions or categories
 in the owner's personal Groshly account: they distort the owner's real balances
 and debts. If a test record ever lands there, delete it by marker (`ZZ-*`)
 through the app, record the IDs and check that balances and debts reconcile.
+Agents sign in to prod Groshly as that account with `tools/agents/groshly-test-login.mjs`: [GROSHLY_TEST_LOGIN.md](GROSHLY_TEST_LOGIN.md).
 
 ## Runtime cost efficiency
 

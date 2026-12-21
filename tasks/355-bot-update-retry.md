@@ -4,7 +4,7 @@ title: Боты: повторная обработка упавших обнов
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 355
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-06
