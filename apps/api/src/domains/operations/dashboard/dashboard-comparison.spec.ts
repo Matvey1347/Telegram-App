@@ -265,6 +265,9 @@ describe('dashboard comparison', () => {
     });
     expect(result.periods[0].channels[0].metrics.unsubscribed).toBe(-21);
     expect(result.periods[0].channels[0].channelStatsSyncEnabled).toBe(false);
+    expect(result.periods[0].channels[0]).toMatchObject({
+      channelStatsHealth: { status: 'disabled' },
+    });
     expect(result.periods[0].overall).toMatchObject({
       unsubscribed: -24,
       reach24: 275,

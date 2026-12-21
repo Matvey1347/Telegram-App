@@ -36,6 +36,21 @@ const data = (cur: Record<string, object>, prev: Record<string, object>) =>
   }) as unknown as DashboardComparison;
 
 describe("DashboardChannelRating", () => {
+  it("uses the same stale statistics state as the channel list", () => {
+    const d = data({ a: {} }, { a: {} });
+    Object.assign(d.periods[0].channels[0], {
+      channelStatsHealth: {
+        status: "error",
+        lastSuccessAt: "2026-10-01T00:00:00Z",
+        ageDays: 10,
+        isStale: true,
+        autoSyncEnabled: true,
+        errorCode: "CHANNEL_STATS_FAILED",
+      },
+    });
+    render(<DashboardChannelRating data={d} />);
+    expect(screen.getByText(/channel data is stale/i)).toBeInTheDocument();
+  });
   it("lists a channel without any measurement last with the reason", () => {
     const d = data({ a: {} }, { a: {} });
     d.periods[0].from = "2026-12-01";

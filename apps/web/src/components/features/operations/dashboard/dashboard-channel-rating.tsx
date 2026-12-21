@@ -92,6 +92,11 @@ export function DashboardChannelRating({
                       {row.score ?? "—"}
                     </span>
                   </div>
+                  {row.channelStatsHealth?.autoSyncEnabled && row.channelStatsHealth.isStale ? (
+                    <p className="mt-2 text-xs text-amber-300">
+                      {text("Данные канала устарели", "Channel data is stale")}
+                    </p>
+                  ) : null}
                   {row.score != null && (
                     <div
                       className="mt-2 h-1.5 overflow-hidden rounded bg-neutral-800"
