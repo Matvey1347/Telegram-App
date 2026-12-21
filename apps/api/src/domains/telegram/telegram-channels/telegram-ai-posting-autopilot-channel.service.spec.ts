@@ -157,11 +157,14 @@ describe('AI Posting Autopilot channel execution', () => {
   );
 
   it.each([
-    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00'],
-    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00'],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — доброї ночі!', undefined],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — 🌙 доброї ночі!', undefined],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора й спокійної вам ночі!', undefined],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго вечора й тихої тобі ночі!', undefined],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброї ночі!', 'Доброго ранку!'],
   ])(
-    'schedules compatible postcards for %s and uses generation to recover a missing day card',
-    async (title, date, offset) => {
+    'schedules compatible postcards for %s on %s (%s), including %s',
+    async (title, date, offset, nightCaption, cardWish) => {
       const { service, prisma, calendar, publication, generator } = make();
       const kyivAt = (hours: string) => new Date(`${date}T${hours}:10:00${offset}`).toISOString();
       jest.useFakeTimers({ now: new Date(`${date}T00:00:00Z`) });
@@ -172,18 +175,20 @@ describe('AI Posting Autopilot channel execution', () => {
         prisma.telegramManagedPost.count.mockResolvedValue(150);
         const stock = [
           { id: 'legacy-photo', title: 'Гарного дня!', text: '' },
-          offset === '+02:00'
-            ? { id: 'mixed', text: 'Доброго вечора — доброї ночі!' }
-            : { id: 'mixed', text: 'Доброї ночі!', aiPostingGeneration: { modelUsage: {
-                cardWish: 'Доброго ранку!',
-                editorialMetadata: { rubric: { name: 'Доброго ранку' } },
-              } } },
+          {
+            id: 'mixed',
+            text: nightCaption,
+            aiPostingGeneration: cardWish ? { modelUsage: {
+              cardWish,
+              editorialMetadata: { rubric: { name: 'Доброго ранку' } },
+            } } : undefined,
+          },
           { id: 'morning', text: '', aiPostingGeneration: { modelUsage: {
             editorialMetadata: { rubric: { name: 'Ранковий привіт для своїх' } },
           } } },
           { id: 'occasion', text: 'З Днем матері!' },
           { id: 'day', text: offset === '+02:00' ? 'Гарного зимового дня!' : 'Гарного дня до самого вечора!' },
-          { id: 'evening', text: 'Затишного вечора!' },
+          { id: 'evening', text: 'Затишного вечора — ніч уже близько!' },
         ];
         prisma.telegramManagedPost.findMany
           .mockResolvedValueOnce([...stock].reverse())

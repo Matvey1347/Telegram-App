@@ -35,18 +35,17 @@ function jsonObject(value: Prisma.JsonValue | undefined) {
 }
 
 const nightWish =
-  /^(?:на )?добраніч|^(?:тиху|спокійну|мирну|гарну|затишну|добру) ніч|^(?:тихої|мирної|доброї|спокійної|гарної|затишної) ночі|^(?:солодких|добрих|гарних|спокійних) снів|^ніч(?:ні|на)?(?: |$)/u;
+  /^(?:(?:на )?добраніч|(?:тиху|спокійну|мирну|гарну|затишну|добру)(?: (?:вам|тобі))? ніч|(?:тихої|мирної|доброї|спокійної|гарної|затишної)(?: (?:вам|тобі))? ночі|(?:солодких|добрих|гарних|спокійних)(?: (?:вам|тобі))? снів)(?!\p{L})/u;
+
+function normalizeGreeting(part: string) {
+  return part.replace(/^[^\p{L}]+/u, '').replace(/\s+/gu, ' ').trim();
+}
 
 function greetingDaypart(value: string): Daypart | undefined {
   const greetings = value
     .toLowerCase()
     .split(/[!?.\n]+/u)
-    .map((part) =>
-      part
-        .replace(/^[^\p{L}]+/u, '')
-        .replace(/\s+/gu, ' ')
-        .trim(),
-    )
+    .map(normalizeGreeting)
     .filter(Boolean);
   const greeting = greetings[0] ?? '';
   const evening = /вечір|вечора|вечору/u.test(greeting);
@@ -57,7 +56,7 @@ function greetingDaypart(value: string): Daypart | undefined {
       (greeting
         .split(/\s*(?:\/|,|[-–—]|\s(?:та|й|і)\s)\s*/u)
         .slice(1)
-        .some((part) => nightWish.test(part)) ||
+        .some((part) => nightWish.test(normalizeGreeting(part))) ||
         nightWish.test(greetings[1] ?? '')))
   )
     return 'night';
@@ -70,6 +69,11 @@ function greetingDaypart(value: string): Daypart | undefined {
   if (/ранок|ранку|ранков/u.test(greeting)) return 'morning';
   if (evening) return 'evening';
   return undefined;
+}
+
+function rubricDaypart(value: string): Daypart | undefined {
+  return greetingDaypart(value) ??
+    (/^ніч(?:ні|на)?(?: |$)/u.test(normalizeGreeting(value.toLowerCase())) ? 'night' : undefined);
 }
 
 export function postcardRecoveryPlan(
@@ -92,7 +96,7 @@ export function postcardRecoveryPlan(
       return typeof id === 'string' &&
         typeof name === 'string' &&
         name !== HOLIDAY_POSTCARD_RUBRIC &&
-        greetingDaypart(name) === daypart
+        rubricDaypart(name) === daypart
         ? [id]
         : [];
     });
@@ -149,17 +153,17 @@ export async function matchAutopilotPostcardSlots(
       letteringDaypart === 'night' || captionDaypart === 'night'
         ? 'night'
         : (letteringDaypart ?? captionDaypart);
-    const rubricDaypart =
-      typeof rubric === 'string' ? greetingDaypart(rubric) : undefined;
+    const editorialDaypart =
+      typeof rubric === 'string' ? rubricDaypart(rubric) : undefined;
     // The saved greeting describes the image. An older explicit rubric can supply
     // missing evidence, but contradictory evidence leaves the draft in stock.
     const conflictingRubric =
       !letteringDaypart &&
       greeting &&
-      rubricDaypart &&
-      greeting !== rubricDaypart;
+      editorialDaypart &&
+      greeting !== editorialDaypart;
     if (conflictingRubric && greeting !== 'night') continue;
-    const daypart = greeting ?? rubricDaypart;
+    const daypart = greeting ?? editorialDaypart;
     if (daypart) stock[daypart].push(draft.id);
   }
   return slots.flatMap((slot) => {
