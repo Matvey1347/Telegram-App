@@ -54,7 +54,7 @@ function failureHarness(sendFails: (row: PostRow) => void, concurrent = false) {
     sourceId: post.sourceId,
     permissions: { canPostMessages: true },
   };
-  const transport = jest.fn().mockResolvedValue([123]);
+  const transport = jest.fn<Promise<number[]>, []>().mockResolvedValue([123]);
   let releaseFailure!: () => void;
   const failureGate = new Promise<void>((resolve) => {
     releaseFailure = resolve;

@@ -812,14 +812,14 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       { sourcesForChannel: jest.fn().mockResolvedValue([source]) } as never,
       { call: remote } as never,
       {
-        botTokenForSource: async () => 'test-only',
+        botTokenForSource: () => Promise.resolve('test-only'),
         botChatId: () => '-100123',
         mtprotoChannelReference: () => ({ telegramChatId: '-100123' }),
         isCapabilityStale: () => false,
         telegramMessageUrlsForPost: () => [],
       } as never,
       {
-        resolveInternalPostLinksForPublish: async () => marker,
+        resolveInternalPostLinksForPublish: () => Promise.resolve(marker),
         renderManagedPostText: () => ({
           textHtmlParts: [marker],
           publishMode: 'TEXT_ONLY',
@@ -827,7 +827,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       } as never,
       { createManagedPostRevision: jest.fn() } as never,
       { normalizePostGroupNumbering: jest.fn() } as never,
-      { persistImageUrls: async () => [] } as never,
+      { persistImageUrls: () => Promise.resolve([]) } as never,
       {
         restoreCustomEmojiAfterBotDelivery: jest
           .fn()
