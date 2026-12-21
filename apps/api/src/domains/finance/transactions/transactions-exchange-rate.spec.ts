@@ -54,9 +54,11 @@ function makeService(
       create: jest.fn().mockResolvedValue({ id: 'tx-1' }),
       update: jest.fn().mockResolvedValue({ id: 'tx-1' }),
     },
-    $queryRaw: jest.fn().mockResolvedValue([]),
     $executeRaw: jest.fn(),
     $executeRawUnsafe: jest.fn().mockResolvedValue(0),
+    $queryRaw: jest.fn(async () => [
+      { currency: (await prisma.account.findFirst()).currency },
+    ]),
     $transaction: jest
       .fn()
       .mockImplementation((cb: (c: never) => Promise<unknown>) =>

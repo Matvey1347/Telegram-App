@@ -59,6 +59,13 @@ same future instant; verify Telegram message IDs, accepted timestamps, placement
 statuses and notification status. Repeat with maintenance stalled and a channel
 permission failure. Do not create real public posts as an unsolicited test.
 
+## Parallel calls on one post
+
+A failure record never overwrites `PUBLISHED` (`status: { not: PUBLISHED }` on
+the write), so `deleteAt` and VP delivery confirmation survive a losing parallel
+call. A manual publish against another owner's live claim gets 409 before any
+write. The per-post claim stays atomic; nothing waits or queues.
+
 ## Durable recovery and remote uncertainty
 
 Each immediate send now has an immutable post/ordinal/payload/source identity.

@@ -1,4 +1,5 @@
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
+import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
 import {
   BadGatewayException, ConflictException, Injectable,
@@ -622,6 +623,7 @@ export class TelegramAiPostingGeneratorService {
               watermarkY: Number(generationConfig.channelAvatarWatermarkY ?? 100),
               watermarkOpacityPercent: Number(generationConfig.channelAvatarWatermarkOpacity) || 100,
               watermarkGlass: generationConfig.channelAvatarWatermarkGlass !== false,
+              watermarkLook: normalizeTelegramAiPostingWatermarkLook(generationConfig.channelAvatarWatermarkLook),
               context: publicationContext,
               mediaRunState,
               execute,

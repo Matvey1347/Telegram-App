@@ -263,15 +263,13 @@ describe('TelegramChannelsService characterization seams', () => {
       };
       const failureUpdate = jest
         .fn()
-        .mockRejectedValueOnce(new Error('database commit failed'))
-        .mockResolvedValueOnce({
-          ...post,
-          status: TelegramManagedPostStatus.FAILED,
-        });
+        .mockRejectedValueOnce(new Error('database commit failed'));
+      const failureUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
       const prisma = {
         telegramManagedPost: {
           findFirst: jest.fn().mockResolvedValue(post),
           update: failureUpdate,
+          updateMany: failureUpdateMany,
           findUnique: jest.fn(),
         },
         telegramChannel: {
@@ -330,8 +328,13 @@ describe('TelegramChannelsService characterization seams', () => {
       ).rejects.toEqual(new BadRequestException('database commit failed'));
 
       expect(publishPost).toHaveBeenCalledTimes(1);
-      expect(failureUpdate).toHaveBeenLastCalledWith({
-        where: { id: 'post', workspaceId: 'workspace', telegramChannelId: 'channel' },
+      expect(failureUpdateMany).toHaveBeenNthCalledWith(1, {
+        where: {
+          id: 'post',
+          workspaceId: 'workspace',
+          telegramChannelId: 'channel',
+          status: { not: TelegramManagedPostStatus.PUBLISHED },
+        },
         data: expect.objectContaining({
           status: TelegramManagedPostStatus.FAILED,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
