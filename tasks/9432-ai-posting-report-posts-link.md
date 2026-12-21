@@ -4,7 +4,7 @@ title: Отчёт автопилота в группе: «Канал — Пос�
 project: nexeloq
 stage: 3
 origin: owner
-status: in_progress
+status: accepting
 order: 9432
 depends: []
 links: чат владельца 2026-12-21

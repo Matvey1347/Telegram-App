@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
+import { IconButton } from "@/components/ui/buttons";
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { CurrencySettings, TelegramChannel } from "@/lib/api";
 import { telegramAdSalesApi, telegramChannelsApi } from "@/lib/api";
@@ -354,23 +355,18 @@ export function ChannelEconomicsEditor({
                 >
                   {product.isActive ? "Active" : "Disabled"}
                 </button>
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
                   onClick={() => setEditing(formatDraft(product))}
                   aria-label={`Edit ${displayName(product)}`}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                >
-                  <Pencil size={15} />
-                </button>
+                />
                 {!standardFormats.has(product.name.trim()) ? (
-                  <button
-                    type="button"
+                  <IconButton
+                    kind="delete"
+                    size="sm"
                     onClick={() => setDeleting(product)}
                     aria-label={`Delete ${displayName(product)}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-red-950/50 hover:text-red-300"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  />
                 ) : null}
               </div>
             ))}

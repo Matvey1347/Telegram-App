@@ -303,6 +303,11 @@ describe('AccountsService', () => {
       currency: 'USD',
     });
     const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ currency: 'USD', initialBalance: 0 }]),
+      transaction: { findFirst: jest.fn().mockResolvedValue(null) },
+      transfer: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramAdSalePayment: {
         findFirst: jest.fn().mockResolvedValue({ id: 'payment-1' }),
       },
@@ -316,7 +321,7 @@ describe('AccountsService', () => {
     );
     await expect(
       service.update('user-1', 'account-1', { currency: 'PLN' }),
-    ).rejects.toThrow('advertising payment history');
+    ).rejects.toThrow('movement history');
     expect(tx.telegramAdSalePayment.findFirst).toHaveBeenCalledWith({
       where: { workspaceId: 'workspace-1', accountId: 'account-1' },
       select: { id: true },
@@ -331,6 +336,12 @@ describe('AccountsService', () => {
       currency: 'USD',
     });
     const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ currency: 'PLN', initialBalance: 0 }]),
+      transaction: { findFirst: jest.fn().mockResolvedValue(null) },
+      transfer: { findFirst: jest.fn().mockResolvedValue(null) },
+      telegramAdSalePayment: { findFirst: jest.fn().mockResolvedValue(null) },
       account: {
         findFirst: jest.fn().mockResolvedValue({ currency: 'PLN' }),
         update: jest.fn(),

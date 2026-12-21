@@ -4,7 +4,7 @@ title: Перевести все кнопки «Редактировать»/«�
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 9429
 depends: [9428]
 links: чат владельца 2026-12-21
@@ -33,3 +33,12 @@ estimate: 4
 ## Рамки
 
 Серия небольших PR.
+
+## Итог
+
+Срез 1 (#1302): `template-card-actions`, `mutual-promotion-saved-post-card`, `unified-import-calendar-preview`.
+Срез 2: `channel-economics-editor`, `telegram-calendar-planner-format-settings` (иконочные кнопки удаления; тесты на имя и красный стиль).
+Остальные файлы из списка (`workspace-members-section`, `roles-workspace`, `ad-sales-sales-tab`, `ad-campaign-row-actions`, `ad-hypothesis-row-actions`,
+`cross-promotion-plan-card`, `promo-card`, `mutual-promotion-folder-card`, `bot-card-shell`, `telegram-network-card`,
+`telegram-channel-message-templates-modal`, `message-actions`) — только пункты меню с иконкой, по условию задачи не трогаем.
+Текстовые кнопки «Edit»/«Clear post» с иконкой остаются обычными `Button`.
