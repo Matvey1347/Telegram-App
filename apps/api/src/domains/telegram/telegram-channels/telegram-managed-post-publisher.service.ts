@@ -357,7 +357,10 @@ export class TelegramManagedPostPublisherService {
           resolvedText,
           mediaItems,
           renderLimits,
-          longTextMode,
+          post.scheduleMode === 'LOCAL' &&
+            post.publishMode === 'CAPTION_THEN_TEXT'
+            ? 'CAPTION_THEN_TEXT'
+            : longTextMode,
         );
       const {
         html,
