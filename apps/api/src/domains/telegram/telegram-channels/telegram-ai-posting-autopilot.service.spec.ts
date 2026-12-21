@@ -17,10 +17,10 @@ describe('TelegramAiPostingAutopilotService', () => {
   function setup(postingAutopilotEnabled = true) {
     const prisma = {
       telegramAiPostingSettings: { findMany: jest.fn().mockResolvedValue([row]), findFirst: jest.fn(), updateMany: jest.fn() },
-      telegramAiPostingAutopilotRun: { create: jest.fn().mockResolvedValue({ id: 'run' }), update: jest.fn(), deleteMany: jest.fn() },
+      telegramAiPostingAutopilotRun: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), create: jest.fn().mockResolvedValue({ id: 'run' }), update: jest.fn(), deleteMany: jest.fn() },
       telegramAiPostingAutopilotStage: { create: jest.fn() },
     };
-    const channel = { run: jest.fn().mockResolvedValue({ status: 'COMPLETED', generated: 2, scheduled: 1, errors: [], nextCheckHours: 2 }) };
+    const channel = { run: jest.fn<Promise<unknown>, [string, string, string, string]>().mockResolvedValue({ status: 'COMPLETED', generated: 2, scheduled: 1, errors: [], nextCheckHours: 2 }) };
     const moduleRef = {
       registerRequestByContextId: jest.fn(),
       resolve: jest.fn(async (token) => token === TelegramAiPostingAutopilotChannelService
@@ -50,6 +50,30 @@ describe('TelegramAiPostingAutopilotService', () => {
       data: expect.objectContaining({ autopilotLeaseOwner: null, autopilotNextRunAt: expect.any(Date) }),
     }));
     expect(notifications.emitCombinedRunSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts three preallocated channels concurrently under their existing run IDs', async () => {
+    const { service, prisma, channel } = setup();
+    const runIds = ['a', 'b', 'c'].map((letter) => 'manual-batch-' + letter.repeat(40));
+    prisma.telegramAiPostingSettings.findMany.mockResolvedValue(runIds.map((id, index) => ({
+      ...row, id, telegramChannelId: 'channel-' + index,
+      autopilotLastSummary: { batchRequest: { count: 1, runId: id } },
+    })));
+    prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 1 });
+    const allStarted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let started = 0;
+    channel.run.mockImplementation(async () => {
+      if (++started === 3) allStarted.resolve();
+      await release.promise;
+      return { status: 'COMPLETED', generated: 1, scheduled: 0, errors: [], nextCheckHours: 2 };
+    });
+    const pending = service.processDueBatch(3);
+    await allStarted.promise;
+    release.resolve();
+    await expect(pending).resolves.toMatchObject({ processed: 3, generated: 3, failed: 0 });
+    expect(channel.run.mock.calls.map((call) => call[2]).sort()).toEqual(runIds);
+    expect(prisma.telegramAiPostingAutopilotRun.create).not.toHaveBeenCalled();
   });
 
   it('never starts work when a second worker lost the lease claim', async () => {

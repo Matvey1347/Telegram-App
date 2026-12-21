@@ -1,3 +1,4 @@
+import { AUTOPILOT_BATCH_MAX_CENTS } from '../../operations/ai/ai-autopilot-batch-budget';
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
@@ -20,6 +21,9 @@ class SetAutopilotDto {
 }
 
 class RequestAutopilotBatchDto {
+  @IsString() batchId!: string;
+  @IsOptional() @IsBoolean() consolidateReport?: boolean;
+  @IsInt() @Min(1) @Max(AUTOPILOT_BATCH_MAX_CENTS) spendLimitCents!: number;
   @IsInt() @Min(1) @Max(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE) count!: number;
 }
 

@@ -39,9 +39,9 @@ export class AiUsageRetentionService {
     const budgetPeriods = await this.prisma.$executeRaw(Prisma.sql`
       WITH expired AS (
         SELECT b."id" FROM "AiBudgetPeriod" b WHERE b."periodEnd" < ${cutoff} AND b."reserved" = 0
-          AND NOT EXISTS (SELECT 1 FROM "AiOperation" o WHERE o."workspaceId" = b."workspaceId"
+          AND (b."period" = 'RUN' OR NOT EXISTS (SELECT 1 FROM "AiOperation" o WHERE o."workspaceId" = b."workspaceId"
             AND o."source" IN ('LOCAL_UNSYNCED', 'LOCAL_SYNCED')
-            AND o."createdAt" >= b."periodStart" AND o."createdAt" < b."periodEnd")
+            AND o."createdAt" >= b."periodStart" AND o."createdAt" < b."periodEnd"))
         ORDER BY b."periodEnd", b."id" LIMIT ${AI_RETENTION_BATCH_SIZE} FOR UPDATE SKIP LOCKED
       ) DELETE FROM "AiBudgetPeriod" WHERE "id" IN (SELECT "id" FROM expired) AND "reserved" = 0`);
     // UNKNOWN financial receipts survive, but their bounded output does not outlive

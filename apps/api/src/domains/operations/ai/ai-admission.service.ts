@@ -1,3 +1,4 @@
+import { AUTOPILOT_BATCH_RUN_PREFIX, reserveAutopilotBatchOperation } from './ai-autopilot-batch-budget';
 import { AI_POSTING_SEARCH_CALL_USD, AI_POSTING_SEARCH_MODEL, AI_POSTING_SEARCH_PROMPT_VERSION } from './ai-posting-image-search';
 import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
@@ -307,6 +308,16 @@ export class AiAdmissionService {
       if (!price) throw new ConflictException('AI_MODEL_UNPRICED');
       const reservedCost = reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
         .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
+      const runId = request.aiPosting?.autopilotRunId;
+      let autopilotBatchId: string | undefined;
+      if (runId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX)) {
+        // Image endpoints cannot enforce this token reservation; search can bill tool content.
+        if (request.category === 'TELEGRAM_POSTING_IMAGE' || request.postingImageSearch)
+          throw new ConflictException('AI_BATCH_BUDGET_PROVIDER_UNBOUNDED');
+        autopilotBatchId = await reserveAutopilotBatchOperation(
+          tx, request.workspaceId, request.aiPosting!.channelId, runId, reservedCost, new Date(),
+        );
+      }
       if (request.image && request.category === 'LEAD_AD_CLASSIFICATION') {
         // The existing workspace advisory lock also fences settlement and concurrent admissions.
         // Uncertain and still-running operations retain their entire reservation.
@@ -432,7 +443,7 @@ export class AiAdmissionService {
           aiPostingPublicationIndex: request.aiPosting?.publicationIndex,
           aiPostingAttempt: request.aiPosting?.attempt,
           aiPostingMode: request.aiPosting?.postingMode,
-          configurationSnapshot: config,
+          configurationSnapshot: autopilotBatchId ? { ...config, autopilotBatchId } : config,
           pricingSnapshot: request.postingImageSearch ? { ...price, webSearchCallUsd: AI_POSTING_SEARCH_CALL_USD } : price,
           pricingVersion: price.version,
           pricingEffectiveAt: new Date(price.effectiveAt),

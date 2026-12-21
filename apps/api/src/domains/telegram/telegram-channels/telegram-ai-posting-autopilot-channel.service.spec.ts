@@ -364,11 +364,26 @@ describe('AI Posting Autopilot channel execution', () => {
       .resolves.toMatchObject({ generated: 40, readyDrafts: 150, topUpPending: false });
   });
 
+  const batchRunId = 'manual-batch-' + 'a'.repeat(40);
+
+  it('drops a legacy unallocated batch without dispatching generation', async () => {
+    const { service, prisma, calendar, generator } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', mode: 'AUTOPILOT', draftExpirationDays: 60,
+      autopilotLastSummary: { batchRequest: { count: 10 } },
+    });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(145);
+    await expect(service.run('workspace', 'channel', 'run', 'worker'))
+      .resolves.toMatchObject({ generated: 0, errors: ['AI_BUDGET_OR_QUOTA'] });
+    expect(generator.generate).not.toHaveBeenCalled();
+  });
+
   it('generates exactly the requested ten drafts above the 150 cap in one batch and clears the request', async () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
-      autopilotLastSummary: { batchRequest: { count: 10 } },
+      autopilotLastSummary: { batchRequest: { count: 10, runId: batchRunId } },
     });
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     let stock = 145;
@@ -380,7 +395,7 @@ describe('AI Posting Autopilot channel execution', () => {
     });
     testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
       Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: `b-${index}` })) }));
-    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    const result = await service.run('workspace', 'channel', batchRunId, 'worker');
     expect(result).toMatchObject({ generated: 10, readyDrafts: 155, topUpPending: false, errors: [] });
     expect(result).not.toHaveProperty('batchRequest');
     expect(generator.generate).toHaveBeenCalledTimes(1);
@@ -388,7 +403,7 @@ describe('AI Posting Autopilot channel execution', () => {
     // The request is spent under the live lease before the paid call, so a crash or lost lease never repeats it.
     expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ autopilotLeaseOwner: 'worker', autopilotLeaseExpiresAt: { gt: expect.any(Date) } }),
-      data: { autopilotLastSummary: {} },
+      data: { autopilotLastSummary: {}, autopilotNextRunAt: expect.any(Date) },
     });
     expect(prisma.telegramAiPostingSettings.updateMany.mock.invocationCallOrder[0])
       .toBeLessThan(generator.generate.mock.invocationCallOrder[0]);
@@ -398,12 +413,12 @@ describe('AI Posting Autopilot channel execution', () => {
     const { service, prisma, calendar, generator } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
-      autopilotLastSummary: { batchRequest: { count: 10 } },
+      autopilotLastSummary: { batchRequest: { count: 10, runId: batchRunId } },
     });
     prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 0 });
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     prisma.telegramManagedPost.count.mockResolvedValue(145);
-    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ status: 'STOPPED', generated: 0 });
+    await expect(service.run('workspace', 'channel', batchRunId, 'worker')).resolves.toMatchObject({ status: 'STOPPED', generated: 0 });
     expect(generator.generate).not.toHaveBeenCalled();
   });
 
@@ -411,7 +426,7 @@ describe('AI Posting Autopilot channel execution', () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
-      autopilotLastSummary: { batchRequest: { count: 10 } },
+      autopilotLastSummary: { batchRequest: { count: 10, runId: batchRunId } },
     });
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     let stock = 145;
@@ -429,7 +444,7 @@ describe('AI Posting Autopilot channel execution', () => {
     let saved = 0;
     testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
       Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: `s-${saved++}` })) }));
-    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    const result = await service.run('workspace', 'channel', batchRunId, 'worker');
     expect(result.generated).toBe(10);
     const attempted = generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0);
     expect(generator.generate.mock.calls.length).toBeGreaterThan(1);
@@ -441,7 +456,7 @@ describe('AI Posting Autopilot channel execution', () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
-      autopilotLastSummary: { batchRequest: { count: 10 } },
+      autopilotLastSummary: { batchRequest: { count: 10, runId: batchRunId } },
     });
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     prisma.telegramManagedPost.count.mockResolvedValue(145);
@@ -452,7 +467,7 @@ describe('AI Posting Autopilot channel execution', () => {
     let saved = 0;
     testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
       Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: `s-${saved++}` })) }));
-    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    const result = await service.run('workspace', 'channel', batchRunId, 'worker');
     expect(generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0)).toBe(20);
     expect(result.generated).toBeGreaterThan(0);
     expect(result.generated).toBeLessThan(10);
@@ -462,14 +477,14 @@ describe('AI Posting Autopilot channel execution', () => {
     const { service, prisma, calendar, generator } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
-      autopilotLastSummary: { batchRequest: { count: 10 } },
+      autopilotLastSummary: { batchRequest: { count: 10, runId: batchRunId } },
     });
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     prisma.telegramManagedPost.count.mockResolvedValue(145);
     generator.generate.mockReset().mockImplementation((_u, _c, count: number) => Promise.resolve({
       generated: [], failures: Array.from({ length: count }, () => ({ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' })), runId: 't', version: 1,
     }));
-    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 0 });
+    await expect(service.run('workspace', 'channel', batchRunId, 'worker')).resolves.toMatchObject({ generated: 0 });
     expect(generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0)).toBeLessThanOrEqual(10);
   });
 

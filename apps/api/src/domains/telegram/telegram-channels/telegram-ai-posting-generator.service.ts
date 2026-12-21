@@ -1,3 +1,4 @@
+import { AUTOPILOT_BATCH_RUN_PREFIX } from '../../operations/ai/ai-autopilot-batch-budget';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -402,6 +403,9 @@ export class TelegramAiPostingGeneratorService {
         });
         if (!active) throw new TelegramAiPostingRunStopped();
       }
+      if (autopilotRunId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX) &&
+          request.aiPosting?.autopilotRunId !== autopilotRunId)
+        throw new ConflictException('AI_BATCH_BUDGET_CONTEXT_REQUIRED');
       return this.gateway.execute(request);
     }, assertActive);
     const invocationContext = {

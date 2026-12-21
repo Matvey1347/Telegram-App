@@ -1,4 +1,5 @@
-import { AUTOPILOT_LEASE_MS } from './telegram-ai-posting-autopilot-policy';
+import { AUTOPILOT_BATCH_RUN_PREFIX } from '../../operations/ai/ai-autopilot-batch-budget';
+import { AUTOPILOT_LEASE_MS, readAutopilotBatchRun } from './telegram-ai-posting-autopilot-policy';
 import {
   ConflictException,
   Injectable,
@@ -87,6 +88,8 @@ export class TelegramAiPostingAutopilotService {
         configurationVersion: true,
         autopilotNextRunAt: true,
         autopilotRetryOfRunId: true,
+        autopilotLastSummary: true,
+        updatedAt: true,
       },
     });
     const totals = {
@@ -120,7 +123,8 @@ export class TelegramAiPostingAutopilotService {
       }
     }
     const reports = new Map<string, { channelId: string; runId: string; result: Parameters<TelegramAiPostingAutopilotNotificationService['emitRunSummary']>[3] }[]>();
-    for (const row of due) {
+    const processRow = async (row: typeof due[number]) => {
+      const batch = readAutopilotBatchRun(row.autopilotLastSummary);
       const owner = randomUUID();
       let claim: { count: number };
       try {
@@ -130,6 +134,7 @@ export class TelegramAiPostingAutopilotService {
             autopilotEnabled: true,
             mode: { in: ['AUTOPILOT', 'REVIEW'] },
             autopilotNextRunAt: row.autopilotNextRunAt,
+            updatedAt: row.updatedAt,
             OR: [
               { autopilotLeaseExpiresAt: null },
               { autopilotLeaseExpiresAt: { lte: now } },
@@ -142,13 +147,24 @@ export class TelegramAiPostingAutopilotService {
         });
       } catch {
         totals.failed++;
-        continue;
+        return;
       }
-      if (!claim.count) continue;
+      if (!claim.count) return;
       totals.processed++;
       let run: { id: string } | null = null;
       try {
-        run = await this.prisma.telegramAiPostingAutopilotRun.create({
+        if (batch) {
+          const started = await this.prisma.telegramAiPostingAutopilotRun.updateMany({
+            where: {
+              id: batch.id, workspaceId: row.workspaceId, telegramChannelId: row.telegramChannelId,
+              trigger: 'MANUAL_BATCH', status: { in: ['QUEUED', 'RUNNING'] },
+            },
+            data: { status: 'RUNNING', currentStage: 'START' },
+          });
+          if (started.count) run = { id: batch.id };
+        }
+        // A missing reservation reaches the channel's fail-closed batch handling.
+        run ??= await this.prisma.telegramAiPostingAutopilotRun.create({
           data: {
             workspaceId: row.workspaceId,
             telegramChannelId: row.telegramChannelId,
@@ -178,7 +194,7 @@ export class TelegramAiPostingAutopilotService {
             },
           })
           .catch(() => undefined);
-        continue;
+        return;
       }
       try {
         const result = await this.processChannel(
@@ -187,6 +203,9 @@ export class TelegramAiPostingAutopilotService {
           run.id,
           owner,
         );
+        const runSummary = batch && run.id === batch.id
+          ? { ...result, batchId: batch.batchId, consolidateReport: batch.consolidateReport }
+          : result;
         totals.scheduled += result.scheduled;
         totals.generated += result.generated;
         if (result.status === 'STOPPED') {
@@ -200,10 +219,10 @@ export class TelegramAiPostingAutopilotService {
               status: 'STOPPED',
               currentStage: 'STOPPED',
               completedAt: new Date(),
-              summary: result,
+              summary: runSummary,
             },
           });
-          continue;
+          return;
         }
         const released = await this.prisma.telegramAiPostingSettings.updateMany(
           {
@@ -247,10 +266,10 @@ export class TelegramAiPostingAutopilotService {
                 status: 'STOPPED',
                 currentStage: 'STOPPED',
                 completedAt: new Date(),
-                summary: result,
+                summary: runSummary,
               },
             });
-            continue;
+            return;
           }
           throw new ConflictException('AI_POSTING_AUTOPILOT_LEASE_LOST');
         }
@@ -260,7 +279,7 @@ export class TelegramAiPostingAutopilotService {
             status: result.status,
             currentStage: 'COMPLETE',
             completedAt: new Date(),
-            summary: result,
+            summary: runSummary,
           },
         });
         if (result.generated || result.errors.length)
@@ -321,7 +340,12 @@ export class TelegramAiPostingAutopilotService {
           // Notification failure is separately recorded by its adapter when possible.
         }
       }
-    }
+    };
+    const manual = due.filter((row) => readAutopilotBatchRun(row.autopilotLastSummary));
+    for (let index = 0; index < manual.length; index += 3)
+      await Promise.all(manual.slice(index, index + 3).map(processRow));
+    for (const row of due)
+      if (!readAutopilotBatchRun(row.autopilotLastSummary)) await processRow(row);
     for (const [workspaceId, items] of reports)
       await this.notifications.emitCombinedRunSummary(workspaceId, items);
     return totals;
@@ -356,7 +380,8 @@ export class TelegramAiPostingAutopilotService {
       select: { id: true, status: true },
     });
     if (!run) throw new NotFoundException('Content Autopilot run not found');
-    if (!['FAILED', 'PARTIAL', 'CRITICAL_COVERAGE'].includes(run.status))
+    if (run.id.startsWith(AUTOPILOT_BATCH_RUN_PREFIX) ||
+        !['FAILED', 'PARTIAL', 'CRITICAL_COVERAGE'].includes(run.status))
       throw new ConflictException('AI_POSTING_AUTOPILOT_RUN_NOT_RETRYABLE');
     const result = await this.prisma.telegramAiPostingSettings.updateMany({
       where: {

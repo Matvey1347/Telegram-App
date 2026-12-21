@@ -41,6 +41,19 @@ export function readAutopilotBatchRequest(summary: unknown): number {
     : 0;
 }
 
+export function readAutopilotBatchRun(summary: unknown) {
+  const request = (summary as { batchRequest?: { runId?: unknown; resumeAt?: unknown; batchId?: unknown; consolidateReport?: unknown } } | null)?.batchRequest;
+  const id = request?.runId;
+  if (typeof id !== 'string' || !/^manual-batch-[a-f0-9]{40}$/.test(id)) return null;
+  const resumeAt = typeof request?.resumeAt === 'string' ? new Date(request.resumeAt) : null;
+  return {
+    id,
+    resumeAt: resumeAt && Number.isFinite(+resumeAt) ? resumeAt : null,
+    batchId: typeof request?.batchId === 'string' ? request.batchId : null,
+    consolidateReport: request?.consolidateReport === true,
+  };
+}
+
 type ChannelScope = { workspaceId: string; telegramChannelId: string };
 
 export async function readAutopilotCadence(

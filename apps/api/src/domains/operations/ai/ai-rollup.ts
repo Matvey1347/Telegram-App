@@ -1,3 +1,4 @@
+import { AUTOPILOT_BATCH_RUN_PREFIX, batchBudgetKey, batchGroupBudgetKey, validAutopilotBatchId } from './ai-autopilot-batch-budget';
 import { Prisma, type AiOperation } from '@prisma/client';
 import { budgetPeriods } from './ai-pricing';
 
@@ -74,6 +75,27 @@ export async function settleAiBuckets(
   operation: AiOperation,
   actualCost: Prisma.Decimal | null,
 ) {
+  const runId = operation.aiPostingAutopilotRunId;
+  if (runId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX)) {
+    const key = batchBudgetKey(operation.workspaceId, runId);
+    const overrun = actualCost?.gt(operation.reservedCost);
+    const data = {
+      reserved: { decrement: operation.reservedCost },
+      ...(actualCost !== null ? { spent: { increment: actualCost } } : {}),
+      ...(overrun ? { periodEnd: new Date() } : {}),
+    };
+    // Imported receipts carry the run ID; only the originating database has its run budget.
+    if (operation.source === 'LOCAL_SYNCED')
+      await tx.aiBudgetPeriod.updateMany({ where: key, data });
+    else
+      await tx.aiBudgetPeriod.update({ where: { workspaceId_scope_period_periodStart: key }, data });
+    const batchId = (operation.configurationSnapshot as { autopilotBatchId?: unknown } | null)?.autopilotBatchId;
+    if (overrun && validAutopilotBatchId(batchId))
+      await tx.aiBudgetPeriod.updateMany({
+        where: batchGroupBudgetKey(operation.workspaceId, batchId),
+        data: { periodEnd: new Date() },
+      });
+  }
   const scopes = [
     'WORKSPACE',
     operation.category,

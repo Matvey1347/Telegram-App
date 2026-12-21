@@ -1,3 +1,4 @@
+import { AUTOPILOT_BATCH_RUN_PREFIX } from './ai-autopilot-batch-budget';
 import {
   ForbiddenException,
   Injectable,
@@ -87,6 +88,8 @@ export class AiGateway {
         request.input,
         {
           ...admitted.config,
+          ...(admitted.operation.aiPostingAutopilotRunId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX)
+            ? { enforceInputTokenLimit: true } : {}),
           timeoutMs: Math.max(
             1,
             admitted.operation.deadlineAt.getTime() - Date.now(),

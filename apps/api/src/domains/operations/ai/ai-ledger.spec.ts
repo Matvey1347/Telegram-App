@@ -1,3 +1,4 @@
+import { batchBudgetKey, batchGroupBudgetKey } from './ai-autopilot-batch-budget';
 /* In-memory transport/transaction mocks intentionally implement only exercised Prisma/fetch branches. */
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call, @typescript-eslint/require-await */
 import { randomUUID } from 'node:crypto';
@@ -109,7 +110,13 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
         return { ...row };
       }),
     },
+    telegramAiPostingAutopilotRun: { findFirst: jest.fn() },
     aiBudgetPeriod: {
+      findUnique: jest.fn(async ({ where }) => buckets.get(JSON.stringify(where))),
+      updateMany: jest.fn(async ({ where, data }) => {
+        const row = buckets.get(JSON.stringify({ workspaceId_scope_period_periodStart: where }));
+        if (row && data.periodEnd) row.periodEnd = data.periodEnd;
+      }),
       upsert: jest.fn(async ({ where, create }) => {
         const key = JSON.stringify(where);
         if (!buckets.has(key))
@@ -125,6 +132,7 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
         const row = where.id
           ? buckets.get(where.id)
           : buckets.get(JSON.stringify(where));
+        if (data.periodEnd) row.periodEnd = data.periodEnd;
         if (data.reserved?.increment)
           row.reserved = row.reserved.add(data.reserved.increment);
         if (data.reserved?.decrement)
@@ -213,6 +221,59 @@ describe('AI locked admission and settlement', () => {
       productionHarness.request(),
     );
     expect(production.operation.source).toBe('PRODUCTION');
+  });
+
+  function manualBatch() {
+    const h = harness('PRODUCTION');
+    h.workspace.aiPostingUnlimited = true;
+    h.workspace.automaticEnabled = true;
+    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_TEXT'), {
+      enabled: true, automaticEnabled: true, maxInputTokens: 4000, maxOutputTokens: 1000,
+    });
+    const runId = 'manual-batch-' + 'a'.repeat(40);
+    const key = JSON.stringify({ workspaceId_scope_period_periodStart: batchBudgetKey('ws', runId) });
+    const bucket = { id: key, spent: decimal('0'), reserved: decimal('0'), periodEnd: new Date(Date.now() + 100000) };
+    const batchId = '01234567-89ab-4def-8123-456789abcdef';
+    const group = { periodEnd: bucket.periodEnd };
+    h.buckets.set(JSON.stringify({ workspaceId_scope_period_periodStart: batchGroupBudgetKey('ws', batchId) }), group);
+    h.tx.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({ summary: { spendLimitCents: 1, batchId } });
+    const request = () => ({
+      ...h.request(), mode: 'AUTOMATIC' as const, category: 'TELEGRAM_POSTING_TEXT' as const,
+      businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', autopilotRunId: runId, postingMode: 'AUTOMATIC' as const,
+        dailyBudget: null, monthlyBudget: null },
+    });
+    return { h, request, bucket, key, group };
+  }
+
+  it('requires a persisted allocation even on an unlimited workspace and refuses unbounded search', async () => {
+    const { h, request, bucket, key } = manualBatch();
+    await expect(h.admission.admit(request())).rejects.toThrow('AI_BATCH_BUDGET_UNAVAILABLE');
+    h.buckets.set(key, bucket);
+    await expect(h.admission.admit({
+      ...request(), category: 'TELEGRAM_POSTING_REVIEW', postingImageSearch: {},
+    })).rejects.toThrow('AI_BATCH_BUDGET_PROVIDER_UNBOUNDED');
+    expect(h.operations).toHaveLength(0);
+  });
+
+  it('shares one run reservation under concurrent calls and holds it for unknown outcomes', async () => {
+    const { h, request, bucket, key, group } = manualBatch();
+    h.buckets.set(key, bucket);
+    const [first, second] = await Promise.allSettled([h.admission.admit(request()), h.admission.admit(request())]);
+    expect(first.status).toBe('fulfilled');
+    expect(second).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: 'AI_BUDGET_EXHAUSTED' }) });
+    const [operation] = h.operations;
+    await expect(h.settlement.settle(operation, {
+      generationStarted: true, usage: null, errorCategory: 'TIMEOUT',
+      providerModel: null, providerRequestId: null,
+    })).resolves.toMatchObject({ status: 'UNKNOWN', actualCost: null });
+    await expect(h.admission.admit(request())).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+    expect(bucket.reserved.eq(operation.reservedCost)).toBe(true);
+    await h.settlement.reconcile('admin', operation.id, { actualCost: '0.009', evidence: 'provider:receipt' });
+    expect(bucket.spent.toString()).toBe('0.009');
+    expect(bucket.reserved.isZero()).toBe(true);
+    expect(+group.periodEnd).toBeLessThanOrEqual(Date.now());
+    await expect(h.admission.admit(request())).rejects.toThrow('AI_BATCH_BUDGET_UNAVAILABLE');
   });
 
   it('reserves and settles the image search call fee together with model tokens', async () => {

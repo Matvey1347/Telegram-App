@@ -39,7 +39,7 @@ export class ScheduledTaskExecutorService {
   readonly executors = {
     'telegram.ai_posting.autopilot': async () => {
       const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
-      const result = await autopilot.processDueBatch(1);
+      const result = await autopilot.processDueBatch(3);
       return { summary: `Processed ${result.processed} AI Posting channels; ${result.failed} failed.`, details: result };
     },
     'telegram.managed_posts.publish_due': async () => {

@@ -41,7 +41,7 @@ export class AiProvider {
   ) {}
   async execute(
     input: string,
-    config: AiCategoryConfiguration,
+    config: AiCategoryConfiguration & { enforceInputTokenLimit?: boolean },
     callerSignal?: AbortSignal,
     instructions?: string,
     image?: { mime: 'image/jpeg'; data: Buffer },
@@ -209,7 +209,7 @@ export class AiProvider {
         counted.body.input_tokens < 0
       )
         return empty('TOKEN_COUNT_INVALID');
-      if (!postingCategory && counted.body.input_tokens > config.maxInputTokens)
+      if ((!postingCategory || config.enforceInputTokenLimit) && counted.body.input_tokens > config.maxInputTokens)
         return empty('INPUT_TOKEN_LIMIT');
       if (controller.signal.aborted) return empty('ABORTED');
       generationStarted = true;

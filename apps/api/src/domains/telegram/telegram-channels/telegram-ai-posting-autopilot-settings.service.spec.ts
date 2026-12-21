@@ -1,4 +1,7 @@
+import { Prisma } from '@prisma/client';
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
+
+const allocation = { batchId: '01234567-89ab-4def-8123-456789abcdef', spendLimitCents: 200 };
 
 describe('AI Posting Autopilot activation', () => {
   function setup() {
@@ -9,6 +12,12 @@ describe('AI Posting Autopilot activation', () => {
       draftExpirationDays: 30,
     };
     const prisma = {
+      $executeRaw: jest.fn(),
+      $transaction: async (run: (tx: object) => unknown) => run(prisma),
+      aiBudgetPeriod: {
+        upsert: jest.fn().mockResolvedValue({ id: 'group', spent: new Prisma.Decimal(0), periodEnd: new Date(8640000000000000) }),
+        create: jest.fn(), update: jest.fn(),
+      },
       telegramChannel: {
         findFirst: jest.fn().mockResolvedValue({ id: 'channel' }),
       },
@@ -31,6 +40,7 @@ describe('AI Posting Autopilot activation', () => {
       },
       telegramAiPostingAutopilotRun: {
         findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn(), create: jest.fn(),
       },
       telegramManagedPost: {
         count: jest.fn().mockResolvedValueOnce(117).mockResolvedValue(112),
@@ -106,12 +116,19 @@ describe('AI Posting Autopilot activation', () => {
     );
   });
 
+  it('rejects a manual batch without an explicit allocation before changing settings', async () => {
+    const { service, prisma } = setup();
+    await expect(service.requestBatch('user', 'channel', { count: 10 }))
+      .rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
+    expect(prisma.telegramAiPostingSettings.updateMany).not.toHaveBeenCalled();
+  });
+
   it('queues an owner batch of ten drafts for the next run without touching the stock cap', async () => {
     const { service, prisma, auth } = setup();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', updatedAt: new Date('2026-12-20T20:00:00Z'), autopilotLastSummary: { topUpPending: false },
     });
-    await expect(service.requestBatch('user', 'channel', { count: 10 })).resolves.toEqual({ queued: true, count: 10 });
+    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 10 })).resolves.toMatchObject({ queued: true, count: 10, runId: expect.stringMatching(/^manual-batch-/) });
     expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         id: 'settings',
@@ -119,25 +136,43 @@ describe('AI Posting Autopilot activation', () => {
         OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: expect.any(Date) } }],
       }),
       data: {
-        autopilotLastSummary: { topUpPending: false, batchRequest: { count: 10 } },
+        autopilotLastSummary: { topUpPending: false, batchRequest: { count: 10, runId: expect.any(String), batchId: allocation.batchId, consolidateReport: false, resumeAt: null } },
         autopilotNextRunAt: expect.any(Date),
       },
     }));
     expect(auth.require.mock.calls).toEqual([['user', 'posts.manage'], ['user', 'operations.executeAi']]);
   });
 
+  it('rejects a channel allocation that would exceed the shared eight dollars', async () => {
+    const { service, prisma } = setup();
+    prisma.aiBudgetPeriod.upsert.mockResolvedValue({
+      id: 'group', spent: new Prisma.Decimal('6.01'), periodEnd: new Date(Date.now() + 100000),
+    });
+    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 10 }))
+      .rejects.toThrow('AI_BUDGET_EXHAUSTED');
+    expect(prisma.telegramAiPostingAutopilotRun.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a retry of the same channel and group before allocating again', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAiPostingAutopilotRun.findUnique.mockResolvedValue({ id: 'existing' });
+    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 10 }))
+      .rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_ALREADY_REQUESTED');
+    expect(prisma.aiBudgetPeriod.upsert).not.toHaveBeenCalled();
+  });
+
   it('rejects a batch outside 1..10, a disabled autopilot and a run in progress', async () => {
     const { service, prisma } = setup();
     for (const count of [0, 11, 2.5])
-      await expect(service.requestBatch('user', 'channel', { count })).rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_INVALID');
+      await expect(service.requestBatch('user', 'channel', { ...allocation, count })).rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_INVALID');
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue(null);
-    await expect(service.requestBatch('user', 'channel', { count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_DISABLED');
+    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_DISABLED');
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ id: 'settings', updatedAt: new Date(), autopilotLastSummary: { batchRequest: { count: 3 } } });
-    await expect(service.requestBatch('user', 'channel', { count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_PENDING');
+    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_PENDING');
     // A competing request or a finished run changed updatedAt between the read and the conditional write.
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ id: 'settings', updatedAt: new Date(), autopilotLastSummary: null });
     prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.requestBatch('user', 'channel', { count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
+    await expect(service.requestBatch('user', 'channel', { ...allocation, count: 10 })).rejects.toThrow('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
   });
 
   it('allows pausing and leaves generated drafts and reserved slots alone', async () => {

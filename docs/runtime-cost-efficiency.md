@@ -720,3 +720,7 @@ The existing 250-plan read still bounds the plan count, not JSON size. Missing o
 remain absent; album messages use their maximum and distinct observed
 placements are summed. Idle Neon and Railway baselines are unchanged;
 production resource measurements are pending.
+
+### Manual AI Posting refill allocations
+
+One explicit channel request creates one run and one run budget after claiming its share of a shared allocation. Each model admission reads the persisted run and its two budget rows and reserves the request under the existing workspace lock. Settlement adds one budget update, with a group update only on an overrun. Unknown charges retain the reservation. Three due channel requests can run in parallel. The group limit is tracked in USD cents and independent of channel and workspace settings. There is no new timer, poll, scan, or idle work. Existing retention removes expired run budgets with no unsettled reservations.

@@ -1,3 +1,11 @@
+import { createHash } from 'node:crypto';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
+import {
+  allocateAutopilotBatchBudget,
+  AUTOPILOT_BATCH_MAX_CENTS,
+  AUTOPILOT_BATCH_RUN_PREFIX,
+  validAutopilotBatchId,
+} from '../../operations/ai/ai-autopilot-batch-budget';
 import {
   ConflictException,
   Injectable,
@@ -99,43 +107,65 @@ export class TelegramAiPostingAutopilotSettingsService {
     return this.readState(scope);
   }
 
-  /** Queues one owner batch: the next autopilot run generates exactly `count` drafts, even above the stock cap, with one report. */
-  async requestBatch(userId: string, telegramChannelId: string, dto: { count: number }) {
+  /** Queues one manual refill with a fixed allocation outside the stock cap. */
+  async requestBatch(userId: string, telegramChannelId: string, dto: { count: number; batchId?: string; spendLimitCents?: number; consolidateReport?: boolean }) {
     const { workspaceId } = await this.authorization.require(userId, 'posts.manage');
     await this.authorization.require(userId, 'operations.executeAi');
     const scope = { workspaceId, telegramChannelId };
     await this.requireChannel(scope);
     const count = readAutopilotBatchRequest({ batchRequest: { count: dto.count } });
     if (!count) throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
-    const now = new Date();
-    const settings = await this.prisma.telegramAiPostingSettings.findFirst({
-      where: { ...scope, autopilotEnabled: true, mode: 'AUTOPILOT' },
-      select: { id: true, autopilotLastSummary: true, updatedAt: true },
-    });
-    if (!settings) throw new ConflictException('AI_POSTING_AUTOPILOT_DISABLED');
-    const previous = settings.autopilotLastSummary;
-    if (readAutopilotBatchRequest(previous))
-      throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_PENDING');
-    const queued = await this.prisma.telegramAiPostingSettings.updateMany({
-      where: {
-        id: settings.id,
-        // Version check: a run that finished or a competing request since the read changes updatedAt.
-        updatedAt: settings.updatedAt,
-        autopilotEnabled: true,
-        mode: 'AUTOPILOT',
-        OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: now } }],
-      },
-      data: {
-        autopilotLastSummary: {
-          ...(previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {}),
-          batchRequest: { count },
+    const { spendLimitCents, batchId } = dto;
+    if (!validAutopilotBatchId(batchId) ||
+        typeof spendLimitCents !== 'number' || !Number.isInteger(spendLimitCents) ||
+        spendLimitCents < 1 || spendLimitCents > AUTOPILOT_BATCH_MAX_CENTS)
+      throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
+    const runId = AUTOPILOT_BATCH_RUN_PREFIX + createHash('sha256')
+      .update(JSON.stringify([workspaceId, telegramChannelId, batchId])).digest('hex').slice(0, 40);
+    await this.prisma.$transaction(async (tx) => {
+      await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
+      if (await tx.telegramAiPostingAutopilotRun.findUnique({ where: { id: runId }, select: { id: true } }))
+        throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_ALREADY_REQUESTED');
+      const now = new Date();
+      const settings = await tx.telegramAiPostingSettings.findFirst({
+        where: { ...scope, autopilotEnabled: true, mode: 'AUTOPILOT' },
+        select: { id: true, autopilotLastSummary: true, updatedAt: true, configurationVersion: true, autopilotNextRunAt: true },
+      });
+      if (!settings) throw new ConflictException('AI_POSTING_AUTOPILOT_DISABLED');
+      const previous = settings.autopilotLastSummary;
+      if (readAutopilotBatchRequest(previous))
+        throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_PENDING');
+      const queued = await tx.telegramAiPostingSettings.updateMany({
+        where: {
+          id: settings.id,
+          // Version check: a run that finished or a competing request since the read changes updatedAt.
+          updatedAt: settings.updatedAt,
+          autopilotEnabled: true,
+          mode: 'AUTOPILOT',
+          OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: now } }],
         },
-        autopilotNextRunAt: now,
-      },
+        data: {
+          autopilotLastSummary: {
+            ...(previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {}),
+            batchRequest: {
+              count, runId, batchId, consolidateReport: dto.consolidateReport === true,
+              resumeAt: settings.autopilotNextRunAt?.toISOString() ?? null,
+            },
+          },
+          autopilotNextRunAt: now,
+        },
+      });
+      if (!queued.count) throw new ConflictException('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
+      await allocateAutopilotBatchBudget(tx, workspaceId, batchId, runId, spendLimitCents, now);
+      await tx.telegramAiPostingAutopilotRun.create({
+        data: {
+          id: runId, ...scope, settingsVersion: settings.configurationVersion,
+          trigger: 'MANUAL_BATCH', status: 'QUEUED', summary: { spendLimitCents, batchId, consolidateReport: dto.consolidateReport === true },
+        },
+      });
     });
-    if (!queued.count) throw new ConflictException('AI_POSTING_AUTOPILOT_RUN_IN_PROGRESS');
     notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
-    return { queued: true, count };
+    return { queued: true, count, runId };
   }
 
   private async requireChannel(scope: {

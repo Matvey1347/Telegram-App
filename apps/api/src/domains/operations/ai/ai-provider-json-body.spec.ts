@@ -1,4 +1,6 @@
-import { openAiJsonBody } from './ai-provider';
+import { AiProvider, openAiJsonBody } from './ai-provider';
+import { AiModelRegistry } from './ai-model-registry';
+
 
 describe('openAiJsonBody', () => {
   it('drops half of an emoji left by a length cut, which OpenAI rejects as invalid JSON', () => {
@@ -13,5 +15,24 @@ describe('openAiJsonBody', () => {
     expect(JSON.parse(body)).toEqual({
       input: [{ content: 'Листівка \nCALENDAR', keep: 'день 🌙', low: ' x' }],
     });
+  });
+});
+
+describe('AiProvider capped posting', () => {
+  it('makes only the token-count request when a posting prompt exceeds its reservation', async () => {
+    const registry = new AiModelRegistry();
+    const provider = new AiProvider({ key: () => 'test' } as never, registry);
+    const fetch = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ input_tokens: 101 })),
+    );
+    try {
+      await expect(provider.execute('topic', {
+        ...registry.category('TELEGRAM_POSTING_PLAN'), maxInputTokens: 100, enforceInputTokenLimit: true,
+      })).resolves.toMatchObject({ generationStarted: false, errorCategory: 'INPUT_TOKEN_LIMIT' });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toContain('/input_tokens');
+    } finally {
+      fetch.mockRestore();
+    }
   });
 });
