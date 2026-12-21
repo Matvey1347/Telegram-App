@@ -1,4 +1,4 @@
-import { AUTOPILOT_BATCH_RUN_PREFIX, CAPPED_AUTOPILOT_RESPONSES_MODEL, readOpenAutopilotBatch, reserveAutopilotBatchOperation } from './ai-autopilot-batch-budget';
+import { AUTOPILOT_BATCH_RUN_PREFIX, CAPPED_AUTOPILOT_INPUT_TOKEN_LIMIT, CAPPED_AUTOPILOT_RESPONSES_MODEL, readOpenAutopilotBatch, reserveAutopilotBatchOperation } from './ai-autopilot-batch-budget';
 import { AI_POSTING_SEARCH_CALL_USD, AI_POSTING_SEARCH_MODEL, AI_POSTING_SEARCH_PROMPT_VERSION } from './ai-posting-image-search';
 import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
@@ -340,12 +340,14 @@ export class AiAdmissionService {
         throw new ConflictException('AI_CONFIG_INVALID');
       const price = this.registry.price(config.modelId);
       if (!price) throw new ConflictException('AI_MODEL_UNPRICED');
-      const reservedCost = reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
-        .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
       const runId = request.aiPosting?.autopilotRunId;
+      const isCapped = runId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX) === true;
+      const inputTokenLimit = isCapped ? CAPPED_AUTOPILOT_INPUT_TOKEN_LIMIT : config.maxInputTokens;
+      const reservedCost = reservationCost(price, inputTokenLimit, config.maxOutputTokens)
+        .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
       const deadlineAt = new Date(now.getTime() + config.timeoutMs);
       let autopilotBatchId: string | undefined;
-      if (runId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX)) {
+      if (isCapped && runId) {
         // Image endpoints cannot enforce this token reservation; search can bill tool content.
         if (request.category === 'TELEGRAM_POSTING_IMAGE' || request.postingImageSearch)
           throw new ConflictException('AI_BATCH_BUDGET_PROVIDER_UNBOUNDED');
@@ -482,7 +484,7 @@ export class AiAdmissionService {
           aiPostingPublicationIndex: request.aiPosting?.publicationIndex,
           aiPostingAttempt: request.aiPosting?.attempt,
           aiPostingMode: request.aiPosting?.postingMode,
-          configurationSnapshot: autopilotBatchId ? { ...config, autopilotBatchId } : config,
+          configurationSnapshot: autopilotBatchId ? { ...config, autopilotBatchId, cappedBillingInputTokens: inputTokenLimit } : config,
           pricingSnapshot: request.postingImageSearch ? { ...price, webSearchCallUsd: AI_POSTING_SEARCH_CALL_USD } : price,
           pricingVersion: price.version,
           pricingEffectiveAt: new Date(price.effectiveAt),

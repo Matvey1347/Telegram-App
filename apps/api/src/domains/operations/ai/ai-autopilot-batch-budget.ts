@@ -8,6 +8,9 @@ export const AUTOPILOT_BATCH_BUDGETS = {
 export type AutopilotBatchBudgetPolicy = keyof typeof AUTOPILOT_BATCH_BUDGETS;
 export const AUTOPILOT_BATCH_RUN_PREFIX = 'manual-batch-';
 export const CAPPED_AUTOPILOT_RESPONSES_MODEL = 'gpt-5.4-mini-2026-03-17';
+// Reserve the documented full context as input, plus the requested output separately.
+// https://developers.openai.com/api/docs/models/gpt-5.4-mini
+export const CAPPED_AUTOPILOT_INPUT_TOKEN_LIMIT = 400_000;
 const BATCH_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const DAY_MS = 86_400_000;
 

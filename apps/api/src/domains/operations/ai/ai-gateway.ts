@@ -90,7 +90,6 @@ export class AiGateway {
           ...admitted.config,
           ...(admitted.operation.aiPostingAutopilotRunId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX)
             ? {
-                enforceInputTokenLimit: true,
                 dispatchDeadlineAt: admitted.operation.deadlineAt,
                 dispatchCapped: <T>(send: () => Promise<T>) =>
                   this.admission.dispatchCappedOperation(admitted.operation, request.autopilotLeaseOwner, send),

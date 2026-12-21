@@ -19,7 +19,7 @@ describe('openAiJsonBody', () => {
 });
 
 describe('AiProvider capped posting', () => {
-  it('makes only the token-count request when a posting prompt exceeds its reservation', async () => {
+  it('keeps the existing input-token check for lead classification', async () => {
     const registry = new AiModelRegistry();
     const provider = new AiProvider({ key: () => 'test' } as never, registry);
     const fetch = jest.spyOn(global, 'fetch').mockResolvedValue(
@@ -27,7 +27,7 @@ describe('AiProvider capped posting', () => {
     );
     try {
       await expect(provider.execute('topic', {
-        ...registry.category('TELEGRAM_POSTING_PLAN'), maxInputTokens: 100, enforceInputTokenLimit: true,
+        ...registry.category('LEAD_AD_CLASSIFICATION'), maxInputTokens: 100,
       })).resolves.toMatchObject({ generationStarted: false, errorCategory: 'INPUT_TOKEN_LIMIT' });
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(String(fetch.mock.calls[0][0])).toContain('/input_tokens');
@@ -36,21 +36,43 @@ describe('AiProvider capped posting', () => {
     }
   });
 
-  it('does not send generation when the lease deadline passes during token counting', async () => {
+  it('dispatches bounded vision without a separate input-token request', async () => {
+    const registry = new AiModelRegistry();
+    const provider = new AiProvider({ key: () => 'test' } as never, registry);
+    const fetch = jest.spyOn(global, 'fetch').mockResolvedValue(Response.json({
+      model: 'gpt-5.4-mini-2026-03-17', status: 'completed',
+      usage: { input_tokens: 500, output_tokens: 20 },
+      output: [{ content: [{ type: 'output_text', text: '{"reply":"Photo reviewed"}' }] }],
+    }));
+    try {
+      await expect(provider.execute('topic', {
+        ...registry.category('TELEGRAM_POSTING_REVIEW'),
+        dispatchCapped: (send) => send(),
+      }, undefined, undefined, { mime: 'image/jpeg', data: Buffer.from([255, 216, 255, 1]) }))
+        .resolves.toMatchObject({ generationStarted: true, errorCategory: null });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toMatch(/\/responses$/);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it('does not send any provider request when the lease expires while waiting for the dispatch lock', async () => {
     const registry = new AiModelRegistry();
     const provider = new AiProvider({ key: () => 'test' } as never, registry);
     const now = Date.now();
     const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
-    const fetch = jest.spyOn(global, 'fetch').mockImplementation(async () => {
-      clock.mockReturnValue(now + 100);
-      return new Response(JSON.stringify({ input_tokens: 10 }));
-    });
+    const fetch = jest.spyOn(global, 'fetch');
     try {
       await expect(provider.execute('topic', {
-        ...registry.category('TELEGRAM_POSTING_PLAN'), enforceInputTokenLimit: true,
+        ...registry.category('TELEGRAM_POSTING_PLAN'),
         dispatchDeadlineAt: new Date(now + 100),
-      })).resolves.toMatchObject({ generationStarted: false, errorCategory: 'TIMEOUT' });
-      expect(fetch).toHaveBeenCalledTimes(1);
+        dispatchCapped: (send) => {
+          clock.mockReturnValue(now + 100);
+          return send();
+        },
+      })).resolves.toMatchObject({ generationStarted: false, errorCategory: 'AI_BATCH_BUDGET_DISPATCH_EXPIRED' });
+      expect(fetch).not.toHaveBeenCalled();
     } finally {
       fetch.mockRestore();
       clock.mockRestore();

@@ -67,11 +67,11 @@ export class AiSettlementService {
         : outcome.webSearchCalls === undefined || !tokenCost ? null
           : tokenCost.plus(new Prisma.Decimal(price.webSearchCallUsd).mul(outcome.webSearchCalls));
       const knownNotSent = !outcome.generationStarted;
-      const snapshot = fresh.configurationSnapshot as { maxInputTokens?: number; maxOutputTokens?: number } | null;
+      const snapshot = fresh.configurationSnapshot as { cappedBillingInputTokens?: number; maxInputTokens?: number; maxOutputTokens?: number } | null;
       const exceededProviderBounds = !knownNotSent &&
         fresh.aiPostingAutopilotRunId?.startsWith(AUTOPILOT_BATCH_RUN_PREFIX) &&
         ((outcome.providerModel !== null && !modelCompatible) ||
-          (outcome.usage?.inputTokens ?? 0) > (snapshot?.maxInputTokens ?? 0) ||
+          (outcome.usage?.inputTokens ?? 0) > (snapshot?.cappedBillingInputTokens ?? snapshot?.maxInputTokens ?? 0) ||
           (outcome.usage?.outputTokens ?? 0) > (snapshot?.maxOutputTokens ?? 0));
       if (exceededProviderBounds && !actualCost?.gt(fresh.reservedCost))
         await closeAutopilotBatchGroup(tx, fresh);

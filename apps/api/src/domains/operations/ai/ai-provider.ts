@@ -42,7 +42,6 @@ export class AiProvider {
   async execute(
     input: string,
     config: AiCategoryConfiguration & {
-      enforceInputTokenLimit?: boolean;
       dispatchDeadlineAt?: Date;
       dispatchCapped?: <T>(send: () => Promise<T>) => Promise<T>;
     },
@@ -69,6 +68,8 @@ export class AiProvider {
     try {
       if (controller.signal.aborted) return empty('ABORTED');
       if (config.dispatchDeadlineAt && config.dispatchDeadlineAt.getTime() <= Date.now()) return empty('TIMEOUT');
+      if (config.dispatchCapped && (postingImageSearch || config.category === 'TELEGRAM_POSTING_IMAGE'))
+        return empty('AI_BATCH_BUDGET_PROVIDER_UNBOUNDED');
       if (postingImageSearch) {
         generationStarted = true;
         const response = await this.post('', postingImageSearchPayload(config.modelId, input, postingImageSearch.domain), controller.signal);
@@ -193,29 +194,31 @@ export class AiProvider {
         },
         max_output_tokens: config.maxOutputTokens,
       };
-      const counted = await this.post(
-        '/input_tokens',
-        {
-          model: payload.model,
-          input: payload.input,
-          ...(instructions ? { instructions } : {}),
-          tools: payload.tools,
-          text: payload.text,
-          reasoning: payload.reasoning,
-          truncation: payload.truncation,
-        },
-        controller.signal,
-      );
-      if (!counted.ok)
-        return empty(`TOKEN_COUNT_${this.failure(counted.status)}`);
-      if (
-        typeof counted.body.input_tokens !== 'number' ||
-        !Number.isSafeInteger(counted.body.input_tokens) ||
-        counted.body.input_tokens < 0
-      )
-        return empty('TOKEN_COUNT_INVALID');
-      if ((!postingCategory || config.enforceInputTokenLimit) && counted.body.input_tokens > config.maxInputTokens)
-        return empty('INPUT_TOKEN_LIMIT');
+      if (!config.dispatchCapped) {
+        const counted = await this.post(
+          '/input_tokens',
+          {
+            model: payload.model,
+            input: payload.input,
+            ...(instructions ? { instructions } : {}),
+            tools: payload.tools,
+            text: payload.text,
+            reasoning: payload.reasoning,
+            truncation: payload.truncation,
+          },
+          controller.signal,
+        );
+        if (!counted.ok)
+          return empty(`TOKEN_COUNT_${this.failure(counted.status)}`);
+        if (
+          typeof counted.body.input_tokens !== 'number' ||
+          !Number.isSafeInteger(counted.body.input_tokens) ||
+          counted.body.input_tokens < 0
+        )
+          return empty('TOKEN_COUNT_INVALID');
+        if (!postingCategory && counted.body.input_tokens > config.maxInputTokens)
+          return empty('INPUT_TOKEN_LIMIT');
+      }
       if (controller.signal.aborted) return empty('ABORTED');
       if (config.dispatchDeadlineAt && config.dispatchDeadlineAt.getTime() <= Date.now()) return empty('TIMEOUT');
       const dispatch = () => {

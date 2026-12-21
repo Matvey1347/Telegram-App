@@ -237,7 +237,7 @@ describe('AI locked admission and settlement', () => {
     const batchId = '01234567-89ab-4def-8123-456789abcdef';
     const group = { periodEnd: bucket.periodEnd };
     h.buckets.set(JSON.stringify({ workspaceId_scope_period_periodStart: batchGroupBudgetKey('ws', batchId) }), group);
-    h.tx.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({ summary: { spendLimitCents: 1, batchId } });
+    h.tx.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({ summary: { spendLimitCents: 70, batchId } });
     const request = () => ({
       ...h.request(), mode: 'AUTOMATIC' as const, category: 'TELEGRAM_POSTING_TEXT' as const,
       businessObjectId: 'channel', autopilotLeaseOwner: 'worker',
@@ -289,14 +289,15 @@ describe('AI locked admission and settlement', () => {
     expect(first.status).toBe('fulfilled');
     expect(second).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: 'AI_BUDGET_EXHAUSTED' }) });
     const [operation] = h.operations;
+    expect(operation.reservedCost.toString()).toBe('0.3045');
     await expect(h.settlement.settle(operation, {
       generationStarted: true, usage: null, errorCategory: 'TIMEOUT',
       providerModel: null, providerRequestId: null,
     })).resolves.toMatchObject({ status: 'UNKNOWN', actualCost: null });
     await expect(h.admission.admit(request())).rejects.toThrow('AI_BUDGET_EXHAUSTED');
     expect(bucket.reserved.eq(operation.reservedCost)).toBe(true);
-    await h.settlement.reconcile('admin', operation.id, { actualCost: '0.009', evidence: 'provider:receipt' });
-    expect(bucket.spent.toString()).toBe('0.009');
+    await h.settlement.reconcile('admin', operation.id, { actualCost: '0.305', evidence: 'provider:receipt' });
+    expect(bucket.spent.toString()).toBe('0.305');
     expect(bucket.reserved.isZero()).toBe(true);
     expect(+group.periodEnd).toBeLessThanOrEqual(Date.now());
     await expect(h.admission.admit(request())).rejects.toThrow('AI_BATCH_BUDGET_UNAVAILABLE');

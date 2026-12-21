@@ -14,8 +14,8 @@ const integration = connectionString ? describe : describe.skip;
 
 integration('manual Autopilot batch allocations in PostgreSQL', () => {
   it.each([
-    { total: '8', slice: 300, count: 10, spentBeforeCall: '2.2395', approved: false },
-    { total: '9', slice: 900, count: 80, spentBeforeCall: '7.8645', approved: true },
+    { total: '8', slice: 300, count: 10, spentBeforeCall: '1.9455', approved: false },
+    { total: '9', slice: 900, count: 80, spentBeforeCall: '7.5705', approved: true },
   ])('accounts for $$total of permitted slices and guards paid dispatch', async ({
     total, slice, count, spentBeforeCall, approved,
   }) => {
@@ -74,7 +74,7 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       });
       expect(group.spent.toString()).toBe(total);
 
-      // Leave exactly $0.0105 available under the persisted dispatch ceiling.
+      // Leave exactly one full-context reservation of $0.3045 available.
       const run = await prisma.telegramAiPostingAutopilotRun.findFirstOrThrow({
         where: { workspaceId, telegramChannelId: channelId },
       });
@@ -132,15 +132,12 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
       });
       const admitted = admissions.find((entry) => entry.status === 'fulfilled')!.value;
       const provider = new AiProvider({ key: () => 'test' } as never, registry);
-      const fetch = jest.spyOn(global, 'fetch').mockImplementationOnce(async () => {
-        if (!approved) await prisma.$transaction(async (tx) => {
-          await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
-          await tx.aiBudgetPeriod.update({ where: { id: group.id }, data: { periodEnd: new Date() } });
-        });
-        return Response.json({ input_tokens: 8000 });
-      }).mockImplementationOnce(async (_url, init) => {
+      expect(admitted.operation.reservedCost.toString()).toBe('0.3045');
+      const fetch = jest.spyOn(global, 'fetch').mockImplementationOnce(async (url, init) => {
+        expect(String(url)).toMatch(/\/responses$/);
         expect(JSON.parse(String(init?.body))).toMatchObject({
           model: 'gpt-5.4-mini-2026-03-17', max_output_tokens: 1000, tools: [], service_tier: 'default',
+          truncation: 'disabled', reasoning: { effort: 'none' },
         });
         return Response.json({
           model: 'gpt-5.4-mini-2026-03-17', status: 'completed',
@@ -148,18 +145,31 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
           output: [{ content: [{ type: 'output_text', text: '{"reply":"Caption"}' }] }],
         });
       });
+      const execute = () => provider.execute('caption', {
+        ...admitted.config,
+        dispatchDeadlineAt: admitted.operation.deadlineAt,
+        dispatchCapped: (send) => worker().dispatchCappedOperation(admitted.operation, originalOwner, send),
+      });
       try {
-        const outcome = await provider.execute('caption', {
-          ...admitted.config, enforceInputTokenLimit: true,
-          dispatchDeadlineAt: admitted.operation.deadlineAt,
-          dispatchCapped: (send) => worker().dispatchCappedOperation(admitted.operation, originalOwner, send),
-        });
+        let dispatch: ReturnType<typeof execute>;
+        if (approved) {
+          dispatch = execute();
+        } else {
+          // Race a dispatch that already reserved its cost against closure under the same lock.
+          ({ dispatch } = await prisma.$transaction(async (tx) => {
+            await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
+            const waiting = execute();
+            await tx.aiBudgetPeriod.update({ where: { id: group.id }, data: { periodEnd: new Date() } });
+            return { dispatch: waiting };
+          }));
+        }
+        const outcome = await dispatch;
         const settled = await new AiSettlementService(prisma as never, {} as never)
           .settle(admitted.operation, outcome);
-        expect(fetch).toHaveBeenCalledTimes(approved ? 2 : 1);
+        expect(fetch).toHaveBeenCalledTimes(approved ? 1 : 0);
         if (approved) {
           expect(settled.actualCost?.toString()).toBe('0.0105');
-          expect(settled.actualCost?.eq(settled.reservedCost)).toBe(true);
+          expect(settled.reservedCost.minus(settled.actualCost!).toString()).toBe('0.294');
         } else {
           expect(settled).toMatchObject({ pricingStatus: 'NOT_SENT', errorCategory: 'AI_BATCH_BUDGET_UNAVAILABLE' });
           expect(settled.actualCost).toBeNull();
