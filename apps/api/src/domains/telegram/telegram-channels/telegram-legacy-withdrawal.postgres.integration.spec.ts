@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, WorkspaceRole } from '@prisma/client';
 import { Api, type TelegramClient } from 'telegram';
+import { BinaryReader } from 'telegram/extensions';
 import { ChatAdminRequiredError } from 'telegram/errors';
 import { returnBigInt } from 'telegram/Helpers';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
@@ -256,21 +257,32 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
                 date: 1,
                 seq: 1,
               });
-            return new Api.UpdateShort({
+            const update = deletion(
+              scenario === 'partial ACK'
+                ? [812]
+                : scenario === 'duplicate acknowledged ID'
+                  ? [812, 813, 812]
+                  : [812, 813],
+              scenario === 'publication mapping'
+                ? [901, 902]
+                : scenario === 'empty publication mapping'
+                  ? []
+                  : undefined,
+            );
+            const batch = {
+              updates: [update],
+              users: [],
+              chats: [],
               date: 1,
-              update: deletion(
-                scenario === 'partial ACK'
-                  ? [812]
-                  : scenario === 'duplicate acknowledged ID'
-                    ? [812, 813, 812]
-                    : [812, 813],
-                scenario === 'publication mapping'
-                  ? [901, 902]
-                  : scenario === 'empty publication mapping'
-                    ? []
-                    : undefined,
-              ),
-            });
+              seq: 1,
+            };
+            const response =
+              scenario === 'exact ACK with old DELETE arriving later'
+                ? new Api.UpdatesCombined({ ...batch, seqStart: 1 })
+                : scenario === 'readback fails after ACK'
+                  ? new Api.Updates(batch)
+                  : new Api.UpdateShort({ date: batch.date, update });
+            return new BinaryReader(response.getBytes()).tgReadObject();
           },
         };
         const connect = () => {
@@ -660,13 +672,12 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
               /^native-cancel:operator:/,
             ),
           });
-          expect(
-            (
-              await db.telegramManagedPostLegacyWithdrawal.findUniqueOrThrow({
-                where: { postId: post.id },
-              })
-            ).evidence,
-          ).toMatchObject({
+          await expect(execute()).rejects.toMatchObject({ status: 409 });
+          const journal =
+            await db.telegramManagedPostLegacyWithdrawal.findUniqueOrThrow({
+              where: { postId: post.id },
+            });
+          expect(journal.evidence).toMatchObject({
             outcome:
               scenario === 'definitive rejection'
                 ? 'REJECTED'
@@ -674,7 +685,20 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
                   ? 'ACKED'
                   : 'DISPATCHING',
           });
-          await expect(execute()).rejects.toMatchObject({ status: 409 });
+          if (scenario === 'old DELETE wins') {
+            expect(queue.size).toBe(0);
+            expect(journal.evidence).not.toHaveProperty('receipt');
+            expect(
+              await db.telegramManagedPost.findUniqueOrThrow({
+                where: { id: post.id },
+              }),
+            ).toMatchObject({
+              sourceType: 'MTPROTO',
+              scheduleMode: 'TELEGRAM_NATIVE',
+              deliveryClaimOwner: journal.owner,
+              botApiConversionIntent: { sourceId: 'bot' },
+            });
+          }
           expect(newAttempts).toBe(1);
           return;
         }

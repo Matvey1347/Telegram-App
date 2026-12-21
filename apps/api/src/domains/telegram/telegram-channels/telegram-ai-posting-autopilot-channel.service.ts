@@ -20,6 +20,7 @@ import {
   autopilotRestartThreshold,
   readAutopilotStockTarget,
   usesAutopilotBotApi,
+  usesAutopilotStockOnly,
   autopilotReadyDraftWhere,
   readAutopilotBatchRequest,
   autopilotContentSlots,
@@ -142,6 +143,7 @@ export class TelegramAiPostingAutopilotChannelService {
     summary.channelTitle = channel?.title ?? '';
     const configuration = settings.configuration;
     const autopilotScheduleViaBot = usesAutopilotBotApi(configuration);
+    const stockOnly = usesAutopilotStockOnly(configuration);
     if (!actor) throw new Error('AI_POSTING_WORKSPACE_MEMBER_REQUIRED');
     if (!cadence.weeklySlotsMax) {
       summary.status = 'FAILED';
@@ -298,7 +300,7 @@ export class TelegramAiPostingAutopilotChannelService {
     };
 
     if (matchStock) await fill(slots);
-    const editorialGaps = dailyEditorial
+    const editorialGaps = dailyEditorial && !stockOnly
       ? slots.filter(({ scheduledAt }) => !attemptedSlots.has(scheduledAt))
       : [];
     const editorialTargets = editorialGaps.flatMap(({ scheduledAt }) => {
@@ -309,17 +311,18 @@ export class TelegramAiPostingAutopilotChannelService {
       ? slots.filter(({ scheduledAt }) => !attemptedSlots.has(scheduledAt))
       : [];
     const scheduledBeforeRecovery = summary.scheduled;
-    const recoveryPlan = postcardRecoveryPlan(settings.configuration, postcardGaps);
+    const recoveryPlan = stockOnly ? [] : postcardRecoveryPlan(settings.configuration, postcardGaps);
     const resumeTopUp =
       !!previous &&
       typeof previous === 'object' &&
       !Array.isArray(previous) &&
       previous.topUpPending === true &&
       readyBefore < targetReadyDrafts + slots.length;
-    const batchRequest = reviewOnly ? 0 : readAutopilotBatchRequest(previous);
-    const needsStockRefill =
+    const batchRequest = reviewOnly || stockOnly ? 0 : readAutopilotBatchRequest(previous);
+    const needsStockRefill = !stockOnly && (
       resumeTopUp ||
-      readyBefore < autopilotRestartThreshold(targetReadyDrafts) + slots.length;
+      readyBefore < autopilotRestartThreshold(targetReadyDrafts) + slots.length
+    );
     const needsRefill = batchRequest > 0 ||
       (editorialGaps.length ? editorialTargets.length > 0
         : postcardGaps.length ? recoveryPlan.length > 0 : needsStockRefill);
@@ -370,8 +373,8 @@ export class TelegramAiPostingAutopilotChannelService {
           const targets = (batchRequest === 0 ? recoveryPlan : []).values();
           // A failed draft still consumes a slot in this refill's generation budget.
           for (let attempted = 0; attempted < amount; ) {
-            const current = await lease();
-            if (!current) {
+            const current = await lease(true);
+            if (!current || usesAutopilotStockOnly(current.configuration)) {
               stopped = true;
               break;
             }
@@ -537,7 +540,7 @@ export class TelegramAiPostingAutopilotChannelService {
       : summary.errors.length
       ? 6
       : !reviewOnly &&
-          (summary.readyDrafts < autopilotRestartThreshold(targetReadyDrafts) ||
+          ((!stockOnly && summary.readyDrafts < autopilotRestartThreshold(targetReadyDrafts)) ||
             summary.topUpPending ||
             summary.refillThrough !== null)
         ? 2

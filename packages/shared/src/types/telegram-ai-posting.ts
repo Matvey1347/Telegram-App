@@ -225,6 +225,7 @@ export type TelegramAiPostingAutopilotState = {
   lastError: string | null;
   activeStage: string | null;
   automaticGenerationAvailable: boolean;
+  stockOnly?: boolean;
   weeklySlotsMin: number;
   weeklySlotsMax: number;
   drafts: number;

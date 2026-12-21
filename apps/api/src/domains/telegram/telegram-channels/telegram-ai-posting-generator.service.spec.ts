@@ -1,5 +1,6 @@
 import { BadGatewayException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
+import { TelegramAiPostingRunStopped } from './telegram-ai-posting-progress';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
@@ -17,6 +18,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('ws-1'),
   };
   const prisma = {
+    $queryRaw: jest.fn(),
     $executeRaw: jest.fn().mockResolvedValue(0),
     telegramChannel: { findFirst: jest.fn() },
     channelAvatarEmojiAsset: { findMany: jest.fn() },
@@ -268,6 +270,42 @@ describe('TelegramAiPostingGeneratorService', () => {
     );
     expect(approved.publications[0].status).toBe('APPROVED');
   });
+
+  it.each(['during admission', 'at paid dispatch', 'after planning'])(
+    'blocks new provider requests when stock-only is enabled %s',
+    async (switchAt) => {
+      let stockOnly = false;
+      prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
+      prisma.telegramAiPostingSettings.findFirst.mockImplementation(async () => ({
+        configuration: { language: 'en', imageMode: 'ai', autopilotStockOnly: stockOnly },
+        configurationVersion: 1,
+      }));
+      sources.collect.mockResolvedValue({
+        editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+        sourceContexts: [], imageCandidates: [], sourceRefs: [],
+      });
+      planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+      prisma.$queryRaw.mockImplementation(async () => [{ configuration: { autopilotStockOnly: stockOnly } }]);
+      const dispatched: string[] = [];
+      gateway.execute.mockImplementation(async ({ category }, beforeDispatch, fencePaidDispatch) => {
+        if (switchAt === 'during admission') stockOnly = true;
+        await beforeDispatch?.();
+        if (switchAt === 'at paid dispatch') stockOnly = true;
+        return fencePaidDispatch(async () => {
+          dispatched.push(category);
+          stockOnly = true;
+          return {
+            operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+            result: { reply: '{"topics":["How authors find their voice"]}' },
+          };
+        });
+      });
+
+      await expect(service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot'))
+        .rejects.toThrow(TelegramAiPostingRunStopped);
+      expect(dispatched).toEqual(switchAt === 'after planning' ? ['TELEGRAM_POSTING_PLAN'] : []);
+    },
+  );
 
   it('repairs an overlong short vote without losing its reaction choices or media brief', async () => {
     const topic = 'Як обрати темп роботи, який вам підходить?';
