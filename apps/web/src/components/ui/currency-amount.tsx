@@ -1,7 +1,13 @@
 "use client";
 
 import type { ExchangeRate } from "@/lib/api";
-import { amountInDisplayCurrency, formatFinanceAmount } from "@/lib/features/finance/money";
+import {
+  amountInDisplayCurrency,
+  displayCurrencyCode,
+  formatFinanceAmount,
+  formatMoney,
+  toDisplayMoney,
+} from "@/lib/features/finance/money";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
@@ -30,15 +36,20 @@ export function CurrencyAmount({
   const native = source ? amountInDisplayCurrency(amount, source, source) : null;
   if (native === null || !source) return <span className={className}>—</span>;
 
-  const target = (display.currency ?? fallbackCurrency)?.toUpperCase();
-  const showEquivalent = target && target !== source;
-  const equivalent = showEquivalent
-    ? amountInDisplayCurrency(native, source, target, display.rates ?? rates)
-    : null;
+  const rateList = display.rates ?? rates;
   const unavailable = locale === "ru" ? "Курс недоступен" : "Exchange rate unavailable";
+  const shown = toDisplayMoney(native, source, rateList);
+  const target = displayCurrencyCode(display.currency ?? fallbackCurrency);
+  const showEquivalent = target && target !== shown.currency;
+  const equivalent = showEquivalent
+    ? amountInDisplayCurrency(native, source, target, rateList)
+    : null;
+  const nativeText = shown.rateUnavailable
+    ? `${formatMoney(shown.amount, shown.currency, "code")} · ${unavailable}`
+    : formatFinanceAmount(shown.amount, shown.currency, signDisplay);
 
   if (displayOnly && target) {
-    const value = target === source ? native : equivalent;
+    const value = target === shown.currency ? shown.amount : equivalent;
     return (
       <span className={className} title={value === null ? unavailable : undefined}>
         {value === null ? "—" : formatFinanceAmount(value, target, signDisplay)}
@@ -48,7 +59,7 @@ export function CurrencyAmount({
 
   return (
     <span className={className}>
-      {formatFinanceAmount(native, source, signDisplay)}
+      {nativeText}
       {showEquivalent ? (
         <span className={`block ${conversionClassName}`} title={equivalent === null ? unavailable : undefined}>
           {equivalent === null ? "—" : `≈ ${formatFinanceAmount(equivalent, target, signDisplay)}`}

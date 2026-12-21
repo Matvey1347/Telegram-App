@@ -2,17 +2,19 @@
 
 import type { DisplayMoney } from "@telegram-system/shared";
 import { Fragment } from "react";
-import { formatCompactMoney, formatFinanceAmount } from "@/lib/features/finance/money";
+import { formatCompactMoney, formatFinanceAmount, toDisplayMoney } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMoney; compact?: boolean }) {
   const i18n = useOptionalI18n();
+  const shown = toDisplayMoney(money.amount, money.currency, useFinanceDisplay().rates);
   return (
     <>
       {compact
-        ? formatCompactMoney(money.amount, money.currency)
-        : formatFinanceAmount(Number(money.amount), money.currency)}
-      {money.rateUnavailable ? (
+        ? formatCompactMoney(shown.amount, shown.currency)
+        : formatFinanceAmount(shown.amount, shown.currency)}
+      {money.rateUnavailable || shown.rateUnavailable ? (
         <span className="ml-1 text-[0.85em] text-neutral-400">
           {i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
         </span>

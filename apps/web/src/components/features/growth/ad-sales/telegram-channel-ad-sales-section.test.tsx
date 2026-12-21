@@ -11,6 +11,7 @@ vi.mock("@/lib/api", () => ({
 const selection = vi.hoisted(() => ({ currency: "UAH" }));
 vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceValuationCurrency: () => selection.currency,
+  useFinanceDisplay: () => ({ canChoose: false, setCurrency: () => undefined }),
 }));
 
 const analytics = {
