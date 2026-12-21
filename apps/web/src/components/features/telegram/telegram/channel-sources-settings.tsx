@@ -163,6 +163,8 @@ export function ChannelSourcesSettings({
                   {isRussian ? `Включить ${title}` : `Enable ${title}`}
                 </Button>
               </>
+            ) : item.errorCode === "INVITE_LINKS_PARTIAL" ? (
+              <p>{title} · {sourceErrorReason(item.errorCode, isRussian)}</p>
             ) : item.status === "error" && !item.isStale ? (
               <p>
                 {isRussian

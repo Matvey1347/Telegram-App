@@ -1,16 +1,17 @@
+import type { TelegramPostMediaItem } from '@telegram-system/shared';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import type { UpdateTelegramManagedPostDto } from './dto';
 
-function fixture() {
+function fixture(caption?: string, queueText = caption ?? 'Link') {
   const post = {
     id: 'post',
     workspaceId: 'workspace',
     telegramChannelId: 'channel',
     title: 'Post',
-    text: '[Link](https://example.com/)',
+    text: caption ?? '[Link](https://example.com/)',
     imageUrls: ['https://example.com/photo.jpg'],
-    mediaItems: [],
+    mediaItems: [] as TelegramPostMediaItem[],
     buttonRows: [],
     scheduledAt: new Date(Date.now() + 60 * 60_000),
     telegramScheduledMessageIds: ['17'],
@@ -66,7 +67,7 @@ function fixture() {
           id: '17',
           date: post.scheduledAt.toISOString(),
           hasMedia: true,
-          text: 'Link',
+          text: queueText,
         },
       ],
     } as never,
@@ -87,7 +88,17 @@ function fixture() {
   service['isProductionDeliveryRuntime'] = jest.fn().mockReturnValue(true);
   service['checkBotPublishingAccess'] = checkBotPublishingAccess;
   service['cancelScheduledManagedPost'] = cancelScheduledManagedPost;
+  const stablePhotoUrl = 'https://storage.example.com/telegram/photo.jpg';
+  const preparedMedia = {
+    imageUrls: [stablePhotoUrl],
+    mediaItems: [{ kind: 'PHOTO', url: stablePhotoUrl }],
+  };
+  const prepareRichPhoto = jest.fn().mockResolvedValue(preparedMedia);
+  service['telegramManagedPostMediaStorageService'].prepareRichPhoto =
+    prepareRichPhoto;
   return {
+    prepareRichPhoto,
+    preparedMedia,
     checkBotPublishingAccess,
     cancelScheduledManagedPost,
     prisma,
@@ -130,6 +141,7 @@ it('keeps content and slot, projects the acknowledged cancellation, and wakes af
       sourceId: 'bot',
       scheduleMode: 'LOCAL',
       botOnlySchedule: true,
+      publishMode: 'MEDIA_WITH_CAPTION',
       telegramScheduledMessageIds: [],
       telegramRemoteStatus: 'NONE',
     });
@@ -209,16 +221,99 @@ it('retains the native schedule when the posting bot cannot be verified', async 
   expect(writes).toHaveLength(0);
 });
 
-it('rejects a conversion that would split an existing premium caption', async () => {
-  const { convert, cancelScheduledManagedPost, post, prisma } = fixture();
-  prisma.telegramManagedPost.findFirst.mockReset().mockResolvedValue({
-    ...post,
-    text: 'a'.repeat(1025),
-    captionLengthMaxUsed: 4096,
+it('persists Rich Message for a single photo with a long native caption', async () => {
+  const caption = 'Ж'.repeat(4096);
+  const { convert, post, prisma, writes, preparedMedia } = fixture(caption);
+  prisma.telegramManagedPost.findFirst
+    .mockReset()
+    .mockResolvedValueOnce({ ...post, captionLengthMaxUsed: 4096 })
+    .mockResolvedValue(null);
+  await expect(convert()).resolves.toMatchObject({
+    text: caption,
+    ...preparedMedia,
+    publicationSlotId: post.publicationSlotId,
+    scheduledAt: post.scheduledAt,
+    publishMode: 'RICH_MESSAGE',
+    scheduleMode: 'LOCAL',
   });
-  await expect(convert()).rejects.toThrow('original message layout');
-  expect(cancelScheduledManagedPost).not.toHaveBeenCalled();
+  expect(writes[0].data).toMatchObject({
+    botApiConversionIntent: {
+      sourceId: 'bot',
+      publishMode: 'RICH_MESSAGE',
+      ...preparedMedia,
+    },
+  });
 });
+
+it.each([501, 250])(
+  'keeps the native schedule when %i quotes exceed the Rich Message block limit',
+  async (quotes) => {
+    const caption = Array.from({ length: quotes }, () => '> Цитата').join(
+      '\n\n',
+    );
+    const {
+      convert,
+      isCommitted,
+      prepareRichPhoto,
+      deleteScheduledPost,
+      writes,
+    } = fixture(caption);
+    await expect(convert()).rejects.toThrow('Rich Message formatting limits');
+    expect(isCommitted()).toBe(false);
+    expect(prepareRichPhoto).not.toHaveBeenCalled();
+    expect(deleteScheduledPost).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  },
+);
+
+it('accepts 500 Rich Message blocks, including the photo and quote paragraphs', async () => {
+  const body = Array.from({ length: 249 }, () => 'Цитата').join('\n\n');
+  const visible = `Вступление\n\n${body}`;
+  const caption = `Вступление\n\n${body.replace(/^Цитата/gm, '> Цитата')}`;
+  const { convert, deleteScheduledPost } = fixture(caption, visible);
+  await expect(convert()).resolves.toMatchObject({
+    publishMode: 'RICH_MESSAGE',
+    scheduleMode: 'LOCAL',
+    text: caption,
+  });
+  expect(deleteScheduledPost).toHaveBeenCalledTimes(1);
+});
+
+it('leaves the native schedule untouched when its Rich Message photo cannot be prepared', async () => {
+  const { convert, post, prepareRichPhoto, deleteScheduledPost, writes } =
+    fixture('Ж'.repeat(2048));
+  prepareRichPhoto.mockRejectedValue(new Error('Photo could not be prepared'));
+  await expect(convert()).rejects.toThrow('Photo could not be prepared');
+  expect(prepareRichPhoto).toHaveBeenCalledWith({
+    kind: 'PHOTO',
+    url: post.imageUrls[0],
+  });
+  expect(deleteScheduledPost).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
+});
+
+it.each([
+  { imageUrls: ['https://example.com/a.jpg', 'https://example.com/b.jpg'] },
+  {
+    mediaItems: [
+      { kind: 'VIDEO' as const, url: 'https://example.com/video.mp4' },
+    ],
+  },
+  { telegramScheduledMessageIds: ['17', '18'] },
+])(
+  'rejects a layout change outside the single-photo case (%j)',
+  async (changes) => {
+    const { convert, cancelScheduledManagedPost, post, prisma } = fixture();
+    prisma.telegramManagedPost.findFirst.mockReset().mockResolvedValue({
+      ...post,
+      text: 'Ж'.repeat(1025),
+      captionLengthMaxUsed: 4096,
+      ...changes,
+    });
+    await expect(convert()).rejects.toThrow('original message layout');
+    expect(cancelScheduledManagedPost).not.toHaveBeenCalled();
+  },
+);
 
 it('does not wake local delivery when cancellation was not acknowledged', async () => {
   const { convert, deleteScheduledPost, writes } = fixture();

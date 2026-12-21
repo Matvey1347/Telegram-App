@@ -12,10 +12,12 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import {
-  AUTOPILOT_COVERAGE_DAYS,
+  effectiveAutopilotCoverageDays,
   AUTOPILOT_LEASE_MS,
   AUTOPILOT_REFILL_DAYS,
   autopilotRestartThreshold,
+  readAutopilotStockTarget,
+  usesAutopilotBotApi,
   autopilotReadyDraftWhere,
   readAutopilotBatchRequest,
   readAutopilotBatchRun,
@@ -56,7 +58,7 @@ export class TelegramAiPostingAutopilotChannelService {
       autopilotEnabled: true,
       autopilotLeaseOwner: leaseOwner,
     };
-    const lease = () =>
+    const lease = (includeConfiguration = false) =>
       this.prisma.telegramAiPostingSettings.findFirst({
         where: {
           ...leaseWhere,
@@ -69,9 +71,10 @@ export class TelegramAiPostingAutopilotChannelService {
           draftExpirationDays: true,
           autopilotLastSummary: true,
           [expiry]: true,
+          configuration: includeConfiguration,
         },
       });
-    const settings = await lease();
+    const settings = await lease(true);
     let reviewDrafts: Parameters<typeof readAutopilotRunCosts>[4];
     const summary = {
       status: 'STOPPED',
@@ -109,25 +112,20 @@ export class TelegramAiPostingAutopilotChannelService {
       readAutopilotCadence(this.prisma, scope),
       this.prisma.telegramChannel.findFirst({
         where: { id: telegramChannelId, workspaceId, isActive: true },
-        select: {
-          title: true,
-          aiPostingSettings: { select: { configuration: true } },
-        },
+        select: { title: true },
       }),
     ]);
     summary.channelTitle = channel?.title ?? '';
-    const configuration = channel?.aiPostingSettings?.configuration;
-    const autopilotScheduleViaBot =
-      configuration !== null &&
-      typeof configuration === 'object' &&
-      !Array.isArray(configuration) &&
-      configuration.autopilotScheduleViaBot === true;
+    const autopilotScheduleViaBot = usesAutopilotBotApi(settings.configuration);
     if (!actor) throw new Error('AI_POSTING_WORKSPACE_MEMBER_REQUIRED');
     if (!cadence.weeklySlotsMax) {
       summary.status = 'FAILED';
       summary.errors.push('PUBLICATION_PLAN_REQUIRED');
       return summary;
     }
+    const targetReadyDrafts = readAutopilotStockTarget(settings.configuration);
+    const coverageDays = effectiveAutopilotCoverageDays(settings.configuration);
+    summary.targetCoverageDays = coverageDays;
     const userId = actor.userId;
     await this.authorization.require(userId, 'posts.manage');
     await this.authorization.require(userId, 'operations.executeAi');
@@ -156,7 +154,7 @@ export class TelegramAiPostingAutopilotChannelService {
         ? Date.parse(previous.refillThrough)
         : 0;
     const threshold = +now + AUTOPILOT_REFILL_DAYS * DAY_MS;
-    const horizon = +now + AUTOPILOT_COVERAGE_DAYS * DAY_MS;
+    const horizon = +now + coverageDays * DAY_MS;
     const through =
       pendingThrough >= threshold && pendingThrough <= horizon
         ? pendingThrough
@@ -244,12 +242,12 @@ export class TelegramAiPostingAutopilotChannelService {
       typeof previous === 'object' &&
       !Array.isArray(previous) &&
       previous.topUpPending === true &&
-      readyBefore < cadence.targetReadyDrafts + slots.length;
+      readyBefore < targetReadyDrafts + slots.length;
     const batchRequest = reviewOnly ? 0 : readAutopilotBatchRequest(previous);
     const needsRefill =
       batchRequest > 0 ||
       resumeTopUp ||
-      readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
+      readyBefore < autopilotRestartThreshold(targetReadyDrafts) + slots.length;
     /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
     const consumeBatchRequest = async () => {
       const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
@@ -280,7 +278,7 @@ export class TelegramAiPostingAutopilotChannelService {
     const requested = batchRequest > 0
       ? batchRequest * BATCH_ATTEMPT_FACTOR
       : needsRefill
-        ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
+        ? Math.max(0, targetReadyDrafts - stockAfterScheduling + remaining.length)
         : 0;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
@@ -292,7 +290,7 @@ export class TelegramAiPostingAutopilotChannelService {
         try {
           await this.stage(runId, 'GENERATE_DRAFTS', {
             requested: amount,
-            stockTarget: cadence.targetReadyDrafts,
+            stockTarget: targetReadyDrafts,
           });
           // A failed draft still consumes a slot in this refill's generation budget.
           for (let attempted = 0; attempted < amount; ) {
@@ -399,14 +397,14 @@ export class TelegramAiPostingAutopilotChannelService {
           0,
           Math.floor((Date.parse(firstGap.scheduledAt) - +now) / DAY_MS),
         )
-      : AUTOPILOT_COVERAGE_DAYS;
+      : coverageDays;
     if (vacancies.some((slot) => !occupied.has(slot.scheduledAt)))
       summary.refillThrough = new Date(through).toISOString();
     summary.errors = [...new Set(summary.errors)];
     summary.topUpPending =
       !capped && needsRefill && batchRequest === 0 &&
       (stopped || summary.errors.length > 0) &&
-      summary.readyDrafts < cadence.targetReadyDrafts;
+      summary.readyDrafts < targetReadyDrafts;
     summary.status = stopped
       ? 'STOPPED'
       : summary.errors.length
@@ -417,7 +415,7 @@ export class TelegramAiPostingAutopilotChannelService {
     summary.nextCheckHours = summary.errors.length
       ? 6
       : !reviewOnly &&
-          (summary.readyDrafts < autopilotRestartThreshold(cadence.targetReadyDrafts) ||
+          (summary.readyDrafts < autopilotRestartThreshold(targetReadyDrafts) ||
             summary.topUpPending ||
             summary.refillThrough !== null)
         ? 2

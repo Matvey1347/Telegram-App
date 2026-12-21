@@ -140,6 +140,7 @@ export function TelegramChannelScopeSelector({
         ) : (
           <MultiSelect
             disabled={disabled}
+            compactSelectedAfter={1}
             value={selectedChannelIds}
             onChange={onChannelsChange}
             placeholder={channelsPlaceholder}

@@ -17,7 +17,7 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
-  AUTOPILOT_COVERAGE_DAYS,
+  effectiveAutopilotCoverageDays,
   AUTOPILOT_REFILL_DAYS,
   AUTOPILOT_STOCK_DAYS,
   STANDARD_AUTOPILOT_BATCH_MAX_COUNT,
@@ -27,6 +27,7 @@ import {
   readAutopilotBatchRequest,
   automaticPostingAiAvailable,
   readAutopilotCadence,
+  readAutopilotStockTarget,
 } from './telegram-ai-posting-autopilot-policy';
 
 @Injectable()
@@ -93,7 +94,7 @@ export class TelegramAiPostingAutopilotSettingsService {
           autopilotEnabled: true,
           mode: 'AUTOPILOT',
           autopilotNextRunAt: settings.autopilotCappedNextRunAt ? null : new Date(),
-          targetCoverageDays: AUTOPILOT_COVERAGE_DAYS,
+          targetCoverageDays: effectiveAutopilotCoverageDays(config),
           criticalCoverageDays: AUTOPILOT_REFILL_DAYS,
           draftExpirationDays: Math.max(
             settings?.draftExpirationDays ?? 30,
@@ -230,6 +231,7 @@ export class TelegramAiPostingAutopilotSettingsService {
           autopilotLastError: true,
           autopilotLastSummary: true,
           draftExpirationDays: true,
+          configuration: true,
         },
       }),
       readAutopilotCadence(this.prisma, scope),
@@ -248,6 +250,9 @@ export class TelegramAiPostingAutopilotSettingsService {
         },
       }),
     ]);
+    const targetReadyDrafts = cadence.weeklySlotsMax
+      ? readAutopilotStockTarget(settings?.configuration)
+      : 0;
     const now = new Date();
     const [
       drafts,
@@ -320,7 +325,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       enabled: settings?.autopilotEnabled ?? false,
       automaticGenerationAvailable,
       drafts,
-      draftsToGenerate: Math.max(0, cadence.targetReadyDrafts - readyDrafts),
+      draftsToGenerate: Math.max(0, targetReadyDrafts - readyDrafts),
       nextRunAt: (settings?.autopilotCappedNextRunAt ?? settings?.autopilotNextRunAt)?.toISOString() ?? null,
       lastStatus: settings?.autopilotLastStatus ?? null,
       lastError: settings?.autopilotLastError ?? null,
@@ -329,7 +334,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       history,
       weeklySlotsMin: cadence.weeklySlotsMin,
       weeklySlotsMax: cadence.weeklySlotsMax,
-      targetReadyDrafts: cadence.targetReadyDrafts,
+      targetReadyDrafts,
       readyDrafts,
       scheduledThrough: lastScheduled?.scheduledAt?.toISOString() ?? null,
       lastRun: (settings?.autopilotLastSummary ??
