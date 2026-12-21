@@ -127,33 +127,240 @@ vi.mock("@/providers/toast-provider", () => ({
 }));
 
 describe("ChannelSettingsModal", () => {
+  it("uses authoritative source flags when the initial channel summary lacks them", async () => {
+    mocks.analyticsSources.mockResolvedValue({
+      sources: [],
+      sourceHealth: {
+        syncIncludePostMetrics: {
+          enabled: true,
+          status: "ok",
+          lastSuccessAt: "2026-12-19T10:00:00Z",
+        },
+      },
+    });
+    mocks.updateQuiet.mockReset().mockResolvedValue({});
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={
+            {
+              id: "channel-1",
+              title: "Business",
+              autoSyncEnabled: true,
+            } as never
+          }
+          initialTab="sources"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const toggle = await screen.findByRole("button", {
+      name: "Post metrics",
+      pressed: true,
+    });
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
+    expect(mocks.updateQuiet.mock.calls[0][1]).toMatchObject({
+      syncIncludePostMetrics: false,
+    });
+  });
+  it("shows source collection states and the last confirmed collection", async () => {
+    mocks.analyticsSources.mockResolvedValue({
+      sources: [],
+      sourceHealth: {
+        syncIncludePublicInfo: {
+          status: "ok",
+          lastSuccessAt: "2026-12-19T10:00:00Z",
+        },
+        syncIncludeAudienceSnapshot: {
+          status: "stale",
+          ageDays: 4,
+          isStale: true,
+          lastSuccessAt: "2026-12-16T10:00:00Z",
+        },
+        syncIncludePostMetrics: {
+          status: "error",
+          errorCode: "CHAT_ADMIN_REQUIRED",
+          lastSuccessAt: null,
+        },
+        syncIncludeChannelStats: { status: "disabled", lastSuccessAt: null },
+      },
+    });
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={
+            {
+              id: "channel-1",
+              title: "Business",
+              autoSyncEnabled: true,
+              syncIncludePublicInfo: true,
+              syncIncludeAudienceSnapshot: true,
+              syncIncludePostMetrics: true,
+              syncIncludeChannelStats: false,
+            } as never
+          }
+          initialTab="sources"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/stale \(4 days\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/administrator access is required/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/automatic sync is on, but post metrics failed/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/last confirmed collection/i).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByText(
+        /automatic sync is on, but channel statistics are disabled/i,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("does not warn about automatic collection when automatic sync is off", async () => {
+    mocks.analyticsSources.mockResolvedValue({
+      sources: [],
+      sourceHealth: {
+        syncIncludeChannelStats: {
+          enabled: true,
+          status: "disabled",
+          autoSyncEnabled: false,
+          isStale: true,
+          lastSuccessAt: "2026-10-01T00:00:00Z",
+        },
+      },
+    });
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={
+            {
+              id: "channel-1",
+              title: "Business",
+              autoSyncEnabled: false,
+              syncIncludeChannelStats: true,
+            } as never
+          }
+          initialTab="sources"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(/last confirmed collection: .*disabled/i);
+    expect(screen.queryByText(/automatic sync is on/i)).not.toBeInTheDocument();
+  });
   beforeEach(() => {
     mocks.pushToast.mockReset();
+  });
+
+  it.each([
+    ["Channel statistics", "syncIncludeChannelStats"],
+    ["Audience snapshot", "syncIncludeAudienceSnapshot"],
+    ["Post metrics", "syncIncludePostMetrics"],
+    ["Public info", "syncIncludePublicInfo"],
+    ["Invite links", "syncIncludeInviteLinks"],
+    ["Managed posts", "syncIncludeManagedPosts"],
+    ["Post history", "syncIncludeHistoricalPosts"],
+    ["Older posts", "syncIncludeOlderPosts"],
+  ])("saves only the changed %s flag", async (label, key) => {
+    mocks.analyticsSources.mockResolvedValue({ sources: [] });
+    mocks.updateQuiet.mockReset().mockResolvedValue({});
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    const flags = Object.fromEntries(
+      [
+        "syncIncludeChannelStats",
+        "syncIncludeAudienceSnapshot",
+        "syncIncludePostMetrics",
+        "syncIncludePublicInfo",
+        "syncIncludeInviteLinks",
+        "syncIncludeManagedPosts",
+        "syncIncludeHistoricalPosts",
+        "syncIncludeOlderPosts",
+      ].map((name) => [name, true]),
+    );
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={{ id: "channel-1", title: "Business", ...flags } as never}
+          initialTab="sources"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
+    const payload = mocks.updateQuiet.mock.calls[0][1];
+    expect(payload[key]).toBe(false);
+    for (const other of Object.keys(flags).filter((name) => name !== key))
+      expect(payload).not.toHaveProperty(other);
   });
 
   it("saves only the changed collection source and warns when channel stats are disabled", async () => {
     mocks.analyticsSources.mockResolvedValue({ sources: [] });
     mocks.updateQuiet.mockReset().mockResolvedValue({});
     mocks.getScheduleAssignment.mockResolvedValue(null);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     render(
       <QueryClientProvider client={client}>
         <ChannelSettingsModal
-          channel={{ id: "channel-1", title: "Business", autoSyncEnabled: true,
-            syncIncludeChannelStats: false, syncIncludePostMetrics: false } as never}
+          channel={
+            {
+              id: "channel-1",
+              title: "Business",
+              autoSyncEnabled: true,
+              syncIncludeChannelStats: false,
+              syncIncludePostMetrics: false,
+            } as never
+          }
           initialTab="sources"
           onClose={vi.fn()}
         />
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText(/automatic sync is on, but channel statistics are disabled/i)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Enable channel statistics" }));
+    expect(
+      screen.getByText(
+        /automatic sync is on, but channel statistics are disabled/i,
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enable channel statistics" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
-    expect(mocks.updateQuiet.mock.calls[0][1]).toMatchObject({ syncIncludeChannelStats: true });
-    expect(mocks.updateQuiet.mock.calls[0][1]).not.toHaveProperty("syncIncludePostMetrics");
+    expect(mocks.updateQuiet.mock.calls[0][1]).toMatchObject({
+      syncIncludeChannelStats: true,
+    });
+    expect(mocks.updateQuiet.mock.calls[0][1]).not.toHaveProperty(
+      "syncIncludePostMetrics",
+    );
   });
+
 
   it("saves schedule slots with the single modal Save button", async () => {
     mocks.analyticsSources.mockResolvedValue({ sources: [] });

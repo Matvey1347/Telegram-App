@@ -319,7 +319,14 @@ export function ChannelSettingsModal({
           channel={channel}
           autoSyncEnabled={draft.autoSyncEnabled}
           syncChanges={syncChanges}
-          onSyncChange={(key, value) => setSyncChanges((current) => ({ ...current, [key]: value }))}
+          onSyncChange={(key, value, baseline) =>
+            setSyncChanges((current) => {
+              const next = { ...current };
+              if (value === baseline) delete next[key];
+              else next[key] = value;
+              return next;
+            })
+          }
           postSyncLimit={draft.postSyncLimit}
           onAutoSyncChange={(autoSyncEnabled) =>
             updateDraft({ autoSyncEnabled })
