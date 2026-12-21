@@ -132,11 +132,11 @@ export class TelegramAiPostingAutopilotSettingsService {
       const now = new Date();
       const settings = await tx.telegramAiPostingSettings.findFirst({
         where: { ...scope, autopilotEnabled: true, mode: 'AUTOPILOT' },
-        select: { id: true, autopilotLastSummary: true, updatedAt: true, configurationVersion: true, autopilotNextRunAt: true },
+        select: { id: true, autopilotLastSummary: true, updatedAt: true, configurationVersion: true, autopilotNextRunAt: true, autopilotCappedNextRunAt: true },
       });
       if (!settings) throw new ConflictException('AI_POSTING_AUTOPILOT_DISABLED');
       const previous = settings.autopilotLastSummary;
-      if (readAutopilotBatchRequest(previous) || hasCappedAutopilotBatch(previous))
+      if (settings.autopilotCappedNextRunAt || readAutopilotBatchRequest(previous) || hasCappedAutopilotBatch(previous))
         throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_PENDING');
       const queued = await tx.telegramAiPostingSettings.updateMany({
         where: {
@@ -226,6 +226,7 @@ export class TelegramAiPostingAutopilotSettingsService {
           autopilotEnabled: true,
           autopilotNextRunAt: true,
           autopilotCappedNextRunAt: true,
+          autopilotCappedLeaseExpiresAt: true,
           autopilotLeaseExpiresAt: true,
           autopilotLastStatus: true,
           autopilotLastError: true,
@@ -283,9 +284,10 @@ export class TelegramAiPostingAutopilotSettingsService {
       }),
       automaticPostingAiAvailable(this.prisma, scope.workspaceId),
     ]);
+    const leaseExpiresAt = settings?.autopilotCappedLeaseExpiresAt ?? settings?.autopilotLeaseExpiresAt;
     const active = settings?.autopilotEnabled &&
-      settings.autopilotLeaseExpiresAt &&
-      settings.autopilotLeaseExpiresAt > now &&
+      leaseExpiresAt &&
+      leaseExpiresAt > now &&
       runs[0]?.status === 'RUNNING' ? runs[0] : null;
     const history: TelegramAiPostingAutopilotActivity[] = runs.map((run) => {
       const summary = jsonRecord(run.summary);
