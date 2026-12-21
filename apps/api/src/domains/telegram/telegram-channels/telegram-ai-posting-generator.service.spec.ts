@@ -219,31 +219,37 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
-  it('blocks new provider requests when stock-only is enabled during an automatic batch', async () => {
-    let stockOnly = false;
-    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
-    prisma.telegramAiPostingSettings.findFirst.mockImplementation(async () => ({
-      configuration: { language: 'en', imageMode: 'ai', autopilotStockOnly: stockOnly },
-      configurationVersion: 1,
-    }));
-    sources.collect.mockResolvedValue({
-      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
-      sourceContexts: [], imageCandidates: [], sourceRefs: [],
-    });
-    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
-    gateway.execute.mockImplementation(({ category }) => {
-      stockOnly = true;
-      return {
-        operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
-        result: { reply: '{"topics":["How authors find their voice"]}' },
-      };
-    });
+  it.each(['during admission', 'after planning'])(
+    'blocks new provider requests when stock-only is enabled %s',
+    async (switchAt) => {
+      let stockOnly = false;
+      prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
+      prisma.telegramAiPostingSettings.findFirst.mockImplementation(async () => ({
+        configuration: { language: 'en', imageMode: 'ai', autopilotStockOnly: stockOnly },
+        configurationVersion: 1,
+      }));
+      sources.collect.mockResolvedValue({
+        editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+        sourceContexts: [], imageCandidates: [], sourceRefs: [],
+      });
+      planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+      const dispatched: string[] = [];
+      gateway.execute.mockImplementation(async ({ category }, beforeDispatch) => {
+        if (switchAt === 'during admission') stockOnly = true;
+        await beforeDispatch?.();
+        dispatched.push(category);
+        stockOnly = true;
+        return {
+          operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+          result: { reply: '{"topics":["How authors find their voice"]}' },
+        };
+      });
 
-    await expect(service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot'))
-      .rejects.toThrow(TelegramAiPostingRunStopped);
-    expect(gateway.execute.mock.calls.map(([request]) => request.category))
-      .toEqual(['TELEGRAM_POSTING_PLAN']);
-  });
+      await expect(service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot'))
+        .rejects.toThrow(TelegramAiPostingRunStopped);
+      expect(dispatched).toEqual(switchAt === 'during admission' ? [] : ['TELEGRAM_POSTING_PLAN']);
+    },
+  );
 
   it('repairs an overlong short vote without losing its reaction choices or media brief', async () => {
     const topic = 'Як обрати темп роботи, який вам підходить?';

@@ -403,15 +403,17 @@ export class TelegramAiPostingGeneratorService {
       pendingCheckpoint = write.catch(() => {});
       return write;
     };
+    const assertAutopilotCanGenerate = autopilotRunId ? async () => {
+      const active = await this.prisma.telegramAiPostingSettings.findFirst({
+        where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true, autopilotLeaseExpiresAt: { gt: new Date() } },
+        select: { configuration: true },
+      });
+      if (!active || usesAutopilotStockOnly(active.configuration)) throw new TelegramAiPostingRunStopped();
+    } : undefined;
     const execute = telegramAiPostingBatchExecutor(async (request) => {
-      if (autopilotRunId) {
-        const active = await this.prisma.telegramAiPostingSettings.findFirst({
-          where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true, autopilotLeaseExpiresAt: { gt: new Date() } },
-          select: { configuration: true },
-        });
-        if (!active || usesAutopilotStockOnly(active.configuration)) throw new TelegramAiPostingRunStopped();
-      }
-      return this.gateway.execute(request);
+      if (!assertAutopilotCanGenerate) return this.gateway.execute(request);
+      await assertAutopilotCanGenerate();
+      return this.gateway.execute(request, assertAutopilotCanGenerate);
     }, assertActive);
     const invocationContext = {
       userId, workspaceId, channelId, testRunId, autopilotRunId, mode,

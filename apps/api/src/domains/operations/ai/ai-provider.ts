@@ -48,6 +48,7 @@ export class AiProvider {
     revisionDraft = false,
     postingImageSearch?: { domain?: string },
     postingImageSize: '1024x1024' | '1024x1536' | '1536x1024' = '1024x1024',
+    canDispatch?: () => Promise<boolean>,
   ): Promise<AiProviderOutcome> {
     let generationStarted = false;
     const controller = new AbortController();
@@ -211,6 +212,8 @@ export class AiProvider {
         return empty('TOKEN_COUNT_INVALID');
       if (!postingCategory && counted.body.input_tokens > config.maxInputTokens)
         return empty('INPUT_TOKEN_LIMIT');
+      // Token counting awaits the network before the paid Responses call.
+      if (canDispatch && !await canDispatch()) return empty('PROVIDER_NOT_DISPATCHED');
       if (controller.signal.aborted) return empty('ABORTED');
       generationStarted = true;
       const response = await this.post('', payload, controller.signal);
