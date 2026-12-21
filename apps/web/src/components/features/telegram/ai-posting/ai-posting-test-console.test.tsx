@@ -323,6 +323,22 @@ describe("AiPostingTestConsole", () => {
     expect(screen.queryByText(/Пачки сохраняются в истории/)).not.toBeInTheDocument();
   });
 
+  it("keeps the generate and clear buttons on one non-wrapping row", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{ ...previewRun(), id: "latest-run" }] });
+    renderWithProviders(
+      <AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />,
+    );
+
+    const clear = await screen.findByRole("button", { name: "Очистить" });
+    const generate = screen.getByRole("button", { name: "Сгенерировать" });
+    const row = generate.parentElement!;
+    expect(row).toHaveClass("flex-nowrap");
+    expect(row).not.toHaveClass("flex-wrap");
+    expect(row).toContainElement(clear);
+    expect(generate).toHaveClass("shrink-0");
+    expect(row.querySelector("input")!.parentElement).toHaveClass("min-w-0");
+  });
+
   it("shows every generation at once with a pager, without a show-all button, and clears them on request", async () => {
     vi.mocked(api.get).mockResolvedValue({
       data: [

@@ -3,11 +3,11 @@ id: 372
 title: Токен сессии в HttpOnly cookie вместо localStorage (security-05, срез после 350)
 project: nexeloq
 stage: 1
-origin: agent
-status: queued
+origin: owner
+status: in_progress
 order: 372
 depends: [350]
-links: аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md
+links: слова владельца 2026-12-19, GitHub #1255, аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md
 estimate: 5
 ---
 
