@@ -272,7 +272,9 @@
 | 380 | Nexeloq | 1 | БД: срок хранения TEXT-квитанций CRM без границы | в очереди | задача 378; аудит database 2026-12-20 | — |
 | 381 | Nexeloq | 1 | Измерения: мобильный вид 390 px (H-3) и состав артефактов | в очереди | задача 378; задача 356 | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
+| 1375 | Nexeloq | 1 | AI Posting: сохранённый водяной знак в предпросмотре без оригинала | в работе | https://github.com/Matvey1347/Telegram-App/issues/1375 | 9437 |
 | 1382 | Nexeloq | 1 | Длинная подпись к одному фото при переводе расписания на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1382 | 1354 |
+| 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | в работе | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
 | 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
