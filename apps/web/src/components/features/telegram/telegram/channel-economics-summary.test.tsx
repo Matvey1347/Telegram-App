@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramChannelAudienceTrend } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { ChannelEconomicsEditor } from "./channel-economics-editor";
 import {
   getChannelBookingIndicator,
@@ -190,6 +191,77 @@ describe("ChannelEconomicsSummary", () => {
       "largest",
       "middle",
     ]);
+  });
+
+  it.each([
+    [{ BOT: 0, MTPROTO: 1, UNKNOWN: 0 }, "Content scheduled via MTProto"],
+    [{ BOT: 1, MTPROTO: 1, UNKNOWN: 0 }, "Content scheduled via Bot API + MTProto"],
+    [{ BOT: 1, MTPROTO: 0, UNKNOWN: 1 }, "Content scheduled via Bot API + unknown"],
+    [{ BOT: 0, MTPROTO: 0, UNKNOWN: 0 }, "No content scheduled"],
+  ])("shows Autopilot and scheduled transport together (%j)", (scheduledTransports, label) => {
+    render(<ChannelEconomicsSummary channel={{
+      id: "channel-1",
+      title: "Channel",
+      preview: {
+        financialSummary: {},
+        bookingSchedule: {
+          draftTotal: 7,
+          aiPosting: { autopilot: "ON", newAutopilotPostsRequireBot: true, scheduledTransports },
+        },
+      },
+    } as TelegramChannel} />);
+
+    expect(screen.getByText("Autopilot on")).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByText("Bot API for new Autopilot posts")).toBeInTheDocument();
+    expect(screen.getByLabelText("Drafts").parentElement).toHaveTextContent("7");
+  });
+
+  it("localizes the Resources status using the default page catalog", () => {
+    render(
+      <I18nProvider initialLocale="ru">
+        <ChannelEconomicsSummary channel={{
+          id: "channel-1",
+          title: "Channel",
+          preview: {
+            financialSummary: {},
+            bookingSchedule: {
+              aiPosting: {
+                autopilot: "OFF",
+                newAutopilotPostsRequireBot: false,
+                scheduledTransports: { BOT: 1, MTPROTO: 0, UNKNOWN: 0 },
+              },
+            },
+          },
+        } as never} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("Автопилот выключен")).toBeInTheDocument();
+    expect(screen.getByText("Контент запланирован через Bot API")).toBeInTheDocument();
+  });
+
+  it("shows the preferred transport when Autopilot does not require the bot", () => {
+    render(<ChannelEconomicsSummary channel={{
+      id: "channel-1", title: "Channel", preview: {
+        financialSummary: {},
+        bookingSchedule: {
+          aiPosting: {
+            autopilot: "ON", newAutopilotPostsRequireBot: false,
+            scheduledTransports: { BOT: 1, MTPROTO: 0, UNKNOWN: 0 },
+          },
+        },
+      },
+    } as TelegramChannel} />);
+
+    expect(screen.getByText("Content scheduled via Bot API")).toBeInTheDocument();
+    expect(screen.getByText("MTProto preferred for new Autopilot posts")).toBeInTheDocument();
+  });
+
+  it("keeps the existing indicators for older Resources responses", () => {
+    render(<ChannelEconomicsSummary channel={{ id: "channel-1", title: "Channel" } as TelegramChannel} />);
+    expect(screen.getByLabelText("Drafts")).toBeInTheDocument();
+    expect(screen.queryByText(/Autopilot/)).not.toBeInTheDocument();
   });
 
   it("shows independent subscriber and view trends and expands channel dynamics", async () => {
