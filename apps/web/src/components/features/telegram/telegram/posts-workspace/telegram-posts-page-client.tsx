@@ -23,6 +23,7 @@ import {
   type PostViewMode,
   lastSelectedTelegramPostsChannelKey,
 } from "./telegram-post-workspace-model";
+import { AutopilotReportDrafts } from "./autopilot-report-drafts";
 import { TelegramPostWorkspace } from "./telegram-post-workspace";
 
 export function TelegramPostsPageClient({
@@ -42,6 +43,7 @@ export function TelegramPostsPageClient({
   const routeChannelIdValue = routeChannelId?.trim() || "";
   const channelId = routeChannelIdValue || searchParams.get("channelId") || "";
   const postId = searchParams.get("postId") || "";
+  const autopilotRunId = searchParams.get("autopilotRunId");
   const requestedView = routePostView ?? parseTelegramPostsView(searchParams.get("postView"));
   const currentRoutePostView: PostViewMode =
     requestedView === "calendar" ? "calendar" : requestedView === "editor" || (!requestedView && postId) ? "editor" : "ai-posting";
@@ -102,6 +104,7 @@ export function TelegramPostsPageClient({
         return;
       }
 
+      if (autopilotRunId !== null) return;
       const fallbackChannelId = savedChannelStillAvailable
         ? savedChannelId
         : availableChannels[0]?.id;
@@ -117,6 +120,7 @@ export function TelegramPostsPageClient({
       return;
     }
 
+    if (autopilotRunId !== null) return;
     const fallbackChannelId = savedChannelStillAvailable
       ? savedChannelId
       : availableChannels[0]?.id;
@@ -131,6 +135,7 @@ export function TelegramPostsPageClient({
     );
   }, [
     availableChannels,
+    autopilotRunId,
     channelId,
     currentRoutePostView,
     legacyRedirectUrl,
@@ -172,14 +177,20 @@ export function TelegramPostsPageClient({
         onChannelChange={navigateToChannel}
         onImportModeChange={setImportMode}
       />
-      {channels.isLoading || (!channel && availableChannels.length > 0) ? <LoadingState /> : null}
+      {channels.isLoading || (autopilotRunId === null && !channel && availableChannels.length > 0) ? <LoadingState /> : null}
       {channels.isError ? (
         <EmptyState text={t("common.error.generic")} />
       ) : null}
-      {!channels.isLoading && !channels.error && !availableChannels.length ? (
+      {autopilotRunId !== null && !channel && !channels.isLoading && !channels.isError ? (
+        <EmptyState text={t("telegram.posts.autopilotReport.unavailable")} />
+      ) : null}
+      {autopilotRunId === null && !channels.isLoading && !channels.error && !availableChannels.length ? (
         <EmptyState text={t("telegram.posts.noChannels")} />
       ) : null}
-      {channel ? (
+      {channel && autopilotRunId !== null ? (
+        <AutopilotReportDrafts channelId={channel.id} runId={autopilotRunId} />
+      ) : null}
+      {channel && autopilotRunId === null ? (
         <div>
           <TelegramPostWorkspace
             key={channel.id}
