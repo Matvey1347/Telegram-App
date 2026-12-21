@@ -454,6 +454,7 @@
 | 9347 | Nexeloq | 2 | Managed post identity: чистые нормализаторы (STRUCT-29) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-29 | — |
 | 9348 | Nexeloq | 2 | Cross-promotion placement store: чистые mappers (STRUCT-30) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-30 | — |
 | 9349 | Nexeloq | 2 | Cross-promotion placement store: ReadStore (STRUCT-30) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-30 | 9348 |
+| 9459 | Nexeloq | 2 | Проверять статус и версию черновика при условном PATCH поста | в работе | issue #1378 | — |
 | 9 | Nexeloq | 3 | AI-основа: журнал решений, инструменты, уровни автономности | проверено на проде | — | 1, 2, 3, 4, 5, 7, 8, 10 |
 | 56 | Nexeloq | 3 | Evals для AI-функций и агентов | проверено на проде | — | 9 |
 | 57 | Nexeloq | 3 | Защита агентов от prompt injection и подтверждения | проверено на проде | — | 9 |
