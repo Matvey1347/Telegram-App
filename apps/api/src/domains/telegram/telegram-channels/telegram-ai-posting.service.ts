@@ -18,6 +18,14 @@ import {
 import { resolveAiPostingPreferenceIcons } from './telegram-ai-posting-preference-icons';
 import { telegramAiPostingSphereWeights } from './telegram-ai-posting-analysis-configuration';
 import { TelegramAiPostingContentModelService } from './telegram-ai-posting-content-model.service';
+import {
+  DEFAULT_AUTOPILOT_STOCK_TARGET,
+  MAX_AUTOPILOT_STOCK_TARGET,
+  isAutopilotStockTarget,
+  readAutopilotStockTarget,
+} from './telegram-ai-posting-autopilot-policy';
+
+const autopilotStockTargetGuide = `Целевой запас готовых черновиков для канала: целое число от ${DEFAULT_AUTOPILOT_STOCK_TARGET} до ${MAX_AUTOPILOT_STOCK_TARGET}.`;
 
 const defaults = {
   language: '',
@@ -134,6 +142,7 @@ export class TelegramAiPostingService {
         ...Object.fromEntries(retainedKeys.filter((key) => Object.hasOwn(stored, key)).map((key) => [key, stored[key]])),
         // A stored value from an older or hand-edited config must never reach the preview requests unvalidated.
         channelAvatarWatermarkLook: normalizeTelegramAiPostingWatermarkLook(stored.channelAvatarWatermarkLook),
+        autopilotStockTarget: readAutopilotStockTarget(stored),
         audience: editorial.idea.audience || audience,
         topic: editorial.idea.valueProposition || topic,
         language: editorial.idea.language || storedText('language'),
@@ -224,6 +233,7 @@ export class TelegramAiPostingService {
         '',
         '## Полная схема configuration',
         JSON.stringify({
+          autopilotStockTarget: autopilotStockTargetGuide,
           language: 'ru | en | uk | de | es | ""', audience: 'string (до 4000)', topic: 'string (до 4000)',
           style: 'string (до 1200)', visualStyle: 'string (до 850)', visualVariety: 'boolean', sphereWeights: '{[rootSphereId]: integer 0–100}',
           historyMode: 'all | since | none', historyFrom: 'YYYY-MM-DD | ""', variedLength: 'boolean', emojiPolicy: 'start | end | contextual', ending: 'string', hashtags: 'disabled | start | end | ending_inline',
@@ -235,6 +245,7 @@ export class TelegramAiPostingService {
         }, null, 2),
       ].join('\n'),
       schema: {
+        autopilotStockTarget: autopilotStockTargetGuide,
         channelIdea: { audience: 'string, до 4000 символов', topic: 'string, до 4000 символов', language: 'ru | en | uk | de | es | пустая строка для автоопределения' },
         writing: { historyMode: 'all | since | none', historyFrom: 'YYYY-MM-DD при since', variedLength: 'boolean', style: 'редакционная инструкция по голосу и структуре', emojiPolicy: 'start | contextual', ending: 'Telegram-разметка', hashtags: 'disabled | start | end | ending_inline' },
         media: { visualStyle: 'общая инструкция для изображений', imageMode: 'found | ai | hybrid', hybridSearchPercent: 'integer 0–100', imageSearchSources: 'https://website.example/ []', useChannelAvatarInMedia: 'boolean', imageAvoidances: 'string[]', mediaPreferences: '{id,name,emoji,emojiIconId?:string,description,generationDescription?:string,searchDescription?:string,references:string[],purpose:SEARCH|GENERATION|BOTH}[]' },
@@ -244,6 +255,7 @@ export class TelegramAiPostingService {
         lengths: '{id,name,emoji,minCharacters,maxCharacters:number|null}[]',
       },
       fieldGuide: {
+        autopilotStockTarget: autopilotStockTargetGuide,
         audience: 'Для кого этот канал: кому адресованы публикации и что важно этой аудитории.',
         topic: 'Что канал даёт аудитории: польза, знания или эмоции читателей.',
         language: 'Язык создаваемых публикаций; пустое значение включает автоопределение.',
@@ -274,6 +286,7 @@ export class TelegramAiPostingService {
     const current = await this.get(userId, channelId);
     const imported = value.configuration as Record<string, unknown>;
     const supportedFields = new Set([
+      'autopilotStockTarget',
       'audience', 'topic', 'language', 'historyMode', 'historyFrom',
       'variedLength', 'emojiPolicy', 'ending', 'hashtags', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
@@ -308,8 +321,10 @@ export class TelegramAiPostingService {
     const saved = await this.save(userId, channelId, {
       configuration,
       draftExpirationDays: current.draftExpirationDays,
+      expectedConfigurationVersion: current.configurationVersion,
     });
     const sections = [
+      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget'] },
       { id: 'idea', label: 'Идея канала', keys: ['audience', 'topic', 'language'] },
       { id: 'writing', label: 'Как писать', keys: ['historyMode', 'historyFrom', 'variedLength', 'emojiPolicy', 'ending', 'hashtags', 'style'] },
       { id: 'media', label: 'Медиа', keys: ['imageMode', 'hybridSearchPercent', 'imageSearchSources', 'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia', 'visualStyle', 'visualVariety'] },
@@ -348,6 +363,11 @@ export class TelegramAiPostingService {
   ) {
     const { workspaceId } = await this.owned(userId, channelId);
     const configuration = input.configuration;
+    const stockTarget = configuration.autopilotStockTarget;
+    if (stockTarget !== undefined && !isAutopilotStockTarget(stockTarget))
+      throw new BadRequestException(
+        'AI_POSTING_AUTOPILOT_STOCK_TARGET_INVALID',
+      );
     const mode = input.mode ?? 'TEST';
     if (!['TEST', 'REVIEW'].includes(mode))
       throw new BadRequestException('AI_POSTING_MODE_INVALID');
@@ -389,6 +409,9 @@ export class TelegramAiPostingService {
       });
     }))) throw new BadRequestException('AI_POSTING_MEDIA_PREFERENCES_INVALID');
     const configurationToSave = {
+      ...(stockTarget === undefined
+        ? {}
+        : { autopilotStockTarget: stockTarget }),
       language: typeof configuration.language === 'string' ? configuration.language.slice(0, 32) : '',
       style: typeof configuration.style === 'string' ? configuration.style.trim().slice(0, 1200) : '',
       visualVariety: configuration.visualVariety === true,

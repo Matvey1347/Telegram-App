@@ -13,7 +13,28 @@ export const AUTOPILOT_LEASE_MS = 60 * 60_000;
 export const AUTOPILOT_REFILL_DAYS = 10;
 export const AUTOPILOT_COVERAGE_DAYS = 20;
 export const AUTOPILOT_STOCK_DAYS = 50;
-export const AUTOPILOT_STOCK_CAP = 150;
+export const DEFAULT_AUTOPILOT_STOCK_TARGET = 150;
+export const MAX_AUTOPILOT_STOCK_TARGET = 250;
+
+export function isAutopilotStockTarget(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= DEFAULT_AUTOPILOT_STOCK_TARGET &&
+    value <= MAX_AUTOPILOT_STOCK_TARGET
+  );
+}
+
+export function readAutopilotStockTarget(configuration: unknown): number {
+  const target =
+    configuration && typeof configuration === 'object'
+      ? (configuration as { autopilotStockTarget?: unknown })
+          .autopilotStockTarget
+      : undefined;
+  return isAutopilotStockTarget(target)
+    ? target
+    : DEFAULT_AUTOPILOT_STOCK_TARGET;
+}
 
 /**
  * Hysteresis: once generation tops a channel up to its target, it is not run
@@ -82,8 +103,6 @@ export async function readAutopilotCadence(
     weeklySlotsMin: minimumPerDay * 7,
     weeklySlotsMax: maximumPerDay * 7,
     plannedPerDay,
-    // Every channel with content slots is stocked to the cap in one top-up.
-    targetReadyDrafts: plannedPerDay > 0 ? AUTOPILOT_STOCK_CAP : 0,
   };
 }
 

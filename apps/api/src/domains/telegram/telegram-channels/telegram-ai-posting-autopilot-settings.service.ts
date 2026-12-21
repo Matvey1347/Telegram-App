@@ -15,6 +15,7 @@ import {
   readAutopilotBatchRequest,
   automaticPostingAiAvailable,
   readAutopilotCadence,
+  readAutopilotStockTarget,
 } from './telegram-ai-posting-autopilot-policy';
 
 @Injectable()
@@ -169,6 +170,7 @@ export class TelegramAiPostingAutopilotSettingsService {
           autopilotLastError: true,
           autopilotLastSummary: true,
           draftExpirationDays: true,
+          configuration: true,
         },
       }),
       readAutopilotCadence(this.prisma, scope),
@@ -187,6 +189,9 @@ export class TelegramAiPostingAutopilotSettingsService {
         },
       }),
     ]);
+    const targetReadyDrafts = cadence.weeklySlotsMax
+      ? readAutopilotStockTarget(settings?.configuration)
+      : 0;
     const now = new Date();
     const [
       drafts,
@@ -259,7 +264,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       enabled: settings?.autopilotEnabled ?? false,
       automaticGenerationAvailable,
       drafts,
-      draftsToGenerate: Math.max(0, cadence.targetReadyDrafts - readyDrafts),
+      draftsToGenerate: Math.max(0, targetReadyDrafts - readyDrafts),
       nextRunAt: settings?.autopilotNextRunAt?.toISOString() ?? null,
       lastStatus: settings?.autopilotLastStatus ?? null,
       lastError: settings?.autopilotLastError ?? null,
@@ -268,7 +273,7 @@ export class TelegramAiPostingAutopilotSettingsService {
       history,
       weeklySlotsMin: cadence.weeklySlotsMin,
       weeklySlotsMax: cadence.weeklySlotsMax,
-      targetReadyDrafts: cadence.targetReadyDrafts,
+      targetReadyDrafts,
       readyDrafts,
       scheduledThrough: lastScheduled?.scheduledAt?.toISOString() ?? null,
       lastRun: (settings?.autopilotLastSummary ??
