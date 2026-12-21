@@ -1,4 +1,5 @@
 import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
+import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -413,7 +414,10 @@ export class TelegramAiPostingGeneratorService {
     const execute = telegramAiPostingBatchExecutor(async (request) => {
       if (!assertAutopilotCanGenerate) return this.gateway.execute(request);
       await assertAutopilotCanGenerate();
-      return this.gateway.execute(request, assertAutopilotCanGenerate);
+      return this.gateway.execute(
+        request, assertAutopilotCanGenerate,
+        (send) => dispatchOrdinaryAutopilotRequest(this.prisma, workspaceId, channelId, send),
+      );
     }, assertActive);
     const invocationContext = {
       userId, workspaceId, channelId, testRunId, autopilotRunId, mode,

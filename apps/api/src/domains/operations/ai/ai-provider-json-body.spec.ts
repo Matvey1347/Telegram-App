@@ -31,7 +31,7 @@ describe('paid Responses dispatch', () => {
         'Post topic',
         registry.category('TELEGRAM_POSTING_TEXT'),
         undefined, undefined, undefined, false, undefined, undefined,
-        async () => allowed,
+        async (send) => allowed ? send() : null,
       )).resolves.toMatchObject({
         generationStarted: false,
         errorCategory: 'PROVIDER_NOT_DISPATCHED',

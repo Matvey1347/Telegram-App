@@ -8,6 +8,8 @@ import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
 import { aiRecord, parseUsage } from './ai-pricing';
 
+export type AiPaidDispatch = <T>(send: () => Promise<T>) => Promise<T | null>;
+
 export type AiProviderOutcome = {
   result?: unknown;
   usage: AiTokenUsage | null;
@@ -48,7 +50,7 @@ export class AiProvider {
     revisionDraft = false,
     postingImageSearch?: { domain?: string },
     postingImageSize: '1024x1024' | '1024x1536' | '1536x1024' = '1024x1024',
-    canDispatch?: () => Promise<boolean>,
+    dispatchPaid?: AiPaidDispatch,
   ): Promise<AiProviderOutcome> {
     let generationStarted = false;
     const controller = new AbortController();
@@ -63,11 +65,19 @@ export class AiProvider {
       providerModel: null,
       providerRequestId: null,
     });
+    const paidPost = (suffix: string, body: unknown, maxBytes?: number) => {
+      const send = () => {
+        if (controller.signal.aborted) throw new Error('ABORTED');
+        generationStarted = true;
+        return this.post(suffix, body, controller.signal, maxBytes);
+      };
+      return dispatchPaid ? dispatchPaid(send) : send();
+    };
     try {
       if (controller.signal.aborted) return empty('ABORTED');
       if (postingImageSearch) {
-        generationStarted = true;
-        const response = await this.post('', postingImageSearchPayload(config.modelId, input, postingImageSearch.domain), controller.signal);
+        const response = await paidPost('', postingImageSearchPayload(config.modelId, input, postingImageSearch.domain));
+        if (!response) return empty('PROVIDER_NOT_DISPATCHED');
         const results = readPostingImageSearch(response.body.output, postingImageSearch.domain);
         return {
           generationStarted,
@@ -103,7 +113,6 @@ export class AiProvider {
       )
         return empty('VISION_MODEL_UNSUPPORTED');
       if (config.category === 'TELEGRAM_POSTING_IMAGE') {
-        generationStarted = true;
         const suffix = image ? '/images/edits' : '/images/generations';
         const body = image
           ? this.imageEditBody(input, config.modelId, image, postingImageSize)
@@ -115,12 +124,8 @@ export class AiProvider {
               quality: 'medium',
               output_format: 'jpeg',
             };
-        const response = await this.post(
-          suffix,
-          body,
-          controller.signal,
-          20 * 1024 * 1024,
-        );
+        const response = await paidPost(suffix, body, 20 * 1024 * 1024);
+        if (!response) return empty('PROVIDER_NOT_DISPATCHED');
         const usage = parseUsage(response.body.usage);
         const items = Array.isArray(response.body.data)
           ? response.body.data
@@ -212,11 +217,9 @@ export class AiProvider {
         return empty('TOKEN_COUNT_INVALID');
       if (!postingCategory && counted.body.input_tokens > config.maxInputTokens)
         return empty('INPUT_TOKEN_LIMIT');
-      // Token counting awaits the network before the paid Responses call.
-      if (canDispatch && !await canDispatch()) return empty('PROVIDER_NOT_DISPATCHED');
       if (controller.signal.aborted) return empty('ABORTED');
-      generationStarted = true;
-      const response = await this.post('', payload, controller.signal);
+      const response = await paidPost('', payload);
+      if (!response) return empty('PROVIDER_NOT_DISPATCHED');
       const usage = parseUsage(response.body.usage);
       const metadata = {
         usage,

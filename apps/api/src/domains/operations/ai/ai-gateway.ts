@@ -14,7 +14,7 @@ import {
   type AiExecutionRequest,
 } from './ai-admission.service';
 import { AiLocalConcurrency } from './ai-local-concurrency';
-import { AiProvider } from './ai-provider';
+import { AiProvider, type AiPaidDispatch } from './ai-provider';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
 
@@ -57,7 +57,11 @@ export class AiGateway {
       replayed: true,
     };
   }
-  async execute(request: AiExecutionRequest, beforeDispatch?: () => Promise<void>): Promise<{
+  async execute(
+    request: AiExecutionRequest,
+    beforeDispatch?: () => Promise<void>,
+    fencePaidDispatch?: AiPaidDispatch,
+  ): Promise<{
     operation: AiOperationView;
     result?: unknown;
     replayed: boolean;
@@ -90,8 +94,23 @@ export class AiGateway {
           return false;
         }
       } : undefined;
-      const imageOptions: [AiExecutionRequest['postingImageSearch']?, AiExecutionRequest['postingImageSize']?, typeof canDispatch?] =
-        canDispatch ? [request.postingImageSearch, request.postingImageSize, canDispatch]
+      const dispatchPaid: AiPaidDispatch | undefined = fencePaidDispatch
+        ? async (send) => {
+            let started = false;
+            try {
+              return await fencePaidDispatch(() => {
+                started = true;
+                return send();
+              });
+            } catch (error) {
+              if (started) throw error;
+              blocked = { error };
+              return null;
+            }
+          }
+        : undefined;
+      const imageOptions: [AiExecutionRequest['postingImageSearch']?, AiExecutionRequest['postingImageSize']?, AiPaidDispatch?] =
+        dispatchPaid ? [request.postingImageSearch, request.postingImageSize, dispatchPaid]
           : request.postingImageSize ? [request.postingImageSearch, request.postingImageSize]
             : request.postingImageSearch ? [request.postingImageSearch] : [];
       const outcome = canDispatch && !await canDispatch() ? {

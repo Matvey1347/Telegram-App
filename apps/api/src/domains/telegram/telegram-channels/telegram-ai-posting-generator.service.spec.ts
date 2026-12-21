@@ -18,6 +18,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('ws-1'),
   };
   const prisma = {
+    $queryRaw: jest.fn(),
     $executeRaw: jest.fn().mockResolvedValue(0),
     telegramChannel: { findFirst: jest.fn() },
     channelAvatarEmojiAsset: { findMany: jest.fn() },
@@ -219,7 +220,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
-  it.each(['during admission', 'after planning'])(
+  it.each(['during admission', 'at paid dispatch', 'after planning'])(
     'blocks new provider requests when stock-only is enabled %s',
     async (switchAt) => {
       let stockOnly = false;
@@ -233,21 +234,25 @@ describe('TelegramAiPostingGeneratorService', () => {
         sourceContexts: [], imageCandidates: [], sourceRefs: [],
       });
       planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+      prisma.$queryRaw.mockImplementation(async () => [{ configuration: { autopilotStockOnly: stockOnly } }]);
       const dispatched: string[] = [];
-      gateway.execute.mockImplementation(async ({ category }, beforeDispatch) => {
+      gateway.execute.mockImplementation(async ({ category }, beforeDispatch, fencePaidDispatch) => {
         if (switchAt === 'during admission') stockOnly = true;
         await beforeDispatch?.();
-        dispatched.push(category);
-        stockOnly = true;
-        return {
-          operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
-          result: { reply: '{"topics":["How authors find their voice"]}' },
-        };
+        if (switchAt === 'at paid dispatch') stockOnly = true;
+        return fencePaidDispatch(async () => {
+          dispatched.push(category);
+          stockOnly = true;
+          return {
+            operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+            result: { reply: '{"topics":["How authors find their voice"]}' },
+          };
+        });
       });
 
       await expect(service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot'))
         .rejects.toThrow(TelegramAiPostingRunStopped);
-      expect(dispatched).toEqual(switchAt === 'during admission' ? [] : ['TELEGRAM_POSTING_PLAN']);
+      expect(dispatched).toEqual(switchAt === 'after planning' ? ['TELEGRAM_POSTING_PLAN'] : []);
     },
   );
 
