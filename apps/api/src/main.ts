@@ -6,8 +6,7 @@ import { AppModule } from './app.module';
 import { ApplicationLoggerService } from './domains/operations/application-logs/application-logger.service';
 import {
   apiCorsAllowedHeaders,
-  corsOrigins,
-  webCorsOrigins,
+  apiCorsOrigins,
 } from './common/http/cors-origins';
 import {
   apiPort,
@@ -15,7 +14,6 @@ import {
   crmRuntimeProxyOrigin,
   crmLocalReactionAssetsEnabled,
   crmLocalWorkspaceExportEnabled,
-  publicWebOrigin,
   trustedProxyHops,
 } from './config/deployment-config';
 import { installDevelopmentConnectionDrain } from './common/http/development-connection-drain';
@@ -55,17 +53,8 @@ async function bootstrap() {
   }
 
   const port = apiPort();
-  const frontendUrl = publicWebOrigin();
-
-  const allowedOrigins = corsOrigins(
-    'http://localhost:3000',
-    'http://localhost:3001',
-    'http://localhost:4000',
-    ...webCorsOrigins(frontendUrl),
-  );
-
   app.enableCors({
-    origin: allowedOrigins,
+    origin: apiCorsOrigins(),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: apiCorsAllowedHeaders,

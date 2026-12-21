@@ -4,7 +4,7 @@ title: ВП в листовках: просмотры за период по с�
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9355
 depends: [9351]
 links: слова владельца 2026-12-19; уточнения координатора 2026-12-20; задачи 9351 и 9353
