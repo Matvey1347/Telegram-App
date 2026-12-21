@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { AccountsService } from './accounts.service';
+import { lockAccountCurrency } from './account-currency-lock';
 
 // Explicit opt-in: a disposable localhost PostgreSQL only.
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -145,5 +146,53 @@ integration('Account currency change vs movement history (PostgreSQL)', () => {
     await credit;
     await expect(change).rejects.toThrow('movement history');
     expect(await currencyOf(acc.id)).toBe('EUR');
+  });
+
+  it.each(['from', 'to'] as const)(
+    'a concurrent transfer cannot slip past a currency change of its %s account',
+    async (side) => {
+      const [from, to] = [await makeAccount(), await makeAccount()];
+      const target = side === 'from' ? from : to;
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let posted!: () => void;
+      const postedP = new Promise<void>((r) => (posted = r));
+      const transfer = b.$transaction(async (tx) => {
+        await lockAccountCurrency(tx, [from, to]);
+        await tx.transfer.create({
+          data: {
+            workspaceId,
+            fromAccountId: from.id,
+            toAccountId: to.id,
+            fromAmount: 5,
+            fromCurrency: 'EUR',
+            toAmount: 5,
+            toCurrency: 'EUR',
+            date: new Date(),
+          },
+        });
+        posted();
+        await gate;
+      });
+      await postedP;
+      const change = service().update(userId, target.id, { currency: 'USD' });
+      const settled = jest.fn();
+      void change.then(settled, settled);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(settled).not.toHaveBeenCalled();
+      release();
+      await transfer;
+      await expect(change).rejects.toThrow('movement history');
+      expect(await currencyOf(target.id)).toBe('EUR');
+    },
+  );
+
+  it('a transfer that read the old currency fails after the change commits', async () => {
+    const [from, to] = [await makeAccount(), await makeAccount()];
+    const stale = { id: from.id, currency: 'EUR' };
+    await service().update(userId, from.id, { currency: 'USD' });
+    await expect(
+      b.$transaction((tx) => lockAccountCurrency(tx, [stale, to])),
+    ).rejects.toThrow('currency changed');
   });
 });
