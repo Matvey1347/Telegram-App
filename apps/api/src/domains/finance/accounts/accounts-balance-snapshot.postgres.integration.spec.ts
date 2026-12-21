@@ -1,93 +1,164 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { AccountsService } from './accounts.service';
 
-// Explicit opt-in: a disposable localhost PostgreSQL only.
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
-integration(
-  'Account balances snapshot vs concurrent transfers (PostgreSQL)',
-  () => {
-    const marker = `ZZ-340-${randomUUID()}`;
-    const client = () =>
-      new PrismaClient({
-        adapter: new PrismaPg({ connectionString: connectionString!, max: 4 }),
-      });
-    let reader: PrismaClient;
-    let writer: PrismaClient;
-    let workspaceId: string;
-
-    beforeAll(async () => {
-      if (
-        !['localhost', '127.0.0.1', '[::1]'].includes(
-          new URL(connectionString!).hostname,
-        )
-      ) {
-        throw new Error('Requires an explicitly configured localhost database');
-      }
-      [reader, writer] = [client(), client()];
-      workspaceId = (await writer.workspace.create({ data: { name: marker } }))
-        .id;
+integration('Account balances (PostgreSQL)', () => {
+  const marker = `ZZ-340-${new Date().toISOString().slice(0, 10)}-${randomUUID()}`;
+  const client = () =>
+    new PrismaClient({
+      adapter: new PrismaPg({ connectionString, max: 1 }),
+      log: [{ emit: 'event', level: 'query' }],
     });
-    afterAll(async () => {
-      await writer.transfer.deleteMany({ where: { workspaceId } });
-      await writer.account.deleteMany({ where: { workspaceId } });
-      await writer.workspace.delete({ where: { id: workspaceId } });
-      await Promise.all([reader.$disconnect(), writer.$disconnect()]);
-    });
+  let reader: ReturnType<typeof client>;
+  let writer: ReturnType<typeof client>;
+  let workspaceId: string;
+  let rateQueries = 0;
 
-    it('keeps the total of two accounts constant while transfers commit between reads', async () => {
-      const [a, b] = await Promise.all(
-        ['a', 'b'].map((n) =>
-          writer.account.create({
-            data: {
-              workspaceId,
-              name: `${marker}-${n}`,
-              currency: 'USD',
-              initialBalance: 100,
-            },
-          }),
-        ),
-      );
-      const service = new AccountsService(
+  beforeAll(() => {
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(
+        new URL(connectionString!).hostname,
+      )
+    ) {
+      throw new Error('Requires an explicitly configured localhost database');
+    }
+    reader = client();
+    writer = client();
+    reader.$on('query', ({ query }) => {
+      if (query.includes('"ExchangeRate"')) rateQueries++;
+    });
+  });
+  beforeEach(async () => {
+    workspaceId = (
+      await writer.workspace.create({
+        data: {
+          name: marker,
+          primaryCurrency: 'PLN',
+          secondaryCurrency: 'EUR',
+        },
+      })
+    ).id;
+    rateQueries = 0;
+  });
+  afterEach(async () => {
+    if (!workspaceId) return;
+    await writer.transfer.deleteMany({ where: { workspaceId } });
+    await writer.account.deleteMany({ where: { workspaceId } });
+    await writer.workspace.delete({ where: { id: workspaceId } });
+    await writer.exchangeRate.deleteMany({ where: { source: marker } });
+  });
+  afterAll(async () => {
+    await Promise.all([reader?.$disconnect(), writer?.$disconnect()]);
+  });
+
+  const service = (db: unknown) =>
+    new AccountsService(
+      db as never,
+      {} as never,
+      new CurrencyConversionService(
         reader as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-      );
-      let stop = false;
-      const mover = (async () => {
-        while (!stop) {
-          await writer.transfer.create({
-            data: {
-              workspaceId,
-              fromAccountId: a.id,
-              toAccountId: b.id,
-              fromAmount: 7,
-              fromCurrency: 'USD',
-              toAmount: 7,
-              toCurrency: 'USD',
-              date: new Date(),
-            },
-          });
-        }
-      })();
-      try {
-        for (let i = 0; i < 150; i++) {
-          const ledger = await (service as any).readLedger(workspaceId, [
-            a.id,
-            b.id,
-          ]);
-          const sum = ledger(a).balance + ledger(b).balance;
-          expect(sum).toBe(200);
-        }
-      } finally {
-        stop = true;
-        await mover;
-      }
+        { ensureCurrentRates: jest.fn().mockResolvedValue(undefined) } as never,
+      ),
+      {} as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId }),
+        can: jest.fn().mockResolvedValue(false),
+      } as never,
+    );
+  const accounts = (count: number, currency = 'USD', initialBalance = 100) =>
+    writer.account.createManyAndReturn({
+      data: Array.from({ length: count }, (_, i) => ({
+        workspaceId,
+        name: `${marker}-${currency}-${i}`,
+        currency,
+        initialBalance,
+      })),
     });
-  },
-);
+
+  it('keeps the USD total when a transfer commits between the two transfer sums', async () => {
+    const [a, b] = await accounts(2);
+    let transferId: string | undefined;
+    const db = reader.$extends({
+      query: {
+        transfer: {
+          async groupBy({ args, query }) {
+            const rows = await query(args);
+            if (args.by.includes('fromAccountId')) {
+              transferId = (
+                await writer.transfer.create({
+                  data: {
+                    workspaceId,
+                    fromAccountId: a.id,
+                    toAccountId: b.id,
+                    fromAmount: 7,
+                    fromCurrency: 'USD',
+                    toAmount: 7,
+                    toCurrency: 'USD',
+                    date: new Date(),
+                  },
+                })
+              ).id;
+            }
+            return rows;
+          },
+        },
+      },
+    });
+    const totals = await service(db).balances(marker, {});
+    expect(transferId).toBeDefined();
+    expect(totals).toEqual([{ currency: 'USD', balance: 200 }]);
+  });
+
+  it('skips the rate query for zero balances', async () => {
+    await accounts(1, 'USD', 0);
+    const page = await service(reader).findAll(marker);
+    expect(page.items[0].convertedBalance).toBe(0);
+    expect(rateQueries).toBe(0);
+  });
+
+  it.each([0, 1, 20])('counts rate SQL for %i USD accounts', async (count) => {
+    if (count) await accounts(count);
+    await writer.exchangeRate.create({
+      data: {
+        baseCurrency: 'USD',
+        targetCurrency: 'PLN',
+        rate: 4,
+        date: new Date(),
+        source: marker,
+      },
+    });
+    const page = await service(reader).findAll(marker, { pageSize: 20 });
+    expect(page.items.map((item) => item.convertedBalance)).toEqual(
+      Array(count).fill(400),
+    );
+    expect(rateQueries).toBe(count ? 1 : 0);
+  });
+
+  it('uses the secondary currency and reports missing rates from the same snapshot', async () => {
+    await accounts(1, 'PLN');
+    await accounts(1, 'ZZZ');
+    await writer.exchangeRate.create({
+      data: {
+        baseCurrency: 'EUR',
+        targetCurrency: 'PLN',
+        rate: 5,
+        date: new Date(),
+        source: marker,
+      },
+    });
+    const { items } = await service(reader).findAll(marker);
+    expect(items.find((item) => item.currency === 'PLN')).toMatchObject({
+      convertedCurrency: 'EUR',
+      convertedBalance: 20,
+    });
+    expect(
+      items.find((item) => item.currency === 'ZZZ')?.convertedBalance,
+    ).toBeNull();
+    expect(rateQueries).toBe(1);
+  });
+});
