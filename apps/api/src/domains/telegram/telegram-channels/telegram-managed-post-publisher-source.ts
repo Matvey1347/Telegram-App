@@ -83,7 +83,15 @@ export async function resolveManagedPostPublisherSource({
         (candidate) => candidate.permissions.canDeleteMessages,
       )
     : eligibleSources;
-  let source = selectManagedPostPublishingSource(scheduleSources, {
+  // Start with the accepted bot, then consider other eligible bots in order.
+  const preferredBot = requiresScheduledBot && !requireTelegramNativeSchedule && post.sourceId
+    ? selectManagedPostPublishingSource(scheduleSources, {
+        requiresBotApi: true,
+        preferredBotSourceId: post.sourceId,
+        refusedSenders,
+      })
+    : undefined;
+  let source = preferredBot ?? selectManagedPostPublishingSource(scheduleSources, {
     existingScheduledSourceId:
       scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
     requiresBotApi,

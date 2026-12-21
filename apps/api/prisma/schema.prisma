@@ -6408,6 +6408,8 @@ model TelegramManagedPost {
   scheduleMode                 String?
   /// Requires Bot API for an explicitly bot-scheduled LOCAL publication.
   botOnlySchedule              Boolean                                 @default(false)
+  /// Prepared Bot API target held under the native cancellation claim.
+  botApiConversionIntent      Json?
   publishedAt                  DateTime?
   deleteAfterHours             Int?
   deleteAt                     DateTime?
