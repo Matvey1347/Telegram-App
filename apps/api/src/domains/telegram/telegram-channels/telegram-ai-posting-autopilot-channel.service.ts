@@ -124,6 +124,7 @@ export class TelegramAiPostingAutopilotChannelService {
     if (!cadence.weeklySlotsMax) {
       summary.status = 'FAILED';
       summary.errors.push('PUBLICATION_PLAN_REQUIRED');
+      summary.errorCount = 1;
       return summary;
     }
     const userId = actor.userId;

@@ -16,6 +16,8 @@ export function AutopilotReportDrafts({ channelId, runId }: { channelId: string;
     queryKey: telegramPostKeys.managedList(channelId, params),
     queryFn: () => telegramChannelsApi.managedPostsPage(channelId, params),
     enabled: Boolean(runId),
+    // A report identifies the same posts, but their availability can change between visits.
+    staleTime: 0,
   });
 
   if (drafts.isLoading) return <LoadingState />;

@@ -589,6 +589,7 @@ describe('AI Posting Autopilot channel execution', () => {
     ).resolves.toMatchObject({
       status: 'FAILED',
       errors: ['PUBLICATION_PLAN_REQUIRED'],
+      errorCount: 1,
     });
     expect(generator.generate).not.toHaveBeenCalled();
     expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
