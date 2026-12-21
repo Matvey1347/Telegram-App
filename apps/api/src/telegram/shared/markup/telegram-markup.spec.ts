@@ -1,6 +1,7 @@
 import { Api } from 'telegram';
 import { HTMLParser } from 'telegram/extensions/html';
 import { parseTelegramSpoilers } from '@api/telegram/shared/markup/telegram-spoilers';
+import { fitsTelegramRichHtmlLimits } from './telegram-rich-html-limits';
 import {
   telegramHtmlToGramJsAlbumHtml,
   telegramHtmlToManagedMarkup,
@@ -9,6 +10,17 @@ import {
   telegramMarkupToRichHtml,
   requiresNativeTelegramRichMessage,
 } from '@api/telegram/shared/markup/telegram-markup';
+
+describe('Telegram Rich HTML limits', () => {
+  it.each([
+    ['text length', 'a'.repeat(32_769)],
+    ['nesting depth', `${'<b>'.repeat(17)}text${'</b>'.repeat(17)}`],
+    ['photo count', '<img src="https://example.com/photo.jpg"/>'.repeat(51)],
+    ['table columns', `<table><tr>${'<td>cell</td>'.repeat(21)}</tr></table>`],
+  ])('rejects rendered HTML beyond the %s limit', (_limit, html) => {
+    expect(fitsTelegramRichHtmlLimits(html)).toBe(false);
+  });
+});
 
 describe('telegramMarkupToHtml', () => {
   it('keeps multiline Telegram code as a fenced block instead of invalid inline backticks', () => {

@@ -41,13 +41,13 @@ describe('Autopilot optional content slots', () => {
 });
 
 import {
-  AUTOPILOT_STOCK_CAP,
+  DEFAULT_AUTOPILOT_STOCK_TARGET,
   autopilotRestartThreshold,
 } from './telegram-ai-posting-autopilot-policy';
 
 describe('Autopilot restart threshold', () => {
   it('tops up once to the 150 cap and stays idle until stock drops below 100', () => {
-    const threshold = autopilotRestartThreshold(AUTOPILOT_STOCK_CAP);
+    const threshold = autopilotRestartThreshold(DEFAULT_AUTOPILOT_STOCK_TARGET);
     expect(threshold).toBe(100);
     const needsRefill = (ready: number) => ready < threshold;
     expect(needsRefill(39)).toBe(true);

@@ -80,6 +80,25 @@ export class AccountsService {
       balances.map(({ balance }, index) => ({ amount: String(balance), currency: accounts[index].currency })),
     ) : undefined;
 
+    // One rate graph per page, loaded on the first real (cross-currency) conversion.
+    let rateSource:
+      | ReturnType<CurrencyConversionService['prepareRateSource']>
+      | undefined;
+    const convertWithPageRates = async (
+      amount: number,
+      from: string,
+      to: string,
+    ) => {
+      if (amount === 0 || from.toUpperCase() === to.toUpperCase())
+        return amount;
+      rateSource ??= this.conversionService.prepareRateSource(
+        workspaceId,
+        undefined,
+        { refreshMissing: false },
+      );
+      return (await rateSource).convertCurrency(amount, from, to);
+    };
+
     return Promise.all(
       accounts.map(async (account, index) => {
         const { balance, transactionStats } = balances[index];
@@ -89,13 +108,14 @@ export class AccountsService {
             ? workspace.primaryCurrency
             : workspace.secondaryCurrency;
         const convertedBalance = displayBalance
-          ? displayBalance.rateUnavailable ? null : Number(displayBalance.amount)
-          : await this.conversionService.convertCurrency(
-          balance,
-          account.currency,
-          convertedCurrency,
-          workspaceId,
-        );
+          ? displayBalance.rateUnavailable
+            ? null
+            : Number(displayBalance.amount)
+          : await convertWithPageRates(
+              balance,
+              account.currency,
+              convertedCurrency,
+            );
 
         return {
           ...account,
@@ -120,38 +140,42 @@ export class AccountsService {
   }
 
   private async readLedger(workspaceId: string, accountIds: string[]) {
+    // One RepeatableRead snapshot: a transfer committed between the three reads
+    // must not show up in only one of them.
     const [transactions, outgoingTransfers, incomingTransfers] =
-      await Promise.all([
-        this.prisma.transaction.groupBy({
-          by: ['accountId', 'type'],
-          where: {
-            workspaceId,
-            deletedAt: null,
-            accountId: { in: accountIds },
-          },
-          _sum: { amount: true },
-          _count: { _all: true },
-        }),
-        this.prisma.transfer.groupBy({
-          by: ['fromAccountId'],
-          where: {
-            workspaceId,
-            deletedAt: null,
-            fromAccountId: { in: accountIds },
-          },
-          _sum: { fromAmount: true },
-        }),
-        this.prisma.transfer.groupBy({
-          by: ['toAccountId'],
-          where: {
-            workspaceId,
-            deletedAt: null,
-            toAccountId: { in: accountIds },
-          },
-          _sum: { toAmount: true },
-        }),
-      ]);
-
+      await this.prisma.$transaction(
+        async (tx) => [
+          await tx.transaction.groupBy({
+            by: ['accountId', 'type'],
+            where: {
+              workspaceId,
+              deletedAt: null,
+              accountId: { in: accountIds },
+            },
+            _sum: { amount: true },
+            _count: { _all: true },
+          }),
+          await tx.transfer.groupBy({
+            by: ['fromAccountId'],
+            where: {
+              workspaceId,
+              deletedAt: null,
+              fromAccountId: { in: accountIds },
+            },
+            _sum: { fromAmount: true },
+          }),
+          await tx.transfer.groupBy({
+            by: ['toAccountId'],
+            where: {
+              workspaceId,
+              deletedAt: null,
+              toAccountId: { in: accountIds },
+            },
+            _sum: { toAmount: true },
+          }),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
 
     const byType = new Map(transactions.map((row) => [`${row.accountId}:${row.type}`, row]));
     const outgoing = new Map(outgoingTransfers.map((row) => [row.fromAccountId, dec(row._sum.fromAmount)]));

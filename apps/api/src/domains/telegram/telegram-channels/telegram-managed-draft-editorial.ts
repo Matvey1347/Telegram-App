@@ -12,17 +12,25 @@ import {
 
 type ChannelScope = { workspaceId: string; telegramChannelId: string };
 
-export function editorialDraftWhere(
+export function organicManagedPostWhere(
   scope: ChannelScope,
 ): Prisma.TelegramManagedPostWhereInput {
   return {
     ...scope,
-    status: 'DRAFT',
-    origin: 'SYSTEM',
     adSalePlacements: { none: {} },
     mutualPromotionDelivery: { is: null },
     postBatchDelivery: { is: null },
     OR: [{ group: null }, { group: { isSystem: false, systemKey: null } }],
+  };
+}
+
+export function editorialDraftWhere(
+  scope: ChannelScope,
+): Prisma.TelegramManagedPostWhereInput {
+  return {
+    ...organicManagedPostWhere(scope),
+    status: 'DRAFT',
+    origin: 'SYSTEM',
   };
 }
 

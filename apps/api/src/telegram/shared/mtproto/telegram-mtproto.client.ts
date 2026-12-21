@@ -18,6 +18,7 @@ import {
   type StoredTelegramChannelReference,
   type ResolvedStoredTelegramChannel,
   type TelegramScheduledMessage,
+  type TelegramOperatorScheduledWithdrawal,
   type TelegramManagedPostHistory,
   type ResolvedTelegramCustomEmojiPack,
   type ExportedInvitePayload,
@@ -119,6 +120,7 @@ export class TelegramMtprotoClient {
   public async createClient(
     { apiId, apiHash, session }: SessionParams,
     signal?: AbortSignal,
+    singleRequestAttempt = false,
   ) {
     const startedAt = this.now();
     this.logger.log(
@@ -127,6 +129,7 @@ export class TelegramMtprotoClient {
     const client = await createTelegramMtprotoSession(
       { apiId, apiHash, session },
       signal,
+      singleRequestAttempt,
     );
     this.logger.log(
       `MTProto client connected in ${this.elapsed(startedAt)}: apiId=${apiId}`,
@@ -413,7 +416,7 @@ export class TelegramMtprotoClient {
       apiHash: string;
       session: string;
     },
-    options: { includeChannelPhotos?: boolean } = {},
+    options: { includeChannelPhotos?: boolean; includeProfile?: boolean } = {},
   ) {
     return this.accounts.getAdminChannelsWithProfile(params, options);
   }
@@ -525,6 +528,7 @@ export class TelegramMtprotoClient {
     onProgress?: InviteLinksProgressCallback,
     onInviteLinkLoaded?: InviteLinkLoadedCallback,
     createdFrom?: Date | null,
+    isCreator?: boolean,
   ): Promise<TelegramInviteLinksResult> {
     return this.inviteLinks.getAllChannelInviteLinksInternal(
       client,
@@ -532,6 +536,7 @@ export class TelegramMtprotoClient {
       onProgress,
       onInviteLinkLoaded,
       createdFrom,
+      isCreator,
     );
   }
 
@@ -636,6 +641,9 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduleAt?: Date;
+    beforeDelete?: () => Promise<void>;
+    verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
+    operatorWithdrawal?: TelegramOperatorScheduledWithdrawal;
   }) {
     return this.publicationTransport.deleteScheduledPost(params);
   }
@@ -649,6 +657,18 @@ export class TelegramMtprotoClient {
     messageIds: string[];
   }) {
     return this.publicationTransport.deletePublishedMessages(params);
+  }
+
+  getPublishedPhotoCaption(
+    params: Parameters<TelegramMtprotoPublicationTransport['getPublishedPhotoCaption']>[0],
+  ) {
+    return this.publicationTransport.getPublishedPhotoCaption(params);
+  }
+
+  getPublishedIdentity(
+    params: Parameters<TelegramMtprotoPublicationTransport['getPublishedIdentity']>[0],
+  ) {
+    return this.publicationTransport.getPublishedIdentity(params);
   }
 
   async getManagedPostMessages(params: {
@@ -672,6 +692,8 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
+    expectedTelegramUserId?: string;
+    cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
   }): Promise<TelegramScheduledMessage[]> {
     return this.publicationTransport.getScheduledHistory(params);
