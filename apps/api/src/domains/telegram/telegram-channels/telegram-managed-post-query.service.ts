@@ -290,9 +290,9 @@ export class TelegramManagedPostQueryService {
       where: { id: runId, workspaceId, telegramChannelId: channelId },
       select: { summary: true },
     });
-    const summary = run?.summary;
-    if (!summary || typeof summary !== 'object' || Array.isArray(summary)) return [];
-    if (Array.isArray(summary.reportPostIds)) {
+    if (!run) return [];
+    const summary = run.summary;
+    if (summary && typeof summary === 'object' && !Array.isArray(summary) && Array.isArray(summary.reportPostIds)) {
       return summary.reportPostIds.filter((id): id is string => typeof id === 'string');
     }
 

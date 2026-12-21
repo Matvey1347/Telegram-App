@@ -113,9 +113,9 @@ describe('TelegramManagedPostQueryService unified read model', () => {
     expect(syntheticRead.count).not.toHaveBeenCalled();
   });
 
-  it('resolves a historical report using only posts linked to its operations', async () => {
+  it.each([null, { generated: 1 }])('resolves a known report without recorded post IDs (%p)', async (summary) => {
     const { service, prisma } = setup([]);
-    prisma.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({ summary: { generated: 1 } });
+    prisma.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({ summary });
     prisma.aiOperation.findMany.mockResolvedValue([{ aiPostingManagedPostId: 'result' }]);
 
     await service.managedPosts('user-1', 'channel-1', { all: true, autopilotRunId: 'report' });
