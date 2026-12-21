@@ -131,7 +131,16 @@ describe('AI Posting Liquid Glass watermark', () => {
       const flat = await avatar();
       const output = await addTelegramAiPostingAvatarWatermark(await photo(), flat, 20, 100, 100, 100, true);
       const spot = await region(output, bounds.left + centreOffset, bounds.top + centreOffset, 4);
-      expect(Math.abs(spot.data[2] - spot.data[0])).toBeGreaterThan(20); // bluish photo, not the red avatar
+      // The photo is bluish (blue above red); an opaque red avatar would flip that.
+      expect(spot.data[2]).toBeGreaterThan(spot.data[0] + 10);
+    });
+
+    it('keeps the artwork of a transparent avatar even when it is one flat colour', async () => {
+      const transparent = await sharp(Buffer.from(
+        '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="42" fill="#c01818"/></svg>',
+      )).png().toBuffer();
+      const empty = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+      expect(Math.abs(mean(await sampleAt(transparent, 0)) - mean(await sampleAt(empty, 0)))).toBeGreaterThan(25);
     });
   });
 });

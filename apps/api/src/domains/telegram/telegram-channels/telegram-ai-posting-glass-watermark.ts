@@ -40,6 +40,10 @@ export async function telegramAiPostingEtchedAvatar(avatarBytes: Buffer, side: n
   const width = info.width;
   const height = info.height;
   const band = Math.max(2, Math.round(width * 0.06));
+  let translucent = 0;
+  for (let index = 3; index < data.length; index += 4) if (data[index] < 200) translucent += 1;
+  // An avatar with a transparent backdrop already has its own mask: never guess a backdrop colour from its artwork.
+  const hasTransparency = translucent > width * height * 0.08;
   const edge = [0, 0, 0];
   const edgeSquares = [0, 0, 0];
   let edgeCount = 0;
@@ -57,8 +61,8 @@ export async function telegramAiPostingEtchedAvatar(avatarBytes: Buffer, side: n
       edgeCount += 1;
     }
   }
-  let backdrop = edgeCount ? edge.map((value) => value / edgeCount) : null;
-  let flatBackdrop = edgeCount > 0 && Math.max(...[0, 1, 2].map((channel) =>
+  let backdrop = edgeCount && !hasTransparency ? edge.map((value) => value / edgeCount) : null;
+  let flatBackdrop = !hasTransparency && edgeCount > 0 && Math.max(...[0, 1, 2].map((channel) =>
     Math.sqrt(Math.max(0, edgeSquares[channel] / edgeCount - (edge[channel] / edgeCount) ** 2)))) < 22;
   // A round avatar with a flat fill (a coloured disc with a symbol): the fill just inside the circle is the backdrop.
   const ring: number[][] = [];
@@ -71,7 +75,7 @@ export async function telegramAiPostingEtchedAvatar(avatarBytes: Buffer, side: n
       if (data[at + 3] >= 200) ring.push([data[at], data[at + 1], data[at + 2]]);
     }
   }
-  if (ring.length > 20) {
+  if (ring.length > 20 && !hasTransparency) {
     const mean = [0, 1, 2].map((channel) => ring.reduce((sum, pixel) => sum + pixel[channel], 0) / ring.length);
     const spread = Math.max(...[0, 1, 2].map((channel) =>
       Math.sqrt(ring.reduce((sum, pixel) => sum + (pixel[channel] - mean[channel]) ** 2, 0) / ring.length)));
@@ -100,7 +104,7 @@ export async function telegramAiPostingEtchedAvatar(avatarBytes: Buffer, side: n
       }
     }
   }
-  const photoLike = !flatBackdrop && inside > 0 && marked / inside > 0.62;
+  const photoLike = !hasTransparency && !flatBackdrop && inside > 0 && marked / inside > 0.62;
   const lightPhoto = backdropLuma >= 128;
   const out = Buffer.alloc(width * height * 4);
   for (let index = 0; index < width * height; index++) {
