@@ -313,14 +313,20 @@ export class TelegramMtprotoPublicationTransport {
           await params.beforeDelete();
           checkpoint();
         }
-        if (params.verifyBeforeDelete) {
-          const queue = await this.readScheduledHistory(
-            client,
-            peer,
-            params.messageIds,
-          );
-          params.verifyBeforeDelete(queue);
-          checkpoint();
+        await params.operatorWithdrawal?.markDispatching();
+        try {
+          if (params.verifyBeforeDelete) {
+            const queue = await this.readScheduledHistory(
+              client,
+              peer,
+              params.messageIds,
+            );
+            params.verifyBeforeDelete(queue);
+            checkpoint();
+          }
+        } catch (error) {
+          await params.operatorWithdrawal?.markNotDispatched();
+          throw error;
         }
         let result: Api.TypeUpdates;
         try {
@@ -502,6 +508,7 @@ export class TelegramMtprotoPublicationTransport {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
+    expectedTelegramUserId?: string;
     cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
   }): Promise<TelegramScheduledMessage[]> {
@@ -511,6 +518,11 @@ export class TelegramMtprotoPublicationTransport {
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
+        if (params.expectedTelegramUserId) {
+          const user = await client.getMe();
+          if (!(user instanceof Api.User) || user.id.toString() !== params.expectedTelegramUserId)
+            throw new Error('The original Telegram account could not be verified.');
+        }
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;

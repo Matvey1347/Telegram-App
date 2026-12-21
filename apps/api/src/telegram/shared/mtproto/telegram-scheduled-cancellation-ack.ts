@@ -58,19 +58,18 @@ export function assertOperatorScheduledWithdrawalAck(
     (update) => update instanceof Api.UpdateDeleteScheduledMessages,
   );
   const ids = new Set(messageIds.map(Number));
-  const acknowledged = new Set(
-    cancellations.flatMap((update) => update.messages),
-  );
+  const [ack] = cancellations;
   if (
     !(peer instanceof Api.InputPeerChannel) ||
     !ids.size ||
     ids.size !== messageIds.length ||
-    !cancellations.every(
-      (update) =>
-        update.peer instanceof Api.PeerChannel &&
-        peer.channelId.equals(update.peer.channelId) &&
-        update.sentMessages === undefined,
-    ) ||
+    cancellations.length !== 1 ||
+    !(ack.peer instanceof Api.PeerChannel) ||
+    !peer.channelId.equals(ack.peer.channelId) ||
+    ack.sentMessages !== undefined ||
+    ack.messages.length !== ids.size ||
+    new Set(ack.messages).size !== ids.size ||
+    ack.messages.some((id) => !ids.has(id)) ||
     updates.some(
       (update) =>
         update instanceof Api.UpdateNewChannelMessage &&
@@ -78,9 +77,7 @@ export function assertOperatorScheduledWithdrawalAck(
         update.message.fromScheduled &&
         update.message.peerId instanceof Api.PeerChannel &&
         peer.channelId.equals(update.message.peerId.channelId),
-    ) ||
-    acknowledged.size !== ids.size ||
-    [...ids].some((id) => !acknowledged.has(id))
+    )
   )
     throw new Error(
       'Telegram did not acknowledge the exact withdrawal without publication.',

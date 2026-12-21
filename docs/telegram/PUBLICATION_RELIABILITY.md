@@ -138,16 +138,28 @@ payload and a local revision. The isolated MTProto connection verifies the
 original administrator and rereads the full scheduled payload immediately
 before its one deletion request. Telegram's version limitation still applies.
 
-A positive exact-channel ACK for the complete original ID set with no
-`sent_messages` is recorded before an absence read on the same connection.
-A competing old DELETE can remove those same native IDs first, in which
-case the new attempt needs its own exact ACK to proceed. It cannot change
-the local claim or delete a later Bot API delivery. Both the exact ACK and
-absence are required before the application atomically opens Bot API at
-the original future deadline and slot. The audit survives projection.
-Timeout, conflicting updates, incomplete ACK, or a failed absence read
-leave the claim and evidence fenced. A definitive channel-wide rejection
-is recorded as a rejection and requires operator reconciliation.
+One deletion update for the exact channel and complete original ID set,
+without `sent_messages`, is required. Split updates, repeated updates and
+duplicate IDs provide no acknowledgement. The application records that ACK
+before reading the original queue for absence. A competing old DELETE can
+remove the same native IDs first. It cannot change the local claim or delete a
+later Bot API delivery. Both the exact ACK and absence are required before
+the application atomically opens Bot API at the original future deadline and
+slot. The audit survives projection.
+
+After a failed readback or interrupted projection, an owner can repeat the
+same approved POST for an `ACKED` journal. It verifies the original account
+and reads the queue. It never issues another DELETE. A `PREPARED` journal
+proves local admission stopped before dispatch. Repeating the approved POST
+can restore the original blocking claim and returns `PREDELETE_RESTORED`.
+Any later withdrawal needs a new revision and approval. A `DISPATCHING`
+journal can contain an uncertain Telegram mutation and remains fenced.
+A definitive channel-wide rejection is recorded separately.
+
+Missing-schedule sync compares the native schedule, sender, revision, IDs and
+unclaimed state it observed before writing. Run the compatible sync and Bot
+API workers before enabling approvals. A stale worker using an unconditional
+missing write can still invalidate a claimed withdrawal until upgraded.
 
 Per-post claims and a dispatch context fence replace whole-batch waiting.
 A 30-second dispatch deadline aborts the transport and fences preparation that

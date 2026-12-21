@@ -1,3 +1,4 @@
+import { TelegramManagedPostRemoteSyncService } from './telegram-managed-post-remote-sync.service';
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, WorkspaceRole } from '@prisma/client';
@@ -46,6 +47,10 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
     'sender changed',
     'snapshot changed after claim',
     'partial ACK',
+    'split ACK',
+    'duplicate ACK updates',
+    'duplicate acknowledged ID',
+    'readback fails after ACK',
     'exact ACK but ID still visible',
     'definitive rejection',
     'stale approval',
@@ -127,6 +132,7 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
           });
         const queue = new Map([812, 813].map((id) => [id, message(id)]));
         let newAttempts = 0;
+        let failedReadback = false;
         let oldDeletedAfterAck: number | undefined;
         const remote = {
           getMe: () =>
@@ -162,6 +168,14 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
                   }),
                 );
               }
+              if (
+                newAttempts &&
+                scenario === 'readback fails after ACK' &&
+                !failedReadback
+              ) {
+                failedReadback = true;
+                throw new Error('Failure during absence read');
+              }
               return { messages: [...queue.values()] };
             }
             if (!(request instanceof Api.messages.DeleteScheduledMessages))
@@ -182,7 +196,7 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
               ).evidence,
             ).toMatchObject({
               target: { sourceId: 'bot', text: 'Prepared caption' },
-              outcome: 'PREPARED',
+              outcome: 'DISPATCHING',
               operatorWithdrawal: {
                 originalSourceId: 'original-account',
                 scheduledAt: scheduledAt.toISOString(),
@@ -200,34 +214,60 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
               return new Api.UpdatesTooLong();
             }
             if (scenario !== 'exact ACK but ID still visible') queue.clear();
+            const deletion = (ids: number[], sentMessages?: number[]) =>
+              new Api.UpdateDeleteScheduledMessages({
+                peer: telegramPeer,
+                messages: ids,
+                sentMessages,
+              });
+            if (
+              scenario === 'split ACK' ||
+              scenario === 'duplicate ACK updates'
+            )
+              return new Api.Updates({
+                updates:
+                  scenario === 'split ACK'
+                    ? [deletion([812]), deletion([813])]
+                    : [deletion([812, 813]), deletion([812, 813])],
+                users: [],
+                chats: [],
+                date: 1,
+                seq: 1,
+              });
             return new Api.UpdateShort({
               date: 1,
-              update: new Api.UpdateDeleteScheduledMessages({
-                peer: telegramPeer,
-                messages: scenario === 'partial ACK' ? [812] : [812, 813],
-                sentMessages:
-                  scenario === 'publication mapping'
-                    ? [901, 902]
-                    : scenario === 'empty publication mapping'
-                      ? []
-                      : undefined,
-              }),
+              update: deletion(
+                scenario === 'partial ACK'
+                  ? [812]
+                  : scenario === 'duplicate acknowledged ID'
+                    ? [812, 813, 812]
+                    : [812, 813],
+                scenario === 'publication mapping'
+                  ? [901, 902]
+                  : scenario === 'empty publication mapping'
+                    ? []
+                    : undefined,
+              ),
             });
           },
         };
-        const mtproto = new TelegramMtprotoClient();
-        jest
-          .spyOn(mtproto, 'createClient')
-          .mockResolvedValue(remote as unknown as TelegramClient);
-        jest.spyOn(mtproto, 'closeClient').mockResolvedValue(undefined);
-        jest
-          .spyOn(mtproto, 'resolveStoredChannel')
-          .mockResolvedValue({ peer, channel: { isCreator: true } } as never);
+        const connect = () => {
+          const mtproto = new TelegramMtprotoClient();
+          jest
+            .spyOn(mtproto, 'createClient')
+            .mockResolvedValue(remote as unknown as TelegramClient);
+          jest.spyOn(mtproto, 'closeClient').mockResolvedValue(undefined);
+          jest
+            .spyOn(mtproto, 'resolveStoredChannel')
+            .mockResolvedValue({ peer, channel: { isCreator: true } } as never);
+          return mtproto;
+        };
+        const mtproto = connect();
         const approvals = new Set<string>();
         const requireWorkspaceRole = jest
           .fn()
           .mockResolvedValue({ workspaceId: workspace.id });
-        const makeOperator = (prisma: PrismaClient) =>
+        const makeOperator = (prisma: PrismaClient, transport = mtproto) =>
           new TelegramLegacyWithdrawalService(
             prisma as never,
             { requireWorkspaceRole } as never,
@@ -242,7 +282,7 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
               isProductionDeliveryRuntime: () => true,
               checkBotPublishingAccess: () => Promise.resolve(true),
             } as never,
-            mtproto,
+            transport,
             {
               sourcesForChannel: () =>
                 Promise.resolve([
@@ -266,8 +306,8 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
         ]);
         const { expectedClaim, expectedRevision, approvedFingerprint } =
           preview;
-        const execute = () =>
-          operator.withdraw(user.id, channel.id, post.id, {
+        const execute = (service = operator) =>
+          service.withdraw(user.id, channel.id, post.id, {
             expectedClaim,
             expectedTelegramUserId: preview.telegramUserId,
             expectedRevision,
@@ -320,14 +360,106 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
                 ? legacyClaim
                 : expect.stringMatching(/^native-cancel:operator:/),
           });
+          if (scenario === 'snapshot changed after claim') {
+            await expect(
+              execute(makeOperator(secondDb, connect())),
+            ).resolves.toMatchObject({ state: 'PREDELETE_RESTORED' });
+            expect(
+              await secondDb.telegramManagedPostLegacyWithdrawal.findUnique({
+                where: { postId: post.id },
+              }),
+            ).toBeNull();
+            expect(
+              (
+                await secondDb.telegramManagedPost.findUniqueOrThrow({
+                  where: { id: post.id },
+                })
+              ).deliveryClaimOwner,
+            ).toBe(legacyClaim);
+            expect(newAttempts).toBe(0);
+          }
           return;
         }
         expect(newAttempts).toBe(1);
 
+        if (scenario === 'readback fails after ACK') {
+          const staleSync = new TelegramManagedPostRemoteSyncService(
+            secondDb as never,
+            { info: jest.fn() } as never,
+            new TelegramManagedPostIdentityService(secondDb as never),
+            { invalidateTelegramChannelReadCache: jest.fn() } as never,
+            {
+              normalizedPlainText: (text: string) => text,
+              appendFollowupTextMessageForImagesThenText: (
+                _mode: string,
+                messages: unknown[],
+              ) => messages,
+            } as never,
+            new TelegramManagedPostRevisionStore(secondDb as never),
+            {} as never,
+            {
+              load: async () => ({
+                workspaceId: workspace.id,
+                channel,
+                account: { id: 'original-account' },
+                posts: [{ ...post, deliveryClaimOwner: null }],
+                scheduledSync: {
+                  revivedScheduled: 0,
+                  importedScheduled: 0,
+                  remoteScheduledTotal: 0,
+                },
+                remote: { recentPublished: [] },
+                publishedById: new Map(),
+                scheduledById: new Map(),
+              }),
+            } as never,
+          );
+          // This sync saw the unclaimed native revision before the withdrawal.
+          await expect(
+            staleSync.syncManagedPosts(user.id, channel.id),
+          ).resolves.toMatchObject({ missing: 0, updated: 0 });
+          expect(
+            (
+              await secondDb.telegramManagedPostLegacyWithdrawal.findUniqueOrThrow(
+                {
+                  where: { postId: post.id },
+                },
+              )
+            ).evidence,
+          ).toMatchObject({ outcome: 'ACKED' });
+          const restartedTransport = connect();
+          const resumeDelete = jest.spyOn(
+            restartedTransport,
+            'deleteScheduledPost',
+          );
+          const resumeRead = jest.spyOn(
+            restartedTransport,
+            'getScheduledHistory',
+          );
+          await expect(
+            execute(makeOperator(secondDb, restartedTransport)),
+          ).resolves.toMatchObject({
+            postId: post.id,
+            scheduledAt,
+            publicationSlotId: schedule.slots[0].id,
+          });
+          expect(resumeDelete).not.toHaveBeenCalled();
+          expect(resumeRead).toHaveBeenCalledWith(
+            expect.objectContaining({ expectedTelegramUserId: '41' }),
+          );
+          await expect(
+            staleSync.syncManagedPosts(user.id, channel.id),
+          ).resolves.toMatchObject({ missing: 0, updated: 0 });
+          expect(newAttempts).toBe(1);
+        }
+
         const saved = await db.telegramManagedPost.findUniqueOrThrow({
           where: { id: post.id },
         });
-        if (scenario !== 'exact ACK with old DELETE arriving later') {
+        if (
+          scenario !== 'exact ACK with old DELETE arriving later' &&
+          scenario !== 'readback fails after ACK'
+        ) {
           expect(saved).toMatchObject({
             scheduleMode: 'TELEGRAM_NATIVE',
             deliveryClaimOwner: expect.stringMatching(
@@ -346,14 +478,15 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
                 ? 'REJECTED'
                 : scenario === 'exact ACK but ID still visible'
                   ? 'ACKED'
-                  : 'PREPARED',
+                  : 'DISPATCHING',
           });
           await expect(execute()).rejects.toMatchObject({ status: 409 });
           expect(newAttempts).toBe(1);
           return;
         }
 
-        expect(oldDeletedAfterAck).toBe(0);
+        if (scenario === 'exact ACK with old DELETE arriving later')
+          expect(oldDeletedAfterAck).toBe(0);
         expect(queue.size).toBe(0);
         expect(saved).toMatchObject({
           sourceType: 'BOT',

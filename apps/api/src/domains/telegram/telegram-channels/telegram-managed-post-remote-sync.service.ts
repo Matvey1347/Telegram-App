@@ -240,16 +240,24 @@ export class TelegramManagedPostRemoteSyncService {
         : publishedMessages;
       if (!messages.length) {
         if (post.status === 'SCHEDULED') {
-          result.updated += 1;
-          result.missing += 1;
-          await this.prisma.$transaction(async (tx) => {
-            await this.telegramManagedPostRevisionStore.createManagedPostRevision(
-              tx,
-              post,
-              'before_sync_missing',
-            );
-            await tx.telegramManagedPost.update({
-              where: { id: post.id },
+          if (post.deliveryClaimOwner) continue;
+          const missing = await this.prisma.$transaction(async (tx) => {
+            const updated = await tx.telegramManagedPost.updateMany({
+              where: {
+                id: post.id,
+                workspaceId,
+                telegramChannelId: channelId,
+                status: post.status,
+                scheduleMode: post.scheduleMode,
+                scheduledAt: post.scheduledAt,
+                sourceType: post.sourceType,
+                sourceId: post.sourceId,
+                updatedAt: post.updatedAt,
+                deliveryClaimOwner: null,
+                telegramScheduledMessageIds: {
+                  equals: post.telegramScheduledMessageIds ?? [],
+                },
+              },
               data: {
                 status: TelegramManagedPostStatus.SCHEDULED,
                 telegramRemoteStatus: TelegramManagedPostRemoteStatus.MISSING,
@@ -268,13 +276,23 @@ export class TelegramManagedPostRemoteSyncService {
                   'Scheduled Telegram message was not found during explicit sync; kept pending for identity reconciliation.',
               },
             });
+            if (updated.count !== 1) return false;
+            await this.telegramManagedPostRevisionStore.createManagedPostRevision(
+              tx,
+              post,
+              'before_sync_missing',
+            );
             if (post.groupId) {
               await this.telegramPostGroupsService.normalizePostGroupNumbering(
                 tx,
                 post.groupId,
               );
             }
+            return true;
           });
+          if (!missing) continue;
+          result.updated += 1;
+          result.missing += 1;
           await onProgress?.(
             {
               id: post.id,

@@ -117,5 +117,7 @@ export type TelegramLongLike =
 
 export type TelegramOperatorScheduledWithdrawal = {
   telegramUserId: string;
+  markDispatching: () => Promise<void>;
+  markNotDispatched: () => Promise<void>;
   recordDeletionAck: () => Promise<void>;
 };
