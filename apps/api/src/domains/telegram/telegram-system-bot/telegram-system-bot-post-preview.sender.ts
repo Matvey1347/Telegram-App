@@ -19,8 +19,10 @@ export async function sendTelegramSystemBotPostPreview(input: {
   token: string;
   scope: TelegramSystemBotPostFlowScope;
   draft: TelegramSystemBotPostPreviewDraft;
+  /** Config reader that locates the local object storage; absent means every media URL is sent as is. */
+  storage?: { get(name: string): string | undefined };
 }) {
-  const { api, token, scope, draft } = input;
+  const { api, token, scope, draft, storage } = input;
   const text = String(draft.text ?? '');
   const formattedText = telegramMarkupToHtml(text);
   // The editable source stores Custom Emoji as a descriptive Markdown token.
@@ -81,8 +83,8 @@ export async function sendTelegramSystemBotPostPreview(input: {
       reply_markup: replyMarkup,
     };
     // The local stack stores media on localhost, which Telegram cannot fetch: upload those bytes instead of a URL.
-    const localPhoto = media.kind === 'PHOTO'
-      ? readLocalObject({ get: (name) => process.env[name] }, media.url)
+    const localPhoto = media.kind === 'PHOTO' && storage
+      ? readLocalObject(storage, media.url)
       : null;
     if (media.kind === 'PHOTO' && localPhoto) {
       const sent = await api.sendPhotoFile(token, commonBody, localPhoto);

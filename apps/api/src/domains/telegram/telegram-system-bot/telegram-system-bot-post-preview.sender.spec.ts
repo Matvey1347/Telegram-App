@@ -227,7 +227,7 @@ describe('sendTelegramSystemBotPostPreview', () => {
         connectionId: 'c', workspaceId: 'w', userId: 'u', telegramUserId: 't', chatId: 'chat-1', timezone: 'UTC',
       };
       await expect(sendTelegramSystemBotPostPreview({
-        api: api as never, token: 'bot-token', scope,
+        api: api as never, token: 'bot-token', scope, storage: { get: (name) => process.env[name] },
         draft: { text: 'Hello', mediaItems: [{ kind: 'PHOTO', url: 'http://localhost:4310/local-object-storage/telegram/post.jpg' }], buttonRows: [] },
       })).resolves.toEqual({ status: 'SENT', messageIds: [77] });
       expect(api.sendPhoto).not.toHaveBeenCalled();
@@ -239,7 +239,7 @@ describe('sendTelegramSystemBotPostPreview', () => {
       // A public URL is still sent as a URL.
       api.sendPhoto.mockResolvedValue({ message_id: 78 });
       await sendTelegramSystemBotPostPreview({
-        api: api as never, token: 'bot-token', scope,
+        api: api as never, token: 'bot-token', scope, storage: { get: (name) => process.env[name] },
         draft: { text: 'Hello', mediaItems: [{ kind: 'PHOTO', url: 'https://cdn.test/a.jpg' }], buttonRows: [] },
       });
       expect(api.sendPhoto).toHaveBeenCalledTimes(1);
