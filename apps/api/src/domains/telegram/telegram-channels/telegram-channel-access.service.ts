@@ -551,6 +551,42 @@ export class TelegramChannelAccessService {
     return best?.sourceId;
   }
 
+  private async nextInviteReaders(workspaceId: string, id: string, known: string[]) {
+    const channel = await this.prisma.telegramChannel.findFirst({
+      where: { workspaceId, id, isActive: true },
+      select: { inviteOwnerProbeAfterId: true },
+    });
+    if (!channel) return [];
+    const after = channel.inviteOwnerProbeAfterId;
+    // Include the cursor, then discard it by identity. A reader that has since
+    // become ineligible must not cause us to skip the next eligible account.
+    const page = (cursor: string | null) =>
+      this.prisma.telegramUserAccountIntegration.findMany({
+        where: {
+          workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
+          mtprotoPublishingEnabled: false, sessionEncrypted: { not: null },
+          sessionIv: { not: null }, sessionAuthTag: { not: null },
+          id: { notIn: known },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...(cursor ? { cursor: { id: cursor } } : {}),
+        take: 3,
+        select: { id: true },
+      });
+    let rows = await page(after);
+    if (after && !rows.some((row) => row.id !== after)) rows = await page(null);
+    const readers = rows.filter((row) => row.id !== after).slice(0, 2);
+    // Advance even when both probes fail. A concurrent older pass cannot rewind us.
+    const next = rows.length === 3 ? readers[1].id : null;
+    if (next !== after) {
+      await this.prisma.telegramChannel.updateMany({
+        where: { workspaceId, id, inviteOwnerProbeAfterId: after },
+        data: { inviteOwnerProbeAfterId: next },
+      });
+    }
+    return readers;
+  }
+
   async verifiedSyncAccount(
     workspaceId: string,
     channel: { id: string; telegramChatId: string | null; username: string | null },
@@ -567,7 +603,7 @@ export class TelegramChannelAccessService {
       (permission && source.permissions[permission] ? 200 : 0);
     const discoverInvites = !requestedAccountId && dataType === TelegramChannelDataType.INVITE_LINKS;
     const ranked = sources.sort((a, b) => score(b) - score(a));
-    // Reserve room for a recent, unrecorded transfer even with many stale rows.
+    // Reserve room for an unrecorded transfer even with many stale rows.
     const known = discoverInvites
       ? ranked.filter((source) => source.mtprotoPublishingEnabled === false).slice(0, 2)
       : ranked;
@@ -579,15 +615,7 @@ export class TelegramChannelAccessService {
     for (let index = 0; index < candidates.length || (discoverInvites && !discovered); index += 1) {
       if (index === candidates.length) {
         discovered = true;
-        const accounts = await this.prisma.telegramUserAccountIntegration.findMany({
-          where: { workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
-            mtprotoPublishingEnabled: false, sessionEncrypted: { not: null },
-            sessionIv: { not: null }, sessionAuthTag: { not: null },
-            id: { notIn: candidates } },
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: 2,
-          select: { id: true },
-        });
+        const accounts = await this.nextInviteReaders(workspaceId, channel.id, candidates);
         candidates.push(...accounts.map(({ id }) => id));
         if (index === candidates.length) break;
       }
