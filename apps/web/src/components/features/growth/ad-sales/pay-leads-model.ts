@@ -39,3 +39,8 @@ export function buildPayLeadsPayload(input: {
     sales: payLeadsSummary(input.unitPrice, input.counts).rows,
   };
 }
+
+/** A leads deal nobody has paid for yet; the sales list highlights it. */
+export function isUnpaidLeadsDeal(sale: { dealKind?: string | null; status?: string | null; totalPaidAmount?: string | null }) {
+  return sale.dealKind === "LEADS" && sale.status !== "CANCELLED" && !(Number(sale.totalPaidAmount || 0) > 0);
+}

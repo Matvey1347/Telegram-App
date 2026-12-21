@@ -23,6 +23,7 @@ const common = {
   "adSale.paymentError": "Failed to load payment data.",
   "adSale.paymentHint": "One receipt per selected deal.",
   "adSale.leads": "Leads",
+  "adSale.notPaid": "Not paid",
   "adSale.uncertain": "The sale may have been created. Check the sales list.",
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",

@@ -55,6 +55,10 @@ const analyticsMetricTips: Record<string, string> = {
     "Agreed placement revenue minus active payment allocations, summed across the selected channels.",
   "Upcoming placements":
     "Placements in the selected period with scheduledAt later than now. This is a total count, not a per-channel average.",
+  Leads:
+    "Leads brought by leads deals in the selected period. Leads deals are counted here, not as advertising placements.",
+  "Ad placements":
+    "Placements of ordinary advertising deals in the selected period. Leads deals are not included.",
   "Fill rate":
     "Booked eligible slots divided by eligible slots across all selected channels. This is a combined rate, not an average of channel rates.",
   "Average CPM":
@@ -155,7 +159,7 @@ export function AdSalesAnalyticsPanel({
       {overviewQuery.error ? (
         <ErrorState text="Could not load ad-sales analytics." />
       ) : null}
-      <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-4">
         <AnalyticsKpi
           label="Paid revenue"
           tip={analyticsMetricTips["Paid revenue"]}
@@ -174,6 +178,28 @@ export function AdSalesAnalyticsPanel({
           value={
             summary ? (
               <MetricNumberValue value={summary.upcomingPlacements} />
+            ) : (
+              loadingValue
+            )
+          }
+        />
+        <AnalyticsKpi
+          label="Leads"
+          tip={analyticsMetricTips.Leads}
+          value={
+            summary ? (
+              <MetricNumberValue value={summary.leadsCount} />
+            ) : (
+              loadingValue
+            )
+          }
+        />
+        <AnalyticsKpi
+          label="Ad placements"
+          tip={analyticsMetricTips["Ad placements"]}
+          value={
+            summary ? (
+              <MetricNumberValue value={summary.adPlacementsCount} />
             ) : (
               loadingValue
             )

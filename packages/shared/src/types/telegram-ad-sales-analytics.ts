@@ -81,6 +81,11 @@ export type TelegramAdAnalyticsSummaryResponse = {
   paidRevenue: string;
   accountsReceivable: string;
   upcomingPlacements: number;
+  /** Placements of ordinary advertising deals in the period (leads deals excluded). */
+  adPlacementsCount: number;
+  /** Leads deals in the period and the leads they bring; counted apart from advertising. */
+  leadDealsCount: number;
+  leadsCount: number;
   availableSlotsNext7Days: number;
   slotFillRate: number;
   averageCpm: string;
