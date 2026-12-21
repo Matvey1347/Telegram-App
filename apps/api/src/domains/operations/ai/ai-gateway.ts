@@ -14,7 +14,7 @@ import {
   type AiExecutionRequest,
 } from './ai-admission.service';
 import { AiLocalConcurrency } from './ai-local-concurrency';
-import { AiProvider, type AiPaidDispatch } from './ai-provider';
+import { AiProvider, type AiProviderDispatch } from './ai-provider';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
 
@@ -60,7 +60,7 @@ export class AiGateway {
   async execute(
     request: AiExecutionRequest,
     beforeDispatch?: () => Promise<void>,
-    fencePaidDispatch?: AiPaidDispatch,
+    fenceDispatch?: AiProviderDispatch,
   ): Promise<{
     operation: AiOperationView;
     result?: unknown;
@@ -94,11 +94,11 @@ export class AiGateway {
           return false;
         }
       } : undefined;
-      const dispatchPaid: AiPaidDispatch | undefined = fencePaidDispatch
+      const dispatchRequest: AiProviderDispatch | undefined = fenceDispatch
         ? async (send) => {
             let started = false;
             try {
-              return await fencePaidDispatch(() => {
+              return await fenceDispatch(() => {
                 started = true;
                 return send();
               });
@@ -109,8 +109,8 @@ export class AiGateway {
             }
           }
         : undefined;
-      const imageOptions: [AiExecutionRequest['postingImageSearch']?, AiExecutionRequest['postingImageSize']?, AiPaidDispatch?] =
-        dispatchPaid ? [request.postingImageSearch, request.postingImageSize, dispatchPaid]
+      const imageOptions: [AiExecutionRequest['postingImageSearch']?, AiExecutionRequest['postingImageSize']?, AiProviderDispatch?] =
+        dispatchRequest ? [request.postingImageSearch, request.postingImageSize, dispatchRequest]
           : request.postingImageSize ? [request.postingImageSearch, request.postingImageSize]
             : request.postingImageSearch ? [request.postingImageSearch] : [];
       const outcome = canDispatch && !await canDispatch() ? {

@@ -38,8 +38,8 @@ const useLocalDatabase = /^postgres(?:ql)?:\/\/[^/]*@127\.0\.0\.1:\d+\/codex_ai_
     where: { telegramChannelId: channelId }, data: { configuration: { autopilotStockOnly } },
   });
 
-  it.each(['text', 'image', 'search'])(
-    'blocks paid %s even if the earlier settings read allowed generation',
+  it.each(['text', 'text after counting', 'image', 'search'])(
+    'blocks provider dispatch for %s even if the earlier settings read allowed generation',
     async (kind) => {
       await setStockOnly(false);
       const prior = await prisma.telegramAiPostingSettings.findUniqueOrThrow({ where: { telegramChannelId: channelId } });
@@ -48,13 +48,17 @@ const useLocalDatabase = /^postgres(?:ql)?:\/\/[^/]*@127\.0\.0\.1:\d+\/codex_ai_
       const provider = new AiProvider({ key: () => 'fixture' } as never, registry);
       const category = kind === 'image' ? 'TELEGRAM_POSTING_IMAGE'
         : kind === 'search' ? 'TELEGRAM_POSTING_REVIEW' : 'TELEGRAM_POSTING_TEXT';
-      const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"input_tokens":42}'));
+      const switchAfterCounting = kind === 'text after counting';
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+        if (switchAfterCounting) await setStockOnly(true);
+        return new Response('{"input_tokens":42}');
+      });
       try {
         await expect(provider.execute(
           'Post topic', registry.category(category), undefined, undefined, undefined, false,
           kind === 'search' ? {} : undefined, undefined,
           async (send) => {
-            await setStockOnly(true);
+            if (!switchAfterCounting) await setStockOnly(true);
             try {
               return await dispatchOrdinaryAutopilotRequest(prisma as never, workspaceId, channelId, send);
             } catch (error) {
@@ -66,7 +70,7 @@ const useLocalDatabase = /^postgres(?:ql)?:\/\/[^/]*@127\.0\.0\.1:\d+\/codex_ai_
           generationStarted: false,
           errorCategory: 'PROVIDER_NOT_DISPATCHED',
         });
-        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(kind === 'text'
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(switchAfterCounting
           ? ['https://api.openai.com/v1/responses/input_tokens'] : []);
       } finally {
         fetchMock.mockRestore();
