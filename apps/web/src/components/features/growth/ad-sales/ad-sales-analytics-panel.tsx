@@ -188,7 +188,7 @@ export function AdSalesAnalyticsPanel({
           tip={analyticsMetricTips.Leads}
           value={
             summary ? (
-              <MetricNumberValue value={summary.leadsCount} />
+              <MetricNumberValue value={summary.leadsCount ?? "—"} />
             ) : (
               loadingValue
             )
@@ -199,7 +199,7 @@ export function AdSalesAnalyticsPanel({
           tip={analyticsMetricTips["Ad placements"]}
           value={
             summary ? (
-              <MetricNumberValue value={summary.adPlacementsCount} />
+              <MetricNumberValue value={summary.adPlacementsCount ?? "—"} />
             ) : (
               loadingValue
             )
