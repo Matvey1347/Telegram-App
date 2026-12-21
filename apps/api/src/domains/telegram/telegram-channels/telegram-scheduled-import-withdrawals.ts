@@ -3,7 +3,7 @@ import type { TelegramScheduledMessage } from '@api/telegram/shared/mtproto/tele
 import type { PrismaService } from '../../../prisma/prisma.service';
 
 export async function withdrawnScheduledMessageIds(
-  prisma: PrismaService,
+  prisma: Pick<PrismaService, 'telegramManagedPostLegacyWithdrawal'>,
   history: TelegramScheduledMessage[],
   scope: {
     workspaceId: string;
@@ -24,10 +24,20 @@ export async function withdrawnScheduledMessageIds(
           },
         },
         {
-          evidence: {
-            path: ['operatorWithdrawal', 'telegramUserId'],
-            equals: scope.telegramUserId,
-          },
+          OR: [
+            {
+              evidence: {
+                path: ['operatorWithdrawal', 'telegramUserId'],
+                equals: scope.telegramUserId,
+              },
+            },
+            {
+              evidence: {
+                path: ['operation'],
+                equals: 'expired-native-duplicate',
+              },
+            },
+          ],
         },
       ],
     },

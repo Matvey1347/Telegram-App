@@ -299,9 +299,23 @@ export class TelegramMtprotoPublicationTransport {
         const peer =
           resolved?.peer ||
           (await client.getInputEntity(params.channelRef as string));
+        const duplicate = params.operatorWithdrawal?.expiredDuplicate;
+        const verifyPublished = async () => {
+          if (!duplicate || !resolved) return;
+          duplicate.verifyPublished(await this.readPublishedIdentity(
+            client, resolved, duplicate.publishedId,
+          ));
+          checkpoint();
+        };
         if (params.operatorWithdrawal) {
           const user = await client.getMe();
-          if (!params.verifyBeforeDelete || !params.scheduleAt ||
+          const deadlineVerified = duplicate
+            ? !params.scheduleAt && Number.isFinite(duplicate.scheduledAt.getTime()) &&
+              duplicate.scheduledAt.getTime() <= Date.now() && params.messageIds.length === 1 &&
+              /^[1-9]\d{0,9}$/.test(duplicate.publishedId) &&
+              Number(duplicate.publishedId) <= 2_147_483_647 && !params.messageIds.includes(duplicate.publishedId)
+            : Boolean(params.scheduleAt);
+          if (!params.verifyBeforeDelete || !deadlineVerified ||
               !resolved || !(user instanceof Api.User) ||
               user.id.toString() !== params.operatorWithdrawal.telegramUserId ||
               (!resolved.channel.isCreator && !resolved.channel.adminRights?.deleteMessages)) {
@@ -313,6 +327,7 @@ export class TelegramMtprotoPublicationTransport {
           await params.beforeDelete();
           checkpoint();
         }
+        await verifyPublished();
         if (params.verifyBeforeDelete) {
           const queue = await this.readScheduledHistory(
             client,
@@ -354,6 +369,7 @@ export class TelegramMtprotoPublicationTransport {
           if (queue.some((message) => params.messageIds.includes(message.id)))
             throw new Error('Telegram still lists an original scheduled ID after deletion.');
           checkpoint();
+          await verifyPublished();
         } else if (params.scheduleAt)
           assertScheduledCancellationAck(
             result,
@@ -422,6 +438,40 @@ export class TelegramMtprotoPublicationTransport {
         return { text: message.message, entities: message.entities ?? [] };
       },
     });
+  }
+
+  getPublishedIdentity(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    messageId: string;
+  }) {
+    return withTelegramReadDeadline({
+      timeoutMs: 30_000,
+      label: 'Telegram published-copy identity lookup',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run: async (client) => this.readPublishedIdentity(
+        client, await this.context.resolveStoredChannel(client, params.channel), params.messageId,
+      ),
+    });
+  }
+
+  private async readPublishedIdentity(
+    client: TelegramClient,
+    { peer, entity }: Awaited<ReturnType<Dependencies['resolveStoredChannel']>>,
+    id: string,
+  ): Promise<TelegramScheduledMessage> {
+    const [message, ...extra] = await client.getMessages(entity, { ids: [Number(id)] });
+    const snapshot = scheduledCancellationSnapshot(message, peer);
+    if (!snapshot || String(message.id) !== id || extra.length)
+      throw new Error('The distinct published message has no supported exact identity.');
+    return {
+      ...this.serializeManagedPostMessage(message, false),
+      cancellationIdentity: snapshot.identity,
+      cancellationContentIdentity: snapshot.contentIdentity,
+    };
   }
 
   async getManagedPostMessages(params: {
@@ -595,6 +645,7 @@ export class TelegramMtprotoPublicationTransport {
       if (identityIds?.has(scheduled.id)) {
         const snapshot = scheduledCancellationSnapshot(message, peer);
         scheduled.cancellationIdentity = snapshot?.identity;
+        scheduled.cancellationContentIdentity = snapshot?.contentIdentity;
         scheduled.cancellationPayload = snapshot?.payload;
       }
       return scheduled;
