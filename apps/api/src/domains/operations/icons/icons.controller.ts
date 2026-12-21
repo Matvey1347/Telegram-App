@@ -22,7 +22,7 @@ import {
   CreateTemporaryImageIconDto,
   ListIconsQueryDto,
 } from './dto';
-import { IconsService } from './icons.service';
+import { IconsService, MAX_ICON_BYTES } from './icons.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('icons')
@@ -43,7 +43,7 @@ export class IconsController {
   @HttpCode(200)
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 10 * 1024 * 1024 },
+      limits: { fileSize: MAX_ICON_BYTES },
     }),
   )
   async upload(@UploadedFile() file: Express.Multer.File | undefined) {

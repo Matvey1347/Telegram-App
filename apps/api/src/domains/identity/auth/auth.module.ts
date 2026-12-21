@@ -7,6 +7,11 @@ import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import { PasswordResetEmailService } from './password-reset-email.service';
 import { PasswordResetService } from './password-reset.service';
+import {
+  LoginAttemptStore,
+  PrismaLoginAttemptStore,
+} from './login-attempt.store';
+import { LoginRateLimitService } from './login-rate-limit.service';
 import { PasswordResetRateLimitService } from './password-reset-rate-limit.service';
 
 @Module({
@@ -27,6 +32,8 @@ import { PasswordResetRateLimitService } from './password-reset-rate-limit.servi
     PasswordResetService,
     PasswordResetEmailService,
     PasswordResetRateLimitService,
+    LoginRateLimitService,
+    { provide: LoginAttemptStore, useClass: PrismaLoginAttemptStore },
   ],
   exports: [AuthService],
 })
