@@ -4,7 +4,7 @@ title: AI Posting: переключатель Liquid Glass у водяного �
 project: nexeloq
 stage: 2
 origin: owner
-status: in_progress
+status: accepting
 order: 9427
 depends: [9422]
 links: чат владельца 2026-12-20
@@ -31,3 +31,7 @@ API: `...watermark-glass.spec.ts` (кольцо при выключенном, �
 ## Рамки
 
 Один PR, без схемы БД (ключ в JSON-конфигурации канала).
+
+## Статус
+
+accepting: переключатель Liquid Glass, прозрачное стекло и раскладка полей слиты в main через PR #1201 (коммит 29022c32e). Регрессионные тесты зелёные на main: telegram-ai-posting-watermark-glass (API) и ai-posting-images-section (веб). Ручная приёмка на проде не выполнялась: тестовых записей не создавалось.
