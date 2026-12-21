@@ -85,6 +85,7 @@ export class TelegramAiPostingGeneratorService {
     retrySlot?: TelegramAiPostingRetrySlot,
     onAccepted?: (runId: string) => void,
     recoveryRubricIds?: readonly string[],
+    recoveryLengthIds?: readonly string[],
   ) {
     if (
       !Number.isInteger(count) ||
@@ -150,6 +151,7 @@ export class TelegramAiPostingGeneratorService {
         undefined,
         Boolean(onAccepted),
         recoveryRubricIds,
+        recoveryLengthIds,
       );
       const publications = result.generated.map((item) => ({
         ...item,
@@ -246,6 +248,7 @@ export class TelegramAiPostingGeneratorService {
     retrySlot?: TelegramAiPostingRetrySlot,
     background = false,
     recoveryRubricIds?: readonly string[],
+    recoveryLengthIds?: readonly string[],
   ) {
     const assertActive = background
       ? () => assertTelegramAiPostingRunActive(this.prisma, workspaceId, testRunId)
@@ -467,7 +470,11 @@ export class TelegramAiPostingGeneratorService {
               rubricId: holidayRubric.id,
               lengthId: holidayRubric.lengthIds?.[0],
             })
-          : telegramAiPostingEditorialSelection(currentConfig, index, index, recent, inventory?.rubricBoost);
+          : telegramAiPostingEditorialSelection(
+              currentConfig, index, index, recent, inventory?.rubricBoost, recoveryLengthIds?.[offset],
+            );
+        if (recoveryLengthIds && selection.lengths[0]?.id !== recoveryLengthIds[offset])
+          throw new ConflictException('AI_POSTING_EDITORIAL_LENGTH_UNAVAILABLE');
         const rootId = selection.parentSphere?.id ?? selection.sphere?.id;
         if (isPostcard && rootId) postcardSpheresUsed.add(rootId);
         recent.push(selection);

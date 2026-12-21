@@ -31,6 +31,7 @@ export function telegramAiPostingEditorialSelection(
   lengthIndex = editorialIndex,
   recent: EditorialUse[] = [],
   rubricBoost: ReadonlyMap<string, number> = new Map(),
+  requiredLengthId?: string,
 ) {
   const leastUsed = <T extends { id: string }>(allChoices: T[], field: keyof EditorialUse, offset: number) => {
     let choices = allChoices;
@@ -119,8 +120,11 @@ export function telegramAiPostingEditorialSelection(
   );
   const varietyOrder = [usableLengths[0], usableLengths.at(-1), ...usableLengths.slice(1, -1)]
     .filter((length, index, list) => length && list.indexOf(length) === index);
-  const selectedLength = config.variedLength !== false && varietyOrder.length
-    ? varietyOrder[lengthIndex % varietyOrder.length] : null;
+  const selectedLength = requiredLengthId
+    ? lengths.find(({ id }) => id === requiredLengthId)
+    : config.variedLength !== false && varietyOrder.length
+      ? varietyOrder[lengthIndex % varietyOrder.length]
+      : null;
   const compatibleRubrics = selectedLength ? rubrics.filter((rubric) => acceptsLength(rubric, selectedLength)) : rubrics;
   const compactRubrics = typeof selectedLength?.maxCharacters === 'number' && selectedLength.maxCharacters <= 99
     ? compatibleRubrics.filter((rubric) => (!weighted || scopedRubrics.includes(rubric)) && rubric.lengthIds?.length &&

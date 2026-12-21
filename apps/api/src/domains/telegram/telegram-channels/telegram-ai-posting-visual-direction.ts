@@ -60,10 +60,12 @@ export function telegramAiPostingVisualReview(direction: TelegramAiPostingVisual
   return `The assigned visual form is required: ${directions[direction]} Accept atmosphere or metaphor only after the actual pixels satisfy the form. An indoor view through a window is never landscape. An ordinary arrangement of objects on furniture is still-life even when the objects are symbolic. A realistically rendered indoor illustration is still-life or documentary unless visible art technique dominates. Classify actual pixels independently under exactly one value: still-life, illustration, landscape, abstract, documentary, other. Set candidateForm to that value for the candidate you select. Set candidateIndex to 0 if no candidate meets the required form. For quotations, the author’s name is attribution, not a request for a portrait. Reject any candidate that fails the assigned form or looks like glossy staged AI imagery. ${telegramAiPostingVisualQuality}`;
 }
 
-export function prefersColorEditorialImages(input: { channelUsername?: string | null; channelTitle?: string | null }) {
+export function isWomenPowerChannel(input: { channelUsername?: string | null; channelTitle?: string | null }) {
   return input.channelUsername?.replace(/^@/, '').toLowerCase() === 'women_power' ||
     /^жіноча сила(?:\s*🍃)?$/iu.test(input.channelTitle?.trim() ?? '');
 }
+
+export const prefersColorEditorialImages = isWomenPowerChannel;
 
 export function buildTelegramAiPostingImagePrompt(
   input: Parameters<typeof prefersColorEditorialImages>[0] & {

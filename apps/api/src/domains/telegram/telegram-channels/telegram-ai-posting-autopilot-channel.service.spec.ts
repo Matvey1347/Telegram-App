@@ -156,6 +156,70 @@ describe('AI Posting Autopilot channel execution', () => {
   );
 
   it.each([
+    ['2026-12-23', '+02:00', 'wrong-length'],
+    ['2026-07-23', '+03:00', 'disabled'],
+    ['2026-07-24', '+03:00', 'matching'],
+  ])('matches the Kyiv editorial plan on %s with %s and %s refill', async (date, offset, refill) => {
+    const { service, prisma, calendar, publication, generator, testRuns } = make();
+    const kyivAt = (time: string) => new Date(`${date}T${time}:00${offset}`).toISOString();
+    jest.useFakeTimers({ now: new Date(kyivAt('09:30')) });
+    try {
+      prisma.telegramChannel.findFirst.mockResolvedValue({
+        title: 'Жіноча сила🍃',
+        aiPostingSettings: { configuration: { ending: '**Підпис**', lengths: [
+          { id: 'ultra-short', minCharacters: 0, maxCharacters: 99 },
+          { id: 'short', minCharacters: 100, maxCharacters: 299 },
+          { id: 'medium', minCharacters: 300, maxCharacters: 699 },
+          { id: 'long', minCharacters: 700, maxCharacters: null },
+        ] } },
+      });
+      if (refill === 'disabled') prisma.aiWorkspaceConfig.findUnique.mockResolvedValue(null);
+      prisma.telegramManagedPost.count.mockResolvedValue(150);
+      const stock = [
+        { id: 'medium', text: 'а'.repeat(320) },
+        { id: 'mislabelled', text: 'а'.repeat(175), aiPostingLengthId: 'channel::long' },
+        { id: 'long', text: 'а'.repeat(1200), aiPostingLengthId: 'channel::long' },
+        { id: 'ultra', text: `${'а'.repeat(99)}\n\n**Підпис**` },
+      ];
+      const fresh = { id: 'new', text: 'а'.repeat(175), aiPostingLengthId: 'channel::short' };
+      prisma.telegramManagedPost.findMany.mockResolvedValueOnce(stock).mockResolvedValue([fresh]);
+      generator.generate.mockReset().mockResolvedValue({
+        runId: 'refill', version: 1, failures: [], generated: [{
+          imageUrl: 'stored-image', mediaReadiness: 'READY', text: refill === 'matching' ? fresh.text : 'а'.repeat(320),
+          editorialMetadata: { length: { id: 'short' } },
+        }],
+      });
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [
+        { ...slot(1), scheduledAt: kyivAt('09:10') },
+        { ...slot(1, 'AD'), scheduledAt: kyivAt('12:10') },
+        { ...slot(1), scheduledAt: kyivAt('12:10') },
+        { ...slot(1), scheduledAt: kyivAt('13:10') },
+        { ...slot(1, 'VP'), scheduledAt: kyivAt('17:10') },
+        { ...slot(1), scheduledAt: kyivAt('17:10') },
+        { ...slot(1), scheduledAt: kyivAt('20:10') },
+        { ...slot(2), scheduledAt: new Date(Date.parse(kyivAt('09:10')) + 86_400_000).toISOString() },
+      ] });
+
+      await service.run('workspace', 'channel', 'run', 'worker');
+
+      expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto, , bot]) =>
+        [id, dto.scheduledAt, bot],
+      )).toEqual([
+        ['long', kyivAt('12:10'), true],
+        ['medium', kyivAt('20:10'), true],
+        ['ultra', new Date(Date.parse(kyivAt('09:10')) + 86_400_000).toISOString(), true],
+        ...(refill === 'matching' ? [['new', kyivAt('17:10'), true]] : []),
+      ]);
+      expect(generator.generate.mock.calls.map((args) => [args[2], args[10]])).toEqual(
+        refill === 'disabled' ? [] : [[1, ['short']]],
+      );
+      expect(testRuns.reviewPublication).toHaveBeenCalledTimes(refill === 'matching' ? 2 : 0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each([
     ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00'],
     ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00'],
   ])(

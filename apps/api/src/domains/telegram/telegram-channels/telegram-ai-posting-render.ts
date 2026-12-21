@@ -145,6 +145,14 @@ function extractHashtags(markup: string) {
   };
 }
 
+export function telegramAiPostingAuthoredCharacters(markup: string, ending: string) {
+  let body = visibleText(extractHashtags(markup).text).trim();
+  const signature = visibleText(ending).trim();
+  if (signature && body.endsWith(`${signature} |`)) body = body.slice(0, -2).trimEnd();
+  if (signature && body.endsWith(signature)) body = body.slice(0, -signature.length).trimEnd();
+  return [...body].length;
+}
+
 export function renderTelegramAiPostingText(
   text: string,
   options: RenderOptions,

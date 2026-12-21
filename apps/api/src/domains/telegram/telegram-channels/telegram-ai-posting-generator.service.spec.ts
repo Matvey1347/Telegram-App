@@ -109,6 +109,10 @@ describe('TelegramAiPostingGeneratorService', () => {
       recent.push(selection);
       return selection;
     });
+    const refill = telegramAiPostingEditorialSelection(
+      { ...config, variedLength: false }, 0, 0, recent, new Map(), 'long',
+    );
+    expect(refill.lengths).toEqual([{ id: 'long', minCharacters: 701, maxCharacters: 1600 }]);
     expect(assigned[0].sphere.id).not.toBe('food');
     expect(new Set(assigned.map(({ sphere }) => sphere.mediaPreferenceId))).toEqual(new Set(['meal', 'bedroom', 'medical']));
     expect(new Set(assigned.map(({ lengths }) => lengths[0].id))).toEqual(new Set(['quote', 'short', 'medium', 'long', 'deep']));
