@@ -3,7 +3,7 @@ import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-n
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import type { UpdateTelegramManagedPostDto } from './dto';
 
-function fixture(caption?: string) {
+function fixture(caption?: string, queueText = caption ?? 'Link') {
   const post = {
     id: 'post',
     workspaceId: 'workspace',
@@ -67,7 +67,7 @@ function fixture(caption?: string) {
           id: '17',
           date: post.scheduledAt.toISOString(),
           hasMedia: true,
-          text: caption ?? 'Link',
+          text: queueText,
         },
       ],
     } as never,
@@ -243,6 +243,40 @@ it('persists Rich Message for a single photo with a long native caption', async 
       ...preparedMedia,
     },
   });
+});
+
+it.each([501, 250])(
+  'keeps the native schedule when %i quotes exceed the Rich Message block limit',
+  async (quotes) => {
+    const caption = Array.from({ length: quotes }, () => '> Цитата').join(
+      '\n\n',
+    );
+    const {
+      convert,
+      isCommitted,
+      prepareRichPhoto,
+      deleteScheduledPost,
+      writes,
+    } = fixture(caption);
+    await expect(convert()).rejects.toThrow('Rich Message formatting limits');
+    expect(isCommitted()).toBe(false);
+    expect(prepareRichPhoto).not.toHaveBeenCalled();
+    expect(deleteScheduledPost).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  },
+);
+
+it('accepts 500 Rich Message blocks, including the photo and quote paragraphs', async () => {
+  const body = Array.from({ length: 249 }, () => 'Цитата').join('\n\n');
+  const visible = `Вступление\n\n${body}`;
+  const caption = `Вступление\n\n${body.replace(/^Цитата/gm, '> Цитата')}`;
+  const { convert, deleteScheduledPost } = fixture(caption, visible);
+  await expect(convert()).resolves.toMatchObject({
+    publishMode: 'RICH_MESSAGE',
+    scheduleMode: 'LOCAL',
+    text: caption,
+  });
+  expect(deleteScheduledPost).toHaveBeenCalledTimes(1);
 });
 
 it('leaves the native schedule untouched when its Rich Message photo cannot be prepared', async () => {

@@ -63,7 +63,11 @@ export class TelegramManagedPostPresentationService {
         ? [
             ...imageUrls.map(
               (url) =>
-                `<img src="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"/>`,
+                `<img src="${url
+                  .replace(/&/g, '&amp;')
+                  .replace(/"/g, '&quot;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;')}"/>`,
             ),
             telegramMarkupToRichHtml(text),
           ].join('\n')

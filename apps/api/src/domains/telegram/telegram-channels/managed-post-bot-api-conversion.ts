@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma, TelegramManagedPost } from '@prisma/client';
 import type { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { fitsTelegramRichHtmlLimits } from '@api/telegram/shared/markup/telegram-rich-html-limits';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { orderedBotPublishingSources } from './managed-post-publishing-source';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -114,6 +115,20 @@ export async function preflightBotApiConversion(
       'TELEGRAM_POST_NOT_EDITABLE',
       'Bot API delivery would change the original message layout.',
     );
+  if (preserveLongPhotoCaption) {
+    const { richHtml } = presentation.renderManagedPostText(
+      resolvedText,
+      media,
+      undefined,
+      mode,
+      true,
+    );
+    if (!richHtml || !fitsTelegramRichHtmlLimits(richHtml))
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_NOT_EDITABLE',
+        'This caption exceeds Telegram Rich Message formatting limits.',
+      );
+  }
 
   if (access.isProductionDeliveryRuntime()) {
     for (const source of orderedBotPublishingSources(sources)) {
