@@ -4,7 +4,7 @@ title: SSRF при скачивании медиа публикации (securit
 project: nexeloq
 stage: 1
 origin: agent
-status: in_progress
+status: accepting
 order: 370
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-02 (high)
