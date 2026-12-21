@@ -25,6 +25,7 @@ import { generateTelegramAiPostingDraft } from './telegram-ai-posting-draft-gene
 import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
 import { telegramAiPostingMediaPreferences, createTelegramAiPostingMediaRunState } from './telegram-ai-posting-media-preferences';
 import { readTelegramAiPostingLearningBlock } from './telegram-ai-posting-learning-read';
+import { usesAutopilotStockOnly } from './telegram-ai-posting-autopilot-policy';
 import { createTelegramAiPostingProgress, TelegramAiPostingRunStopped, type TelegramAiPostingProgress } from './telegram-ai-posting-progress';
 
 import {
@@ -406,9 +407,9 @@ export class TelegramAiPostingGeneratorService {
       if (autopilotRunId) {
         const active = await this.prisma.telegramAiPostingSettings.findFirst({
           where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true, autopilotLeaseExpiresAt: { gt: new Date() } },
-          select: { id: true },
+          select: { configuration: true },
         });
-        if (!active) throw new TelegramAiPostingRunStopped();
+        if (!active || usesAutopilotStockOnly(active.configuration)) throw new TelegramAiPostingRunStopped();
       }
       return this.gateway.execute(request);
     }, assertActive);

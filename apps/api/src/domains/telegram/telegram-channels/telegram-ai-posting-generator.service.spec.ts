@@ -1,5 +1,6 @@
 import { BadGatewayException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
+import { TelegramAiPostingRunStopped } from './telegram-ai-posting-progress';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
@@ -216,6 +217,32 @@ describe('TelegramAiPostingGeneratorService', () => {
       'user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot', undefined, undefined, undefined, undefined, ['night'],
     );
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
+  });
+
+  it('blocks new provider requests when stock-only is enabled during an automatic batch', async () => {
+    let stockOnly = false;
+    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
+    prisma.telegramAiPostingSettings.findFirst.mockImplementation(async () => ({
+      configuration: { language: 'en', imageMode: 'ai', autopilotStockOnly: stockOnly },
+      configurationVersion: 1,
+    }));
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    gateway.execute.mockImplementation(({ category }) => {
+      stockOnly = true;
+      return {
+        operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+        result: { reply: '{"topics":["How authors find their voice"]}' },
+      };
+    });
+
+    await expect(service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot'))
+      .rejects.toThrow(TelegramAiPostingRunStopped);
+    expect(gateway.execute.mock.calls.map(([request]) => request.category))
+      .toEqual(['TELEGRAM_POSTING_PLAN']);
   });
 
   it('repairs an overlong short vote without losing its reaction choices or media brief', async () => {
