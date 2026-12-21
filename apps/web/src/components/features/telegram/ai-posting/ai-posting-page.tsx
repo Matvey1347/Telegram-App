@@ -81,6 +81,7 @@ type Config = {
   channelAvatarWatermarkX?: number;
   channelAvatarWatermarkY?: number;
   autopilotStockTarget?: number;
+  autopilotStockOnly?: boolean;
   autopilotCoverageDays?: number;
 };
 const initial: Config = {

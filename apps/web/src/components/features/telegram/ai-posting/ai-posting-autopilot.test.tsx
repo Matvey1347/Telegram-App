@@ -91,6 +91,17 @@ describe("AI Posting Autopilot", () => {
     expect(screen.getByText("No runs yet.")).toBeVisible();
   });
 
+  it("shows that background generation is paused while Autopilot schedules ready drafts", async () => {
+    renderPanel({
+      ...settings, enabled: true, stockOnly: true, nextRunAt: "2026-12-22T07:10:00.000Z",
+    });
+
+    expect(await screen.findByText(/Background generation is paused/)).toBeVisible();
+    expect(screen.getByText(/Checks for open slots and schedules ready drafts/)).toBeVisible();
+    expect(screen.queryByText(/Replenishes the draft stock/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disable Autopilot" })).toBeEnabled();
+  });
+
   it("refreshes the current stage into a finished run and shows the next plan", async () => {
     const time = "2026-11-24T15:00:00.000Z";
     const run = {

@@ -201,6 +201,7 @@ const messages = {
   "telegram.posts.import.invalidFile": "Invalid file",
   "telegram.posts.aiPostingAutopilot.tab": "Autopilot",
   "telegram.posts.aiPostingAutopilot.description": "Autopilot keeps a reserve of reviewed drafts with images and fills content slots. When the next 10 days have gaps, it schedules up to 20 days ahead.",
+  "telegram.posts.aiPostingAutopilot.stockOnlyDescription": "Autopilot fills open slots with compatible ready drafts. Background generation is paused.",
   "telegram.posts.aiPostingAutopilot.loading": "Loading status…",
   "telegram.posts.aiPostingAutopilot.loadError": "Could not load Autopilot.",
   "telegram.posts.aiPostingAutopilot.slots": "Weekly content slots",

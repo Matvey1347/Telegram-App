@@ -142,6 +142,7 @@ export class TelegramAiPostingService {
         ...defaults,
         ...Object.fromEntries(retainedKeys.filter((key) => Object.hasOwn(stored, key)).map((key) => [key, stored[key]])),
         autopilotScheduleViaBot: stored.autopilotScheduleViaBot === true,
+        ...(typeof stored.autopilotStockOnly === 'boolean' ? { autopilotStockOnly: stored.autopilotStockOnly } : {}),
         // A stored value from an older or hand-edited config must never reach the preview requests unvalidated.
         channelAvatarWatermarkLook: normalizeTelegramAiPostingWatermarkLook(stored.channelAvatarWatermarkLook),
         autopilotStockTarget: readAutopilotStockTarget(stored),
@@ -366,6 +367,9 @@ export class TelegramAiPostingService {
   ) {
     const { workspaceId } = await this.owned(userId, channelId);
     const configuration = input.configuration;
+    const stockOnly = configuration.autopilotStockOnly;
+    if (stockOnly !== undefined && typeof stockOnly !== 'boolean')
+      throw new BadRequestException('AI_POSTING_AUTOPILOT_STOCK_ONLY_INVALID');
     const stockTarget = configuration.autopilotStockTarget;
     const coverageDays = configuration.autopilotCoverageDays;
     if (coverageDays !== undefined && readAutopilotCoverageDays(configuration) !== coverageDays)
@@ -478,17 +482,21 @@ export class TelegramAiPostingService {
       const [current] = await tx.$queryRaw<Array<{
         configurationVersion: number;
         autopilotScheduleViaBot: boolean | null;
+        autopilotStockOnly: unknown;
       }>>`
           select "configurationVersion",
-                 ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot"
+                 ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot",
+                 "configuration"->'autopilotStockOnly' as "autopilotStockOnly"
           from "TelegramAiPostingSettings"
           where "workspaceId" = ${workspaceId} and "telegramChannelId" = ${channelId}
           for update`;
       if (input.expectedConfigurationVersion !== undefined &&
           (current?.configurationVersion ?? 1) !== input.expectedConfigurationVersion)
         throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
+      const savedStockOnly = stockOnly ?? current?.autopilotStockOnly;
       const savedConfiguration = {
         ...configurationToSave,
+        ...(typeof savedStockOnly === 'boolean' ? { autopilotStockOnly: savedStockOnly } : {}),
         autopilotScheduleViaBot: autopilotScheduleViaBot ?? (current?.autopilotScheduleViaBot === true),
       };
       const result = await tx.telegramAiPostingSettings.upsert({
