@@ -459,6 +459,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
   onUpdate(
     handler: (update: TelegramCrmMtprotoUpdate) => void,
     onError?: (error: Error) => void,
+    canYield?: () => boolean,
   ) {
     const rawHandler = (raw: unknown) => {
       for (const update of normalizeTelegramCrmRaw(raw, this.excludedUsers))
@@ -472,7 +473,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     }
     this.client.addEventHandler(rawHandler);
     const unsubscribe = onError
-      ? subscribeTelegramMtprotoSessionInvalidation(this.client, onError)
+      ? subscribeTelegramMtprotoSessionInvalidation(this.client, onError, canYield)
       : () => undefined;
     return () => {
       unsubscribe();
