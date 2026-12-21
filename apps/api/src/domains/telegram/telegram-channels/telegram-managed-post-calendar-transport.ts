@@ -35,12 +35,11 @@ export const calendarSendOperationStatuses = [
 export function calendarDeliveryTransport(
   post: CalendarDeliveryEvidence,
 ): TelegramManagedPostCalendarTransport {
-  if (post.telegramRemoteStatus === 'MISSING') return 'MISSING';
-
   const uncertain = post.sendOperations.some(({ status }) =>
     uncertainSendStatuses.includes(status),
   );
   if (post.status !== 'PUBLISHED') {
+    if (post.telegramRemoteStatus === 'MISSING') return 'MISSING';
     if (uncertain) return 'UNKNOWN';
     if (post.sendOperations.some(({ status }) => status === 'BLOCKED'))
       return 'BLOCKED';

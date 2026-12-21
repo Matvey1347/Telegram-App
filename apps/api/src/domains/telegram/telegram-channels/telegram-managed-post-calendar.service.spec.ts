@@ -12,6 +12,7 @@ describe('TelegramManagedPostCalendarService', () => {
     const mtproto = ack('MTPROTO', '2');
     const cases = [
       ['BOT', ['1'], [bot], {}],
+      ['BOT', ['1'], [bot], { telegramRemoteStatus: 'MISSING' }],
       ['MIXED', ['1', '2'], [bot, mtproto], {}],
       ['UNKNOWN', ['1'], [bot, ack('MTPROTO', '1')], {}],
       ['UNKNOWN', ['9'], [bot], {}],
