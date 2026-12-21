@@ -3,7 +3,6 @@ import type { TelegramAdSale } from "@telegram-system/shared";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
-import { withRememberedLeadPrice } from "./deal-pricing";
 import { AdSalesSaleDetailsDialog } from "./ad-sales-sale-details-dialog";
 import { QueryClient } from "@tanstack/react-query";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
@@ -88,17 +87,26 @@ describe("existing deal pricing", () => {
     expect(screen.getByText("Sale origin")).toBeTruthy();
   });
 
-  it("prefills the client's last price per lead when the deal becomes a leads deal", async () => {
+  it("prefills the client's last price per lead when the deal becomes a leads deal and keeps a typed price", async () => {
     const last = vi.spyOn(telegramAdSalesApi, "getAdvertiserLastLeadPrice")
       .mockReset().mockResolvedValue({ unitPrice: "12.5", currency: "UAH" });
     open("en", { advertiserId: "client-1" });
     fireEvent.click(screen.getByRole("button", { name: "Leads" }));
     await waitFor(() => expect(screen.getByLabelText("Price per lead")).toHaveValue("12.5"));
+    expect(last).toHaveBeenCalledTimes(1);
     expect(last).toHaveBeenCalledWith("client-1", "UAH");
     fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "9" } });
     fireEvent.click(screen.getByRole("button", { name: "Placement" }));
     fireEvent.click(screen.getByRole("button", { name: "Leads" }));
     expect(screen.getByLabelText("Price per lead")).toHaveValue("9");
+    expect(last).toHaveBeenCalledTimes(1);
+  });
+
+  it("fills the price of a freshly created leads deal that has none yet", async () => {
+    vi.spyOn(telegramAdSalesApi, "getAdvertiserLastLeadPrice")
+      .mockReset().mockResolvedValue({ unitPrice: "4", currency: "UAH" });
+    open("en", { advertiserId: "client-1", dealKind: "LEADS", leadUnitPrice: null, leadCount: null });
+    await waitFor(() => expect(screen.getByLabelText("Price per lead")).toHaveValue("4"));
   });
 
   it("asks nothing for a deal without a client and keeps the price empty", () => {
@@ -107,15 +115,5 @@ describe("existing deal pricing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leads" }));
     expect(last).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Price per lead")).toHaveValue("");
-  });
-});
-
-describe("withRememberedLeadPrice", () => {
-  const draft = { kind: "LEADS" as const, price: "", count: "" };
-  it("fills only an empty lead price", () => {
-    expect(withRememberedLeadPrice(draft, { unitPrice: "3" }).price).toBe("3");
-    expect(withRememberedLeadPrice({ ...draft, price: "5" }, { unitPrice: "3" }).price).toBe("5");
-    expect(withRememberedLeadPrice({ ...draft, kind: "PLACEMENT" }, { unitPrice: "3" }).price).toBe("");
-    expect(withRememberedLeadPrice(draft, { unitPrice: null })).toBe(draft);
   });
 });

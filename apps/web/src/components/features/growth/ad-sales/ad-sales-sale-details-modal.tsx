@@ -1,6 +1,6 @@
 "use client";
 
-import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, withRememberedLeadPrice } from "./deal-pricing";
+import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useState } from "react";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
@@ -147,6 +147,13 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [freeDeal, setFreeDeal] = useState(false);
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
+  useRememberedLeadPrice({
+    draft: priceDraft,
+    setDraft: setPriceDraft,
+    advertiserId: selectedAdvertiserId ?? sourceSale.advertiserId,
+    currency: sourceSale.settlementCurrency,
+    load: props.onLoadLeadPrice,
+  });
   const { pending: saving, run } = useModalAction();
   const [error, setError] = useState("");
   const [initializedSaleId, setInitializedSaleId] = useState<string | null>(
@@ -429,11 +436,6 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const changePricing = (next: typeof priceDraft) => {
     setPriceDraft(next);
     setError("");
-    const advertiserId = selectedAdvertiserId ?? sale.advertiserId;
-    if (next.kind !== "LEADS" || priceDraft.kind === "LEADS" || next.price.trim() || !advertiserId || !props.onLoadLeadPrice) return;
-    void props.onLoadLeadPrice(advertiserId, sale.settlementCurrency)
-      .then((remembered) => setPriceDraft((current) => withRememberedLeadPrice(current, remembered)))
-      .catch(() => undefined);
   };
 
   return (
