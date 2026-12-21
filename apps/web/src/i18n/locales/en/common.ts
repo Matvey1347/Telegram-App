@@ -192,6 +192,7 @@ const common = {
   "aiUsage.configuration_could_not_be_loaded": "Configuration could not be loaded.",
   "aiUsage.requests_could_not_be_loaded": "Requests could not be loaded.",
   "aiSection.title": "AI",
+  "aiSection.filters": "Filters",
   "aiSection.sections": "AI sections",
   "aiSection.spending": "Spending",
   "aiSection.limits": "Limits",

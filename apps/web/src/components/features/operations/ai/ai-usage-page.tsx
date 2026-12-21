@@ -35,11 +35,6 @@ function AiUsageView({ workspaceId, permissions }: AiSectionContext) {
   return (
     <>
       <AiFilters filter={filter} onChange={setFilter} />
-      <p className="text-xs text-neutral-400">
-        {t(
-          "Choose up to 90 days. Leave dates empty for the last 30 days. Workspace selection uses the shared switcher.",
-        )}
-      </p>
       {query.isLoading ? (
         <div
           role="status"

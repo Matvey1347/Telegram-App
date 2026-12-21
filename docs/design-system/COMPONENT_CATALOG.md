@@ -228,3 +228,8 @@ Tokens live in `components/chat/telegram-chat-colors.module.css` (`--chat-wallpa
 ### AI section (`/ai`)
 
 `features/operations/ai/ai-section.tsx` is the shared shell of the AI section: page header, a link sub-nav (Spending `/ai/usage`, Limits `/ai/limits`, Agents `/ai/agents`; active tab has `aria-current="page"`) and the access gate. Each sub-tab is its own route; `/ai` and the retired `/settings/ai-usage` redirect to `/ai/usage`. A manage-only user is sent from Spending to Limits. Add new AI screens as a tab here, not as a new sidebar item.
+
+### `CollapsiblePanel`
+
+- Import: `@/components/ui/collapsible-panel`
+- Collapsed-by-default disclosure (`aria-expanded`) with an optional count badge; children stay mounted so drafts survive toggling. Used by AI Spending filters ("Фильтры" with the number of applied filters). Prefer it for dense filter blocks so metrics and tables show first.
