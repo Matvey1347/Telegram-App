@@ -206,7 +206,11 @@ describe('AI Posting Autopilot channel execution', () => {
         { ...slot(2), slotId: '09:10', scheduledAt: new Date(Date.parse(kyivAt('09:10')) + 86_400_000).toISOString() },
       ] });
 
-      await service.run('workspace', 'channel', 'run', 'worker');
+      const result = await service.run('workspace', 'channel', 'run', 'worker');
+      if (refill === 'stock-only') {
+        expect(result).toMatchObject({ generated: 0, errors: [] });
+        expect(prisma.aiWorkspaceConfig.findUnique).not.toHaveBeenCalled();
+      }
 
       expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto, , bot]) =>
         [id, dto.scheduledAt, bot],
