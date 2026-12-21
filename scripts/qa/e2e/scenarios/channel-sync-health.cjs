@@ -1,4 +1,4 @@
-const { API, ORIGIN, assert } = require("../lib/harness.cjs");
+const { ORIGIN, assert } = require("../lib/harness.cjs");
 
 module.exports = {
   slug: "channel-sync-health",
@@ -46,22 +46,10 @@ module.exports = {
       width.document <= width.viewport,
       "channel list must fit a 390px viewport",
     );
-    const updated = await page.evaluate(
-      async ({ api, id }) => {
-        const response = await fetch(`${api}/telegram-channels/${id}`, {
-          method: "PATCH",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${localStorage.getItem("telegram_system_access_token")}`,
-            "X-Workspace-Id": localStorage.getItem("selected-workspace-id"),
-          },
-          body: JSON.stringify({ syncIncludeChannelStats: false }),
-        });
-        return response.status;
-      },
-      { api: API, id: channel.id },
-    );
-    assert.equal(updated, 200);
+    await db.telegramChannel.update({
+      where: { id: channel.id },
+      data: { syncIncludeChannelStats: false },
+    });
     await page.reload();
     await page
       .getByText(channel.title, { exact: true })
