@@ -12,7 +12,7 @@ import {
   Palette,
   CalendarClock,
 } from "lucide-react";
-import type { CurrencySettings, TelegramChannel } from "@/lib/api";
+import type { CurrencySettings, TelegramChannel, TelegramChannelSyncSelection } from "@/lib/api";
 import {
   telegramChannelsApi,
   telegramPublicationSchedulesApi,
@@ -100,6 +100,7 @@ export function ChannelSettingsModal({
 }) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
+  const [syncChanges, setSyncChanges] = useState<Partial<TelegramChannelSyncSelection>>({});
   const [registerPending, setRegisterPending] = useState(false);
   const [botCheckPending, setBotCheckPending] = useState(false);
   const [botFooterEl, setBotFooterEl] = useState<HTMLDivElement | null>(null);
@@ -135,7 +136,7 @@ export function ChannelSettingsModal({
       async () => {
         const channelUpdate = telegramChannelsApi.updateQuiet(
           channel.id,
-          buildChannelSettingsPayload(draft),
+          { ...buildChannelSettingsPayload(draft), ...syncChanges },
         );
         const scheduleUpdate = publicationScheduleDraft?.scheduleId
           ? telegramPublicationSchedulesApi.assignQuiet(channel.id, {
@@ -317,6 +318,8 @@ export function ChannelSettingsModal({
         <ChannelSourcesSettings
           channel={channel}
           autoSyncEnabled={draft.autoSyncEnabled}
+          syncChanges={syncChanges}
+          onSyncChange={(key, value) => setSyncChanges((current) => ({ ...current, [key]: value }))}
           postSyncLimit={draft.postSyncLimit}
           onAutoSyncChange={(autoSyncEnabled) =>
             updateDraft({ autoSyncEnabled })

@@ -140,7 +140,7 @@ export class TelegramAiPostingTestRunService {
   }
 
   async prepareBotImage(userId: string, channelId: string, runId: string, input: {
-    index: number; enabled: boolean; size: number; opacity: number; x: number; y: number;
+    index: number; enabled: boolean; size: number; opacity: number; x: number; y: number; glass?: boolean;
   }) {
     validateBotWatermark(input);
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
@@ -527,6 +527,7 @@ export class TelegramAiPostingTestRunService {
           watermarkX: Number(config.channelAvatarWatermarkX ?? 100),
           watermarkY: Number(config.channelAvatarWatermarkY ?? 100),
           watermarkOpacityPercent: Number(config.channelAvatarWatermarkOpacity) || 100,
+          watermarkGlass: config.channelAvatarWatermarkGlass !== false,
           mode: 'MANUAL',
           aiPosting: {
             channelId,

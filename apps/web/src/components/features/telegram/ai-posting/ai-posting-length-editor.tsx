@@ -89,7 +89,7 @@ export function AiPostingLengthEditor({
                 {length.emoji}
               </span>
               <span className="min-w-0 flex-1">
-                <span className={`text-sm ${settingsCardTitle}`}>
+                <span className={`text-sm ${settingsCardTitle}`} title={length.name}>
                   {length.name}
                 </span>
                 <span className={settingsCardDetails}>

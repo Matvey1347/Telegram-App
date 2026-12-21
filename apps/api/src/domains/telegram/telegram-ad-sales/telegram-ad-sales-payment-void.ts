@@ -12,6 +12,7 @@ import {
   nextPaymentVersion,
   paymentInclude,
   paymentVersionWhere,
+  repairPaymentStats,
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 
@@ -42,6 +43,7 @@ export async function voidPayment(
   if (!payment)
     throw new NotFoundException('Telegram ad sale payment not found');
   if (payment.status === TelegramAdSalePaymentStatus.VOIDED) {
+    await repairPaymentStats(operations, workspaceId, saleId);
     return operations.mapPayment(payment);
   }
   assertExpectedEditVersion(payment.updatedAt, dto.expectedUpdatedAt);
@@ -70,7 +72,7 @@ export async function voidPayment(
             createdByUserId: userId,
           },
         });
-        return tx.telegramAdSalePayment.update({
+        const updated = await tx.telegramAdSalePayment.update({
           where: paymentVersionWhere(payment),
           data: {
             updatedAt: nextPaymentVersion(payment),
@@ -79,18 +81,22 @@ export async function voidPayment(
             voidReason: dto.reason.trim(),
             reversalTransactionId: reversalTransaction.id,
           },
-          include: paymentInclude,
+          include: {
+            ...paymentInclude,
+            sale: { select: { advertiserId: true } },
+          },
         });
+        if (updated.sale?.advertiserId) {
+          await operations.recalculateAdvertiserStats(
+            workspaceId,
+            updated.sale.advertiserId,
+            tx,
+          );
+        }
+        return updated;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     )
     .catch(rethrowPaymentWriteConflict);
-  const sale = await operations.prisma.telegramAdSale.findFirst({
-    where: { id: saleId, workspaceId },
-    select: { advertiserId: true },
-  });
-  if (sale?.advertiserId) {
-    await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);
-  }
   return operations.mapPayment(reversed);
 }
