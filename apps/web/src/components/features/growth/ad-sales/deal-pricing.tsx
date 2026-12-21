@@ -1,5 +1,5 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
-import { Input } from "@/components/ui/primitives";
+import { FormField, Input } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { DealPricing } from "@/lib/features/growth/telegram-ad-sales-api";
@@ -38,45 +38,49 @@ export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
   };
 }
 
-export function DealPricingFields({ draft, onChange, total, currency, disabled, receiptChanges }: {
-  draft: Draft;
-  onChange: (draft: Draft) => void;
+type FieldProps = { draft: Draft; onChange: (draft: Draft) => void; disabled: boolean };
+
+/** Compact «Placement / Leads» switch for the very top of the deal modal. */
+export function DealKindSwitch({ draft, onChange, disabled }: FieldProps) {
+  const i18n = useOptionalI18n();
+  return (
+    <SegmentedControl
+      ariaLabel={i18n?.t("adSale.dealKind") ?? "Deal type"}
+      value={draft.kind}
+      disabled={disabled}
+      onChange={(kind) => onChange({ ...draft, kind })}
+      options={[
+        { value: "PLACEMENT", label: i18n?.t("adSale.placement") ?? "Placement" },
+        { value: "LEADS", label: i18n?.t("adSale.leads") ?? "Leads" },
+      ]}
+    />
+  );
+}
+
+/** Price per lead and lead count; replaces «Sale origin» while the deal is a leads deal. */
+export function DealLeadFields({ draft, onChange, disabled, total, currency, receiptChanges }: FieldProps & {
   total: string | null;
   currency: string;
-  disabled: boolean;
   receiptChanges: boolean;
 }) {
   const i18n = useOptionalI18n();
   const price = i18n?.t("adSale.pricePerLead") ?? "Price per lead";
   const count = i18n?.t("adSale.leadCount") ?? "Lead count";
   return (
-    <div className="min-w-0 space-y-3 [&_button]:min-h-10">
-      <SegmentedControl
-        ariaLabel={i18n?.t("adSale.dealKind") ?? "Deal type"}
-        value={draft.kind}
-        disabled={disabled}
-        onChange={(kind) => onChange({ ...draft, kind })}
-        options={[
-          { value: "PLACEMENT", label: i18n?.t("adSale.placement") ?? "Placement" },
-          { value: "LEADS", label: i18n?.t("adSale.leads") ?? "Leads" },
-        ]}
-      />
-      {draft.kind === "LEADS" && (
-        <div className="grid min-w-0 grid-cols-[1fr_auto_1fr] items-end gap-2 text-xs text-neutral-400 sm:grid-cols-[1fr_auto_1fr_1fr]">
-          <label className="min-w-0">{price}
-            <Input aria-label={price} inputMode="decimal" value={draft.price} className="mt-1 w-full min-w-0"
-              onChange={(event) => onChange({ ...draft, price: event.target.value })} />
-          </label>
-          <span className="pb-3">×</span>
-          <label className="min-w-0">{count}
-            <Input aria-label={count} inputMode="numeric" value={draft.count} className="mt-1 w-full min-w-0"
-              onChange={(event) => onChange({ ...draft, count: event.target.value })} />
-          </label>
-          <output className="col-span-full break-words text-right text-base font-semibold tabular-nums text-neutral-100 sm:col-span-1 sm:pb-2">
-            {total ? `${total} ${currency}` : "—"}
-          </output>
-        </div>
-      )}
+    <div className="min-w-0 space-y-1 xl:col-span-2">
+      <div className="grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
+        <FormField label={`${price}${currency ? `, ${currency}` : ""}`}>
+          <Input aria-label={price} inputMode="decimal" value={draft.price} disabled={disabled}
+            onChange={(event) => onChange({ ...draft, price: event.target.value })} />
+        </FormField>
+        <FormField label={count}>
+          <Input aria-label={count} inputMode="numeric" value={draft.count} disabled={disabled}
+            onChange={(event) => onChange({ ...draft, count: event.target.value })} />
+        </FormField>
+      </div>
+      <output className="block break-words text-right text-sm font-semibold tabular-nums text-neutral-100">
+        {total ? `${total} ${currency}` : "—"}
+      </output>
       {receiptChanges && <p className="text-sm text-amber-300" role="status">
         {i18n?.t("adSale.receiptChanges") ?? "Payment amount will change when you save."}
       </p>}
