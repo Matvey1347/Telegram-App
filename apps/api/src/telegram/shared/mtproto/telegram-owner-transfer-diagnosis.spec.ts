@@ -99,8 +99,8 @@ describe('Owner transfer diagnosis — regression coverage', () => {
     const oldRights = catalog.normalizeMtprotoPermissions({ isCreator: true });
     const newRights = catalog.normalizeMtprotoPermissions({ adminRights: { inviteUsers: true } });
     jest.spyOn(catalog, 'sourcesForChannel').mockResolvedValue([
-      { sourceId: 'old', sourceType: 'MTPROTO', ...oldRights },
-      { sourceId: 'new', sourceType: 'MTPROTO', ...newRights },
+      { sourceId: 'old', sourceType: 'MTPROTO', mtprotoPublishingEnabled: false, ...oldRights },
+      { sourceId: 'new', sourceType: 'MTPROTO', mtprotoPublishingEnabled: false, ...newRights },
     ] as never);
     const upsert = jest.spyOn(catalog, 'upsertAccess').mockResolvedValue({} as never);
     const lookup = jest.fn().mockRejectedValueOnce(new Error('CHANNEL_PRIVATE')).mockResolvedValueOnce({
@@ -110,7 +110,7 @@ describe('Owner transfer diagnosis — regression coverage', () => {
       { telegramUserAccountIntegration: { findMany: async () => [] } } as never,
       {} as never, { getPublicChannelInfo: lookup } as never,
       catalog, {} as never, {} as never, {} as never, { normalizeChatId: (id: string) => id } as never);
-    jest.spyOn(access, 'connectedAccount').mockImplementation(async (_workspace, _channel, id) => ({ id }) as never);
+    jest.spyOn(access, 'connectedAccount').mockImplementation(async (_workspace, _channel, id) => ({ id, mtprotoPublishingEnabled: false }) as never);
     jest.spyOn(access, 'accountCredentials').mockReturnValue({ apiId: '1', apiHash: 'fixture', session: 'fixture' });
     const result = await access.verifiedSyncAccount('workspace', {
       id: 'channel', username: 'fixture_ch', telegramChatId: '423',
@@ -128,7 +128,7 @@ describe('Owner transfer diagnosis — regression coverage', () => {
       { sourceId: 'stats', permissions: { canViewStats: true } },
     ];
     jest.spyOn(catalog, 'sourcesForChannel').mockResolvedValue(actors.map(({ sourceId, permissions }) => ({
-      sourceId, sourceType: 'MTPROTO', ...catalog.normalizeMtprotoPermissions(permissions),
+      sourceId, sourceType: 'MTPROTO', mtprotoPublishingEnabled: false, ...catalog.normalizeMtprotoPermissions(permissions),
     })) as never);
     jest.spyOn(catalog, 'upsertAccess').mockResolvedValue({} as never);
     const lookup = jest.fn(async ({ session }: { session: string }) => ({
@@ -139,7 +139,7 @@ describe('Owner transfer diagnosis — regression coverage', () => {
       {} as never, { getPublicChannelInfo: lookup } as never,
       catalog, {} as never, {} as never, {} as never, { normalizeChatId: (id: string) => id } as never);
     jest.spyOn(access, 'connectedAccount').mockImplementation(async (_workspace, _channel, id) =>
-      ({ id, sessionEncrypted: id }) as never);
+      ({ id, mtprotoPublishingEnabled: false, sessionEncrypted: id }) as never);
     jest.spyOn(access, 'accountCredentials').mockImplementation((account) => ({
       apiId: '1', apiHash: 'fixture', session: account.sessionEncrypted ?? '',
     }));
@@ -257,9 +257,13 @@ describe('Owner transfer diagnosis — regression coverage', () => {
       }),
     ).resolves.toMatchObject({
       dailyStats: [{ viewsCount: 19 }],
-      inviteLinksScope: 'PARTIAL_ADMINS',
-      inviteLinksDetailed: [],
+      inviteLinksUnavailable: true,
+      inviteLinksDetailed: undefined,
     });
+    await expect(mtproto.getChannelHistorical({
+      apiId: '1', apiHash: 'synthetic', session: 'synthetic',
+      channelRef: '@fixture', syncPosts: false, syncInviteLinks: true,
+    })).rejects.toThrow('CHAT_ADMIN_REQUIRED');
     expect(getMessages).toHaveBeenCalledWith(peer, { limit: 1 });
     expect(
       invoke.mock.calls.some(
@@ -337,7 +341,7 @@ it('prefers an unrecorded verified creator over a still eligible former owner un
   const prisma = { telegramUserAccountIntegration: { findMany: jest.fn().mockResolvedValue([{ id: 'new' }]) } };
   const catalog = new TelegramSourceAccessService(prisma as never);
   jest.spyOn(catalog, 'sourcesForChannel').mockResolvedValue([{
-    sourceId: 'old', sourceType: 'MTPROTO', ...catalog.normalizeMtprotoPermissions({ isCreator: true }),
+    sourceId: 'old', sourceType: 'MTPROTO', mtprotoPublishingEnabled: false, ...catalog.normalizeMtprotoPermissions({ isCreator: true }),
   }] as never);
   const write = jest.spyOn(catalog, 'upsertAccess').mockResolvedValue({} as never);
   const lookup = jest.fn(async ({ session }) => ({
@@ -346,7 +350,7 @@ it('prefers an unrecorded verified creator over a still eligible former owner un
   }));
   const access = new TelegramChannelAccessService(prisma as never, {} as never, { getPublicChannelInfo: lookup } as never,
     catalog, {} as never, {} as never, {} as never, { normalizeChatId: String } as never);
-  jest.spyOn(access, 'connectedAccount').mockImplementation(async (_w, _c, id) => ({ id }) as never);
+  jest.spyOn(access, 'connectedAccount').mockImplementation(async (_w, _c, id) => ({ id, mtprotoPublishingEnabled: false }) as never);
   jest.spyOn(access, 'accountCredentials').mockImplementation((account) => ({
     apiId: '1', apiHash: 'fixture', session: (account as unknown as { id: string }).id,
   }));
@@ -356,6 +360,15 @@ it('prefers an unrecorded verified creator over a still eligible former owner un
   expect(prisma.telegramUserAccountIntegration.findMany).not.toHaveBeenCalled();
   await expect(sync()).resolves.toMatchObject({ id: 'new' });
   expect(write).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'new', role: 'OWNER' }));
+  expect(prisma.telegramUserAccountIntegration.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    take: 2, where: expect.objectContaining({ workspaceId: 'w', mtprotoPublishingEnabled: false }),
+  }));
+  // A publishing flag can change after the candidate query.
+  jest.mocked(access.connectedAccount).mockImplementation(async (_w, _c, id) =>
+    ({ id, mtprotoPublishingEnabled: id === 'new' }) as never);
+  lookup.mockClear();
+  await expect(sync()).resolves.toMatchObject({ id: 'old' });
+  expect(lookup).toHaveBeenCalledTimes(1);
 });
 
 it('uses the matching full Telegram channel for a role probe, ignoring stale or unrelated entities', async () => {

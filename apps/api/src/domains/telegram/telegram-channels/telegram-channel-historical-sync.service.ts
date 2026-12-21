@@ -285,7 +285,7 @@ export class TelegramChannelHistoricalSyncService {
     let inviteResult: Awaited<
       ReturnType<TelegramInviteSyncService['syncChannelInviteLinks']>
     > | null = null;
-    if (dto.syncInviteLinks) {
+    if (dto.syncInviteLinks && !historical.inviteLinksUnavailable) {
       await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
         onProgress,
         progressStep.current,
@@ -440,6 +440,7 @@ export class TelegramChannelHistoricalSyncService {
       imported,
       updated,
       postsUpdated,
+      inviteLinksUnavailable: historical.inviteLinksUnavailable,
       inviteLinksScope:
         inviteResult?.scope ?? historical?.inviteLinksScope ?? null,
       inviteLinksExpectedTotal:

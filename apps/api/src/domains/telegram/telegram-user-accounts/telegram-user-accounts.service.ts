@@ -94,6 +94,7 @@ export class TelegramUserAccountsService {
     ),
     private readonly runtimeNotifier: TelegramAccountRuntimeNotifier = new TelegramAccountRuntimeNotifier(),
     private readonly avatarEmojis?: ChannelAvatarEmojiProcessorService,
+    private readonly accessRefresh: ResponseCacheService = new ResponseCacheService(),
   ) {}
 
   private async updateLoginState(
@@ -185,8 +186,6 @@ export class TelegramUserAccountsService {
     return safeTelegramUserAccount(row);
   }
 
-  private readonly accessRefresh = new ResponseCacheService();
-
   async channels(userId: string, id: string) {
     const workspaceId = await this.getWorkspaceId(userId);
     const account = await this.prisma.telegramUserAccountIntegration.findFirst({
@@ -196,7 +195,7 @@ export class TelegramUserAccountsService {
       throw new NotFoundException('Telegram user account not found');
     if (account.isActive && account.status === TelegramUserAccountStatus.connected) {
       // Coalesce modal opens and focus refetches, including during Telegram outages.
-      await this.accessRefresh.getOrSet(`${workspaceId}:${id}`, 5 * 60_000, async () => {
+      await this.accessRefresh.getOrSet(`mtproto-role-refresh:${workspaceId}:${id}`, 5 * 60_000, async () => {
         const channels = await this.prisma.telegramChannel.findMany({
           where: { workspaceId, isActive: true },
           select: { id: true },

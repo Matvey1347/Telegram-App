@@ -565,19 +565,27 @@ export class TelegramChannelAccessService {
     const score = (source: (typeof sources)[number]) =>
       this.sourceAccessService.scoreSource(source, dataType) +
       (permission && source.permissions[permission] ? 200 : 0);
-    const candidates = requestedAccountId ? [requestedAccountId] :
-      sources.sort((a, b) => score(b) - score(a)).map((source) => source.sourceId);
+    const discoverInvites = !requestedAccountId && dataType === TelegramChannelDataType.INVITE_LINKS;
+    const ranked = sources.sort((a, b) => score(b) - score(a));
+    // Reserve room for a recent, unrecorded transfer even with many stale rows.
+    const known = discoverInvites
+      ? ranked.filter((source) => source.mtprotoPublishingEnabled === false).slice(0, 2)
+      : ranked;
+    const candidates = requestedAccountId ? [requestedAccountId] : known.map((source) => source.sourceId);
     // Cached source records can lag after a change of channel ownership.
     // A verified admin can still see only their own invites after a transfer.
     let fallback: Awaited<ReturnType<TelegramChannelAccessService['connectedAccount']>> | undefined;
     let discovered = false;
-    for (let index = 0; index < candidates.length || (!requestedAccountId &&
-      dataType === TelegramChannelDataType.INVITE_LINKS && !discovered); index += 1) {
+    for (let index = 0; index < candidates.length || (discoverInvites && !discovered); index += 1) {
       if (index === candidates.length) {
         discovered = true;
         const accounts = await this.prisma.telegramUserAccountIntegration.findMany({
           where: { workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
-            sessionEncrypted: { not: null }, id: { notIn: candidates } },
+            mtprotoPublishingEnabled: false, sessionEncrypted: { not: null },
+            sessionIv: { not: null }, sessionAuthTag: { not: null },
+            id: { notIn: candidates } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          take: 2,
           select: { id: true },
         });
         candidates.push(...accounts.map(({ id }) => id));
@@ -586,6 +594,8 @@ export class TelegramChannelAccessService {
       const id = candidates[index];
       try {
         const account = await this.connectedAccount(workspaceId, channel.id, id);
+        // Recheck after selection, before a deadline can invalidate a shared publisher.
+        if (discoverInvites && account.mtprotoPublishingEnabled !== false) continue;
         let observed = accessReads.get(id);
         const needsAccessWrite = !observed;
         if (!observed) {
