@@ -85,6 +85,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
       - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" SOURCE_STATE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
           MEMBER_FINANCE_TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
       - name: API lint (legacy debt report)

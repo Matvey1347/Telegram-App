@@ -655,3 +655,33 @@ message per post and check the recorded slot, Telegram timestamp and sender.
 Disable the setting and verify that the next publication is silent. Confirm
 that advertising and both kinds of VP only produce their existing messages.
 
+
+## Rollback after Rich photo scheduling
+
+Rich photo scheduling is forward-fix once any of these schedules exist. Keep
+the additive `richSchedulePhotoIdentity` column. Production source
+`0b4d84022beb97d1bb940f3564777c1ea91e0346` can still read and deliver the
+prepared Rich payload, but its schedule admission compares the prepared URL
+and can accept another post with the original URL at the same deadline. Use
+a forward fix that retains admission compatibility. During a mixed-version
+rollout, route organic schedule creation for affected channels only to
+instances with the new admission code after the first Rich schedule is
+created. If reverting the app is unavoidable, pause new organic schedule
+creation for the affected channels until the Rich schedules finish or are
+removed through the application. Continue publication workers and keep ad
+and VP scheduling and delivery live.
+
+Older conversions may have only the prepared photo. A revision taken before
+conversion cannot establish the original URL when the conversion also
+replaced the photo. For an organic one-photo request, admission refuses a
+same-channel, same-second legacy Rich schedule with matching caption and
+buttons when the original photo cannot be verified. The existing schedule
+and its deadline are unaffected.
+
+Organic Rich photo admission checks both the original and prepared URLs
+for duplicate content in the same channel and second. Ads and VP retain
+their ordinary stored-URL comparison. An organic queued one-photo edit
+uses the same reservation through the save transaction. Rich edits
+validate the caption and prepare a replacement photo before saving.
+Queued and failed retryable Rich posts refuse payload edits once a send
+operation has been recorded.
