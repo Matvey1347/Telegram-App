@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
@@ -224,6 +225,46 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
       }
     },
   );
+
+  it('lets the claim owner itself publish without a 409', async () => {
+    const publisher = {
+      publishManagedPost: jest.fn().mockResolvedValue({ id: 'post' }),
+    };
+    const service = new TelegramManagedPostPublicationService(
+      {
+        telegramManagedPostSendOperation: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
+        telegramManagedPost: {
+          findFirst: jest.fn().mockResolvedValue({
+            deliveryClaimOwner: 'dispatcher:self',
+            deliveryClaimExpiresAt: new Date(Date.now() + 60_000),
+          }),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { workspace: jest.fn().mockResolvedValue('workspace') } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      publisher as never,
+    );
+    await expect(
+      managedPostDeliveryContext.run(
+        {
+          postId: 'post',
+          owner: 'dispatcher:self',
+          signal: new AbortController().signal,
+        },
+        () => service.publishManagedPostNow('user', 'channel', 'post', {}),
+      ),
+    ).resolves.toEqual({ id: 'post' });
+  });
 
   it('wakes ad-sale reconciliation after a linked post is published', () => {
     const wake = jest.fn();

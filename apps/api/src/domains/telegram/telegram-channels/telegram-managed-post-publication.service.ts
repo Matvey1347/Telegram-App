@@ -31,6 +31,7 @@ import {
   telegramPostsBadRequest,
 } from './telegram-posts.errors';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import { rejectLiveForeignClaim } from './telegram-managed-post-claim-guard';
 import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
 import type { TelegramManagedPost } from '@prisma/client';
 import { publicationScheduleTimeAtInstant } from './telegram-publication-schedule-times';
@@ -223,32 +224,6 @@ export class TelegramManagedPostPublicationService {
     },
   } as const;
 
-  /**
-   * A manual publish (double click, click during the dispatcher run) must not
-   * touch a post another delivery owns right now: 409 before any write. The
-   * per-post claim itself stays atomic; this only refuses early.
-   */
-  private async rejectLiveForeignClaim(
-    workspaceId: string,
-    channelId: string,
-    postId: string,
-  ) {
-    const claim = await this.prisma.telegramManagedPost.findFirst({
-      where: { id: postId, workspaceId, telegramChannelId: channelId },
-      select: { deliveryClaimOwner: true, deliveryClaimExpiresAt: true },
-    });
-    if (
-      claim?.deliveryClaimOwner &&
-      claim.deliveryClaimOwner !==
-        managedPostDeliveryContext.getStore()?.owner &&
-      claim.deliveryClaimExpiresAt &&
-      claim.deliveryClaimExpiresAt > new Date()
-    )
-      throw new ConflictException(
-        'This post is being published by another operation; try again shortly.',
-      );
-  }
-
   async publishManagedPostNow(
     userId: string,
     channelId: string,
@@ -262,7 +237,7 @@ export class TelegramManagedPostPublicationService {
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
-    await this.rejectLiveForeignClaim(workspaceId, channelId, postId);
+    await rejectLiveForeignClaim(this.prisma, workspaceId, channelId, postId);
     // An authenticated manual retry can reset a definite rejection. Accepted
     // and uncertain operations remain protected against duplicate publication.
     if (!productionOperatorRequest.getStore())
