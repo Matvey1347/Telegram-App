@@ -93,6 +93,23 @@ describe('AI Posting Autopilot activation', () => {
     ]);
   });
 
+  it.each([
+    { stored: 225, target: 225, draftsToGenerate: 113 },
+    { stored: 251, target: 150, draftsToGenerate: 38 },
+  ])(
+    'shows a bounded stock target of $target when $stored is stored',
+    async ({ stored, target, draftsToGenerate }) => {
+      const { service, prisma } = setup();
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        configuration: { autopilotStockTarget: stored },
+      });
+      await expect(service.read('user', 'channel')).resolves.toMatchObject({
+        targetReadyDrafts: target,
+        draftsToGenerate,
+      });
+    },
+  );
+
   it('enables scheduling when automatic AI generation is unavailable', async () => {
     const { service, prisma } = setup();
     prisma.aiCategoryConfig.findMany.mockResolvedValue([{}]);

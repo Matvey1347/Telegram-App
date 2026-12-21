@@ -551,6 +551,42 @@ export class TelegramChannelAccessService {
     return best?.sourceId;
   }
 
+  private async nextInviteReaders(workspaceId: string, id: string, known: string[]) {
+    const channel = await this.prisma.telegramChannel.findFirst({
+      where: { workspaceId, id, isActive: true },
+      select: { inviteOwnerProbeAfterId: true },
+    });
+    if (!channel) return [];
+    const after = channel.inviteOwnerProbeAfterId;
+    // Include the cursor, then discard it by identity. A reader that has since
+    // become ineligible must not cause us to skip the next eligible account.
+    const page = (cursor: string | null) =>
+      this.prisma.telegramUserAccountIntegration.findMany({
+        where: {
+          workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
+          mtprotoPublishingEnabled: false, sessionEncrypted: { not: null },
+          sessionIv: { not: null }, sessionAuthTag: { not: null },
+          id: { notIn: known },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...(cursor ? { cursor: { id: cursor } } : {}),
+        take: 3,
+        select: { id: true },
+      });
+    let rows = await page(after);
+    if (after && !rows.some((row) => row.id !== after)) rows = await page(null);
+    const readers = rows.filter((row) => row.id !== after).slice(0, 2);
+    // Advance even when both probes fail. A concurrent older pass cannot rewind us.
+    const next = rows.length === 3 ? readers[1].id : null;
+    if (next !== after) {
+      await this.prisma.telegramChannel.updateMany({
+        where: { workspaceId, id, inviteOwnerProbeAfterId: after },
+        data: { inviteOwnerProbeAfterId: next },
+      });
+    }
+    return readers;
+  }
+
   async verifiedSyncAccount(
     workspaceId: string,
     channel: { id: string; telegramChatId: string | null; username: string | null },
@@ -565,26 +601,29 @@ export class TelegramChannelAccessService {
     const score = (source: (typeof sources)[number]) =>
       this.sourceAccessService.scoreSource(source, dataType) +
       (permission && source.permissions[permission] ? 200 : 0);
-    const candidates = requestedAccountId ? [requestedAccountId] :
-      sources.sort((a, b) => score(b) - score(a)).map((source) => source.sourceId);
+    const discoverInvites = !requestedAccountId && dataType === TelegramChannelDataType.INVITE_LINKS;
+    const ranked = sources.sort((a, b) => score(b) - score(a));
+    // Reserve room for an unrecorded transfer even with many stale rows.
+    const known = discoverInvites
+      ? ranked.filter((source) => source.mtprotoPublishingEnabled === false).slice(0, 2)
+      : ranked;
+    const candidates = requestedAccountId ? [requestedAccountId] : known.map((source) => source.sourceId);
     // Cached source records can lag after a change of channel ownership.
-    // Only discover unrecorded workspace accounts when known sources fail.
+    // A verified admin can still see only their own invites after a transfer.
+    let fallback: Awaited<ReturnType<TelegramChannelAccessService['connectedAccount']>> | undefined;
     let discovered = false;
-    for (let index = 0; index < candidates.length || (!requestedAccountId &&
-      dataType === TelegramChannelDataType.INVITE_LINKS && !discovered); index += 1) {
+    for (let index = 0; index < candidates.length || (discoverInvites && !discovered); index += 1) {
       if (index === candidates.length) {
         discovered = true;
-        const accounts = await this.prisma.telegramUserAccountIntegration.findMany({
-          where: { workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
-            sessionEncrypted: { not: null }, id: { notIn: candidates } },
-          select: { id: true },
-        });
+        const accounts = await this.nextInviteReaders(workspaceId, channel.id, candidates);
         candidates.push(...accounts.map(({ id }) => id));
         if (index === candidates.length) break;
       }
       const id = candidates[index];
       try {
         const account = await this.connectedAccount(workspaceId, channel.id, id);
+        // Recheck after selection, before a deadline can invalidate a shared publisher.
+        if (discoverInvites && account.mtprotoPublishingEnabled !== false) continue;
         let observed = accessReads.get(id);
         const needsAccessWrite = !observed;
         if (!observed) {
@@ -598,9 +637,15 @@ export class TelegramChannelAccessService {
         if (info.kind !== 'channel' || (channel.telegramChatId &&
           this.telegramChannelsSupportService.normalizeChatId(info.telegramChatId) !==
           this.telegramChannelsSupportService.normalizeChatId(channel.telegramChatId))) continue;
-        const rawPermissions = { isCreator: Boolean(info.isCreator), adminRights: info.adminRights ?? null, canViewStats: info.canViewStats ?? null };
-        const access = this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
         const prior = sources.find((source) => source.sourceId === id);
+        const rawPermissions = {
+          isCreator: Boolean(info.isCreator),
+          adminRights: info.adminRights ?? null,
+          canViewStats: info.canViewStats ?? Boolean(
+            info.isCreator || (info.adminRights && prior?.role === 'ADMIN' && prior.permissions.canViewStats),
+          ),
+        };
+        const access = this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
         if (needsAccessWrite && (prior?.role !== access.role ||
           Object.entries(access.permissions).some(([key, value]) => prior.permissions[key] !== value))) {
           await this.sourceAccessService.upsertAccess({
@@ -608,13 +653,20 @@ export class TelegramChannelAccessService {
             ...access, rawPermissions,
           });
         }
-        if (dataType === TelegramChannelDataType.INVITE_LINKS && !access.permissions.canManageInviteLinks) continue;
+        if (dataType === TelegramChannelDataType.INVITE_LINKS) {
+          if (!access.permissions.canManageInviteLinks) continue;
+          if (!requestedAccountId && access.role !== TelegramChannelSourceRole.OWNER) {
+            fallback ??= account;
+            continue;
+          }
+        }
         if (dataType === TelegramChannelDataType.STATS && info.canViewStats !== true) continue;
         return account;
       } catch {
         // A failed lookup does not prove access was revoked.
       }
     }
+    if (fallback) return fallback;
     throw new BadRequestException(`No connected Telegram account verified for ${dataType}`);
   }
 

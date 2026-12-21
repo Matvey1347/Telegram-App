@@ -1,11 +1,11 @@
 ---
-id: 9460
+id: 9462
 title: Автопилот подбирает открытки по времени публикации в Киеве
 project: nexeloq
 stage: 1
 status: in_progress
 order: 1
-links: issue #1372
+links: issue #1372, PR #1373
 origin: owner
 estimate: 2
 ---
