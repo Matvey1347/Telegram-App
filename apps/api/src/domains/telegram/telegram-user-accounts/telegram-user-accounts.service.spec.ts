@@ -1,3 +1,4 @@
+import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { reconcileWorkspaceAccountDialogs } from './telegram-user-account-dialog-sync';
 import { ConflictException, HttpException, HttpStatus } from '@nestjs/common';
 import { TelegramUserAccountStatus } from '@prisma/client';
@@ -694,6 +695,43 @@ describe('workspace ownership reconciliation', () => {
       { workspaceId: 'workspace', telegramChannelId: 'managed-channel', telegramUserAccountIntegrationId: current.id, source: 'mtproto' },
     ]);
     expect(prisma.telegramChannelSourceAccess.deleteMany).not.toHaveBeenCalled();
-    expect(getAdminChannelsWithProfile.mock.calls[1]?.[1]).toEqual({ includeChannelPhotos: false });
+    expect(getAdminChannelsWithProfile.mock.calls[1]?.[1]).toEqual({ includeChannelPhotos: false, includeProfile: false });
   });
+});
+
+it.each([false, true])('refreshes registered roles once on channel entry, keeping cached data on failure (%p)', async (failed) => {
+  const account = { id: 'a', status: 'connected', isActive: true, sessionEncrypted: 'x', sessionIv: 'x', sessionAuthTag: 'x' };
+  const prisma = {
+    telegramUserAccountIntegration: { findFirst: jest.fn().mockResolvedValue(account) },
+    telegramChannel: { findMany: jest.fn().mockResolvedValue([
+      { id: 'one', telegramChatId: '524' }, { id: 'two', telegramChatId: '525' },
+    ]) },
+    telegramChannelAdminLink: { createMany: jest.fn(), deleteMany: jest.fn() },
+    telegramChannelSourceAccess: { updateMany: jest.fn(), deleteMany: jest.fn() },
+    $transaction: jest.fn(async (run) => run(prisma)),
+  };
+  const scan = failed ? jest.fn().mockRejectedValue(new Error('FLOOD_WAIT_30')) : jest.fn().mockResolvedValue({
+    complete: true, channels: [
+      { id: '-100524', isCreator: true }, { id: '-100525', adminRights: { deleteMessages: true } },
+      { id: '-100526', isCreator: true },
+    ],
+  });
+  const catalog = new TelegramSourceAccessService(prisma as never);
+  const write = jest.spyOn(catalog, 'upsertAccess').mockResolvedValue({} as never);
+  jest.spyOn(catalog, 'channelsForSource').mockResolvedValue([{ channelId: 'one' }] as never);
+  const service = new TelegramUserAccountsService(prisma as never,
+    { resolveWorkspaceIdForUser: async () => 'w' } as never, { decrypt: () => 'fixture' } as never,
+    { getAdminChannelsWithProfile: scan } as never, catalog, {} as never, {} as never, {} as never, {} as never, {} as never);
+  const read = () => service.channels('u', 'a');
+  await Promise.all([read(), read()]);
+  await expect(read()).resolves.toEqual([{ channelId: 'one' }]);
+  expect(scan).toHaveBeenCalledTimes(1);
+  if (failed) return expect(prisma.$transaction).not.toHaveBeenCalled();
+  expect(write.mock.calls.map(([row]) => row)).toMatchObject([
+    { channelId: 'one', role: 'OWNER' },
+    { channelId: 'two', role: 'ADMIN', permissions: { canDeleteMessages: true, canPostMessages: false, canManageInviteLinks: false, canViewStats: false } },
+  ]);
+  expect(prisma.telegramChannelSourceAccess.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    data: expect.objectContaining({ rawPermissions: { noAdminAccess: true }, canPostMessages: false }),
+  }));
 });

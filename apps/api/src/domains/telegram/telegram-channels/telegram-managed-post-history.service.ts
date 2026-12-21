@@ -16,6 +16,12 @@ import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/tel
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { UpdateTelegramManagedPostDto } from './dto';
 import { stripLegacyGroupedPostTitlePrefix } from './post-groups.helpers';
+import { TelegramChannelAccessService } from './telegram-channel-access.service';
+import {
+  botApiConversionWhere,
+  preflightBotApiConversion,
+} from './managed-post-bot-api-conversion';
+import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import {
@@ -51,6 +57,7 @@ export class TelegramManagedPostHistoryService {
     private readonly telegramPostGroupsService: TelegramPostGroupsService,
     private readonly telegramManagedPostPublicationService: TelegramManagedPostPublicationService,
     private readonly telegramManagedPostMediaStorageService: TelegramManagedPostMediaStorageService,
+    private readonly telegramChannelAccessService: TelegramChannelAccessService,
   ) {}
 
   private readonly iconSelect = {
@@ -259,6 +266,23 @@ export class TelegramManagedPostHistoryService {
       channelId,
       postIds: [postId],
     });
+    const explicitConversion = dto.convertNativeScheduleToBotApi === true;
+    if (
+      explicitConversion &&
+      (options ||
+        Object.entries(dto).some(
+          ([key, value]) =>
+            value !== undefined &&
+            !['convertNativeScheduleToBotApi', 'text', 'imageUrls', 'mediaItems'].includes(key),
+        ))
+    )
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_NOT_EDITABLE',
+        'Bot API conversion only accepts an optional replacement caption and media.',
+      );
+    const conversionWhere = explicitConversion
+      ? botApiConversionWhere(workspaceId, channelId)
+      : undefined;
     const editableDraft = options?.draftOnly
       ? {
           OR: [
@@ -321,9 +345,17 @@ export class TelegramManagedPostHistoryService {
         workspaceId,
         telegramChannelId: channelId,
         ...editableDraft,
+        ...conversionWhere,
       },
     });
-    if (!post) throw managedPostNotFound();
+    if (!post) {
+      if (explicitConversion)
+        throw telegramPostsBadRequest(
+          'TELEGRAM_POST_NOT_EDITABLE',
+          'Only organic posts with a confirmed native Telegram schedule and no pending move can be converted.',
+        );
+      throw managedPostNotFound();
+    }
     if (
       post.deliveryClaimOwner &&
       !post.deliveryClaimOwner.startsWith('native-cancel-acked:')
@@ -370,9 +402,10 @@ export class TelegramManagedPostHistoryService {
             dto.imageUrls,
           );
     const convertsNativeScheduleToLocal =
-      post.status === TelegramManagedPostStatus.SCHEDULED &&
-      nextButtonRows.length > 0 &&
-      post.scheduleMode !== 'LOCAL';
+      explicitConversion ||
+      (post.status === TelegramManagedPostStatus.SCHEDULED &&
+        nextButtonRows.length > 0 &&
+        post.scheduleMode !== 'LOCAL');
     if (dto.inPlaceOnly && convertsNativeScheduleToLocal) {
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_NOT_EDITABLE',
@@ -386,33 +419,84 @@ export class TelegramManagedPostHistoryService {
       | undefined;
     let cancellation: string | undefined;
     if (convertsNativeScheduleToLocal) {
-      localBotSource = (
-        await this.sourceAccessService.sourcesForChannel(workspaceId, channelId)
-      ).find(
-        (source) =>
-          source.sourceType === TelegramSourceType.BOT &&
-          source.permissions.canPostMessages,
+      const channel = await this.prisma.telegramChannel.findFirstOrThrow({
+        where: {
+          id: channelId,
+          workspaceId,
+          ...(explicitConversion && { isActive: true }),
+        },
+        select: { username: true, telegramChatId: true },
+      });
+      const sources = await this.sourceAccessService.sourcesForChannel(
+        workspaceId,
+        channelId,
       );
+      localBotSource = explicitConversion
+        ? await preflightBotApiConversion(
+            post,
+            channel,
+            sources,
+            this.telegramChannelAccessService,
+            this.telegramManagedPostPresentationService,
+            {
+              text: dto.text ?? undefined,
+              media: nextMedia?.mediaItems,
+            },
+          )
+        : sources.find(
+            (source) =>
+              source.sourceType === TelegramSourceType.BOT &&
+              source.permissions.canPostMessages,
+          );
       if (!localBotSource) {
         throw telegramPostsBadRequest(
           'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
           'Publishing inline buttons requires a workspace bot with posting permission for this channel.',
         );
       }
-      // The native copy must be gone before the managed post becomes local,
-      // otherwise it would publish without buttons alongside the Bot delivery.
+      if (explicitConversion) {
+        const acknowledged =
+          await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+            workspaceId,
+            { ...post, telegramChannel: channel },
+            conversionWhere,
+            {
+              target: {
+                sourceId: localBotSource.sourceId,
+                ...(dto.text != null && { text: dto.text }),
+                ...nextMedia,
+              },
+              recordRevision: () =>
+                this.telegramManagedPostRevisionStore.createManagedPostRevision(
+                  this.prisma,
+                  post,
+                  'before_update',
+                  userId,
+                ),
+            },
+          );
+        if (!acknowledged)
+          throw new ConflictException(
+            'Telegram did not confirm cancellation of the native schedule.',
+          );
+        notifyManagedPostSchedulePersisted(
+          undefined,
+          post.scheduledAt ?? undefined,
+        );
+        const updated = await this.prisma.telegramManagedPost.findUniqueOrThrow({
+          where: { id: postId, workspaceId, telegramChannelId: channelId },
+          include: this.managedPostInclude,
+        });
+        const [hydrated] =
+          await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
+            [updated],
+          );
+        return hydrated;
+      }
       cancellation =
         await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
           workspaceId,
-          {
-            ...post,
-            telegramChannel: await this.prisma.telegramChannel.findFirstOrThrow(
-              {
-                where: { id: channelId, workspaceId },
-                select: { username: true, telegramChatId: true },
-              },
-            ),
-          },
+          { ...post, telegramChannel: channel },
         );
     }
     const storedText = post.text ?? '';
@@ -433,7 +517,8 @@ export class TelegramManagedPostHistoryService {
       (dto.text !== undefined ||
         dto.buttonRows !== undefined ||
         nextMedia !== undefined) &&
-      canEditRemoteTelegramText
+      canEditRemoteTelegramText &&
+      !convertsNativeScheduleToLocal
         ? await this.prisma.telegramChannel.findFirst({
             where: { id: channelId, workspaceId },
             select: {
@@ -445,13 +530,7 @@ export class TelegramManagedPostHistoryService {
             },
           })
         : null;
-    const telegramEdit =
-      (dto.text !== undefined ||
-        dto.buttonRows !== undefined ||
-        nextMedia !== undefined) &&
-      canEditRemoteTelegramText &&
-      !convertsNativeScheduleToLocal &&
-      channel
+    const telegramEdit = channel
         ? await this.telegramManagedPostEditTransportService.editManagedPostTextInTelegram(
             {
               workspaceId,

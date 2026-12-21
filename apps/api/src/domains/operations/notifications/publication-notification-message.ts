@@ -54,6 +54,7 @@ export function publicationNotificationChannel(channel: ChannelSource, includeOt
 export type AutopilotReportMetrics = {
   generated: number;
   scheduled: number;
+  scheduleMode?: string;
   coverageDays: number | null;
   readyDrafts: number;
   errorCount: number;
@@ -66,6 +67,23 @@ export type AutopilotReportMetrics = {
     unknownByBucket: Record<'successful' | 'failed' | 'shared', number>;
   };
 };
+
+function scheduleTransportSuffix(...rows: AutopilotReportMetrics[]) {
+  const modes = new Set(
+    rows
+      .filter(({ scheduled }) => scheduled > 0)
+      .map(({ scheduleMode }) => scheduleMode),
+  );
+  for (const mode of modes) {
+    if (mode !== 'LOCAL' && mode !== 'TELEGRAM_NATIVE' && mode !== 'MIXED')
+      return '';
+  }
+  if (modes.size > 1 || modes.has('MIXED'))
+    return ' · смешанно (Bot API + MTProto)';
+  if (modes.has('LOCAL')) return ' · Bot API (локально)';
+  if (modes.has('TELEGRAM_NATIVE')) return ' · MTProto (нативно)';
+  return '';
+}
 
 /** `Channel — Posts`: the channel link and a browser link to its posts in the service (not a Mini App). */
 function channelHeading(
@@ -130,7 +148,10 @@ export function autopilotReportLines(
       ? [{ ...failure, quote: true }]
       : [
           quoted('draft', `Черновики · +${metrics.generated}`),
-          quoted('schedule', `В расписании · +${metrics.scheduled}`),
+          quoted(
+            'schedule',
+            `В расписании · +${metrics.scheduled}${scheduleTransportSuffix(metrics)}`,
+          ),
           {
             ...quoted('stock', `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`),
             parts: [
@@ -174,7 +195,10 @@ export function autopilotCombinedReportLines(
       strong: true,
     },
     quoted(`Черновики · +${sum((m) => m.generated)}`, 'draft'),
-    quoted(`В расписании · +${sum((m) => m.scheduled)}`, 'schedule'),
+    quoted(
+      `В расписании · +${sum((m) => m.scheduled)}${scheduleTransportSuffix(...items.map(({ metrics }) => metrics))}`,
+      'schedule',
+    ),
     ...(sum((m) => m.errorCount)
       ? [quoted(`Ошибки · ${sum((m) => m.errorCount)}`, 'error')]
       : []),
@@ -194,7 +218,7 @@ export function autopilotCombinedReportLines(
         ],
       },
       quoted(
-        `+${metrics.generated} черновиков · +${metrics.scheduled} в расписании · ${formatReportMoney(metrics.totalCost)}${
+        `+${metrics.generated} черновиков · +${metrics.scheduled} в расписании${scheduleTransportSuffix(metrics)} · ${formatReportMoney(metrics.totalCost)}${
           metrics.errorCount ? ` · ошибок ${metrics.errorCount}` : ''
         }`,
       ),
