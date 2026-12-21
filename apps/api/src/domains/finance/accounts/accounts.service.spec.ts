@@ -47,8 +47,8 @@ describe('AccountsService', () => {
     authorization.can.mockResolvedValue(false);
     prisma.account.findMany.mockResolvedValue([]);
     prisma.account.count.mockResolvedValue(0);
-    prisma.$transaction.mockImplementation((operations: Promise<unknown>[]) =>
-      Promise.all(operations),
+    prisma.$transaction.mockImplementation((operations: Promise<unknown>[] | ((tx: unknown) => unknown)) =>
+      typeof operations === 'function' ? operations(prisma) : Promise.all(operations),
     );
     prisma.workspace.findUniqueOrThrow.mockResolvedValue({
       primaryCurrency: 'UAH',
@@ -197,6 +197,56 @@ describe('AccountsService', () => {
     expect(conversion.prepareRateSource).toHaveBeenCalledTimes(2);
     expect(conversion.prepareRateSource).toHaveBeenCalledWith('workspace-1', undefined, { refreshMissing: false });
     expect(conversion.convertCurrency).not.toHaveBeenCalled();
+  });
+
+  describe('page rate source without displayCurrency', () => {
+    const accountsOf = (n: number, currency: string) =>
+      Array.from({ length: n }, (_, i) => ({ id: `acc-${i}`, currency, initialBalance: 10 }));
+    const source = (rates: Record<string, number>) => ({
+      convertCurrency: jest.fn(async (amount: number, from: string) =>
+        rates[from] == null ? null : amount * rates[from]),
+    });
+
+    it.each([[0], [1], [20]])('loads rates once for %i USD accounts (PLN primary)', async (n) => {
+      prisma.workspace.findUniqueOrThrow.mockResolvedValue({ primaryCurrency: 'PLN', secondaryCurrency: 'EUR' });
+      prisma.account.findMany.mockResolvedValue(accountsOf(n, 'USD'));
+      const rates = source({ USD: 4 });
+      conversion.prepareRateSource.mockResolvedValue(rates);
+      const page = await service.findAll('user-1', {});
+      expect(conversion.prepareRateSource).toHaveBeenCalledTimes(n ? 1 : 0);
+      expect(conversion.convertCurrency).not.toHaveBeenCalled();
+      expect(page.items.every((i) => i.convertedBalance === 40)).toBe(true);
+    });
+
+    it('does not load rates when every account already is in the target currency', async () => {
+      prisma.workspace.findUniqueOrThrow.mockResolvedValue({ primaryCurrency: 'PLN', secondaryCurrency: 'EUR' });
+      prisma.account.findMany.mockResolvedValue([...accountsOf(3, 'PLN'), ...accountsOf(2, 'EUR')]);
+      conversion.prepareRateSource.mockResolvedValue(source({ EUR: 4.3 }));
+      const page = await service.findAll('user-1', {});
+      expect(page.items.map((i) => i.convertedCurrency)).toEqual(['EUR', 'EUR', 'EUR', 'PLN', 'PLN']);
+      expect(conversion.prepareRateSource).toHaveBeenCalledTimes(1); // PLN -> EUR for the PLN accounts
+    });
+
+    it('returns null for a missing rate and converts the secondary currency from the same source', async () => {
+      prisma.workspace.findUniqueOrThrow.mockResolvedValue({ primaryCurrency: 'PLN', secondaryCurrency: 'EUR' });
+      prisma.account.findMany.mockResolvedValue([
+        { id: 'a', currency: 'USD', initialBalance: 1 },
+        { id: 'b', currency: 'PLN', initialBalance: 5 },
+        { id: 'c', currency: 'CHF', initialBalance: 2 },
+      ]);
+      conversion.prepareRateSource.mockResolvedValue(source({ USD: 4, PLN: 0.2 }));
+      const page = await service.findAll('user-1', {});
+      expect(page.items.map((i) => i.convertedBalance)).toEqual([4, 1, null]);
+      expect(conversion.prepareRateSource).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('reads the three ledger aggregates in one RepeatableRead snapshot', async () => {
+    prisma.account.findMany.mockResolvedValue([{ id: 'a', currency: 'USD', initialBalance: 1 }]);
+    await service.balances('user-1', {});
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead' });
+    expect(prisma.transaction.groupBy).toHaveBeenCalledTimes(1);
+    expect(prisma.transfer.groupBy).toHaveBeenCalledTimes(2);
   });
 
   it('loads archived accounts without treating them as deleted', async () => {

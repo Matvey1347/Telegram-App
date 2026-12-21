@@ -80,6 +80,14 @@ export class AccountsService {
       balances.map(({ balance }, index) => ({ amount: String(balance), currency: accounts[index].currency })),
     ) : undefined;
 
+    // One rate graph per page, loaded on the first real (cross-currency) conversion.
+    let rateSource: ReturnType<CurrencyConversionService['prepareRateSource']> | undefined;
+    const convertWithPageRates = async (amount: number, from: string, to: string) => {
+      if (from.toUpperCase() === to.toUpperCase()) return amount;
+      rateSource ??= this.conversionService.prepareRateSource(workspaceId);
+      return (await rateSource).convertCurrency(amount, from, to);
+    };
+
     return Promise.all(
       accounts.map(async (account, index) => {
         const { balance, transactionStats } = balances[index];
@@ -90,12 +98,7 @@ export class AccountsService {
             : workspace.secondaryCurrency;
         const convertedBalance = displayBalance
           ? displayBalance.rateUnavailable ? null : Number(displayBalance.amount)
-          : await this.conversionService.convertCurrency(
-          balance,
-          account.currency,
-          convertedCurrency,
-          workspaceId,
-        );
+          : await convertWithPageRates(balance, account.currency, convertedCurrency);
 
         return {
           ...account,
@@ -120,9 +123,11 @@ export class AccountsService {
   }
 
   private async readLedger(workspaceId: string, accountIds: string[]) {
+    // One RepeatableRead snapshot: a transfer committed between the three reads
+    // must not show up in only one of them.
     const [transactions, outgoingTransfers, incomingTransfers] =
-      await Promise.all([
-        this.prisma.transaction.groupBy({
+      await this.prisma.$transaction(async (tx) => [
+        await tx.transaction.groupBy({
           by: ['accountId', 'type'],
           where: {
             workspaceId,
@@ -132,7 +137,7 @@ export class AccountsService {
           _sum: { amount: true },
           _count: { _all: true },
         }),
-        this.prisma.transfer.groupBy({
+        await tx.transfer.groupBy({
           by: ['fromAccountId'],
           where: {
             workspaceId,
@@ -141,7 +146,7 @@ export class AccountsService {
           },
           _sum: { fromAmount: true },
         }),
-        this.prisma.transfer.groupBy({
+        await tx.transfer.groupBy({
           by: ['toAccountId'],
           where: {
             workspaceId,
@@ -150,7 +155,7 @@ export class AccountsService {
           },
           _sum: { toAmount: true },
         }),
-      ]);
+      ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
 
     const byType = new Map(transactions.map((row) => [`${row.accountId}:${row.type}`, row]));
