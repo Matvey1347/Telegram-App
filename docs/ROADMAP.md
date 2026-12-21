@@ -262,7 +262,7 @@
 | 370 | Nexeloq | 1 | SSRF при скачивании медиа публикации (security-02) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-02 (high) | — |
 | 371 | Nexeloq | 1 | Ограничение попыток входа (security-03) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-03 (high) | — |
 | 372 | Nexeloq | 1 | Токен сессии в HttpOnly cookie вместо localStorage (security-05, срез после 350) | на проде, идёт проверка агентом | слова владельца 2026-12-19, GitHub #1255 и #1284, аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md | 350 |
-| 373 | Nexeloq | 1 | Проверка изображений по содержимому: promo (security-06, срез 1) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | — |
+| 373 | Nexeloq | 1 | Проверка изображений по содержимому: promo (security-06, срез 1) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | — |
 | 374 | Nexeloq | 1 | Проверка изображений по содержимому: icons (security-06, срез 2) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | 373 |
 | 375 | Nexeloq | 1 | Публикация: осиротевшая часть нативного расписания у многочастного поста (H3) | на проде, идёт проверка агентом | задача 356; аудит 2026-12-20: telegram-publication H3 | — |
 | 376 | Nexeloq | 1 | Web: ленивый импорт recharts в campaign-performance-cell (H-2) | на проде, идёт проверка агентом | задача 356; аудит 2026-12-20: frontend H-2 | — |
