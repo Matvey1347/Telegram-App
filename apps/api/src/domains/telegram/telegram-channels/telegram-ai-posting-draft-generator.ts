@@ -9,7 +9,8 @@ import {
   emojiVoteRubric,
   publicationEmoji,
   renderTelegramAiPostingText,
-  telegramAiPostingAuthoredCharacters,
+  telegramAiPostingSourceCharacters,
+  telegramAiPostingTextFingerprint,
   telegramAiPostingShortenPrompt,
   telegramAiPostingVisibleText,
   TELEGRAM_AI_POSTING_CAPTION_LIMIT,
@@ -113,6 +114,8 @@ type Draft = {
   format: string;
   category: string;
   editorialMetadata?: {
+    authoredCharacters?: number;
+    authoredTextFingerprint?: string;
     sphere: { id: string; name: string; emoji: string; tier: string } | null;
     rubric: { id: string; name: string; emoji: string } | null;
     length: { id: string; name: string; emoji: string; minCharacters?: number; maxCharacters?: number | null } | null;
@@ -490,9 +493,7 @@ export async function generateTelegramAiPostingDraft(
     });
     const visibleText = telegramAiPostingVisibleText(reviewText);
     const visibleCharacters = dailyEditorial
-      ? telegramAiPostingAuthoredCharacters(
-          draft.text, String(renderConfig.ending ?? ''), renderConfig.emojiPolicy === 'end' ? 'end' : 'start',
-        )
+      ? telegramAiPostingSourceCharacters(authoredText, String(renderConfig.ending ?? ''))
       : [...visibleText].length;
     if (/(?:_){2,}|(?:^|\n)[^\p{L}\p{N}\n]*['’]\p{L}{1,5}(?=\n|$)/u.test(visibleText) ||
         /(?:^|\s)_(?=\s|[,.!?]|$)/u.test(visibleText)) {
@@ -582,6 +583,10 @@ export async function generateTelegramAiPostingDraft(
     const reviewOperation = input.operations.at(-1);
     if (verdict.approved) {
       if (reviewOperation) reviewOperation.editorialOutcome = 'APPROVED';
+      if (dailyEditorial && draft.editorialMetadata) {
+        draft.editorialMetadata.authoredCharacters = visibleCharacters;
+        draft.editorialMetadata.authoredTextFingerprint = telegramAiPostingTextFingerprint(draft.text);
+      }
       break;
     }
     lastFailureCode = 'AI_POSTING_REVIEW_REJECTED';

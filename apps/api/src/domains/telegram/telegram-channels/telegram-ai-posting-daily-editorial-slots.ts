@@ -6,6 +6,7 @@ import { localPostingLengthId } from './telegram-ai-posting-length-id';
 import {
   emojiVoteRubric,
   telegramAiPostingAuthoredCharacters,
+  telegramAiPostingTextFingerprint,
 } from './telegram-ai-posting-render';
 
 const kyivClock = new Intl.DateTimeFormat('uk-UA', {
@@ -69,17 +70,29 @@ export function dailyEditorialProfile(
   }
   return {
     hasLength: (id: string) => ranges.has(id),
-    match(text: string, declared?: string, generatedRubric?: string | null) {
+    match(
+      text: string,
+      declared?: string,
+      generatedRubric?: string | null,
+      metadata?: Record<string, unknown> | null,
+    ) {
       const emoji =
         config?.emojiPolicy === 'end' &&
         !emojiVoteRubric.test(generatedRubric ?? '')
           ? 'end'
           : 'start';
-      const count = telegramAiPostingAuthoredCharacters(
-        text,
-        ending,
-        generatedRubric === undefined ? undefined : emoji,
-      );
+      const measured = metadata?.authoredCharacters;
+      const count =
+        typeof measured === 'number' &&
+        Number.isSafeInteger(measured) &&
+        metadata?.authoredTextFingerprint ===
+          telegramAiPostingTextFingerprint(text)
+          ? measured
+          : telegramAiPostingAuthoredCharacters(
+              text,
+              ending,
+              generatedRubric === undefined ? undefined : emoji,
+            );
       if (!count) return undefined;
       const candidates = [...ranges].filter(
         ([, { min, max }]) => min <= count && count <= max,
@@ -145,6 +158,7 @@ export async function matchDailyEditorialSlots(
             ? rubricName
             : null
           : undefined,
+        generated ? metadata : undefined,
       );
       if (!length || !demand.has(length)) continue;
       const ids = stock.get(length) ?? [];

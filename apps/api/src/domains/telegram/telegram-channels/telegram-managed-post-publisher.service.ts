@@ -109,6 +109,7 @@ export class TelegramManagedPostPublisherService {
           ...(autopilotBotSchedule && {
             ...editorialDraftWhere({ workspaceId, telegramChannelId: channelId }),
             deliveryClaimOwner: null,
+            ...(autopilotBotSchedule.expectedUpdatedAt && { updatedAt: autopilotBotSchedule.expectedUpdatedAt }),
           }),
         },
         include: { _count: { select: { adSalePlacements: true } } },
@@ -192,7 +193,9 @@ export class TelegramManagedPostPublisherService {
     const buttonRows = normalizeTelegramPostButtonRows(post.buttonRows);
     if (autopilotBotSchedule && buttonRows.length)
       throw telegramPostsBadRequest(
-        'TELEGRAM_POST_NOT_SCHEDULED',
+        autopilotBotSchedule.expectedUpdatedAt
+          ? 'TELEGRAM_AUTOPILOT_DRAFT_INLINE_BUTTONS'
+          : 'TELEGRAM_POST_NOT_SCHEDULED',
         'Autopilot Bot API scheduling only accepts posts without inline buttons.',
       );
     await this.telegramManagedPostRevisionStore.createManagedPostRevision(

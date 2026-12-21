@@ -222,6 +222,7 @@ export class TelegramAiPostingAutopilotChannelService {
 
     let stopped = false;
     let additionalFailures = 0;
+    const candidateErrors: string[] = [];
     const used = new Set<string>();
     const freshIds: string[] = [];
     const slots = vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
@@ -281,11 +282,15 @@ export class TelegramAiPostingAutopilotChannelService {
               : 'MIXED';
           summary.scheduled++;
         } catch (error) {
-          summary.errors.push(classifyAutopilotError(error));
           const response = error instanceof HttpException ? error.getResponse() : null;
           if (dailyEditorial && response && typeof response === 'object' && 'code' in response &&
               (response.code === 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING' ||
-               response.code === 'TELEGRAM_MANAGED_POST_NOT_FOUND')) continue;
+               response.code === 'TELEGRAM_MANAGED_POST_NOT_FOUND' ||
+               response.code === 'TELEGRAM_AUTOPILOT_DRAFT_INLINE_BUTTONS')) {
+            candidateErrors.push(classifyAutopilotError(error));
+            continue;
+          }
+          summary.errors.push(classifyAutopilotError(error));
           break;
         }
       }
@@ -430,7 +435,7 @@ export class TelegramAiPostingAutopilotChannelService {
               if (targetLengths) {
                 const expected = targetLengths[item.publicationIndex ?? index];
                 if (!expected || item.editorialMetadata?.length?.id !== expected ||
-                    dailyEditorial?.match(item.text, expected, item.editorialMetadata?.rubric?.name ?? null) !== expected)
+                    dailyEditorial?.match(item.text, expected, item.editorialMetadata?.rubric?.name ?? null, item.editorialMetadata) !== expected)
                   continue;
               }
               if (!(await lease())) {
@@ -510,6 +515,7 @@ export class TelegramAiPostingAutopilotChannelService {
       : coverageDays;
     if (vacancies.some((slot) => !occupied.has(slot.scheduledAt)))
       summary.refillThrough = new Date(through).toISOString();
+    summary.errors.push(...candidateErrors);
     const errorCount = summary.errors.length + additionalFailures;
     summary.errors = [...new Set(summary.errors)];
     summary.topUpPending =

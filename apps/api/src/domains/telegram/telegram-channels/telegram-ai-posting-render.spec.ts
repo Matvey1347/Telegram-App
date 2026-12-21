@@ -21,9 +21,10 @@ describe('Telegram AI posting renderer', () => {
     expect(validateTelegramAiPostingCaption(`${caption}\n\nСила`, 'Сила', 1024, true).errors).toContain('ending');
   });
 
-  it('counts 99 authored characters through leading emoji and tags and preserves explicit emoji', () => {
+  it('preserves explicit emoji and counts standalone hashtags without provenance', () => {
     const body = `🌿${'а'.repeat(98)}`;
-    expect(telegramAiPostingAuthoredCharacters(`💡 #тема\n\n${body}\n\nСила`, 'Сила', 'start')).toBe(99);
+    expect(telegramAiPostingAuthoredCharacters(`💡 ${body}\n\nСила`, 'Сила', 'start')).toBe(99);
+    expect(telegramAiPostingAuthoredCharacters(`💡 #тема\n\n${body}\n\nСила`, 'Сила', 'start')).toBe(106);
     expect(telegramAiPostingAuthoredCharacters(body, 'Сила')).toBe(99);
   });
 

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   telegramHtmlToManagedMarkup,
   telegramMarkupToHtml,
@@ -166,17 +167,26 @@ export function telegramAiPostingAuthoredCharacters(
   const tag = '#[\\p{L}][\\p{L}\\p{N}_]*';
   const tags = `(?:${tag})(?: +${tag})*`;
   const footer = body.replace(new RegExp(` \\| ${tags}$`, 'u'), ' |');
-  if (generatedEmoji) body = footer.replace(new RegExp(`\\n\\n${tags}$`, 'u'), '');
-  const signatureStart = endingBlockStart(generatedEmoji ? body : footer, signature);
+  const signatureStart = endingBlockStart(footer, signature);
   if (signatureStart >= 0) body = body.slice(0, signatureStart).trimEnd();
   if (generatedEmoji) {
     const decoration = generatedEmoji === 'end'
       ? new RegExp(` (?:${publicationEmoji.source})$`, 'u')
       : new RegExp(`^(?:${publicationEmoji.source}) +`, 'u');
-    body = body.replace(decoration, '').trim()
-      .replace(new RegExp(`^${tags}\\n\\n`, 'u'), '');
+    body = body.replace(decoration, '').trim();
   }
   return [...body].length;
+}
+
+export function telegramAiPostingSourceCharacters(text: string, ending: string) {
+  return telegramAiPostingAuthoredCharacters(
+    telegramHtmlToManagedMarkup(renderMarkdownToHtml(text)), ending,
+  );
+}
+
+// Normalize markup before fingerprinting so round-tripping editor syntax preserves provenance.
+export function telegramAiPostingTextFingerprint(markup: string) {
+  return createHash('sha256').update(telegramAiPostingVisibleText(markup)).digest('hex');
 }
 
 export function renderTelegramAiPostingText(

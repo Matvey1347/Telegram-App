@@ -47,6 +47,8 @@ export type TestPublication = {
   format: string;
   category: string;
   editorialMetadata?: {
+    authoredCharacters?: number;
+    authoredTextFingerprint?: string;
     sphere: { id: string; name: string; emoji: string; tier: string } | null;
     rubric: { id: string; name: string; emoji: string } | null;
     length: { id: string; name: string; emoji: string; minCharacters?: number; maxCharacters?: number | null } | null;

@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 
+import { telegramAiPostingTextFingerprint } from './telegram-ai-posting-render';
+
 describe('AI Posting Autopilot channel execution', () => {
   const scope = { workspaceId: 'workspace', telegramChannelId: 'channel' };
   const future = (days: number, minute = 0) =>
@@ -222,8 +224,9 @@ describe('AI Posting Autopilot channel execution', () => {
     }
   });
 
-  it.each(['ready', 'stale', 'optional', 'extra'])('checks the editorial plan and draft revision (%s)', async (variant) => {
-    const { service, prisma, calendar, publication } = make();
+  it.each(['ready', 'stale', 'buttons', 'optional', 'extra'])('checks the editorial plan and draft revision (%s)', async (variant) => {
+    const { service, prisma, calendar, publication, generator } = make();
+    const candidateRejected = variant === 'stale' || variant === 'buttons';
     const updatedAt = new Date('2026-12-22T00:00:00Z');
     jest.useFakeTimers({ now: updatedAt });
     try {
@@ -232,30 +235,40 @@ describe('AI Posting Autopilot channel execution', () => {
         mode: 'AUTOPILOT', draftExpirationDays: 60, configuration: { ending: 'Сила', lengths: [
           { id: 'ultra-short', minCharacters: 0, maxCharacters: 99 },
           { id: 'short', minCharacters: 100, maxCharacters: 299 },
+          { id: 'medium', minCharacters: 300, maxCharacters: 699 },
         ] },
       });
       prisma.telegramManagedPost.count.mockResolvedValue(150);
+      const normalized = `💡 ${'б'.repeat(99)}\n\nСила`;
       prisma.telegramManagedPost.findMany
         .mockResolvedValueOnce(Array.from({ length: 600 }, (_, i) => ({ id: `prefix-${i}`, text: 'а'.repeat(320) })))
         .mockResolvedValueOnce([
         { id: 'short', updatedAt, text: `${'а'.repeat(95)} Сила` },
         { id: 'ultra', updatedAt, text: `💡 ${'а'.repeat(99)}\n\nСила`,
           aiPostingGeneration: { modelUsage: { editorialMetadata: { length: { id: 'ultra-short' } } } } },
+        { id: 'normalized-overflow', updatedAt, text: normalized, aiPostingGeneration: { modelUsage: {
+          editorialMetadata: { length: { id: 'ultra-short' }, authoredCharacters: 104,
+            authoredTextFingerprint: telegramAiPostingTextFingerprint(normalized) },
+        } } },
       ]);
       calendar.occurrencesByChannels.mockResolvedValue({ channel: [
         { ...slot(1), slotId: 'am', scheduledAt: '2026-12-22T07:10:00Z' },
         { ...slot(1, 'CONTENT', 'OCCUPIED'), slotId: 'noon', scheduledAt: '2026-12-22T10:10:00Z' },
         { ...slot(1), slotId: 'aft', scheduledAt: '2026-12-22T15:10:00Z' },
         { ...slot(1, 'CONTENT', 'OCCUPIED'), slotId: 'eve', isOptional: variant === 'optional', scheduledAt: '2026-12-22T18:10:00Z' },
+        ...(candidateRejected ? [{ ...slot(2), slotId: 'aft', scheduledAt: '2026-12-23T15:10:00Z' }] : []),
         ...(variant === 'extra' ? [{ ...slot(1), slotId: 'extra', scheduledAt: '2026-12-22T19:10:00Z' }] : []),
       ] });
 
-      if (variant === 'stale') publication.scheduleManagedPost.mockRejectedValueOnce(
-        new BadRequestException({ code: 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING' }),
+      if (candidateRejected) publication.scheduleManagedPost.mockRejectedValueOnce(
+        new BadRequestException({ code: variant === 'stale'
+          ? 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING' : 'TELEGRAM_AUTOPILOT_DRAFT_INLINE_BUTTONS' }),
       );
+      if (candidateRejected) generator.generate.mockReset().mockResolvedValue({ failures: [], generated: [] });
       const result = await service.run('workspace', 'channel', 'run', 'worker');
+      if (candidateRejected) expect(generator.generate.mock.calls.map((args) => args[10])).toEqual([['short']]);
       const invalid = variant === 'optional' || variant === 'extra';
-      expect(result.scheduled).toBe(invalid ? 0 : variant === 'stale' ? 1 : 2);
+      expect(result.scheduled).toBe(invalid ? 0 : candidateRejected ? 1 : 2);
       if (invalid) {
         expect(result).toMatchObject({ status: 'FAILED', errors: ['PUBLICATION_PLAN_REQUIRED'] });
         expect(prisma.telegramManagedPost.findMany).not.toHaveBeenCalled();

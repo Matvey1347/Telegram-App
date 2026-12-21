@@ -221,6 +221,36 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
+  it('repairs an ultra-short draft when authored hashtags push it beyond 99 characters', async () => {
+    const body = 'а'.repeat(99);
+    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Жіноча сила🍃' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { language: 'uk', imageMode: 'ai', hashtags: 'start',
+        lengths: [{ id: 'ultra-short', minCharacters: 0, maxCharacters: 99 }] },
+      configurationVersion: 1,
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'uk' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    gateway.execute.mockImplementation(({ category, postingDraft }) => ({
+      operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+      result: { reply: category === 'TELEGRAM_POSTING_PLAN'
+        ? '{"topics":["Внутрішня сила"]}'
+        : category === 'TELEGRAM_POSTING_REVIEW' ? '{"approved":true,"reasons":[]}'
+          : postingDraft ? JSON.stringify({ title: 'Сила', text: `${body} #тег` })
+            : JSON.stringify({ text: body }) },
+    }));
+    images.resolve.mockResolvedValue({ image: { url: 'https://media.example/card.jpg' }, readiness: 'READY' });
+
+    const result = await service.generate(
+      'user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot', undefined, undefined, undefined, undefined, undefined, ['ultra-short'],
+    );
+    expect(result.generated[0]?.text).not.toContain('#тег');
+    expect(result.generated[0]?.editorialMetadata).toMatchObject({ authoredCharacters: 99 });
+  });
+
   it('approves editorial refill markup based on its displayed Telegram length', async () => {
     const link = `https://example.test/${'x'.repeat(199)}`;
     const text = `[${'а'.repeat(3977)}](${link})`;
