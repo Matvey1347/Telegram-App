@@ -549,7 +549,8 @@ export class TelegramChannelAccessService {
     const candidates = requestedAccountId ? [requestedAccountId] :
       sources.sort((a, b) => score(b) - score(a)).map((source) => source.sourceId);
     // Cached source records can lag after a change of channel ownership.
-    // Only discover unrecorded workspace accounts when known sources fail.
+    // A verified admin can still see only their own invites after a transfer.
+    let fallback: Awaited<ReturnType<TelegramChannelAccessService['connectedAccount']>> | undefined;
     let discovered = false;
     for (let index = 0; index < candidates.length || (!requestedAccountId &&
       dataType === TelegramChannelDataType.INVITE_LINKS && !discovered); index += 1) {
@@ -579,9 +580,15 @@ export class TelegramChannelAccessService {
         if (info.kind !== 'channel' || (channel.telegramChatId &&
           this.telegramChannelsSupportService.normalizeChatId(info.telegramChatId) !==
           this.telegramChannelsSupportService.normalizeChatId(channel.telegramChatId))) continue;
-        const rawPermissions = { isCreator: Boolean(info.isCreator), adminRights: info.adminRights ?? null, canViewStats: info.canViewStats ?? null };
-        const access = this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
         const prior = sources.find((source) => source.sourceId === id);
+        const rawPermissions = {
+          isCreator: Boolean(info.isCreator),
+          adminRights: info.adminRights ?? null,
+          canViewStats: info.canViewStats ?? Boolean(
+            info.isCreator || (info.adminRights && prior?.role === 'ADMIN' && prior.permissions.canViewStats),
+          ),
+        };
+        const access = this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
         if (needsAccessWrite && (prior?.role !== access.role ||
           Object.entries(access.permissions).some(([key, value]) => prior.permissions[key] !== value))) {
           await this.sourceAccessService.upsertAccess({
@@ -589,13 +596,20 @@ export class TelegramChannelAccessService {
             ...access, rawPermissions,
           });
         }
-        if (dataType === TelegramChannelDataType.INVITE_LINKS && !access.permissions.canManageInviteLinks) continue;
+        if (dataType === TelegramChannelDataType.INVITE_LINKS) {
+          if (!access.permissions.canManageInviteLinks) continue;
+          if (!requestedAccountId && access.role !== TelegramChannelSourceRole.OWNER) {
+            fallback ??= account;
+            continue;
+          }
+        }
         if (dataType === TelegramChannelDataType.STATS && info.canViewStats !== true) continue;
         return account;
       } catch {
         // A failed lookup does not prove access was revoked.
       }
     }
+    if (fallback) return fallback;
     throw new BadRequestException(`No connected Telegram account verified for ${dataType}`);
   }
 

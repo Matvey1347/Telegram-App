@@ -135,6 +135,7 @@ export class TelegramMtprotoChannelHistory {
                   params.onInviteLinksProgress,
                   params.onInviteLinkLoaded,
                   params.inviteLinksCreatedFrom ?? null,
+                  resolved?.channel.isCreator,
                 )
                 .catch(
                   (error: unknown): TelegramInviteLinksResult => ({

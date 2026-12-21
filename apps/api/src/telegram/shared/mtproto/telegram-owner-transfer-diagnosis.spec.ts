@@ -106,7 +106,9 @@ describe('Owner transfer diagnosis — regression coverage', () => {
     const lookup = jest.fn().mockRejectedValueOnce(new Error('CHANNEL_PRIVATE')).mockResolvedValueOnce({
       kind: 'channel', telegramChatId: '423', isCreator: false, adminRights: { inviteUsers: true },
     });
-    const access = new TelegramChannelAccessService({} as never, {} as never, { getPublicChannelInfo: lookup } as never,
+    const access = new TelegramChannelAccessService(
+      { telegramUserAccountIntegration: { findMany: async () => [] } } as never,
+      {} as never, { getPublicChannelInfo: lookup } as never,
       catalog, {} as never, {} as never, {} as never, { normalizeChatId: (id: string) => id } as never);
     jest.spyOn(access, 'connectedAccount').mockImplementation(async (_workspace, _channel, id) => ({ id }) as never);
     jest.spyOn(access, 'accountCredentials').mockReturnValue({ apiId: '1', apiHash: 'fixture', session: 'fixture' });
@@ -132,7 +134,9 @@ describe('Owner transfer diagnosis — regression coverage', () => {
     const lookup = jest.fn(async ({ session }: { session: string }) => ({
       kind: 'channel', telegramChatId: '423', ...actors.find((actor) => actor.sourceId === session)?.permissions,
     }));
-    const access = new TelegramChannelAccessService({} as never, {} as never, { getPublicChannelInfo: lookup } as never,
+    const access = new TelegramChannelAccessService(
+      { telegramUserAccountIntegration: { findMany: async () => [] } } as never,
+      {} as never, { getPublicChannelInfo: lookup } as never,
       catalog, {} as never, {} as never, {} as never, { normalizeChatId: (id: string) => id } as never);
     jest.spyOn(access, 'connectedAccount').mockImplementation(async (_workspace, _channel, id) =>
       ({ id, sessionEncrypted: id }) as never);
@@ -152,8 +156,8 @@ describe('Owner transfer diagnosis — regression coverage', () => {
     expect(lookup).toHaveBeenCalledTimes(3);
   });
 
-  it.each([2, 5, 8])(
-    'OT-02 marks a short successful page partial with %d links advertised',
+  it.each([1, 2, 5, 8])(
+    'OT-02 checks verified creator coverage with %d links advertised',
     async (expected) => {
       const { mtproto, actor, peer } = inviteReader(expected * 100);
       const invoke = jest.fn((request: unknown) => {
@@ -190,13 +194,13 @@ describe('Owner transfer diagnosis — regression coverage', () => {
         invoke,
         getMe: jest.fn().mockResolvedValue(actor),
       } as unknown as TelegramClient;
+      peer.adminRights = new Api.ChatAdminRights({ inviteUsers: true });
       const result = await mtproto['getAllChannelInviteLinksInternal'](
-        client,
-        peer,
+        client, peer, undefined, undefined, null, true,
       );
       expect(result.expectedTotalLinks).toBe(expected);
       expect(result.links).toHaveLength(1);
-      expect(result.scope).toBe('PARTIAL_ADMINS');
+      expect(result.scope).toBe(expected === 1 ? 'ALL_ADMINS' : 'PARTIAL_ADMINS');
       if (expected === 8) expect(result.warnings).toContain('An invite-link page could not be read; earlier pages were preserved.');
     },
   );
@@ -327,4 +331,60 @@ describe('Owner transfer diagnosis — regression coverage', () => {
     })).rejects.toThrow('Could not resolve the Telegram channel');
     expect(client.getInputEntity).not.toHaveBeenCalled();
   });
+});
+
+it('prefers an unrecorded verified creator over a still eligible former owner unless pinned', async () => {
+  const prisma = { telegramUserAccountIntegration: { findMany: jest.fn().mockResolvedValue([{ id: 'new' }]) } };
+  const catalog = new TelegramSourceAccessService(prisma as never);
+  jest.spyOn(catalog, 'sourcesForChannel').mockResolvedValue([{
+    sourceId: 'old', sourceType: 'MTPROTO', ...catalog.normalizeMtprotoPermissions({ isCreator: true }),
+  }] as never);
+  const write = jest.spyOn(catalog, 'upsertAccess').mockResolvedValue({} as never);
+  const lookup = jest.fn(async ({ session }) => ({
+    kind: 'channel', telegramChatId: '423', isCreator: session === 'new',
+    adminRights: { inviteUsers: true }, canViewStats: false,
+  }));
+  const access = new TelegramChannelAccessService(prisma as never, {} as never, { getPublicChannelInfo: lookup } as never,
+    catalog, {} as never, {} as never, {} as never, { normalizeChatId: String } as never);
+  jest.spyOn(access, 'connectedAccount').mockImplementation(async (_w, _c, id) => ({ id }) as never);
+  jest.spyOn(access, 'accountCredentials').mockImplementation((account) => ({
+    apiId: '1', apiHash: 'fixture', session: (account as unknown as { id: string }).id,
+  }));
+  const channel = { id: 'channel', username: 'fixture', telegramChatId: '423' };
+  const sync = (id?: string) => access.verifiedSyncAccount('w', channel, TelegramChannelDataType.INVITE_LINKS, id);
+  await expect(sync('old')).resolves.toMatchObject({ id: 'old' });
+  expect(prisma.telegramUserAccountIntegration.findMany).not.toHaveBeenCalled();
+  await expect(sync()).resolves.toMatchObject({ id: 'new' });
+  expect(write).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'new', role: 'OWNER' }));
+});
+
+it('uses the matching full Telegram channel for a role probe, ignoring stale or unrelated entities', async () => {
+  const { mtproto, peer } = inviteReader(500);
+  const updated = new Api.Channel({
+    id: peer.id, title: 'Updated', date: 0, photo: new Api.ChatPhotoEmpty(), creator: true,
+  });
+  const client = {
+    getEntity: async () => peer,
+    getInputEntity: async () => new Api.InputPeerChannel({ channelId: peer.id, accessHash: returnBigInt(1) }),
+    invoke: async () => ({ chats: [inviteReader(600).peer, updated] }),
+  };
+  jest.spyOn(mtproto, 'createClient').mockResolvedValue(client as never);
+  jest.spyOn(mtproto, 'closeClient').mockResolvedValue(undefined);
+  await expect(mtproto.getPublicChannelInfo({
+    apiId: '1', apiHash: 'fixture', session: 'fixture', accessOnly: true,
+    channel: { telegramChatId: '501', username: 'fixture_channel' },
+  })).resolves.toMatchObject({ isCreator: true, telegramChatId: '501' });
+});
+
+it('does not certify admin absence or grant rights from a minimal dialog', async () => {
+  const { mtproto, peer } = inviteReader(500);
+  peer.min = true;
+  peer.creator = true;
+  const client = { getDialogs: async () => [{ isChannel: true, entity: peer, id: peer.id }] };
+  jest.spyOn(mtproto, 'createClient').mockResolvedValue(client as never);
+  jest.spyOn(mtproto, 'closeClient').mockResolvedValue(undefined);
+  await expect(mtproto.getAdminChannelsWithProfile(
+    { apiId: '1', apiHash: 'fixture', session: 'fixture' },
+    { includeProfile: false, includeChannelPhotos: false },
+  )).resolves.toMatchObject({ complete: false, channels: [] });
 });

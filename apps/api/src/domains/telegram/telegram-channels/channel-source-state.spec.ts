@@ -69,3 +69,12 @@ it('records each attempted source and never stores upstream exception messages',
     },
   ]);
 });
+
+it('keeps partial invite visibility distinct from unavailable and full success', () => {
+  expect(outcomesFromSyncSteps([{
+    step: 'invite_links', status: 'partial', errorCode: null,
+    message: 'partial', durationMs: 1, metadata: { inviteLinksScope: 'PARTIAL_ADMINS' },
+  }])).toEqual([{
+    source: 'syncIncludeInviteLinks', status: 'error', errorCode: 'INVITE_LINKS_PARTIAL',
+  }]);
+});
