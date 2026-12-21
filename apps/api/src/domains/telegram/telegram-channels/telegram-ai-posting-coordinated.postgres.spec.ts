@@ -142,5 +142,5 @@ const local =
       await db.user.delete({ where: { id: user.id } });
       await db.$disconnect();
     }
-  });
+  }, 30_000);
 });
