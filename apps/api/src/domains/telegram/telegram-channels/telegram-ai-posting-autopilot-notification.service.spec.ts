@@ -104,4 +104,35 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
       }),
     );
   });
+
+  describe('posts link in the report heading', () => {
+    const summary = {
+      coverageDays: 4, targetCoverageDays: 14, criticalDraftThreshold: 10, readyDrafts: 3, generated: 2, scheduled: 0,
+      scheduledInWindow: 8, scheduledThrough: null, channelTitle: 'Editorial', costs: { text: '0.003' }, unknownCosts: 0,
+      errors: [], scheduleMode: 'LOCAL',
+    };
+    const html = async (frontendUrl?: string) => {
+      const saved = process.env.FRONTEND_URL;
+      if (frontendUrl === undefined) delete process.env.FRONTEND_URL;
+      else process.env.FRONTEND_URL = frontendUrl;
+      try {
+        const { service, notify } = setup();
+        await service.emitRunSummary('ws', 'channel', 'run', summary as never);
+        return notify.mock.calls.at(-1)?.[0].metadata.telegramHtml as string;
+      } finally {
+        if (saved === undefined) delete process.env.FRONTEND_URL;
+        else process.env.FRONTEND_URL = saved;
+      }
+    };
+
+    it('links "Posts" to the service in a browser for an HTTPS address', async () => {
+      expect(await html('https://app.example')).toContain('<a href="https://app.example/telegram-posts?channelId=channel">Посты</a>');
+    });
+
+    it('adds no link for plain HTTP outside localhost or without any address, but allows a local stand', async () => {
+      expect(await html('http://app.example')).not.toContain('Посты');
+      expect(await html()).not.toContain('Посты');
+      expect(await html('http://localhost:3310')).toContain('http://localhost:3310/telegram-posts?channelId=channel');
+    });
+  });
 });

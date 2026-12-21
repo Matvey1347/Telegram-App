@@ -221,7 +221,9 @@ export class TelegramAiPostingAutopilotNotificationService {
   /** Browser link to the channel's posts in the service; none when the public web origin is unknown. */
   private postsHref(channelId: string) {
     const origin = publicWebOrigin();
-    return origin ? `${origin}/telegram-posts?channelId=${encodeURIComponent(channelId)}` : undefined;
+    // Telegram readers follow this link: plain HTTP only for a local address, HTTPS everywhere else.
+    const safe = origin && (origin.startsWith('https://') || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(origin));
+    return safe && origin ? `${origin}/telegram-posts?channelId=${encodeURIComponent(channelId)}` : undefined;
   }
 
   private async reportChannel(

@@ -179,7 +179,9 @@ export function autopilotCombinedReportLines(
       ? [quoted(`Ошибки · ${sum((m) => m.errorCount)}`, 'error')]
       : []),
     ...items.flatMap(({ channel, metrics, postsHref }) => [
-      { ...channelHeading(channel, postsHref), quote: true },
+      postsHref
+        ? { ...channelHeading(channel, postsHref), quote: true }
+        : { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
       {
         ...quoted(''),
         text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays ?? '?'} дн.`,
