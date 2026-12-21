@@ -72,6 +72,33 @@ describe('MTProto factory shared physical connection', () => {
     expect(physical.destroy).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for the pooled session before creating an isolated client with no request retries', async () => {
+    const pooled = fakeClient();
+    const isolated = fakeClient();
+    const construct = jest.mocked(TelegramClient);
+    construct.mockImplementationOnce(() => pooled as never)
+      .mockImplementationOnce(() => isolated as never);
+    const credentials = config('conversion-single-request');
+    const crm = await createTelegramMtprotoSession(credentials);
+    const cancellation = createTelegramMtprotoSession(credentials, undefined, true);
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(isolated.connect).not.toHaveBeenCalled();
+    } finally {
+      await closeTelegramMtprotoSession(crm);
+    }
+    const client = await cancellation;
+    try {
+      expect(client).not.toBe(crm);
+      expect(construct).toHaveBeenLastCalledWith(
+        expect.anything(), 123, 'hash', expect.objectContaining({ requestRetries: 1 }),
+      );
+      expect(pooled.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      await closeTelegramMtprotoSession(client);
+    }
+  });
+
   it('notifies CRM once on borrower abort, permits detach, and waits for destruction before reconnecting', async () => {
     const physical = fakeClient();
     const nextPhysical = fakeClient();

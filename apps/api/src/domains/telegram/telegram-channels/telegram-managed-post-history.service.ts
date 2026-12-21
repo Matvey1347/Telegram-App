@@ -19,6 +19,7 @@ import { stripLegacyGroupedPostTitlePrefix } from './post-groups.helpers';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import {
   botApiConversionWhere,
+  pendingBotApiConversion,
   preflightBotApiConversion,
 } from './managed-post-bot-api-conversion';
 import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
@@ -266,19 +267,25 @@ export class TelegramManagedPostHistoryService {
       channelId,
       postIds: [postId],
     });
-    const explicitConversion = dto.convertNativeScheduleToBotApi === true;
+    const recoversConversion = dto.recoverNativeScheduleToBotApi === true;
+    const explicitConversion =
+      recoversConversion || dto.convertNativeScheduleToBotApi === true;
+    const conversionFields = recoversConversion
+      ? ['recoverNativeScheduleToBotApi']
+      : ['convertNativeScheduleToBotApi', 'text', 'imageUrls', 'mediaItems'];
     if (
       explicitConversion &&
       (options ||
         Object.entries(dto).some(
           ([key, value]) =>
-            value !== undefined &&
-            !['convertNativeScheduleToBotApi', 'text', 'imageUrls', 'mediaItems'].includes(key),
+            value !== undefined && !conversionFields.includes(key),
         ))
     )
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_NOT_EDITABLE',
-        'Bot API conversion only accepts an optional replacement caption and media.',
+        recoversConversion
+          ? 'Bot API conversion recovery requires a standalone request.'
+          : 'Bot API conversion only accepts an optional replacement caption and media.',
       );
     const conversionWhere = explicitConversion
       ? botApiConversionWhere(workspaceId, channelId)
@@ -349,6 +356,10 @@ export class TelegramManagedPostHistoryService {
       },
     });
     if (!post) {
+      if (recoversConversion)
+        throw new ConflictException(
+          'No eligible pending Bot API conversion can be recovered.',
+        );
       if (explicitConversion)
         throw telegramPostsBadRequest(
           'TELEGRAM_POST_NOT_EDITABLE',
@@ -356,7 +367,11 @@ export class TelegramManagedPostHistoryService {
         );
       throw managedPostNotFound();
     }
+    const recovery = recoversConversion
+      ? pendingBotApiConversion(post)
+      : undefined;
     if (
+      !recovery &&
       post.deliveryClaimOwner &&
       !post.deliveryClaimOwner.startsWith('native-cancel-acked:')
     )
@@ -435,12 +450,17 @@ export class TelegramManagedPostHistoryService {
         ? await preflightBotApiConversion(
             post,
             channel,
-            sources,
+            recovery
+              ? sources.filter(
+                  (source) => source.sourceId === recovery.target.sourceId,
+                )
+              : sources,
             this.telegramChannelAccessService,
             this.telegramManagedPostPresentationService,
             {
-              text: dto.text ?? undefined,
-              media: nextMedia?.mediaItems,
+              text: recovery?.target.text ?? dto.text ?? undefined,
+              media: recovery?.target.mediaItems ?? nextMedia?.mediaItems,
+              savedIntent: recovery?.target,
             },
           )
         : undefined;
@@ -469,7 +489,8 @@ export class TelegramManagedPostHistoryService {
             { ...post, telegramChannel: channel },
             conversionWhere,
             {
-              target: {
+              recoverFrom: recovery,
+              target: recovery?.target ?? {
                 sourceId: localBotSource.sourceId,
                 ...(dto.text != null && { text: dto.text }),
                 ...nextMedia,

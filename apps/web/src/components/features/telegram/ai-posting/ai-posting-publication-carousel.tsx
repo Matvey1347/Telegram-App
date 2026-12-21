@@ -234,7 +234,7 @@ export function AiPostingPublicationCarousel({
               mediaPreview={post.imageUrl && watermarkPreview ? (
                 <AiPostingWatermarkPreview
                   imageUrl={post.imagePreviewUrl || post.imageUrl}
-                  legacy={!post.imagePreviewUrl}
+                  storedImageOnly={!post.imagePreviewUrl}
                   avatarUrl={channelPhotoUrl}
                   renderedUrl={watermarkRender.renderedUrl}
                   rendering={watermarkRender.rendering}

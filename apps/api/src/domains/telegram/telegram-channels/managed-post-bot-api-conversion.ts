@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma, TelegramManagedPost } from '@prisma/client';
 import type { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
@@ -12,6 +13,7 @@ import {
 } from './telegram-channels.internal';
 import type { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
+import type { NativeCancellationBotConversion } from './telegram-managed-post-native-cancellation';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export function botApiConversionWhere(
@@ -52,6 +54,55 @@ export function botApiConversionWhere(
   };
 }
 
+export function pendingBotApiConversion(post: TelegramManagedPost): {
+  owner: string;
+  fingerprint: string;
+  target: NativeCancellationBotConversion['target'];
+} {
+  const owner = post.deliveryClaimOwner;
+  const fingerprint = owner?.match(
+    /^native-cancel:rejected:[a-f0-9-]{36}:([a-f0-9]{64})$/,
+  )?.[1];
+  const intent = post.botApiConversionIntent;
+  if (
+    !owner ||
+    !fingerprint ||
+    !intent ||
+    typeof intent !== 'object' ||
+    Array.isArray(intent)
+  ) {
+    throw new ConflictException(
+      'No rejected Telegram cancellation is available for recovery.',
+    );
+  }
+  const { sourceId, text, imageUrls, mediaItems, publishMode } = intent;
+  if (
+    typeof sourceId !== 'string' ||
+    !sourceId ||
+    (text !== undefined && typeof text !== 'string') ||
+    (imageUrls !== undefined &&
+      (!Array.isArray(imageUrls) ||
+        !imageUrls.every((url) => typeof url === 'string'))) ||
+    (mediaItems !== undefined && !Array.isArray(mediaItems)) ||
+    (publishMode !== undefined && publishMode !== 'RICH_MESSAGE')
+  ) {
+    throw new ConflictException(
+      'The saved Bot API conversion plan could not be verified.',
+    );
+  }
+  return {
+    owner,
+    fingerprint,
+    target: {
+      sourceId,
+      ...(text !== undefined && { text }),
+      ...(imageUrls !== undefined && { imageUrls }),
+      ...(mediaItems !== undefined && { mediaItems }),
+      ...(publishMode !== undefined && { publishMode }),
+    },
+  };
+}
+
 export async function preflightBotApiConversion(
   post: TelegramManagedPost,
   channel: Parameters<
@@ -62,7 +113,14 @@ export async function preflightBotApiConversion(
   >,
   access: TelegramChannelAccessService,
   presentation: TelegramManagedPostPresentationService,
-  replacement: { text?: string; media?: unknown },
+  replacement: {
+    text?: string;
+    media?: unknown;
+    savedIntent?: Pick<
+      NativeCancellationBotConversion['target'],
+      'publishMode'
+    >;
+  },
 ) {
   const text = replacement.text ?? post.text ?? '';
   const media =
@@ -107,15 +165,19 @@ export async function preflightBotApiConversion(
     media[0].kind === 'PHOTO' &&
     native.publishMode === 'MEDIA_WITH_CAPTION' &&
     bot.followupHtmlParts.length > 0;
+  const useRichPhoto = replacement.savedIntent
+    ? replacement.savedIntent.publishMode === 'RICH_MESSAGE'
+    : preserveLongPhotoCaption;
   if (
-    !preserveLongPhotoCaption &&
-    (bot.richHtml || !isDeepStrictEqual(native, bot))
+    useRichPhoto
+      ? !preserveLongPhotoCaption
+      : bot.richHtml || !isDeepStrictEqual(native, bot)
   )
     throw telegramPostsBadRequest(
       'TELEGRAM_POST_NOT_EDITABLE',
       'Bot API delivery would change the original message layout.',
     );
-  if (preserveLongPhotoCaption) {
+  if (useRichPhoto) {
     const { richHtml } = presentation.renderManagedPostText(
       resolvedText,
       media,
@@ -138,7 +200,8 @@ export async function preflightBotApiConversion(
       if (verified)
         return {
           source,
-          richPhoto: preserveLongPhotoCaption ? media[0] : undefined,
+          richPhoto:
+            useRichPhoto && !replacement.savedIntent ? media[0] : undefined,
         };
     }
   }

@@ -85,6 +85,42 @@ another reader cannot clear an unresolved claim. Channel reset takes explicit
 post IDs and reports each item separately. An empty selection performs zero
 remote mutations. This flow does not own advertising or VP posts.
 
+A pending explicit Bot API conversion can be recovered with a standalone
+`PATCH /api/telegram-channels/:id/managed-posts/:postId` containing
+`{"recoverNativeScheduleToBotApi":true}`. An earlier request must have received
+an explicit channel-wide `CHAT_ADMIN_REQUIRED` rejection from
+`DeleteScheduledMessages`. Conversion uses an isolated MTProto connection
+with one request attempt, so the rejection cannot follow a hidden client
+retry. If the sender's session cannot be obtained before the deadline, the
+request stops. The rejection stores a fingerprint of the original messages
+with the blocking claim. An in-flight request, a lost reply, an incomplete
+ACK and a legacy claim without this evidence retain their fence.
+
+The original MTProto sender must still see every scheduled ID at the same
+future time and with the same fingerprint. For plain messages and ordinary
+photos this includes photo identity, exact caption and Telegram entities,
+including link destinations. Recovery uses the saved bot and payload. After
+rotating the claim by compare-and-set and completing local checks, it reads
+and verifies the identity on the same connection immediately before deletion.
+Only an acknowledgement covering every original ID for the same channel without
+a publication mapping opens the Bot API deadline.
+
+Telegram accepts IDs but does not support a conditional delete by message version.
+A concurrent external edit can land between the last read and deletion. When the
+operation requires protection against external edits in that interval, leave the
+claim fenced unless exclusive editing of the original can be established.
+
+For an unconfirmed legacy claim with a visible native schedule, record the
+original sender, channel, IDs and deadline and let Telegram publish it in its
+existing slot. Verify the live message IDs from the original account after
+the deadline and attach that evidence to the incident for reconciliation.
+When an ID is missing, reopening Bot API delivery requires a durable Telegram
+cancellation receipt covering the exact original channel and IDs, or
+equivalent authoritative evidence that they were removed and never published.
+A different reader's queue, partial ID matches and absence from bounded history
+do not establish this. Keep the claim fenced until an audited reconciliation
+resolves the recorded outcome.
+
 Per-post claims and a dispatch context fence replace whole-batch waiting.
 A 30-second dispatch deadline aborts the transport and fences preparation that
 resumes later. Fencing is rechecked after the database ownership read and before
