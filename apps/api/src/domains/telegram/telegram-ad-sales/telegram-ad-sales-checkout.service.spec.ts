@@ -78,6 +78,9 @@ function setup(overrides?: { account?: unknown }) {
     },
     telegramAdvertiserActivity: { create: jest.fn() },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn(async () => [
+      { currency: (await prisma.account.findFirst())?.currency },
+    ]),
   };
   const prisma = {
     workspace: {

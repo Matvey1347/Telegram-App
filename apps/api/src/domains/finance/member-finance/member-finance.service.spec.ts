@@ -4,6 +4,7 @@ import { MemberFinanceService } from './member-finance.service';
 describe('MemberFinanceService', () => {
   const tx = {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([{ currency: 'UAH' }]),
     telegramAdSalePayment: { findMany: jest.fn() },
     memberCompensationSettlement: {
       findMany: jest.fn(),
