@@ -108,10 +108,10 @@ export function AiPostingWatermarkPreview({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {!handleOnly && <img src={avatarUrl} alt="" draggable={false} className="size-full rounded-full object-cover" />}
             {handleOnly || settings.glass === false ? null : (
-              // The glass lies over the picture: dome highlight and a shaded inner edge, as in the rendered badge.
+              // The glass lies over the picture: a shaded inner edge, as in the rendered badge (no highlight arc).
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-[7%] rounded-full bg-[radial-gradient(circle_at_30%_22%,rgba(255,255,255,0.45),transparent_38%)] shadow-[inset_0_0_6px_rgba(0,0,0,0.35)]"
+                className="pointer-events-none absolute inset-[7%] rounded-full shadow-[inset_0_0_6px_rgba(0,0,0,0.35)]"
               />
             )}
           </button>
