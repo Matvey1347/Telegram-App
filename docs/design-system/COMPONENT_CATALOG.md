@@ -197,7 +197,7 @@ The desktop VP form summarizes placement counts and available format estimates f
 
 ### Internal AI Usage
 
-`CrmAiUsage` shows the current workspace's month-to-date cost, tokens and request count in one compact always-visible row. It uses the canonical workspace ALL usage query (including Sales and Discovery), shared 60-second cache and operation-settlement invalidation; no polling or per-chat request. Detailed statistics remain at `/settings/ai-usage`. Unknown charges remain explicit.
+`CrmAiUsage` shows the current workspace's month-to-date cost, tokens and request count in one compact always-visible row. It uses the canonical workspace ALL usage query (including Sales and Discovery), shared 60-second cache and operation-settlement invalidation; no polling or per-chat request. Detailed statistics remain at `/ai/usage`. Unknown charges remain explicit.
 
 ### CRM AI Sales Copilot
 
@@ -224,3 +224,12 @@ Clients manual mode composes a compact list and contact detail workflow under `f
 ### CRM chat look (Telegram iOS)
 
 Tokens live in `components/chat/telegram-chat-colors.module.css` (`--chat-wallpaper-*`, `--chat-quote-*`, `--chat-glass-*`); dark is default; light applies via `prefers-color-scheme: light` or `data-theme="light"` (`data-theme="dark"` forces dark) and covers bubbles, quotes, editor, glass and wallpaper. Wallpaper is our own thin-line SVG `public/chat/doodle-wallpaper.svg` masked at low opacity (never copy Telegram's protected files). `ReplyQuote` renders the accent-bar quote (3-line clamp, jumps to the original or expands). The composer is a floating `glass` group: `backdrop-filter` blur+saturate, solid fallback via `@supports`, solid under `prefers-reduced-transparency`, bottom margin respects safe-area.
+
+### AI section (`/ai`)
+
+`features/operations/ai/ai-section.tsx` is the shared shell of the AI section: page header, a link sub-nav (Spending `/ai/usage`, Limits `/ai/limits`, Agents `/ai/agents`; active tab has `aria-current="page"`) and the access gate. Each sub-tab is its own route; `/ai` and the retired `/settings/ai-usage` redirect to `/ai/usage`. A manage-only user is sent from Spending to Limits. Add new AI screens as a tab here, not as a new sidebar item.
+
+### `CollapsiblePanel`
+
+- Import: `@/components/ui/collapsible-panel`
+- Collapsed-by-default disclosure (`aria-expanded`) with an optional count badge; children stay mounted so drafts survive toggling. Used by AI Spending filters ("Фильтры" with the number of applied filters). Prefer it for dense filter blocks so metrics and tables show first.

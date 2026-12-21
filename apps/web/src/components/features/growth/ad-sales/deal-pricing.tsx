@@ -1,3 +1,4 @@
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { FormField, Input } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -14,6 +15,50 @@ export function pricingDraft(sale: TelegramAdSale) {
 }
 
 type Draft = ReturnType<typeof pricingDraft>;
+
+/**
+ * While the deal is a leads deal, keeps an empty (or still auto-filled) price per lead
+ * equal to the price the current client paid last time. A reply for a previous client
+ * or currency is dropped, and a price the user typed is never replaced.
+ */
+export function useRememberedLeadPrice<D extends { kind: string; price: string }>(options: {
+  draft: D;
+  setDraft: Dispatch<SetStateAction<D>>;
+  advertiserId: string | null | undefined;
+  currency: string;
+  load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
+}) {
+  const { draft, setDraft, advertiserId, currency, load } = options;
+  const kind = draft.kind;
+  const latest = useRef(draft);
+  const loader = useRef(load);
+  useEffect(() => {
+    latest.current = draft;
+    loader.current = load;
+  });
+  const canLoad = Boolean(load);
+  const autoFilled = useRef<string | null>(null);
+  useEffect(() => {
+    if (kind !== "LEADS" || !advertiserId || !canLoad) return;
+    const price = latest.current.price.trim();
+    if (price !== "" && price !== autoFilled.current) return;
+    let current = true;
+    loader.current!(advertiserId, currency)
+      .then((remembered) => {
+        if (!current) return;
+        setDraft((d) => {
+          const typed = d.price.trim() !== "" && d.price !== autoFilled.current;
+          if (d.kind !== "LEADS" || typed) return d;
+          autoFilled.current = remembered.unitPrice;
+          return { ...d, price: remembered.unitPrice ?? "" };
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [kind, advertiserId, currency, canLoad, setDraft]);
+}
 
 export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
   const i18n = useOptionalI18n();
