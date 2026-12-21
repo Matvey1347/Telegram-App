@@ -362,6 +362,25 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
+  it('reads the configured 30-day horizon', async () => {
+    const { service, prisma, calendar, publication } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings',
+      mode: 'AUTOPILOT',
+      draftExpirationDays: 60,
+      configuration: { autopilotCoverageDays: 30 },
+    });
+    prisma.telegramManagedPost.count.mockResolvedValue(225);
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      targetCoverageDays: 30,
+      coverageDays: 30,
+    });
+    const query = calendar.occurrencesByChannels.mock.calls[0][1] as { from: string; to: string };
+    expect(Date.parse(query.to) - Date.parse(query.from)).toBe(30 * 86_400_000);
+    expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+  });
+
   it('resumes an interrupted top-up above the restart threshold, then stops at the target', async () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({

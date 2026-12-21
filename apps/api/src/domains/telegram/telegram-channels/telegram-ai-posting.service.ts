@@ -23,6 +23,7 @@ import {
   MAX_AUTOPILOT_STOCK_TARGET,
   isAutopilotStockTarget,
   readAutopilotStockTarget,
+  readAutopilotCoverageDays,
 } from './telegram-ai-posting-autopilot-policy';
 
 const autopilotStockTargetGuide = `Целевой запас готовых черновиков для канала: целое число от ${DEFAULT_AUTOPILOT_STOCK_TARGET} до ${MAX_AUTOPILOT_STOCK_TARGET}.`;
@@ -143,6 +144,7 @@ export class TelegramAiPostingService {
         // A stored value from an older or hand-edited config must never reach the preview requests unvalidated.
         channelAvatarWatermarkLook: normalizeTelegramAiPostingWatermarkLook(stored.channelAvatarWatermarkLook),
         autopilotStockTarget: readAutopilotStockTarget(stored),
+        autopilotCoverageDays: readAutopilotCoverageDays(stored),
         audience: editorial.idea.audience || audience,
         topic: editorial.idea.valueProposition || topic,
         language: editorial.idea.language || storedText('language'),
@@ -286,7 +288,7 @@ export class TelegramAiPostingService {
     const current = await this.get(userId, channelId);
     const imported = value.configuration as Record<string, unknown>;
     const supportedFields = new Set([
-      'autopilotStockTarget',
+      'autopilotStockTarget', 'autopilotCoverageDays',
       'audience', 'topic', 'language', 'historyMode', 'historyFrom',
       'variedLength', 'emojiPolicy', 'ending', 'hashtags', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
@@ -364,6 +366,9 @@ export class TelegramAiPostingService {
     const { workspaceId } = await this.owned(userId, channelId);
     const configuration = input.configuration;
     const stockTarget = configuration.autopilotStockTarget;
+    const coverageDays = configuration.autopilotCoverageDays;
+    if (coverageDays !== undefined && readAutopilotCoverageDays(configuration) !== coverageDays)
+      throw new BadRequestException('AI_POSTING_AUTOPILOT_COVERAGE_DAYS_INVALID');
     if (stockTarget !== undefined && !isAutopilotStockTarget(stockTarget))
       throw new BadRequestException(
         'AI_POSTING_AUTOPILOT_STOCK_TARGET_INVALID',
@@ -412,6 +417,7 @@ export class TelegramAiPostingService {
       ...(stockTarget === undefined
         ? {}
         : { autopilotStockTarget: stockTarget }),
+      ...(coverageDays === undefined ? {} : { autopilotCoverageDays: coverageDays }),
       language: typeof configuration.language === 'string' ? configuration.language.slice(0, 32) : '',
       style: typeof configuration.style === 'string' ? configuration.style.trim().slice(0, 1200) : '',
       visualVariety: configuration.visualVariety === true,

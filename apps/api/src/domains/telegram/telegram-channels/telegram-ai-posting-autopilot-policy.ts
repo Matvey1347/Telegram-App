@@ -36,6 +36,17 @@ export function readAutopilotStockTarget(configuration: unknown): number {
     : DEFAULT_AUTOPILOT_STOCK_TARGET;
 }
 
+export function readAutopilotCoverageDays(configuration: unknown): number {
+  const value =
+    configuration && typeof configuration === 'object'
+      ? (configuration as { autopilotCoverageDays?: unknown }).autopilotCoverageDays
+      : undefined;
+  return typeof value === 'number' && Number.isInteger(value) &&
+    value >= AUTOPILOT_COVERAGE_DAYS && value <= 30
+    ? value
+    : AUTOPILOT_COVERAGE_DAYS;
+}
+
 /**
  * Hysteresis: once generation tops a channel up to its target, it is not run
  * again until stock falls below this share of the target (150 -> 100), so the

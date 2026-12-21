@@ -81,6 +81,7 @@ type Config = {
   channelAvatarWatermarkX?: number;
   channelAvatarWatermarkY?: number;
   autopilotStockTarget?: number;
+  autopilotCoverageDays?: number;
 };
 const initial: Config = {
   language: "",

@@ -8,7 +8,7 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
-  AUTOPILOT_COVERAGE_DAYS,
+  readAutopilotCoverageDays,
   AUTOPILOT_REFILL_DAYS,
   AUTOPILOT_STOCK_DAYS,
   autopilotReadyDraftWhere,
@@ -80,7 +80,7 @@ export class TelegramAiPostingAutopilotSettingsService {
           autopilotEnabled: true,
           mode: 'AUTOPILOT',
           autopilotNextRunAt: new Date(),
-          targetCoverageDays: AUTOPILOT_COVERAGE_DAYS,
+          targetCoverageDays: readAutopilotCoverageDays(config),
           criticalCoverageDays: AUTOPILOT_REFILL_DAYS,
           draftExpirationDays: Math.max(
             settings?.draftExpirationDays ?? 30,

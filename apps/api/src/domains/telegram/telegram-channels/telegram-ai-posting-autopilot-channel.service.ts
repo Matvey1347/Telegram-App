@@ -10,7 +10,7 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import {
-  AUTOPILOT_COVERAGE_DAYS,
+  readAutopilotCoverageDays,
   AUTOPILOT_LEASE_MS,
   AUTOPILOT_REFILL_DAYS,
   autopilotRestartThreshold,
@@ -117,6 +117,8 @@ export class TelegramAiPostingAutopilotChannelService {
       return summary;
     }
     const targetReadyDrafts = readAutopilotStockTarget(settings.configuration);
+    const coverageDays = readAutopilotCoverageDays(settings.configuration);
+    summary.targetCoverageDays = coverageDays;
     const userId = actor.userId;
     await this.authorization.require(userId, 'posts.manage');
     await this.authorization.require(userId, 'operations.executeAi');
@@ -134,7 +136,7 @@ export class TelegramAiPostingAutopilotChannelService {
         ? Date.parse(previous.refillThrough)
         : 0;
     const threshold = +now + AUTOPILOT_REFILL_DAYS * DAY_MS;
-    const horizon = +now + AUTOPILOT_COVERAGE_DAYS * DAY_MS;
+    const horizon = +now + coverageDays * DAY_MS;
     const through =
       pendingThrough >= threshold && pendingThrough <= horizon
         ? pendingThrough
@@ -370,7 +372,7 @@ export class TelegramAiPostingAutopilotChannelService {
           0,
           Math.floor((Date.parse(firstGap.scheduledAt) - +now) / DAY_MS),
         )
-      : AUTOPILOT_COVERAGE_DAYS;
+      : coverageDays;
     if (vacancies.some((slot) => !occupied.has(slot.scheduledAt)))
       summary.refillThrough = new Date(through).toISOString();
     summary.errors = [...new Set(summary.errors)];
