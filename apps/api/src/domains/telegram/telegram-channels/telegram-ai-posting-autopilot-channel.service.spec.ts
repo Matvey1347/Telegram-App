@@ -158,21 +158,36 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
-  it.each([
-    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора 🌙 На добраніч!', undefined],
-    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку! На 🌙 добраніч!', undefined],
-    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора! Бажаю вам спокійної ночі!', undefined],
-    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора та приємних снів!', undefined],
-    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго ранку! На добраніч!', undefined],
-    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку!', 'Доброї ночі!'],
-    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — доброї ночі!', undefined],
-    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — 🌙 доброї ночі!', undefined],
-    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора й спокійної вам ночі!', undefined],
-    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго вечора й тихої тобі ночі!', undefined],
-    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброї ночі!', 'Доброго ранку!'],
-  ])(
+  const postcardChannels = [
+    { title: '💝 Листівки Привітання щодня 💝', date: '2026-12-23', offset: '+02:00' },
+    { title: '💌 Улюблені листівки 💌', date: '2026-07-23', offset: '+03:00' },
+  ];
+  const neutralEvening = 'Затишного вечора — ніч уже близько! Пісня «На добраніч» звучить тихо.';
+  const wishCases = [
+    ['Добрий вечір 🌙 На добраніч!', 'Доброго вечора 🌙 «На добраніч» — назва пісні.'],
+    ['Доброго вечора! Бажаємо вам спокійної ночі!', 'Доброго вечора 🌙 “На добраніч!” — назва пісні.'],
+    ['Доброго ранку! На 🌙 добраніч!', 'Доброго вечора 🌙 "На добраніч" — назва пісні.'],
+    ['Доброго вечора — доброї ночі!', neutralEvening],
+  ];
+  it.each(postcardChannels.flatMap(({ title, date, offset }) =>
+    wishCases.map(([nightCaption, eveningCaption]) =>
+      [title, date, offset, nightCaption, undefined, eveningCaption],
+    ),
+  ).concat([
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора 🌙 На добраніч!', undefined, neutralEvening],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку! На 🌙 добраніч!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора! Бажаю вам спокійної ночі!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора та приємних снів!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго ранку! На добраніч!', undefined, neutralEvening],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго ранку!', 'Доброї ночі!', neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — доброї ночі!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора — 🌙 доброї ночі!', undefined, neutralEvening],
+    ['💝 Листівки Привітання щодня 💝', '2026-12-23', '+02:00', 'Доброго вечора й спокійної вам ночі!', undefined, neutralEvening],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброго вечора й тихої тобі ночі!', undefined, neutralEvening],
+    ['💌 Улюблені листівки 💌', '2026-07-23', '+03:00', 'Доброї ночі!', 'Доброго ранку!', neutralEvening],
+  ]))(
     'schedules compatible postcards for %s on %s (%s), including %s',
-    async (title, date, offset, nightCaption, cardWish) => {
+    async (title, date, offset, nightCaption, cardWish, eveningCaption) => {
       const { service, prisma, calendar, publication, generator } = make();
       const kyivAt = (hours: string) => new Date(`${date}T${hours}:10:00${offset}`).toISOString();
       jest.useFakeTimers({ now: new Date(`${date}T00:00:00Z`) });
@@ -214,14 +229,26 @@ describe('AI Posting Autopilot channel execution', () => {
               editorialMetadata: { rubric: { name: 'Доброго ранку' } },
             } } : undefined,
           },
-          { id: 'morning', text: '', aiPostingGeneration: { modelUsage: {
-            editorialMetadata: { rubric: { name: 'Ранковий привіт для своїх' } },
-          } } },
-          { id: 'occasion', text: 'З Днем матері!' },
-          { id: 'day', text: offset === '+02:00' ? 'Гарного зимового дня!' : 'Гарного дня до самого вечора!' },
+          { id: 'morning', text: 'Доброго зимового ранку!', imageUrls: ['morning-image'] },
+          {
+            id: 'occasion', text: 'Бережіть себе!', imageUrls: ['holiday-image'],
+            aiPostingGeneration: { modelUsage: {
+              cardWish: 'Христос воскрес!', cardWishImageUrl: 'holiday-image',
+              editorialMetadata: { rubric: { name: 'Святкові листівки' } },
+            } },
+          },
+          { id: 'day', imageUrls: ['day-image'], text: offset === '+02:00' ? 'Гарного зимового дня!' : 'Гарного дня до самого вечора!' },
+          {
+            id: 'legacy-animation', text: 'Бережіть себе!',
+            mediaItems: [{ kind: 'ANIMATION', url: 'old-animation' }],
+            aiPostingGeneration: { modelUsage: {
+              cardWish: 'На добраніч!', cardWishImageUrl: 'old-animation',
+              editorialMetadata: { rubric: { name: 'На добраніч' } },
+            } },
+          },
           {
             id: 'evening',
-            text: 'Затишного вечора — ніч уже близько! Пісня «На добраніч» звучить тихо.',
+            text: eveningCaption,
             imageUrls: ['replacement-image'],
             aiPostingGeneration: { modelUsage: {
               cardWish: 'На добраніч!', cardWishImageUrl: 'original-image',
@@ -230,7 +257,7 @@ describe('AI Posting Autopilot channel execution', () => {
         ];
         prisma.telegramManagedPost.findMany
           .mockResolvedValueOnce([...stock].reverse())
-          .mockResolvedValue([{ id: 'new', text: 'Бережіть себе!', mediaItems: [{ kind: 'PHOTO', url: 'new-image' }], aiPostingGeneration: { modelUsage: {
+          .mockResolvedValue([{ id: 'new', text: 'Бережіть себе!', imageUrls: ['new-image'], mediaItems: [{ kind: 'PHOTO', url: 'new-image' }], aiPostingGeneration: { modelUsage: {
             cardWish: 'Гарного дня!', cardWishImageUrl: 'new-image',
           } } }]);
         calendar.occurrencesByChannels.mockResolvedValue({
@@ -330,7 +357,7 @@ describe('AI Posting Autopilot channel execution', () => {
         prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
           mode: 'AUTOPILOT', draftExpirationDays: 60, configuration,
         });
-        const stock: { id: string; text: string; aiPostingGeneration: object }[] = [];
+        const stock: { id: string; text: string; imageUrls: string[]; aiPostingGeneration: object }[] = [];
         prisma.telegramManagedPost.findMany.mockImplementation(async ({ where }) =>
           stock.filter((draft) => !where.id.notIn.includes(draft.id)),
         );
@@ -366,8 +393,9 @@ describe('AI Posting Autopilot channel execution', () => {
           async (_user, _channel, runId, _index, version, action) => {
             if (action === 'approve') return { version: version + 1 };
             const { id, wish, rubric } = outputs[Number(runId)];
-            stock.push({ id, text: wish, aiPostingGeneration: { modelUsage: {
-              cardWish: wish, editorialMetadata: { rubric },
+            const imageUrl = `stored-image-${id}`;
+            stock.push({ id, text: wish, imageUrls: [imageUrl], aiPostingGeneration: { modelUsage: {
+              cardWish: wish, cardWishImageUrl: imageUrl, editorialMetadata: { rubric },
             } } });
             return { version: version + 1, publications: [{ savedPostId: id }] };
           },

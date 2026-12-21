@@ -35,7 +35,7 @@ function jsonObject(value: Prisma.JsonValue | undefined) {
 }
 
 const nightWish =
-  /^(?:бажаю (?:(?:вам|тобі) )?)?(?:(?:на )?добраніч|(?:тиху|спокійну|мирну|гарну|затишну|добру)(?: (?:вам|тобі))? ніч|(?:тихої|мирної|доброї|спокійної|гарної|затишної)(?: (?:вам|тобі))? ночі|(?:солодких|добрих|гарних|спокійних|приємних)(?: (?:вам|тобі))? снів)(?!\p{L})/u;
+  /^(?:бажа(?:ю|ємо) (?:(?:вам|тобі) )?)?(?:(?:на )?добраніч|(?:тиху|спокійну|мирну|гарну|затишну|добру)(?: (?:вам|тобі))? ніч|(?:тихої|мирної|доброї|спокійної|гарної|затишної)(?: (?:вам|тобі))? ночі|(?:солодких|добрих|гарних|спокійних|приємних)(?: (?:вам|тобі))? снів)(?!\p{L})/u;
 
 function normalizeGreeting(part: string) {
   return part.replace(/^[^\p{L}]+/u, '').replace(/\s+/gu, ' ').trim();
@@ -43,8 +43,8 @@ function normalizeGreeting(part: string) {
 
 function hasNightWish(phrase: string) {
   const openingGreeting =
-    /^(?:доброго|гарного|мирного|затишного|спокійного|чудового)(?: \p{L}+){0,3}? (?:ранку|дня|вечора)(?: (?:та|й|і))? /u;
-  const clauses = [phrase, ...phrase.split(/[,;\/–—-]|\s(?:та|й|і)\s/u)];
+    /^(?:доброго|гарного|мирного|затишного|спокійного|чудового)(?: \p{L}+){0,3}? (?:ранку|дня|день|вечора|вечір)(?: (?:та|й|і))? /u;
+  const clauses = [phrase, ...phrase.split(/[,;\/–—-]|\p{Extended_Pictographic}|\s(?:та|й|і)\s/u)];
   return clauses.some((clause) => {
     const words = clause.normalize('NFC').replace(/[^\p{L}]+/gu, ' ').trim();
     return nightWish.test(words.replace(openingGreeting, ''));
@@ -52,7 +52,9 @@ function hasNightWish(phrase: string) {
 }
 
 function greetingDaypart(value: string): Daypart | undefined {
+  // A quoted title is a mention, even if decorative emoji precede the quote.
   const greetings = value
+    .replace(/«[^»]*»|“[^”]*”|„[^“”]*[“”]|"[^"]*"|‘[^’]*’/gu, ' згадка ')
     .toLowerCase()
     .split(/[!?.\n]+/u)
     .map(normalizeGreeting)
@@ -142,30 +144,30 @@ export async function matchAutopilotPostcardSlots(
   for (const draft of rows) {
     const usage = jsonObject(draft.aiPostingGeneration?.modelUsage);
     const unedited = draft.aiPostingApprovedWithoutEdits !== false;
-    const rubric = unedited
-      ? jsonObject(jsonObject(usage?.editorialMetadata)?.rubric)?.name
-      : undefined;
-    const photos = normalizeTelegramPostMediaItems(draft.mediaItems, draft.imageUrls)
-      .filter(({ kind }) => kind === 'PHOTO');
-    const wishMatchesImage = photos.some(({ url }) => url === usage?.cardWishImageUrl);
+    const rubric = jsonObject(jsonObject(usage?.editorialMetadata)?.rubric)?.name;
+    const media = normalizeTelegramPostMediaItems(draft.mediaItems, draft.imageUrls);
+    const wishMatchesImage = media.some(({ kind, url }) =>
+      kind === 'PHOTO' && url === usage?.cardWishImageUrl,
+    );
     const wish = wishMatchesImage && typeof usage?.cardWish === 'string' ? usage.cardWish : '';
     const caption = telegramAiPostingVisibleText(draft.text ?? '');
-    const letteringDaypart = greetingDaypart(wish);
+    const letteringDaypart = greetingDaypart(wish) ??
+      (wish.trim() && rubric === HOLIDAY_POSTCARD_RUBRIC ? 'day' : undefined);
     const captionDaypart = greetingDaypart(caption);
     const greeting =
       letteringDaypart === 'night' || captionDaypart === 'night'
         ? 'night'
         : (letteringDaypart ?? captionDaypart);
     const editorialDaypart =
-      typeof rubric === 'string' ? rubricDaypart(rubric) : undefined;
-    // A rubric alone cannot establish what an existing photo says.
+      unedited && typeof rubric === 'string' ? rubricDaypart(rubric) : undefined;
+    // A rubric alone cannot establish what existing media conveys.
     const conflictingRubric =
       !letteringDaypart &&
       greeting &&
       editorialDaypart &&
       greeting !== editorialDaypart;
     if (conflictingRubric && greeting !== 'night') continue;
-    const daypart = greeting ?? (photos.length === 0 ? editorialDaypart : undefined);
+    const daypart = greeting ?? (media.length === 0 ? editorialDaypart : undefined);
     if (daypart) stock[daypart].push(draft.id);
   }
   return slots.flatMap((slot) => {
