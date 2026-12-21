@@ -83,6 +83,7 @@ export type TelegramChannelTimePost = {
 export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState & {
   id: string;
   title: string;
+  organicBotPublicationNotificationsEnabled?: boolean;
   username?: string;
   telegramChatId?: string;
   telegramAccessHash?: string | null;

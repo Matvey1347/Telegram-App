@@ -17,7 +17,7 @@ export function dispatchConfirmation(send: () => Promise<unknown>) {
 /** A claim is retained when Telegram may have accepted the message. */
 export async function sendWithScheduledConfirmationClaim(
   claim: (at: Date) => Promise<boolean>,
-  release: (at: Date) => Promise<unknown>,
+  release: (at: Date, error?: unknown) => Promise<unknown>,
   send: () => Promise<{ status: string }>,
 ) {
   const at = new Date();
@@ -41,7 +41,7 @@ export async function sendWithScheduledConfirmationClaim(
         error.errorCode >= 400 &&
         error.errorCode < 500)
     ) {
-      await release(at);
+      await release(at, error);
     }
     throw error;
   }
