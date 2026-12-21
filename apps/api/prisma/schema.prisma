@@ -6407,6 +6407,8 @@ model TelegramManagedPost {
   status                       TelegramManagedPostStatus               @default(DRAFT)
   scheduledAt                  DateTime?
   scheduleMode                 String?
+  /// Requires Bot API for an explicitly bot-scheduled LOCAL publication.
+  botOnlySchedule              Boolean                                 @default(false)
   publishedAt                  DateTime?
   organicBotPublicationReportDueAt DateTime?
   organicBotPublicationAcceptedSlot DateTime?

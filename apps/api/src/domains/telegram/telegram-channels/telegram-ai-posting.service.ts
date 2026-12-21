@@ -132,6 +132,7 @@ export class TelegramAiPostingService {
       configuration: {
         ...defaults,
         ...Object.fromEntries(retainedKeys.filter((key) => Object.hasOwn(stored, key)).map((key) => [key, stored[key]])),
+        autopilotScheduleViaBot: stored.autopilotScheduleViaBot === true,
         // A stored value from an older or hand-edited config must never reach the preview requests unvalidated.
         channelAvatarWatermarkLook: normalizeTelegramAiPostingWatermarkLook(stored.channelAvatarWatermarkLook),
         audience: editorial.idea.audience || audience,
@@ -371,6 +372,9 @@ export class TelegramAiPostingService {
       throw new BadRequestException('AI_POSTING_SEARCH_PERCENT_INVALID');
     if (configuration.useChannelAvatarInMedia !== undefined && typeof configuration.useChannelAvatarInMedia !== 'boolean')
       throw new BadRequestException('AI_POSTING_AVATAR_OPTION_INVALID');
+    const autopilotScheduleViaBot = configuration.autopilotScheduleViaBot;
+    if (autopilotScheduleViaBot !== undefined && typeof autopilotScheduleViaBot !== 'boolean')
+      throw new BadRequestException('AI_POSTING_BOT_SCHEDULE_OPTION_INVALID');
     const watermarkSize = configuration.channelAvatarWatermarkSize;
     const watermarkOpacity = configuration.channelAvatarWatermarkOpacity;
     if ((watermarkSize !== undefined && (!Number.isInteger(watermarkSize) || Number(watermarkSize) < 5 || Number(watermarkSize) > 30)) ||
@@ -442,18 +446,26 @@ export class TelegramAiPostingService {
     };
     const saved = await this.prisma.$transaction(async (tx) => {
       await acquirePostgresTransactionLock(tx, `ai-posting-structure:${workspaceId}:${channelId}`);
-      if (input.expectedConfigurationVersion !== undefined) {
-        const [current] = await tx.$queryRaw<Array<{ configurationVersion: number }>>`
-          select "configurationVersion" from "TelegramAiPostingSettings"
+      const [current] = await tx.$queryRaw<Array<{
+        configurationVersion: number;
+        autopilotScheduleViaBot: boolean | null;
+      }>>`
+          select "configurationVersion",
+                 ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot"
+          from "TelegramAiPostingSettings"
           where "workspaceId" = ${workspaceId} and "telegramChannelId" = ${channelId}
           for update`;
-        if ((current?.configurationVersion ?? 1) !== input.expectedConfigurationVersion)
-          throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
-      }
+      if (input.expectedConfigurationVersion !== undefined &&
+          (current?.configurationVersion ?? 1) !== input.expectedConfigurationVersion)
+        throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
+      const savedConfiguration = {
+        ...configurationToSave,
+        autopilotScheduleViaBot: autopilotScheduleViaBot ?? (current?.autopilotScheduleViaBot === true),
+      };
       const result = await tx.telegramAiPostingSettings.upsert({
         where: { telegramChannelId: channelId },
-        create: { workspaceId, telegramChannelId: channelId, configuration: configurationToSave as Prisma.InputJsonObject, mode, draftExpirationDays },
-        update: { configuration: configurationToSave as Prisma.InputJsonObject, configurationVersion: { increment: 1 }, ...(input.mode === undefined ? {} : { mode }), ...(input.draftExpirationDays === undefined ? {} : { draftExpirationDays }) },
+        create: { workspaceId, telegramChannelId: channelId, configuration: savedConfiguration as Prisma.InputJsonObject, mode, draftExpirationDays },
+        update: { configuration: savedConfiguration as Prisma.InputJsonObject, configurationVersion: { increment: 1 }, ...(input.mode === undefined ? {} : { mode }), ...(input.draftExpirationDays === undefined ? {} : { draftExpirationDays }) },
         select: { configuration: true, configurationVersion: true, mode: true, draftExpirationDays: true, updatedAt: true },
       });
       await this.contentModel.replace(tx, workspaceId, channelId, configurationToSave);
