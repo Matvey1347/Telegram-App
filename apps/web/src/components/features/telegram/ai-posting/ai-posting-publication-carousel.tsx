@@ -330,11 +330,11 @@ export function AiPostingPublicationCarousel({
               prepareDraft={channelId && post.imageUrl && watermarkPreview ? async () => {
                 if (!post.imagePreviewUrl)
                   throw new Error("У этого фото нет оригинала без водяного знака. Обновите медиа, чтобы отправить его с новым знаком.");
-                const { enabled, size, opacity, x, y, glass } = watermarkPreview;
+                const { enabled, size, opacity, x, y, glass, look } = watermarkPreview;
                 try {
                   const { data } = await api.post<{ imageUrl: string }>(
                     `/telegram-channels/${channelId}/ai-posting/test-runs/${run.id}/bot-image`,
-                    { index, enabled, size, opacity, x, y, glass },
+                    { index, enabled, size, opacity, x, y, glass, look },
                   );
                   return { ...botDraft, imageUrls: [data.imageUrl] };
                 } catch {
