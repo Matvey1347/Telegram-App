@@ -1,3 +1,4 @@
+import { TelegramRemoteScheduledPostImportService } from './telegram-remote-scheduled-post-import.service';
 import { TelegramManagedPostRemoteSyncService } from './telegram-managed-post-remote-sync.service';
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -46,6 +47,7 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
     'empty publication mapping',
     'sender changed',
     'snapshot changed after claim',
+    'final queue read interrupted',
     'partial ACK',
     'split ACK',
     'duplicate ACK updates',
@@ -133,6 +135,8 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
         const queue = new Map([812, 813].map((id) => [id, message(id)]));
         let newAttempts = 0;
         let failedReadback = false;
+        let interruptedFinalRead = false;
+        let interruptedEvidence: unknown;
         let oldDeletedAfterAck: number | undefined;
         const remote = {
           getMe: () =>
@@ -151,6 +155,22 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
                 oldDeletedAfterAck = [812, 813].filter((id) =>
                   queue.delete(id),
                 ).length;
+              }
+              if (
+                scenario === 'final queue read interrupted' &&
+                !interruptedFinalRead
+              ) {
+                const journal =
+                  await secondDb.telegramManagedPostLegacyWithdrawal.findUnique(
+                    {
+                      where: { postId: post.id },
+                    },
+                  );
+                if (journal) {
+                  interruptedFinalRead = true;
+                  interruptedEvidence = journal.evidence;
+                  throw new Error('Failure during final queue read');
+                }
               }
               if (
                 scenario === 'snapshot changed after claim' &&
@@ -363,22 +383,42 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
           if (scenario === 'snapshot changed after claim') {
             await expect(
               execute(makeOperator(secondDb, connect())),
-            ).resolves.toMatchObject({ state: 'PREDELETE_RESTORED' });
-            expect(
-              await secondDb.telegramManagedPostLegacyWithdrawal.findUnique({
-                where: { postId: post.id },
-              }),
-            ).toBeNull();
-            expect(
-              (
-                await secondDb.telegramManagedPost.findUniqueOrThrow({
-                  where: { id: post.id },
-                })
-              ).deliveryClaimOwner,
-            ).toBe(legacyClaim);
+            ).rejects.toMatchObject({
+              status: 409,
+            });
             expect(newAttempts).toBe(0);
           }
           return;
+        }
+        if (scenario === 'final queue read interrupted') {
+          const prepared =
+            await secondDb.telegramManagedPostLegacyWithdrawal.findUniqueOrThrow(
+              {
+                where: { postId: post.id },
+              },
+            );
+          expect(interruptedEvidence).toMatchObject({ outcome: 'PREPARED' });
+          expect(prepared.evidence).toMatchObject({ outcome: 'PREPARED' });
+          expect(newAttempts).toBe(0);
+          const staleAck = () =>
+            secondDb.telegramManagedPost.updateMany({
+              where: { id: post.id, deliveryClaimOwner: legacyClaim },
+              data: { deliveryClaimOwner: null },
+            });
+          await expect(staleAck()).resolves.toEqual({ count: 0 });
+          const results = await Promise.allSettled([
+            execute(makeOperator(secondDb, connect())),
+            execute(makeOperator(db, connect())),
+          ]);
+          expect(
+            results.filter((result) => result.status === 'fulfilled'),
+          ).toEqual([
+            {
+              status: 'fulfilled',
+              value: expect.objectContaining({ postId: post.id }),
+            },
+          ]);
+          await expect(staleAck()).resolves.toEqual({ count: 0 });
         }
         expect(newAttempts).toBe(1);
 
@@ -436,12 +476,81 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
             restartedTransport,
             'getScheduledHistory',
           );
-          await expect(
-            execute(makeOperator(secondDb, restartedTransport)),
-          ).resolves.toMatchObject({
-            postId: post.id,
-            scheduledAt,
-            publicationSlotId: schedule.slots[0].id,
+          const importGroup = await db.postGroup.create({
+            data: {
+              workspaceId: workspace.id,
+              telegramChannelId: channel.id,
+              title: 'Imported',
+              createdByMemberId: member.id,
+            },
+          });
+          const staleHistory = [812, 813].map((id) => ({
+            id: String(id),
+            date: scheduledAt.toISOString(),
+            text: 'Original',
+            html: '',
+            hasMedia: false,
+          }));
+          const importHistory = jest.fn().mockResolvedValue(staleHistory);
+          const ensureImportedGroup = jest
+            .fn()
+            .mockImplementationOnce(async () => {
+              // Conversion projects after import fetched Telegram but before it reads local rows.
+              await expect(
+                execute(makeOperator(secondDb, restartedTransport)),
+              ).resolves.toMatchObject({
+                postId: post.id,
+                scheduledAt,
+                publicationSlotId: schedule.slots[0].id,
+              });
+              return importGroup;
+            })
+            .mockResolvedValue(importGroup);
+          const importer = new TelegramRemoteScheduledPostImportService(
+            db as never,
+            { getScheduledHistory: importHistory } as never,
+            { info: jest.fn() } as never,
+            { ensurePostGroupSystemColumnsAvailable: jest.fn() } as never,
+            {
+              mtprotoChannelReference: (reference: unknown) => reference,
+              accountCredentials: () => ({}),
+            } as never,
+            {} as never,
+            {
+              ensureTelegramImportedSystemGroup: ensureImportedGroup,
+              normalizePostGroupNumbering: jest.fn(),
+            } as never,
+            {} as never,
+          );
+          const syncImport = (telegramUserId: string) =>
+            importer.syncRemoteScheduledManagedPosts({
+              workspaceId: workspace.id,
+              channelId: channel.id,
+              channel,
+              assignedMemberId: member.id,
+              account: { id: 'original-account', telegramUserId } as never,
+            });
+          await expect(syncImport('41')).resolves.toMatchObject({
+            importedScheduled: 0,
+            revivedScheduled: 0,
+          });
+          expect(
+            await db.telegramManagedPost.count({
+              where: { groupId: importGroup.id },
+            }),
+          ).toBe(0);
+          importHistory.mockResolvedValueOnce([
+            {
+              ...staleHistory[0],
+              date: new Date(scheduledAt.getTime() + 60_000).toISOString(),
+            },
+          ]);
+          await expect(syncImport('41')).resolves.toMatchObject({
+            importedScheduled: 1,
+          });
+          importHistory.mockResolvedValueOnce([staleHistory[1]]);
+          await expect(syncImport('42')).resolves.toMatchObject({
+            importedScheduled: 1,
           });
           expect(resumeDelete).not.toHaveBeenCalled();
           expect(resumeRead).toHaveBeenCalledWith(
@@ -458,7 +567,8 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
         });
         if (
           scenario !== 'exact ACK with old DELETE arriving later' &&
-          scenario !== 'readback fails after ACK'
+          scenario !== 'readback fails after ACK' &&
+          scenario !== 'final queue read interrupted'
         ) {
           expect(saved).toMatchObject({
             scheduleMode: 'TELEGRAM_NATIVE',

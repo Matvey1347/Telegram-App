@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   ConflictException,
   ForbiddenException,
@@ -6,9 +6,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { WorkspaceRole, type Prisma } from '@prisma/client';
-import type { TelegramScheduledMessage } from '@api/telegram/shared/mtproto/telegram-mtproto-client-types';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { ScheduledCancellationRejected } from '@api/telegram/shared/mtproto/telegram-scheduled-cancellation-ack';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS } from '../../../config/telegram-legacy-withdrawal-config';
@@ -18,10 +16,12 @@ import {
   preflightBotApiConversion,
   savedBotApiConversionTarget,
 } from './managed-post-bot-api-conversion';
+import { legacyBotTarget } from './telegram-legacy-withdrawal-projection';
 import {
-  legacyBotTarget,
-  projectLegacyWithdrawal,
-} from './telegram-legacy-withdrawal-projection';
+  dispatchPreparedLegacyWithdrawal,
+  originalSnapshot,
+  withdrawalDigest,
+} from './telegram-legacy-withdrawal-dispatch';
 import { resumeLegacyWithdrawal } from './telegram-legacy-withdrawal-resumption';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import {
@@ -30,35 +30,6 @@ import {
 } from './telegram-legacy-withdrawal.dto';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
-
-const digest = (value: unknown) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
-
-function originalSnapshot(
-  queue: TelegramScheduledMessage[],
-  ids: string[],
-  planned: number,
-) {
-  const byId = new Map(queue.map((message) => [message.id, message]));
-  if (
-    !ids.length ||
-    new Set(ids).size !== ids.length ||
-    byId.size !== queue.length
-  )
-    throw new ConflictException('The original scheduled IDs are ambiguous.');
-  return ids.map((id) => {
-    const message = byId.get(id);
-    if (
-      !message?.date ||
-      !message.cancellationPayload ||
-      Math.floor(new Date(message.date).getTime() / 1000) !== planned
-    )
-      throw new ConflictException(
-        'The original scheduled message cannot be verified.',
-      );
-    return { id, date: message.date, payload: message.cancellationPayload };
-  });
-}
 
 @Injectable()
 export class TelegramLegacyWithdrawalService {
@@ -90,7 +61,7 @@ export class TelegramLegacyWithdrawalService {
     const { workspaceId } = await this.workspace.requireWorkspaceRole(userId, [
       WorkspaceRole.owner,
     ]);
-    const approvalDigest = digest([
+    const approvalDigest = withdrawalDigest([
       workspaceId,
       channelId,
       postId,
@@ -113,6 +84,7 @@ export class TelegramLegacyWithdrawalService {
       postId,
       approvalDigest,
       input,
+      (post, saved) => this.preflight(post, saved),
     );
     if (resumed) return resumed;
 
@@ -131,20 +103,7 @@ export class TelegramLegacyWithdrawalService {
     const savedTarget = savedBotApiConversionTarget(
       post.botApiConversionIntent,
     );
-    await preflightBotApiConversion(
-      post,
-      post.telegramChannel,
-      (await this.sources.sourcesForChannel(workspaceId, channelId)).filter(
-        (source) => source.sourceId === savedTarget.sourceId,
-      ),
-      this.access,
-      this.presentation,
-      {
-        text: savedTarget.text,
-        media: savedTarget.mediaItems,
-        savedIntent: savedTarget,
-      },
-    );
+    await this.preflight(post, savedTarget);
 
     const target = legacyBotTarget(post, savedTarget);
     const owner = `native-cancel:operator:${randomUUID()}`;
@@ -154,19 +113,6 @@ export class TelegramLegacyWithdrawalService {
       operatorWithdrawal: { ...preview, approvedBy: userId },
       claimedRevision: claimedRevision.toISOString(),
       outcome: 'PREPARED',
-    };
-    const dispatching = { ...prepared, outcome: 'DISPATCHING' };
-    const transition = async (
-      before: Prisma.InputJsonObject,
-      after: Prisma.InputJsonObject,
-    ) => {
-      const result =
-        await this.prisma.telegramManagedPostLegacyWithdrawal.updateMany({
-          where: { postId, owner, evidence: { equals: before } },
-          data: { evidence: after },
-        });
-      if (result.count !== 1)
-        throw new ConflictException('The withdrawal journal changed.');
     };
     const exactSchedule: Prisma.TelegramManagedPostWhereInput = {
       ...eligible,
@@ -184,98 +130,74 @@ export class TelegramLegacyWithdrawalService {
       updatedAt: claimedRevision,
       botApiConversionIntent: { equals: savedTarget },
     };
-    let acknowledged: Prisma.InputJsonObject | undefined;
-    try {
-      await this.mtproto.deleteScheduledPost({
-        ...this.access.accountCredentials(account),
-        channel,
-        messageIds: post.telegramScheduledMessageIds,
-        scheduleAt: deadline,
-        beforeDelete: async () => {
-          await this.prisma.$transaction(async (tx) => {
-            const claim = await tx.telegramManagedPost.updateMany({
-              where: {
-                ...exactSchedule,
-                updatedAt: post.updatedAt,
-                deliveryClaimOwner: input.expectedClaim,
-                botApiConversionIntent: { equals: savedTarget },
-                legacyWithdrawal: { is: null },
-              },
-              data: { deliveryClaimOwner: owner, updatedAt: claimedRevision },
-            });
-            if (claim.count !== 1)
-              throw new ConflictException(
-                'The legacy cancellation claim changed.',
-              );
-            await tx.telegramManagedPostLegacyWithdrawal.create({
-              data: { postId, owner, evidence: prepared },
-            });
-            await this.revisions.createManagedPostRevision(
-              tx,
-              post,
-              'before_update',
-              userId,
-            );
-          });
-        },
-        verifyBeforeDelete: (queue) => {
-          const snapshot = originalSnapshot(
-            queue,
-            post.telegramScheduledMessageIds,
-            deadline.getTime() / 1000,
-          );
-          if (digest(snapshot) !== digest(preview.original))
-            throw new ConflictException(
-              'The original Telegram snapshot changed before deletion.',
-            );
-        },
-        operatorWithdrawal: {
-          telegramUserId: preview.telegramUserId,
-          markDispatching: () => transition(prepared, dispatching),
-          markNotDispatched: () => transition(dispatching, prepared),
-          recordDeletionAck: async () => {
-            const receipt = {
-              ...prepared,
-              outcome: 'ACKED',
-              receipt: {
-                peer: preview.telegramChatId,
-                scheduledIds: post.telegramScheduledMessageIds,
-                receivedAt: new Date().toISOString(),
-                sentMessagesPresent: false,
-              },
-            };
-            await transition(dispatching, receipt);
-            acknowledged = receipt;
-          },
-        },
-      });
-    } catch (error) {
-      if (error instanceof ScheduledCancellationRejected)
-        await transition(dispatching, {
-          ...prepared,
-          outcome: 'REJECTED',
-          receipt: {
-            code: 'CHAT_ADMIN_REQUIRED',
-            receivedAt: new Date().toISOString(),
-          },
-        });
-      throw new ConflictException(
-        'Telegram withdrawal could not be confirmed. Verify the retained claim and intent.',
-      );
-    }
-
-    if (!acknowledged)
-      throw new ConflictException(
-        'The withdrawal has no durable acknowledgement.',
-      );
-    return projectLegacyWithdrawal(
-      this.prisma,
+    return dispatchPreparedLegacyWithdrawal(this.prisma, this.mtproto, {
       post,
-      deadline,
-      owned,
       owner,
-      acknowledged,
+      owned,
+      claimedRevision,
+      deadline,
+      prepared,
       target,
+      original: preview.original,
+      approvedFingerprint: preview.approvedFingerprint,
+      telegramUserId: preview.telegramUserId,
+      telegramChatId: preview.telegramChatId,
+      credentials: this.access.accountCredentials(account),
+      channel,
+      beforeDelete: async () => {
+        await this.prisma.$transaction(async (tx) => {
+          const claim = await tx.telegramManagedPost.updateMany({
+            where: {
+              ...exactSchedule,
+              updatedAt: post.updatedAt,
+              deliveryClaimOwner: input.expectedClaim,
+              botApiConversionIntent: { equals: savedTarget },
+              legacyWithdrawal: { is: null },
+            },
+            data: { deliveryClaimOwner: owner, updatedAt: claimedRevision },
+          });
+          if (claim.count !== 1)
+            throw new ConflictException(
+              'The legacy cancellation claim changed.',
+            );
+          await tx.telegramManagedPostLegacyWithdrawal.create({
+            data: { postId, owner, evidence: prepared },
+          });
+          await this.revisions.createManagedPostRevision(
+            tx,
+            post,
+            'before_update',
+            userId,
+          );
+        });
+      },
+    });
+  }
+
+  private async preflight(
+    post: Prisma.TelegramManagedPostGetPayload<{
+      include: {
+        telegramChannel: { select: { telegramChatId: true; username: true } };
+      };
+    }>,
+    savedTarget: ReturnType<typeof savedBotApiConversionTarget>,
+  ) {
+    await preflightBotApiConversion(
+      post,
+      post.telegramChannel,
+      (
+        await this.sources.sourcesForChannel(
+          post.workspaceId,
+          post.telegramChannelId,
+        )
+      ).filter((source) => source.sourceId === savedTarget.sourceId),
+      this.access,
+      this.presentation,
+      {
+        text: savedTarget.text,
+        media: savedTarget.mediaItems,
+        savedIntent: savedTarget,
+      },
     );
   }
 
@@ -366,7 +288,7 @@ export class TelegramLegacyWithdrawalService {
     );
     const expectedClaim = post.deliveryClaimOwner;
     const expectedRevision = post.updatedAt.toISOString();
-    const approvedFingerprint = digest([
+    const approvedFingerprint = withdrawalDigest([
       post.sourceId,
       account.telegramUserId,
       channel.telegramChatId,
@@ -383,7 +305,7 @@ export class TelegramLegacyWithdrawalService {
       telegramChatId: post.telegramChannel.telegramChatId,
       scheduledAt: post.scheduledAt.toISOString(),
       publicationSlotId: post.publicationSlotId,
-      approvalDigest: digest([
+      approvalDigest: withdrawalDigest([
         workspaceId,
         channelId,
         postId,

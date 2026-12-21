@@ -12,6 +12,7 @@ import {
   legacyBotTarget,
   projectLegacyWithdrawal,
 } from './telegram-legacy-withdrawal-projection';
+import { dispatchPreparedLegacyWithdrawal } from './telegram-legacy-withdrawal-dispatch';
 import type { TelegramLegacyWithdrawalDto } from './telegram-legacy-withdrawal.dto';
 
 function object(
@@ -31,6 +32,14 @@ export async function resumeLegacyWithdrawal(
   postId: string,
   approvalDigest: string,
   input: TelegramLegacyWithdrawalDto,
+  preflight: (
+    post: Prisma.TelegramManagedPostGetPayload<{
+      include: {
+        telegramChannel: { select: { telegramChatId: true; username: true } };
+      };
+    }>,
+    saved: ReturnType<typeof savedBotApiConversionTarget>,
+  ) => Promise<void>,
 ) {
   const post = await prisma.telegramManagedPost.findFirst({
     where: { workspaceId, telegramChannelId: channelId, id: postId },
@@ -49,6 +58,10 @@ export async function resumeLegacyWithdrawal(
     !post.telegramChannel.telegramChatId ||
     !evidence ||
     review?.approvalDigest !== approvalDigest ||
+    review.postId !== postId ||
+    review.expectedClaim !== input.expectedClaim ||
+    review.expectedRevision !== input.expectedRevision ||
+    review.approvedFingerprint !== input.approvedFingerprint ||
     evidence.absenceVerified ||
     evidence.claimedRevision !== post.updatedAt.toISOString() ||
     post.deliveryClaimOwner !== journal.owner ||
@@ -97,37 +110,16 @@ export async function resumeLegacyWithdrawal(
     botApiConversionIntent: { equals: saved },
   };
 
-  if (evidence.outcome === 'PREPARED') {
-    // Deleting this exact PREPARED journal races the transport's PREPARED -> DISPATCHING CAS.
-    await prisma.$transaction(async (tx) => {
-      const removed = await tx.telegramManagedPostLegacyWithdrawal.deleteMany({
-        where: { postId, owner: journal.owner, evidence: { equals: evidence } },
-      });
-      if (removed.count !== 1)
-        throw new ConflictException(
-          'The withdrawal may already be in progress.',
-        );
-      const restored = await tx.telegramManagedPost.updateMany({
-        where: owned,
-        data: {
-          deliveryClaimOwner: input.expectedClaim,
-          updatedAt: new Date(),
-        },
-      });
-      if (restored.count !== 1)
-        throw new ConflictException(
-          'The original cancellation claim could not be restored.',
-        );
-    });
-    return { postId, state: 'PREDELETE_RESTORED' as const };
-  }
-
   const receipt = object(evidence.receipt);
   if (
-    evidence.outcome !== 'ACKED' ||
-    receipt?.peer !== post.telegramChannel.telegramChatId ||
-    receipt.sentMessagesPresent !== false ||
-    !isDeepStrictEqual(receipt.scheduledIds, post.telegramScheduledMessageIds)
+    evidence.outcome !== 'PREPARED' &&
+    (evidence.outcome !== 'ACKED' ||
+      receipt?.peer !== post.telegramChannel.telegramChatId ||
+      receipt.sentMessagesPresent !== false ||
+      !isDeepStrictEqual(
+        receipt.scheduledIds,
+        post.telegramScheduledMessageIds,
+      ))
   )
     throw new ConflictException(
       'The withdrawal has no exact acknowledgement and remains fenced.',
@@ -140,10 +132,31 @@ export async function resumeLegacyWithdrawal(
   );
   if (account.telegramUserId !== input.expectedTelegramUserId)
     throw new ConflictException('The original Telegram sender changed.');
+  const credentials = access.accountCredentials(account);
+  const channel = access.mtprotoChannelReference(post.telegramChannel);
+  if (evidence.outcome === 'PREPARED') {
+    await preflight(post, saved);
+    return dispatchPreparedLegacyWithdrawal(prisma, mtproto, {
+      post,
+      owner: journal.owner,
+      owned,
+      claimedRevision: post.updatedAt,
+      deadline,
+      prepared: evidence,
+      target,
+      original: review.original,
+      approvedFingerprint: input.approvedFingerprint,
+      telegramUserId: input.expectedTelegramUserId,
+      telegramChatId: post.telegramChannel.telegramChatId,
+      credentials,
+      channel,
+    });
+  }
+
   const queue = await mtproto
     .getScheduledHistory({
-      ...access.accountCredentials(account),
-      channel: access.mtprotoChannelReference(post.telegramChannel),
+      ...credentials,
+      channel,
       expectedTelegramUserId: input.expectedTelegramUserId,
       requireDeletionAccess: true,
     })

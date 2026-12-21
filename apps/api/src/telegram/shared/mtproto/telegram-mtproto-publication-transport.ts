@@ -301,7 +301,7 @@ export class TelegramMtprotoPublicationTransport {
           (await client.getInputEntity(params.channelRef as string));
         if (params.operatorWithdrawal) {
           const user = await client.getMe();
-          if (!params.beforeDelete || !params.verifyBeforeDelete || !params.scheduleAt ||
+          if (!params.verifyBeforeDelete || !params.scheduleAt ||
               !resolved || !(user instanceof Api.User) ||
               user.id.toString() !== params.operatorWithdrawal.telegramUserId ||
               (!resolved.channel.isCreator && !resolved.channel.adminRights?.deleteMessages)) {
@@ -313,20 +313,18 @@ export class TelegramMtprotoPublicationTransport {
           await params.beforeDelete();
           checkpoint();
         }
-        await params.operatorWithdrawal?.markDispatching();
-        try {
-          if (params.verifyBeforeDelete) {
-            const queue = await this.readScheduledHistory(
-              client,
-              peer,
-              params.messageIds,
-            );
-            params.verifyBeforeDelete(queue);
-            checkpoint();
-          }
-        } catch (error) {
-          await params.operatorWithdrawal?.markNotDispatched();
-          throw error;
+        if (params.verifyBeforeDelete) {
+          const queue = await this.readScheduledHistory(
+            client,
+            peer,
+            params.messageIds,
+          );
+          params.verifyBeforeDelete(queue);
+          checkpoint();
+        }
+        if (params.operatorWithdrawal) {
+          await params.operatorWithdrawal.markDispatching();
+          checkpoint();
         }
         let result: Api.TypeUpdates;
         try {
@@ -338,7 +336,7 @@ export class TelegramMtprotoPublicationTransport {
           );
         } catch (error) {
           // A channel-wide permission rejection proves this deletion did not run.
-          if (params.beforeDelete && error instanceof ChatAdminRequiredError)
+          if ((params.beforeDelete || params.operatorWithdrawal) && error instanceof ChatAdminRequiredError)
             throw new ScheduledCancellationRejected();
           throw error;
         }

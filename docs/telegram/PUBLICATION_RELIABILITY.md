@@ -150,11 +150,17 @@ slot. The audit survives projection.
 After a failed readback or interrupted projection, an owner can repeat the
 same approved POST for an `ACKED` journal. It verifies the original account
 and reads the queue. It never issues another DELETE. A `PREPARED` journal
-proves local admission stopped before dispatch. Repeating the approved POST
-can restore the original blocking claim and returns `PREDELETE_RESTORED`.
-Any later withdrawal needs a new revision and approval. A `DISPATCHING`
-journal can contain an uncertain Telegram mutation and remains fenced.
+stays resumable under the operator claim, including during the final queue
+read. Repeating the approved POST revalidates the original sender, snapshot
+and future slot. An atomic transition to `DISPATCHING` fences every competing
+attempt immediately before DELETE. The original legacy claim stays retired.
+A `DISPATCHING` journal can contain an uncertain mutation and remains fenced.
 A definitive channel-wide rejection is recorded separately.
+
+Scheduled import checks the durable withdrawal journal after reading existing
+posts. Evidence blocks import only in the same workspace and channel for the
+same Telegram account, scheduled message ID and date, including when a stale
+queue snapshot arrives after Bot API projection cleared the local native IDs.
 
 Missing-schedule sync compares the native schedule, sender, revision, IDs and
 unclaimed state it observed before writing. Run the compatible sync and Bot
