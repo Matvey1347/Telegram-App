@@ -4,7 +4,7 @@ title: Проводки и счета: запрет переноса между 
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 333
 depends: [331]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-02, backend-04
@@ -36,3 +36,7 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Итог
+
+Уже влито до старта задачи в #1252 (c64e8bfb6): `transactions.service.ts` отклоняет перенос проводки на счёт другой валюты, `validateOpeningBalance` вызывается и при создании, и при обновлении счёта. Регрессионные тесты есть в `transactions-exchange-rate.spec.ts` (USD→PLN отказ, USD→USD успех) и `accounts.service.spec.ts` (отрицательная сумма и сумма без участника). Затронутые тесты зелёные (jest --maxWorkers=2). Нового кода нет.
