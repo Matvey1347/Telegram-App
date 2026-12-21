@@ -4,7 +4,7 @@ title: Зависимости production: оставшиеся critical-груп
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 352
 depends: [351]
 links: аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01
