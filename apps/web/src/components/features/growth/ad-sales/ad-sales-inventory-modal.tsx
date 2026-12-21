@@ -115,6 +115,7 @@ export function AdSalesInventoryModal({
                 />
               ) : (
                 <MultiSelect
+                  compactSelectedAfter={1}
                   value={selectedChannelIds}
                   onChange={(channelIds) => {
                     if (maxSelectedChannels && channelIds.length > maxSelectedChannels) {
