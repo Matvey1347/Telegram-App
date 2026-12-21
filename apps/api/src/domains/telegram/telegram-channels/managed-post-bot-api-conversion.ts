@@ -123,9 +123,7 @@ export async function preflightBotApiConversion(
       if (verified)
         return {
           source,
-          ...(preserveLongPhotoCaption && {
-            publishMode: 'RICH_MESSAGE' as const,
-          }),
+          richPhoto: preserveLongPhotoCaption ? media[0] : undefined,
         };
     }
   }

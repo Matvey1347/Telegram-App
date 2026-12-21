@@ -1,3 +1,4 @@
+import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import {
@@ -746,9 +747,15 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     await db.postGroup.delete({ where: { id: group.id } });
   });
 
-  it('sends one Rich Message on the accepted slot after interruption at the cancellation ACK commit', async () => {
+  const richOutcomes = ['accepted', 'rejected'] as const;
+  it.each(richOutcomes)('Rich Message restart (%s)', async (outcome) => {
+    const accepted = outcome === 'accepted';
+    const status = accepted ? 'PUBLISHED' : 'FAILED';
+    const journalStatus = accepted ? 'ACKED' : 'BLOCKED';
+    const messageIds = accepted ? ['1004'] : [];
     const scheduledAt = new Date(Date.now() + 300_000);
-    const photo = 'https://example.com/photo.jpg';
+    const originalPhoto = 'https://example.com/photo.jpg';
+    const photo = 'https://storage.example.com/telegram/photo.jpg';
     const mediaItems = [{ kind: 'PHOTO', url: photo }];
     const plainCaption = 'Ж'.repeat(4096);
     const caption = `**${plainCaption}**`;
@@ -785,8 +792,8 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         scheduledAt,
         publicationSlotId,
         text: plainCaption,
-        mediaItems,
-        imageUrls: [photo],
+        mediaItems: [{ kind: 'PHOTO', url: originalPhoto }],
+        imageUrls: [originalPhoto],
         publishMode: 'MEDIA_WITH_CAPTION',
         captionLengthMaxUsed: 4096,
         sourceType: 'MTPROTO',
@@ -809,9 +816,10 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       },
     });
     const nativeDelete = jest.fn(async () => {
-      const pendingPost = await secondDb.telegramManagedPost.findUniqueOrThrow({
-        where: { id: postId },
-      });
+      const pendingPost =
+        await secondDb.telegramManagedPost.findUniqueOrThrow({
+          where: { id: postId },
+        });
       expect(pendingPost.deliveryClaimOwner).toMatch(/^native-cancel:/);
       expect(pendingPost).toMatchObject({
         text: plainCaption,
@@ -820,6 +828,8 @@ integration('Publication durable ownership with real PostgreSQL', () => {
           sourceId: 'bot',
           text: caption,
           publishMode: 'RICH_MESSAGE',
+          mediaItems,
+          imageUrls: [photo],
         },
       });
       remoteAcknowledged = true;
@@ -849,9 +859,18 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       .fn()
       .mockResolvedValue({ id: 'original' });
     conversion['accountCredentials'] = jest.fn().mockReturnValue({});
-    conversion['isProductionDeliveryRuntime'] = jest.fn().mockReturnValue(true);
-    conversion['checkBotPublishingAccess'] = jest.fn().mockResolvedValue(true);
+    conversion['isProductionDeliveryRuntime'] = jest
+      .fn()
+      .mockReturnValue(true);
+    conversion['checkBotPublishingAccess'] = jest
+      .fn()
+      .mockResolvedValue(true);
     conversion['createManagedPostRevision'] = jest.fn();
+    conversion['telegramManagedPostMediaStorageService'].prepareRichPhoto =
+      jest.fn().mockResolvedValue({
+        imageUrls: [photo],
+        mediaItems,
+      });
 
     await expect(
       conversion.updateManagedPost(userId, channelId, postId, {
@@ -870,6 +889,16 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         status: 'PUBLISHING',
         scheduledAt,
       });
+      if (!accepted) {
+        throw new TelegramBotApiError(
+          'Bad Request: rich message rejected',
+          'PERMANENT',
+          {
+            errorCode: 400,
+            explicitRejected: true,
+          },
+        );
+      }
       return { message_id: 1004 };
     });
     const publisher = new TelegramManagedPostPublisherService(
@@ -890,8 +919,12 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       ),
       { createManagedPostRevision: () => Promise.resolve() } as never,
       {} as never,
-      { persistMediaUrls: () => ({ imageUrls: [photo], mediaItems }) } as never,
-      { restoreCustomEmojiAfterBotDelivery: () => Promise.resolve() } as never,
+      {
+        persistMediaUrls: () => ({ imageUrls: [photo], mediaItems }),
+      } as never,
+      {
+        restoreCustomEmojiAfterBotDelivery: () => Promise.resolve(),
+      } as never,
       {} as never,
     );
     const dispatcher = new TelegramManagedPostDeliveryDispatcherService(
@@ -947,12 +980,12 @@ integration('Publication durable ownership with real PostgreSQL', () => {
             where: { id: postId },
           }),
         ).toMatchObject({
-          status: 'PUBLISHED',
+          status,
           publishMode: 'RICH_MESSAGE',
           publicationSlotId,
-          telegramMessageIds: ['1004'],
+          telegramMessageIds: messageIds,
           deliveryClaimOwner: null,
-          publishedAt: scheduledAt,
+          publishedAt: accepted ? scheduledAt : null,
         });
       });
       await expect(
@@ -967,8 +1000,10 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       rich_message: { html: `<img src="${photo}"/>\n<b>${plainCaption}</b>` },
     });
     expect(
-      await db.telegramManagedPostSendOperation.findMany({ where: { postId } }),
-    ).toMatchObject([{ ordinal: 0, status: 'ACKED', messageIds: ['1004'] }]);
+      await db.telegramManagedPostSendOperation.findMany({
+        where: { postId },
+      }),
+    ).toMatchObject([{ ordinal: 0, status: journalStatus, messageIds }]);
   });
 
   it('keeps the native cancellation ACK across a failed reset transaction', async () => {

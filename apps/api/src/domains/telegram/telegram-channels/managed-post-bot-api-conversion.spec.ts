@@ -88,7 +88,17 @@ function fixture(caption?: string) {
   service['isProductionDeliveryRuntime'] = jest.fn().mockReturnValue(true);
   service['checkBotPublishingAccess'] = checkBotPublishingAccess;
   service['cancelScheduledManagedPost'] = cancelScheduledManagedPost;
+  const stablePhotoUrl = 'https://storage.example.com/telegram/photo.jpg';
+  const preparedMedia = {
+    imageUrls: [stablePhotoUrl],
+    mediaItems: [{ kind: 'PHOTO', url: stablePhotoUrl }],
+  };
+  const prepareRichPhoto = jest.fn().mockResolvedValue(preparedMedia);
+  service['telegramManagedPostMediaStorageService'].prepareRichPhoto =
+    prepareRichPhoto;
   return {
+    prepareRichPhoto,
+    preparedMedia,
     checkBotPublishingAccess,
     cancelScheduledManagedPost,
     prisma,
@@ -213,22 +223,39 @@ it('retains the native schedule when the posting bot cannot be verified', async 
 
 it('persists Rich Message for a single photo with a long native caption', async () => {
   const caption = 'Ж'.repeat(4096);
-  const { convert, post, prisma, writes } = fixture(caption);
+  const { convert, post, prisma, writes, preparedMedia } = fixture(caption);
   prisma.telegramManagedPost.findFirst
     .mockReset()
     .mockResolvedValueOnce({ ...post, captionLengthMaxUsed: 4096 })
     .mockResolvedValue(null);
   await expect(convert()).resolves.toMatchObject({
     text: caption,
-    imageUrls: post.imageUrls,
+    ...preparedMedia,
     publicationSlotId: post.publicationSlotId,
     scheduledAt: post.scheduledAt,
     publishMode: 'RICH_MESSAGE',
     scheduleMode: 'LOCAL',
   });
   expect(writes[0].data).toMatchObject({
-    botApiConversionIntent: { sourceId: 'bot', publishMode: 'RICH_MESSAGE' },
+    botApiConversionIntent: {
+      sourceId: 'bot',
+      publishMode: 'RICH_MESSAGE',
+      ...preparedMedia,
+    },
   });
+});
+
+it('leaves the native schedule untouched when its Rich Message photo cannot be prepared', async () => {
+  const { convert, post, prepareRichPhoto, deleteScheduledPost, writes } =
+    fixture('Ж'.repeat(2048));
+  prepareRichPhoto.mockRejectedValue(new Error('Photo could not be prepared'));
+  await expect(convert()).rejects.toThrow('Photo could not be prepared');
+  expect(prepareRichPhoto).toHaveBeenCalledWith({
+    kind: 'PHOTO',
+    url: post.imageUrls[0],
+  });
+  expect(deleteScheduledPost).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
 });
 
 it.each([

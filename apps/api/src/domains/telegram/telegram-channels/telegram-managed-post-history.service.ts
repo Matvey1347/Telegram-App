@@ -458,6 +458,11 @@ export class TelegramManagedPostHistoryService {
         );
       }
       if (conversion) {
+        const richMedia =
+          conversion.richPhoto &&
+          (await this.telegramManagedPostMediaStorageService.prepareRichPhoto(
+            conversion.richPhoto,
+          ));
         const acknowledged =
           await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
             workspaceId,
@@ -466,11 +471,9 @@ export class TelegramManagedPostHistoryService {
             {
               target: {
                 sourceId: localBotSource.sourceId,
-                ...(conversion.publishMode && {
-                  publishMode: conversion.publishMode,
-                }),
                 ...(dto.text != null && { text: dto.text }),
                 ...nextMedia,
+                ...(richMedia && { ...richMedia, publishMode: 'RICH_MESSAGE' }),
               },
               recordRevision: () =>
                 this.telegramManagedPostRevisionStore.createManagedPostRevision(
