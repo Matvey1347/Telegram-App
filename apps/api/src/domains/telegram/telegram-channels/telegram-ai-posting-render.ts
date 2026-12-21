@@ -21,7 +21,7 @@ function escapeHtml(value: string) {
 
 function replaceGeneratedLinks(
   text: string,
-  render: (label: string, url: string) => string,
+  replace: (label: string, url: string | null, markup: string) => string,
 ): string {
   const opening = /(?<!!)\[([^\[\]\n]+)\]\(/g;
   let output = '';
@@ -37,11 +37,10 @@ function replaceGeneratedLinks(
       if (text[end] === ')') depth--;
       if (depth === 0) break;
     }
-    const label = match[1];
-    const url = text.slice(start, end);
+    const url = depth === 0 ? text.slice(start, end) : null;
     output += text.slice(cursor, match.index);
-    output += depth === 0 && /^(?:https?|tg):\/\//i.test(url) ? render(label, url) : label;
     cursor = end + Number(depth === 0);
+    output += replace(match[1], url, text.slice(match.index, cursor));
     opening.lastIndex = cursor;
   }
   return output + text.slice(cursor);
@@ -58,6 +57,7 @@ function renderInline(source: string, tokens: string[] = []): string {
     (tag) => tag.replace(/['’ʼ]/gu, ''),
   );
   value = replaceGeneratedLinks(value, (label, rawUrl) => {
+    if (!rawUrl || !/^(?:https?|tg):\/\//i.test(rawUrl)) return label;
     try {
       const url = new URL(rawUrl);
       if (!url.hostname || url.username || url.password) return label;
@@ -228,6 +228,25 @@ export function validateTelegramAiPostingCaption(
   return { valid: errors.length === 0, errors, length: visible.length };
 }
 
+function formatArticleAlternatives(body: string) {
+  const links: string[] = [];
+  const protectedBody = replaceGeneratedLinks(body, (_label, _url, markup) => {
+    const index = links.push(markup) - 1;
+    return `\uE000${index}\uE001`;
+  });
+  const opensBold = (option: string) => ((option.match(/\*\*/g)?.length ?? 0) % 2) === 1;
+  const alternatives = protectedBody.replace(
+    /(?:([:;]|[?!](?=[ \t]*\n))[ \t\n]*|^[ \t]*)((?:\*\*)?[АA](?:\*\*)?)(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n][;\n \t]*((?:\*\*)?[БB](?:\*\*)?)(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
+    (_pair, before: string | undefined, aLabel: string, a: string, bLabel: string, b: string) => {
+      const firstOption = `${aLabel.replace('A', 'А')} — ${a.trimEnd()}`;
+      const secondOption = `${bLabel.replace('B', 'Б')} — ${b}`;
+      const splitBold = opensBold(firstOption) && opensBold(secondOption) ? '**' : '';
+      return `${before ? `${before}\n` : ''}${firstOption}${splitBold}\n${splitBold}${secondOption}`;
+    },
+  );
+  return alternatives.replace(/\uE000(\d+)\uE001/g, (token, index: string) => links[Number(index)] ?? token);
+}
+
 export function formatTelegramAiPostingArticle(title: string, text: string) {
   const cleanTitle = telegramAiPostingVisibleText(renderTelegramAiPostingText(title, {}))
     .replace(/[\s*]+/gu, ' ').trim();
@@ -242,12 +261,8 @@ export function formatTelegramAiPostingArticle(title: string, text: string) {
   const inlineLead = inline && comparableTitle && normalized(inline.title) === comparableTitle ? inline : null;
   const body = inlineLead
     ? [inlineLead.body, ...rest].join('\n')
-    : comparableTitle && normalized(first) === comparableTitle ? rest.join('\n').trimStart() : cleanedText;
-  const alternatives = body.replace(
-    /(?:([:;]|[?!](?=[ \t]*\n))[ \t\n]*|^[ \t]*)((?:\*\*)?[АA](?:\*\*)?)(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n;]+)[;\n][;\n \t]*((?:\*\*)?[БB](?:\*\*)?)(?:[ \t]+[—–-][ \t]+|[ \t]*\n[ \t]*)([^\n]+)/gmu,
-    (_pair, before: string | undefined, aLabel: string, a: string, bLabel: string, b: string) =>
-      `${before ? `${before}\n` : ''}${aLabel.replace('A', 'А')} — ${a.trimEnd()}\n${bLabel.replace('B', 'Б')} — ${b}`,
-  );
+    : comparableTitle && !first.includes('](') && normalized(first) === comparableTitle ? rest.join('\n').trimStart() : cleanedText;
+  const alternatives = formatArticleAlternatives(body);
   if (inlineLead) {
     return `**${inlineLead.emoji ? `${inlineLead.emoji} ` : ''}${inlineLead.title}** ${alternatives}`;
   }

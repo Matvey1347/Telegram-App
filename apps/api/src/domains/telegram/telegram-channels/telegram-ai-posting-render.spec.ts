@@ -44,10 +44,18 @@ describe('Telegram AI posting renderer', () => {
   it.each([
     ['**A** — License; **B** — Subscribe.', '<b>А</b> — License\n<b>Б</b> — Subscribe.'],
     ['**A — License**; **B — Subscribe.**', '<b>А — License</b>\n<b>Б — Subscribe.</b>'],
+    ['**A — License; B — Subscribe.**', '<b>А — License</b>\n<b>Б — Subscribe.</b>'],
+    ['A — [A](https://example.com/options;2026); B — [B](tg://user?id=42).', 'А — <a href="https://example.com/options;2026">A</a>\nБ — <a href="tg://user?id=42">B</a>.'],
   ])('preserves authored bold spans in adjacent A/B options: %s', (options, expected) => {
     const article = formatTelegramAiPostingArticle('Choose a plan', `Choices?\n\n${options}`);
     expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
       .toBe(`<b>Choose a plan</b>\n\nChoices?\n${expected}`);
+  });
+
+  it('preserves a linked first line that matches the article title', () => {
+    const article = formatTelegramAiPostingArticle('Вибір', '[Вибір](https://example.com/Research_(2026)).\n\nДеталі.');
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
+      .toBe('<b>Вибір</b>\n\n<a href="https://example.com/Research_%282026%29">Вибір</a>.\n\nДеталі.');
   });
 
   it('keeps a multiword hashtag intact in the ending', () => {
