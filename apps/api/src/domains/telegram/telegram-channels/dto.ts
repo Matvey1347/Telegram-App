@@ -303,6 +303,8 @@ export class TelegramChannelSelectQueryDto {
 }
 
 export class UpdateTelegramManagedPostDto {
+  /** Keeps the existing publication time and slot. Send as a standalone patch. */
+  @IsOptional() @IsBoolean() convertNativeScheduleToBotApi?: boolean;
   @IsOptional() @IsString() title?: string;
   @IsOptional() @IsString() text?: string | null;
   @IsOptional() @IsArray() @IsString({ each: true }) imageUrls?: string[];
