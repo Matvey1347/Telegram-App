@@ -1,6 +1,7 @@
-import { scheduledCancellationIdentity } from './telegram-scheduled-cancellation-identity';
+import { scheduledCancellationSnapshot } from './telegram-scheduled-cancellation-identity';
 import {
   assertScheduledCancellationAck,
+  assertOperatorScheduledWithdrawalAck,
   ScheduledCancellationRejected,
 } from './telegram-scheduled-cancellation-ack';
 import {
@@ -25,6 +26,7 @@ import {
 import {
   type StoredTelegramChannelReference,
   type TelegramScheduledMessage,
+  type TelegramOperatorScheduledWithdrawal,
   type TelegramManagedPostHistory,
 } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
@@ -280,12 +282,13 @@ export class TelegramMtprotoPublicationTransport {
     scheduleAt?: Date;
     beforeDelete?: () => Promise<void>;
     verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
+    operatorWithdrawal?: TelegramOperatorScheduledWithdrawal;
   }) {
     return withTelegramPublicationDeadline({
       timeoutMs: 60_000,
       scheduleAt: params.scheduleAt,
       create: (signal) =>
-        params.beforeDelete
+        params.beforeDelete || params.operatorWithdrawal
           ? this.context.createClient(params, signal, true)
           : this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
@@ -296,6 +299,15 @@ export class TelegramMtprotoPublicationTransport {
         const peer =
           resolved?.peer ||
           (await client.getInputEntity(params.channelRef as string));
+        if (params.operatorWithdrawal) {
+          const user = await client.getMe();
+          if (!params.beforeDelete || !params.verifyBeforeDelete || !params.scheduleAt ||
+              !resolved || !(user instanceof Api.User) ||
+              user.id.toString() !== params.operatorWithdrawal.telegramUserId ||
+              (!resolved.channel.isCreator && !resolved.channel.adminRights?.deleteMessages)) {
+            throw new Error('The original Telegram administrator could not be verified.');
+          }
+        }
         checkpoint();
         if (params.beforeDelete) {
           await params.beforeDelete();
@@ -324,7 +336,15 @@ export class TelegramMtprotoPublicationTransport {
             throw new ScheduledCancellationRejected();
           throw error;
         }
-        if (params.scheduleAt)
+        if (params.operatorWithdrawal) {
+          assertOperatorScheduledWithdrawalAck(result, peer, params.messageIds);
+          await params.operatorWithdrawal.recordDeletionAck();
+          checkpoint();
+          const queue = await this.readScheduledHistory(client, peer);
+          if (queue.some((message) => params.messageIds.includes(message.id)))
+            throw new Error('Telegram still lists an original scheduled ID after deletion.');
+          checkpoint();
+        } else if (params.scheduleAt)
           assertScheduledCancellationAck(
             result,
             peer,
@@ -532,11 +552,11 @@ export class TelegramMtprotoPublicationTransport {
       cancellationIdentityForIds && new Set(cancellationIdentityForIds);
     return completeTelegramScheduledMessages(result).map((message) => {
       const scheduled = this.serializeManagedPostMessage(message, true);
-      if (identityIds?.has(scheduled.id))
-        scheduled.cancellationIdentity = scheduledCancellationIdentity(
-          message,
-          peer,
-        );
+      if (identityIds?.has(scheduled.id)) {
+        const snapshot = scheduledCancellationSnapshot(message, peer);
+        scheduled.cancellationIdentity = snapshot?.identity;
+        scheduled.cancellationPayload = snapshot?.payload;
+      }
       return scheduled;
     });
   }

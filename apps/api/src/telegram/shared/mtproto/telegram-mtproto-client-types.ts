@@ -37,6 +37,7 @@ export type ResolvedStoredTelegramChannel = {
 
 export type TelegramScheduledMessage = {
   cancellationIdentity?: string;
+  cancellationPayload?: string;
   id: string;
   text: string;
   html: string;
@@ -113,3 +114,8 @@ export type TelegramLongLike =
       toString(): string;
       constructor?: { name?: string };
     };
+
+export type TelegramOperatorScheduledWithdrawal = {
+  telegramUserId: string;
+  recordDeletionAck: () => Promise<void>;
+};

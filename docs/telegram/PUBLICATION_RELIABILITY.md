@@ -121,6 +121,34 @@ A different reader's queue, partial ID matches and absence from bounded history
 do not establish this. Keep the claim fenced until an audited reconciliation
 resolves the recorded outcome.
 
+For owner-approved withdrawal of an exact visible legacy original, use
+`GET /api/telegram-channels/:channelId/managed-posts/:postId/operator-legacy-withdrawal`
+to obtain the sender, Telegram payload, schedule, slot, revision and approval
+digest. Verify the original account's Telegram user ID independently of a
+current login if the integration was reauthorized. Add only the reviewed
+digest to the deployment's `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS` list.
+With an empty list the operator endpoint admits zero withdrawals.
+
+The owner then sends a POST to the same route with `expectedClaim`,
+`expectedRevision`, `expectedTelegramUserId` and `approvedFingerprint`.
+A changed tuple requires a new review. The owner authorization and the
+approval digest cover only one ordinary first-party post. The transaction
+fences that exact claim and stores the approved Telegram snapshot, the Bot
+payload and a local revision. The isolated MTProto connection verifies the
+original administrator and rereads the full scheduled payload immediately
+before its one deletion request. Telegram's version limitation still applies.
+
+A positive exact-channel ACK for the complete original ID set with no
+`sent_messages` is recorded before an absence read on the same connection.
+A competing old DELETE can remove those same native IDs first, in which
+case the new attempt needs its own exact ACK to proceed. It cannot change
+the local claim or delete a later Bot API delivery. Both the exact ACK and
+absence are required before the application atomically opens Bot API at
+the original future deadline and slot. The audit survives projection.
+Timeout, conflicting updates, incomplete ACK, or a failed absence read
+leave the claim and evidence fenced. A definitive channel-wide rejection
+is recorded as a rejection and requires operator reconciliation.
+
 Per-post claims and a dispatch context fence replace whole-batch waiting.
 A 30-second dispatch deadline aborts the transport and fences preparation that
 resumes later. Fencing is rechecked after the database ownership read and before

@@ -70,11 +70,24 @@ export function pendingBotApiConversion(post: TelegramManagedPost): {
     !intent ||
     typeof intent !== 'object' ||
     Array.isArray(intent)
-  ) {
+  )
     throw new ConflictException(
       'No rejected Telegram cancellation is available for recovery.',
     );
-  }
+  return {
+    owner,
+    fingerprint,
+    target: savedBotApiConversionTarget(post.botApiConversionIntent),
+  };
+}
+
+export function savedBotApiConversionTarget(
+  intent: Prisma.JsonValue,
+): NativeCancellationBotConversion['target'] {
+  if (!intent || typeof intent !== 'object' || Array.isArray(intent))
+    throw new ConflictException(
+      'The saved Bot API conversion plan could not be verified.',
+    );
   const { sourceId, text, imageUrls, mediaItems, publishMode } = intent;
   if (
     typeof sourceId !== 'string' ||
@@ -91,15 +104,11 @@ export function pendingBotApiConversion(post: TelegramManagedPost): {
     );
   }
   return {
-    owner,
-    fingerprint,
-    target: {
-      sourceId,
-      ...(text !== undefined && { text }),
-      ...(imageUrls !== undefined && { imageUrls }),
-      ...(mediaItems !== undefined && { mediaItems }),
-      ...(publishMode !== undefined && { publishMode }),
-    },
+    sourceId,
+    ...(text !== undefined && { text }),
+    ...(imageUrls !== undefined && { imageUrls }),
+    ...(mediaItems !== undefined && { mediaItems }),
+    ...(publishMode !== undefined && { publishMode }),
   };
 }
 
