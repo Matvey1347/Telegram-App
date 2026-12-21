@@ -46,6 +46,7 @@ describe('Telegram AI posting renderer', () => {
     ['**A — License**; **B — Subscribe.**', '<b>А — License</b>\n<b>Б — Subscribe.</b>'],
     ['**A — License; B — Subscribe.**', '<b>А — License</b>\n<b>Б — Subscribe.</b>'],
     ['A — [A](https://example.com/options;2026); B — [B](tg://user?id=42).', 'А — <a href="https://example.com/options;2026">A</a>\nБ — <a href="tg://user?id=42">B</a>.'],
+    ['A — [Ліцензія](https://example.com/Research_(2026); B — Підписка.', 'А — Ліцензія\nБ — Підписка.'],
   ])('preserves authored bold spans in adjacent A/B options: %s', (options, expected) => {
     const article = formatTelegramAiPostingArticle('Choose a plan', `Choices?\n\n${options}`);
     expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
@@ -56,6 +57,12 @@ describe('Telegram AI posting renderer', () => {
     const article = formatTelegramAiPostingArticle('Вибір', '[Вибір](https://example.com/Research_(2026)).\n\nДеталі.');
     expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
       .toBe('<b>Вибір</b>\n\n<a href="https://example.com/Research_%282026%29">Вибір</a>.\n\nДеталі.');
+  });
+
+  it('removes a duplicate title when its link destination is rejected', () => {
+    const article = formatTelegramAiPostingArticle('Вибір', '[Вибір](mailto:news@example.com).\n\nДеталі.');
+    expect(telegramMarkupToHtml(renderTelegramAiPostingText(article, {})))
+      .toBe('<b>Вибір</b>\n\nДеталі.');
   });
 
   it('keeps a multiword hashtag intact in the ending', () => {

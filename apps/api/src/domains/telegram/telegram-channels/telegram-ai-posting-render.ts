@@ -230,9 +230,11 @@ export function validateTelegramAiPostingCaption(
 
 function formatArticleAlternatives(body: string) {
   const links: string[] = [];
-  const protectedBody = replaceGeneratedLinks(body, (_label, _url, markup) => {
-    const index = links.push(markup) - 1;
-    return `\uE000${index}\uE001`;
+  const protectedBody = replaceGeneratedLinks(body, (_label, url, markup) => {
+    // An unclosed destination can include the separator immediately before option B.
+    const separator = url === null && markup.endsWith(';') ? ';' : '';
+    const index = links.push(separator ? markup.slice(0, -1) : markup) - 1;
+    return `\uE000${index}\uE001${separator}`;
   });
   const opensBold = (option: string) => ((option.match(/\*\*/g)?.length ?? 0) % 2) === 1;
   const alternatives = protectedBody.replace(
@@ -252,16 +254,19 @@ export function formatTelegramAiPostingArticle(title: string, text: string) {
     .replace(/[\s*]+/gu, ' ').trim();
   if (!cleanTitle) return text;
 
-  const normalized = (line: string) => telegramAiPostingVisibleText(renderTelegramAiPostingText(line, {}))
+  const normalized = (markup: string) => telegramAiPostingVisibleText(markup)
     .normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const cleanedText = text.replace(/\r\n?/g, '\n').replace(/(?:^|\n)[ \t]*🔗[ \t]+Джерело[ \t]*:?[ \t]*(?=\n|$)/giu, '');
   const [first, ...rest] = cleanedText.split('\n');
   const inline = /^(?:(?<emoji>\p{Extended_Pictographic}\uFE0F?)[ \t]+)?\*\*(?<title>[^*]+[.!?…])\*\*[ \t]+(?<body>\S.*)$/u.exec(first)?.groups;
   const comparableTitle = normalized(cleanTitle);
-  const inlineLead = inline && comparableTitle && normalized(inline.title) === comparableTitle ? inline : null;
+  const inlineLead = inline && comparableTitle && normalized(renderTelegramAiPostingText(inline.title, {})) === comparableTitle ? inline : null;
+  const openingMarkup = renderTelegramAiPostingText(first, {});
+  const openingHasLink = /<(?:a href=|tg-time\b)/u.test(telegramMarkupToHtml(openingMarkup));
+  const duplicateOpening = comparableTitle && !openingHasLink && normalized(openingMarkup) === comparableTitle;
   const body = inlineLead
     ? [inlineLead.body, ...rest].join('\n')
-    : comparableTitle && !first.includes('](') && normalized(first) === comparableTitle ? rest.join('\n').trimStart() : cleanedText;
+    : duplicateOpening ? rest.join('\n').trimStart() : cleanedText;
   const alternatives = formatArticleAlternatives(body);
   if (inlineLead) {
     return `**${inlineLead.emoji ? `${inlineLead.emoji} ` : ''}${inlineLead.title}** ${alternatives}`;
