@@ -53,6 +53,10 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       lastError: data.lastError ?? null,
       updatedAt: new Date(),
     }));
+    const updateMany = jest.fn(async ({ where, data }) => {
+      await update({ where: { id: where.id }, data });
+      return { count: 1 };
+    });
     const create = jest.fn().mockImplementation(async ({ data }) => ({
       id: 'imported',
       title: data.title,
@@ -102,6 +106,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       telegramManagedPost: {
         findMany,
         update,
+        updateMany,
         create,
         count: jest.fn().mockResolvedValue(0),
       },
@@ -171,7 +176,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       apiHash: 'hash',
       session: 'session',
     });
-    return { service, update, create, createRevision };
+    return { service, update, updateMany, create, createRevision };
   };
 
   const assertMissingScheduleSync = async (scheduleMode: string) => {
