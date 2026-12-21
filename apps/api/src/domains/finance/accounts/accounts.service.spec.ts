@@ -303,7 +303,9 @@ describe('AccountsService', () => {
       currency: 'USD',
     });
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ initialBalance: 0 }]),
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ currency: 'USD', initialBalance: 0 }]),
       transaction: { findFirst: jest.fn().mockResolvedValue(null) },
       transfer: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramAdSalePayment: {
@@ -334,6 +336,12 @@ describe('AccountsService', () => {
       currency: 'USD',
     });
     const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ currency: 'PLN', initialBalance: 0 }]),
+      transaction: { findFirst: jest.fn().mockResolvedValue(null) },
+      transfer: { findFirst: jest.fn().mockResolvedValue(null) },
+      telegramAdSalePayment: { findFirst: jest.fn().mockResolvedValue(null) },
       account: {
         findFirst: jest.fn().mockResolvedValue({ currency: 'PLN' }),
         update: jest.fn(),

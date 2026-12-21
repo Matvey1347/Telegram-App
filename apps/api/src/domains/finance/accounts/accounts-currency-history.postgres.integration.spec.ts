@@ -195,4 +195,19 @@ integration('Account currency change vs movement history (PostgreSQL)', () => {
       b.$transaction((tx) => lockAccountCurrency(tx, [stale, to])),
     ).rejects.toThrow('currency changed');
   });
+
+  it('an explicit same-currency request on a stale read cannot bypass history', async () => {
+    const acc = await makeAccount('EUR');
+    const stale = await a.account.findUniqueOrThrow({ where: { id: acc.id } });
+    await a.account.update({ where: { id: acc.id }, data: { currency: 'USD' } });
+    await income(acc.id);
+    const spy = jest
+      .spyOn(a.account, 'findFirst')
+      .mockResolvedValueOnce(stale as never);
+    await expect(
+      service().update(userId, acc.id, { currency: 'EUR' }),
+    ).rejects.toThrow('movement history');
+    spy.mockRestore();
+    expect(await currencyOf(acc.id)).toBe('USD');
+  });
 });

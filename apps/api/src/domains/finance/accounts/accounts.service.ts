@@ -470,18 +470,19 @@ export class AccountsService {
       );
     }
     const resolvedExchangeRateToPrimary = exchangeRateToPrimary ?? 1;
-    const currencyChanged = finalCurrency !== account.currency;
     const checksCurrency = dto.currency !== undefined || initialBalance > 0;
     const updated = await this.prisma.$transaction(
       async (tx) => {
-        if (currencyChanged) {
+        if (dto.currency !== undefined) {
           // Row lock: concurrent postings take FOR SHARE on this row, so they
           // either land before this check or wait and then see the new currency.
           const [locked] = await tx.$queryRaw<
-            { initialBalance: Prisma.Decimal | null }[]
-          >`SELECT "initialBalance" FROM "Account" WHERE "id" = ${id} FOR UPDATE`;
+            { currency: string; initialBalance: Prisma.Decimal | null }[]
+          >`SELECT "currency", "initialBalance" FROM "Account" WHERE "id" = ${id} FOR UPDATE`;
+          // Compare with the locked row, not the pre-transaction read.
           const hasHistory =
-            Number(locked?.initialBalance ?? 0) !== 0 ||
+            locked?.currency !== finalCurrency &&
+            (Number(locked?.initialBalance ?? 0) !== 0 ||
             (await tx.transaction.findFirst({
               where: { workspaceId, accountId: id },
               select: { id: true },
@@ -496,7 +497,7 @@ export class AccountsService {
             (await tx.telegramAdSalePayment.findFirst({
               where: { workspaceId, accountId: id },
               select: { id: true },
-            }));
+            })));
           if (hasHistory) {
             throw new BadRequestException(
               'Cannot change the currency of an account with movement history',
@@ -584,7 +585,7 @@ export class AccountsService {
       },
       // A currency change runs READ COMMITTED: the row lock above must be
       // followed by statements that see postings committed while it waited.
-      checksCurrency && !currencyChanged
+      checksCurrency && dto.currency === undefined
         ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
         : undefined,
     );
