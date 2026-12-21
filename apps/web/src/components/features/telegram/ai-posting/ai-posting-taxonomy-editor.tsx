@@ -221,7 +221,7 @@ export function AiPostingTaxonomyEditor({
                           </span>
                         )}
                         <span className="min-w-0 flex-1">
-                          <span className={settingsCardTitle}>
+                          <span className={settingsCardTitle} title={sphere.name}>
                             {sphere.name || "Новая сфера"}
                           </span>
                           <span className={settingsCardDetails}>
@@ -265,7 +265,7 @@ export function AiPostingTaxonomyEditor({
                                 </span>
                               )}
                               <div className="min-w-0 flex-1">
-                                <p className={`text-sm ${settingsCardTitle}`}>{child.name || "Новая подсфера"}</p>
+                                <p className={`text-sm ${settingsCardTitle}`} title={child.name}>{child.name || "Новая подсфера"}</p>
                                 <p className={`line-clamp-2 ${settingsCardDetails}`}>{child.description || "Без описания"}</p>
                               </div>
                             </div>
@@ -320,7 +320,7 @@ export function AiPostingTaxonomyEditor({
                         </span>
                       )}
                       <span className="min-w-0 flex-1">
-                        <span className={`text-sm ${settingsCardTitle}`}>{rubric.name || "Новая рубрика"}</span>
+                        <span className={`text-sm ${settingsCardTitle}`} title={rubric.name}>{rubric.name || "Новая рубрика"}</span>
                         <span className={settingsCardDetails}>
                           {sphere ? `${sphere.emoji} ${sphere.name}` : "Любая сфера"} · {rubric.lengthIds.length} длин
                         </span>
