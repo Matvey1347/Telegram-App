@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { AiAdmissionService, type AiExecutionRequest } from '../../operations/ai/ai-admission.service';
+import { AiModelRegistry } from '../../operations/ai/ai-model-registry';
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 
 const connectionString = process.env.AI_USAGE_TEST_DATABASE_URL;
@@ -47,6 +49,41 @@ integration('manual Autopilot batch allocations in PostgreSQL', () => {
         where: { workspaceId, scope: `BATCH_GROUP:${batchId}` },
       });
       expect(group.spent.toString()).toBe('8');
+
+      // Force one $3 allocation to have exactly enough headroom for one $0.0105 call.
+      const channelId = channels.find((_, index) => index !== denied[0])!;
+      const run = await prisma.telegramAiPostingAutopilotRun.findFirstOrThrow({
+        where: { workspaceId, telegramChannelId: channelId },
+      });
+      await prisma.telegramAiPostingAutopilotRun.update({ where: { id: run.id }, data: { status: 'RUNNING' } });
+      await prisma.aiBudgetPeriod.updateMany({
+        where: { workspaceId, scope: run.id }, data: { spent: '2.9895' },
+      });
+      await prisma.aiWorkspaceConfig.create({
+        data: { workspaceId, enabled: true, automaticEnabled: true, aiPostingUnlimited: true },
+      });
+      await prisma.aiCategoryConfig.create({
+        data: {
+          workspaceId, category: 'TELEGRAM_POSTING_TEXT', modelId: 'gpt-5.4-mini-2026-03-17',
+          enabled: true, automaticEnabled: true, maxInputTokens: 8000, maxOutputTokens: 1000, timeoutMs: 30000, concurrencyLimit: 4,
+        },
+      });
+      const registry = new AiModelRegistry();
+      const worker = () => new AiAdmissionService(prisma as never, registry, {
+        enabled: true, configured: true, usageSource: 'PRODUCTION',
+      } as never);
+      const requestAi = (): AiExecutionRequest => ({
+        userId: 'actor', workspaceId, businessObjectId: channelId, mode: 'AUTOMATIC',
+        operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
+        category: 'TELEGRAM_POSTING_TEXT', input: 'Synthetic caption',
+        aiPosting: { channelId, autopilotRunId: run.id, postingMode: 'AUTOMATIC' },
+      });
+      const admissions = await Promise.allSettled([worker().admit(requestAi()), worker().admit(requestAi())]);
+      expect(admissions.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      expect(admissions.find(({ status }) => status === 'rejected')).toMatchObject({
+        reason: expect.objectContaining({ message: 'AI_BUDGET_EXHAUSTED' }),
+      });
+      expect(await prisma.aiOperation.count({ where: { workspaceId } })).toBe(1);
     } finally {
       await prisma.telegramAiPostingAutopilotRun.deleteMany({ where: { workspaceId } });
       await prisma.workspace.deleteMany({ where: { id: workspaceId } });
