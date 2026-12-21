@@ -24,6 +24,7 @@ import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-
 import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 import {
   matchAutopilotPostcardSlots,
+  postcardRecoveryPlan,
   postcardSlotDaypart,
 } from './telegram-ai-posting-postcard-slots';
 
@@ -83,6 +84,7 @@ export class TelegramAiPostingAutopilotChannelService {
       refillThrough: null as string | null,
       /** An interrupted top-up resumes on the next run even above the restart threshold. */
       topUpPending: false,
+      postcardRecoveryDaypart: null as string | null,
       timezone: 'Europe/Warsaw',
       coverageDays: 0,
       targetCoverageDays: AUTOPILOT_REFILL_DAYS,
@@ -238,8 +240,14 @@ export class TelegramAiPostingAutopilotChannelService {
 
     if (postcardAutopilot) await fill(slots);
     const postcardGaps = postcardAutopilot
-      ? slots.filter(({ scheduledAt }) => !attemptedSlots.has(scheduledAt)).length
-      : 0;
+      ? slots.filter(({ scheduledAt }) => !attemptedSlots.has(scheduledAt))
+      : [];
+    const scheduledBeforeRecovery = summary.scheduled;
+    const lastRecoveryDaypart =
+      previous && typeof previous === 'object' && !Array.isArray(previous)
+        ? previous.postcardRecoveryDaypart
+        : null;
+    const recovery = postcardRecoveryPlan(configuration, postcardGaps, lastRecoveryDaypart);
     const resumeTopUp =
       !!previous &&
       typeof previous === 'object' &&
@@ -250,7 +258,8 @@ export class TelegramAiPostingAutopilotChannelService {
     const needsStockRefill =
       resumeTopUp ||
       readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
-    const needsRefill = batchRequest > 0 || needsStockRefill || postcardGaps > 0;
+    const needsRefill = batchRequest > 0 ||
+      (postcardGaps.length ? Boolean(recovery) : needsStockRefill);
     /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
     const consumeBatchRequest = async () => {
       const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
@@ -277,9 +286,11 @@ export class TelegramAiPostingAutopilotChannelService {
     // until N are saved or the attempt budget (twice N) is spent.
     const requested = batchRequest > 0
       ? batchRequest * BATCH_ATTEMPT_FACTOR
-      : needsStockRefill
-        ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
-        : postcardGaps;
+      : postcardGaps.length
+        ? recovery?.count ?? 0
+        : needsStockRefill
+          ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
+          : 0;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
         (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
@@ -320,7 +331,14 @@ export class TelegramAiPostingAutopilotChannelService {
             );
             attempted += count;
             const readyBeforeBatch = freshIds.length;
-            const generated = await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+            const target = batchRequest === 0 ? recovery : undefined;
+            if (target) summary.postcardRecoveryDaypart = target.daypart;
+            const generated = target
+              ? await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId,
+                undefined, undefined, undefined, undefined, target.rubricIds)
+              : await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+            const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
+            summary.errors.push(...failures);
             if (reviewOnly) reviewDrafts = {
               testRunId: generated.runId,
               indices: generated.generated.flatMap((item) =>
@@ -368,8 +386,6 @@ export class TelegramAiPostingAutopilotChannelService {
                 workspaceId,
                 generated.runId,
               );
-            const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
-            summary.errors.push(...failures);
             if (stopped || reviewOnly || failures.includes('AI_BUDGET_OR_QUOTA') ||
                 freshIds.length === readyBeforeBatch)
               break;
@@ -410,7 +426,11 @@ export class TelegramAiPostingAutopilotChannelService {
         : summary.coverageDays < AUTOPILOT_REFILL_DAYS
           ? 'CRITICAL_COVERAGE'
           : 'COMPLETED';
-    summary.nextCheckHours = summary.errors.length
+    const stalledPostcardRecovery = postcardGaps.length > 0 && batchRequest === 0 &&
+      summary.scheduled === scheduledBeforeRecovery;
+    summary.nextCheckHours = stalledPostcardRecovery
+      ? 24
+      : summary.errors.length
       ? 6
       : !reviewOnly &&
           (summary.readyDrafts < autopilotRestartThreshold(cadence.targetReadyDrafts) ||

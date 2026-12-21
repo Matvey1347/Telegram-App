@@ -2,9 +2,12 @@ import type { Prisma } from '@prisma/client';
 import type { TelegramPublicationSlotOccurrence } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { AUTOPILOT_STOCK_CAP } from './telegram-ai-posting-autopilot-policy';
+import { HOLIDAY_POSTCARD_RUBRIC } from './telegram-ai-posting-postcard-calendar';
 import { telegramAiPostingVisibleText } from './telegram-ai-posting-render';
 
 type Daypart = 'morning' | 'day' | 'evening' | 'night';
+
+const MAX_RECOVERY_ATTEMPTS = 4;
 
 const kyivClock = new Intl.DateTimeFormat('uk-UA', {
   timeZone: 'Europe/Kyiv',
@@ -31,23 +34,77 @@ function jsonObject(value: Prisma.JsonValue | undefined) {
     : undefined;
 }
 
+const nightWish =
+  /^(?:на )?добраніч|^(?:тиху|спокійну|мирну) ніч|^(?:тихої|мирної|доброї|спокійної) ночі|^(?:солодких|добрих|гарних|спокійних) снів|^ніч(?:ні|на)?(?: |$)/u;
+
 function greetingDaypart(value: string): Daypart | undefined {
-  const greeting = value.toLowerCase().replace(/\s+/gu, ' ').trim();
-  // A wish for both a good evening and a peaceful night belongs at 20:10.
+  const greetings = value
+    .toLowerCase()
+    .split(/[!?.\n]+/u)
+    .map((part) =>
+      part
+        .replace(/^[^\p{L}]+/u, '')
+        .replace(/\s+/gu, ' ')
+        .trim(),
+    )
+    .filter(Boolean);
+  const greeting = greetings[0] ?? '';
+  const evening = /вечір|вечора|вечору/u.test(greeting);
+  // A direct night wish can share the evening headline or follow it as its own greeting.
   if (
-    /добраніч|(?<!\p{L})(?:нічн|ночі|снів|сном)/u.test(greeting) ||
-    greeting === 'ніч'
+    nightWish.test(greeting) ||
+    (evening &&
+      (greeting
+        .split(/\s*(?:\/|,|\s(?:та|й|і)\s)\s*/u)
+        .slice(1)
+        .some((part) => nightWish.test(part)) ||
+        nightWish.test(greetings[1] ?? '')))
   )
     return 'night';
-  if (/вечір|вечора|вечору/u.test(greeting)) return 'evening';
+  if (evening) return 'evening';
   if (/ранок|ранку|ранков/u.test(greeting)) return 'morning';
   const daytime =
-    /(?:доброго|гарного|мирного|благословенного|чудового) дня|добрий день|чудового настрою/u;
+    /^(?:доброго|гарного|мирного|благословенного|чудового)(?: [\p{L}]+){0,3} дня|^добрий день|^чудового настрою/u;
   const occasion =
-    /святкові листівки|зі? святом|з днем (?:народження|ангела)|з (?:різдвом|новим роком|великоднем)|гарної (?:неділі|суботи)/u;
+    /^(?:святкові листівки|зі? святом|з днем \p{L}|з (?:різдвом|новим роком|великоднем)|гарної (?:неділі|суботи))/u;
   if (daytime.test(greeting) || occasion.test(greeting) || greeting === 'день')
     return 'day';
   return undefined;
+}
+
+export function postcardRecoveryPlan(
+  configuration: Prisma.JsonValue | undefined,
+  gaps: TelegramPublicationSlotOccurrence[],
+  lastDaypart: unknown,
+) {
+  const rubrics = jsonObject(configuration)?.rubrics;
+  if (!Array.isArray(rubrics)) return undefined;
+  const options = new Map<Daypart, { rubricIds: string[]; count: number }>();
+  for (const { scheduledAt } of gaps) {
+    const daypart = postcardSlotDaypart(scheduledAt);
+    if (!daypart) continue;
+    const existing = options.get(daypart);
+    if (existing) {
+      existing.count++;
+      continue;
+    }
+    const rubricIds = rubrics.flatMap((item) => {
+      const { id, name } = jsonObject(item) ?? {};
+      return typeof id === 'string' &&
+        typeof name === 'string' &&
+        name !== HOLIDAY_POSTCARD_RUBRIC &&
+        greetingDaypart(name) === daypart
+        ? [id]
+        : [];
+    });
+    if (rubricIds.length) options.set(daypart, { rubricIds, count: 1 });
+  }
+  const eligible = [...options];
+  if (!eligible.length) return undefined;
+  const previous = eligible.findIndex(([daypart]) => daypart === lastDaypart);
+  const [daypart, { rubricIds, count }] =
+    eligible[(previous + 1) % eligible.length];
+  return { daypart, rubricIds, count: Math.min(count, MAX_RECOVERY_ATTEMPTS) };
 }
 
 export async function matchAutopilotPostcardSlots(
@@ -84,13 +141,23 @@ export async function matchAutopilotPostcardSlots(
     )?.name;
     const wish = typeof usage?.cardWish === 'string' ? usage.cardWish : '';
     const caption = telegramAiPostingVisibleText(draft.text ?? '');
-    const greeting = greetingDaypart(`${wish} ${caption}`);
+    const letteringDaypart = greetingDaypart(wish);
+    const captionDaypart = greetingDaypart(caption);
+    const mixedEveningNight =
+      [letteringDaypart, captionDaypart].includes('evening') &&
+      [letteringDaypart, captionDaypart].includes('night');
+    const greeting = mixedEveningNight
+      ? 'night'
+      : (letteringDaypart ?? captionDaypart);
     const rubricDaypart =
       typeof rubric === 'string' ? greetingDaypart(rubric) : undefined;
     // The saved greeting describes the image. An older explicit rubric can supply
     // missing evidence, but contradictory evidence leaves the draft in stock.
     const conflictingRubric =
-      !wish && greeting && rubricDaypart && greeting !== rubricDaypart;
+      !letteringDaypart &&
+      greeting &&
+      rubricDaypart &&
+      greeting !== rubricDaypart;
     if (
       conflictingRubric &&
       !(greeting === 'night' && rubricDaypart === 'evening')
