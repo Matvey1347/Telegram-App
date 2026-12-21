@@ -8,7 +8,9 @@ export function isCalendarDate(value?: string): value is string {
 /** Date-only inputs are workspace calendar dates, not UTC days.
  * Explicit instants retain their exact inclusive interval bounds.
  */
-export function transactionDateFilter<M extends 'Transaction' | 'Transfer' = 'Transaction'>(
+export function transactionDateFilter<
+  M extends 'Transaction' | 'Transfer' = 'Transaction',
+>(
   from: string | undefined,
   to: string | undefined,
   timezone: string,

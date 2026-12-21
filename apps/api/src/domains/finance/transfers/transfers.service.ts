@@ -128,21 +128,17 @@ export class TransfersService {
     const workspaceId = access.workspaceId;
     const where: Prisma.TransferWhereInput = { workspaceId, deletedAt: null };
     if (query.assignedMemberId) where.assignedMemberId = query.assignedMemberId;
-    if (query.dateFrom || query.dateTo) {
-      const timezone =
-        isCalendarDate(query.dateFrom) || isCalendarDate(query.dateTo)
-          ? ((
-              await this.prisma.workspace.findUnique({
-                where: { id: workspaceId },
-                select: { timezone: true },
-              })
-            )?.timezone ?? 'UTC')
-          : 'UTC';
-      where.date = transactionDateFilter(
-        query.dateFrom,
-        query.dateTo,
-        timezone,
-      );
+    const { dateFrom, dateTo } = query;
+    if (dateFrom || dateTo) {
+      let zone = 'UTC';
+      if (isCalendarDate(dateFrom) || isCalendarDate(dateTo)) {
+        const workspace = await this.prisma.workspace.findUnique({
+          where: { id: workspaceId },
+          select: { timezone: true },
+        });
+        zone = workspace?.timezone ?? 'UTC';
+      }
+      where.date = transactionDateFilter<'Transfer'>(dateFrom, dateTo, zone);
     }
     if (query.accountId) {
       where.OR = [
@@ -184,39 +180,18 @@ export class TransfersService {
     ]);
     const [items, values] = await Promise.all([
       this.withLosses(workspaceId, transfers),
-      query.displayCurrency
-        ? valueDatedMoney(
-            this.conversion,
-            workspaceId,
-            query.displayCurrency,
-            transfers.flatMap((row) => [
-              {
-                id: `${row.id}:from`,
-                date: row.date,
-                amount: row.fromAmount.negated().toString(),
-                currency: row.fromCurrency,
-              },
-              {
-                id: `${row.id}:to`,
-                date: row.date,
-                amount: row.toAmount.toString(),
-                currency: row.toCurrency,
-              },
-            ]),
-          )
-        : undefined,
+      query.displayCurrency ? valueDatedMoney(this.conversion, workspaceId, query.displayCurrency,
+        transfers.flatMap((row) => [
+          { id: `${row.id}:from`, date: row.date, amount: row.fromAmount.negated().toString(), currency: row.fromCurrency },
+          { id: `${row.id}:to`, date: row.date, amount: row.toAmount.toString(), currency: row.toCurrency },
+        ]),
+      ) : undefined,
     ]);
-    return createPaginatedResponse(
-      values
-        ? items.map((item) => ({
-            ...item,
-            displayWithdrawal: values.get(`${item.id}:from`),
-            displayReceipt: values.get(`${item.id}:to`),
-          }))
-        : items,
-      totalItems,
-      pagination,
-    );
+    return createPaginatedResponse(values ? items.map((item) => ({
+      ...item,
+      displayWithdrawal: values.get(`${item.id}:from`),
+      displayReceipt: values.get(`${item.id}:to`),
+    })) : items, totalItems, pagination);
   }
   async findOne(userId: string, id: string) {
     const access = await this.authorization.require(userId, 'finance.view');
@@ -273,27 +248,27 @@ export class TransfersService {
     return this.prisma.$transaction(async (tx) => {
       await lockAccountCurrency(tx, [from, to]);
       return tx.transfer.create({
-        data: {
-          ...dto,
-          workspaceId,
-          date: transferDate,
-          fromCurrency: from.currency,
-          toCurrency: to.currency,
-          transferLossCurrency: to.currency,
-          ...calc,
-          assignedMemberId,
-          createdByUserId: userId,
+      data: {
+        ...dto,
+        workspaceId,
+        date: transferDate,
+        fromCurrency: from.currency,
+        toCurrency: to.currency,
+        transferLossCurrency: to.currency,
+        ...calc,
+        assignedMemberId,
+        createdByUserId: userId,
+      },
+      include: {
+        fromAccount: {
+          include: { assignedMember: WorkspaceService.assignedMemberInclude },
         },
-        include: {
-          fromAccount: {
-            include: { assignedMember: WorkspaceService.assignedMemberInclude },
-          },
-          toAccount: {
-            include: { assignedMember: WorkspaceService.assignedMemberInclude },
-          },
-          assignedMember: WorkspaceService.assignedMemberInclude,
-          createdByUser: WorkspaceService.createdByUserInclude,
+        toAccount: {
+          include: { assignedMember: WorkspaceService.assignedMemberInclude },
         },
+        assignedMember: WorkspaceService.assignedMemberInclude,
+        createdByUser: WorkspaceService.createdByUserInclude,
+      },
       });
     });
   }
@@ -354,8 +329,6 @@ export class TransfersService {
         ...calc,
       };
     }
-    // Optimistic write: the row must still match the snapshot the money
-    // fields were derived from and must not be deleted meanwhile.
     return this.prisma.$transaction(async (tx) => {
       if (lockedAccounts.length) await lockAccountCurrency(tx, lockedAccounts);
       const { count } = await tx.transfer.updateMany({
@@ -373,6 +346,10 @@ export class TransfersService {
           ...dto,
           date: dto.date ? new Date(dto.date) : undefined,
           ...moneyData,
+          // A second PATCH can land in the same millisecond, even on one host.
+          updatedAt: new Date(
+            Math.max(Date.now(), existing.updatedAt.getTime() + 1),
+          ),
           assignedMemberId,
         },
       });

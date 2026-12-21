@@ -9,12 +9,11 @@ const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
 integration('Transfers with real PostgreSQL', () => {
-  let clients: PrismaClient[];
   let admin: PrismaClient;
   let workspaceId: string;
   let accounts: Record<string, string>;
   let transferId: string;
-  const marker = `ZZ-335-${randomUUID()}`;
+  const marker = `ZZ-335-${new Date().toISOString().slice(0, 10)}-${randomUUID()}`;
 
   const barrier = (parties: number) => {
     let arrived = 0;
@@ -26,20 +25,22 @@ integration('Transfers with real PostgreSQL', () => {
     };
   };
   // Both callers have read the row before either one writes.
-  const service = (client: PrismaClient, gate: () => Promise<void>) =>
+  const service = (gate: () => Promise<void>) =>
     new TransfersService(
-      client as never,
-      { resolveWorkspaceIdForUser: async () => workspaceId } as never,
+      admin as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
       {
         requireOwnOrAny: gate,
-        require: async () => ({ workspaceId }),
-        can: async () => false,
+        require: () => Promise.resolve({ workspaceId }),
+        can: () => Promise.resolve(false),
       } as never,
       {} as never,
     );
   const row = () =>
     admin.transfer.findUniqueOrThrow({ where: { id: transferId } });
-  const seedTransfer = (date = new Date('2026-12-20T10:00:00Z')) =>
+  const seedTransfer = () =>
     admin.transfer.create({
       data: {
         workspaceId,
@@ -50,26 +51,18 @@ integration('Transfers with real PostgreSQL', () => {
         toAmount: 3,
         toCurrency: 'USD',
         transferLossCurrency: 'USD',
-        date,
+        date: new Date('2026-12-20T10:00:00Z'),
       },
     });
 
-  beforeAll(async () => {
+  beforeAll(() => {
     const target = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
       throw new Error('Requires an explicitly configured localhost database');
     }
-    clients = [0, 1, 2].map(
-      () =>
-        new PrismaClient({
-          adapter: new PrismaPg({
-            connectionString: connectionString!,
-            max: 3,
-          }),
-        }),
-    );
-    admin = clients[2];
-    await Promise.all(clients.map((c) => c.$connect()));
+    admin = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: connectionString!, max: 3 }),
+    });
   });
   beforeEach(async () => {
     workspaceId = (
@@ -90,47 +83,34 @@ integration('Transfers with real PostgreSQL', () => {
   afterEach(async () => {
     await admin.workspace.delete({ where: { id: workspaceId } });
   });
-  afterAll(async () => {
-    await Promise.all(clients.map((c) => c.$disconnect()));
-  });
+  afterAll(() => admin.$disconnect());
 
-  it('destination change racing a description edit: one 409, account and currency stay consistent', async () => {
-    const gate = barrier(2);
-    const results = await Promise.allSettled([
-      service(clients[0], gate).update('u', transferId, {
-        toAccountId: accounts.eur,
-      } as never),
-      service(clients[1], gate).update('u', transferId, {
-        description: 'note',
-      } as never),
-    ]);
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    const rejected = results.find(
-      (r) => r.status === 'rejected',
-    ) as PromiseRejectedResult;
-    expect(rejected.reason).toBeInstanceOf(ConflictException);
-    const after = await row();
-    const currency = after.toAccountId === accounts.eur ? 'EUR' : 'USD';
-    expect(after.toCurrency).toBe(currency);
-    expect(after.transferLossCurrency).toBe(currency);
-  });
-
-  it('two destination changes in parallel: exactly one wins with its own currency', async () => {
-    const gate = barrier(2);
-    const results = await Promise.allSettled([
-      service(clients[0], gate).update('u', transferId, {
-        toAccountId: accounts.eur,
-      } as never),
-      service(clients[1], gate).update('u', transferId, {
-        toAccountId: accounts.pln,
-      } as never),
-    ]);
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    const after = await row();
-    expect(after.toCurrency).toBe(
-      after.toAccountId === accounts.eur ? 'EUR' : 'PLN',
-    );
-  });
+  it.each(['description', 'destination'])(
+    'destination change racing another %s edit',
+    async (edit) => {
+      const gate = barrier(2);
+      const other =
+        edit === 'description'
+          ? { description: 'note' }
+          : { toAccountId: accounts.pln };
+      const results = await Promise.allSettled([
+        service(gate).update('u', transferId, {
+          toAccountId: accounts.eur,
+        }),
+        service(gate).update('u', transferId, other),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(
+        results.find((r) => r.status === 'rejected')?.reason,
+      ).toBeInstanceOf(ConflictException);
+      const after = await row();
+      const otherCurrency = edit === 'description' ? 'USD' : 'PLN';
+      const currency =
+        after.toAccountId === accounts.eur ? 'EUR' : otherCurrency;
+      expect(after.toCurrency).toBe(currency);
+      expect(after.transferLossCurrency).toBe(currency);
+    },
+  );
 
   it('delete between read and PATCH gives 409 and does not resurrect the row', async () => {
     const gate = async () => {
@@ -140,81 +120,61 @@ integration('Transfers with real PostgreSQL', () => {
       });
     };
     await expect(
-      service(clients[0], gate).update('u', transferId, {
+      service(gate).update('u', transferId, {
         toAccountId: accounts.eur,
-      } as never),
+      }),
     ).rejects.toBeInstanceOf(ConflictException);
     const after = await row();
     expect(after.deletedAt).not.toBeNull();
     expect(after.toCurrency).toBe('USD');
   });
 
+  it('advances the version even with clock skew and rejects a stale text edit', async () => {
+    const version = new Date(Date.now() + 60_000);
+    await admin.transfer.update({
+      where: { id: transferId },
+      data: { updatedAt: version, transferLossAmount: 7 },
+    });
+    const gate = barrier(2);
+    const results = await Promise.allSettled(
+      ['first', 'second'].map((description) =>
+        service(gate).update('u', transferId, { description }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((r) => r.status === 'rejected')?.reason).toBeInstanceOf(
+      ConflictException,
+    );
+    const after = await row();
+    expect(after.updatedAt.getTime()).toBeGreaterThan(version.getTime());
+    expect(after.transferLossAmount?.toString()).toBe('7');
+  });
+
+  const winter = '2026-12-20';
+  const spring = '2026-03-29';
+  const autumn = '2026-10-25';
+  const upper = '2026-12-20T13:00:00+02:00';
   it.each([
-    // [label, transfer instant, dateFrom, dateTo, expected in range]
-    [
-      '00:30 Warsaw winter is in its own day',
-      '2026-12-19T23:30:00Z',
-      '2026-12-20',
-      '2026-12-20',
-      true,
-    ],
-    [
-      '00:30 Warsaw is not in the previous day',
-      '2026-12-19T23:30:00Z',
-      '2026-12-19',
-      '2026-12-19',
-      false,
-    ],
-    [
-      'last instant of the day is included',
-      '2026-12-20T22:59:59.999Z',
-      '2026-12-20',
-      '2026-12-20',
-      true,
-    ],
-    [
-      'next local midnight is excluded',
-      '2026-12-20T23:00:00Z',
-      '2026-12-20',
-      '2026-12-20',
-      false,
-    ],
-    [
-      'month rollover Dec 31 -> Jan 1',
-      '2026-12-31T23:30:00Z',
-      '2027-01-01',
-      '2027-01-01',
-      true,
-    ],
-    [
-      'DST spring day is 23h',
-      '2026-03-29T21:59:59Z',
-      '2026-03-29',
-      '2026-03-29',
-      true,
-    ],
-    [
-      'DST spring next day excluded',
-      '2026-03-29T22:00:00Z',
-      '2026-03-29',
-      '2026-03-29',
-      false,
-    ],
-    [
-      'DST autumn day is 25h',
-      '2026-10-25T22:30:00Z',
-      '2026-10-25',
-      '2026-10-25',
-      true,
-    ],
+    ['at bound', '2026-12-20T11:00:00Z', undefined, upper, true],
+    ['past bound', '2026-12-20T11:00:00.001Z', undefined, upper, false],
+    ['00:30 Warsaw', '2026-12-19T23:30:00Z', winter, winter, true],
+    ['previous day', '2026-12-19T23:30:00Z', '2026-12-19', '2026-12-19', false],
+    ['last instant', '2026-12-20T22:59:59.999Z', winter, winter, true],
+    ['next midnight', '2026-12-20T23:00:00Z', winter, winter, false],
+    ['new year', '2026-12-31T23:30:00Z', '2027-01-01', '2027-01-01', true],
+    ['23h day', '2026-03-29T21:59:59Z', spring, spring, true],
+    ['spring midnight', '2026-03-29T22:00:00Z', spring, spring, false],
+    ['25h day', '2026-10-25T22:30:00Z', autumn, autumn, true],
   ])('calendar filter: %s', async (_l, instant, from, to, expected) => {
-    await admin.transfer.deleteMany({ where: { workspaceId } });
-    const t = await seedTransfer(new Date(instant));
-    const page = await service(clients[0], async () => undefined).findAll('u', {
+    await admin.transfer.update({
+      where: { id: transferId },
+      data: { date: new Date(instant) },
+    });
+    const page = await service(() => Promise.resolve()).findAll('u', {
       dateFrom: from,
       dateTo: to,
-    } as never);
-    expect(page.items.some((i: { id: string }) => i.id === t.id)).toBe(
+    });
+    expect(page.items.some((i: { id: string }) => i.id === transferId)).toBe(
       expected,
     );
   });
