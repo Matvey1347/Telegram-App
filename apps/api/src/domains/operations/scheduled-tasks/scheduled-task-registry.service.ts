@@ -57,6 +57,23 @@ export class ScheduledTaskRegistryService {
           this.executor.executors['telegram.managed_posts.reconcile_due'],
       },
       {
+        key: 'telegram.managed_posts.organic_bot_report',
+        name: 'Organic Bot API publication notifications',
+        description:
+          'Sends confirmed publication notifications to linked workspace groups.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 5,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        dueDriven: true,
+        execute: this.executor.executors['telegram.managed_posts.organic_bot_report'],
+      },
+      {
         key: 'telegram.managed_posts.overdue_alert',
         name: 'Overdue publication report',
         description:

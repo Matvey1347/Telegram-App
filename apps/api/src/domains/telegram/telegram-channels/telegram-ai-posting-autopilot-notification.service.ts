@@ -64,16 +64,24 @@ export class TelegramAiPostingAutopilotNotificationService {
         channelId,
         result.channelTitle,
       );
-      const lines = autopilotReportLines(channel, {
-        generated: result.generated,
-        scheduled: result.scheduled ?? 0,
-        coverageDays: result.coverageDays,
-        readyDrafts: result.readyDrafts,
-        errorCount: result.errors.length,
-        totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
-        unknownCosts: result.unknownCosts,
-        costBreakdown: result.costBreakdown,
-      }, this.postsHref(channelId));
+      const lines = autopilotReportLines(
+        channel,
+        {
+          generated: result.generated,
+          scheduled: result.scheduled ?? 0,
+          scheduleMode: result.scheduleMode,
+          coverageDays: result.coverageDays,
+          readyDrafts: result.readyDrafts,
+          errorCount: result.errors.length,
+          totalCost:
+            costs.length || (result.costBreakdown && !result.unknownCosts)
+              ? total.toString()
+              : null,
+          unknownCosts: result.unknownCosts,
+          costBreakdown: result.costBreakdown,
+        },
+        this.postsHref(channelId),
+      );
       await service.notify({
         workspaceId,
         channelId,
@@ -132,6 +140,7 @@ export class TelegramAiPostingAutopilotNotificationService {
             metrics: {
               generated: result.generated,
               scheduled: result.scheduled ?? 0,
+              scheduleMode: result.scheduleMode,
               coverageDays: result.coverageDays,
               readyDrafts: result.readyDrafts,
               errorCount: result.errors.length,
