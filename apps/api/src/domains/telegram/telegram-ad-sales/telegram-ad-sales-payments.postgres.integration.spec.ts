@@ -1,3 +1,4 @@
+import { recalculateAdvertiserStats } from './telegram-ad-sales-advertiser-identity';
 import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -87,7 +88,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
   });
 
   async function fixture() {
-    const marker = randomUUID();
+    const marker = `ZZ-339-${new Date().toISOString().slice(0, 10)}-${randomUUID()}`;
     const user = await db.user.create({
       data: {
         email: `ad-sales-qa-${marker}@example.invalid`,
@@ -202,6 +203,88 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       throw error;
     }
   }
+
+  it('rolls back failed stats and repairs stale revenue on payment replay', async () => {
+    const f = await fixture();
+    const { workspaceId, sale, user } = f;
+    try {
+      const advertiser = await db.telegramAdvertiser.create({
+        data: { workspaceId, displayName: f.marker },
+      });
+      const where = { id: advertiser.id };
+      await db.telegramAdSale.update({
+        where: { id: sale.id },
+        data: { advertiserId: advertiser.id },
+      });
+      let failUpdate = true;
+      const client = db.$extends({
+        query: {
+          telegramAdvertiser: {
+            update({ args, query }) {
+              if (failUpdate) throw new Error('Advertiser update failed');
+              return query(args);
+            },
+          },
+        },
+      }) as unknown as PrismaService;
+      const ops = {
+        ...f.operationSet(client),
+        recalculateAdvertiserStats: (
+          scope: string,
+          id: string,
+          tx = client as Prisma.TransactionClient,
+        ) => recalculateAdvertiserStats({ prisma: client }, scope, id, tx),
+      };
+      const pay = () =>
+        createPayment(ops, user.id, sale.id, {
+          accountId: f.account.id,
+          amount: 100,
+          currency: 'PLN',
+          paidAt: f.paidAt.toISOString(),
+          allocations: [{ placementId: f.placement.id, amount: 100 }],
+          idempotencyKey: f.marker,
+        });
+      const revenue = async () =>
+        (
+          await db.telegramAdvertiser.findUniqueOrThrow({ where })
+        ).totalRevenueInPrimaryCurrency.toNumber();
+      const entries = () => db.transaction.count({ where: { workspaceId } });
+      await expect(pay()).rejects.toThrow('Advertiser update failed');
+      expect(await entries()).toBe(0);
+      expect(
+        await db.telegramAdSalePayment.count({ where: { workspaceId } }),
+      ).toBe(0);
+      failUpdate = false;
+      const payment = await pay();
+      expect(await revenue()).toBe(25);
+      await db.telegramAdvertiser.update({
+        where,
+        data: { totalRevenueInPrimaryCurrency: 0 },
+      });
+      expect((await pay()).id).toBe(payment.id);
+      expect(await revenue()).toBe(25);
+      expect(await entries()).toBe(1);
+
+      const reverse = () =>
+        voidPayment(ops, user.id, sale.id, payment.id, { reason: f.marker });
+      failUpdate = true;
+      await expect(reverse()).rejects.toThrow('Advertiser update failed');
+      expect(await entries()).toBe(1);
+      expect(await revenue()).toBe(25);
+      failUpdate = false;
+      await reverse();
+      expect(await revenue()).toBe(0);
+      await db.telegramAdvertiser.update({
+        where,
+        data: { totalRevenueInPrimaryCurrency: 25 },
+      });
+      await reverse();
+      expect(await revenue()).toBe(0);
+      expect(await entries()).toBe(2);
+    } finally {
+      await f.cleanup();
+    }
+  });
 
   it('prices unpaid leads atomically and converts each receipt once', async () => {
     const f = await fixture();

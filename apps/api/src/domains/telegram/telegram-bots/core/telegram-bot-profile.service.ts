@@ -107,9 +107,9 @@ export class TelegramBotProfileService {
     });
   }
 
-  async avatar(runtimeId: string) {
-    const runtime = await this.prisma.telegramBotRuntimeInstance.findUnique({
-      where: { id: runtimeId },
+  async avatar(runtimeId: string, workspaceId: string) {
+    const runtime = await this.prisma.telegramBotRuntimeInstance.findFirst({
+      where: { id: runtimeId, workspaceId, botIntegration: { workspaceId } },
       select: {
         avatarImage: true,
         avatarMimeType: true,

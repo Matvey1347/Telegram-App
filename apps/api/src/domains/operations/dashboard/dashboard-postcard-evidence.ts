@@ -26,6 +26,7 @@ export async function readPostcardEvidence(
   now: Date,
   timezone = 'UTC',
   departures?: ReadonlyMap<string, number | null>,
+  strictRequests = false,
 ) {
   const ids = channels.map(({ id }) => id);
   const calendarNow = dashboardWallClock(now, timezone);
@@ -61,7 +62,7 @@ export async function readPostcardEvidence(
         ? await readVpViews(prisma, workspaceId, ids, from, to)
         : new Map<string, number>();
     const planRequests =
-      ids.length && isValid
+      ids.length && isValid && !strictRequests
         ? await readVpPlanRequests(prisma, workspaceId, ids, from, to)
         : new Map<string, number>();
     const links = isValid ? (activities[validIndex++] ?? []) : [];

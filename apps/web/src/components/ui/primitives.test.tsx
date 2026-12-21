@@ -11,6 +11,8 @@ import {
   Button,
   CustomSelect,
   CurrencySelect,
+  EditDeleteActions,
+  IconButton,
   DateInput,
   DateRangeInput,
   isValidTimeInputValue,
@@ -811,5 +813,31 @@ describe("time input helpers", () => {
       new Date("2026-09-13T08:15:00").toISOString(),
     );
     expect(localDateTimeInputToIso("2026-09-13", "8:1")).toBeNull();
+  });
+});
+
+describe("EditDeleteActions", () => {
+  it("renders the shared blue edit and red delete buttons in the requested size and omits delete without a handler", async () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const { rerender } = render(
+      <EditDeleteActions size="sm" onEdit={onEdit} editLabel="Редактировать" onDelete={onDelete} deleteLabel="Удалить" />,
+    );
+    const edit = screen.getByRole("button", { name: "Редактировать" });
+    const remove = screen.getByRole("button", { name: "Удалить" });
+    expect(edit).toHaveClass("bg-blue-600", "h-8", "w-8");
+    expect(remove).toHaveClass("border-red-700", "h-8", "w-8");
+    await userEvent.click(edit);
+    await userEvent.click(remove);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    rerender(<EditDeleteActions onEdit={onEdit} editLabel="Редактировать" />);
+    expect(screen.queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Редактировать" })).toHaveClass("h-10", "w-10");
+  });
+
+  it("keeps IconButton edit blue by default", () => {
+    render(<IconButton aria-label="edit" />);
+    expect(screen.getByRole("button", { name: "edit" })).toHaveClass("bg-blue-600");
   });
 });
