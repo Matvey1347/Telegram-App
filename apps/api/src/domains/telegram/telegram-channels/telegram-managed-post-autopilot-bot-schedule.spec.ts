@@ -39,6 +39,7 @@ function setup(overrides: Record<string, unknown> = {}) {
       findFirst: jest.fn().mockResolvedValue({ id: 'channel' }),
     },
     telegramManagedPostScheduleAdmission: {
+      findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(),
       deleteMany: jest.fn(),
     },

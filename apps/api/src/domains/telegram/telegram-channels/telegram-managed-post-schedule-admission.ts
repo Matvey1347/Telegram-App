@@ -18,7 +18,7 @@ import {
   organicManagedPostWhere,
 } from './telegram-managed-draft-editorial';
 
-import { claimBotPublicationSlot } from './telegram-managed-post-publication-slot';
+import { claimContentPublicationSlot } from './telegram-managed-post-publication-slot';
 
 export type AutopilotBotSchedule = {
   publicationSlotId?: string;
@@ -309,10 +309,47 @@ export async function releaseManagedPostSchedule(
   });
 }
 
+async function claimOrdinaryContentSlot(
+  tx: Prisma.TransactionClient,
+  post: Schedule & Partial<Pick<TelegramManagedPost, 'publicationSlotId'>>,
+  scheduledAt: Date,
+) {
+  const { publicationSlotId, id, workspaceId, telegramChannelId } = post;
+  if (!publicationSlotId) return;
+  const organic = await tx.telegramManagedPost.findUnique({
+    where: {
+      ...organicScheduleAdmissionWhere(post),
+      origin: 'SYSTEM',
+      publicationSlotId,
+      publicationSlot: { is: { kind: 'CONTENT' } },
+    },
+    select: { id: true },
+  });
+  if (organic) {
+    await claimContentPublicationSlot(tx, {
+      workspaceId,
+      channelId: telegramChannelId,
+      postId: id,
+      publicationSlotId,
+      scheduledAt,
+    });
+  }
+}
+
+export async function admitNativeManagedPostSchedule(
+  tx: Prisma.TransactionClient,
+  post: Schedule & Pick<TelegramManagedPost, 'publicationSlotId'>,
+  scheduledAt: Date,
+) {
+  await claimOrdinaryContentSlot(tx, post, scheduledAt);
+  await admitManagedPostSchedule(tx, post, scheduledAt);
+}
+
 export async function persistLocalManagedPostSchedule(
   prisma: PrismaService,
   post: Schedule &
-    Pick<TelegramManagedPost, 'scheduleMode' | 'botOnlySchedule'>,
+    Pick<TelegramManagedPost, 'scheduleMode' | 'botOnlySchedule'> &
+    Partial<Pick<TelegramManagedPost, 'publicationSlotId'>>,
   scheduleAt: Date,
   source: { sourceId: string; sourceType: TelegramSourceType },
   autopilotBotSchedule?: AutopilotBotSchedule,
@@ -324,7 +361,7 @@ export async function persistLocalManagedPostSchedule(
   return prisma
     .$transaction(async (tx) => {
       if (autopilotBotSchedule?.publicationSlotId) {
-        await claimBotPublicationSlot(tx, {
+        await claimContentPublicationSlot(tx, {
           workspaceId: post.workspaceId,
           channelId: post.telegramChannelId,
           postId: post.id,
@@ -332,6 +369,8 @@ export async function persistLocalManagedPostSchedule(
           publicationSlotId: autopilotBotSchedule.publicationSlotId,
           exactSlot: autopilotBotSchedule.exactSlot,
         });
+      } else if (!autopilotBotSchedule) {
+        await claimOrdinaryContentSlot(tx, post, scheduleAt);
       }
       await admitManagedPostSchedule(
         tx,

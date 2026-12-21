@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { StructuredBadRequestException } from '../../../common/http/structured-http-error';
 import {
   publicationScheduleLocalDateFormatter,
   publicationScheduleLocalDateParts,
@@ -15,6 +16,12 @@ type Occurrence = {
   publicationSlotId: string;
   exactSlot?: boolean;
 };
+
+export class PublicationSlotOccupiedError extends StructuredBadRequestException {
+  constructor(message: string) {
+    super({ code: 'TELEGRAM_PUBLICATION_SLOT_OCCUPIED', message });
+  }
+}
 
 function matchesOccurrence(instant: Date, time: string, timezone: string) {
   const localDate = publicationScheduleLocalDateParts(
@@ -77,13 +84,16 @@ export async function assertManagedPostPublicationSlot(
       'Publication slot is not assigned to this channel or does not match the scheduled time',
     );
   }
-  await assertManagedPostPublicationSlotVacant(db, {
-    workspaceId,
-    channelId,
-    scheduledAt,
-    postId,
+  await assertManagedPostPublicationSlotVacant(
+    db,
+    {
+      workspaceId,
+      channelId,
+      scheduledAt,
+      postId,
+    },
     exactSlot,
-  });
+  );
 }
 
 async function assertManagedPostPublicationSlotVacant(
@@ -93,8 +103,8 @@ async function assertManagedPostPublicationSlotVacant(
     channelId,
     scheduledAt,
     postId,
-    exactSlot,
-  }: Omit<Occurrence, 'publicationSlotId'>,
+  }: Omit<Occurrence, 'publicationSlotId' | 'exactSlot'>,
+  matchOccurrenceSecond = false,
 ) {
   const occurrenceSecond = {
     gte: scheduledAt,
@@ -106,7 +116,7 @@ async function assertManagedPostPublicationSlotVacant(
       telegramChannelId: channelId,
       id: { not: postId },
       status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
-      ...(exactSlot
+      ...(matchOccurrenceSecond
         ? {
             OR: [
               { scheduledAt: occurrenceSecond },
@@ -119,14 +129,13 @@ async function assertManagedPostPublicationSlotVacant(
     select: { id: true, title: true },
   });
   if (occupied) {
-    throw telegramPostsBadRequest(
-      'TELEGRAM_PUBLICATION_SLOT_OCCUPIED',
+    throw new PublicationSlotOccupiedError(
       `Publication slot is already used by "${occupied.title}"`,
     );
   }
 }
 
-export async function claimBotPublicationSlot(
+export async function claimContentPublicationSlot(
   tx: Prisma.TransactionClient,
   occurrence: Occurrence,
 ) {
@@ -138,26 +147,24 @@ export async function claimBotPublicationSlot(
     channelId,
     second,
   ]);
-  // Exact requests and Bot-only Autopilot share a channel occurrence.
-  // This lock is only taken during local schedule admission.
+  // Both transports share this transaction lock. Native scheduling
+  // commits its existing admission row before sending to Telegram.
   const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
     SELECT pg_try_advisory_xact_lock(hashtextextended(${key}, 0)) AS locked
   `;
   if (
     !lock?.locked ||
-    (exactSlot &&
-      (await tx.telegramManagedPostScheduleAdmission.findFirst({
-        where: {
-          workspaceId,
-          channelId,
-          scheduledAt: new Date(second),
-          postId: { not: postId },
-        },
-        select: { postId: true },
-      })))
+    (await tx.telegramManagedPostScheduleAdmission.findFirst({
+      where: {
+        workspaceId,
+        channelId,
+        scheduledAt: new Date(second),
+        postId: { not: postId },
+      },
+      select: { postId: true },
+    }))
   ) {
-    throw telegramPostsBadRequest(
-      'TELEGRAM_PUBLICATION_SLOT_OCCUPIED',
+    throw new PublicationSlotOccupiedError(
       'A schedule request is already in progress for this publication slot',
     );
   }
@@ -170,6 +177,13 @@ export async function claimBotPublicationSlot(
     }
     await assertManagedPostPublicationSlot(tx, occurrence);
   } else {
-    await assertManagedPostPublicationSlotVacant(tx, occurrence);
+    await assertManagedPostPublicationSlotVacant(
+      tx,
+      {
+        ...occurrence,
+        scheduledAt: new Date(second),
+      },
+      true,
+    );
   }
 }

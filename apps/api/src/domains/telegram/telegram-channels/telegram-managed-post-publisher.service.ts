@@ -1,10 +1,11 @@
 import {
-  admitManagedPostSchedule,
+  admitNativeManagedPostSchedule,
   managedPostScheduleAdmissionHttpError,
   persistLocalManagedPostSchedule,
   releaseManagedPostSchedule,
   type AutopilotBotSchedule,
 } from './telegram-managed-post-schedule-admission';
+import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import {
   publishNativeManagedPost,
@@ -466,7 +467,7 @@ export class TelegramManagedPostPublisherService {
               beforeSend: scheduleAt
                 ? async () => {
                     await this.prisma.$transaction((tx) =>
-                      admitManagedPostSchedule(tx, post, scheduleAt),
+                      admitNativeManagedPostSchedule(tx, post, scheduleAt),
                     );
                     heldScheduleAdmission = true;
                   }
@@ -672,6 +673,7 @@ export class TelegramManagedPostPublisherService {
         Boolean(scheduleAt) && !heldScheduleAdmission,
       );
       if (admissionError) throw admissionError;
+      if (error instanceof PublicationSlotOccupiedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       await rethrowNativeReplacementFailure({
         prisma: this.prisma,
