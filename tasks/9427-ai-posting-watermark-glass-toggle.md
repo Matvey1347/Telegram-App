@@ -4,7 +4,7 @@ title: AI Posting: переключатель Liquid Glass у водяного �
 project: nexeloq
 stage: 2
 origin: owner
-status: accepting
+status: done
 order: 9427
 depends: [9422]
 links: чат владельца 2026-12-20
