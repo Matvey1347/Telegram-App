@@ -31,6 +31,7 @@ import {
 } from './member-finance-calculations';
 import { MemberFinanceReadService } from './member-finance-read.service';
 
+import { lockAccountCurrency } from '../accounts/account-currency-lock';
 @Injectable()
 export class MemberFinanceService {
   constructor(
@@ -114,6 +115,7 @@ export class MemberFinanceService {
     const nativeAmount = roundMoney(dto.amount / rate);
     return this.prisma.$transaction(async (tx) => {
       await this.lockMemberFinance(tx, owner.workspaceId);
+      await lockAccountCurrency(tx, [account]);
       await this.reads.assertPayable(
         tx,
         owner.workspaceId,
@@ -435,6 +437,7 @@ export class MemberFinanceService {
     const nativeAmount = roundMoney(dto.amount / rate);
     return this.prisma.$transaction(async (tx) => {
       await this.lockMemberFinance(tx, owner.workspaceId);
+      await lockAccountCurrency(tx, [account]);
       const rows = await this.reads.summaryRows(
         owner.workspaceId,
         [memberId],
