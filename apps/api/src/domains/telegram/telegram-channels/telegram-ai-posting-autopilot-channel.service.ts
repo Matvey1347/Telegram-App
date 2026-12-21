@@ -15,6 +15,7 @@ import {
   AUTOPILOT_REFILL_DAYS,
   autopilotRestartThreshold,
   readAutopilotStockTarget,
+  usesAutopilotBotApi,
   autopilotReadyDraftWhere,
   readAutopilotBatchRequest,
   autopilotContentSlots,
@@ -106,19 +107,11 @@ export class TelegramAiPostingAutopilotChannelService {
       readAutopilotCadence(this.prisma, scope),
       this.prisma.telegramChannel.findFirst({
         where: { id: telegramChannelId, workspaceId, isActive: true },
-        select: {
-          title: true,
-          aiPostingSettings: { select: { configuration: true } },
-        },
+        select: { title: true },
       }),
     ]);
     summary.channelTitle = channel?.title ?? '';
-    const configuration = channel?.aiPostingSettings?.configuration;
-    const autopilotScheduleViaBot =
-      configuration !== null &&
-      typeof configuration === 'object' &&
-      !Array.isArray(configuration) &&
-      configuration.autopilotScheduleViaBot === true;
+    const autopilotScheduleViaBot = usesAutopilotBotApi(settings.configuration);
     if (!actor) throw new Error('AI_POSTING_WORKSPACE_MEMBER_REQUIRED');
     if (!cadence.weeklySlotsMax) {
       summary.status = 'FAILED';

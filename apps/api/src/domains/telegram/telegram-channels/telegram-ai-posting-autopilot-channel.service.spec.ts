@@ -130,9 +130,11 @@ describe('AI Posting Autopilot channel execution', () => {
     'uses Bot API scheduling only for a boolean opt-in (%p)',
     async (autopilotScheduleViaBot) => {
       const { service, prisma, publication, calendar } = make();
-      prisma.telegramChannel.findFirst.mockResolvedValue({
-        title: 'Editorial',
-        aiPostingSettings: { configuration: { autopilotScheduleViaBot } },
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce({
+        id: 'settings',
+        mode: 'AUTOPILOT',
+        draftExpirationDays: 60,
+        configuration: { autopilotScheduleViaBot },
       });
       prisma.telegramManagedPost.count.mockResolvedValue(100);
       prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'draft' }]);
@@ -393,24 +395,38 @@ describe('AI Posting Autopilot channel execution', () => {
   );
 
   it.each([[true, 30], [false, 20]])(
-    'uses the extended coverage only when Bot API scheduling is %s',
+    'uses the same Bot API opt-in (%s) for coverage and scheduling',
     async (autopilotScheduleViaBot, expectedDays) => {
       const { service, prisma, calendar, publication } = make();
-      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
-        id: 'settings',
-        mode: 'AUTOPILOT',
-        draftExpirationDays: 60,
-        configuration: { autopilotCoverageDays: 30, autopilotScheduleViaBot },
+      const settings = { id: 'settings', mode: 'AUTOPILOT', draftExpirationDays: 60 };
+      prisma.telegramAiPostingSettings.findFirst
+        .mockResolvedValueOnce({
+          ...settings,
+          configuration: { autopilotCoverageDays: 30, autopilotScheduleViaBot },
+        })
+        .mockResolvedValue({
+          ...settings,
+          configuration: { autopilotCoverageDays: 30, autopilotScheduleViaBot: !autopilotScheduleViaBot },
+        });
+      prisma.telegramChannel.findFirst.mockResolvedValue({
+        title: 'Editorial',
+        aiPostingSettings: { configuration: { autopilotScheduleViaBot: !autopilotScheduleViaBot } },
       });
       prisma.telegramManagedPost.count.mockResolvedValue(225);
-      calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+      prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'draft' }]);
+      const occurrence = slot(2);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [occurrence] });
+
       await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
         targetCoverageDays: expectedDays,
-        coverageDays: expectedDays,
       });
       const query = calendar.occurrencesByChannels.mock.calls[0][1] as { from: string; to: string };
       expect(Date.parse(query.to) - Date.parse(query.from)).toBe(expectedDays * 86_400_000);
-      expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+      expect(publication.scheduleManagedPost).toHaveBeenCalledTimes(1);
+      expect(publication.scheduleManagedPost).toHaveBeenCalledWith(
+        'owner', 'channel', 'draft', expect.objectContaining({ scheduledAt: occurrence.scheduledAt }),
+        undefined, autopilotScheduleViaBot,
+      );
     },
   );
 

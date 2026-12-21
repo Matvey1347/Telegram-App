@@ -47,10 +47,17 @@ export function readAutopilotCoverageDays(configuration: unknown): number {
     : AUTOPILOT_COVERAGE_DAYS;
 }
 
-export function effectiveAutopilotCoverageDays(configuration: unknown): number {
-  const botOnly = configuration && typeof configuration === 'object' &&
+export function usesAutopilotBotApi(configuration: unknown): boolean {
+  return configuration !== null &&
+    typeof configuration === 'object' &&
+    !Array.isArray(configuration) &&
     (configuration as { autopilotScheduleViaBot?: unknown }).autopilotScheduleViaBot === true;
-  return botOnly ? readAutopilotCoverageDays(configuration) : AUTOPILOT_COVERAGE_DAYS;
+}
+
+export function effectiveAutopilotCoverageDays(configuration: unknown): number {
+  return usesAutopilotBotApi(configuration)
+    ? readAutopilotCoverageDays(configuration)
+    : AUTOPILOT_COVERAGE_DAYS;
 }
 
 /**
