@@ -38,6 +38,7 @@ it('deletes only the expired scheduled ID and verifies the published copy on the
         steps.push('queue');
         return new Api.messages.Messages({
           messages: queued ? [scheduled] : [],
+          topics: [],
           users: [],
           chats: [],
         });
