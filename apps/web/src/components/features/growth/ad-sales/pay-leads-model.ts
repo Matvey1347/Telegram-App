@@ -1,3 +1,5 @@
+import { localDateTimeInputToIso } from "@/components/ui/time-input";
+
 export type PayLeadsCounts = Record<string, string>;
 
 export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
@@ -30,8 +32,10 @@ export function buildPayLeadsPayload(input: {
   paidAt: string;
   unitPrice: string;
   counts: PayLeadsCounts;
+  idempotencyKey?: string;
 }) {
   return {
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     accountId: input.accountId,
     currency: input.currency,
     paidAt: input.paidAt,
@@ -43,4 +47,19 @@ export function buildPayLeadsPayload(input: {
 /** A leads deal nobody has paid for yet; the sales list highlights it. */
 export function isUnpaidLeadsDeal(sale: { dealKind?: string | null; status?: string | null; totalPaidAmount?: string | null }) {
   return sale.dealKind === "LEADS" && sale.status !== "CANCELLED" && !(Number(sale.totalPaidAmount || 0) > 0);
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+export const localDateKey = (now: Date) =>
+  `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+export const localTimeKey = (now: Date) => `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+/**
+ * Payment instant for the optional date fields: no date means "now", a date without a
+ * time takes the current time of day, an unparsable time returns null.
+ */
+export function resolvePaidAt(date: string, time: string, now: Date = new Date()): string | null {
+  const day = date.trim();
+  if (!day) return now.toISOString();
+  return localDateTimeInputToIso(day, time.trim() || localTimeKey(now));
 }

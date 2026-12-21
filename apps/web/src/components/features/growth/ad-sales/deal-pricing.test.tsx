@@ -70,4 +70,20 @@ describe("existing deal pricing", () => {
       { dealKind: "PLACEMENT", expectedAmount: 100 },
     );
   });
+
+  it("puts the kind switch first, hides return fields and swaps Sale origin for lead fields", () => {
+    open("en");
+    const kind = screen.getByRole("group", { name: "Deal type" });
+    const origin = screen.getByText("Sale origin");
+    expect(kind.compareDocumentPosition(origin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("Тип отдачи")).toBeNull();
+    expect(screen.queryByLabelText("Комментарий об отдаче")).toBeNull();
+    expect(screen.queryByLabelText("Price per lead")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Leads" }));
+    expect(screen.queryByText("Sale origin")).toBeNull();
+    expect(screen.getByLabelText("Price per lead")).toBeTruthy();
+    expect(screen.getByLabelText("Lead count")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Placement" }));
+    expect(screen.getByText("Sale origin")).toBeTruthy();
+  });
 });

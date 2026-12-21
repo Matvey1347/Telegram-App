@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsSummary } from "./pay-leads-model";
+import { buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
 describe("pay leads model", () => {
   it("totals by cents without float drift", () => {
@@ -34,6 +34,23 @@ describe("pay leads model", () => {
         { saleId: "s1", count: 3 },
         { saleId: "s2", count: 1 },
       ],
+    });
+  });
+
+  describe("resolvePaidAt", () => {
+    const now = new Date(2026, 11, 21, 10, 30, 15);
+    it("uses now when the date is empty", () => {
+      expect(resolvePaidAt("", "", now)).toBe(now.toISOString());
+      expect(resolvePaidAt("  ", "07:00", now)).toBe(now.toISOString());
+    });
+    it("keeps the typed local date and time", () => {
+      expect(resolvePaidAt("2026-12-20", "08:15", now)).toBe(new Date(2026, 11, 20, 8, 15).toISOString());
+    });
+    it("takes the current time of day when only the date is set", () => {
+      expect(resolvePaidAt("2026-12-20", "", now)).toBe(new Date(2026, 11, 20, 10, 30).toISOString());
+    });
+    it("rejects an unparsable time", () => {
+      expect(resolvePaidAt("2026-12-20", "99:99", now)).toBeNull();
     });
   });
 });

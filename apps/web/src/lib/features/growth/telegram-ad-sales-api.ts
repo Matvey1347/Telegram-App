@@ -106,6 +106,8 @@ export function createTelegramAdSalesApi({
         search?: string;
         displayCurrency?: string;
         unpaidLeads?: "true";
+        /** Every live leads deal, paid or not (a paid one can take a further batch of leads). */
+        payableLeads?: "true";
       },
       signal?: AbortSignal,
     ) =>
@@ -491,6 +493,7 @@ export function createTelegramAdSalesApi({
     convertDeal: async (id: string, payload: DealPricing) =>
       (await api.patch(`/telegram-ad-sales/${id}/pricing`, payload)).data,
     payLeads: async (payload: {
+      idempotencyKey?: string;
       accountId: string;
       currency: string;
       paidAt: string;

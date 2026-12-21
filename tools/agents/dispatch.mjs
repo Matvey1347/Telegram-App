@@ -17,7 +17,8 @@ import { join } from "node:path";
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
-export const LIMITS = { total: 16, verify: 8, finish: 5, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
+const STAGE1_RESERVE_MAX = 12; // fewer ready stage-1 builds than this: stages 2+ may use the free slots
+export const LIMITS = { total: 24, verify: 8, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 24, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
 // Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
 // non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
 // critical work keep the Codex-first routing.
@@ -83,7 +84,8 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   // Stage order: "fix what is broken" (1) first; later stages only start when no stage-1 task is ready.
   for (const lane of ["finish", "build"]) lanes[lane].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || (a.order ?? 0) - (b.order ?? 0));
   const stage1Ready = lanes.build.some((x) => x.stage === 1) || lanes.finish.some((x) => x.stage === 1);
-  if (stage1Ready) { lanes.build = lanes.build.filter((x) => x.stage === 1 || x.project === "groshly"); }
+  // Stage 1 goes first, but later stages fill the slots stage 1 cannot use (owner 2026-12-21: take more tasks).
+  if (stage1Ready) { lanes.build = lanes.build.filter((x) => x.stage === 1 || x.project === "groshly" || lanes.build.filter((y) => y.stage === 1).length < STAGE1_RESERVE_MAX); }
   const used = live.length - live.filter((t) => /Координатор/.test(t.title)).length;
   let room = limits.total - used;
   const out = [];

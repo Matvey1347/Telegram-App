@@ -16,6 +16,13 @@ export const unpaidLeads = {
   },
 } satisfies Prisma.TelegramAdSaleWhereInput;
 
+/** Leads deals that can take a payment: unpaid ones and paid ones that get a further batch of leads. */
+export const payableLeads = {
+  dealKind: 'LEADS',
+  status: { not: 'CANCELLED' },
+  placements: { some: { status: { notIn: ['CANCELLED', 'MISSED'] } } },
+} satisfies Prisma.TelegramAdSaleWhereInput;
+
 export function buildTelegramAdSaleListWhere(
   workspaceId: string,
   query: TelegramAdSalesQueryDto,
@@ -74,6 +81,7 @@ export function buildTelegramAdSaleListWhere(
     workspaceId,
     ...(query.status ? { status: query.status } : {}),
     ...(query.unpaidLeads ? unpaidLeads : {}),
+    ...(query.payableLeads ? payableLeads : {}),
     ...(advertiserFilter && searchFilter
       ? { AND: [advertiserFilter, searchFilter] }
       : (advertiserFilter ?? searchFilter ?? {})),
