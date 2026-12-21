@@ -21,9 +21,9 @@ type Draft = ReturnType<typeof pricingDraft>;
  * equal to the price the current client paid last time. A reply for a previous client
  * or currency is dropped, and a price the user typed is never replaced.
  */
-export function useRememberedLeadPrice(options: {
-  draft: Draft;
-  setDraft: Dispatch<SetStateAction<Draft>>;
+export function useRememberedLeadPrice<D extends { kind: string; price: string }>(options: {
+  draft: D;
+  setDraft: Dispatch<SetStateAction<D>>;
   advertiserId: string | null | undefined;
   currency: string;
   load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
