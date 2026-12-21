@@ -272,12 +272,13 @@ export class TelegramManagedPostHistoryService {
       (options ||
         Object.entries(dto).some(
           ([key, value]) =>
-            key !== 'convertNativeScheduleToBotApi' && value !== undefined,
+            value !== undefined &&
+            !['convertNativeScheduleToBotApi', 'text', 'imageUrls', 'mediaItems'].includes(key),
         ))
     )
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_NOT_EDITABLE',
-        'Request a Bot API conversion separately from other post changes.',
+        'Bot API conversion only accepts an optional replacement caption and media.',
       );
     const conversionWhere = explicitConversion
       ? botApiConversionWhere(workspaceId, channelId)
@@ -437,6 +438,10 @@ export class TelegramManagedPostHistoryService {
             sources,
             this.telegramChannelAccessService,
             this.telegramManagedPostPresentationService,
+            {
+              text: dto.text,
+              media: nextMedia?.mediaItems,
+            },
           )
         : sources.find(
             (source) =>
@@ -479,7 +484,8 @@ export class TelegramManagedPostHistoryService {
       (dto.text !== undefined ||
         dto.buttonRows !== undefined ||
         nextMedia !== undefined) &&
-      canEditRemoteTelegramText
+      canEditRemoteTelegramText &&
+      !convertsNativeScheduleToLocal
         ? await this.prisma.telegramChannel.findFirst({
             where: { id: channelId, workspaceId },
             select: {
@@ -491,13 +497,7 @@ export class TelegramManagedPostHistoryService {
             },
           })
         : null;
-    const telegramEdit =
-      (dto.text !== undefined ||
-        dto.buttonRows !== undefined ||
-        nextMedia !== undefined) &&
-      canEditRemoteTelegramText &&
-      !convertsNativeScheduleToLocal &&
-      channel
+    const telegramEdit = channel
         ? await this.telegramManagedPostEditTransportService.editManagedPostTextInTelegram(
             {
               workspaceId,
@@ -563,7 +563,10 @@ export class TelegramManagedPostHistoryService {
             deliveryClaimOwner: null,
             deliveryClaimExpiresAt: null,
           }),
-          ...(explicitConversion && { deliveryNextAttemptAt: null, botOnlySchedule: true }),
+          ...(explicitConversion && {
+            deliveryNextAttemptAt: null,
+            botOnlySchedule: true,
+          }),
           scheduleMode: convertsNativeScheduleToLocal ? 'LOCAL' : undefined,
           telegramRemoteStatus: convertsNativeScheduleToLocal
             ? TelegramManagedPostRemoteStatus.NONE

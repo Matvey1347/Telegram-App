@@ -139,6 +139,25 @@ it('keeps content and slot, projects the acknowledged cancellation, and wakes af
   }
 });
 
+it('can project a replacement caption together with the Bot API schedule', async () => {
+  const { convert, cancelScheduledManagedPost, post, writes } = fixture();
+  await expect(convert({
+    convertNativeScheduleToBotApi: true,
+    text: 'Replacement caption',
+  })).resolves.toMatchObject({
+    text: 'Replacement caption',
+    scheduleMode: 'LOCAL',
+    scheduledAt: post.scheduledAt,
+    publicationSlotId: post.publicationSlotId,
+  });
+  expect(cancelScheduledManagedPost).toHaveBeenCalledWith(
+    'workspace',
+    expect.objectContaining({ text: post.text }),
+    expect.anything(),
+  );
+  expect(writes).toHaveLength(1);
+});
+
 it('scopes conversion to scheduled organic posts with no pending move', async () => {
   const { convert, prisma, cancelScheduledManagedPost } = fixture();
   prisma.telegramManagedPost.findFirst.mockResolvedValue(null);

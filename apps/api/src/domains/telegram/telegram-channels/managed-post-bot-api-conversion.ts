@@ -61,16 +61,22 @@ export async function preflightBotApiConversion(
   >,
   access: TelegramChannelAccessService,
   presentation: TelegramManagedPostPresentationService,
+  replacement: { text?: string; media?: unknown },
 ) {
+  const text = replacement.text ?? post.text ?? '';
+  const media = replacement.media === undefined
+    ? normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)
+    : normalizeTelegramPostMediaItems(replacement.media);
+  if (!text.trim() && !media.length)
+    throw telegramPostsBadRequest(
+      'TELEGRAM_POST_NOT_EDITABLE',
+      'The converted post needs a caption or media.',
+    );
   const resolvedText = await presentation.resolveInternalPostLinksForPublish(
     post.workspaceId,
     post.id,
-    post.text ?? '',
+    text,
     post.scheduledAt ?? undefined,
-  );
-  const media = normalizeTelegramPostMediaItems(
-    post.mediaItems,
-    post.imageUrls,
   );
   const mode =
     post.publishMode === 'CAPTION_THEN_TEXT'
