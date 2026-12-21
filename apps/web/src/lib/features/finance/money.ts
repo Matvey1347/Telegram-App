@@ -266,7 +266,7 @@ export function getMoneyVariants(params: {
       label:
         value == null
           ? "Rate missing"
-          : formatMoney(value, target, displayMode),
+          : formatDisplayMoney(value, target, rates, displayMode),
     };
   });
 }
@@ -314,7 +314,7 @@ export function getMoneyPreview(params: {
       label:
         value == null
           ? "Rate missing"
-          : formatMoney(value, target, displayMode),
+          : formatDisplayMoney(value, target, rates, displayMode),
     };
   });
 }
@@ -360,4 +360,19 @@ export function formatFinanceAmount(
     .map((part) => part.value)
     .join("");
   return `${number} ${currencyPresentation(currency).symbol}`;
+}
+
+/** `formatFinanceAmount` with the CNY -> UAH display rule (R9443). */
+export function formatFinanceDisplayAmount(
+  value: number,
+  currency: string,
+  rates: ExchangeRate[] | undefined,
+  signDisplay?: Intl.NumberFormatOptions["signDisplay"],
+  rateNote = "Exchange rate unavailable",
+) {
+  const shown = toDisplayMoney(value, currency, rates);
+  if (shown.rateUnavailable) {
+    return `${formatMoney(shown.amount, shown.currency, "code")} · ${rateNote}`;
+  }
+  return formatFinanceAmount(shown.amount, shown.currency, signDisplay);
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   displayCurrencyCode,
+  formatFinanceDisplayAmount,
   formatCompactMoney,
   formatDisplayMoney,
   formatMoneyPreview,
@@ -142,5 +143,25 @@ describe("CNY is displayed as UAH (R9443)", () => {
     expect(displayCurrencyCode("cny")).toBe("UAH");
     expect(displayCurrencyCode("USD")).toBe("USD");
     expect(displayCurrencyCode(undefined)).toBeUndefined();
+  });
+
+  it("converts CNY in finance amounts and keeps CNY with a note without a rate", () => {
+    expect(formatFinanceDisplayAmount(100, "CNY", cnyRates)).toBe("600.00 ₴");
+    expect(formatFinanceDisplayAmount(100, "CNY", [], undefined, "курс недоступен")).toBe(
+      "100.00 CNY · курс недоступен",
+    );
+    expect(formatFinanceDisplayAmount(100, "UAH", cnyRates)).toBe("100.00 ₴");
+  });
+
+  it("labels a CNY preview currency as UAH", () => {
+    const settings = {
+      primaryCurrency: "USD",
+      secondaryCurrency: "CNY",
+      tertiaryCurrency: "UAH",
+      currencyDisplayMode: "code" as const,
+    };
+    expect(formatMoneyPreview({ amount: 10, currency: "USD", settings, rates: cnyRates })).toBe(
+      "10.00 USD / 420.00 UAH\n420.00 UAH",
+    );
   });
 });

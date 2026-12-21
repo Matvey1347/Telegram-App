@@ -50,6 +50,9 @@ export function CurrencyAmount({
 
   if (displayOnly && target) {
     const value = target === shown.currency ? shown.amount : equivalent;
+    if (value === null && shown.rateUnavailable) {
+      return <span className={className}>{nativeText}</span>;
+    }
     return (
       <span className={className} title={value === null ? unavailable : undefined}>
         {value === null ? "—" : formatFinanceAmount(value, target, signDisplay)}
