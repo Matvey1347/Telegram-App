@@ -113,10 +113,11 @@ describe("PublicationSchedulesModal", () => {
     const editButton = screen.getByRole("button", { name: "Edit Main plan" });
     for (const actionButton of [editButton, removeButton]) {
       expect(actionButton).toHaveClass("h-8", "w-8");
-      expect(actionButton.querySelector("svg")).toHaveAttribute("width", "20");
+      expect(actionButton.querySelector("svg")).toHaveAttribute("width", "14");
     }
     expect(screen.getByText(/🇺🇦 Europe\/Kyiv · 09:00/)).toBeInTheDocument();
-    expect(removeButton).toHaveClass("bg-red-600");
+    expect(editButton).toHaveClass("bg-blue-600");
+    expect(removeButton).toHaveClass("border-red-700", "text-red-300");
     await user.click(removeButton);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 

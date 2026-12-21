@@ -59,10 +59,14 @@ export function TelegramChannelCatalogCard({
       <ChannelPreview
         channel={channel}
         status={
-          isOwned ? (
+          isOwned ||
+          (channel.sourceHealth?.syncIncludeChannelStats.isStale &&
+            channel.sourceHealth.syncIncludeChannelStats.autoSyncEnabled) ? (
             <ChannelStatusBadges
               connection={channel.preview?.systemBotConnection}
               archived={Boolean(channel.archivedAt)}
+              statsHealth={channel.sourceHealth?.syncIncludeChannelStats}
+              showBot={isOwned}
             />
           ) : undefined
         }

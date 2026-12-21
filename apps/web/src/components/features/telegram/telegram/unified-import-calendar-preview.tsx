@@ -5,9 +5,7 @@ import {
   CalendarClock,
   ExternalLink,
   Eye,
-  Pencil,
   RefreshCw,
-  Trash2,
 } from "lucide-react";
 import type {
   TelegramUnifiedImportManifest,
@@ -15,6 +13,7 @@ import type {
   TelegramUnifiedImportSectionResult,
 } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { IconButton } from "@/components/ui/buttons";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { useI18n } from "@/providers/i18n-provider";
 import { PublicationSlotOccurrenceSelect } from "./publication-slot-occurrence-select";
@@ -218,8 +217,8 @@ export function UnifiedImportCalendarPreview({
                       <Eye size={13} />{" "}
                       {t("telegram.posts.import.inlinePreview")}
                     </button>
-                    <button
-                      type="button"
+                    <IconButton
+                      size="sm"
                       disabled={disabled || !postId}
                       aria-label={t("telegram.posts.import.editScheduleNamed", {
                         title,
@@ -227,10 +226,7 @@ export function UnifiedImportCalendarPreview({
                       onClick={() =>
                         setEditingRef(editingRef === item.ref ? null : item.ref)
                       }
-                      className="rounded-md border border-neutral-700 p-1.5 text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
-                    >
-                      <Pencil size={13} />
-                    </button>
+                    />
                     {postId ? (
                       <a
                         href={buildTelegramPostsUrl({
@@ -280,10 +276,10 @@ export function UnifiedImportCalendarPreview({
                         {t("telegram.posts.import.reschedule")}
                       </button>
                     ) : null}
-                    <button
-                      type="button"
+                    <IconButton
+                      kind="delete"
+                      size="sm"
                       disabled={disabled}
-                      className="rounded-md border border-rose-900/70 p-1.5 text-rose-300 hover:bg-rose-950 disabled:opacity-50"
                       aria-label={t("telegram.posts.import.removeOperation")}
                       onClick={() =>
                         onChange({
@@ -293,9 +289,7 @@ export function UnifiedImportCalendarPreview({
                           ),
                         })
                       }
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    />
                   </div>
                   {expanded ? (
                     <div className="mx-auto max-w-xl overflow-hidden rounded-lg border border-blue-900/60 bg-[#0e1b26]">

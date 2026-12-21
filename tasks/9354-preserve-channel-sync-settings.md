@@ -3,7 +3,7 @@ id: 9354
 title: Сохранение настроек и разовый запуск синхронизации канала
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9354
 depends: [9352]
 links: слова владельца 2026-12-20

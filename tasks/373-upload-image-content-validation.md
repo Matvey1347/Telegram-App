@@ -4,7 +4,7 @@ title: Проверка изображений по содержимому: prom
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 373
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium)
@@ -32,3 +32,5 @@ estimate: 4
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-21 UTC, версия 4829d07791e3a7da50fd7d126d33ba06aac056ec, health api и www отдают этот SHA (содержит ea6a6d066), www.nexeloq.com открывается (200), preflight scope ok (2 приватных тестовых канала); тестовых данных на проде не создавалось, удалять нечего.

@@ -137,6 +137,7 @@ export type DashboardComparisonPeriod = {
     metrics: DashboardComparisonMetrics;
     /** Whether automatic collection of Telegram channel statistics is enabled. */
     channelStatsSyncEnabled?: boolean;
+    channelStatsHealth?: import("./telegram-channel-source-health").TelegramChannelSourceHealth;
     estimate?: DashboardComparisonChannelEstimate;
     /** Measured channel request price of the period (campaign spend / joined), dashboard currency. */
     actualRequestPrice?: number | null;
