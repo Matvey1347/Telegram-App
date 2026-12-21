@@ -400,7 +400,10 @@ export class TelegramAiPostingAutopilotService {
           data: result ? {
             status: result.status, currentStage: 'COMPLETE', completedAt: now,
             summary: { ...result, count: batch?.count, batchId: batch?.batchId,
-              consolidateReport: batch?.consolidateReport } as Prisma.InputJsonObject,
+              consolidateReport: batch?.consolidateReport,
+              ...(batch?.budgetPolicy === undefined ? {} : { budgetPolicy: batch.budgetPolicy }),
+              ...(batch?.spendLimitCents === undefined ? {} : { spendLimitCents: batch.spendLimitCents }),
+            } as Prisma.InputJsonObject,
           } : { status: 'FAILED', currentStage: 'FAILED', completedAt: now, failureType: failure },
         });
       }

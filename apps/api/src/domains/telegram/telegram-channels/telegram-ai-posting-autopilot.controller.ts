@@ -1,7 +1,7 @@
-import { AUTOPILOT_BATCH_MAX_CENTS } from '../../operations/ai/ai-autopilot-batch-budget';
+import { AUTOPILOT_BATCH_BUDGETS } from '../../operations/ai/ai-autopilot-batch-budget';
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
-import { AUTOPILOT_STOCK_CAP } from './telegram-ai-posting-autopilot-policy';
+import { APPROVED_AUTOPILOT_BATCH_MAX_COUNT } from './telegram-ai-posting-autopilot-policy';
 import {
   CurrentUser,
   type JwtUser,
@@ -23,8 +23,8 @@ class SetAutopilotDto {
 class RequestAutopilotBatchDto {
   @IsOptional() @IsString() batchId?: string;
   @IsOptional() @IsBoolean() consolidateReport?: boolean;
-  @IsOptional() @IsInt() @Min(1) @Max(AUTOPILOT_BATCH_MAX_CENTS) spendLimitCents?: number;
-  @IsInt() @Min(1) @Max(AUTOPILOT_STOCK_CAP) count!: number;
+  @IsOptional() @IsInt() @Min(1) @Max(AUTOPILOT_BATCH_BUDGETS.APPROVED_18_USD.channelCents) spendLimitCents?: number;
+  @IsInt() @Min(1) @Max(APPROVED_AUTOPILOT_BATCH_MAX_COUNT) count!: number;
 }
 
 @UseGuards(JwtAuthGuard)

@@ -13,6 +13,21 @@ describe('AI deployment usage source', () => {
     expect(deploymentConfig({ NODE_ENV: 'production' }).postingAutopilotEnabled).toBe(true);
   });
 
+  it('binds the elevated allocation to one workspace, batch and allowlisted channels before expiry', () => {
+    const batchId = '01234567-89ab-4def-8123-456789abcdef';
+    const approval = deploymentConfig({
+      INTERNAL_AI_APPROVED_18_DOLLAR_BATCH: JSON.stringify({
+        workspaceId: 'approved', batchId, channelIds: ['daily', 'women', 'favorites'],
+        expiresAt: '2026-12-22T00:00:00.000Z',
+      }),
+    });
+    const now = new Date('2026-12-21T18:00:00.000Z');
+    expect(approval.cappedBatchApproval('approved', batchId, 'daily', now)).toBe('APPROVED_18_USD');
+    expect(approval.cappedBatchApproval('other', batchId, 'daily', now)).toBe('STANDARD');
+    expect(approval.cappedBatchApproval('approved', batchId, 'other', now)).toBe('DENIED');
+    expect(approval.cappedBatchApproval('approved', batchId, 'daily', new Date('2026-12-22'))).toBe('DENIED');
+  });
+
   it('marks Railway production usage as production without NODE_ENV', () => {
     expect(
       deploymentConfig({ RAILWAY_ENVIRONMENT_NAME: 'production' }).usageSource,

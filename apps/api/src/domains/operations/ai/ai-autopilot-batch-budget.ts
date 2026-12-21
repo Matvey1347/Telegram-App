@@ -1,7 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
-export const AUTOPILOT_BATCH_MAX_CENTS = 800;
+export const AUTOPILOT_BATCH_BUDGETS = {
+  STANDARD: { groupCents: 800, channelCents: 800, dispatchableShare: '0.75' },
+  APPROVED_18_USD: { groupCents: 1800, channelCents: 900, dispatchableShare: '0.875' },
+} as const;
+export type AutopilotBatchBudgetPolicy = keyof typeof AUTOPILOT_BATCH_BUDGETS;
 export const AUTOPILOT_BATCH_RUN_PREFIX = 'manual-batch-';
 const BATCH_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const DAY_MS = 86_400_000;
@@ -34,11 +38,13 @@ export async function reserveAutopilotBatchOperation(
     }),
     tx.aiBudgetPeriod.findUnique({ where: { workspaceId_scope_period_periodStart: key } }),
   ]);
-  const summary = run?.summary as { spendLimitCents?: unknown; batchId?: unknown } | null;
+  const summary = run?.summary as { spendLimitCents?: unknown; batchId?: unknown; budgetPolicy?: unknown } | null;
+  const policy = summary?.budgetPolicy === 'APPROVED_18_USD' ? 'APPROVED_18_USD' : 'STANDARD';
+  const limits = AUTOPILOT_BATCH_BUDGETS[policy];
   const cents = summary?.spendLimitCents;
   const batchId = summary?.batchId;
   if (typeof cents !== 'number' || !Number.isInteger(cents) || cents < 1 ||
-      cents > AUTOPILOT_BATCH_MAX_CENTS || !bucket || bucket.periodEnd <= now ||
+      cents > limits.channelCents || !bucket || bucket.periodEnd <= now ||
       !validAutopilotBatchId(batchId))
     throw new ConflictException('AI_BATCH_BUDGET_UNAVAILABLE');
   const group = await tx.aiBudgetPeriod.findUnique({
@@ -47,8 +53,7 @@ export async function reserveAutopilotBatchOperation(
   });
   if (!group || group.periodEnd <= now)
     throw new ConflictException('AI_BATCH_BUDGET_UNAVAILABLE');
-  // Keep a quarter of every allocation out of dispatchable spend.
-  const ceiling = new Prisma.Decimal(cents).mul('0.0075');
+  const ceiling = new Prisma.Decimal(cents).div(100).mul(limits.dispatchableShare);
   if (bucket.spent.add(bucket.reserved).add(cost).gt(ceiling))
     throw new ConflictException('AI_BUDGET_EXHAUSTED');
   await tx.aiBudgetPeriod.update({
@@ -64,6 +69,7 @@ export async function allocateAutopilotBatchBudget(
   batchId: string,
   runId: string,
   cents: number,
+  policy: AutopilotBatchBudgetPolicy,
   now: Date,
 ) {
   const key = batchGroupBudgetKey(workspaceId, batchId);
@@ -74,7 +80,7 @@ export async function allocateAutopilotBatchBudget(
     update: {},
   });
   const allocation = new Prisma.Decimal(cents).div(100);
-  if (group.periodEnd <= now || group.spent.add(allocation).gt(AUTOPILOT_BATCH_MAX_CENTS / 100))
+  if (group.periodEnd <= now || group.spent.add(allocation).gt(AUTOPILOT_BATCH_BUDGETS[policy].groupCents / 100))
     throw new ConflictException('AI_BUDGET_EXHAUSTED');
   // Group allocations are irrevocable commitments; each run settles in its own bucket.
   await tx.aiBudgetPeriod.update({

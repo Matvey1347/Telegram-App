@@ -43,6 +43,9 @@ export function readAutopilotBatchRequest(summary: unknown): number {
     : 0;
 }
 
+export const STANDARD_AUTOPILOT_BATCH_MAX_COUNT = 150;
+export const APPROVED_AUTOPILOT_BATCH_MAX_COUNT = 250;
+
 function cappedBatchRequest(summary: unknown) {
   const value = summary as { cappedBatchRequest?: unknown; batchRequest?: unknown } | null;
   if (value?.cappedBatchRequest !== undefined) return value.cappedBatchRequest;
@@ -59,11 +62,12 @@ export function hasCappedAutopilotBatch(summary: unknown) {
 export function readAutopilotBatchRun(summary: unknown) {
   const request = cappedBatchRequest(summary) as {
     runId?: unknown; count?: unknown; resumeAt?: unknown; batchId?: unknown; consolidateReport?: unknown;
+    budgetPolicy?: unknown; spendLimitCents?: unknown;
   } | null;
   const id = request?.runId;
   const count = request?.count;
   if (typeof id !== 'string' || !/^manual-batch-[a-f0-9]{40}$/.test(id) ||
-      typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > AUTOPILOT_STOCK_CAP)
+      typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > APPROVED_AUTOPILOT_BATCH_MAX_COUNT)
     return null;
   const resumeAt = typeof request?.resumeAt === 'string' ? new Date(request.resumeAt) : null;
   return {
@@ -71,6 +75,8 @@ export function readAutopilotBatchRun(summary: unknown) {
     resumeAt: resumeAt && Number.isFinite(+resumeAt) ? resumeAt : null,
     batchId: typeof request?.batchId === 'string' ? request.batchId : null,
     consolidateReport: request?.consolidateReport === true,
+    budgetPolicy: typeof request?.budgetPolicy === 'string' ? request.budgetPolicy : undefined,
+    spendLimitCents: typeof request?.spendLimitCents === 'number' ? request.spendLimitCents : undefined,
   };
 }
 

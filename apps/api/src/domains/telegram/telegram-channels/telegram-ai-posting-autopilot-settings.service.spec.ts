@@ -1,10 +1,11 @@
+import type { AutopilotBatchBudgetPolicy } from '../../operations/ai/ai-autopilot-batch-budget';
 import { Prisma } from '@prisma/client';
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 
 const allocation = { batchId: '01234567-89ab-4def-8123-456789abcdef', spendLimitCents: 200 };
 
 describe('AI Posting Autopilot activation', () => {
-  function setup(postingCappedBatchEnabled = true) {
+  function setup(postingCappedBatchEnabled = true, approval: AutopilotBatchBudgetPolicy | 'DENIED' = 'STANDARD') {
     const settings = {
       configuration: { topic: 'Editorial idea', audience: 'Readers' },
       configurationVersion: 2,
@@ -66,7 +67,7 @@ describe('AI Posting Autopilot activation', () => {
       service: new TelegramAiPostingAutopilotSettingsService(
         prisma as never,
         auth as never,
-        { postingCappedBatchEnabled } as never,
+        { postingCappedBatchEnabled, cappedBatchApproval: () => approval } as never,
       ),
     };
   }
@@ -154,11 +155,30 @@ describe('AI Posting Autopilot activation', () => {
         OR: [{ autopilotLeaseExpiresAt: null }, { autopilotLeaseExpiresAt: { lte: expect.any(Date) } }],
       }),
       data: {
-        autopilotLastSummary: { topUpPending: false, cappedBatchRequest: { count: 40, runId: expect.any(String), batchId: allocation.batchId, consolidateReport: false, resumeAt: null } },
+        autopilotLastSummary: { topUpPending: false, cappedBatchRequest: { count: 40, runId: expect.any(String), batchId: allocation.batchId, budgetPolicy: 'STANDARD', spendLimitCents: 200, consolidateReport: false, resumeAt: null } },
         autopilotNextRunAt: expect.any(Date),
       },
     }));
     expect(auth.require.mock.calls).toEqual([['user', 'posts.manage'], ['user', 'operations.executeAi']]);
+  });
+
+  it('persists 180 drafts and the elevated policy only for an approved nine-dollar allocation', async () => {
+    const { service, prisma } = setup(true, 'APPROVED_18_USD');
+    const request = { ...allocation, count: 180, spendLimitCents: 900 };
+    await expect(service.requestBatch('user', 'channel', request)).resolves.toMatchObject({ queued: true, count: 180 });
+    expect(prisma.telegramAiPostingAutopilotRun.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ summary: expect.objectContaining({
+        count: 180, spendLimitCents: 900, budgetPolicy: 'APPROVED_18_USD',
+      }) }),
+    });
+    await expect(setup().service.requestBatch('user', 'channel', request))
+      .rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
+    await expect(setup(true, 'DENIED').service.requestBatch('user', 'channel', request))
+      .rejects.toThrow('AI_POSTING_BATCH_APPROVAL_REQUIRED');
+    await expect(service.requestBatch('user', 'channel', { ...request, count: 251 }))
+      .rejects.toThrow('AI_POSTING_AUTOPILOT_BATCH_INVALID');
+    await expect(setup(true, 'APPROVED_18_USD').service.requestBatch('user', 'channel', { ...request, count: 250 }))
+      .resolves.toMatchObject({ queued: true, count: 250 });
   });
 
   it('rejects a channel allocation that would exceed the shared eight dollars', async () => {

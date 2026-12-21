@@ -439,11 +439,11 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(generator.generate).not.toHaveBeenCalled();
   });
 
-  it('splits a capped 23-draft request into portions under its one run ID', async () => {
+  it.each([23, 180])('splits a capped %i-draft request into portions under its one run ID', async (count) => {
     const { service, prisma, calendar, generator, testRuns } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings', mode: 'AUTOPILOT', draftExpirationDays: 60,
-      autopilotLastSummary: { cappedBatchRequest: { count: 23, runId: batchRunId } },
+      autopilotLastSummary: { cappedBatchRequest: { count, runId: batchRunId } },
     });
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     prisma.telegramManagedPost.count.mockResolvedValue(145);
@@ -453,9 +453,10 @@ describe('AI Posting Autopilot channel execution', () => {
     }));
     testRuns.reviewPublication.mockReset().mockImplementation(async (_u, _c, _r, index: number, version: number) =>
       ({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: 'draft' })) }));
-    await expect(service.run('workspace', 'channel', batchRunId, 'worker')).resolves.toMatchObject({ generated: 23 });
-    expect(generator.generate.mock.calls.map((call) => [call[2], call[4]]))
-      .toEqual([[10, batchRunId], [10, batchRunId], [3, batchRunId]]);
+    await expect(service.run('workspace', 'channel', batchRunId, 'worker')).resolves.toMatchObject({ generated: count });
+    const portions = Array.from({ length: Math.ceil(count / 10) }, (_, index) =>
+      [Math.min(10, count - index * 10), batchRunId]);
+    expect(generator.generate.mock.calls.map((call) => [call[2], call[4]])).toEqual(portions);
   });
 
   it('replaces rejected drafts of an owner batch until ten are saved, within twice the attempts', async () => {

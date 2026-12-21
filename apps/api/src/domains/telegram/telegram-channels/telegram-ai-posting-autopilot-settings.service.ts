@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import {
   allocateAutopilotBatchBudget,
-  AUTOPILOT_BATCH_MAX_CENTS,
+  AUTOPILOT_BATCH_BUDGETS,
   AUTOPILOT_BATCH_RUN_PREFIX,
   validAutopilotBatchId,
 } from '../../operations/ai/ai-autopilot-batch-budget';
@@ -20,7 +20,8 @@ import {
   AUTOPILOT_COVERAGE_DAYS,
   AUTOPILOT_REFILL_DAYS,
   AUTOPILOT_STOCK_DAYS,
-  AUTOPILOT_STOCK_CAP,
+  STANDARD_AUTOPILOT_BATCH_MAX_COUNT,
+  APPROVED_AUTOPILOT_BATCH_MAX_COUNT,
   hasCappedAutopilotBatch,
   autopilotReadyDraftWhere,
   readAutopilotBatchRequest,
@@ -121,10 +122,10 @@ export class TelegramAiPostingAutopilotSettingsService {
     const consolidateReport = dto.consolidateReport === true;
     const capped = batchId !== undefined || spendLimitCents !== undefined || consolidateReport;
     if (!Number.isInteger(count) || count < 1 ||
-        (capped ? count > AUTOPILOT_STOCK_CAP : !readAutopilotBatchRequest({ batchRequest: { count } })))
+        (capped ? count > APPROVED_AUTOPILOT_BATCH_MAX_COUNT : !readAutopilotBatchRequest({ batchRequest: { count } })))
       throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
     const queue = async (tx: Pick<PrismaService, 'telegramAiPostingSettings'>, allocation?: {
-      runId: string; batchId: string;
+      runId: string; batchId: string; budgetPolicy: string; spendLimitCents: number;
     }) => {
       const now = new Date();
       const settings = await tx.telegramAiPostingSettings.findFirst({
@@ -165,7 +166,7 @@ export class TelegramAiPostingAutopilotSettingsService {
     }
     if (!validAutopilotBatchId(batchId) ||
         typeof spendLimitCents !== 'number' || !Number.isInteger(spendLimitCents) ||
-        spendLimitCents < 1 || spendLimitCents > AUTOPILOT_BATCH_MAX_CENTS)
+        spendLimitCents < 1 || spendLimitCents > AUTOPILOT_BATCH_BUDGETS.APPROVED_18_USD.channelCents)
       throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
     if (!this.deployment.postingCappedBatchEnabled)
       throw new ConflictException('AI_POSTING_CAPPED_BATCH_DISABLED');
@@ -175,12 +176,20 @@ export class TelegramAiPostingAutopilotSettingsService {
       await acquirePostgresTransactionLock(tx, `internal-ai:${workspaceId}`);
       if (await tx.telegramAiPostingAutopilotRun.findUnique({ where: { id: runId }, select: { id: true } }))
         throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_ALREADY_REQUESTED');
-      const { now, settings } = await queue(tx, { runId, batchId });
-      await allocateAutopilotBatchBudget(tx, workspaceId, batchId, runId, spendLimitCents, now);
+      const approval = this.deployment.cappedBatchApproval(workspaceId, batchId, telegramChannelId, new Date());
+      if (approval === 'DENIED')
+        throw new ConflictException('AI_POSTING_BATCH_APPROVAL_REQUIRED');
+      const limits = AUTOPILOT_BATCH_BUDGETS[approval];
+      if (spendLimitCents > limits.channelCents)
+        throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_BUDGET_REQUIRED');
+      if (approval === 'STANDARD' && count > STANDARD_AUTOPILOT_BATCH_MAX_COUNT)
+        throw new ConflictException('AI_POSTING_AUTOPILOT_BATCH_INVALID');
+      const { now, settings } = await queue(tx, { runId, batchId, budgetPolicy: approval, spendLimitCents });
+      await allocateAutopilotBatchBudget(tx, workspaceId, batchId, runId, spendLimitCents, approval, now);
       await tx.telegramAiPostingAutopilotRun.create({
         data: {
           id: runId, ...scope, settingsVersion: settings.configurationVersion,
-          trigger: 'MANUAL_BATCH', status: 'QUEUED', summary: { count, spendLimitCents, batchId, consolidateReport },
+          trigger: 'MANUAL_BATCH', status: 'QUEUED', summary: { count, spendLimitCents, batchId, consolidateReport, budgetPolicy: approval },
         },
       });
     });
