@@ -68,6 +68,7 @@ export function buildChannelSourceHealth(
           )
         : null;
       const isStale = Boolean(
+        channel[key] === true &&
         lastSuccessAt &&
         now.getTime() - lastSuccessAt.getTime() > 3 * 86_400_000,
       );

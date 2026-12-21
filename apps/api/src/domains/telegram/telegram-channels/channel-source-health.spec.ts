@@ -2,6 +2,22 @@ import { buildChannelSourceHealth } from './channel-source-health';
 
 const now = new Date('2026-12-20T12:00:00Z');
 
+it('does not mark an explicitly disabled source stale despite an old snapshot', () => {
+  const health = buildChannelSourceHealth(
+    {
+      autoSyncEnabled: true,
+      syncIncludeChannelStats: false,
+      statsSnapshots: [{ syncedAt: new Date('2026-10-01T00:00:00Z') }],
+    },
+    now,
+  ).syncIncludeChannelStats;
+  expect(health).toMatchObject({
+    status: 'disabled',
+    enabled: false,
+    isStale: false,
+  });
+});
+
 it('keeps missing history unknown and uses only actual evidence for last collection', () => {
   const states = buildChannelSourceHealth(
     {
