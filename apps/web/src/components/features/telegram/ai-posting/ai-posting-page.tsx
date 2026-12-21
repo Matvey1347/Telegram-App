@@ -148,7 +148,7 @@ export function isAiPostingConfigDirty(current?: Config, saved?: Config) {
 const key = telegramAiPostingKeys.settings;
 type SettingsResponse = {
   mediaPreferenceIcons?: Record<string, ResolvedEmoji>;
-  channel?: ChannelEndingSignatureSource & { photoUrl?: string | null };
+  channel?: ChannelEndingSignatureSource & { id: string; photoUrl?: string | null };
   configuration: Config;
   mode: "TEST" | "REVIEW";
   draftExpirationDays: number;
@@ -160,7 +160,7 @@ type SettingsResponse = {
 export function AiPostingPage({
   viewNavigation,
   channelId,
-  channelTitle,
+  channelTitle: selectedChannelTitle,
   captionLengthMax,
   messageLengthMax,
 }: {
@@ -213,6 +213,10 @@ export function AiPostingPage({
       (await api.get<SettingsResponse>(`/telegram-channels/${channelId}/ai-posting`)).data,
     enabled: Boolean(channelId),
   });
+  const settingsChannel = settings.data?.channel;
+  const channelTitle = settingsChannel?.id === channelId && typeof settingsChannel.title === "string"
+    ? settingsChannel.title.trim() || selectedChannelTitle
+    : selectedChannelTitle;
   const cachedChannelPhotoUrl =
     client
       .getQueryData<TelegramChannelSelectOption[]>(
@@ -224,8 +228,8 @@ export function AiPostingPage({
       ?.find((channel) => channel.id === channelId)?.photoUrl ?? null;
   const config = configs[channelId] ?? settings.data?.configuration ?? initial;
   const baseEnding = appendChannelEndingSignature("", {
+    ...settingsChannel,
     title: channelTitle,
-    ...settings.data?.channel,
   });
   const effectiveEnding = config.ending.trim() || baseEnding;
   const endingPreview =
