@@ -60,17 +60,19 @@ describe('TelegramAiPostingAutopilotService', () => {
       autopilotLastSummary: { batchRequest: { count: 1, runId: id } },
     })));
     prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 1 });
-    const allStarted = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    let markAllStarted!: () => void;
+    let release!: () => void;
+    const allStarted = new Promise<void>((resolve) => { markAllStarted = resolve; });
+    const resume = new Promise<void>((resolve) => { release = resolve; });
     let started = 0;
     channel.run.mockImplementation(async () => {
-      if (++started === 3) allStarted.resolve();
-      await release.promise;
+      if (++started === 3) markAllStarted();
+      await resume;
       return { status: 'COMPLETED', generated: 1, scheduled: 0, errors: [], nextCheckHours: 2 };
     });
     const pending = service.processDueBatch(3);
-    await allStarted.promise;
-    release.resolve();
+    await allStarted;
+    release();
     await expect(pending).resolves.toMatchObject({ processed: 3, generated: 3, failed: 0 });
     expect(channel.run.mock.calls.map((call) => call[2]).sort()).toEqual(runIds);
     expect(prisma.telegramAiPostingAutopilotRun.create).not.toHaveBeenCalled();
