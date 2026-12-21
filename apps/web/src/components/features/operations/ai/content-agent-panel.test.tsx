@@ -7,14 +7,12 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   advise: vi.fn(),
   checkDraft: vi.fn(),
-  generateDraft: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ telegramChannelsApi: { list: mocks.list } }));
 vi.mock("@/lib/features/operations/ai-api", () => ({
   contentAgentApi: {
     advise: mocks.advise,
     checkDraft: mocks.checkDraft,
-    generateDraft: mocks.generateDraft,
   },
 }));
 
@@ -35,6 +33,16 @@ beforeEach(() => {
 });
 
 describe("ContentAgentPanel", () => {
+  it("has no draft generation of its own and points to AI Posting", () => {
+    mount();
+    expect(screen.queryByRole("button", { name: "Generate draft" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Topic" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open AI Posting →" })).toHaveAttribute(
+      "href",
+      "/telegram-posts?postView=ai-posting",
+    );
+  });
+
   it("does not load channels without the AI management permission", () => {
     mount(false);
     expect(mocks.list).not.toHaveBeenCalled();
@@ -113,23 +121,6 @@ async function pickMain() {
 }
 
 describe("ContentAgentPanel review regressions", () => {
-  it("drops a generated draft when the topic changed while it ran", async () => {
-    let resolve!: (value: unknown) => void;
-    mocks.generateDraft.mockReturnValue(new Promise((r) => (resolve = r)));
-    mount();
-    await pickMain();
-    const topic = screen.getByRole("textbox", { name: "Topic" });
-    fireEvent.change(topic, { target: { value: "A" } });
-    fireEvent.click(screen.getByRole("button", { name: "Generate draft" }));
-    fireEvent.change(topic, { target: { value: "B" } });
-    resolve({ draft: "draft for A", check: { ok: true, issues: [] } });
-    await new Promise((r) => setTimeout(r, 20));
-    expect(
-      (screen.getByRole("textbox", { name: "Draft" }) as HTMLTextAreaElement)
-        .value,
-    ).toBe("");
-  });
-
   it("drops an old plan when the channel went A to B to A", async () => {
     let resolve!: (value: unknown) => void;
     mocks.list.mockResolvedValue([
