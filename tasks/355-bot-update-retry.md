@@ -4,7 +4,7 @@ title: Боты: повторная обработка упавших обнов
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 355
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-06
@@ -32,3 +32,5 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-21 UTC, версия 5cb88f8af0435e185a842793e359a38524c8ac4a, api/health version содержит коммит PR #1196 (99fef0e2b, git merge-base --is-ancestor), www version 973a25fec тоже, www.nexeloq.com открывается (200); тестовых записей на проде не создавалось, чистить нечего.

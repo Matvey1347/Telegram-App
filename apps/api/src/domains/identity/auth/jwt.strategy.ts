@@ -2,7 +2,11 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import type { Request } from 'express';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { checkSessionOrigin, sessionFromCookie } from './session-cookie';
+
+const bearer = ExtractJwt.fromAuthHeaderAsBearerToken();
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -11,13 +15,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly prisma: PrismaService,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest: ExtractJwt.fromExtractors([bearer, sessionFromCookie]),
+      passReqToCallback: true,
       ignoreExpiration: false,
       secretOrKey: configService.get<string>('JWT_SECRET', 'dev-secret'),
     });
   }
 
-  async validate(payload: { sub: string; email: string; ver?: number }) {
+  async validate(
+    request: Request,
+    payload: { sub: string; email: string; ver?: number },
+  ) {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       select: { authVersion: true },
@@ -29,6 +37,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         'Session is invalid. Please sign in again.',
       );
     }
+    if (!bearer(request)) checkSessionOrigin(request);
     return payload;
   }
 }

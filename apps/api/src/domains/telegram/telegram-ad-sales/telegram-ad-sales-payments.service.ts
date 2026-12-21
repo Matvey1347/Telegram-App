@@ -6,6 +6,7 @@ import type {
   UpdateTelegramAdSalePaymentDto,
   VoidTelegramAdSalePaymentDto,
 } from './dto';
+import * as leadPayments from './telegram-ad-sales-lead-payments';
 import * as payments from './telegram-ad-sales-payments';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
@@ -18,7 +19,7 @@ export abstract class TelegramAdSalesPaymentsService {
   }
 
   payLeads(userId: string, dto: PayLeadsDto, memberId?: string) {
-    return payments.payLeads(this.operations, userId, dto, memberId);
+    return leadPayments.payLeads(this.operations, userId, dto, memberId);
   }
 
   createPayment(

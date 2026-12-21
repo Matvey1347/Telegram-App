@@ -1,4 +1,5 @@
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
+import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import {
   assertManagedPostDeliveryActive,
   managedPostDeliveryContext,
@@ -92,6 +93,48 @@ describe('durable publication dispatch', () => {
     test.journal.summarise.mockImplementationOnce(() => new Promise(() => {}));
     await jest.advanceTimersByTimeAsync(30_000);
     await expect(test.service.dispatch(post)).resolves.toBe(true);
+    await flush();
+    expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
+  });
+
+  it('picks up a publishing post after persisting FAILED throws', async () => {
+    const test = setup();
+    let expiresAt: Date | null = null;
+    test.publication.publishManagedPost.mockRejectedValueOnce(
+      new Error('send failed'),
+    );
+    test.prisma.telegramManagedPost.updateMany.mockImplementation(
+      (input: {
+        data: { status?: string; deliveryClaimExpiresAt?: Date | null };
+      }) => {
+        if (input.data.status === 'FAILED')
+          return Promise.reject(new Error('database unavailable'));
+        if ('deliveryClaimExpiresAt' in input.data)
+          expiresAt = input.data.deliveryClaimExpiresAt ?? null;
+        return Promise.resolve({ count: 1 });
+      },
+    );
+    const findMany = jest.fn(() =>
+      Promise.resolve(expiresAt && expiresAt <= new Date() ? [post] : []),
+    );
+    const reconciliation = new TelegramManagedPostReconciliationService(
+      { telegramManagedPost: { findMany } } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { isProductionDeliveryRuntime: () => true } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      test.service,
+    );
+
+    await test.service.dispatch(post);
+    await flush();
+    await expect(
+      reconciliation.publishDueLocallyScheduledManagedPosts(),
+    ).resolves.toEqual({ considered: 1, published: 1, failed: 0 });
     await flush();
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
   });

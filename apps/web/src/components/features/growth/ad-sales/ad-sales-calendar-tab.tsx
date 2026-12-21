@@ -9,13 +9,14 @@ import { CalendarSlotCard } from "@/components/features/growth/ad-sales/calendar
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
-import type { CurrencySettings, TelegramChannel } from "@/lib/api";
+import type { CurrencySettings, ExchangeRate, TelegramChannel } from "@/lib/api";
 import {
   buildAdCalendarSlots,
   channelLocalDateKey,
   toNumber,
 } from "@/lib/features/growth/telegram-ad-sales";
-import { formatMoney } from "@/lib/features/finance/money";
+import { formatDisplayMoney } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 const adSalesPanelClass =
@@ -38,8 +39,9 @@ export function formatCalendarTransactionMoney(
   amount: number,
   currency: string,
   settings?: CurrencySettings,
+  rates?: ExchangeRate[],
 ) {
-  return formatMoney(amount, currency, settings?.currencyDisplayMode ?? "code");
+  return formatDisplayMoney(amount, currency, rates, settings?.currencyDisplayMode ?? "code");
 }
 
 export function calendarDealAmount(
@@ -178,8 +180,9 @@ export function CalendarTab(props: {
   );
   const i18n = useOptionalI18n();
   const rateNote = i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable";
+  const displayRates = useFinanceDisplay().rates;
   const amountLabel = ({ amount, currency, rateUnavailable }: CalendarAmount) => {
-    const formatted = formatCalendarTransactionMoney(amount, currency, props.settings);
+    const formatted = formatCalendarTransactionMoney(amount, currency, props.settings, displayRates);
     return rateUnavailable ? `${formatted} · ${rateNote}` : formatted;
   };
 

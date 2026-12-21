@@ -10,6 +10,7 @@ import {
 import { dashboardWallClock } from './dashboard-ad-sale-recognition';
 import { isDashboardChannelExpenseTransaction } from './dashboard-financial-metrics';
 import { valueDashboardTransactions } from './dashboard-transaction-valuation';
+import { readVpPeriodViews } from './dashboard-vp-period-views';
 
 export async function theoryPeriodReport(
   prisma: PrismaService,
@@ -23,25 +24,31 @@ export async function theoryPeriodReport(
   canReadFinance: boolean,
 ) {
   const postcards = evidence.channels.filter((channel) => channel.isPostcard);
-  const total = (key: 'vpViews' | 'vpRequests' | 'vpLeft') => {
+  const total = (key: 'vpRequests' | 'vpLeft') => {
     if (!postcards.length || postcards.some((channel) => channel[key] == null))
       return null;
     return postcards.reduce((sum, channel) => sum + (channel[key] ?? 0), 0);
   };
-  // Existing VP views are lifetime counts, not views accrued in this period.
-  const observedViews = total('vpViews');
-  const views: number | null = null;
+  const calendarNow = dashboardWallClock(now, timezone);
+  const bounded = {
+    from: range.from,
+    to: range.to < calendarNow ? range.to : calendarNow,
+  };
+  const { from, to } = comparisonInstantRange(bounded, timezone, now);
+  const periodViews = await readVpPeriodViews(
+    prisma,
+    workspaceId,
+    postcards.map(({ id }) => id),
+    from,
+    to,
+    now,
+  );
+  const views = periodViews.views;
   const leads = total('vpRequests'),
     left = total('vpLeft');
   let cost: number | null = null;
   let costReason = canReadFinance ? 'no_expenses' : 'no_access';
   if (canReadFinance && postcards.length) {
-    const calendarNow = dashboardWallClock(now, timezone);
-    const bounded = {
-      from: range.from,
-      to: range.to < calendarNow ? range.to : calendarNow,
-    };
-    const { from, to } = comparisonInstantRange(bounded, timezone, now);
     if (from <= to) {
       const transactions = await prisma.transaction.findMany({
         where: {
@@ -94,8 +101,9 @@ export async function theoryPeriodReport(
     views,
     leads,
     left,
-    viewsReason:
-      observedViews == null ? 'no_observation' : 'period_views_unavailable',
+    viewsEstimated: periodViews.estimated,
+    viewsEstimateHours: periodViews.estimatedAgeHours,
+    viewsReason: periodViews.reason,
     leadsReason: leads == null ? 'no_observation' : null,
     leftReason: left == null ? 'no_observation' : null,
     cost,

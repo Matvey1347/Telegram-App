@@ -152,4 +152,107 @@ describe("PayLeadsModal", () => {
       sales: [{ saleId: "Ann", count: 2 }, { saleId: "Bob", count: 3 }],
     })));
   });
+
+  it("uses shared controls only: searchable account select, no native datetime input", async () => {
+    api.listSalesPage.mockResolvedValue({ items: [], pagination: { hasNextPage: false } });
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Account" })).toBeTruthy();
+    expect(document.querySelector('input[type="datetime-local"]')).toBeNull();
+    expect(document.querySelector("select")).toBeNull();
+    expect(await screen.findByText("Price per lead, EUR")).toBeTruthy();
+    view.unmount();
+  });
+
+  it("pays with the payment date cleared: the payment is recorded as now", async () => {
+    api.listSalesPage.mockResolvedValue({
+      items: [{ id: "s1", advertiserName: "Ann", settlementCurrency: "EUR" }],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Ann");
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Select Payment date" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    const before = Date.now();
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(1));
+    const paidAt = Date.parse(api.payLeads.mock.calls[0][0].paidAt);
+    expect(paidAt).toBeGreaterThanOrEqual(before - 1000);
+    expect(paidAt).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
+  it("blocks recording when a typed payment time is invalid", async () => {
+    api.listSalesPage.mockResolvedValue({
+      items: [{ id: "s1", advertiserName: "Ann", settlementCurrency: "EUR" }],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Ann");
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "99:99" } });
+    expect(screen.getByText("Enter time as HH:MM")).toBeTruthy();
+    expect((screen.getByText("Record payment").closest("button") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers an already paid deal for a further payment and tops it up", async () => {
+    api.listSalesPage.mockReset();
+    api.listSalesPage.mockResolvedValue({
+      items: [
+        { id: "paid", advertiserName: "Pia", settlementCurrency: "EUR", totalPaidAmount: "10" },
+        { id: "new", advertiserName: "Nick", settlementCurrency: "EUR", totalPaidAmount: "0" },
+      ],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Nick");
+    expect(api.listSalesPage.mock.calls[0][0]).toMatchObject({ payableLeads: "true" });
+    expect(api.listSalesPage.mock.calls[0][0]).not.toHaveProperty("unpaidLeads");
+    expect(screen.getAllByText("Paid before")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Leads: Pia"), { target: { value: "5" } });
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(1));
+    expect(api.payLeads.mock.calls[0][0]).toMatchObject({ sales: [{ saleId: "paid", count: 5 }] });
+  });
+
+  it("sends one idempotency key per attempt: a repeated submit reuses it, an edited form gets a new one", async () => {
+    api.listSalesPage.mockReset();
+    api.listSalesPage.mockResolvedValue({
+      items: [{ id: "s1", advertiserName: "Ann", settlementCurrency: "EUR", totalPaidAmount: "0" }],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Ann");
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "3" } });
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(2));
+    const [first, repeat] = api.payLeads.mock.calls.map((call) => call[0].idempotencyKey);
+    expect(first).toBeTruthy();
+    expect(repeat).toBe(first);
+    fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "4" } });
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(3));
+    expect(api.payLeads.mock.calls[2][0].idempotencyKey).not.toBe(first);
+  });
 });

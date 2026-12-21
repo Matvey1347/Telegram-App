@@ -121,6 +121,56 @@ export function convertMoney(
   return Number(amount ?? 0) * rate;
 }
 
+// R9443: CNY stays a real data currency, but users see it as UAH (converted
+// with the same exchange rates as every other Finance conversion).
+const CNY = "CNY";
+const CNY_DISPLAY_CURRENCY = "UAH";
+
+export type DisplayMoneyValue = {
+  amount: number;
+  currency: string;
+  rateUnavailable: boolean;
+};
+
+/** A CNY display currency choice is shown as UAH; other codes pass through. */
+export function displayCurrencyCode(currency: string | null | undefined) {
+  const code = currency?.toUpperCase();
+  return code === CNY ? CNY_DISPLAY_CURRENCY : code;
+}
+
+/** Converts CNY to UAH; without a rate keeps the source CNY amount flagged. */
+export function toDisplayMoney(
+  amount: number | string | null | undefined,
+  currency: string | null | undefined,
+  rates: ExchangeRate[] | undefined,
+): DisplayMoneyValue {
+  const code = (currency || "").toUpperCase();
+  const value = Number(amount ?? 0);
+  if (code !== CNY) return { amount: value, currency: code, rateUnavailable: false };
+  const converted = convertMoney(value, CNY, CNY_DISPLAY_CURRENCY, rates);
+  if (converted == null || !Number.isFinite(converted)) {
+    return { amount: value, currency: CNY, rateUnavailable: true };
+  }
+  return { amount: converted, currency: CNY_DISPLAY_CURRENCY, rateUnavailable: false };
+}
+
+/** `formatMoney`/`formatCompactMoney` with the CNY -> UAH display rule. */
+export function formatDisplayMoney(
+  amount: number | string | null | undefined,
+  currency: string | null | undefined,
+  rates: ExchangeRate[] | undefined,
+  currencyDisplayMode: CurrencyDisplayMode = "code",
+  options: { compact?: boolean; rateNote?: string } = {},
+) {
+  const shown = toDisplayMoney(amount, currency, rates);
+  const format = options.compact ? formatCompactMoney : formatMoney;
+  if (!shown.rateUnavailable) {
+    return format(shown.amount, shown.currency, currencyDisplayMode);
+  }
+  const note = options.rateNote ?? "Exchange rate unavailable";
+  return `${format(shown.amount, shown.currency, "code")} · ${note}`;
+}
+
 export function getDominantMoneyAmount(
   entries: Array<{
     amount: number | string | null | undefined;
@@ -216,7 +266,7 @@ export function getMoneyVariants(params: {
       label:
         value == null
           ? "Rate missing"
-          : formatMoney(value, target, displayMode),
+          : formatDisplayMoney(value, target, rates, displayMode),
     };
   });
 }
@@ -264,7 +314,7 @@ export function getMoneyPreview(params: {
       label:
         value == null
           ? "Rate missing"
-          : formatMoney(value, target, displayMode),
+          : formatDisplayMoney(value, target, rates, displayMode),
     };
   });
 }
@@ -310,4 +360,19 @@ export function formatFinanceAmount(
     .map((part) => part.value)
     .join("");
   return `${number} ${currencyPresentation(currency).symbol}`;
+}
+
+/** `formatFinanceAmount` with the CNY -> UAH display rule (R9443). */
+export function formatFinanceDisplayAmount(
+  value: number,
+  currency: string,
+  rates: ExchangeRate[] | undefined,
+  signDisplay?: Intl.NumberFormatOptions["signDisplay"],
+  rateNote = "Exchange rate unavailable",
+) {
+  const shown = toDisplayMoney(value, currency, rates);
+  if (shown.rateUnavailable) {
+    return `${formatMoney(shown.amount, shown.currency, "code")} · ${rateNote}`;
+  }
+  return formatFinanceAmount(shown.amount, shown.currency, signDisplay);
 }

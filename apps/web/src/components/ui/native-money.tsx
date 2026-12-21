@@ -1,4 +1,6 @@
-import { formatMoney } from '@/lib/features/finance/money';
+'use client';
+
+import { useDisplayMoneyFormat } from './use-display-money-format';
 import type { CurrencyDisplayMode } from '@/lib/api';
 
 export function NativeMoney({
@@ -12,10 +14,11 @@ export function NativeMoney({
   displayMode?: CurrencyDisplayMode;
   className?: string;
 }) {
+  const format = useDisplayMoneyFormat();
   if (amount == null || !Number.isFinite(Number(amount))) return <>-</>;
   return (
     <span className={className}>
-      {formatMoney(amount, currency, displayMode)}
+      {format(amount, currency, displayMode)}
     </span>
   );
 }

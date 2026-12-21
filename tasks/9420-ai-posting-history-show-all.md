@@ -4,7 +4,7 @@ title: AI Posting: история генераций всегда показыв
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9420
 depends: []
 links: чат владельца 2026-12-20

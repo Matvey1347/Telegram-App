@@ -1,4 +1,4 @@
-const { ORIGIN, assert } = require("../lib/harness.cjs");
+const { API, ORIGIN, assert } = require("../lib/harness.cjs");
 
 module.exports = {
   slug: "channel-sync-health",
@@ -45,6 +45,37 @@ module.exports = {
     assert.ok(
       width.document <= width.viewport,
       "channel list must fit a 390px viewport",
+    );
+    const updated = await page.evaluate(
+      async ({ api, id }) => {
+        const response = await fetch(`${api}/telegram-channels/${id}`, {
+          method: "PATCH",
+          credentials: "include",
+          headers: {
+            "content-type": "application/json",
+            "X-Workspace-Id": localStorage.getItem("selected-workspace-id"),
+          },
+          body: JSON.stringify({ syncIncludeChannelStats: false }),
+        });
+        return response.status;
+      },
+      { api: API, id: channel.id },
+    );
+    assert.equal(updated, 200);
+    await page.reload();
+    await page
+      .getByText(channel.title, { exact: true })
+      .first()
+      .waitFor({ timeout: 60000 });
+    assert.equal(
+      await page.getByText("Data stale", { exact: true }).count(),
+      0,
+    );
+    const disabled = await readApi("/telegram-channels");
+    assert.equal(
+      disabled.items.find((row) => row.id === channel.id).sourceHealth
+        .syncIncludeChannelStats.isStale,
+      false,
     );
   },
 };
