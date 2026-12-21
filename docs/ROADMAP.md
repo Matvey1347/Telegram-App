@@ -263,7 +263,7 @@
 | 371 | Nexeloq | 1 | Ограничение попыток входа (security-03) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-03 (high) | — |
 | 372 | Nexeloq | 1 | Токен сессии в HttpOnly cookie вместо localStorage (security-05, срез после 350) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md | 350 |
 | 373 | Nexeloq | 1 | Проверка изображений по содержимому: promo (security-06, срез 1) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | — |
-| 374 | Nexeloq | 1 | Проверка изображений по содержимому: icons (security-06, срез 2) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | 373 |
+| 374 | Nexeloq | 1 | Проверка изображений по содержимому: icons (security-06, срез 2) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | 373 |
 | 375 | Nexeloq | 1 | Публикация: осиротевшая часть нативного расписания у многочастного поста (H3) | в очереди | задача 356; аудит 2026-12-20: telegram-publication H3 | — |
 | 376 | Nexeloq | 1 | Web: ленивый импорт recharts в campaign-performance-cell (H-2) | на проде, идёт проверка агентом | задача 356; аудит 2026-12-20: frontend H-2 | — |
 | 377 | Nexeloq | 1 | Web: внешние img в превью поста раскрывают IP зрителя (H-4) | в очереди | задача 356; аудит 2026-12-20: frontend H-4 | — |
