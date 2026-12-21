@@ -85,10 +85,8 @@ export class TelegramInviteLinksAutoSyncService {
     private readonly mtprotoClient: TelegramMtprotoClient,
     private readonly attribution: TelegramInviteAttributionService,
     private readonly membership: TelegramInviteMembershipService,
+    readonly budget: InviteLinkDiscoveryBudget = new InviteLinkDiscoveryBudget(),
   ) {}
-
-  /** One per process: pacing and FLOOD_WAIT backoff span workspace runs. */
-  readonly budget = new InviteLinkDiscoveryBudget();
 
   async syncWorkspace(workspaceId: string): Promise<{
     summary: string;
