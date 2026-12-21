@@ -95,6 +95,7 @@ export function ChannelSettingsModal({
 }) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
+  const channelDraftBaseline = createChannelSettingsDraft(channel);
   const [syncChanges, setSyncChanges] = useState<
     Partial<TelegramChannelSyncSelection>
   >({});
@@ -335,8 +336,15 @@ export function ChannelSettingsModal({
             })
           }
           postSyncLimit={draft.postSyncLimit}
-          onAutoSyncChange={(autoSyncEnabled) => {
-            setAutoSyncChange(autoSyncEnabled);
+          hasUnsavedChanges={
+            Object.keys(syncChanges).length > 0 ||
+            autoSyncChange !== undefined ||
+            draft.postSyncLimit !== channelDraftBaseline.postSyncLimit
+          }
+          onAutoSyncChange={(autoSyncEnabled, baseline) => {
+            setAutoSyncChange(
+              autoSyncEnabled === baseline ? undefined : autoSyncEnabled,
+            );
             updateDraft({ autoSyncEnabled });
           }}
           onPostSyncLimitChange={(postSyncLimit) =>

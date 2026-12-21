@@ -38,6 +38,7 @@ export function ChannelSourcesSettings({
   syncChanges,
   onSyncChange,
   postSyncLimit,
+  hasUnsavedChanges,
   onAutoSyncChange,
   onPostSyncLimitChange,
 }: {
@@ -50,7 +51,8 @@ export function ChannelSourcesSettings({
     baseline?: boolean | null,
   ) => void;
   postSyncLimit: number;
-  onAutoSyncChange: (enabled: boolean) => void;
+  hasUnsavedChanges: boolean;
+  onAutoSyncChange: (enabled: boolean, baseline: boolean) => void;
   onPostSyncLimitChange: (value: number) => void;
 }) {
   const isRussian = useOptionalI18n()?.locale === "ru";
@@ -89,7 +91,12 @@ export function ChannelSourcesSettings({
           channel.autoSyncEnabled ??
           true
         }
-        onChange={onAutoSyncChange}
+        onChange={(enabled) =>
+          onAutoSyncChange(
+            enabled,
+            stats?.autoSyncEnabled ?? channel.autoSyncEnabled ?? true,
+          )
+        }
         label={isRussian ? "Автосинхронизация" : "Automatic sync"}
         description={
           isRussian
@@ -172,7 +179,7 @@ export function ChannelSourcesSettings({
           </div>
         );
       })}
-      {Object.keys(syncChanges).length > 0 ? (
+      {hasUnsavedChanges ? (
         <p role="status" className="text-xs text-neutral-400">
           {isRussian ? "Не сохранено" : "Unsaved changes"}
         </p>

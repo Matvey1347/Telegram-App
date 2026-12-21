@@ -365,6 +365,42 @@ describe("ChannelSettingsModal", () => {
     expect(mocks.updateQuiet.mock.calls[0][1].autoSyncEnabled).toBe(true);
   });
 
+  it("marks automatic sync and post limit as unsaved and resets on revert", async () => {
+    mocks.analyticsSources.mockResolvedValue({ sources: [] });
+    mocks.updateQuiet.mockReset().mockResolvedValue({});
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={
+            {
+              id: "channel-1",
+              title: "Business",
+              autoSyncEnabled: true,
+            } as never
+          }
+          initialTab="sources"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const toggle = screen.getByRole("button", { name: "Automatic sync" });
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
+    expect(mocks.updateQuiet.mock.calls[0][1]).not.toHaveProperty(
+      "autoSyncEnabled",
+    );
+  });
+
   it("saves only the changed collection source and warns when channel stats are disabled", async () => {
     mocks.analyticsSources.mockResolvedValue({ sources: [] });
     mocks.updateQuiet.mockReset().mockResolvedValue({});
