@@ -96,5 +96,8 @@ it('treats a newer snapshot after a failed attempt as unconfirmed, and the 3-day
   };
   expect(
     buildChannelSourceHealth(boundary, now).syncIncludeChannelStats,
-  ).toMatchObject({ status: 'ok', isStale: false });
+  ).toMatchObject({ status: 'ok', isStale: false, errorCode: null });
+  expect(
+    buildChannelSourceHealth(boundary, now).syncIncludeChannelStats,
+  ).not.toHaveProperty('lastAttemptAt');
 });
