@@ -32,8 +32,10 @@ export function buildPayLeadsPayload(input: {
   paidAt: string;
   unitPrice: string;
   counts: PayLeadsCounts;
+  idempotencyKey?: string;
 }) {
   return {
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     accountId: input.accountId,
     currency: input.currency,
     paidAt: input.paidAt,

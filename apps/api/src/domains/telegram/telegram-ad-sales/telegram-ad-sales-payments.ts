@@ -12,10 +12,8 @@ import {
 import {
   CreateTelegramAdSalePaymentDto,
   ConvertDealDto,
-  PayLeadsDto,
   UpdateTelegramAdSalePaymentDto,
 } from './dto';
-import { payableLeads } from './telegram-ad-sales-sale-list-query';
 import { decimal, exactSum } from './domain/decimal';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import {
@@ -174,7 +172,7 @@ export async function createPayment(
   return operations.mapPayment(payment);
 }
 
-async function recordReceipt(
+export async function recordReceipt(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   userId: string,
@@ -237,7 +235,7 @@ async function recordReceipt(
   });
 }
 
-function leadPrices(
+export function leadPrices(
   placements: { id: string }[],
   unitPrice: number,
   count: number,
@@ -385,134 +383,6 @@ export async function convertDeal(
   if (sale.advertiserId)
     await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);
   return sale;
-}
-
-export async function payLeads(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    | 'workspace'
-    | 'prisma'
-    | 'resolveSystemCategory'
-    | 'resolveRateToPrimary'
-    | 'invalidateAvailabilityCache'
-    | 'recalculateAdvertiserStats'
-  >,
-  userId: string,
-  dto: PayLeadsDto,
-  assignedMemberId?: string,
-) {
-  const workspaceId = await operations.workspace(userId);
-  const { accountId, currency, paidAt } = dto;
-  const { rate } = await operations.resolveRateToPrimary(
-    workspaceId,
-    currency,
-    new Date(paidAt),
-  );
-  const category = await operations.resolveSystemCategory(
-    workspaceId,
-    'channel_advertising_revenue',
-  );
-  const advertisers = new Set<string>();
-  await operations.prisma
-    .$transaction(
-      async (tx) => {
-        await verifyPaymentAccount(tx, workspaceId, accountId, currency);
-        for (const { saleId, count } of dto.sales) {
-          // A deal that already has receipts is topped up: the new leads and their
-          // price are added on top; earlier receipts are never rewritten.
-          const sale = await tx.telegramAdSale.findFirst({
-            where: {
-              workspaceId,
-              id: saleId,
-              ...payableLeads,
-              settlementCurrency: currency,
-              assignedMemberId,
-            },
-            select: {
-              id: true,
-              assignedMemberId: true,
-              advertiserId: true,
-              leadCount: true,
-            },
-          });
-          if (!sale)
-            throw new ConflictException('Reload lead deals and check currency');
-          const allPlacements = await loadPaymentPlacements(
-            tx,
-            workspaceId,
-            saleId,
-          );
-          const topUp =
-            (await tx.telegramAdSalePayment.count({
-              where: {
-                workspaceId,
-                telegramAdSaleId: saleId,
-                status: 'ACTIVE',
-              },
-            })) > 0;
-          if (
-            !topUp &&
-            allPlacements.some((p) => !decimal(p.agreedPrice).isZero())
-          )
-            throw new ConflictException('Reload lead deals and check currency');
-          const placements = allPlacements
-            .filter((p) => p.status !== 'CANCELLED' && p.status !== 'MISSED')
-            .sort((a, b) => a.id.localeCompare(b.id));
-          const { cents, allocations } = leadPrices(
-            placements,
-            dto.unitPrice,
-            count,
-          );
-          await tx.telegramAdSale.update({
-            where: { id: saleId, workspaceId },
-            data: {
-              leadUnitPrice: dto.unitPrice,
-              leadCount: topUp ? (sale.leadCount ?? 0) + count : count,
-            },
-          });
-          validatePaymentAllocations(
-            cents / 100,
-            allocations,
-            placements,
-            true,
-            currency,
-          );
-          for (const { placementId, amount } of allocations) {
-            const before = placements.find((p) => p.id === placementId)!;
-            await tx.telegramAdSalePlacement.update({
-              where: { id: placementId, workspaceId },
-              data: { agreedPrice: decimal(before.agreedPrice).plus(amount) },
-            });
-          }
-          await recordReceipt(
-            tx,
-            workspaceId,
-            userId,
-            sale,
-            {
-              accountId,
-              currency,
-              paidAt,
-              amount: cents / 100,
-              allocations,
-              notes: `${count} × ${dto.unitPrice} ${currency}`,
-            },
-            placements,
-            category,
-            rate,
-          );
-          if (sale.advertiserId) advertisers.add(sale.advertiserId);
-        }
-      },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        timeout: 30000,
-      },
-    )
-    .catch(rethrowPaymentWriteConflict);
-  operations.invalidateAvailabilityCache(workspaceId);
-  for (const id of advertisers)
-    await operations.recalculateAdvertiserStats(workspaceId, id);
 }
 
 export async function listPayments(

@@ -12,11 +12,11 @@ import {
 import {
   convertDeal,
   createPayment,
-  payLeads,
   updatePayment,
   voidPayment,
 } from './telegram-ad-sales-payments';
 import { TelegramAdSalePaymentDeletionService } from './telegram-ad-sale-payment-deletion.service';
+import { payLeads } from './telegram-ad-sales-lead-payments';
 import { updatePlacement } from './telegram-ad-sales-placement-editing';
 import { updatePaymentNotes } from './telegram-ad-sale-payment-write';
 
@@ -371,9 +371,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         where: { workspaceId },
         orderBy: { amount: 'asc' },
       });
-      expect(topped.map((r) => r.amount.toNumber())).toEqual([
-        2, 2, 2.5, 3.75,
-      ]);
+      expect(topped.map((r) => r.amount.toNumber())).toEqual([2, 2, 2.5, 3.75]);
       for (const row of rows) {
         const same = topped.find((t) => t.id === row.id)!;
         expect(same.amount.toNumber()).toBe(row.amount.toNumber());
@@ -393,6 +391,51 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       expect(toppedSales.map((x) => x.leadUnitPrice?.toNumber())).toEqual([
         2, 2,
       ]);
+
+      // The same submit repeated (double click, client retry) with one key records
+      // nothing new, also when the repeats race; a different key is a new top-up.
+      const keyed = {
+        ...dto,
+        unitPrice: 1,
+        sales: sales.map(({ saleId }) => ({ saleId, count: 1 })),
+      };
+      const snapshot = async () => ({
+        receipts: await db.telegramAdSalePayment.count({
+          where: { workspaceId },
+        }),
+        sales: (
+          await db.telegramAdSale.findMany({
+            where: { workspaceId, dealKind: 'LEADS' },
+            orderBy: { leadCount: 'asc' },
+            select: { leadCount: true },
+          })
+        ).map((x) => x.leadCount),
+      });
+      const before = await snapshot();
+      await payLeads(operations, f.user.id, {
+        ...keyed,
+        idempotencyKey: 'k-1',
+      });
+      const once = await snapshot();
+      expect(once.receipts).toBe(before.receipts + 2);
+      expect(once.sales).toEqual([before.sales[0]! + 1, before.sales[1]! + 1]);
+      await payLeads(operations, f.user.id, {
+        ...keyed,
+        idempotencyKey: 'k-1',
+      });
+      expect(await snapshot()).toEqual(once);
+      const racing = await Promise.allSettled([
+        payLeads(operations, f.user.id, { ...keyed, idempotencyKey: 'k-2' }),
+        payLeads(operations, f.user.id, { ...keyed, idempotencyKey: 'k-2' }),
+        payLeads(operations, f.user.id, { ...keyed, idempotencyKey: 'k-2' }),
+      ]);
+      expect(racing.every((r) => r.status === 'fulfilled')).toBe(true);
+      const afterRace = await snapshot();
+      expect(afterRace.receipts).toBe(once.receipts + 2);
+      expect(afterRace.sales).toEqual([once.sales[0]! + 1, once.sales[1]! + 1]);
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(
+        afterRace.receipts,
+      );
     } finally {
       await f.cleanup();
     }

@@ -493,6 +493,7 @@ export function createTelegramAdSalesApi({
     convertDeal: async (id: string, payload: DealPricing) =>
       (await api.patch(`/telegram-ad-sales/${id}/pricing`, payload)).data,
     payLeads: async (payload: {
+      idempotencyKey?: string;
       accountId: string;
       currency: string;
       paidAt: string;

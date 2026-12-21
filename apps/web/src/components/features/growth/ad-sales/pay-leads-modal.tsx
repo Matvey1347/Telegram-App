@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, CustomSelect, DateInput, FormField, Modal, Input, TimeInput } from "@/components/ui/primitives";
@@ -115,8 +115,15 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
   );
   const summary = payLeadsSummary(unitPrice, scoped);
   const paidAt = resolvePaidAt(paidDate, paidTime);
+  // One key per submit attempt: a double click or a retry of the same form sends the
+  // same key, so the server records the receipt once; an edited form gets a new key.
+  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const submit = async () => {
     if (!paidAt) return;
+    const fingerprint = JSON.stringify([accountId, currency, unitPrice, scoped]);
+    if (attempt.current?.fingerprint !== fingerprint)
+      attempt.current = { fingerprint, key: crypto.randomUUID() };
+    const idempotencyKey = attempt.current.key;
     const result = await action.run(
       async () => {
         await telegramAdSalesApi.payLeads(
@@ -126,6 +133,7 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
             paidAt,
             unitPrice,
             counts: scoped,
+            idempotencyKey,
           }),
         );
         await invalidateTelegramAdSalesDerivedQueries(queryClient, {
