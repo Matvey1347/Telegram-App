@@ -2,6 +2,71 @@
 import { TelegramManagedPostCalendarService } from './telegram-managed-post-calendar.service';
 
 describe('TelegramManagedPostCalendarService', () => {
+  it('projects transport labels from route and delivery evidence', async () => {
+    const ack = (sourceType: 'BOT' | 'MTPROTO', messageId: string) => ({
+      status: 'ACKED',
+      sourceType,
+      messageIds: [messageId],
+    });
+    const bot = ack('BOT', '1');
+    const mtproto = ack('MTPROTO', '2');
+    const cases = [
+      ['BOT', ['1'], [bot], {}],
+      ['MIXED', ['1', '2'], [bot, mtproto], {}],
+      ['UNKNOWN', ['1'], [bot, ack('MTPROTO', '1')], {}],
+      ['UNKNOWN', ['9'], [bot], {}],
+      ['UNKNOWN', ['1', '2'], [bot], {}],
+      ['MTPROTO', ['1'], [], {}],
+      ['UNKNOWN', ['1'], [], { origin: 'TELEGRAM' }],
+      ['UNKNOWN', ['1'], [], { telegramLinkSource: 'MANUAL' }],
+    ] as const;
+    const rows = cases.map(([, messageIds, operations, overrides], index) => ({
+      id: String(index),
+      status: 'PUBLISHED',
+      origin: 'SYSTEM',
+      telegramLinkSource: 'AUTO',
+      telegramRemoteStatus: 'PUBLISHED',
+      telegramIdVerificationStatus: 'VERIFIED',
+      publishedAt: new Date('2026-08-03T10:00:00Z'),
+      telegramMessageIds: messageIds,
+      sendOperations: operations,
+      assignedMember: { id: 'member' },
+      sourceType: 'MTPROTO',
+      sourceId: 'private-source',
+      publishMode: 'TEXT',
+      deliveryClaimOwner: 'private-claim',
+      ...overrides,
+    }));
+    const service = new TelegramManagedPostCalendarService(
+      {
+        telegramManagedPost: {
+          findMany: jest.fn().mockResolvedValue(rows),
+          count: jest.fn().mockResolvedValue(0),
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+      } as never,
+      {} as never,
+      { workspace: jest.fn().mockResolvedValue('workspace') } as never,
+      { findOne: jest.fn() } as never,
+    );
+    const result = await service.managedPostsCalendar(
+      'user',
+      'channel',
+      {
+        from: '2026-08-01T00:00:00Z',
+        to: '2026-08-31T23:59:59Z',
+      },
+      { authoritative: true },
+    );
+
+    expect(result.items.map((item) => item.deliveryTransport)).toEqual(
+      cases.map(([label]) => label),
+    );
+    expect(JSON.stringify(result)).not.toMatch(
+      /private-source|private-claim|sendOperations/,
+    );
+  });
+
   it('caches the channel calendar', async () => {
     const cache = new Map<string, unknown>();
     const responseCache = {
