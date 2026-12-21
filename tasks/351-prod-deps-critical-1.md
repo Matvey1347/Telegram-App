@@ -4,7 +4,7 @@ title: Зависимости production: состав сборок и перв�
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: in_progress
 order: 351
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01

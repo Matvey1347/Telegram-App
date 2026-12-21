@@ -244,6 +244,8 @@ export class PayLeadsDto {
   @IsString() accountId!: string;
   @Matches(/^[A-Z]{3}$/) currency!: string;
   @IsDateString() paidAt!: string;
+  /** One key per submit attempt: a repeated request with the same key records nothing new. */
+  @IsOptional() @IsString() @MaxLength(64) idempotencyKey?: string;
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   @FitsMoneyColumn()

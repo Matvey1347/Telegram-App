@@ -3,10 +3,10 @@ id: 9267
 title: Tenant isolation CRM P2: GET /telegram-crm/contacts читает чужую иконку
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 2
 depends: []
-links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P2); высокий приоритет
+links: PR #1157; аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P2); высокий приоритет
 origin: agent
 estimate: 3
 ---
