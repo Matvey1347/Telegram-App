@@ -1,3 +1,6 @@
+import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { BOT_API_CAPTION_LIMIT, BOT_API_MESSAGE_LIMIT } from '@api/telegram/shared/imports/telegram-source-access.types';
+import { telegramAiPostingEnding, telegramAiPostingSignatureChannelSelect, telegramAiPostingVisibleText, withTelegramAiPostingHeadline } from './telegram-ai-posting-render';
 import { readStoredPostcardLettering, telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
 import { validateBotWatermark } from './telegram-ai-posting-bot-watermark';
 import {
@@ -54,6 +57,7 @@ export class TelegramAiPostingTestRunService {
     private readonly posts: TelegramManagedPostCommandService,
     private readonly revisions: TelegramManagedPostRevisionStore,
     private readonly images: TelegramAiPostingImageService,
+    private readonly sourceAccess: TelegramSourceAccessService,
   ) {}
 
   async listRuns(userId: string, channelId: string) {
@@ -194,32 +198,36 @@ export class TelegramAiPostingTestRunService {
     const { sourceDiagnostics } = decoded;
     const item = publications[index];
     if (!item) throw new NotFoundException('AI Posting publication not found');
-    const imageTextLimit = Number(item.editorialMetadata?.length?.minCharacters) >= 700 ? 4096 : 1024;
-    const textLimit = item.imageUrl ? imageTextLimit : 4096;
     if (item.savedPostId || item.status === 'SAVED_DRAFT')
       throw new ConflictException('AI_POSTING_PUBLICATION_ALREADY_SAVED');
     if ((action === 'approve' || action === 'save') && (!item.imageUrl || (item.mediaReadiness && item.mediaReadiness !== 'READY')))
       throw new ConflictException('AI_POSTING_IMAGE_REQUIRED');
-    if (action === 'regenerate-text') {
-      const settings = await this.prisma.telegramAiPostingSettings.findFirst({
-        where: { workspaceId, telegramChannelId: channelId },
-        select: {
-          configuration: true,
-          aiDailyBudget: true,
-          aiMonthlyBudget: true,
-        },
-      });
-      if (!settings)
-        throw new NotFoundException('AI_POSTING_SETTINGS_REQUIRED');
-      const config = settings.configuration as Record<string, any>;
+    const settings = action === 'regenerate-text' || action === 'regenerate-image'
+      ? await this.prisma.telegramAiPostingSettings.findFirst({
+          where: { workspaceId, telegramChannelId: channelId },
+          select: {
+            id: true, configuration: true, configurationVersion: true,
+            aiDailyBudget: true, aiMonthlyBudget: true,
+            telegramChannel: { select: { photoUrl: true, ...telegramAiPostingSignatureChannelSelect } },
+          },
+        })
+      : null;
+    if ((action === 'regenerate-text' || action === 'regenerate-image') && !settings)
+      throw new NotFoundException('AI_POSTING_SETTINGS_REQUIRED');
+    const config = (settings?.configuration ?? {}) as Record<string, unknown>;
+    const imageTextLimit = settings && config.autopilotScheduleViaBot !== true
+      ? (await this.sourceAccess.publishingCapabilitiesForChannel(workspaceId, channelId)).captionLengthMax
+      : BOT_API_CAPTION_LIMIT;
+    if (action === 'regenerate-text' && settings) {
+      const formatting = { ...config, ending: telegramAiPostingEnding(config.ending, settings.telegramChannel) };
       const language = (await resolveTelegramAiPostingLanguage(this.prisma, {
-        workspaceId, channelId, configuredLanguage: config.language,
+        workspaceId, channelId, configuredLanguage: typeof config.language === 'string' ? config.language : '',
       })) || 'English';
       const runs = run.operations as unknown as Run[];
       const textAttempt =
         item.operations.filter((operation) => operation.stage === 'text')
           .length + 1;
-      const prompt = `Return the complete revised publication as structured fields title, text and imagePrompt. The title and text must be nonempty. Rewrite this Telegram publication according to the user's current channel rules. The reader-facing title and text must be exclusively in ${language}. ${publicationEmojiInstruction(config)} Topic: ${item.topic}. Rules: ${JSON.stringify(config).slice(0, 8000)}. User feedback: ${value?.slice(0, 1000) ?? 'Improve clarity and distinctiveness'}. Existing text: ${item.text}`;
+      const prompt = `Return the complete revised publication as structured fields title, text and imagePrompt. The title and text must be nonempty. The final caption has room for ${imageTextLimit} visible characters, including the headline, links, tags and signature. Reserve ${telegramAiPostingVisibleText(formatting.ending).length} visible characters for the channel signature and omit it from the supplied text. Rewrite this Telegram publication according to the user's current channel rules. The reader-facing title and text must be exclusively in ${language}. ${publicationEmojiInstruction(config)} Topic: ${item.topic}. Rules: ${JSON.stringify(config).slice(0, 8000)}. User feedback: ${value?.slice(0, 1000) ?? 'Improve clarity and distinctiveness'}. Existing text: ${item.text}`;
       const result = await this.gateway.execute({
         userId,
         workspaceId,
@@ -300,16 +308,18 @@ export class TelegramAiPostingTestRunService {
         throw new BadGatewayException('AI_POSTING_TEXT_REGENERATION_INVALID');
       }
       item.title = rewritten.title.trim();
+      const body = Number(item.editorialMetadata?.length?.minCharacters) >= 700
+        ? withTelegramAiPostingHeadline(item.title, rewritten.text) : rewritten.text;
       item.text = applyTelegramAiPostingTestRunFormatting(
         preserveTelegramAiPostingReferences(
-          rewritten.text,
+          body,
           item.text,
-          config,
+          formatting,
           value,
         ),
-        config,
+        formatting,
       );
-      if (item.text.length > textLimit)
+      if (telegramAiPostingVisibleText(item.text).length > imageTextLimit)
         throw new BadGatewayException('AI_POSTING_TELEGRAM_LENGTH');
       if (typeof rewritten.imagePrompt === 'string')
         item.imagePrompt = rewritten.imagePrompt;
@@ -431,23 +441,9 @@ export class TelegramAiPostingTestRunService {
         sourceDiagnostics,
       };
     }
-    if (action === 'regenerate-image') {
-      const settings = await this.prisma.telegramAiPostingSettings.findFirst({
-        where: { workspaceId, telegramChannelId: channelId },
-        select: {
-          id: true,
-          configuration: true,
-          configurationVersion: true,
-          aiDailyBudget: true,
-          aiMonthlyBudget: true,
-          telegramChannel: {
-            select: { photoUrl: true, username: true, title: true },
-          },
-        },
-      });
-      if (!settings)
-        throw new NotFoundException('AI_POSTING_SETTINGS_REQUIRED');
-      const config = settings.configuration as Record<string, unknown>;
+    if (action === 'regenerate-image' && settings) {
+      if (telegramAiPostingVisibleText(item.text).length > imageTextLimit)
+        throw new ConflictException('AI_POSTING_TELEGRAM_LENGTH_WITH_IMAGE');
       const priorAvoidances = Array.isArray(config.imageAvoidances)
         ? config.imageAvoidances.filter(
             (value): value is string =>
@@ -484,8 +480,6 @@ export class TelegramAiPostingTestRunService {
         );
         if (!saved) throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
       }
-      if (item.text.length > imageTextLimit)
-        throw new ConflictException('AI_POSTING_TELEGRAM_LENGTH_WITH_IMAGE');
       const preference = resolveTelegramAiPostingMediaPreference(config, item);
       let resolved: Awaited<ReturnType<TelegramAiPostingImageService['resolve']>>;
       try {
@@ -655,7 +649,7 @@ export class TelegramAiPostingTestRunService {
     if (action === 'reject' && !value?.trim())
       throw new ConflictException('AI_POSTING_REJECTION_REASON_REQUIRED');
     if (action === 'edit') {
-      if (!value?.trim() || value.length > textLimit)
+      if (!value?.trim() || telegramAiPostingVisibleText(value).length > BOT_API_MESSAGE_LIMIT)
         throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
       item.text = value;
       item.status = 'EDITED';
@@ -664,7 +658,7 @@ export class TelegramAiPostingTestRunService {
     } else if (action === 'approve') {
       if (item.status === 'REJECTED')
         throw new ConflictException('AI_POSTING_REJECTED_CONTENT_MUST_CHANGE');
-      if (!item.text.trim() || item.text.length > textLimit)
+      if (!item.text.trim() || telegramAiPostingVisibleText(item.text).length > BOT_API_MESSAGE_LIMIT)
         throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
       item.status = 'APPROVED';
       item.rejectionReason = null;
@@ -676,7 +670,7 @@ export class TelegramAiPostingTestRunService {
         throw new ConflictException('AI_POSTING_APPROVAL_REQUIRED');
       if (value !== undefined && value !== item.text)
         throw new ConflictException('AI_POSTING_APPROVED_CONTENT_CHANGED');
-      if (!item.text.trim() || item.text.length > textLimit)
+      if (!item.text.trim() || telegramAiPostingVisibleText(item.text).length > BOT_API_MESSAGE_LIMIT)
         throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
       const prepared = await this.posts.prepareManagedPostCreate(
         userId,

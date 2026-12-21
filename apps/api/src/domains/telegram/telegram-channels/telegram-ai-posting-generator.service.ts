@@ -1,3 +1,5 @@
+import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { BOT_API_CAPTION_LIMIT } from '@api/telegram/shared/imports/telegram-source-access.types';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -43,7 +45,7 @@ import {
   readTelegramAiPostingPlannedForms,
 } from './telegram-ai-posting-topic-plan';
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
-import { appendChannelEndingSignature, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
+import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
   assertTelegramAiPostingRunActive, claimTelegramAiPostingRetrySlot, createTelegramAiPostingGenerationRun, readTelegramAiPostingGenerationSettings,
   settleTelegramAiPostingRetrySlot, type TelegramAiPostingRetrySlot,
@@ -51,7 +53,7 @@ import {
 import { readAiPostingEditorialHistory } from './telegram-ai-posting-editorial-history';
 import { telegramAiPostingVisualDirection, telegramAiPostingVisualMotif } from './telegram-ai-posting-visual-direction';
 import { telegramAiPostingHybridMediaMode } from './telegram-ai-posting-hybrid-media';
-import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { telegramAiPostingEnding } from './telegram-ai-posting-render';
 const normalize = (value: string) =>
   value
     .normalize('NFKD')
@@ -68,6 +70,7 @@ export class TelegramAiPostingGeneratorService {
     private readonly sources: TelegramAiPostingSourceService,
     private readonly planningContext: TelegramChannelAiPlanningContextService,
     private readonly images: TelegramAiPostingImageService,
+    private readonly sourceAccess: TelegramSourceAccessService,
   ) {}
 
   async generate(
@@ -297,23 +300,12 @@ export class TelegramAiPostingGeneratorService {
         channelLanguage,
       },
     );
+    const captionLimit = config.autopilotScheduleViaBot === true
+      ? BOT_API_CAPTION_LIMIT
+      : (await this.sourceAccess.publishingCapabilitiesForChannel(workspaceId, channelId)).captionLengthMax;
     const generationConfig: Record<string, any> = {
       ...config,
-      ending: typeof config.ending === 'string' && config.ending.trim()
-        ? config.ending
-        : appendChannelEndingSignature('', {
-            title: channel?.title,
-            username: channel?.username,
-            mainInviteLink: channel?.defaultInviteLink?.isRevoked
-              ? null
-              : channel?.defaultInviteLink?.url,
-            publicInviteLink: channel?.publicInviteLink?.isRevoked
-              ? null
-              : channel?.publicInviteLink?.url,
-            inviteLink: channel?.inviteLink,
-            description: channel?.description,
-            presentationIconPresentation: iconToResolvedEmoji(channel?.presentationIcon ?? null),
-          }),
+      ending: telegramAiPostingEnding(config.ending, channel),
       learningBlock,
       language:
         detectedLanguage ||
@@ -601,6 +593,7 @@ export class TelegramAiPostingGeneratorService {
               userId,
               workspaceId,
               channelId,
+              captionLimit,
               channelUsername: channel?.username,
               channelTitle: channel?.title,
               topic,

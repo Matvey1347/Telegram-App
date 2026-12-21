@@ -147,7 +147,7 @@ const key = telegramAiPostingKeys.settings;
 type SettingsResponse = {
   mediaPreferenceIcons?: Record<string, ResolvedEmoji>;
   channel?: ChannelEndingSignatureSource & { photoUrl?: string | null };
-  configuration: Config;
+  configuration: Config & { autopilotScheduleViaBot?: boolean };
   mode: "TEST" | "REVIEW";
   draftExpirationDays: number;
   configured: boolean;
@@ -331,7 +331,7 @@ export function AiPostingPage({
                 key={channelId}
                 channelId={channelId}
                 channelTitle={channelTitle}
-                captionLengthMax={captionLengthMax}
+                captionLengthMax={settings.data?.configuration.autopilotScheduleViaBot ? 1024 : captionLengthMax}
                 messageLengthMax={messageLengthMax}
                 channelPhotoUrl={settings.data?.channel?.photoUrl ?? cachedChannelPhotoUrl}
                 watermarkPreview={{

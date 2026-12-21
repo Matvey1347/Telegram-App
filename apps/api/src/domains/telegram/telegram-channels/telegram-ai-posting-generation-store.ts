@@ -1,3 +1,4 @@
+import { telegramAiPostingSignatureChannelSelect } from './telegram-ai-posting-render';
 import type { TelegramAiPostingEditorialAssignment } from './telegram-ai-posting-editorial-selection';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -25,13 +26,7 @@ export async function readTelegramAiPostingGenerationSettings(
       select: {
         language: true,
         photoUrl: true,
-        title: true,
-        username: true,
-        description: true,
-        inviteLink: true,
-        defaultInviteLink: { select: { url: true, isRevoked: true } },
-        publicInviteLink: { select: { url: true, isRevoked: true } },
-        presentationIcon: true,
+        ...telegramAiPostingSignatureChannelSelect,
       },
     }),
     prisma.telegramAiPostingSettings.findFirst({

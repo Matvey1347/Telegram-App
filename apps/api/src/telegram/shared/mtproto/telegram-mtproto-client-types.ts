@@ -100,8 +100,6 @@ export type InviteLinkLoadedCallback = (
 
 export const DEFAULT_MT_PROTO_CAPTION_LIMIT = 1024;
 
-export const PREMIUM_MT_PROTO_CAPTION_LIMIT = 4096;
-
 export const DEFAULT_TELEGRAM_MESSAGE_LIMIT = 4096;
 
 export type TelegramLongLike =

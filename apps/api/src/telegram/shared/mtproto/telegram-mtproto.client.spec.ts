@@ -78,6 +78,35 @@ describe('TelegramMtprotoClient import resolution', () => {
     });
   });
 
+  it.each([2048, null])('uses the Premium caption value from Telegram app config (%s)', async (limit) => {
+    const me = new Api.User({ id: returnBigInt('42'), self: true, premium: true });
+    fakeClient.getMe.mockResolvedValue(me);
+    fakeClient.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.users.GetFullUser) return { users: [me] };
+      if (request instanceof Api.help.GetConfig) return { messageLengthMax: 4096 };
+      if (request instanceof Api.help.GetAppConfig) {
+        return new Api.help.AppConfig({
+          hash: 1,
+          config: new Api.JsonObject({
+            value: limit === null ? [] : [new Api.JsonObjectValue({
+              key: 'caption_length_limit_premium', value: new Api.JsonNumber({ value: limit }),
+            })],
+          }),
+        });
+      }
+      throw new Error('Unexpected invoke');
+    });
+
+    await expect(client.getAccountProfile({ apiId: '1', apiHash: 'test', session: 'test' }))
+      .resolves.toMatchObject({
+        capabilities: {
+          isPremium: true,
+          captionLengthMax: limit ?? 1024,
+          limitsSource: limit === null ? 'fallback' : 'telegram_app_config',
+        },
+      });
+  });
+
   it('downloads real Telegram avatars for the admin channel review payload', async () => {
     const publicEntity = {
       creator: true,

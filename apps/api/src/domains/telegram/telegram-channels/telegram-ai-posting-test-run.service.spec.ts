@@ -181,6 +181,7 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
       posts as never,
       revisions as never,
       images as never,
+      { publishingCapabilitiesForChannel: jest.fn().mockResolvedValue({ captionLengthMax: 1024 }) } as never,
     );
     return {
       service,
@@ -511,8 +512,17 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
     expect(ctx.posts.createManagedPostRecord).not.toHaveBeenCalled();
   });
 
-  it('refuses to save approved text over Telegram length limits for its media', async () => {
-    const ctx = setup({ status: 'APPROVED', text: 'x'.repeat(1025) });
+  it('saves an explicitly approved split caption without shortening it', async () => {
+    const text = 'x'.repeat(1098);
+    const ctx = setup({ status: 'APPROVED', text });
+    await act(ctx.service, 'save');
+    expect(ctx.posts.prepareManagedPostCreate).toHaveBeenCalledWith(
+      'user-1', 'channel-1', expect.objectContaining({ text }),
+    );
+  });
+
+  it('refuses to save approved text over the test-run text ceiling', async () => {
+    const ctx = setup({ status: 'APPROVED', text: 'x'.repeat(4097) });
     await expect(act(ctx.service, 'save')).rejects.toBeInstanceOf(
       ConflictException,
     );

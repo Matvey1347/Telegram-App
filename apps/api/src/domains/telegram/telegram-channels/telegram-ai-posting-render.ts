@@ -1,9 +1,31 @@
+import type { Prisma } from '@prisma/client';
+import { appendChannelEndingSignature } from '@telegram-system/shared';
+import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import {
   telegramHtmlToManagedMarkup,
   telegramMarkupToHtml,
 } from '@api/telegram/shared/markup/telegram-markup';
 
-export const TELEGRAM_AI_POSTING_CAPTION_LIMIT = 900;
+export const telegramAiPostingSignatureChannelSelect = {
+  title: true, username: true, description: true, inviteLink: true, presentationIcon: true,
+  defaultInviteLink: { select: { url: true, isRevoked: true } },
+  publicInviteLink: { select: { url: true, isRevoked: true } },
+} satisfies Prisma.TelegramChannelSelect;
+
+export function telegramAiPostingEnding(
+  ending: unknown,
+  channel?: Prisma.TelegramChannelGetPayload<{ select: typeof telegramAiPostingSignatureChannelSelect }> | null,
+) {
+  if (typeof ending === 'string' && ending.trim()) return ending;
+  if (!channel) return '';
+  return appendChannelEndingSignature('', {
+    ...channel,
+    mainInviteLink: channel.defaultInviteLink?.isRevoked ? null : channel.defaultInviteLink?.url,
+    publicInviteLink: channel.publicInviteLink?.isRevoked ? null : channel.publicInviteLink?.url,
+    presentationIconPresentation: iconToResolvedEmoji(channel.presentationIcon),
+  });
+}
 
 type RenderOptions = {
   ending?: string;
@@ -97,13 +119,16 @@ function renderMarkdownToHtml(input: string) {
 }
 
 function visibleText(markup: string) {
-  return telegramMarkupToHtml(markup)
-    .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, '$1')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&');
+  return parseTelegramHtml(telegramMarkupToHtml(markup))[0];
+}
+
+export function withTelegramAiPostingHeadline(title: string, body: string) {
+  const cleanTitle = telegramAiPostingVisibleText(title).replace(/\*|\r?\n/g, ' ').trim();
+  const forComparison = (line: string) =>
+    telegramAiPostingVisibleText(line).toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return cleanTitle && forComparison(body.trimStart().split('\n')[0]) !== forComparison(cleanTitle)
+    ? `**${cleanTitle}**\n\n${body}`
+    : body;
 }
 
 export function telegramAiPostingVisibleText(markup: string) {
@@ -184,13 +209,13 @@ export function renderTelegramAiPostingText(
 export function validateTelegramAiPostingCaption(
   markup: string,
   ending: string,
-  limit = TELEGRAM_AI_POSTING_CAPTION_LIMIT,
+  limit: number,
 ) {
-  const visible = visibleText(markup).trim();
+  const visible = visibleText(markup);
   const endingText = ending ? visibleText(ending).trim() : '';
   const endingCount = endingText ? visible.split(endingText).length - 1 : 0;
   const errors: string[] = [];
-  if (!visible) errors.push('empty');
+  if (!visible.trim()) errors.push('empty');
   if (visible.length > limit) errors.push('length');
   if (endingText && endingCount !== 1) errors.push('ending');
   if (/<\/?[a-z][^>]*>/i.test(markup)) errors.push('unsupported_markup');

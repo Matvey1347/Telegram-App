@@ -13,6 +13,7 @@ import type { TelegramPublishingCapabilities } from '@telegram-system/shared';
 
 import {
   BOT_API_CAPTION_LIMIT,
+  mtprotoPublishingCaptionLimit,
   BOT_API_MESSAGE_LIMIT,
   TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS,
   TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
@@ -296,7 +297,7 @@ export class TelegramSourceAccessService {
               : false,
           captionLengthMax:
             row.sourceType === TelegramSourceType.MTPROTO
-              ? (account?.captionLengthMax ?? BOT_API_CAPTION_LIMIT)
+              ? mtprotoPublishingCaptionLimit(account)
               : BOT_API_CAPTION_LIMIT,
           messageLengthMax:
             row.sourceType === TelegramSourceType.MTPROTO
@@ -502,7 +503,7 @@ export class TelegramSourceAccessService {
           avatarUrl: account?.photoUrl ?? null,
           isPremium: Boolean(account?.isPremium),
         },
-        captionLengthMax: account?.captionLengthMax ?? BOT_API_CAPTION_LIMIT,
+        captionLengthMax: mtprotoPublishingCaptionLimit(account),
         messageLengthMax: account?.messageLengthMax ?? BOT_API_MESSAGE_LIMIT,
         maxUploadFileSizeMb: premiumCapabilities?.maxUploadFileSizeMb ?? null,
         supportsCustomEmoji: Boolean(
@@ -510,7 +511,8 @@ export class TelegramSourceAccessService {
         ),
         canPublishInlineButtons,
         checkedAt: account?.premiumCheckedAt?.toISOString() ?? null,
-        isFallback: premiumCapabilities?.limitsSource === 'fallback',
+        isFallback: !account?.premiumCheckedAt || premiumCapabilities?.limitsSource !==
+          (account.isPremium ? 'telegram_app_config' : 'telegram_config'),
       });
     }
 

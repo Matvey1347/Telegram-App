@@ -19,7 +19,7 @@ export type TelegramUserAccount = TelegramInviteLinkAccountPreference & {
   premiumCapabilities?: {
     maxUploadFileSizeMb: number;
     supportsCustomEmoji: boolean;
-    limitsSource: "telegram_config" | "fallback";
+    limitsSource: "telegram_config" | "telegram_app_config" | "fallback";
   } | null;
   crmSyncEnabled: boolean;
   crmSendEnabled: boolean;

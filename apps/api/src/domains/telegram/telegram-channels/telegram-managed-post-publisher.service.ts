@@ -1,3 +1,4 @@
+import { mtprotoPublishingCaptionLimit } from '@api/telegram/shared/imports/telegram-source-access.types';
 import {
   admitManagedPostSchedule,
   managedPostScheduleAdmissionHttpError,
@@ -342,7 +343,7 @@ export class TelegramManagedPostPublisherService {
               messageLengthMax?: number;
               premiumCheckedAt?: Date | null;
             }
-          ).captionLengthMax = refreshedAccount.captionLengthMax;
+          ).captionLengthMax = mtprotoPublishingCaptionLimit(refreshedAccount);
           (
             source as {
               captionLengthMax?: number;

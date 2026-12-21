@@ -23,7 +23,7 @@ export type TelegramQrLoginAccount = {
   premiumCapabilities?: {
     maxUploadFileSizeMb: number;
     supportsCustomEmoji: boolean;
-    limitsSource: "telegram_config" | "fallback";
+    limitsSource: "telegram_config" | "telegram_app_config" | "fallback";
   } | null;
   status: "connected";
   lastErrorMessage?: string | null;

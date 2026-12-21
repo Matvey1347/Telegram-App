@@ -49,6 +49,20 @@ export const dataTypeLabels: Record<TelegramChannelDataType, string> = {
 export const TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS = 50;
 export const BOT_API_CAPTION_LIMIT = 1024;
 export const BOT_API_MESSAGE_LIMIT = 4096;
+// Older Premium records could store a guessed limit even with "telegram_config".
+export function mtprotoPublishingCaptionLimit(account?: {
+  captionLengthMax: number;
+  isPremium: boolean;
+  premiumCheckedAt: Date | null;
+  premiumCapabilities: unknown;
+} | null) {
+  const limits = account?.premiumCapabilities as { limitsSource?: unknown } | null;
+  return account?.premiumCheckedAt &&
+    limits?.limitsSource === (account.isPremium ? 'telegram_app_config' : 'telegram_config')
+    ? account.captionLengthMax
+    : BOT_API_CAPTION_LIMIT;
+}
+
 export const TELEGRAM_SYSTEM_BOT_SOURCE_ID = 'system-bot';
 export const TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID = 'system-bot-production';
 

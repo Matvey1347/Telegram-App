@@ -503,24 +503,26 @@ describe("TelegramPostPreview", () => {
     expect(images[0]?.parentElement?.className).toContain("aspect-square");
   });
 
-  it("keeps a premium-length caption with an image in one preview message", () => {
+  it.each([
+    { captionLengthMax: 1024, bodyLength: 980, messages: 1 },
+    { captionLengthMax: 1024, bodyLength: 1098, messages: 2 },
+    { captionLengthMax: 2048, bodyLength: 1098, messages: 1 },
+  ])("shows $messages message(s) for a $bodyLength-character body with caption limit $captionLengthMax", ({
+    captionLengthMax, bodyLength, messages,
+  }) => {
     const { container } = render(
       <TelegramPostPreview
-        channelTitle="Ментор | Саморозвиток"
-        text={"A".repeat(3_500)}
-        imageUrls={["https://cdn.test/premium-caption.png"]}
-        captionLengthMax={4_096}
+        channelTitle="Editorial channel"
+        text={`**A practical decision**\n\n${"A".repeat(bodyLength)}\n\n[Read our channel](https://example.test/our-channel)`}
+        imageUrls={["https://cdn.test/caption.png"]}
+        captionLengthMax={captionLengthMax}
+        longTextMode="CAPTION_THEN_TEXT"
       />,
     );
 
-    expect(container.querySelectorAll(".telegram-preview-text")).toHaveLength(
-      1,
-    );
-    expect(
-      container.querySelectorAll(
-        'img[src="https://cdn.test/premium-caption.png"]',
-      ),
-    ).toHaveLength(1);
+    expect(container.querySelectorAll(".telegram-preview-text")).toHaveLength(messages);
+    expect(container.querySelectorAll('img[src="https://cdn.test/caption.png"]')).toHaveLength(1);
+    expect(container.textContent).toContain("Read our channel");
   });
 
   it("adds a quote gap only when the source text contains an empty line before the quote", () => {

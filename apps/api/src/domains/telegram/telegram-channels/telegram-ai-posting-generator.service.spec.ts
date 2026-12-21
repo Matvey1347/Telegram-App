@@ -3,7 +3,8 @@ import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } fro
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
-import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
+import { renderTelegramAiPostingText, telegramAiPostingVisibleText } from './telegram-ai-posting-render';
+import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { telegramAiPostingEditorialSelection } from './telegram-ai-posting-editorial-selection';
 import { telegramAiPostingPlanPrompt } from './telegram-ai-posting-topic-plan';
 import { telegramAiPostingGenerationFailures, telegramAiPostingRunCosts, type TelegramAiPostingRunOperation } from './telegram-ai-posting-generation-outcome';
@@ -52,6 +53,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     prepareReferenceSheet: jest.fn(),
     prepareChannelAvatar: jest.fn(),
   };
+  const sourceAccess = { publishingCapabilitiesForChannel: jest.fn() };
   const service = new TelegramAiPostingGeneratorService(
     prisma as never,
     workspace as never,
@@ -59,6 +61,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     sources as never,
     planningContext as never,
     images as never,
+    sourceAccess as never,
   );
   const testRuns = new TelegramAiPostingTestRunService(
     prisma as never,
@@ -67,9 +70,11 @@ describe('TelegramAiPostingGeneratorService', () => {
     posts as never,
     revisions as never,
     images as never,
+    sourceAccess as never,
   );
   beforeEach(() => {
     jest.clearAllMocks();
+    sourceAccess.publishingCapabilitiesForChannel.mockResolvedValue({ captionLengthMax: 1024, messageLengthMax: 4096 });
     prisma.$transaction.mockImplementation((callback) => callback(prisma));
     prisma.telegramAiPostingTestRun.aggregate.mockResolvedValue({
       _sum: { requestedCount: 0 },
@@ -1127,7 +1132,59 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(textRequest?.input).toContain(
       'exactly one relevant emoji at the very beginning',
     );
-    expect(textRequest?.input).toContain('under 900 visible characters');
+    expect(textRequest?.input).toContain('at most 1024 visible characters');
+  });
+
+  it.each([
+    { sourceType: 'BOT', captionLengthMax: 1024, viaBot: false, expectedBodyLength: 980 },
+    { sourceType: 'MTPROTO', captionLengthMax: 2048, viaBot: false, expectedBodyLength: 1098 },
+    { sourceType: 'MTPROTO', captionLengthMax: 1024, viaBot: true, expectedBodyLength: 980 },
+  ])('renders one caption at $captionLengthMax with preferred $sourceType and Bot scheduling $viaBot', async ({
+    captionLengthMax, expectedBodyLength, sourceType, viaBot,
+  }) => {
+    sourceAccess.publishingCapabilitiesForChannel.mockResolvedValue({
+      source: { sourceType },
+      captionLengthMax: sourceType === 'BOT' ? 1024 : 2048,
+      messageLengthMax: 4096,
+      isFallback: false,
+    });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: {
+        imageMode: 'ai', hashtags: 'disabled', autopilotScheduleViaBot: viaBot,
+        ending: '[Read our channel](https://example.test/our-channel)',
+        lengths: [{ id: 'long', minCharacters: 1000, maxCharacters: 1600 }],
+      },
+      configurationVersion: 1,
+    });
+    prisma.telegramChannel.findFirst.mockResolvedValue({ title: 'Editorial channel' });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'English' },
+      sourceContexts: [], existingPosts: [], history: [], imageCandidates: [],
+      sourceRefs: [], sourceDiagnostics: [],
+    });
+    const body = (length: number) => 'Practical example. '.repeat(60).slice(0, length);
+    gateway.execute.mockImplementation(({ category, input }) => ({
+      operation: { operationId: 'op', category, status: 'SUCCEEDED', actualCost: null },
+      result: { reply: category === 'TELEGRAM_POSTING_REVIEW' ? '{"approved":true,"reasons":[]}' : JSON.stringify({
+        title: 'A practical decision', text: body(input.includes('Shorten this post') ? 980 : 1098),
+        imagePrompt: 'Editorial illustration',
+      }) },
+    }));
+    images.resolve.mockResolvedValue({
+      image: { url: 'https://example.test/image.jpg', sourceId: 'generated' }, readiness: 'READY',
+    });
+
+    const result = await service.generate('user-1', 'channel-1', 1, 'MANUAL', undefined, undefined, 'A practical topic');
+    expect(result.failures).toEqual([]);
+    const [post] = result.generated;
+    const visible = telegramAiPostingVisibleText(post.text);
+    expect(visible).toContain('A practical decision');
+    expect(visible).toContain(body(expectedBodyLength).trim());
+    expect(visible).toContain('Read our channel');
+    const render = new TelegramManagedPostPresentationService({} as never)
+      .renderManagedPostText(post.text, [post.imageUrl!], { captionLengthMax, messageLengthMax: 4096 });
+    expect(render.publishMode).toBe('MEDIA_WITH_CAPTION');
+    expect(render.followupHtmlParts).toEqual([]);
   });
 
   it('retries malformed draft JSON with a clear correction instruction', async () => {
@@ -1843,6 +1900,7 @@ describe('TelegramAiPostingGeneratorService', () => {
   });
 
   it('uses fallback for every exhausted search while generating both a quote and a long illustrated post', async () => {
+    sourceAccess.publishingCapabilitiesForChannel.mockResolvedValue({ captionLengthMax: 2048, messageLengthMax: 4096 });
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       configuration: {
         language: 'en', imageMode: 'hybrid', hybridSearchPercent: 80,

@@ -80,8 +80,9 @@ export class AccountService {
       supportsCustomEmoji: Boolean(premiumCapabilities?.supportsCustomEmoji),
       checkedAt: account.premiumCheckedAt.toISOString(),
       limitsSource:
+        premiumCapabilities?.limitsSource === 'telegram_app_config' ||
         premiumCapabilities?.limitsSource === 'telegram_config'
-          ? 'telegram_config'
+          ? premiumCapabilities.limitsSource
           : 'fallback',
     };
   }

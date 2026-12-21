@@ -46,7 +46,7 @@ describe('TelegramSourceAccessService publishing capabilities', () => {
       'workspace-1',
       'channel-1',
     );
-    expect(capabilities.canPublishInlineButtons).toBe(true);
+    expect(capabilities).toMatchObject({ canPublishInlineButtons: true, captionLengthMax: 1024, isFallback: false });
     expect(capabilities.source?.sourceId).toBe(
       TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
     );
@@ -104,7 +104,10 @@ describe('TelegramSourceAccessService publishing capabilities', () => {
     expect(capabilities.canPublishInlineButtons).toBe(true);
   });
 
-  it('shows the priority publisher capabilities ahead of a more recently checked account', async () => {
+  it.each([
+    ['telegram_app_config', 2048, false],
+    ['telegram_config', 1024, true],
+  ])('shows the priority publisher capability with %s provenance', async (limitsSource, captionLengthMax, isFallback) => {
     const prisma = {
       telegramChannelSourceAccess: {
         findMany: jest.fn().mockResolvedValue(['recent', 'priority'].map((sourceId) => ({
@@ -115,14 +118,18 @@ describe('TelegramSourceAccessService publishing capabilities', () => {
       telegramUserAccountIntegration: {
         findMany: jest.fn().mockResolvedValue([
           { id: 'recent', lastCheckedAt: new Date('2026-11-30'), captionLengthMax: 1024 },
-          { id: 'priority', lastCheckedAt: new Date('2026-11-01'), isPriorityPublisher: true, captionLengthMax: 2048 },
+          {
+            id: 'priority', lastCheckedAt: new Date('2026-11-01'), isPriorityPublisher: true,
+            isPremium: true, captionLengthMax: 2048, premiumCheckedAt: new Date('2026-11-01'),
+            premiumCapabilities: { limitsSource },
+          },
         ]),
       },
     };
     const service = new TelegramSourceAccessService(prisma as never);
     await expect(service.publishingCapabilitiesForChannel('workspace-1', 'channel-1')).resolves.toMatchObject({
       source: { sourceId: 'priority' },
-      captionLengthMax: 2048,
+      captionLengthMax, isFallback,
     });
   });
 

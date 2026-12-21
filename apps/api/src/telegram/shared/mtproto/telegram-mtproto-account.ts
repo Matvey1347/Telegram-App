@@ -15,7 +15,6 @@ import { type TelegramMtprotoSessionCredentials } from '@api/telegram/shared/mtp
 import { runBounded } from '@api/common/run-bounded';
 import {
   DEFAULT_MT_PROTO_CAPTION_LIMIT,
-  PREMIUM_MT_PROTO_CAPTION_LIMIT,
   DEFAULT_TELEGRAM_MESSAGE_LIMIT,
 } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
@@ -77,6 +76,18 @@ export class TelegramMtprotoAccounts {
     return Math.max(1, Math.round(numeric / (1024 * 1024)));
   }
 
+  private async getPremiumCaptionLimit(client: TelegramClient) {
+    try {
+      const result = await client.invoke(new Api.help.GetAppConfig({ hash: 0 }));
+      if (!(result instanceof Api.help.AppConfig) || !(result.config instanceof Api.JsonObject))
+        return 0;
+      const limit = result.config.value.find(({ key }) => key === 'caption_length_limit_premium')?.value;
+      return limit instanceof Api.JsonNumber ? this.normalizeTelegramLimit(limit.value, 0) : 0;
+    } catch {
+      return 0;
+    }
+  }
+
   async getAccountProfileFromClient(
     client: TelegramClient,
     fallbackUser?: Api.User | null,
@@ -84,24 +95,23 @@ export class TelegramMtprotoAccounts {
     const meRaw = fallbackUser ?? (await client.getMe());
     const me = (await this.getSelfUserWithDetails(client, meRaw)) || meRaw;
     const isPremium = Boolean(me.premium);
-    const fallbackCaptionLengthMax = isPremium
-      ? PREMIUM_MT_PROTO_CAPTION_LIMIT
-      : DEFAULT_MT_PROTO_CAPTION_LIMIT;
+    const premiumCaption = isPremium ? this.getPremiumCaptionLimit(client) : null;
     const checkedAt = new Date().toISOString();
     let config: Awaited<ReturnType<TelegramClient['invoke']>> | null = null;
-    let limitsSource: TelegramAccountCapabilities['limitsSource'] =
-      'telegram_config';
-
     try {
       config = await client.invoke(new Api.help.GetConfig());
     } catch {
-      limitsSource = 'fallback';
+      // Account identity is still usable when Telegram config is unavailable.
     }
-
-    const captionLengthMax = this.normalizeTelegramLimit(
+    const premiumCaptionLengthMax = await premiumCaption;
+    const standardCaptionLengthMax = this.normalizeTelegramLimit(
       (config as { captionLengthMax?: unknown } | null)?.captionLengthMax,
-      fallbackCaptionLengthMax,
+      0,
     );
+    const captionLengthMax = premiumCaptionLengthMax ||
+      (!isPremium && standardCaptionLengthMax) || DEFAULT_MT_PROTO_CAPTION_LIMIT;
+    const limitsSource: TelegramAccountCapabilities['limitsSource'] = premiumCaptionLengthMax
+      ? 'telegram_app_config' : !isPremium && standardCaptionLengthMax ? 'telegram_config' : 'fallback';
     const messageLengthMax = this.normalizeTelegramLimit(
       (config as { messageLengthMax?: unknown } | null)?.messageLengthMax,
       DEFAULT_TELEGRAM_MESSAGE_LIMIT,

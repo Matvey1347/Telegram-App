@@ -78,7 +78,7 @@ export type TelegramAccountCapabilitySummary = {
   maxUploadFileSizeMb: number;
   supportsCustomEmoji: boolean;
   checkedAt: string;
-  limitsSource: "telegram_config" | "fallback";
+  limitsSource: "telegram_config" | "telegram_app_config" | "fallback";
 };
 export type AccountMe = {
   id: string;

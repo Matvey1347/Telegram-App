@@ -25,7 +25,7 @@ describe('Telegram AI posting renderer', () => {
       const result = renderTelegramAiPostingText(text, { ending });
       expect(result.match(/Подписаться/g)).toHaveLength(1);
       expect(
-        validateTelegramAiPostingCaption(result, ending).errors,
+        validateTelegramAiPostingCaption(result, ending, 1024).errors,
       ).not.toContain('ending');
     }
     expect(
@@ -47,7 +47,7 @@ describe('Telegram AI posting renderer', () => {
       {},
     );
     expect(result).toBe('alert(1) Заголовок\n\n**Текст** зачёркнут');
-    expect(validateTelegramAiPostingCaption('', '').errors).toContain('empty');
+    expect(validateTelegramAiPostingCaption('', '', 1024).errors).toContain('empty');
     expect(
       validateTelegramAiPostingCaption('a'.repeat(4), '', 3).errors,
     ).toContain('length');
