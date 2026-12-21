@@ -3,10 +3,10 @@ id: 9270
 title: Tenant isolation: webhook бота раскрывает наличие и состояние runtime
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 5
 depends: []
-links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая)
+links: [PR #1162](https://github.com/Matvey1347/Telegram-App/pull/1162), [issue #1158](https://github.com/Matvey1347/Telegram-App/issues/1158), аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая)
 origin: agent
 estimate: 2
 ---
@@ -28,3 +28,7 @@ estimate: 2
 ## Приёмка
 
 Локально: три случая неразличимы; валидный webhook работает как раньше. ≤300 строк.
+
+## Локальная приёмка 2026-12-20
+
+Слито в main в 78d1cce57. На отдельной PostgreSQL через Nest HTTP с заглушками расшифровки и внешнего диспетчера три запроса с неверным секретом (нет runtime, DISABLED, ACTIVE) вернули одинаковые 403 и тело без записи апдейта. Валидный запрос вернул 201, один вызов диспетчера и PROCESSED. Данные удалены. 38 тестов и 7 проверок CI прошли. Ожидается проверка на проде агентом.
