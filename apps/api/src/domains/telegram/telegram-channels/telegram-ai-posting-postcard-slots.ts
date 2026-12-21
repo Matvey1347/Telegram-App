@@ -35,7 +35,7 @@ function jsonObject(value: Prisma.JsonValue | undefined) {
 }
 
 const nightWish =
-  /^(?:на )?добраніч|^(?:тиху|спокійну|мирну) ніч|^(?:тихої|мирної|доброї|спокійної) ночі|^(?:солодких|добрих|гарних|спокійних) снів|^ніч(?:ні|на)?(?: |$)/u;
+  /^(?:на )?добраніч|^(?:тиху|спокійну|мирну|гарну|затишну|добру) ніч|^(?:тихої|мирної|доброї|спокійної|гарної|затишної) ночі|^(?:солодких|добрих|гарних|спокійних) снів|^ніч(?:ні|на)?(?: |$)/u;
 
 function greetingDaypart(value: string): Daypart | undefined {
   const greetings = value
@@ -61,14 +61,14 @@ function greetingDaypart(value: string): Daypart | undefined {
         nightWish.test(greetings[1] ?? '')))
   )
     return 'night';
-  if (evening) return 'evening';
-  if (/ранок|ранку|ранков/u.test(greeting)) return 'morning';
   const daytime =
     /^(?:доброго|гарного|мирного|благословенного|чудового)(?: [\p{L}]+){0,3} дня|^добрий день|^чудового настрою/u;
   const occasion =
     /^(?:святкові листівки|зі? святом|з днем \p{L}|з (?:різдвом|новим роком|великоднем)|гарної (?:неділі|суботи))/u;
   if (daytime.test(greeting) || occasion.test(greeting) || greeting === 'день')
     return 'day';
+  if (/ранок|ранку|ранков/u.test(greeting)) return 'morning';
+  if (evening) return 'evening';
   return undefined;
 }
 

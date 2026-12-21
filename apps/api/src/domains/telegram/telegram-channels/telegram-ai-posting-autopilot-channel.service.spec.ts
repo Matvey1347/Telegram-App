@@ -171,12 +171,12 @@ describe('AI Posting Autopilot channel execution', () => {
         prisma.telegramManagedPost.count.mockResolvedValue(150);
         const stock = [
           { id: 'legacy-photo', title: 'Гарного дня!', text: '' },
-          { id: 'mixed', text: offset === '+02:00' ? 'Затишного вечора й тиху ніч!' : 'Доброго вечора / На добраніч!' },
+          { id: 'mixed', text: offset === '+02:00' ? 'Затишного вечора й тиху ніч!' : 'Доброго вечора та гарної ночі!' },
           { id: 'morning', text: '', aiPostingGeneration: { modelUsage: {
             editorialMetadata: { rubric: { name: 'Ранковий привіт для своїх' } },
           } } },
           { id: 'occasion', text: 'З Днем матері!' },
-          { id: 'day', text: 'Гарного зимового дня!' },
+          { id: 'day', text: offset === '+02:00' ? 'Гарного зимового дня!' : 'Гарного дня до самого вечора!' },
           { id: 'evening', text: 'Затишного вечора!' },
         ];
         prisma.telegramManagedPost.findMany
