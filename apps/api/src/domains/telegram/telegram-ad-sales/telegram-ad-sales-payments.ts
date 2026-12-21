@@ -1,3 +1,4 @@
+import { lockAccountCurrency } from '../../finance/accounts/account-currency-lock';
 import {
   BadRequestException,
   ConflictException,
@@ -185,6 +186,9 @@ export async function recordReceipt(
   const { allocations } = dto;
   const key = dto.idempotencyKey?.trim() || null;
   const paidAt = new Date(dto.paidAt);
+  await lockAccountCurrency(tx, [
+    { id: dto.accountId, currency: dto.currency },
+  ]);
   const transaction = await tx.transaction.create({
     data: {
       workspaceId,
