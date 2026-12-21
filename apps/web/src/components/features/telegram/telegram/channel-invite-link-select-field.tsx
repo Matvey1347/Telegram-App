@@ -6,6 +6,7 @@ import { TelegramInviteLinkSelect } from "./telegram-invite-link-select";
 
 export function ChannelInviteLinkSelectField({
   label,
+  required,
   value,
   links,
   placeholder,
@@ -17,6 +18,7 @@ export function ChannelInviteLinkSelectField({
   onCreate,
 }: {
   label: string;
+  required?: boolean;
   value: string;
   links: TelegramInviteLinkOption[];
   placeholder: string;
@@ -28,7 +30,7 @@ export function ChannelInviteLinkSelectField({
   onCreate?: (url: string) => void | Promise<void>;
 }) {
   return (
-    <FormField label={label}>
+    <FormField label={label} required={required}>
       <TelegramInviteLinkSelect
         value={value}
         links={links}

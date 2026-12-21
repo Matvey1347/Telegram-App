@@ -38,6 +38,7 @@ export type NativeCancellationPost = Pick<
 export type NativeCancellationBotConversion = {
   target: {
     sourceId: string;
+    publishMode?: 'RICH_MESSAGE';
     text?: string;
     imageUrls?: string[];
     mediaItems?: Prisma.InputJsonArray;
