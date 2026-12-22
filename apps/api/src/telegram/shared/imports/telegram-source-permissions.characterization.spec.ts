@@ -143,7 +143,7 @@ describe('source permission normalization', () => {
       expect(prisma.telegramBotIntegration.findMany).toHaveBeenNthCalledWith(
         index + 1,
         expect.objectContaining({
-          where: expect.objectContaining({ workspaceId }),
+          where: expect.objectContaining({ workspaceId }) as unknown,
         }),
       );
       expect(
@@ -151,7 +151,7 @@ describe('source permission normalization', () => {
       ).toHaveBeenNthCalledWith(
         index + 1,
         expect.objectContaining({
-          where: expect.objectContaining({ workspaceId }),
+          where: expect.objectContaining({ workspaceId }) as unknown,
         }),
       );
     }
