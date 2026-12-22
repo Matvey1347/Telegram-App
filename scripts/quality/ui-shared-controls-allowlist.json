@@ -18,17 +18,7 @@
   "apps/web/src/components/features/growth/ad-sales/ad-campaign-tracking-page.tsx": {
     "select-without-icons": 1
   },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-modal.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-network-pricing.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-placement-card.tsx": {
-    "money-input-without-currency": 1
-  },
   "apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx": {
-    "money-input-without-currency": 1,
     "select-without-icons": 1
   },
   "apps/web/src/components/features/growth/ad-sales/crm/crm-chat-window.tsx": {
@@ -42,12 +32,6 @@
   },
   "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-settings.tsx": {
     "select-without-icons": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/deal-pricing.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx": {
-    "money-input-without-currency": 1
   },
   "apps/web/src/components/features/operations/ai/ai-configuration.tsx": {
     "native-number-input": 2,
@@ -129,26 +113,11 @@
   "products/finance/web/components/assistant/finance-assistant-drawer.tsx": {
     "hand-rolled-overlay": 1
   },
-  "products/finance/web/components/investments/finance-investment-action-modal.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/ledger/finance-quick-investment.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/ledger/finance-quick-regular-payment.tsx": {
-    "select-without-icons": 1
-  },
   "products/finance/web/components/ledger/finance-shared-expense-participants.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/obligations/finance-debt-create-modal.tsx": {
     "select-without-icons": 1
   },
   "products/finance/web/components/obligations/finance-debt-settlement-modal.tsx": {
     "select-without-icons": 1
-  },
-  "products/finance/web/components/obligations/finance-regular-payment-editor.tsx": {
-    "native-number-input": 1
   },
   "products/finance/web/components/onboarding/finance-onboarding-tour.tsx": {
     "hand-rolled-overlay": 1

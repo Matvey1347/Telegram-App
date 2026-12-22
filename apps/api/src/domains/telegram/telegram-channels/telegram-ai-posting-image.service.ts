@@ -330,12 +330,14 @@ export class TelegramAiPostingImageService {
       generationReference, reference.grid, search.referenceIndex,
     ).catch(() => null);
     const generated = await this.generateImage(generationInput, used, input.postcard ? null : anchor || generationReference, avatar, Boolean(anchor));
-    if (input.mode === 'AUTOMATIC' || !['AI_POSTING_IMAGE_DUPLICATE', 'AI_POSTING_IMAGE_OUTPUT_INVALID', 'AI_POSTING_IMAGE_QUALITY_INVALID'].includes(generated.failureCode ?? '')) {
+    // A rejected embedded greeting always falls back to the overlay, also in AUTOMATIC mode.
+    const overlayFallback = generated.failureCode === 'AI_POSTING_IMAGE_QUALITY_INVALID' && usesEmbeddedPostcardGreeting(input.postcard);
+    if ((input.mode === 'AUTOMATIC' && !overlayFallback) || !['AI_POSTING_IMAGE_DUPLICATE', 'AI_POSTING_IMAGE_OUTPUT_INVALID', 'AI_POSTING_IMAGE_QUALITY_INVALID'].includes(generated.failureCode ?? '')) {
       return { ...generated, ...searchDetails, searchOperations: [...searchDetails.searchOperations, ...(generated.searchOperations ?? [])] };
     }
     const retry = await this.generateImage({
       ...generationInput,
-      ...(input.postcard && generated.failureCode === 'AI_POSTING_IMAGE_QUALITY_INVALID'
+      ...(overlayFallback && input.postcard
         ? { postcard: { ...input.postcard, letteringMode: 'overlay' } }
         : {}),
       prompt: `${generationInput.prompt ?? ''} Use a visibly different composition, point of view and lighting.${input.postcard ? ' Simplify the background and preserve the quiet area for lettering. Show one clear subject.' : ''}`,

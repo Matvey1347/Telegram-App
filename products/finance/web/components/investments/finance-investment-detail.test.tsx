@@ -103,6 +103,20 @@ beforeEach(() => {
 });
 
 describe("FinanceInvestmentActionModal amounts", () => {
+  it("shows the valuation date, currency and icon and saves the selected correction", () => {
+    const onSubmit = vi.fn();
+    render(<FinanceInvestmentActionModal open action="VALUATION" investment={investment} accounts={[]} valuations={[valuation]} locale="en" pending={false} onClose={vi.fn()} onSubmit={onSubmit} />);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /not a correction/i }));
+    const option = screen.getByRole("option", { name: /2026-02-01/ });
+    expect(option).toHaveTextContent("📅");
+    expect(option).toHaveTextContent("12");
+    expect(option).toHaveTextContent("$");
+    fireEvent.click(option);
+    fireEvent.change(dialog.querySelector('input[inputmode="decimal"]')!, { target: { value: "15" } });
+    fireEvent.click(dialog.querySelector('button[type="submit"]')!);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ value: "15", correctsValuationId: "value-2" }));
+  });
   it.each([
     ["CONTRIBUTION", "12,5", { amount: "12.5", accountId: "cash" }],
     ["RETURN", "12,500000000000000001", { amount: "12.500000000000000001" }],

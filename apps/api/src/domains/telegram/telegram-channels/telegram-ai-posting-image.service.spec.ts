@@ -196,6 +196,30 @@ describe('TelegramAiPostingImageService', () => {
     expect(gateway.execute.mock.calls[2][0].input).toContain('without letters');
   });
 
+  it('falls back to the overlay in AUTOMATIC mode when the styled daily lettering is rejected', async () => {
+    const bad = {
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { candidateIndex: 1, candidateObservation: 'Quiet window', embeddedGreeting: true, visibleGreeting: 'Добрaніч!' },
+    };
+    const good = {
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { candidateIndex: 1, candidateObservation: 'Quiet window', embeddedGreeting: false, visibleGreeting: '' },
+    };
+    gateway.execute
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce(bad)
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce(good);
+    const result = await service.resolve({
+      ...request('ai'), mode: 'AUTOMATIC',
+      postcard: { profile: 'daily', wish: 'Добраніч!', ordinal: 1, styled: true },
+    });
+    expect(result.readiness).toBe('READY');
+    expect(gateway.execute.mock.calls[2][0].input).toContain('without letters');
+    const [stored] = media.persistImageBytes.mock.calls[0][0];
+    expect(stored.bytes).not.toEqual(imageBytes);
+  });
+
   it('does not store an image whose bytes already appeared in this run', async () => {
     const fingerprint = createHash('sha256').update(imageBytes).digest('hex');
     const result = await service.resolve({

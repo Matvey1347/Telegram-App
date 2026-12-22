@@ -88,6 +88,20 @@ describe('AI Posting postcards', () => {
     expect(instruction).toContain('Доброго вечора!');
   });
 
+  it('lets the image model letter a styled daily card in its own typeface and place instead of the shared overlay band', () => {
+    const plain = { profile: 'daily', wish, ordinal: 0 } as const;
+    const styled = { profile: 'daily', wish, ordinal: 0, styled: true } as const;
+    expect(usesEmbeddedPostcardGreeting(plain)).toBe(false);
+    expect(usesEmbeddedPostcardGreeting(styled)).toBe(true);
+    // A failed lettered attempt falls back to the app overlay.
+    expect(usesEmbeddedPostcardGreeting({ ...styled, letteringMode: 'overlay' })).toBe(false);
+    const instruction = postcardGenerationInstruction(styled);
+    expect(instruction).toContain('selected visual direction');
+    expect(instruction).toContain(JSON.stringify(wish));
+    expect(instruction).not.toMatch(/quiet lettering band|without letters/u);
+    expect(postcardImageSize({ ...styled, ordinal: 3 })).not.toBe(postcardImageSize({ ...plain, ordinal: 3 }));
+  });
+
   it('keeps the library style when an image of a stored loved card is regenerated', () => {
     const item = { text: '**Доброго вечора! Хай вечір буде тихим 🕯️**', cardWish: 'Доброго вечора!', postcardOrdinal: 3 };
     expect(readStoredPostcardLettering('💌 Улюблені листівки 💌', item, 0, true)?.styled).toBe(true);
