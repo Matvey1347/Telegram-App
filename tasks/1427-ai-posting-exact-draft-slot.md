@@ -3,7 +3,7 @@ id: 1427
 title: Schedule a reviewed AI Posting draft in an exact Bot API slot
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1427
 links: https://github.com/Matvey1347/Telegram-App/issues/1427
 origin: owner
