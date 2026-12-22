@@ -298,7 +298,9 @@ export class TransactionsService {
           type: dto.type,
           amount: dto.amount,
           exchangeRateToPrimary,
-          amountInPrimaryCurrency: dto.amount * exchangeRateToPrimary,
+          amountInPrimaryCurrency: new Prisma.Decimal(dto.amount).mul(
+            exchangeRateToPrimary,
+          ),
           date: new Date(dto.date),
           description: dto.description,
           categoryId: category.id,
@@ -533,7 +535,7 @@ export class TransactionsService {
             exchangeRateToPrimary: rate,
             amountInPrimaryCurrency: keepsEquivalent
               ? existing.amountInPrimaryCurrency
-              : amount * rate,
+              : new Prisma.Decimal(amount).mul(rate),
             iconId: dto.iconId === undefined ? undefined : dto.iconId,
             assignedMemberId,
           },

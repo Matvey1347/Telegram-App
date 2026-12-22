@@ -7,7 +7,10 @@ import {
 import { Prisma } from '@prisma/client';
 import type { FinanceAccountBalances } from '@telegram-system/shared';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
-import { sumDisplayMoney, valueCurrentMoney } from '../../../common/value-dated-money';
+import {
+  sumDisplayMoney,
+  valueCurrentMoney,
+} from '../../../common/value-dated-money';
 import {
   createPaginatedResponse,
   normalizePagination,
@@ -24,6 +27,9 @@ import {
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 const dec = (value: unknown) => Number(value ?? 0);
+// Ledger sums stay exact Decimals; they become numbers only for the API contract.
+const exact = (value: unknown) =>
+  new Prisma.Decimal((value ?? 0) as Prisma.Decimal.Value);
 
 function validateOpeningBalance(amount: number, memberId: string | null) {
   if (amount < 0) {
@@ -73,12 +79,22 @@ export class AccountsService {
           where: { id: workspaceId },
           select: { primaryCurrency: true, secondaryCurrency: true },
         });
-    const ledger = await this.readLedger(workspaceId, accounts.map(({ id }) => id));
+    const ledger = await this.readLedger(
+      workspaceId,
+      accounts.map(({ id }) => id),
+    );
     const balances = accounts.map((account) => ledger(account));
-    const display = displayCurrency ? await valueCurrentMoney(
-      this.conversionService, workspaceId, displayCurrency,
-      balances.map(({ balance }, index) => ({ amount: String(balance), currency: accounts[index].currency })),
-    ) : undefined;
+    const display = displayCurrency
+      ? await valueCurrentMoney(
+          this.conversionService,
+          workspaceId,
+          displayCurrency,
+          balances.map(({ exactBalance }, index) => ({
+            amount: exactBalance,
+            currency: accounts[index].currency,
+          })),
+        )
+      : undefined;
 
     // One rate graph per page, loaded on the first real (cross-currency) conversion.
     let rateSource:
@@ -177,25 +193,47 @@ export class AccountsService {
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
       );
 
-    const byType = new Map(transactions.map((row) => [`${row.accountId}:${row.type}`, row]));
-    const outgoing = new Map(outgoingTransfers.map((row) => [row.fromAccountId, dec(row._sum.fromAmount)]));
-    const incoming = new Map(incomingTransfers.map((row) => [row.toAccountId, dec(row._sum.toAmount)]));
+    const byType = new Map(
+      transactions.map((row) => [`${row.accountId}:${row.type}`, row]),
+    );
+    const outgoing = new Map(
+      outgoingTransfers.map((row) => [
+        row.fromAccountId,
+        exact(row._sum.fromAmount),
+      ]),
+    );
+    const incoming = new Map(
+      incomingTransfers.map((row) => [
+        row.toAccountId,
+        exact(row._sum.toAmount),
+      ]),
+    );
     return (account: { id: string; initialBalance: unknown }) => {
       const income = byType.get(`${account.id}:income`);
       const expense = byType.get(`${account.id}:expense`);
-      const incomes = dec(income?._sum.amount);
-      const expenses = dec(expense?._sum.amount);
+      const incomes = exact(income?._sum.amount);
+      const expenses = exact(expense?._sum.amount);
       const incomeCount = income?._count._all ?? 0;
       const expenseCount = expense?._count._all ?? 0;
-      const transferredOut = outgoing.get(account.id) ?? 0;
-      const transferredIn = incoming.get(account.id) ?? 0;
-      const delta = incomes - expenses - transferredOut + transferredIn;
+      const transferredOut = outgoing.get(account.id) ?? exact(0);
+      const transferredIn = incoming.get(account.id) ?? exact(0);
+      const delta = incomes
+        .sub(expenses)
+        .sub(transferredOut)
+        .add(transferredIn);
+      const balance = exact(account.initialBalance).add(delta);
       return {
-        balance: dec(account.initialBalance) + delta,
+        balance: balance.toNumber(),
+        exactBalance: balance.toFixed(),
         transactionStats: {
           count: incomeCount + expenseCount,
-          incomeCount, expenseCount, received: incomes, spent: expenses,
-          transferredIn, transferredOut, delta,
+          incomeCount,
+          expenseCount,
+          received: incomes.toNumber(),
+          spent: expenses.toNumber(),
+          transferredIn: transferredIn.toNumber(),
+          transferredOut: transferredOut.toNumber(),
+          delta: delta.toNumber(),
         },
       };
     };
@@ -223,23 +261,47 @@ export class AccountsService {
     return { workspaceId, where };
   }
 
-  async balances(userId: string, query: AccountQueryDto): Promise<FinanceAccountBalances> {
+  async balances(
+    userId: string,
+    query: AccountQueryDto,
+  ): Promise<FinanceAccountBalances> {
     const { workspaceId, where } = await this.accountScope(userId, query);
     const accounts = await this.prisma.account.findMany({
-      where, select: { id: true, currency: true, initialBalance: true },
+      where,
+      select: { id: true, currency: true, initialBalance: true },
     });
     if (!accounts.length) return [];
-    const ledger = await this.readLedger(workspaceId, accounts.map(({ id }) => id));
-    const totals = new Map<string, number>();
-    for (const account of accounts) {
-      totals.set(account.currency, (totals.get(account.currency) ?? 0) + ledger(account).balance);
-    }
-    if (!query.displayCurrency) return [...totals].map(([currency, balance]) => ({ currency, balance }));
-    const valued = await valueCurrentMoney(
-      this.conversionService, workspaceId, query.displayCurrency,
-      [...totals].map(([currency, balance]) => ({ currency, amount: String(balance) })),
+    const ledger = await this.readLedger(
+      workspaceId,
+      accounts.map(({ id }) => id),
     );
-    return sumDisplayMoney(valued).map(({ amount, ...money }) => ({ ...money, balance: Number(amount) }));
+    const totals = new Map<string, Prisma.Decimal>();
+    for (const account of accounts) {
+      totals.set(
+        account.currency,
+        (totals.get(account.currency) ?? exact(0)).add(
+          ledger(account).exactBalance,
+        ),
+      );
+    }
+    if (!query.displayCurrency)
+      return [...totals].map(([currency, balance]) => ({
+        currency,
+        balance: balance.toNumber(),
+      }));
+    const valued = await valueCurrentMoney(
+      this.conversionService,
+      workspaceId,
+      query.displayCurrency,
+      [...totals].map(([currency, balance]) => ({
+        currency,
+        amount: balance.toFixed(),
+      })),
+    );
+    return sumDisplayMoney(valued).map(({ amount, ...money }) => ({
+      ...money,
+      balance: Number(amount),
+    }));
   }
 
   async findAll(userId: string, query: AccountQueryDto = {}) {
@@ -267,7 +329,11 @@ export class AccountsService {
       }),
       this.prisma.account.count({ where }),
     ]);
-    const items = await this.withBalances(workspaceId, accounts, query.displayCurrency);
+    const items = await this.withBalances(
+      workspaceId,
+      accounts,
+      query.displayCurrency,
+    );
     return createPaginatedResponse(items, totalItems, pagination);
   }
 
@@ -384,8 +450,9 @@ export class AccountsService {
             type: 'income',
             amount: dto.initialBalance,
             currency,
-            amountInPrimaryCurrency:
-              dto.initialBalance * resolvedExchangeRateToPrimary,
+            amountInPrimaryCurrency: new Prisma.Decimal(dto.initialBalance).mul(
+              resolvedExchangeRateToPrimary,
+            ),
             exchangeRateToPrimary: resolvedExchangeRateToPrimary,
             category: investmentCategory.name,
             categoryId: investmentCategory.id,
@@ -404,8 +471,9 @@ export class AccountsService {
             transactionId: transaction.id,
             amount: dto.initialBalance,
             currency,
-            amountInPrimaryCurrency:
-              dto.initialBalance * resolvedExchangeRateToPrimary,
+            amountInPrimaryCurrency: new Prisma.Decimal(dto.initialBalance).mul(
+              resolvedExchangeRateToPrimary,
+            ),
             exchangeRateToPrimary: resolvedExchangeRateToPrimary,
             date: transaction.date,
             notes: 'Opening investment',
@@ -507,21 +575,21 @@ export class AccountsService {
           const hasHistory =
             locked?.currency !== finalCurrency &&
             (Number(locked?.initialBalance ?? 0) !== 0 ||
-            (await tx.transaction.findFirst({
-              where: { workspaceId, accountId: id },
-              select: { id: true },
-            })) ||
-            (await tx.transfer.findFirst({
-              where: {
-                workspaceId,
-                OR: [{ fromAccountId: id }, { toAccountId: id }],
-              },
-              select: { id: true },
-            })) ||
-            (await tx.telegramAdSalePayment.findFirst({
-              where: { workspaceId, accountId: id },
-              select: { id: true },
-            })));
+              (await tx.transaction.findFirst({
+                where: { workspaceId, accountId: id },
+                select: { id: true },
+              })) ||
+              (await tx.transfer.findFirst({
+                where: {
+                  workspaceId,
+                  OR: [{ fromAccountId: id }, { toAccountId: id }],
+                },
+                select: { id: true },
+              })) ||
+              (await tx.telegramAdSalePayment.findFirst({
+                where: { workspaceId, accountId: id },
+                select: { id: true },
+              })));
           if (hasHistory) {
             throw new BadRequestException(
               'Cannot change the currency of an account with movement history',
@@ -575,8 +643,9 @@ export class AccountsService {
               type: 'income',
               amount: initialBalance,
               currency: finalCurrency,
-              amountInPrimaryCurrency:
-                initialBalance * resolvedExchangeRateToPrimary,
+              amountInPrimaryCurrency: new Prisma.Decimal(initialBalance).mul(
+                resolvedExchangeRateToPrimary,
+              ),
               exchangeRateToPrimary: resolvedExchangeRateToPrimary,
               category: investmentCategory.name,
               categoryId: investmentCategory.id,
@@ -595,8 +664,9 @@ export class AccountsService {
               transactionId: transaction.id,
               amount: initialBalance,
               currency: finalCurrency,
-              amountInPrimaryCurrency:
-                initialBalance * resolvedExchangeRateToPrimary,
+              amountInPrimaryCurrency: new Prisma.Decimal(initialBalance).mul(
+                resolvedExchangeRateToPrimary,
+              ),
               exchangeRateToPrimary: resolvedExchangeRateToPrimary,
               date: transaction.date,
               notes: 'Opening investment',

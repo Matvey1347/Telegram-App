@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   createPaginatedResponse,
@@ -77,9 +78,13 @@ export class InvestmentsService {
       }),
       this.prisma.investment.count({ where }),
     ]);
-    const rows: FinanceInvestmentListItem[] = items.map(({ amount, date, ...item }) => ({
-      ...item, amount: amount.toString(), date: date.toISOString(),
-    }));
+    const rows: FinanceInvestmentListItem[] = items.map(
+      ({ amount, date, ...item }) => ({
+        ...item,
+        amount: amount.toString(),
+        date: date.toISOString(),
+      }),
+    );
     return createPaginatedResponse(rows, totalItems, pagination);
   }
 
@@ -151,7 +156,9 @@ export class InvestmentsService {
       account.currency,
       workspace.primaryCurrency,
     );
-    const amountInPrimaryCurrency = dto.amount * exchangeRateToPrimary;
+    const amountInPrimaryCurrency = new Prisma.Decimal(dto.amount).mul(
+      exchangeRateToPrimary,
+    );
 
     return this.prisma.$transaction(async (tx) => {
       await lockAccountCurrency(tx, [account]);
@@ -265,7 +272,9 @@ export class InvestmentsService {
       account.currency,
       workspace.primaryCurrency,
     );
-    const amountInPrimaryCurrency = amount * exchangeRateToPrimary;
+    const amountInPrimaryCurrency = new Prisma.Decimal(amount).mul(
+      exchangeRateToPrimary,
+    );
     const date = dto.date ? new Date(dto.date) : existing.date;
     const notes = dto.notes ?? existing.notes ?? undefined;
 

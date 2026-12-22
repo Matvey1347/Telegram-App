@@ -4,7 +4,7 @@ title: Финансы: расчёт эквивалентов и сальдо в 
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: in_progress
 order: 341
 depends: [331, 340]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-18
