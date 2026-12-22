@@ -1,8 +1,18 @@
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import type { CrmMessageListItem, CrmMessagesCursorPage } from "@telegram-system/shared";
+import type {
+  CrmContactDetail,
+  CrmContactsListResult,
+  CrmConversationListItem,
+  CrmConversationsListResult,
+  CrmMessageListItem,
+  CrmMessagesCursorPage,
+} from "@telegram-system/shared";
 import {
   appendCrmMessage,
+  applyCrmReplyMessage,
+  changeCrmContactUnread,
+  reconcileCrmConversationUnread,
   markOptimisticCrmMessageFailed,
   reconcileCrmMessage,
   telegramCrmKeys,
@@ -69,5 +79,72 @@ describe("CRM message cache patches", () => {
     const data = read(client);
     expect(data.pages[0].items.map((m) => m.deliveryState)).toEqual(["FAILED", "SENT"]);
     expect(data.pages[1].items[0].deliveryState).toBe("SENT");
+  });
+});
+
+describe("CRM unread cache patches", () => {
+  const detail = (unreadCount: number) =>
+    ({ id: "contact-1", unreadCount }) as CrmContactDetail;
+  const conversation = (unreadCount: number) =>
+    ({ id: conv, unreadCount, readState: "UNREAD" }) as CrmConversationListItem;
+
+  it("changes contact unread by a delta and never goes below zero", () => {
+    const client = new QueryClient();
+    client.setQueryData(telegramCrmKeys.contactDetail("contact-1"), detail(2));
+    changeCrmContactUnread(client, "contact-1", -5);
+    expect(
+      client.getQueryData<CrmContactDetail>(telegramCrmKeys.contactDetail("contact-1"))!.unreadCount,
+    ).toBe(0);
+    changeCrmContactUnread(client, "missing", 1);
+    expect(client.getQueryData(telegramCrmKeys.contactDetail("missing"))).toBeUndefined();
+  });
+
+  it("reconciles conversation unread across list and detail caches and shifts the contact by the difference", () => {
+    const client = new QueryClient();
+    client.setQueryData(telegramCrmKeys.contactDetail("contact-1"), detail(3));
+    client.setQueryData(telegramCrmKeys.conversationDetail(conv), conversation(3));
+    client.setQueryData<CrmConversationsListResult>(
+      telegramCrmKeys.conversationList({ page: 1, pageSize: 12 } as never),
+      { items: [conversation(3)] } as CrmConversationsListResult,
+    );
+    reconcileCrmConversationUnread(client, conv, "contact-1", 0);
+    const direct = client.getQueryData<CrmConversationListItem>(telegramCrmKeys.conversationDetail(conv))!;
+    expect(direct).toMatchObject({ unreadCount: 0, readState: "READ" });
+    const listed = client.getQueryData<CrmConversationsListResult>(
+      telegramCrmKeys.conversationList({ page: 1, pageSize: 12 } as never),
+    )!;
+    expect(listed.items[0]).toMatchObject({ unreadCount: 0, readState: "READ" });
+    expect(
+      client.getQueryData<CrmContactDetail>(telegramCrmKeys.contactDetail("contact-1"))!.unreadCount,
+    ).toBe(0);
+  });
+});
+
+describe("CRM reply summary across several cached lists", () => {
+  it("updates the contact in every cached contact list and leaves other contacts untouched", () => {
+    const client = new QueryClient();
+    const row = (id: string) =>
+      ({
+        id,
+        replySummary: { status: "NONE", inboundMessageCount: 0, outboundMessageCount: 0, unreadCount: 0, muted: true },
+      }) as never;
+    const keys = [
+      telegramCrmKeys.contactList({ page: 1, pageSize: 12 } as never),
+      telegramCrmKeys.contactList({ page: 1, pageSize: 50 } as never),
+    ];
+    for (const key of keys) {
+      client.setQueryData<CrmContactsListResult>(key, { items: [row("c1"), row("c2")] } as unknown as CrmContactsListResult);
+    }
+    applyCrmReplyMessage(client, "c1", "INBOUND");
+    for (const key of keys) {
+      const [c1, c2] = client.getQueryData<CrmContactsListResult>(key)!.items;
+      expect(c1.replySummary).toMatchObject({
+        inboundMessageCount: 1,
+        unreadCount: 1,
+        muted: false,
+        status: "FIRST_INBOUND_UNREAD",
+      });
+      expect(c2.replySummary.inboundMessageCount).toBe(0);
+    }
   });
 });

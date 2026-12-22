@@ -264,6 +264,7 @@ describe("AiPostingPage", () => {
     ["another channel", { id: "channel-2", title: "Other channel" }],
     ["a missing channel ID", { title: "Unverified title" }],
     ["a blank title", { id: "channel-1", title: "  " }],
+    ["no channel in settings", undefined],
   ])("uses the selected title when settings have %s", async (_reason, channel) => {
     mocks.get.mockImplementation(async (url: string) => ({
       data: url.endsWith("/test-runs") ? [completedRun] : { ...settings, channel },

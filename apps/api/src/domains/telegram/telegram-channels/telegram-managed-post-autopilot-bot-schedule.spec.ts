@@ -39,6 +39,7 @@ function setup(overrides: Record<string, unknown> = {}) {
       findFirst: jest.fn().mockResolvedValue({ id: 'channel' }),
     },
     telegramManagedPostScheduleAdmission: {
+      findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(),
       deleteMany: jest.fn(),
     },
@@ -99,6 +100,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     publisher.publishManagedPost('workspace', 'channel', post.id);
   return {
     schedule,
+    post,
     deliver,
     publication,
     prisma,
@@ -146,7 +148,10 @@ describe('Autopilot Bot API scheduling', () => {
     h.prisma.telegramChannel.findFirst.mockResolvedValue({
       id: 'channel', title: 'Техніка',
     } as never);
-    h.postTable.findFirst.mockResolvedValueOnce(null);
+    h.postTable.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(h.post)
+      .mockResolvedValueOnce(null);
     h.postTable.findMany.mockResolvedValueOnce([{ id: 'post' }]);
     const prisma = Object.assign(h.prisma, {
       telegramManagedPost: Object.assign(h.postTable, { count: jest.fn().mockResolvedValue(1) }),
@@ -169,7 +174,9 @@ describe('Autopilot Bot API scheduling', () => {
       },
       telegramAiPostingAutopilotRun: { update: jest.fn() },
       telegramAiPostingAutopilotStage: { create: jest.fn() },
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $queryRaw: jest.fn((sql: TemplateStringsArray) =>
+        Promise.resolve(sql.join('').includes('pg_try_advisory_xact_lock') ? [{ locked: true }] : []),
+      ),
     });
     const service = new TelegramAiPostingAutopilotChannelService(
       prisma as never,

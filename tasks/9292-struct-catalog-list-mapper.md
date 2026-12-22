@@ -3,7 +3,7 @@ id: 9292
 title: Каталог каналов: list mapper (STRUCT-20)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10230
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-20

@@ -3,7 +3,7 @@ id: 9290
 title: DTO каналов: channel.dto (STRUCT-14)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10210
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-14
@@ -19,3 +19,5 @@ estimate: 2
 Один PR ≤300 handwritten строк, поведение не меняется, тест до и после, регрессионный тест; сначала characterization test, потом перенос (tdd).
 
 Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
+
+Код уже влит в main PR #1410 (dto/channel.dto.ts, реэкспорт из dto.ts, channel.dto.spec.ts); повторного переноса не требуется.

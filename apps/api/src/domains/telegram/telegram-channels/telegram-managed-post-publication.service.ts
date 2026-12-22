@@ -36,7 +36,10 @@ import {
   type NativeCancellationPost,
 } from './telegram-managed-post-native-cancellation';
 import type { TelegramManagedPost } from '@prisma/client';
-import { publicationScheduleTimeAtInstant } from './telegram-publication-schedule-times';
+import {
+  assertManagedPostPublicationSlot,
+  PublicationSlotOccupiedError,
+} from './telegram-managed-post-publication-slot';
 import {
   missingNativeDraftGuard,
   missingDraftNote,
@@ -75,6 +78,7 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
+    explicitContentSlotId?: string,
   ) {
     await requireNonBatchManagedPosts(this.prisma, {
       workspaceId,
@@ -90,6 +94,7 @@ export class TelegramManagedPostPublicationService {
       actorUserId,
       requireTelegramNativeSchedule,
       onRescheduleProgress,
+      explicitContentSlotId,
     );
   }
 
@@ -120,7 +125,10 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
+    explicitContentSlotId?: string,
   ) {
+    const slotAdmission: [autopilot?: undefined, contentSlotId?: string] =
+      explicitContentSlotId ? [undefined, explicitContentSlotId] : [];
     try {
       return await this.telegramManagedPostPublisherService.publishManagedPost(
         workspaceId,
@@ -131,8 +139,10 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
+        ...slotAdmission,
       );
     } catch (error) {
+      if (error instanceof PublicationSlotOccupiedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       const message =
         error instanceof Error ? error.message : 'Telegram publish failed';
@@ -277,7 +287,7 @@ export class TelegramManagedPostPublicationService {
     autopilotScheduleViaBot = false,
   ) {
     const scheduledAt = new Date(dto.scheduledAt);
-    if (scheduledAt.getTime() <= Date.now())
+    if (!(scheduledAt.getTime() > Date.now()))
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_SCHEDULE_IN_PAST',
         'Schedule date must be in the future',
@@ -285,69 +295,33 @@ export class TelegramManagedPostPublicationService {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
 
-    if (dto.publicationSlotId) {
-      const assignedSlot =
-        await this.prisma.telegramPublicationScheduleSlot.findFirst({
-          where: {
-            id: dto.publicationSlotId,
-            isActive: true,
-            schedule: {
-              workspaceId,
-              channelAssignments: {
-                some: {
-                  channelId,
-                  OR: [
-                    { selectionMode: 'FULL' },
-                    {
-                      selectionMode: 'SUBSET',
-                      selectedSlots: {
-                        some: { slotId: dto.publicationSlotId },
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          },
-          select: {
-            id: true,
-            time: true,
-            schedule: {
-              select: { workspace: { select: { timezone: true } } },
-            },
-          },
-        });
-      if (
-        !assignedSlot ||
-        !this.matchesPublicationSlot(
-          scheduledAt,
-          assignedSlot.time,
-          assignedSlot.schedule.workspace.timezone || 'UTC',
-        )
-      ) {
-        throw telegramPostsBadRequest(
-          'TELEGRAM_PUBLICATION_SLOT_INVALID',
-          'Publication slot is not assigned to this channel or does not match the scheduled time',
-        );
-      }
-      const occupied = await this.prisma.telegramManagedPost.findFirst({
-        where: {
-          workspaceId,
-          telegramChannelId: channelId,
-          id: { not: postId },
-          scheduledAt,
-          status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
-        },
-        select: { id: true, title: true },
-      });
-      if (occupied) {
-        throw telegramPostsBadRequest(
-          'TELEGRAM_PUBLICATION_SLOT_OCCUPIED',
-          `Publication slot is already used by "${occupied.title}"`,
-        );
-      }
+    const exactSlot = dto.botOnly === true;
+    const expectedUpdatedAt = dto.expectedUpdatedAt
+      ? new Date(dto.expectedUpdatedAt)
+      : undefined;
+    if (
+      exactSlot &&
+      (!dto.publicationSlotId?.trim() ||
+        !expectedUpdatedAt ||
+        !Number.isFinite(+expectedUpdatedAt) ||
+        !/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(dto.scheduledAt))
+    ) {
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_NOT_SCHEDULED',
+        'Bot-only scheduling requires a publication slot, an explicit time offset and the reviewed draft updatedAt.',
+      );
     }
-    if (autopilotScheduleViaBot) {
+    const slotKind = dto.publicationSlotId
+      ? await assertManagedPostPublicationSlot(this.prisma, {
+          postId,
+          workspaceId,
+          channelId,
+          publicationSlotId: dto.publicationSlotId,
+          scheduledAt,
+          exactSlot,
+        })
+      : undefined;
+    if (autopilotScheduleViaBot || exactSlot) {
       return this.telegramManagedPostPublisherService.publishManagedPost(
         workspaceId,
         channelId,
@@ -357,7 +331,10 @@ export class TelegramManagedPostPublicationService {
         userId,
         false,
         undefined,
-        { publicationSlotId: dto.publicationSlotId },
+        {
+          publicationSlotId: dto.publicationSlotId,
+          ...(exactSlot && { exactSlot, expectedUpdatedAt }),
+        },
       );
     }
     await this.prisma.telegramManagedPost.updateMany({
@@ -382,16 +359,9 @@ export class TelegramManagedPostPublicationService {
       userId,
       false,
       (stage, message) => onProgress?.({ stage, message }, 1, 1),
+      slotKind === 'CONTENT' ? dto.publicationSlotId : undefined,
     );
     return result;
-  }
-
-  private matchesPublicationSlot(
-    scheduledAt: Date,
-    time: string,
-    timezone: string,
-  ) {
-    return publicationScheduleTimeAtInstant(scheduledAt, timezone) === time;
   }
 
   /**
