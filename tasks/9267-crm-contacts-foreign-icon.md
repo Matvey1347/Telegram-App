@@ -3,7 +3,7 @@ id: 9267
 title: Tenant isolation CRM P2: GET /telegram-crm/contacts читает чужую иконку
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 2
 depends: []
 links: PR #1157; аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P2); высокий приоритет
@@ -29,3 +29,5 @@ estimate: 3
 ## Приёмка
 
 Локально: чужая иконка не раскрывается, своя и общая показываются. ≤300 строк.
+
+проверено: 2026-12-22 (UTC), версия a3dade27b83d7db4b565617cb7eaedb8233ea1e1 (API; web 8cdd58e34), прод, workspace Test под Test Agent: черновик ВП с несуществующим и нестроковым iconId, PATCH черновика и details с несуществующим iconId → 400 «Promotion icon is unavailable»; своя иконка сохраняется и видна в GET /telegram-crm/contacts; черновик и иконка удалены, маркера ZZ-9267-20261222 нет, у контакта снова 0 ВП. Чужую иконку в плане и общую иконку на проде не воспроизводили (нет доступа): их покрывают регрессионные тесты сервисов (локально прошли).
