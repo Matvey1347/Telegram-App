@@ -451,7 +451,7 @@
 | 9322 | Nexeloq | 2 | Общий компонент SortableTableHeader (UI-2) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
 | 9323 | Nexeloq | 2 | Общий компонент PaginatedListFooter (UI-3) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
 | 9324 | Nexeloq | 2 | Общий компонент CursorPaginationAdapter (UI-4) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
-| 9325 | Nexeloq | 2 | Общий компонент DraftModalScaffold (UI-5) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9325 | Nexeloq | 2 | Общий компонент DraftModalScaffold (UI-5) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
 | 9326 | Nexeloq | 2 | Общий компонент DraftModalBackNavigation (UI-6) | в очереди | docs/audits/2026-12-20-structure.md | 9325 |
 | 9327 | Nexeloq | 2 | Общий компонент DatedLinkRuleEditor (UI-7) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9328 | Nexeloq | 2 | Общий компонент MoneyDateFields (UI-8) | в очереди | docs/audits/2026-12-20-structure.md | — |
