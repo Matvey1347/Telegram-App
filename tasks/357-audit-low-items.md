@@ -17,7 +17,7 @@ estimate: 4
 
 - Сводная карточка вместо отдельных: брать по несколько связанных пунктов в PR до 300 строк, каждый пункт с тестом там, где аудит его требует; закрытые пункты отмечать в файле.
 
-- **backend**: database-13 (проверка indisvalid и indisready у индекса remoteImportKey в reconcile и CI), backend-15 (low, суточный кеш `todayCache` удерживает истёкшие ключи, до 70 строк).
+- **backend**: backend-15 (low, суточный кеш `todayCache` удерживает истёкшие ключи, до 70 строк).
 
 - **database**: database-06 (настройки уведомлений без FK на участника, до 150 строк), database-09 (дубль индекса дневной аналитики, `DROP INDEX CONCURRENTLY`, до 60 строк), database-11 (CHECK для статуса System Bot, до 100 строк), database-12 (устаревшее поле `maxReadyDrafts`, пометить без удаления, до 70 строк; при затрагивании планирования нужен PUBLICATION_RELIABILITY gate), database-13 (проверка `indisvalid` и `indisready` в `prisma-reconcile-baseline.mjs` и CI, до 100 строк).
 
@@ -31,8 +31,7 @@ estimate: 4
 
 ## Прогресс
 
-- В этом PR: database-10 — CI проверяет создание индексов для новых миграций и готовность индексов PostgreSQL.
-- Закрыто: database-10 (PR #1370: CI-проверка блокирующего CREATE INDEX и indisvalid/indisready), backend-15 (одна запись «сегодня» на workspace и зону, лимит 500 записей), database-07 (PR #1141: пакетная очистка журналов до 500 строк за проход, индексы `(status, createdAt)` CONCURRENTLY). Остальные пункты открыты, сводка остаётся `queued`.
+- Закрыто: database-13 (PR #1470: indisvalid и indisready у индекса remoteImportKey в reconcile и CI), database-10 (PR #1370: CI-проверка блокирующего CREATE INDEX и indisvalid/indisready), backend-15 (одна запись «сегодня» на workspace и зону, лимит 500 записей), database-07 (PR #1141: пакетная очистка журналов до 500 строк за проход, индексы `(status, createdAt)` CONCURRENTLY). Остальные пункты открыты, сводка остаётся `queued`.
 
 ## Регрессионный тест
 
