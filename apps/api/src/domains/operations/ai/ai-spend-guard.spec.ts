@@ -56,6 +56,12 @@ describe('assertAiSpendGuard', () => {
       assertAiSpendGuard(tx(idle, '9', '0.6'), input),
     ).rejects.toThrow('AI_BUDGET_USER_EXHAUSTED');
   });
+  it('does not count requests that were never sent to the provider', async () => {
+    const client = tx(idle);
+    await assertAiSpendGuard(client, input);
+    const aggregate = client.aiOperation.aggregate as unknown as jest.Mock<unknown, [{ where: object }]>;
+    expect(aggregate.mock.calls[1][0].where).toMatchObject({ pricingStatus: { not: 'NOT_SENT' } });
+  });
   it('keeps unlimited posting outside the user budget but inside the rate limit', async () => {
     const unlimited = { ...input, unlimitedPosting: true };
     await expect(

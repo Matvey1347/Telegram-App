@@ -47,7 +47,7 @@ export async function assertAiSpendGuard(
       _sum: { actualCost: true },
     }),
     tx.aiOperation.aggregate({
-      where: { ...today, actualCost: null },
+      where: { ...today, actualCost: null, pricingStatus: { not: 'NOT_SENT' } },
       _sum: { reservedCost: true },
     }),
   ]);

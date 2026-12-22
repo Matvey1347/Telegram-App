@@ -20,7 +20,6 @@ export class FinanceAiCredentialService {
     if (bot) {
       await assertFinanceAiSpendGuard(this.prisma, {
         profileId,
-        botIntegrationId,
         workspaceId: bot.workspaceId,
       });
       const rows = await this.prisma.aiProviderConfig.findMany({
