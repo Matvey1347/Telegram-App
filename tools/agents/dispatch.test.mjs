@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchOutcome, plan, prTaskId, withLock, CLAUDE_BURN_UNTIL } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -116,18 +116,19 @@ test("brief tells executors not to wait for TDD seam confirmation", () => {
   assert.match(text, /не останавливайся с вопросом/);
 });
 
+const AFTER = CLAUDE_BURN_UNTIL;
 test("only every fourth non-critical launch prefers Claude, critical never", () => {
-  assert.deepEqual(preferFor(0, false), ["--prefer", "claude"]);
-  assert.deepEqual(preferFor(1, false), []);
-  assert.deepEqual(preferFor(2, false), []);
-  assert.deepEqual(preferFor(4, false), ["--prefer", "claude"]);
-  assert.deepEqual(preferFor(0, true), []);
+  assert.deepEqual(preferFor(0, false, 0, AFTER), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(1, false, 0, AFTER), []);
+  assert.deepEqual(preferFor(2, false, 0, AFTER), []);
+  assert.deepEqual(preferFor(4, false, 0, AFTER), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(0, true, 0, AFTER), []);
 });
 
 test("a first retry stays on Codex with a stronger tier and a rewritten brief; the second goes to Claude", () => {
-  assert.deepEqual(preferFor(0, false, 1), []);
-  assert.deepEqual(preferFor(1, true, 1), []);
-  assert.deepEqual(preferFor(1, true, 2), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(0, false, 1, AFTER), []);
+  assert.deepEqual(preferFor(1, true, 1, AFTER), []);
+  assert.deepEqual(preferFor(1, true, 2, AFTER), ["--prefer", "claude"]);
   assert.equal(tierFor("build", { title: "Иконки", estimate: 1 }, false, 1), "complex");
   assert.equal(tierFor("build", { title: "Иконки", estimate: 1 }, false, 0), "quick");
   assert.match(brief("build", { id: 1, title: "t", body: "b" }, "abc", 1), /ПОВТОРНЫЙ ЗАПУСК/);
@@ -201,4 +202,8 @@ test("build and finish attempts do not park a task that reached accepting", () =
   const lanes = (s) => plan({ tasks, threads: [], now, state: s }).launch.map((o) => o.lane);
   assert.deepEqual(lanes(state), ["verify"]);
   assert.deepEqual(lanes({ ...state, "verify:1": now - 60_000, "n:verify:1": LIMITS.maxAttempts }), []);
+});
+
+test("until the Claude reset every launch prefers Claude", () => {
+  for (const critical of [false, true]) assert.deepEqual(preferFor(1, critical, 0, CLAUDE_BURN_UNTIL - 1), ["--prefer", "claude"]);
 });
