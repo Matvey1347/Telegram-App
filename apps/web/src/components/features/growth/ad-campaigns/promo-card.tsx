@@ -29,10 +29,12 @@ export function PromoCard({
   onToggleArchive,
   onToggleClient,
   botActions,
+  canSend = true,
 }: {
   promo: Promo;
-  onEdit: () => void;
+  onEdit?: () => void;
   onDelete?: () => void;
+  canSend?: boolean;
   botActions?: { onPlace?: () => void; onAnalytics: () => void };
   onToggleArchive?: () => void;
   onToggleClient?: () => void;
@@ -79,13 +81,13 @@ export function PromoCard({
             <span className="font-medium text-neutral-200">{creator}</span>
           </p>
         )}
-        <div className="shrink-0">
+        {onEdit || onDelete || onToggleArchive || onToggleClient || botActions || canSend ? <div className="shrink-0">
           <CardActionsMenu label={`Actions for ${promo.title}`}>
-            <CardMenuAction
+            {onEdit ? <CardMenuAction
               label="Edit"
               icon={<Pencil size={16} />}
               onClick={onEdit}
-            />
+            /> : null}
             {botActions?.onPlace ? (
               <CardMenuAction
                 label="Create placement"
@@ -99,13 +101,13 @@ export function PromoCard({
                 icon={<BarChart3 size={16} />}
                 onClick={botActions.onAnalytics}
               />
-            ) : (
+            ) : canSend ? (
               <CardMenuAction
                 label="Send to bot"
                 icon={<Send size={16} />}
                 onClick={() => setQuickSendOpen(true)}
               />
-            )}
+            ) : null}
             {onToggleClient ? (
               <CardMenuAction
                 label={
@@ -117,7 +119,7 @@ export function PromoCard({
                 onClick={onToggleClient}
               />
             ) : null}
-            <CardMenuAction
+            {onToggleArchive ? <CardMenuAction
               label={promo.archivedAt ? "Restore from archive" : "Archive"}
               icon={
                 promo.archivedAt ? (
@@ -127,7 +129,7 @@ export function PromoCard({
                 )
               }
               onClick={() => onToggleArchive?.()}
-            />
+            /> : null}
             {onDelete ? (
               <CardMenuAction
                 danger
@@ -137,7 +139,7 @@ export function PromoCard({
               />
             ) : null}
           </CardActionsMenu>
-        </div>
+        </div> : null}
       </div>
       <TelegramPostPreview
         channelTitle={promo.telegramChannel?.title || "Telegram channel"}

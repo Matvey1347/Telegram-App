@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
 import {
@@ -289,9 +289,33 @@ export function InternalFinanceOverview() {
       }
     },
   });
+  const transferKey = useRef<string | null>(null);
+  // A different editor session is a different operation: never reuse the key.
+  useEffect(() => {
+    transferKey.current = null;
+  }, [editor]);
   const { submit, pending: saving } = useFinanceEditorSubmit({
     client: qc,
-    save: (target, value) => save.mutateAsync({ target, value }),
+    save: async (target, value) => {
+      // One key per new transfer: a resubmit after a lost response reuses it,
+      // so the server returns the first result instead of moving money twice.
+      if (target.kind !== "transfer" || target.item)
+        return save.mutateAsync({ target, value });
+      transferKey.current ??= crypto.randomUUID();
+      try {
+        const saved = await save.mutateAsync({
+          target,
+          value: { ...(value as object), idempotencyKey: transferKey.current },
+        });
+        transferKey.current = null;
+        return saved;
+      } catch (error) {
+        // A rejected request created nothing; the next attempt may differ.
+        const status = (error as { response?: { status?: number } }).response?.status;
+        if (status && status < 500) transferKey.current = null;
+        throw error;
+      }
+    },
     setEditor,
   });
   const remove = useMutation({

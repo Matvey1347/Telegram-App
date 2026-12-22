@@ -4,7 +4,7 @@ title: AI Posting: форма картинки подтверждается те
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9425
 depends: []
 links: чат владельца 2026-12-20, пост t.me/c/1952591661/11252

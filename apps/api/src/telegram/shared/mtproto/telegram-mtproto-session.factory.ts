@@ -62,6 +62,7 @@ export async function closeTelegramMtprotoSession(client: TelegramClient) {
 async function openPhysical(
   { apiId, apiHash, session }: TelegramMtprotoSessionCredentials,
   signal: AbortSignal,
+  singleRequestAttempt = false,
 ) {
   assertTelegramTransportEnabled();
   const releaseLease = await acquireTelegramMtprotoSessionLease(
@@ -85,6 +86,7 @@ async function openPhysical(
         baseLogger: new GramJsLogger(LogLevel.NONE),
         connectionRetries: 3,
         reconnectRetries: 0,
+        ...(singleRequestAttempt && { requestRetries: 1 }),
       },
     );
   } catch (error) {
@@ -115,10 +117,16 @@ async function openPhysical(
 export async function createTelegramMtprotoSession(
   credentials: TelegramMtprotoSessionCredentials,
   signal?: AbortSignal,
+  singleRequestAttempt = false,
 ) {
   assertTelegramTransportEnabled();
-  if (!credentials.session)
-    return openPhysical(credentials, signal ?? new AbortController().signal);
+  // An operation requiring a single attempt cannot borrow a client with normal retries.
+  if (!credentials.session || singleRequestAttempt)
+    return openPhysical(
+      credentials,
+      signal ?? new AbortController().signal,
+      singleRequestAttempt,
+    );
   const digest = (value: string) =>
     createHash('sha256').update(value).digest('hex');
   return sessions.acquire(

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { Client } from 'pg';
 import { config as loadEnv } from 'dotenv';
+import { isUsableRemoteImportIndex } from './remote-import-index.mjs';
 
 const baselineMigration = '000000000000_squashed_migrations';
 const reconciliationLockKey = 'telegram-system:prisma-baseline-reconciliation';
@@ -181,7 +182,7 @@ function verifySupportedSchema() {
 
 async function verifyPartialRemoteImportIndex(client) {
   const result = await client.query(`
-    SELECT i.indisunique,
+    SELECT i.indisunique, i.indisvalid, i.indisready,
            pg_get_indexdef(i.indexrelid) AS definition,
            pg_get_expr(i.indpred, i.indrelid) AS predicate
     FROM pg_index i
@@ -193,11 +194,7 @@ async function verifyPartialRemoteImportIndex(client) {
         '%("workspaceId", "telegramChannelId", "remoteImportKey")%'
   `);
 
-  const matching = result.rows.filter(
-    (row) =>
-      row.indisunique &&
-      row.predicate?.replaceAll(/[()\s]/g, '') === '"remoteImportKey"ISNOTNULL',
-  );
+  const matching = result.rows.filter(isUsableRemoteImportIndex);
   if (matching.length !== 1) {
     throw new Error(
       'Live schema is missing the expected partial unique remote-import index.',

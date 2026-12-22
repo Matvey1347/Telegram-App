@@ -28,6 +28,8 @@ function setup(
     $executeRaw: jest.fn(),
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
+    telegramAiPostingAutopilotRun: { findFirst: jest.fn() },
+    aiOperation: { findMany: jest.fn().mockResolvedValue([]) },
     telegramManagedPost: {
       findMany: jest
         .fn()
@@ -90,6 +92,61 @@ function setup(
 }
 
 describe('TelegramManagedPostQueryService unified read model', () => {
+  it('only reads generated posts listed in the scoped autopilot report', async () => {
+    const { service, prisma, syntheticRead } = setup([]);
+    prisma.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({
+      summary: { reportPostIds: ['report-draft'] },
+    });
+    await service.managedPosts('user-1', 'channel-1', { all: true, autopilotRunId: 'report' });
+
+    expect(prisma.telegramAiPostingAutopilotRun.findFirst).toHaveBeenCalledWith({
+      where: { id: 'report', workspaceId: 'workspace-1', telegramChannelId: 'channel-1' },
+      select: { summary: true },
+    });
+    expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        id: { in: ['report-draft'] },
+        workspaceId: 'workspace-1',
+        telegramChannelId: 'channel-1',
+      },
+    }));
+    expect(syntheticRead.count).not.toHaveBeenCalled();
+  });
+
+  it.each([null, { generated: 1 }])('resolves a known report without recorded post IDs (%p)', async (summary) => {
+    const { service, prisma } = setup([]);
+    prisma.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({ summary });
+    prisma.aiOperation.findMany.mockResolvedValue([{ aiPostingManagedPostId: 'result' }]);
+
+    await service.managedPosts('user-1', 'channel-1', { all: true, autopilotRunId: 'report' });
+
+    expect(prisma.aiOperation.findMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-1',
+        aiPostingChannelId: 'channel-1',
+        aiPostingAutopilotRunId: 'report',
+        aiPostingManagedPostId: { not: null },
+      },
+      select: { aiPostingManagedPostId: true },
+      distinct: ['aiPostingManagedPostId'],
+    });
+    expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: { in: ['result'] }, workspaceId: 'workspace-1', telegramChannelId: 'channel-1' },
+    }));
+  });
+
+  it.each([null, { summary: { generated: 26 } }])(
+    'does not fall back to channel posts for an unavailable report (%p)',
+    async (run) => {
+      const { service, prisma, syntheticRead } = setup([]);
+      prisma.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue(run);
+      const result = await service.managedPosts('user-1', 'channel-1', { all: true, autopilotRunId: 'report' });
+      expect(result.items).toEqual([]);
+      expect(prisma.telegramManagedPost.findMany).not.toHaveBeenCalled();
+      expect(syntheticRead.count).not.toHaveBeenCalled();
+    },
+  );
+
   it('marks saved AI generations and legacy edited AI drafts without exposing generation records', async () => {
     const common = {
       workspaceId: 'workspace-1',

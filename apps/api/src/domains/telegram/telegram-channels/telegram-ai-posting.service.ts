@@ -18,6 +18,15 @@ import {
 import { resolveAiPostingPreferenceIcons } from './telegram-ai-posting-preference-icons';
 import { telegramAiPostingSphereWeights } from './telegram-ai-posting-analysis-configuration';
 import { TelegramAiPostingContentModelService } from './telegram-ai-posting-content-model.service';
+import {
+  DEFAULT_AUTOPILOT_STOCK_TARGET,
+  MAX_AUTOPILOT_STOCK_TARGET,
+  isAutopilotStockTarget,
+  readAutopilotStockTarget,
+  readAutopilotCoverageDays,
+} from './telegram-ai-posting-autopilot-policy';
+
+const autopilotStockTargetGuide = `Целевой запас готовых черновиков для канала: целое число от ${DEFAULT_AUTOPILOT_STOCK_TARGET} до ${MAX_AUTOPILOT_STOCK_TARGET}.`;
 
 const defaults = {
   language: '',
@@ -132,9 +141,13 @@ export class TelegramAiPostingService {
       configuration: {
         ...defaults,
         ...Object.fromEntries(retainedKeys.filter((key) => Object.hasOwn(stored, key)).map((key) => [key, stored[key]])),
+        boldHeading: stored.boldHeading === true,
         autopilotScheduleViaBot: stored.autopilotScheduleViaBot === true,
+        ...(typeof stored.autopilotStockOnly === 'boolean' ? { autopilotStockOnly: stored.autopilotStockOnly } : {}),
         // A stored value from an older or hand-edited config must never reach the preview requests unvalidated.
         channelAvatarWatermarkLook: normalizeTelegramAiPostingWatermarkLook(stored.channelAvatarWatermarkLook),
+        autopilotStockTarget: readAutopilotStockTarget(stored),
+        autopilotCoverageDays: readAutopilotCoverageDays(stored),
         audience: editorial.idea.audience || audience,
         topic: editorial.idea.valueProposition || topic,
         language: editorial.idea.language || storedText('language'),
@@ -225,9 +238,10 @@ export class TelegramAiPostingService {
         '',
         '## Полная схема configuration',
         JSON.stringify({
+          autopilotStockTarget: autopilotStockTargetGuide,
           language: 'ru | en | uk | de | es | ""', audience: 'string (до 4000)', topic: 'string (до 4000)',
           style: 'string (до 1200)', visualStyle: 'string (до 850)', visualVariety: 'boolean', sphereWeights: '{[rootSphereId]: integer 0–100}',
-          historyMode: 'all | since | none', historyFrom: 'YYYY-MM-DD | ""', variedLength: 'boolean', emojiPolicy: 'start | end | contextual', ending: 'string', hashtags: 'disabled | start | end | ending_inline',
+          historyMode: 'all | since | none', historyFrom: 'YYYY-MM-DD | ""', variedLength: 'boolean', boldHeading: 'boolean', emojiPolicy: 'start | end | contextual', ending: 'string', hashtags: 'disabled | start | end | ending_inline',
           imageMode: 'found | ai | hybrid', hybridSearchPercent: 'integer 0–100', imageSearchSources: 'https://website.example/ []', useChannelAvatarInMedia: 'boolean', imageAvoidances: ['string'],
           mediaPreferences: [{ id: 'string', name: 'string', emoji: 'string', emojiIconId: 'string | optional saved icon ID', description: 'string', generationDescription: 'string', searchDescription: 'string', references: ['URL'], purpose: 'SEARCH | GENERATION | BOTH' }],
           spheres: [{ id: 'string', parentId: 'string | null', name: 'string', emoji: 'string', tier: 'PRIMARY | SECONDARY', description: 'string', sources: ['URL'], mediaPreferenceId: 'string | null' }],
@@ -236,8 +250,9 @@ export class TelegramAiPostingService {
         }, null, 2),
       ].join('\n'),
       schema: {
+        autopilotStockTarget: autopilotStockTargetGuide,
         channelIdea: { audience: 'string, до 4000 символов', topic: 'string, до 4000 символов', language: 'ru | en | uk | de | es | пустая строка для автоопределения' },
-        writing: { historyMode: 'all | since | none', historyFrom: 'YYYY-MM-DD при since', variedLength: 'boolean', style: 'редакционная инструкция по голосу и структуре', emojiPolicy: 'start | contextual', ending: 'Telegram-разметка', hashtags: 'disabled | start | end | ending_inline' },
+        writing: { historyMode: 'all | since | none', historyFrom: 'YYYY-MM-DD при since', variedLength: 'boolean', boldHeading: 'boolean', style: 'редакционная инструкция по голосу и структуре', emojiPolicy: 'start | contextual', ending: 'Telegram-разметка', hashtags: 'disabled | start | end | ending_inline' },
         media: { visualStyle: 'общая инструкция для изображений', imageMode: 'found | ai | hybrid', hybridSearchPercent: 'integer 0–100', imageSearchSources: 'https://website.example/ []', useChannelAvatarInMedia: 'boolean', imageAvoidances: 'string[]', mediaPreferences: '{id,name,emoji,emojiIconId?:string,description,generationDescription?:string,searchDescription?:string,references:string[],purpose:SEARCH|GENERATION|BOTH}[]' },
         sphereWeights: '{[rootSphereId]: integer 0–100}',
         spheres: '{id,parentId,name,emoji,tier:PRIMARY|SECONDARY,description,sources:string[],mediaPreferenceId}[]',
@@ -245,6 +260,7 @@ export class TelegramAiPostingService {
         lengths: '{id,name,emoji,minCharacters,maxCharacters:number|null}[]',
       },
       fieldGuide: {
+        autopilotStockTarget: autopilotStockTargetGuide,
         audience: 'Для кого этот канал: кому адресованы публикации и что важно этой аудитории.',
         topic: 'Что канал даёт аудитории: польза, знания или эмоции читателей.',
         language: 'Язык создаваемых публикаций; пустое значение включает автоопределение.',
@@ -275,8 +291,9 @@ export class TelegramAiPostingService {
     const current = await this.get(userId, channelId);
     const imported = value.configuration as Record<string, unknown>;
     const supportedFields = new Set([
+      'autopilotStockTarget', 'autopilotCoverageDays',
       'audience', 'topic', 'language', 'historyMode', 'historyFrom',
-      'variedLength', 'emojiPolicy', 'ending', 'hashtags', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
+      'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
       'spheres', 'rubrics', 'lengths', 'style', 'visualStyle', 'visualVariety', 'sphereWeights',
     ]);
@@ -309,10 +326,12 @@ export class TelegramAiPostingService {
     const saved = await this.save(userId, channelId, {
       configuration,
       draftExpirationDays: current.draftExpirationDays,
+      expectedConfigurationVersion: current.configurationVersion,
     });
     const sections = [
+      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget'] },
       { id: 'idea', label: 'Идея канала', keys: ['audience', 'topic', 'language'] },
-      { id: 'writing', label: 'Как писать', keys: ['historyMode', 'historyFrom', 'variedLength', 'emojiPolicy', 'ending', 'hashtags', 'style'] },
+      { id: 'writing', label: 'Как писать', keys: ['historyMode', 'historyFrom', 'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'style'] },
       { id: 'media', label: 'Медиа', keys: ['imageMode', 'hybridSearchPercent', 'imageSearchSources', 'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia', 'visualStyle', 'visualVariety'] },
       { id: 'spheres', label: 'Сферы', keys: ['spheres', 'sphereWeights'] },
       { id: 'rubrics', label: 'Рубрики', keys: ['rubrics'] },
@@ -349,6 +368,17 @@ export class TelegramAiPostingService {
   ) {
     const { workspaceId } = await this.owned(userId, channelId);
     const configuration = input.configuration;
+    const stockOnly = configuration.autopilotStockOnly;
+    if (stockOnly !== undefined && typeof stockOnly !== 'boolean')
+      throw new BadRequestException('AI_POSTING_AUTOPILOT_STOCK_ONLY_INVALID');
+    const stockTarget = configuration.autopilotStockTarget;
+    const coverageDays = configuration.autopilotCoverageDays;
+    if (coverageDays !== undefined && readAutopilotCoverageDays(configuration) !== coverageDays)
+      throw new BadRequestException('AI_POSTING_AUTOPILOT_COVERAGE_DAYS_INVALID');
+    if (stockTarget !== undefined && !isAutopilotStockTarget(stockTarget))
+      throw new BadRequestException(
+        'AI_POSTING_AUTOPILOT_STOCK_TARGET_INVALID',
+      );
     const mode = input.mode ?? 'TEST';
     if (!['TEST', 'REVIEW'].includes(mode))
       throw new BadRequestException('AI_POSTING_MODE_INVALID');
@@ -393,6 +423,10 @@ export class TelegramAiPostingService {
       });
     }))) throw new BadRequestException('AI_POSTING_MEDIA_PREFERENCES_INVALID');
     const configurationToSave = {
+      ...(stockTarget === undefined
+        ? {}
+        : { autopilotStockTarget: stockTarget }),
+      ...(coverageDays === undefined ? {} : { autopilotCoverageDays: coverageDays }),
       language: typeof configuration.language === 'string' ? configuration.language.slice(0, 32) : '',
       style: typeof configuration.style === 'string' ? configuration.style.trim().slice(0, 1200) : '',
       visualVariety: configuration.visualVariety === true,
@@ -448,18 +482,27 @@ export class TelegramAiPostingService {
       await acquirePostgresTransactionLock(tx, `ai-posting-structure:${workspaceId}:${channelId}`);
       const [current] = await tx.$queryRaw<Array<{
         configurationVersion: number;
+        boldHeading: boolean | null;
         autopilotScheduleViaBot: boolean | null;
+        autopilotStockOnly: unknown;
       }>>`
           select "configurationVersion",
-                 ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot"
+                 ("configuration"->'boldHeading' = 'true'::jsonb) as "boldHeading",
+                 ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot",
+                 "configuration"->'autopilotStockOnly' as "autopilotStockOnly"
           from "TelegramAiPostingSettings"
           where "workspaceId" = ${workspaceId} and "telegramChannelId" = ${channelId}
           for update`;
       if (input.expectedConfigurationVersion !== undefined &&
           (current?.configurationVersion ?? 1) !== input.expectedConfigurationVersion)
         throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
+      const savedStockOnly = stockOnly ?? current?.autopilotStockOnly;
       const savedConfiguration = {
         ...configurationToSave,
+        ...(typeof savedStockOnly === 'boolean' ? { autopilotStockOnly: savedStockOnly } : {}),
+        boldHeading: typeof configuration.boldHeading === 'boolean'
+          ? configuration.boldHeading
+          : current?.boldHeading === true,
         autopilotScheduleViaBot: autopilotScheduleViaBot ?? (current?.autopilotScheduleViaBot === true),
       };
       const result = await tx.telegramAiPostingSettings.upsert({

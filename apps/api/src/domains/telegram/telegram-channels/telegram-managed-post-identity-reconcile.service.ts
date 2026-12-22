@@ -4,6 +4,7 @@ import {
   TelegramManagedPostOrigin,
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
+  TelegramSourceType,
 } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -73,7 +74,18 @@ export class TelegramManagedPostIdentityReconcileService {
               ...managedPostIdentityReadyWhere(now),
             }),
       },
-      include: { telegramChannel: true },
+      include: {
+        telegramChannel: true,
+        sendOperations: {
+          where: {
+            status: 'ACKED',
+            ordinal: 0,
+            sourceType: TelegramSourceType.BOT,
+          },
+          select: { sourceId: true, messageIds: true },
+          take: 1,
+        },
+      },
       // Automatic confirmation gets the existing bounded batch first;
       // PostgreSQL enum order places UNVERIFIED before MISSING. Preserve
       // explicit review ordering and the same per-workspace limit.
@@ -162,24 +174,49 @@ export class TelegramManagedPostIdentityReconcileService {
                 matchedMessage: richMessages[0]!,
               }
             : null;
-        const scheduledAt = post.scheduledAt ?? post.publishedAt;
-        const candidates = richMatch
-          ? []
-          : publishedIdentityMatches(
-              {
-                text: post.text,
-                imageCount: normalizeTelegramPostMediaItems(
-                  post.mediaItems,
-                  post.imageUrls,
-                ).length,
-                publishMode: post.publishMode,
-                scheduledAt,
-                origin: post.origin,
-              },
-              remote.recentPublished,
-            );
-        const match =
+        const photoId = post.telegramMessageIds[0];
+        const receipt = post.sendOperations?.[0];
+        const acknowledgedPhoto =
+          post.status === TelegramManagedPostStatus.PUBLISHED &&
+          post.sourceType === TelegramSourceType.BOT &&
+          post.telegramLinkSource === TelegramManagedPostLinkSource.AUTO &&
+          post.publishMode === 'MEDIA_WITH_CAPTION' &&
+          /!\[📢\]\(tg:\/\/emoji\?id=\d+\)/.test(post.text ?? '') &&
+          post.telegramMessageIds.length === 1 &&
+          receipt?.sourceId === post.sourceId &&
+          receipt?.messageIds.length === 1 &&
+          receipt.messageIds[0] === photoId &&
+          normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls)[0]
+            ?.kind === 'PHOTO';
+        const exactPhoto = acknowledgedPhoto
+          ? remote.published.find(
+              (message) => message.id === photoId && message.hasMedia,
+            )
+          : undefined;
+        const exactMatch =
           richMatch ??
+          (exactPhoto
+            ? { messageIds: [photoId], matchedMessage: exactPhoto }
+            : null);
+        const scheduledAt = post.scheduledAt ?? post.publishedAt;
+        const candidates =
+          exactMatch || acknowledgedPhoto
+            ? []
+            : publishedIdentityMatches(
+                {
+                  text: post.text,
+                  imageCount: normalizeTelegramPostMediaItems(
+                    post.mediaItems,
+                    post.imageUrls,
+                  ).length,
+                  publishMode: post.publishMode,
+                  scheduledAt,
+                  origin: post.origin,
+                },
+                remote.recentPublished,
+              );
+        const match =
+          exactMatch ??
           unclaimedMatch(
             peers,
             post,
