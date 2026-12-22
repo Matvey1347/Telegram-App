@@ -22,6 +22,19 @@ describe('Telegram Rich HTML limits', () => {
   });
 });
 
+describe('telegramMarkupToRichHtml line breaks', () => {
+  it('keeps paragraphs and single line breaks of a long photo post', () => {
+    expect(
+      telegramMarkupToRichHtml('First\nsecond\n\n**Third**\n\n> a\n> b'),
+    ).toBe(
+      '<p>First<br>second</p><p><b>Third</b></p><blockquote>a<br>b</blockquote>',
+    );
+    expect(telegramMarkupToRichHtml('**a\n\nb**')).toBe(
+      '<p><b>a<br><br>b</b></p>',
+    );
+  });
+});
+
 describe('telegramMarkupToHtml', () => {
   it('keeps multiline Telegram code as a fenced block instead of invalid inline backticks', () => {
     expect(telegramHtmlToManagedMarkup('<code>first\nsecond</code>')).toBe(
@@ -117,7 +130,7 @@ describe('telegramMarkupToHtml', () => {
       'Before image\n\n![Image](https://cdn.example.test/image.png)\n\nAfter image';
     expect(requiresNativeTelegramRichMessage(source)).toBe(true);
     expect(telegramMarkupToRichHtml(source)).toBe(
-      'Before image\n\n<img src="https://cdn.example.test/image.png"/>\n\nAfter image',
+      '<p>Before image</p><img src="https://cdn.example.test/image.png"/><p>After image</p>',
     );
   });
   it('renders the reported combined rich post without leaking source directives', () => {
@@ -329,7 +342,9 @@ describe('telegramMarkupToHtml', () => {
       offset: 6,
       length: 2,
     });
-    expect((entities[0] as Api.MessageEntityCustomEmoji).documentId.toString()).toBe('5368324170671202286');
+    expect(
+      (entities[0] as Api.MessageEntityCustomEmoji).documentId.toString(),
+    ).toBe('5368324170671202286');
   });
 });
 

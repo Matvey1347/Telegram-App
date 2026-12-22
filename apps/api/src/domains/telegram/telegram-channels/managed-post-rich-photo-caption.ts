@@ -1,0 +1,56 @@
+import type { PrismaClient } from '@prisma/client';
+import { parseTelegramCustomEmojiTokens } from '@api/telegram/shared/markup/telegram-custom-emoji-markup';
+import { requiresNativeTelegramRichMessage } from '@api/telegram/shared/markup/telegram-markup';
+import type { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
+
+/** Longest caption a Premium account may set. */
+const PREMIUM_CAPTION_LIMIT = 4096;
+
+type RepairParams = Parameters<
+  TelegramManagedPostPremiumEmojiRepairService['restoreCustomEmojiAfterBotDelivery']
+>[0];
+
+/**
+ * A long photo caption leaves the bot as a Rich Message, which drops premium
+ * emoji. A Premium editor turns that same message into an ordinary photo with
+ * the full caption. Posts with buttons or rich-only layout stay as they are.
+ */
+export function richPhotoCaptionRepair(input: {
+  prisma: Pick<PrismaClient, 'telegramManagedPost'>;
+  repair: TelegramManagedPostPremiumEmojiRepairService;
+  postId: string;
+  text: string;
+  captionHtml: string;
+  photoUrl: string;
+  hasButtons: boolean;
+  target: Pick<
+    RepairParams,
+    'workspaceId' | 'channelId' | 'channel' | 'sources' | 'messageIds'
+  >;
+}): (() => Promise<void>) | undefined {
+  if (
+    input.hasButtons ||
+    !parseTelegramCustomEmojiTokens(input.text).length ||
+    requiresNativeTelegramRichMessage(input.text)
+  )
+    return undefined;
+  return async () => {
+    await input.repair.restoreCustomEmojiAfterBotDelivery({
+      ...input.target,
+      text: input.text,
+      imageCount: 1,
+      publishMode: 'MEDIA_WITH_CAPTION',
+      captionHtml: input.captionHtml,
+      replacementPhotoUrl: input.photoUrl,
+      followupHtmlParts: [],
+      textHtmlParts: [],
+    });
+    await input.prisma.telegramManagedPost.updateMany({
+      where: { id: input.postId, publishMode: 'RICH_MESSAGE' },
+      data: {
+        publishMode: 'MEDIA_WITH_CAPTION',
+        captionLengthMaxUsed: PREMIUM_CAPTION_LIMIT,
+      },
+    });
+  };
+}
