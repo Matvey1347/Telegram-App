@@ -9,14 +9,23 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { shouldSwitchAfterRateLimit } from './telegram-rate-limit-failover';
+import {
+  nextUnknownCheckAt,
+  UNKNOWN_CHECKS_STOPPED_MESSAGE,
+} from './managed-post-unknown-check';
 
 // Primary bot, reserves, system bot and MTProto: bounded so a bad channel cannot spin.
 const MAX_SENDER_ATTEMPTS = 4;
 
 export class ManagedPostDeliveryBlockedError extends Error {}
+/** Uncertain checks are over: only a manual check can move this post now. */
+export class ManagedPostChecksStoppedError extends ManagedPostDeliveryBlockedError {}
 
 type Post = { id: string; workspaceId: string; telegramChannelId: string };
 const DEADLINE_MS = 30_000;
+// The claim is stamped before its write, the send deadline starts after it:
+// without the margin another run takes a post that is still being sent.
+const CLAIM_MS = DEADLINE_MS + 10_000;
 
 /** Durable ownership belongs to each post, never to a whole batch of channels. */
 @Injectable()
@@ -65,6 +74,10 @@ export class TelegramManagedPostDeliveryDispatcherService {
       );
     const owner = randomUUID();
     const now = new Date();
+    // Past the horizon a stopped post stays stopped, whoever re-admits it.
+    const checksStopped =
+      disposition.state === 'UNKNOWN' &&
+      !nextUnknownCheckAt(disposition.since, now);
     const claimed = await this.prisma.telegramManagedPost.updateMany({
       where: {
         id: post.id,
@@ -74,6 +87,16 @@ export class TelegramManagedPostDeliveryDispatcherService {
         status: { in: ['DRAFT', 'SCHEDULED', 'FAILED', 'PUBLISHING'] },
         AND: [
           managedPostDeliveryEligibility(now),
+          ...(checksStopped
+            ? [
+                {
+                  OR: [
+                    { status: { not: 'FAILED' as const } },
+                    { deliveryNextAttemptAt: { not: null } },
+                  ],
+                },
+              ]
+            : []),
           {
             OR: [
               { status: { not: 'DRAFT' } },
@@ -96,14 +119,17 @@ export class TelegramManagedPostDeliveryDispatcherService {
         status: 'PUBLISHING',
         scheduleMode: 'LOCAL',
         deliveryClaimOwner: owner,
-        deliveryClaimExpiresAt: new Date(now.getTime() + DEADLINE_MS),
+        deliveryClaimExpiresAt: new Date(now.getTime() + CLAIM_MS),
         deliveryAttemptCount: { increment: 1 },
       },
     });
     // Admission has no remote side effects. A late database result must never
     // launch a send after the caller has moved on to other deadlines.
     admission.throwIfAborted();
-    if (claimed.count !== 1) return false;
+    if (claimed.count !== 1) {
+      if (checksStopped) await this.throwIfStopped(post);
+      return false;
+    }
     // The deadline fences future remote operations. An operation already sent
     // remains STARTED/UNKNOWN in the durable journal and is NEVER blindly retried.
     void this.run(post, owner).catch(() =>
@@ -112,6 +138,15 @@ export class TelegramManagedPostDeliveryDispatcherService {
       ),
     );
     return true;
+  }
+
+  private async throwIfStopped(post: Post) {
+    const current = await this.prisma.telegramManagedPost.findFirst({
+      where: { id: post.id, workspaceId: post.workspaceId },
+      select: { status: true, deliveryNextAttemptAt: true },
+    });
+    if (current?.status === 'FAILED' && !current.deliveryNextAttemptAt)
+      throw new ManagedPostChecksStoppedError(UNKNOWN_CHECKS_STOPPED_MESSAGE);
   }
 
   /** The 429 senders a reserve may replace for this post; empty means wait. */
@@ -295,12 +330,13 @@ export class TelegramManagedPostDeliveryDispatcherService {
             Math.min(5, Math.max(0, (current?.deliveryAttemptCount ?? 1) - 1)),
       );
       const retryAt =
-        outcome.state === 'BLOCKED' && !outcome.senderRefused
-          ? null
-          : (outcome.retryAt ??
-            new Date(
-              Date.now() + (outcome.state === 'UNKNOWN' ? 5 * 60_000 : backoff),
-            ));
+        outcome.state === 'UNKNOWN'
+          ? nextUnknownCheckAt(outcome.since)
+          : outcome.state === 'BLOCKED' && !outcome.senderRefused
+            ? null
+            : (outcome.retryAt ?? new Date(Date.now() + backoff));
+      const reason =
+        error instanceof Error ? error.message : 'Publication failed';
       await this.prisma.telegramManagedPost.updateMany({
         where: {
           id: post.id,
@@ -311,7 +347,9 @@ export class TelegramManagedPostDeliveryDispatcherService {
         data: {
           status: 'FAILED',
           lastError:
-            error instanceof Error ? error.message : 'Publication failed',
+            outcome.state === 'UNKNOWN' && !retryAt
+              ? UNKNOWN_CHECKS_STOPPED_MESSAGE
+              : reason,
           deliveryNextAttemptAt: retryAt,
         },
       });

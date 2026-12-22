@@ -66,7 +66,7 @@ export class AiUsageReadService {
     const month = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
     );
-    const [rows, outstanding, config, categoryConfig, periods] =
+    const [rows, outstanding, unconfirmed, config, categoryConfig, periods] =
       await Promise.all([
         this.prisma.$queryRaw<UsageAggregateRow[]>(
           usageAggregateQuery(workspaceId, query, range, now),
@@ -77,6 +77,15 @@ export class AiUsageReadService {
         SELECT COUNT(*) FILTER (WHERE "status" = 'RUNNING' AND "deadlineAt" > ${now}) AS pending,
           COUNT(*) FILTER (WHERE "status" = 'UNKNOWN' OR "deadlineAt" <= ${now}) AS unresolved
         FROM "AiOperation" WHERE "workspaceId" = ${workspaceId} AND "status" IN ('RUNNING', 'UNKNOWN')
+          ${dimensionFilter(query)}`),
+        this.prisma.$queryRaw<
+          Array<{ requests: bigint; reservedCost: Prisma.Decimal | null }>
+        >(Prisma.sql`
+        SELECT COUNT(*) AS requests, SUM("reservedCost") AS "reservedCost"
+        FROM "AiOperation" WHERE "workspaceId" = ${workspaceId}
+          AND ("status" = 'UNKNOWN' OR ("status" = 'RUNNING' AND "deadlineAt" <= ${now}))
+          AND "createdAt" >= ${range.from} AND "createdAt" < ${range.end}
+          ${query.status && query.status !== 'UNKNOWN' ? Prisma.sql`AND FALSE` : Prisma.empty}
           ${dimensionFilter(query)}`),
         this.prisma.aiWorkspaceConfig.findUnique({ where: { workspaceId } }),
         query.category
@@ -191,6 +200,12 @@ export class AiUsageReadService {
       ),
       pendingRequests: Number(outstanding[0]?.pending ?? 0),
       unresolvedRequests: Number(outstanding[0]?.unresolved ?? 0),
+      unconfirmed: {
+        requests: Number(unconfirmed[0]?.requests ?? 0),
+        reservedCost: new Prisma.Decimal(
+          unconfirmed[0]?.reservedCost ?? 0,
+        ).toFixed(12),
+      },
     };
   }
 

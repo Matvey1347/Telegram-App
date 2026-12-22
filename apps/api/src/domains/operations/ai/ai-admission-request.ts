@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import type { AiCategory } from '@telegram-system/shared';
+import type { AiCategory, AiPostingMode } from '@telegram-system/shared';
 import { AI_POSTING_SEARCH_PROMPT_VERSION } from './ai-posting-image-search';
 import {
   TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID,
@@ -34,7 +34,7 @@ export type AiExecutionRequest = {
     autopilotRunId?: string;
     publicationIndex?: number;
     attempt?: number;
-    postingMode: 'TEST' | 'AUTOMATIC';
+    postingMode: AiPostingMode;
     dailyBudget?: string | null;
     monthlyBudget?: string | null;
   };

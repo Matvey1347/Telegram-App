@@ -307,7 +307,7 @@ export class TelegramAiPostingTestRunService {
             attempt: Math.max(0, ...item.operations
               .filter((operation) => operation.stage === 'image')
               .map((operation) => operation.attempt)) + 1,
-            postingMode: 'TEST',
+            postingMode: 'MANUAL',
             dailyBudget: null,
             monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
           },

@@ -26,7 +26,9 @@ function setup(state = 'READY') {
     publishManagedPost: jest.fn().mockResolvedValue({ status: 'PUBLISHED' }),
   };
   const journal = {
-    summarise: jest.fn().mockResolvedValue({ state, retryAt: null }),
+    summarise: jest
+      .fn()
+      .mockResolvedValue({ state, retryAt: null, since: new Date() }),
     refusedSenders: jest.fn().mockResolvedValue(['BOT:primary']),
     rateLimitedSenders: jest
       .fn()
@@ -139,6 +141,37 @@ describe('durable publication dispatch', () => {
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
   });
 
+  it('holds the claim past the send deadline when the claim write is slow', async () => {
+    const test = setup();
+    const claimedAt = Date.now();
+    let expiresAt = 0;
+    let failedAt = 0;
+    test.publication.publishManagedPost.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    test.prisma.telegramManagedPost.updateMany.mockImplementation(
+      (input: {
+        data: { status?: string; deliveryClaimExpiresAt?: Date | null };
+      }) => {
+        if (input.data.status === 'FAILED') failedAt = Date.now();
+        if (input.data.status !== 'PUBLISHING')
+          return Promise.resolve({ count: 1 });
+        expiresAt = input.data.deliveryClaimExpiresAt!.getTime();
+        // The send deadline starts only once this write has returned.
+        return new Promise((resolve) =>
+          setTimeout(() => resolve({ count: 1 }), 4_000),
+        );
+      },
+    );
+    const admitted = test.service.dispatch(post);
+    await jest.advanceTimersByTimeAsync(4_000);
+    await expect(admitted).resolves.toBe(true);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(expiresAt - claimedAt).toBeGreaterThanOrEqual(30_000 + 10_000);
+    expect(failedAt).toBeGreaterThan(0);
+    expect(expiresAt).toBeGreaterThan(failedAt);
+  });
+
   it('bounds admission when a journal read never resolves without blocking another channel', async () => {
     const test = setup();
     test.journal.summarise.mockImplementationOnce(() => new Promise(() => {}));
@@ -185,6 +218,34 @@ describe('durable publication dispatch', () => {
     ).toHaveBeenCalledWith(
       expect.objectContaining({ explicit: true, postId: post.id }),
     );
+    expect(test.publication.publishManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('stretches uncertain checks to hours and stops after 24 hours', async () => {
+    const test = setup('UNKNOWN');
+    const gaps: number[] = [];
+    let last: { lastError?: string } = {};
+    // Virtual clock: each check runs exactly when the previous one scheduled it.
+    for (let check = 0; check < 100; check++) {
+      test.prisma.telegramManagedPost.updateMany.mockClear();
+      await test.service.dispatch(post);
+      await flush();
+      const failed = test.prisma.telegramManagedPost.updateMany.mock.calls
+        .map(([input]) => input.data)
+        .find((data) => data.status === 'FAILED');
+      last = failed;
+      if (!failed.deliveryNextAttemptAt) break;
+      const next = failed.deliveryNextAttemptAt as Date;
+      gaps.push((next.getTime() - Date.now()) / 60_000);
+      jest.setSystemTime(next);
+    }
+    expect(gaps).toEqual([
+      ...Array(6).fill(5),
+      ...Array(4).fill(60),
+      ...Array(4).fill(240),
+      210,
+    ]);
+    expect(last.lastError).toContain('after 24 hours');
     expect(test.publication.publishManagedPost).not.toHaveBeenCalled();
   });
 

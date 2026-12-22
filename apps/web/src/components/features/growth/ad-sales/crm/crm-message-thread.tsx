@@ -150,7 +150,7 @@ function CrmThreadSession({
             </div>
           ) : null}
           {thread.markRead.error ? (
-            <p role="alert" className="text-xs text-rose-300">
+            <p role="alert" className="text-xs text-rose-500">
               Could not mark this conversation read. Try again.
             </p>
           ) : null}

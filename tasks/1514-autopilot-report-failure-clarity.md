@@ -3,7 +3,7 @@ id: 1514
 title: AI Posting: в отчёте ошибки отделены от черновиков и расходов
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1514
 depends: [1351]
 links: https://github.com/Matvey1347/Telegram-App/issues/1514
