@@ -57,6 +57,5 @@ export function useGlobalRefresh() {
     }
   };
 
-
   return { refreshing, handleGlobalRefresh };
 }

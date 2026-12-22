@@ -4,12 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "./app-shell";
 
 const mocks = vi.hoisted(() => ({
-  pathname: "/settings", clear: vi.fn(), reload: vi.fn(), toast: vi.fn(), progress: vi.fn(), dismiss: vi.fn(),
+  pathname: "/settings", clear: vi.fn(), reload: vi.fn(), toast: vi.fn(), progress: vi.fn(), dismiss: vi.fn(), fresh: false,
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname }));
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ locale: "en", setLocale: vi.fn(), t: (key: string) => key }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: mocks.toast, setProgress: mocks.progress, clearProgress: mocks.dismiss }) }));
-vi.mock("@/lib/api", () => ({ accountApi: { shell: vi.fn().mockResolvedValue(null) }, withFreshApiReads: (run: () => Promise<void>) => run() }));
+vi.mock("@/lib/api", () => ({ accountApi: { shell: vi.fn().mockResolvedValue(null) }, withFreshApiReads: async (run: () => Promise<void>) => { mocks.fresh = true; try { await run(); } finally { mocks.fresh = false; } } }));
 vi.mock("@/lib/refresh-app-data", () => ({ clearRefreshableCache: mocks.clear, reloadWorkspaceData: mocks.reload }));
 vi.mock("@/providers/query-provider", () => ({ clearPersistedQueryCache: vi.fn() }));
 vi.mock("./use-workspace-switch", () => ({ useWorkspaceSwitch: () => ({ workspaces: [], selectedWorkspaceId: "", activeWorkspaceId: "", switchWorkspace: vi.fn() }) }));
@@ -36,14 +36,18 @@ describe("AppShell refresh", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.pathname = "/settings";
-    mocks.clear.mockResolvedValue(undefined);
-    mocks.reload.mockResolvedValue(undefined);
+    mocks.fresh = false;
+    mocks.clear.mockImplementation(async () => { expect(mocks.fresh).toBe(true); });
+    mocks.reload.mockImplementation(async () => { expect(mocks.fresh).toBe(true); });
   });
 
   it.each(["/", "/settings"])("refreshes data on %s and restores the button", async (path) => {
     mocks.pathname = path;
     let finish!: () => void;
-    mocks.reload.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    mocks.reload.mockImplementation(() => {
+      expect(mocks.fresh).toBe(true);
+      return new Promise<void>((resolve) => { finish = resolve; });
+    });
     const button = mount();
     fireEvent.click(button);
     await waitFor(() => expect(mocks.reload).toHaveBeenCalledOnce());
@@ -64,4 +68,15 @@ describe("AppShell refresh", () => {
     expect(button).toBeEnabled();
     expect(mocks.reload).not.toHaveBeenCalled();
   });
+  it.each(["/", "/settings"])("reports reload failure and clears progress on %s", async (path) => {
+    mocks.pathname = path;
+    mocks.reload.mockRejectedValue(new Error("unavailable"));
+    const button = mount();
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith("navigation.refreshError", "error"));
+    expect(button).toBeEnabled();
+    expect(mocks.clear).toHaveBeenCalledBefore(mocks.reload);
+    expect(mocks.dismiss).toHaveBeenCalledTimes(path === "/" ? 0 : 1);
+  });
+
 });

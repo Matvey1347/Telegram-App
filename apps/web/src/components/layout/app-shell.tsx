@@ -99,7 +99,6 @@ export function AppShell({ children }: {
     void logout();
   };
 
-
   useSystemBotWorkspaceSync(activeWorkspaceId);
   const activeWorkspace = (workspaces ?? []).find(
     (workspace) => workspace.id === activeWorkspaceId,
