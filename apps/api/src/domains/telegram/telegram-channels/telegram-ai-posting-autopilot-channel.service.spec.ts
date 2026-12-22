@@ -310,7 +310,7 @@ describe('AI Posting Autopilot channel execution', () => {
       const generated = (id: string, rubric: string, extra: object = {}) => ({
         id, text: wish, imageUrls: [`${id}-image`],
         aiPostingGeneration: { modelUsage: {
-          cardWish: wish, cardWishImageUrl: `${id}-image`, editorialMetadata: { rubric: { name: rubric } },
+          cardWish: wish, cardWishImageUrl: `${id}-image`, cardCaption: wish, editorialMetadata: { rubric: { name: rubric } },
         } },
         ...extra,
       });
@@ -320,6 +320,8 @@ describe('AI Posting Autopilot channel execution', () => {
         prisma.telegramManagedPost.findMany.mockResolvedValue([
           { id: 'legacy', text: '', imageUrls: ['legacy-image'] },
           generated('edited', 'Доброго дня', { aiPostingApprovedWithoutEdits: false }),
+          // Editing a saved post keeps the approval flag, so the caption itself is compared.
+          generated('recaptioned', 'Доброго дня', { text: 'Новий підпис від власника' }),
           generated('replaced', 'Доброго дня', { imageUrls: ['other-image'] }),
           generated('night', 'На добраніч'),
           generated('day', 'Доброго дня'),

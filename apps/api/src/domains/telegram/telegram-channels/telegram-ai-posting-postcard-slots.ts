@@ -161,14 +161,15 @@ export async function matchAutopilotPostcardSlots(
     const editorialDaypart =
       unedited && typeof rubric === 'string' ? rubricDaypart(rubric) : undefined;
     // A rubric alone cannot establish what existing media conveys; a wish lettered
-    // on this very image proves the card was generated for that rubric.
+    // on this very image, under an unchanged caption, proves it was generated for it.
+    const generatedCard = Boolean(wish.trim()) && usage?.cardCaption === draft.text;
     const conflictingRubric =
       !letteringDaypart &&
       greeting &&
       editorialDaypart &&
       greeting !== editorialDaypart;
     if (conflictingRubric && greeting !== 'night') continue;
-    const daypart = greeting ?? (media.length === 0 || wish.trim() ? editorialDaypart : undefined);
+    const daypart = greeting ?? (media.length === 0 || generatedCard ? editorialDaypart : undefined);
     if (daypart) stock[daypart].push(draft.id);
   }
   return slots.flatMap((slot) => {
