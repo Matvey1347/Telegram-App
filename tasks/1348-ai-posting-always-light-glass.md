@@ -3,7 +3,7 @@ id: 1348
 title: AI Posting: светлая стеклянная кромка на дневных открытках
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 1348
 depends: [9439]
 links: https://github.com/Matvey1347/Telegram-App/issues/1348

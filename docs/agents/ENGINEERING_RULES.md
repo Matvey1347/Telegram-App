@@ -37,8 +37,9 @@ file", it means `AGENTS.md` together with this file.
 ## Development workflow
 
 `tasks/*.md` is the single list of planned work and its status (project,
-stage, status, queue order, estimate); `docs/ROADMAP.md` holds the generated
-table plus descriptions and acceptance scenarios. Queue, owner digest and
+stage, status, queue order, estimate); `docs/ROADMAP.md` holds descriptions and
+acceptance scenarios. The status table is not committed: print it with
+`node tools/agents/progress.mjs roadmap --print`. Queue, owner digest and
 subscription-limit rules: `docs/agents/PROGRESS_AND_USAGE.md`. These rules
 apply to every agent (Claude, Codex, others) and to humans.
 
@@ -63,8 +64,7 @@ apply to every agent (Claude, Codex, others) and to humans.
   states how it was verified (commands run, scenario result). Use the templates
   in `.github/`.
 - After the PR is merged and the scenario passes, update the task status and
-  links in its `tasks/` file and regenerate the table with
-  `node tools/agents/progress.mjs roadmap` (in the PR itself, or in the next PR if the status
+  links in its `tasks/` file only (in the PR itself, or in the next PR if the status
   can only change after merge).
 - Merge and deploy outside publication windows: check scheduled ad and VP
   publications and do not merge to `main` within 30 minutes before or after one.

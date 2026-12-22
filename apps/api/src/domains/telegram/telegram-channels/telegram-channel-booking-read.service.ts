@@ -157,7 +157,12 @@ export class TelegramChannelBookingReadService {
           OR: [
             {
               status: TelegramManagedPostStatus.SCHEDULED,
-              scheduledAt: { gt: recentWindowStart, lte: horizon },
+              // The transport indicator covers the whole queue; the horizon
+              // metrics are narrowed to their look-ahead window below.
+              scheduledAt: {
+                gt: recentWindowStart,
+                ...(includeAiPosting ? {} : { lte: horizon }),
+              },
             },
             {
               status: TelegramManagedPostStatus.PUBLISHED,
@@ -237,7 +242,7 @@ export class TelegramChannelBookingReadService {
     return new Map(
       channelIds.map((channelId) => {
         const relevantPosts = postsByChannel.get(channelId) ?? [];
-        const channelPosts = relevantPosts
+        const futurePosts = relevantPosts
           .filter(
             (post) =>
               post.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -249,6 +254,9 @@ export class TelegramChannelBookingReadService {
               (left.scheduledAt?.getTime() ?? 0) -
               (right.scheduledAt?.getTime() ?? 0),
           );
+        const channelPosts = futurePosts.filter(
+          (post) => post.scheduledAt && post.scheduledAt <= horizon,
+        );
         const today = toDateKey(now);
         const postsToday = relevantPosts
           .filter((post) => {
@@ -291,7 +299,7 @@ export class TelegramChannelBookingReadService {
               ? 'REVIEW'
               : 'OFF';
           const scheduledTransports = { BOT: 0, MTPROTO: 0, UNKNOWN: 0 };
-          for (const post of channelPosts) {
+          for (const post of futurePosts) {
             if (post.scheduleMode === 'TELEGRAM_NATIVE' || post.telegramScheduledMessageIds?.length) {
               scheduledTransports.MTPROTO++;
             } else if (post.scheduleMode === 'LOCAL' && post.botOnlySchedule) {

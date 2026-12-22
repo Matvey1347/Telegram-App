@@ -1,7 +1,6 @@
 import { parseCrmOutgoingText } from './telegram-crm-chat-text';
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   NotFoundException,
   PayloadTooLargeException,
@@ -18,6 +17,7 @@ import {
   CRM_CHAT_MEDIA_LIMIT,
   validateCrmChatUpload,
 } from './telegram-crm-chat-media';
+import { CrmTransferSlots } from './telegram-crm-transfer-slots';
 import type {
   TelegramCrmChatActions,
   TelegramCrmChatPeer,
@@ -25,9 +25,16 @@ import type {
 
 /** Operates on the existing client. No session, timer, media store or queued transfer. */
 export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
-  private static transfers = 0;
-  private static videoTransfers = 0;
-  constructor(private readonly client: TelegramClient) {}
+  private static readonly transfers = new CrmTransferSlots(
+    'CHAT_TRANSFER_BUSY',
+  );
+  private static readonly videoTransfers = new CrmTransferSlots(
+    'CHAT_VIDEO_BUSY',
+  );
+  constructor(
+    private readonly client: TelegramClient,
+    private readonly account: string | TelegramClient = client,
+  ) {}
 
   private peer(input: TelegramCrmChatPeer) {
     if (
@@ -247,13 +254,13 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
   }
 
   private async transfer<T>(operation: () => Promise<T>) {
-    if (TelegramCrmChatActionTransport.transfers >= 2)
-      throw new ConflictException('CHAT_TRANSFER_BUSY');
-    TelegramCrmChatActionTransport.transfers++;
+    const release = TelegramCrmChatActionTransport.transfers.acquire(
+      this.account,
+    );
     try {
       return await operation();
     } finally {
-      TelegramCrmChatActionTransport.transfers--;
+      release();
     }
   }
 
@@ -330,9 +337,9 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
     input: Parameters<NonNullable<TelegramCrmChatActions['streamVideo']>>[0],
     consume: Parameters<NonNullable<TelegramCrmChatActions['streamVideo']>>[1],
   ) {
-    if (TelegramCrmChatActionTransport.videoTransfers >= 2)
-      throw new ConflictException('CHAT_VIDEO_BUSY');
-    TelegramCrmChatActionTransport.videoTransfers++;
+    const release = TelegramCrmChatActionTransport.videoTransfers.acquire(
+      this.account,
+    );
     try {
       input.signal.throwIfAborted();
       const current = await this.requireRaw(input);
@@ -370,7 +377,7 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
         },
       });
     } finally {
-      TelegramCrmChatActionTransport.videoTransfers--;
+      release();
     }
   }
 

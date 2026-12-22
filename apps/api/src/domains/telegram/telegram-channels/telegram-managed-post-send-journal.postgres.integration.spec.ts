@@ -2141,7 +2141,9 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     expect(remoteSend).toHaveBeenCalledTimes(1);
     expect(remoteSend).toHaveBeenCalledWith('test-only', 'sendRichMessage', {
       chat_id: telegramChatId,
-      rich_message: { html: `<img src="${photo}"/>\n<b>${plainCaption}</b>` },
+      rich_message: {
+        html: `<img src="${photo}"/>\n<p><b>${plainCaption}</b></p>`,
+      },
     });
     expect(
       await db.telegramManagedPostSendOperation.findMany({

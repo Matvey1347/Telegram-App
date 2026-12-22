@@ -35,14 +35,17 @@ import {
   toJsonSafe,
   toTelegramDate,
 } from './telegram-mtproto-values';
-import { TelegramMtprotoAccounts } from './telegram-mtproto-account';
+import {
+  createTelegramMtprotoAccounts,
+  createTelegramMtprotoInviteLinks,
+} from './telegram-mtproto-client-factories';
 import { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import { TelegramMtprotoEmojiPacks } from './telegram-mtproto-emoji-packs';
 import { TelegramMtprotoChannelHistory } from './telegram-mtproto-channel-history';
 import { TelegramMtprotoBroadcastStatistics } from './telegram-mtproto-broadcast-statistics';
 import { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admin-reader';
-import { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
+import type { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
 import { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
 import { editTelegramScheduledMessagesDate } from './telegram-mtproto-scheduled-move';
 export type { TelegramInviteLinksResult } from './telegram-invite-links.types';
@@ -145,15 +148,12 @@ export class TelegramMtprotoClient {
 
   public readonly withTimeout = waitTelegramOperationWithTimeout;
 
-  private readonly accounts = new TelegramMtprotoAccounts({
-    closeClient: (...args) => this.closeClient(...args),
-    createClient: (...args) => this.createClient(...args),
-    profilePhotoDataUrl: (...args) => this.profilePhotoDataUrl(...args),
-    telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
-    toFiniteNumber: (...args) => this.toFiniteNumber(...args),
-    toJsonSafe: (...args) => this.toJsonSafe(...args),
+  private readonly accounts = createTelegramMtprotoAccounts(this, {
     getAccountProfileFromClient: (...args) =>
       this.getAccountProfileFromClient(...args),
+    profilePhotoDataUrl: (...args) => this.profilePhotoDataUrl(...args),
+    telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
+    toJsonSafe: (...args) => this.toJsonSafe(...args),
   });
 
   private readonly channelResolution = new TelegramMtprotoChannelResolution({
@@ -244,17 +244,14 @@ export class TelegramMtprotoClient {
     withTimeout: (...args) => this.withTimeout(...args),
   });
 
-  private readonly inviteLinks = new TelegramMtprotoInviteLinks({
+  private readonly inviteLinks = createTelegramMtprotoInviteLinks(this, {
     asImportableTelegramEntity: (...args) =>
       this.channelResolution.asImportableTelegramEntity(...args),
-    closeClient: (...args) => this.closeClient(...args),
     collectInviteLinksForAdmin: (...args) =>
       this.collectInviteLinksForAdmin(...args),
-    createClient: (...args) => this.createClient(...args),
     entityAccessHashValue: (...args) => this.entityAccessHashValue(...args),
     entityIdToString: (...args) =>
       this.channelMetadata.entityIdToString(...args),
-    getInviteAdminPhotoUrl: (...args) => this.getInviteAdminPhotoUrl(...args),
     getInviteCreatorWithDetails: (...args) =>
       this.getInviteCreatorWithDetails(...args),
     getSelfUserWithDetails: (...args) =>
@@ -273,13 +270,8 @@ export class TelegramMtprotoClient {
     rememberKnownUser: (...args) => this.rememberKnownUser(...args),
     resolveInviteAdminInputUser: (...args) =>
       this.resolveInviteAdminInputUser(...args),
-    resolveStoredChannel: (...args) => this.resolveStoredChannel(...args),
     telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
     telegramResolveTimeoutMs: this.telegramResolveTimeoutMs,
-    toBigInt: (...args) => this.toBigInt(...args),
-    toFiniteNumber: (...args) => this.toFiniteNumber(...args),
-    toTelegramDate: (...args) => this.toTelegramDate(...args),
-    withTimeout: (...args) => this.withTimeout(...args),
   });
 
   private readonly publicationTransport =
@@ -601,6 +593,7 @@ export class TelegramMtprotoClient {
     followupHtmlParts?: string[];
     textHtmlParts?: string[];
     scheduleAt?: Date | null;
+    replacementPhotoUrl?: string;
   }) {
     return this.publicationTransport.editPostText(params);
   }
@@ -662,7 +655,9 @@ export class TelegramMtprotoClient {
   }
 
   getPublishedPhotoCaption(
-    params: Parameters<TelegramMtprotoPublicationTransport['getPublishedPhotoCaption']>[0],
+    params: Parameters<
+      TelegramMtprotoPublicationTransport['getPublishedPhotoCaption']
+    >[0],
   ) {
     return this.publicationTransport.getPublishedPhotoCaption(params);
   }
@@ -676,7 +671,9 @@ export class TelegramMtprotoClient {
   }
 
   getPublishedIdentity(
-    params: Parameters<TelegramMtprotoPublicationTransport['getPublishedIdentity']>[0],
+    params: Parameters<
+      TelegramMtprotoPublicationTransport['getPublishedIdentity']
+    >[0],
   ) {
     return this.publicationTransport.getPublishedIdentity(params);
   }
@@ -691,6 +688,7 @@ export class TelegramMtprotoClient {
     scheduledMessageIds: string[];
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
+    scheduledQueueSender?: string;
   }): Promise<TelegramManagedPostHistory> {
     return this.publicationTransport.getManagedPostMessages(params);
   }

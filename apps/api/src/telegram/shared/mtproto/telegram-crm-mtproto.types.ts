@@ -5,6 +5,8 @@ export type TelegramCrmMtprotoCredentials = {
   apiId: string;
   apiHash: string;
   session: string;
+  /** Keys per-account transfer limits across reopened handles. */
+  accountId?: string;
 };
 
 export type TelegramCrmMtprotoPeer = {

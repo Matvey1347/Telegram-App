@@ -166,7 +166,7 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
       ),
       createManagedPostRecord: jest
         .fn()
-        .mockResolvedValue({ id: 'managed-post-1' }),
+        .mockResolvedValue({ id: 'managed-post-1', text: 'Saved caption' }),
     };
     const gateway = { execute: jest.fn() };
     const workspace = {
@@ -413,6 +413,7 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
       expect(data.modelUsage).toMatchObject({
         cardWish: 'На добраніч!',
         cardWishImageUrl: 'https://media.example/approved.jpg',
+        cardCaption: 'Saved caption',
       });
     }
   });

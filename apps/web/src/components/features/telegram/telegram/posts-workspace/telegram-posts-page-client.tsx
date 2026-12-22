@@ -169,14 +169,16 @@ export function TelegramPostsPageClient({
 
   return (
     <AppShell>
-      <TelegramPostsHeaderWorkflows
-        channel={channel}
-        channels={availableChannels}
-        importMode={importMode}
-        importTranslationsReady={importTranslationsReady}
-        onChannelChange={navigateToChannel}
-        onImportModeChange={setImportMode}
-      />
+      {autopilotRunId === null ? (
+        <TelegramPostsHeaderWorkflows
+          channel={channel}
+          channels={availableChannels}
+          importMode={importMode}
+          importTranslationsReady={importTranslationsReady}
+          onChannelChange={navigateToChannel}
+          onImportModeChange={setImportMode}
+        />
+      ) : null}
       {channels.isLoading || (autopilotRunId === null && !channel && availableChannels.length > 0) ? <LoadingState /> : null}
       {channels.isError ? (
         <EmptyState text={t("common.error.generic")} />
@@ -188,7 +190,11 @@ export function TelegramPostsPageClient({
         <EmptyState text={t("telegram.posts.noChannels")} />
       ) : null}
       {channel && autopilotRunId !== null ? (
-        <AutopilotReportDrafts channelId={channel.id} runId={autopilotRunId} />
+        <AutopilotReportDrafts
+          key={JSON.stringify([channel.id, autopilotRunId])}
+          channel={channel}
+          runId={autopilotRunId}
+        />
       ) : null}
       {channel && autopilotRunId === null ? (
         <div>

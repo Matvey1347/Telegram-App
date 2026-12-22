@@ -3,7 +3,8 @@
 import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from "@telegram-system/shared";
 import type { ReactNode } from "react";
 import { RotateCw } from "lucide-react";
-import { Button, Card, Input } from "@/components/ui/primitives";
+import { Button, Card } from "@/components/ui/primitives";
+import { IntegerInput } from "@/components/ui/integer-input";
 
 export function AiPostingGenerationControls({
   requestedCount,
@@ -33,9 +34,8 @@ export function AiPostingGenerationControls({
         <div className="flex w-full flex-nowrap items-end gap-2">
           <label className="w-16 min-w-0 shrink-0 text-xs text-neutral-400">
             Число постов
-            <Input
+            <IntegerInput
               aria-label="Число публикаций"
-              type="number"
               min={1}
               max={MAX_TELEGRAM_AI_POSTING_BATCH_SIZE}
               value={requestedCount}

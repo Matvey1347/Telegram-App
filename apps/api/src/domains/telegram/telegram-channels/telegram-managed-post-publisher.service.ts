@@ -5,6 +5,7 @@ import {
   releaseManagedPostSchedule,
   type AutopilotBotSchedule,
 } from './telegram-managed-post-schedule-admission';
+import { trackScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
 import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import {
@@ -67,6 +68,7 @@ import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { publishManagedPostViaBot } from './telegram-managed-post-publisher-bot';
+import { richPhotoCaptionRepair } from './managed-post-rich-photo-caption';
 import {
   editorialDraftWhere,
   exactBotScheduleDraftWhere,
@@ -300,7 +302,7 @@ export class TelegramManagedPostPublisherService {
       sourceId: source.sourceId,
     });
     let repairEmoji: (() => Promise<unknown>) | undefined;
-    let heldScheduleAdmission = false;
+    const admission = trackScheduleAdmission(this.prisma, post.id);
     try {
       const mediaItemsBeforeStorage = mediaItems;
       const persistMediaUrls =
@@ -469,17 +471,18 @@ export class TelegramManagedPostPublisherService {
               mediaItems,
               scheduleAt,
               beforeSend: scheduleAt
-                ? async () => {
-                    await this.prisma.$transaction((tx) =>
-                      admitNativeManagedPostSchedule(
-                        tx,
-                        post,
-                        scheduleAt,
-                        explicitContentSlotId,
+                ? () =>
+                    admission.admit(
+                      this.prisma.$transaction((tx) =>
+                        admitNativeManagedPostSchedule(
+                          tx,
+                          post,
+                          scheduleAt,
+                          explicitContentSlotId,
+                          source.sourceId,
+                        ),
                       ),
-                    );
-                    heldScheduleAdmission = true;
-                  }
+                    )
                 : undefined,
               signal:
                 rescheduleContext.getStore()?.signal ??
@@ -539,7 +542,7 @@ export class TelegramManagedPostPublisherService {
         if (botDelivery.needsEmojiRepair) {
           const captionOnly =
             botDelivery.verifyPhotoCaption && !botDelivery.repairFollowups;
-          repairEmoji = () =>
+          const restore = () =>
             this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
               {
                 text: post.text,
@@ -556,6 +559,25 @@ export class TelegramManagedPostPublisherService {
                 textHtmlParts,
               },
             );
+          repairEmoji =
+            useStoredRichMessage && render.richHtml
+              ? richPhotoCaptionRepair({
+                  prisma: this.prisma,
+                  repair: this.telegramManagedPostPremiumEmojiRepairService,
+                  postId: post.id,
+                  text: post.text ?? '',
+                  captionHtml: html,
+                  photoUrl: mediaItems[0].url,
+                  hasButtons: buttonRows.length > 0,
+                  target: {
+                    workspaceId,
+                    channelId,
+                    channel,
+                    sources,
+                    messageIds: ids,
+                  },
+                })
+              : restore;
         }
       }
       if (!ids.length) {
@@ -640,8 +662,7 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
-        if (heldScheduleAdmission)
-          await releaseManagedPostSchedule(tx, post.id);
+        if (admission.held) await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
@@ -663,9 +684,7 @@ export class TelegramManagedPostPublisherService {
         notifyScheduledTaskDueWorkChanged(
           'telegram.managed_posts.organic_bot_report',
         );
-      // The Rich Message carries its emoji in the HTML. An MTProto caption
-      // edit cannot preserve the photo and text blocks of that message.
-      if (repairEmoji && !(useStoredRichMessage && render.richHtml))
+      if (repairEmoji)
         void repairEmoji().catch(() =>
           Logger.warn(
             `Unable to restore custom emoji on published post ${postId}`,
@@ -679,9 +698,10 @@ export class TelegramManagedPostPublisherService {
         Boolean(post.deleteAfterHours),
       );
     } catch (error) {
+      await admission.releaseIfRefused(error);
       const admissionError = managedPostScheduleAdmissionHttpError(
         error,
-        Boolean(scheduleAt) && !heldScheduleAdmission,
+        Boolean(scheduleAt) && !admission.held,
       );
       if (admissionError) throw admissionError;
       if (error instanceof PublicationSlotOccupiedError) throw error;
