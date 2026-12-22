@@ -601,6 +601,7 @@ export class TelegramMtprotoClient {
     followupHtmlParts?: string[];
     textHtmlParts?: string[];
     scheduleAt?: Date | null;
+    replacementPhotoUrl?: string;
   }) {
     return this.publicationTransport.editPostText(params);
   }

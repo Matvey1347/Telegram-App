@@ -72,7 +72,7 @@ it('edits the long caption of a published Rich Message in place', async () => {
         chat_id: '-100123',
         message_id: 42,
         reply_markup: { inline_keyboard: [] },
-        rich_message: { html: `<img src="${photo}"/>\n${caption}` },
+        rich_message: { html: `<img src="${photo}"/>\n<p>${caption}</p>` },
       },
     ],
   ]);

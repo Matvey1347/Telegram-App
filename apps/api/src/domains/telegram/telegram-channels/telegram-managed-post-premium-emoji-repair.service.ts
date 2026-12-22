@@ -92,6 +92,8 @@ export class TelegramManagedPostPremiumEmojiRepairService {
     publishMode: string;
     captionHtml: string;
     verifyPhotoCaption?: boolean;
+    /** Re-attaches the photo while turning a Rich Message into a caption. */
+    replacementPhotoUrl?: string;
     followupHtmlParts: string[];
     textHtmlParts: string[];
   }) {
@@ -159,6 +161,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           messageIds: params.messageIds,
           imageCount: params.imageCount,
           publishMode: params.publishMode,
+          replacementPhotoUrl: params.replacementPhotoUrl,
           captionHtml: params.captionHtml,
           followupHtmlParts: params.followupHtmlParts,
           textHtmlParts: params.textHtmlParts,

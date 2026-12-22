@@ -68,6 +68,7 @@ import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { publishManagedPostViaBot } from './telegram-managed-post-publisher-bot';
+import { richPhotoCaptionRepair } from './managed-post-rich-photo-caption';
 import {
   editorialDraftWhere,
   exactBotScheduleDraftWhere,
@@ -543,7 +544,7 @@ export class TelegramManagedPostPublisherService {
         if (botDelivery.needsEmojiRepair) {
           const captionOnly =
             botDelivery.verifyPhotoCaption && !botDelivery.repairFollowups;
-          repairEmoji = () =>
+          const restore = () =>
             this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
               {
                 text: post.text,
@@ -560,6 +561,25 @@ export class TelegramManagedPostPublisherService {
                 textHtmlParts,
               },
             );
+          repairEmoji =
+            useStoredRichMessage && render.richHtml
+              ? richPhotoCaptionRepair({
+                  prisma: this.prisma,
+                  repair: this.telegramManagedPostPremiumEmojiRepairService,
+                  postId: post.id,
+                  text: post.text ?? '',
+                  captionHtml: html,
+                  photoUrl: mediaItems[0].url,
+                  hasButtons: buttonRows.length > 0,
+                  target: {
+                    workspaceId,
+                    channelId,
+                    channel,
+                    sources,
+                    messageIds: ids,
+                  },
+                })
+              : restore;
         }
       }
       if (!ids.length) {
@@ -667,9 +687,7 @@ export class TelegramManagedPostPublisherService {
         notifyScheduledTaskDueWorkChanged(
           'telegram.managed_posts.organic_bot_report',
         );
-      // The Rich Message carries its emoji in the HTML. An MTProto caption
-      // edit cannot preserve the photo and text blocks of that message.
-      if (repairEmoji && !(useStoredRichMessage && render.richHtml))
+      if (repairEmoji)
         void repairEmoji().catch(() =>
           Logger.warn(
             `Unable to restore custom emoji on published post ${postId}`,

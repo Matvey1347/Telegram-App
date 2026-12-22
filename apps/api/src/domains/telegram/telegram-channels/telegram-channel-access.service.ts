@@ -1,4 +1,3 @@
-import { orderedMtprotoPublishingSources } from '@api/telegram/shared/imports/telegram-publishing-source-order';
 import { telegramAccountCredentials, type EncryptedTelegramAccountCredentials } from '@api/telegram/shared/mtproto/telegram-account-credentials';
 import {
   BadRequestException,
@@ -41,6 +40,7 @@ import {
 } from './telegram-channel-access.helpers';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { ChannelInlineAccessChecker } from './channel-inline-access-checker';
+import { recoveryPublisherIds } from './channel-recovery-publishers';
 import { ManagedPostSyncMessage } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 
@@ -467,11 +467,8 @@ export class TelegramChannelAccessService {
     return account;
   }
 
-  public async recoveryPublisherIds(workspaceId: string, channelId: string) {
-    const sources = await this.sourceAccessService.sourcesForChannel(workspaceId, channelId);
-    return orderedMtprotoPublishingSources(
-      sources.filter((source) => source.permissions.canDeleteMessages),
-    ).map((source) => source.sourceId);
+  public recoveryPublisherIds(workspaceId: string, channelId: string) {
+    return recoveryPublisherIds(this.sourceAccessService, workspaceId, channelId);
   }
 
   public sourceDisplayName(account: Parameters<typeof sourceDisplayName>[0]) {
