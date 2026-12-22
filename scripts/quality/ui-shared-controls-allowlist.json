@@ -2,23 +2,8 @@
   "apps/web/src/components/features/growth/ad-campaigns/campaign-multi-value-select.tsx": {
     "hand-rolled-overlay": 1
   },
-  "apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-participants-editor.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-campaign-tracking-page.tsx": {
-    "select-without-icons": 1
-  },
   "apps/web/src/components/features/growth/ad-sales/crm/crm-chat-window.tsx": {
     "hand-rolled-overlay": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-channel-picker.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-form.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-settings.tsx": {
-    "select-without-icons": 1
   },
   "apps/web/src/components/features/operations/notifications/notification-panel.tsx": {
     "hand-rolled-overlay": 1
