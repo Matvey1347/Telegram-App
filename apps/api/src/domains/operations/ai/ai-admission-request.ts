@@ -43,6 +43,8 @@ export type AiExecutionRequest = {
   /** Opt-in bounded result persistence for explicitly supported business categories. */
   durableVersion?: string;
   signal?: AbortSignal;
+  /** Called every minute while the request waits for the subscription; a rejection ends the wait. */
+  heartbeat?: () => Promise<unknown>;
   /** Server-only authorization performed within the admission transaction. */
   admissionGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
 };

@@ -68,6 +68,7 @@ export * from "./i18n/contracts";
 export * from "./types/telegram-crm-sales-workflow";
 
 export * from "./types/ai-configuration";
+export * from "./types/ai-provider-connection";
 export * from "./types/ai-usage";
 export * from './types/telegram-crm-copilot';
 export * from './types/telegram-lead-discovery';

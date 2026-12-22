@@ -12,6 +12,7 @@ const SCHEDULING_REASON = 'не удалось поставить пост в р
 // so only schedulingErrorCount proves a scheduling failure.
 const reasons = new Map([
   ['AI_BUDGET_OR_QUOTA', 'лимит или бюджет AI'],
+  ['AI_SUBSCRIPTION_STOPPED', 'подписка ChatGPT: лимит или ошибка'],
   ['AI_API_UNAVAILABLE', 'AI недоступен'],
   ['AI_AUTOMATIC_DISABLED', 'автоматический AI недоступен'],
   ['IMAGE_GENERATION_FAILED', 'изображение не создано'],

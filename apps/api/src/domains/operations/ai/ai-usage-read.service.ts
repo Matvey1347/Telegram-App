@@ -178,6 +178,10 @@ export class AiUsageReadService {
         product: row.key as NonNullable<AiUsageDashboard['byProduct']>[number]['product'],
         ...usageTotals(row),
       })),
+      byProvider: rows.filter(({ kind }) => kind === 'provider').map((row) => ({
+        provider: row.key as AiProvider,
+        ...usageTotals(row),
+      })),
       byExecution: rows.filter(({ kind }) => kind === 'execution').map((row) => ({
         source: row.key as 'LOCAL' | 'PRODUCTION',
         ...usageTotals(row),

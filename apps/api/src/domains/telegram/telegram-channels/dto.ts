@@ -33,6 +33,16 @@ export {
   UpdateTelegramChannelDto,
 } from './dto/channel.dto';
 
+export {
+  CreatePostGroupDto,
+  ImportPostGroupsDto,
+  UpdatePostGroupDto,
+  PostGroupsQueryDto,
+  ReorderPostGroupDto,
+  PublishPostGroupDto,
+  SchedulePostGroupSequenceDto,
+} from './dto/post-group.dto';
+
 export class ImportTelegramChannelDto {
   @IsOptional() @IsString() input?: string;
   @IsOptional() @IsString() username?: string;
@@ -233,43 +243,6 @@ export class SetManagedPostTelegramUrlDto {
   telegramUrl!: string;
 }
 
-export class CreatePostGroupDto {
-  @IsString() telegramChannelId!: string;
-  @IsString() title!: string;
-  @IsOptional() @IsString() description?: string | null;
-  @IsOptional() @IsString() icon?: string | null;
-  @IsOptional() @IsString() createdByMemberId?: string | null;
-  @IsOptional() @IsBoolean() statusNumberingEnabled?: boolean;
-  @IsOptional() @IsArray() @IsString({ each: true }) postIds?: string[];
-}
-
-export class ImportPostGroupsDto {
-  @IsArray()
-  @ArrayMaxSize(50)
-  @ValidateNested({ each: true })
-  @Type(() => CreatePostGroupDto)
-  groups!: CreatePostGroupDto[];
-}
-
-export class UpdatePostGroupDto {
-  @IsOptional() @IsString() title?: string;
-  @IsOptional() @IsString() description?: string | null;
-  @IsOptional() @IsString() icon?: string | null;
-  @IsOptional() @IsBoolean() statusNumberingEnabled?: boolean;
-  @IsOptional() @IsBoolean() archived?: boolean;
-}
-
-export class PostGroupsQueryDto extends PaginationQueryDto {
-  @IsOptional() @IsString() telegramChannelId?: string;
-  @IsOptional() @IsString() search?: string;
-  @IsOptional()
-  @Transform(({ value }) =>
-    value == null ? undefined : value === true || value === 'true',
-  )
-  @IsBoolean()
-  archived?: boolean;
-}
-
 export class TelegramChannelDisplayQueryDto {
   @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
 }
@@ -374,32 +347,12 @@ export class PostIdsDto {
   @IsArray() @IsString({ each: true }) postIds!: string[];
 }
 
-export class ReorderPostGroupDto {
-  @IsArray() @IsString({ each: true }) orderedPostIds!: string[];
-}
-
 export class ReorderManagedPostSidebarDto {
   @IsArray() @IsString({ each: true }) orderedItems!: string[];
 }
 
 export class MovePostChannelDto {
   @IsString() targetTelegramChannelId!: string;
-}
-
-export class PublishPostGroupDto {
-  @IsOptional() @IsBoolean() includeScheduled?: boolean;
-  @IsOptional() @IsBoolean() includeFailed?: boolean;
-  @IsOptional() @IsBoolean() republishPublished?: boolean;
-}
-
-export class SchedulePostGroupSequenceDto {
-  @IsDateString() startDate!: string;
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) time!: string;
-  @Type(() => Number) @IsInt() @Min(1) intervalDays!: number;
-  @IsOptional() @IsString() timezone?: string;
-  @IsOptional() @IsBoolean() includeDraftsOnly?: boolean;
-  @IsOptional() @IsBoolean() overwriteExistingScheduled?: boolean;
-  @IsOptional() @IsBoolean() includeFailed?: boolean;
 }
 
 export class ReturnTelegramManagedPostToDraftDto {

@@ -1,5 +1,5 @@
 import { postingImageSearchPayload, readPostingImageSearch } from './ai-posting-image-search';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type {
   AiCategoryConfiguration,
@@ -39,9 +39,14 @@ export function openAiJsonBody(body: unknown) {
 @Injectable()
 export class AiProvider {
   constructor(
-    private readonly deployment: AiDeploymentConfig,
+    @Inject(AiDeploymentConfig)
+    private readonly deployment: Pick<AiDeploymentConfig, 'key'>,
     private readonly registry: AiModelRegistry,
   ) {}
+  /** The same transport on another key: the workspace's own one instead of the server key. */
+  withKey(key: string) {
+    return new AiProvider({ key: () => key }, this.registry);
+  }
   async execute(
     input: string,
     config: AiCategoryConfiguration,

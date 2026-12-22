@@ -144,9 +144,11 @@ export function createTelegramAiPostingInvocation(input: {
     operations[operationIndex] = {
       stage,
       attempt,
-      operationId,
+      // The gateway may have finished on the API after the subscription could not do it.
+      operationId: operation.operationId ?? operationId,
       category,
       model: operation.model,
+      provider: operation.provider,
       status: operation.status,
       actualCost: operation.actualCost,
       pricingStatus: operation.pricingStatus,
