@@ -253,7 +253,8 @@ export function PlacementEditor(props: {
             />
           </FormField>
           <FormField label={`Price (${props.currency})`}>
-            <Input
+            <CurrencyAmountInput
+              currency={props.currency}
               value={props.draft.agreedPrice}
               inputMode="decimal"
               onChange={(e) => props.onChange({ agreedPrice: e.target.value })}

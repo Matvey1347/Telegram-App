@@ -1,3 +1,4 @@
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { FormField, Input } from "@/components/ui/primitives";
@@ -115,7 +116,7 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
     <div className="min-w-0 space-y-1 xl:col-span-2">
       <div className="grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
         <FormField label={`${price}${currency ? `, ${currency}` : ""}`}>
-          <Input aria-label={price} inputMode="decimal" value={draft.price} disabled={disabled}
+          <CurrencyAmountInput currency={currency} aria-label={price} inputMode="decimal" value={draft.price} disabled={disabled}
             onChange={(event) => onChange({ ...draft, price: event.target.value })} />
         </FormField>
         <FormField label={count}>
