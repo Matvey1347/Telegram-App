@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
+import { TelegramAiPostingService } from './telegram-ai-posting.service';
 
 /** An interrupted top-up must continue even when stock is already above the restart threshold. */
 describe('AI Posting Autopilot interrupted top-up', () => {
@@ -23,11 +24,19 @@ describe('AI Posting Autopilot interrupted top-up', () => {
     };
     const state = { stock: 145 };
     const matches = (where: Record<string, any>) =>
-      !where.autopilotLeaseOwner ||
-      where.autopilotLeaseOwner === row.autopilotLeaseOwner;
+      (!where.autopilotLeaseOwner ||
+        where.autopilotLeaseOwner === row.autopilotLeaseOwner) &&
+      (where.autopilotEnabled === undefined ||
+        where.autopilotEnabled === row.autopilotEnabled);
+    /** The due selection of processDueBatch: a run time in the past and no live lease. */
+    const due = () =>
+      row.autopilotEnabled &&
+      +row.autopilotNextRunAt <= Date.now() &&
+      (!row.autopilotLeaseExpiresAt ||
+        +row.autopilotLeaseExpiresAt <= Date.now());
     const prisma = {
       telegramAiPostingSettings: {
-        findMany: jest.fn(async () => [{ ...row }]),
+        findMany: jest.fn(async () => (due() ? [{ ...row }] : [])),
         findFirst: jest.fn(async ({ where }) =>
           matches(where) ? { ...row } : null,
         ),
@@ -117,32 +126,75 @@ describe('AI Posting Autopilot interrupted top-up', () => {
       {} as never,
       { emitCombinedRunSummary: jest.fn(), emitRunFailure: jest.fn() } as never,
     );
-    return { row, state, generator, batch, service };
+    /** The real settings save the owner uses to toggle "stock only". */
+    const tx = {
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn(async () => [
+        { configurationVersion: 1, ...row.configuration },
+      ]),
+      telegramAiPostingSettings: {
+        upsert: jest.fn(async ({ update }) => {
+          row.configuration = update.configuration;
+          return row;
+        }),
+        updateMany: prisma.telegramAiPostingSettings.updateMany,
+      },
+    };
+    const settings = new TelegramAiPostingService(
+      {
+        ...prisma,
+        $transaction: (run: (client: typeof tx) => unknown) => run(tx),
+      } as never,
+      { resolveWorkspaceIdForUser: async () => 'ws' } as never,
+      { replace: jest.fn() } as never,
+    );
+    const setStockOnly = (autopilotStockOnly: boolean) =>
+      settings.save('owner', 'channel', {
+        configuration: {
+          historyMode: 'all',
+          hashtags: 'disabled',
+          imageMode: 'hybrid',
+          autopilotStockTarget: 225,
+          autopilotStockOnly,
+        },
+      });
+    return { row, state, generator, batch, service, prisma, setStockOnly };
   }
 
   it('continues after "stock only" stopped the run, including a run made while it was still on', async () => {
-    const { row, state, generator, batch, service } = make();
+    const { row, state, generator, batch, service, setStockOnly } = make();
     generator.generate.mockImplementationOnce(async (user, channel, count) => {
-      row.configuration = {
-        autopilotStockTarget: 225,
-        autopilotStockOnly: true,
-      };
+      await setStockOnly(true);
       return batch(user, channel, count);
     });
     await service.processDueBatch();
     expect(state.stock).toBe(155);
-    // The stopped run stays due, so the scheduler runs it again before the owner turns the setting off.
+    // The stopped run stays due, so the scheduler runs it again and then waits a day.
     await service.processDueBatch();
-    expect(generator.generate).toHaveBeenCalledTimes(1);
+    expect(+row.autopilotNextRunAt).toBeGreaterThan(Date.now() + 3_600_000);
 
-    row.configuration = { autopilotStockTarget: 225 };
-    row.autopilotNextRunAt = new Date(0);
+    await setStockOnly(false);
     await service.processDueBatch();
     expect(state.stock).toBe(225);
     expect(
       generator.generate.mock.calls.every(([, , count]) => count <= 10),
     ).toBe(true);
     expect(row.autopilotLastSummary).toMatchObject({ topUpPending: false });
+  });
+
+  it('does not postpone the top-up when "stock only" is turned off during the paused run', async () => {
+    const { row, state, service, prisma, setStockOnly } = make();
+    await setStockOnly(true);
+    row.autopilotLastSummary = { topUpPending: true };
+    state.stock = 155;
+    prisma.telegramManagedPost.count.mockImplementationOnce(async () => {
+      await setStockOnly(false);
+      return state.stock;
+    });
+    await service.processDueBatch();
+    expect(state.stock).toBe(155);
+    await service.processDueBatch();
+    expect(state.stock).toBe(225);
   });
 
   it('continues after the process died between the first and the second batch', async () => {

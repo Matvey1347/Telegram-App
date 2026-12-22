@@ -10,6 +10,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { telegramAiPostingImageSourceUrl, telegramAiPostingImageSourceUrls, DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT, TELEGRAM_AI_POSTING_MAX_MEDIA_GUIDANCE_LENGTH, TELEGRAM_AI_POSTING_MAX_MEDIA_PREFERENCES, TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { WorkspaceService } from '../../../common/workspace.service';
 import {
   detectTelegramAiPostingLanguage,
@@ -512,9 +513,17 @@ export class TelegramAiPostingService {
         select: { configuration: true, configurationVersion: true, mode: true, draftExpirationDays: true, updatedAt: true },
       });
       await this.contentModel.replace(tx, workspaceId, channelId, configurationToSave);
-      return result;
+      // A paused run waits a day; leaving "stock only" must let the autopilot continue now.
+      const resumed = current?.autopilotStockOnly === true && savedStockOnly === false;
+      if (resumed)
+        await tx.telegramAiPostingSettings.updateMany({
+          where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true },
+          data: { autopilotNextRunAt: new Date() },
+        });
+      return { result, resumed };
     });
-    return saved;
+    if (saved.resumed) notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
+    return saved.result;
   }
 }
 
