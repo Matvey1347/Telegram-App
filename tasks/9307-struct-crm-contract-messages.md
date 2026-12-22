@@ -3,7 +3,7 @@ id: 9307
 title: CRM контракт: message types (STRUCT-07)
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 10380
 depends: [9306]
 links: docs/audits/2026-12-20-structure.md STRUCT-07
