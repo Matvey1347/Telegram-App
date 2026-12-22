@@ -5,9 +5,12 @@ import { publishTelegramPost } from './telegram-mtproto-publish-post';
 import { watchTelegramSendAttempts } from './telegram-mtproto-send-rejection';
 
 const rpc = (errorMessage: string, errorCode: number) =>
-  RPCMessageToError({ errorMessage, errorCode } as never, {
-    className: 'messages.SendMessage',
-  } as never);
+  RPCMessageToError(
+    { errorMessage, errorCode } as never,
+    {
+      className: 'messages.SendMessage',
+    } as never,
+  );
 
 function harness(parts = ['first']) {
   const sendText = jest.fn().mockResolvedValue({ id: 1 });
@@ -172,8 +175,6 @@ describe('MTProto publication failure classification', () => {
     const observed = sender.addStateToQueue;
     watchTelegramSendAttempts(client);
     expect(sender.addStateToQueue).toBe(observed);
-    expect(() =>
-      watchTelegramSendAttempts({} as TelegramClient),
-    ).not.toThrow();
+    expect(() => watchTelegramSendAttempts({} as TelegramClient)).not.toThrow();
   });
 });

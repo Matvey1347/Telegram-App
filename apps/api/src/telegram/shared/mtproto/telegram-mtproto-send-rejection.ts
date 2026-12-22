@@ -3,7 +3,7 @@ import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 
 type RpcFailure = { code?: unknown; errorMessage?: unknown };
 type QueuedRequest = { request: object; promise: Promise<unknown> };
-type Sender = { addStateToQueue(state: QueuedRequest): void };
+type Sender = { addStateToQueue: (state: QueuedRequest) => void };
 export type TelegramSendProgress = { started: boolean; accepted: boolean };
 
 const PRE_SEND_RETRY_SECONDS = 30;
@@ -36,12 +36,11 @@ export function watchTelegramSendAttempts(client: TelegramClient) {
   const sender = (client as unknown as { _sender?: Sender })._sender;
   if (!sender || watched.has(sender)) return;
   watched.add(sender);
-  const queue = sender.addStateToQueue.bind(sender);
+  const queue = sender.addStateToQueue;
   sender.addStateToQueue = (state) => {
-    queue(state);
+    queue.call(sender, state);
     state.promise?.catch((error: unknown) => {
-      if (rpcRefusalCode(error) === null)
-        uncertainRequests.add(state.request);
+      if (rpcRefusalCode(error) === null) uncertainRequests.add(state.request);
       else if (uncertainRequests.has(state.request))
         unprovenRefusals.add(error as object);
     });
