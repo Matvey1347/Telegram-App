@@ -3,7 +3,7 @@ id: 9491
 title: Бот без Finance-приложения не может публиковать («Telegram bot is not connected»)
 project: nexeloq
 stage: 1
-status: review
+status: in_progress
 order: 71
 depends: []
 links: https://github.com/Matvey1347/Telegram-App/issues/1791; задачи 7 и 9163
