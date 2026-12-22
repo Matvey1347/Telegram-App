@@ -7,6 +7,34 @@ import {
 } from './telegram-ai-posting-render';
 
 describe('Telegram AI posting renderer', () => {
+  describe('occasional source footer', () => {
+    const post = (url: string) => `Факт із програми.\n\n🔗 [єОселя](${url})`;
+    // /a..: the URL decides, so a re-render gives the same result
+    const rendered = Array.from({ length: 30 }, (_, index) =>
+      renderTelegramAiPostingText(post(`https://example.com/p${index}`), { singleSourceFooter: true }));
+
+    it('keeps the footer for about one source in three', () => {
+      const kept = rendered.filter((text) => text.includes('[Джерело]('));
+      expect(kept).toHaveLength(10);
+      expect(rendered.filter((text) => text === 'Факт із програми.')).toHaveLength(20);
+      expect(kept.map((text) => renderTelegramAiPostingText(text, { singleSourceFooter: true }))).toEqual(kept);
+    });
+
+    it('drops a headed list of sources', () => {
+      const headed = 'Факт.\n\nДжерела:\n[А](https://example.com/a)\n[Б](https://example.com/b)';
+      expect(renderTelegramAiPostingText(headed, { singleSourceFooter: true })).toBe('Факт.');
+    });
+
+    it('never lists several sources and keeps in-text links, photo credit and the default behaviour', () => {
+      const list = 'За [умовами](https://example.com/a) діє пільга.\n\n🔗 [А](https://example.com/a)\n🔗 [Б](https://example.com/b)';
+      expect(renderTelegramAiPostingText(list, { singleSourceFooter: true }))
+        .toBe('За [умовами](https://example.com/a) діє пільга.');
+      const credit = 'Факт.\n\n📷 [Автор](https://example.com/photo)';
+      expect(renderTelegramAiPostingText(credit, { singleSourceFooter: true })).toBe(credit);
+      expect(renderTelegramAiPostingText(list, {})).toBe(list);
+    });
+  });
+
   it('converts model markdown into deterministic editor formatting', () => {
     const result = renderTelegramAiPostingText('**Жирный** и _курсив_', {});
     expect(result).toBe('**Жирный** и __курсив__');

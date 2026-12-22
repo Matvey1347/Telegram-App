@@ -5,6 +5,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { TelegramAiPostingImageCatalog } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { telegramPostUrl } from './telegram-post-engagement';
 import {
   isValidTelegramAiPostingSourceId,
   telegramAiPostingSourceWhere,
@@ -197,6 +198,7 @@ export class TelegramAiPostingSourceService {
         select: {
           title: true,
           username: true,
+          accessMode: true,
           niche: true,
           shortDescription: true,
           description: true,
@@ -236,12 +238,14 @@ export class TelegramAiPostingSourceService {
               text: true,
               formattedText: true,
               postDate: true,
+              telegramMessageId: true,
               imageUrls: true,
             },
             orderBy: { postDate: 'desc' },
             take: 200,
           });
     const contexts: string[] = [];
+    const historyContexts: string[] = [];
     const historyImages: ImageCandidate[] = [];
     const permittedSourceImages: ImageCandidate[] = [];
     const telegramSourceIds = [
@@ -281,7 +285,7 @@ export class TelegramAiPostingSourceService {
       for (const post of history) {
         const text = (post.formattedText || post.text || '').trim();
         if (text)
-          contexts.push(
+          historyContexts.push(
             `[history ${post.postDate.toISOString().slice(0, 10)}] ${text.slice(0, 2500)}`,
           );
         for (const url of post.imageUrls)
@@ -457,12 +461,15 @@ export class TelegramAiPostingSourceService {
           : history
               .filter((post) => Boolean((post.formattedText || post.text || '').trim()))
               .slice(0, 100)
-              .map((post) => ({
-              date: post.postDate.toISOString(),
-              text: (post.formattedText || post.text || '').slice(0, 1500),
+              .map((post): { date: string; text: string; publicPostUrl?: string } => ({
+                date: post.postDate.toISOString(),
+                text: (post.formattedText || post.text || '').slice(0, 1500),
+                publicPostUrl: channel.accessMode === 'PUBLIC' && /^[1-9]\d*$/u.test(post.telegramMessageId)
+                  ? telegramPostUrl({ username: channel.username }, post.telegramMessageId) ?? undefined
+                  : undefined,
               })),
       existingPosts: activePosts,
-      sourceContexts: contexts.slice(0, 100),
+      sourceContexts: contexts.concat(historyContexts).slice(0, 100),
       imageCandidates: [...sourceImages, ...historyImages.slice(0, 1)],
       sourceDiagnostics: diagnostics,
       sourceRefs: diagnostics
