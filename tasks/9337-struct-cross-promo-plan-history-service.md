@@ -3,7 +3,7 @@ id: 9337
 title: Cross-promotion plans: CrossPromotionPlanHistoryService (STRUCT-13)
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 12080
 depends: [9296]
 links: docs/audits/2026-12-20-structure.md STRUCT-13
