@@ -19,6 +19,7 @@ import { AiModelRegistry } from './ai-model-registry';
 import { ChatgptLoginService, ChatgptLoginSessions, chatgptAccountHint, chatgptAccountKey, readDeviceCode } from './chatgpt-login.service';
 import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
 import { codexHost, withCodexHome } from './codex-cli';
+import * as codexCli from './codex-cli';
 import { FairQueue } from './fair-queue';
 
 const encryption = new TokenEncryptionService(
@@ -492,14 +493,58 @@ console.log('Open \\u001b[94mhttps://auth.openai.com/codex/device\\u001b[0m and 
     expect(spawn).toHaveBeenCalledTimes(spawned);
     const { home } = seen();
     await expect((await httpRequest()).cancel('user')).resolves.toMatchObject({ status: 'NONE' });
-    for (let i = 0; i < 50 && existsSync(home); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(existsSync(home)).toBe(false);
 
     await (await httpRequest()).start('user');
     const second = seen().home;
     await module.close();
-    for (let i = 0; i < 50 && existsSync(second); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(existsSync(second)).toBe(false);
+  });
+
+  describe('cancelling at the last moment', () => {
+    const signIn = (prisma: ReturnType<typeof database>) => {
+      cli(`fs.writeFileSync(path.join(home, 'auth.json'), ${JSON.stringify(AUTH)});
+console.log('https://auth.openai.com/codex/device ABCD-12345'); setTimeout(() => process.exit(0), 200);`);
+      return new ChatgptLoginService(
+        prisma as never,
+        { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never,
+        encryption, deployment, new ChatgptLoginSessions(),
+      );
+    };
+    it('saves nothing when cancelled while the finished login is read', async () => {
+      const prisma = database(null);
+      const login = signIn(prisma);
+      let cancelled!: Promise<unknown>;
+      const reading = new Promise<void>((resolve) => {
+        const read = jest.spyOn(codexCli, 'readCodexAuth').mockImplementation(async () => {
+          read.mockRestore();
+          cancelled = login.cancel('user');
+          resolve();
+          await new Promise((next) => setTimeout(next, 20));
+          return AUTH;
+        });
+      });
+      await login.start('user');
+      await reading;
+      await expect(cancelled).resolves.toMatchObject({ status: 'NONE' });
+      expect(prisma.aiProviderConnection.upsert).not.toHaveBeenCalled();
+    });
+    it('answers CONNECTED when the login was already being saved', async () => {
+      const prisma = database(null);
+      const login = signIn(prisma);
+      let cancelled!: Promise<unknown>;
+      const saving = new Promise<void>((resolve) => {
+        prisma.aiProviderConnection.upsert.mockImplementation(async () => {
+          cancelled = login.cancel('user');
+          resolve();
+          await new Promise((next) => setTimeout(next, 20));
+          return {};
+        });
+      });
+      await login.start('user');
+      await saving;
+      await expect(cancelled).resolves.toMatchObject({ status: 'CONNECTED', code: null });
+    });
   });
 
   it('ignores foreign addresses and files that are not a ChatGPT login', () => {
