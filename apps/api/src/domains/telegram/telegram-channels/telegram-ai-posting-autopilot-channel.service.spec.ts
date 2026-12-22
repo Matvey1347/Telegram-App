@@ -743,7 +743,7 @@ describe('AI Posting Autopilot channel execution', () => {
       Promise.resolve(['ready-1', 'ready-2'].filter((id) => !where.id.notIn.includes(id)).slice(0, take).map((id) => ({ id }))));
     Object.assign(prisma, { aiBudgetPeriod: { findUnique: jest.fn().mockResolvedValue({
       spent: new Prisma.Decimal(spent ? '99.5' : '98'), reserved: new Prisma.Decimal('0.5'),
-    }) } });
+    }) }, aiProviderConnection: { findUnique: jest.fn().mockResolvedValue(null) } });
     generator.generate.mockReset().mockRejectedValue(new ConflictException('AI_BUDGET_EXHAUSTED'));
 
     const result = await service.run('workspace', 'channel', 'run', 'worker');
@@ -753,6 +753,30 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(publication.scheduleManagedPost.mock.calls.map((args) => String(args[2])).sort()).toEqual(['ready-1', 'ready-2']);
     expect(result).toMatchObject({ scheduled: 2, generated: 0 });
     expect(result.errors).toContain('AI_BUDGET_OR_QUOTA');
+  });
+
+  it.each([
+    ['works', null, true],
+    ['waits for its plan limit', new Date('2999-01-01T00:00:00Z'), false],
+    ['is not used for texts', undefined, false],
+  ])('at the monthly AI limit generates only while the ChatGPT subscription can: it %s', async (_case, limitedUntil, generates) => {
+    const { service, prisma, generator } = make();
+    prisma.aiWorkspaceConfig.findUnique.mockResolvedValue({
+      enabled: true, automaticEnabled: true, aiPostingUnlimited: false,
+      monthlyBudget: new Prisma.Decimal('100'),
+    });
+    Object.assign(prisma, {
+      aiBudgetPeriod: { findUnique: jest.fn().mockResolvedValue({
+        spent: new Prisma.Decimal('100'), reserved: new Prisma.Decimal('0'),
+      }) },
+      aiProviderConnection: { findUnique: jest.fn().mockResolvedValue({
+        enabled: true, useForText: limitedUntil !== undefined, limitedUntil: limitedUntil ?? null,
+      }) },
+    });
+
+    await service.run('workspace', 'channel', 'run', 'worker');
+
+    expect(generator.generate.mock.calls.length > 0).toBe(generates);
   });
 
   it('reserves slots across the calendar for fresh drafts even when older stock can fill every slot', async () => {

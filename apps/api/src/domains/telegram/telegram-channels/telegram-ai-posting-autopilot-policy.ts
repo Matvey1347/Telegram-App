@@ -195,17 +195,38 @@ export async function automaticPostingAiAvailable(
       select: { category: true },
     }),
   ]);
-  return Boolean(
-    workspace?.enabled &&
-    workspace.automaticEnabled &&
-    configured.length === categories.length &&
+  if (
+    !workspace?.enabled ||
+    !workspace.automaticEnabled ||
+    configured.length !== categories.length
+  )
+    return false;
+  return (
     (workspace.monthlyBudget
       ? workspace.monthlyBudget.gt(0)
-      : workspace.aiPostingUnlimited),
+      : workspace.aiPostingUnlimited) ||
+    (await postsOnSubscription(prisma, workspaceId))
   );
 }
 
-/** The month is already spent, so no generation can start until it ends or the limit is raised. */
+/** Texts written on the ChatGPT subscription cost no API money, so the money limit cannot stop them. */
+async function postsOnSubscription(
+  prisma: PrismaService,
+  workspaceId: string,
+  now = new Date(),
+) {
+  const connection = await prisma.aiProviderConnection.findUnique({
+    where: { workspaceId_kind: { workspaceId, kind: 'CHATGPT' } },
+    select: { enabled: true, useForText: true, limitedUntil: true },
+  });
+  return Boolean(
+    connection?.enabled &&
+    connection.useForText &&
+    (!connection.limitedUntil || connection.limitedUntil <= now),
+  );
+}
+
+/** The month is already spent, so no paid generation can start until it ends or the limit is raised. */
 export async function monthlyAiLimitReached(
   prisma: PrismaService,
   workspaceId: string,
@@ -228,7 +249,10 @@ export async function monthlyAiLimitReached(
     },
     select: { spent: true, reserved: true },
   });
-  return workspace.monthlyBudget.lte(bucket?.spent.add(bucket.reserved) ?? 0);
+  return (
+    workspace.monthlyBudget.lte(bucket?.spent.add(bucket.reserved) ?? 0) &&
+    !(await postsOnSubscription(prisma, workspaceId, now))
+  );
 }
 
 export function autopilotReadyDraftWhere(
