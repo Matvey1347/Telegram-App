@@ -501,6 +501,41 @@ console.log('Open \\u001b[94mhttps://auth.openai.com/codex/device\\u001b[0m and 
     expect(existsSync(second)).toBe(false);
   });
 
+  describe('starting while another sign-in ends', () => {
+    const signIn = (sessions: ChatgptLoginSessions, require = jest.fn().mockResolvedValue({ workspaceId: 'ws' })) => {
+      cli(`console.log('https://auth.openai.com/codex/device ABCD-' + process.pid); setInterval(() => undefined, 1000);`);
+      return new ChatgptLoginService(database(null) as never, { require } as never, encryption, deployment, sessions);
+    };
+    let sessions: ChatgptLoginSessions;
+    beforeEach(() => (sessions = new ChatgptLoginSessions()));
+    // A sign-in left running by a failed test would keep the test process alive.
+    afterEach(() => sessions.onModuleDestroy());
+    it('gives a new code instead of the one being cancelled', async () => {
+      const login = signIn(sessions);
+      const spawned = () => jest.mocked(spawn).mock.calls.length;
+      await login.start('user');
+      const before = spawned();
+      const old = sessions.get('ws')!;
+      const cancelling = login.cancel('user');
+      const starting = login.start('user');
+      await cancelling;
+      await expect(starting).resolves.toMatchObject({ status: 'WAITING' });
+      expect(spawned()).toBe(before + 1);
+      expect(sessions.get('ws')).not.toBe(old);
+    });
+    it('starts nothing when the shutdown began during the access check', async () => {
+      let allow!: (access: { workspaceId: string }) => void;
+      const login = signIn(sessions, jest.fn(() => new Promise((resolve) => (allow = resolve))));
+      const before = jest.mocked(spawn).mock.calls.length;
+      const starting = login.start('user');
+      await sessions.onModuleDestroy();
+      allow({ workspaceId: 'ws' });
+      await expect(starting).rejects.toThrow('AI_SUBSCRIPTION_LOGIN_UNAVAILABLE');
+      expect(spawn).toHaveBeenCalledTimes(before);
+      expect(sessions.size).toBe(0);
+    });
+  });
+
   describe('cancelling at the last moment', () => {
     const signIn = (prisma: ReturnType<typeof database>) => {
       cli(`fs.writeFileSync(path.join(home, 'auth.json'), ${JSON.stringify(AUTH)});
