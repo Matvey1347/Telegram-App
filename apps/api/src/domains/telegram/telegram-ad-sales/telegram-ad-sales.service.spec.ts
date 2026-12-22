@@ -1246,6 +1246,60 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdvertiser.create).not.toHaveBeenCalled();
   });
 
+  it('serializes advertiser details, contacts, activities and tasks', async () => {
+    const { service, prisma } = createService();
+    const date = new Date('2026-08-07T10:00:00.000Z');
+    prisma.telegramAdvertiser.findFirst.mockResolvedValue({
+      id: 'advertiser-1',
+      workspaceId: 'ws-1',
+      stage: TelegramCrmContactStage.CUSTOMER,
+      totalRevenueInPrimaryCurrency: decimal('1500.25'),
+      averageOrderValueInPrimaryCurrency: decimal('250.05'),
+      createdAt: date,
+      updatedAt: date,
+      contacts: [
+        {
+          id: 'contact-1',
+          type: 'EMAIL',
+          value: 'buyer@example.com',
+          createdAt: date,
+          updatedAt: date,
+        },
+      ],
+      activities: [{ id: 'activity-1', occurredAt: date, createdAt: date }],
+      tasks: [{ id: 'task-1', dueAt: date, createdAt: date, updatedAt: date }],
+    });
+
+    const result = await service.getAdvertiserDetails('user-1', 'advertiser-1');
+    expect(JSON.parse(JSON.stringify(result))).toEqual(
+      expect.objectContaining({
+        id: 'advertiser-1',
+        totalRevenueInPrimaryCurrency: '1500.25',
+        averageOrderValueInPrimaryCurrency: '250.05',
+        contacts: [
+          expect.objectContaining({
+            id: 'contact-1',
+            value: 'buyer@example.com',
+            createdAt: '2026-08-07T10:00:00.000Z',
+          }),
+        ],
+        recentActivities: [
+          expect.objectContaining({
+            id: 'activity-1',
+            occurredAt: '2026-08-07T10:00:00.000Z',
+          }),
+        ],
+        openTasks: [
+          expect.objectContaining({
+            id: 'task-1',
+            dueAt: '2026-08-07T10:00:00.000Z',
+            remindAt: null,
+          }),
+        ],
+      }),
+    );
+  });
+
   it('reuses the existing client when a Telegram username is submitted again', async () => {
     const { service, prisma } = createService();
     const existing = { id: 'advertiser-a20', telegramUsername: 'a20_admin' };
