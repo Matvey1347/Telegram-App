@@ -71,6 +71,16 @@ describe('TelegramChannelBookingReadService', () => {
     expect(result.get('bot')?.aiPosting?.scheduledTransports.BOT).toBe(1);
     expect(queryRaw).toHaveBeenCalledTimes(1);
     expect(findMany).toHaveBeenCalledTimes(1);
+    // A VP or ad post may sit in an ordinary content group, so the relations
+    // must be excluded by the query itself, not only by the group key.
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          adSalePlacements: { none: {} },
+          mutualPromotionDelivery: { is: null },
+        }) as unknown,
+      }),
+    );
   });
 
   it('returns the first free calendar day instead of the furthest booking', async () => {
