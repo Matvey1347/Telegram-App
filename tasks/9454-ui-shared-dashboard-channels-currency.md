@@ -4,7 +4,7 @@ title: Дашборд, AI и каналы: суммы с видимой валю
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 9454
 depends: [9442]
 links: чат владельца 2026-12-21; срез аудита 9442
