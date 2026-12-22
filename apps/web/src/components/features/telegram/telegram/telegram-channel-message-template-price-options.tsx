@@ -235,6 +235,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
             <FormField label="Package discount, %">
               <Input
                 aria-label="Package discount, %"
+                inputMode="numeric"
                 disabled={!bundleOfferEnabled}
                 value={bundleDiscountPercent}
                 onChange={(event) =>
