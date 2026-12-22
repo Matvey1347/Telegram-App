@@ -4,7 +4,7 @@ title: Зависимости production: состав сборок и перв�
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 351
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01
@@ -32,3 +32,5 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-22 UTC, версия 083b9b4ae (api), d57997e73 (web), c6de6719c (Groshly), все содержат 73657e48f (#1277); pnpm audit --prod: critical 0 (high 45); регрессионный тест prod-deps-critical-lock 5/5; www.nexeloq.com и groshly.nexeloq.com отвечают 200; записей на проде не создавалось.

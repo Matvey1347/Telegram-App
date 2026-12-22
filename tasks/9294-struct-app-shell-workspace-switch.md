@@ -3,7 +3,7 @@ id: 9294
 title: App shell: useWorkspaceSwitch — шаг 1 (STRUCT-19)
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 10250
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-19
