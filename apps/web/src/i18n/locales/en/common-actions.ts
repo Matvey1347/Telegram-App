@@ -1,0 +1,38 @@
+import type { TranslationCatalog } from "@/i18n/types";
+
+const actions = {
+  "common.save": "Save",
+  "common.cancel": "Cancel",
+  "common.delete": "Delete",
+  "common.edit": "Edit",
+  "common.add": "Add",
+  "common.close": "Close",
+  "common.clear": "Clear",
+  "common.search": "Search",
+  "common.refresh": "Refresh",
+  "common.open": "Open",
+  "common.remove": "Remove",
+  "common.import": "Import",
+  "common.copy": "Copy",
+  "common.replace": "Replace",
+  "common.done": "Done",
+  "common.select": "Select",
+  "common.closeDialog": "Close dialog",
+  "common.confirmAction": "Confirm",
+  "common.confirm.removeMember.question": "remove member {name}",
+  "common.confirm.removeMember.label": "Remove member",
+  "common.confirm.removeMember.description": "The member will lose access to this workspace.",
+  "common.confirm.deleteNetwork.question": "delete network {name}",
+  "common.confirm.deleteNetwork.label": "Delete",
+  "common.confirm.deleteNetwork.description": "Channels stay connected; only the network is removed.",
+  "common.confirm.disconnectAccount.question": "disconnect the notification account",
+  "common.confirm.disconnectAccount.label": "Disconnect account",
+  "common.confirm.disconnectGroup.question": "disconnect the notification group",
+  "common.confirm.disconnectGroup.label": "Disconnect group",
+  "common.confirm.disconnectNotifications.description": "Notifications stop arriving until you connect a recipient again.",
+  "common.confirmActionQuestion": "Are you sure: {name}?",
+  "common.stopOperation": "Stop operation",
+  "common.closeNotification": "Close notification",
+} as const satisfies TranslationCatalog;
+
+export default actions;

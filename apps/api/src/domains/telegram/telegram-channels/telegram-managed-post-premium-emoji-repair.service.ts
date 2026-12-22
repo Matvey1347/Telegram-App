@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
 import { parseTelegramCustomEmojiTokens } from '@api/telegram/shared/markup/telegram-custom-emoji-markup';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
@@ -6,16 +6,32 @@ import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 
+/** Telegram adds these to a sent caption itself; our HTML parser never does. */
+const AUTO_DETECTED_ENTITIES = new Set(
+  [
+    'Hashtag',
+    'Cashtag',
+    'Mention',
+    'Url',
+    'Email',
+    'Phone',
+    'BotCommand',
+    'BankCard',
+  ].map((name) => `MessageEntity${name}`),
+);
+
 function captionSnapshot(
   text: string,
   entities: Array<{ className: string; getBytes(): Buffer }>,
 ) {
   return {
     text,
-    entities: entities.map((entity) => ({
-      custom: entity.className === 'MessageEntityCustomEmoji',
-      value: entity.getBytes().toString('hex'),
-    })),
+    entities: entities
+      .filter((entity) => !AUTO_DETECTED_ENTITIES.has(entity.className))
+      .map((entity) => ({
+        custom: entity.className === 'MessageEntityCustomEmoji',
+        value: entity.getBytes().toString('hex'),
+      })),
   };
 }
 
@@ -76,6 +92,8 @@ export class TelegramManagedPostPremiumEmojiRepairService {
     publishMode: string;
     captionHtml: string;
     verifyPhotoCaption?: boolean;
+    /** Re-attaches the photo while turning a Rich Message into a caption. */
+    replacementPhotoUrl?: string;
     followupHtmlParts: string[];
     textHtmlParts: string[];
   }) {
@@ -126,17 +144,24 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           const current = await readCaption();
           if (!current)
             throw new Error('Telegram did not return the acknowledged photo.');
-          if (
-            !photoCaptionMatches(current, expected, true) ||
-            photoCaptionMatches(current, expected, false)
-          )
+          // A matching caption still leaves the follow-ups of a split post.
+          const followups = params.followupHtmlParts.length > 0;
+          if (!followups && photoCaptionMatches(current, expected, false))
             return;
+          if (!photoCaptionMatches(current, expected, true)) {
+            Logger.warn(
+              `Premium emoji repair skipped: the caption of message ${params.messageIds[0]} no longer matches what was sent`,
+              TelegramManagedPostPremiumEmojiRepairService.name,
+            );
+            return;
+          }
         }
         const result = await this.mtprotoClient.editPostText({
           ...access,
           messageIds: params.messageIds,
           imageCount: params.imageCount,
           publishMode: params.publishMode,
+          replacementPhotoUrl: params.replacementPhotoUrl,
           captionHtml: params.captionHtml,
           followupHtmlParts: params.followupHtmlParts,
           textHtmlParts: params.textHtmlParts,

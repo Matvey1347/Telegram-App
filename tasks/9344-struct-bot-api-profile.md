@@ -3,7 +3,7 @@ id: 9344
 title: Bot API client: профиль (STRUCT-08)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 12150
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-08

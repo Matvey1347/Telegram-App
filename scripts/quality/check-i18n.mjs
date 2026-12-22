@@ -37,8 +37,21 @@ function relativeTypeScriptFiles(directory) {
   visit(directory);
   return files.sort();
 }
-const enCatalogFiles = relativeTypeScriptFiles(path.join(localesRoot, "en"));
-const ruCatalogFiles = relativeTypeScriptFiles(path.join(localesRoot, "ru"));
+// Fragment files are composed into their owning namespace and are not namespaces.
+function catalogFilesFor(locale) {
+  const directory = path.join(localesRoot, locale);
+  const files = relativeTypeScriptFiles(directory);
+  const fragments = new Set();
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(directory, file), "utf8");
+    for (const match of source.matchAll(/import\s+\w+\s+from\s+["'](\.[^"']+)["']/g)) {
+      fragments.add(path.normalize(path.join(path.dirname(file), `${match[1]}.ts`)));
+    }
+  }
+  return files.filter((file) => !fragments.has(file));
+}
+const enCatalogFiles = catalogFilesFor("en");
+const ruCatalogFiles = catalogFilesFor("ru");
 const catalogFiles = enCatalogFiles;
 for (const file of enCatalogFiles)
   if (!ruCatalogFiles.includes(file))
@@ -74,6 +87,23 @@ function objectCatalog(file, variableName) {
       if (!value || !ts.isObjectLiteralExpression(value)) continue;
       catalog = new Map();
       for (const property of value.properties) {
+        if (ts.isSpreadAssignment(property) && ts.isIdentifier(property.expression)) {
+          const imported = parsed.statements.find((statement) =>
+            ts.isImportDeclaration(statement) &&
+            statement.importClause?.name?.text === property.expression.text &&
+            ts.isStringLiteral(statement.moduleSpecifier),
+          );
+          if (!imported || !imported.moduleSpecifier.text.startsWith(".")) {
+            errors.push(`${file}: cannot resolve catalog spread ${property.expression.text}`);
+            continue;
+          }
+          const fragment = path.resolve(path.dirname(file), `${imported.moduleSpecifier.text}.ts`);
+          for (const [key, message] of objectCatalog(fragment)) {
+            if (catalog.has(key)) errors.push(`${file}: duplicate key ${key}`);
+            catalog.set(key, message);
+          }
+          continue;
+        }
         if (!ts.isPropertyAssignment(property)) continue;
         const key = property.name.getText(parsed).replace(/^['"]|['"]$/g, "");
         const message = ts.isStringLiteralLike(property.initializer)

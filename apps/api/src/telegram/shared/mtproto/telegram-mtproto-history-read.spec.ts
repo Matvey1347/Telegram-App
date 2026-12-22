@@ -34,6 +34,20 @@ function transport() {
 }
 
 describe('Telegram history completeness transport', () => {
+  it('treats a link preview as text and a photo as media in scheduled and channel reads', async () => {
+    const { client, remote } = transport();
+    const messages = [
+      { ...recent(4), media: { className: 'MessageMediaWebPage' } },
+      { ...recent(5), media: { className: 'MessageMediaPhoto' } },
+    ];
+    remote.invoke.mockResolvedValue({ messages });
+    remote.getMessages.mockResolvedValue(messages);
+    const scheduled = await client.getScheduledHistory(credentials);
+    const channel = await client.getChannelPostsMetrics(credentials);
+    expect(scheduled.map((message) => message.hasMedia)).toEqual([false, true]);
+    expect(channel.map((message) => message.hasMedia)).toEqual([false, true]);
+  });
+
   it('marks a history crossing the requested cutoff complete', async () => {
     const { client, remote } = transport();
     remote.getMessages.mockResolvedValue([recent(4), old]);

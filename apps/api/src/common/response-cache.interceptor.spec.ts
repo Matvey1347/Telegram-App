@@ -73,6 +73,8 @@ describe('ResponseCacheInterceptor', () => {
   });
 
   it.each([
+    '/telegram-channels/channel-1/analytics-sources',
+    '/api/telegram-channels/channel-1/analytics-sources?view=all',
     '/telegram-channels/channel-1/ai-posting/test-runs',
     '/telegram-channels/channel-1/managed-posts?autopilotRunId=run-1&all=true',
     '/api/telegram-channels/channel-1/managed-posts?all=true&autopilotRunId=run-1',
@@ -183,7 +185,10 @@ describe('ResponseCacheInterceptor', () => {
     };
 
     it('keeps the template list cacheable', async () => {
-      const { getOrSet } = await run('GET', '/telegram-channel-message-templates');
+      const { getOrSet } = await run(
+        'GET',
+        '/telegram-channel-message-templates',
+      );
       expect(getOrSet).toHaveBeenCalledTimes(1);
     });
 

@@ -4,7 +4,7 @@ title: Проводки: сохранять курс при правке и пр
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 331
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-01, backend-05
@@ -36,3 +36,5 @@ estimate: 4
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-22 UTC, версия 01bccb2d85bd0fd0fa4acdf88b316f4674a976b1 (api.nexeloq.com/api/health; содержит 1e10159d8, #1171), на задеплоенном коде регрессионные dto.spec, transactions-exchange-rate.spec и transaction-investment-sync.service.spec проходят (25/25: курс 0 и отрицательный отклоняются, правка описания не меняет курс и эквивалент, связанный взнос копирует оба значения); www.nexeloq.com и groshly.nexeloq.com открываются (200); на проде записей не создавалось, тестовых данных нет; ручной сценарий на локальном стеке (100 USD при курсе 40) в этой проверке не повторялся.
