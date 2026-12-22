@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unnecessary-type-assertion -- focused Prisma read double and Jest matcher assertions */
-import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
+import { TelegramChannelCatalogListService } from './telegram-channel-catalog-list.service';
 
 const channelRow = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -71,7 +71,7 @@ function build(rows: unknown[], total = rows.length) {
   const traffic = {
     summariesForChannels: jest.fn().mockResolvedValue(new Map()),
   };
-  const service = new TelegramChannelCatalogService(
+  const service = new TelegramChannelCatalogListService(
     prisma as never,
     {} as never,
     { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
@@ -85,7 +85,7 @@ function build(rows: unknown[], total = rows.length) {
   return { service, prisma, compat, financial, booking, trend, traffic };
 }
 
-describe('TelegramChannelCatalogService.findAll (list mapping)', () => {
+describe('TelegramChannelCatalogListService.findAll (list mapping)', () => {
   it('scopes by workspace, paginates, orders and reads each relation once (no N+1)', async () => {
     const { service, prisma, compat, financial, booking, trend, traffic } =
       build([channelRow('c1'), channelRow('c2')], 12);
