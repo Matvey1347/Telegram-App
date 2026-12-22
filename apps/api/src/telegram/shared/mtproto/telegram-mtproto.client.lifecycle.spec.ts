@@ -31,8 +31,33 @@ describe('TelegramMtprotoClient lifecycle', () => {
     getDialogs: jest.fn(),
     getEntity: jest.fn(),
     getInputEntity: jest.fn(),
+    getMe: jest.fn(),
     invoke: jest.fn(),
     _getResponseMessage: jest.fn(),
+  };
+  const timeline: Array<'settled' | 'close'> = [];
+  // Every remote call settles a tick later, so closing before it finishes shows.
+  const deferred =
+    (reply: jest.Mock) =>
+    async (...args: unknown[]) => {
+      await new Promise(setImmediate);
+      try {
+        return (await reply(...args)) as unknown;
+      } finally {
+        timeline.push('settled');
+      }
+    };
+  const transport = {
+    session: remote.session,
+    _getResponseMessage: remote._getResponseMessage,
+    sendCode: deferred(remote.sendCode),
+    signInWithPassword: deferred(remote.signInWithPassword),
+    downloadProfilePhoto: deferred(remote.downloadProfilePhoto),
+    getDialogs: deferred(remote.getDialogs),
+    getEntity: deferred(remote.getEntity),
+    getInputEntity: deferred(remote.getInputEntity),
+    getMe: deferred(remote.getMe),
+    invoke: deferred(remote.invoke),
   };
   const publication = {
     ...credentials,
@@ -44,7 +69,12 @@ describe('TelegramMtprotoClient lifecycle', () => {
 
   const expectConnected = (params: object, signal?: unknown) =>
     expect(connect.mock.calls).toEqual([[params, signal, false, undefined]]);
-  const expectClosedOnce = () => expect(close.mock.calls).toEqual([[remote]]);
+  /** One close, and only after every remote call has settled. */
+  const expectClosedOnce = () => {
+    expect(close.mock.calls).toEqual([[transport]]);
+    expect(timeline.length).toBeGreaterThan(1);
+    expect(timeline.indexOf('close')).toBe(timeline.length - 1);
+  };
   const answerProfile = (signInResult?: unknown) =>
     remote.invoke.mockImplementation((request: unknown) => {
       if (request instanceof Api.auth.SignIn) return signInResult;
@@ -55,8 +85,11 @@ describe('TelegramMtprotoClient lifecycle', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    connect.mockResolvedValue(remote as never);
-    close.mockResolvedValue();
+    timeline.length = 0;
+    connect.mockResolvedValue(transport as never);
+    close.mockImplementation(async () => {
+      timeline.push('close');
+    });
     remote.session.save.mockReturnValue('saved');
     remote.downloadProfilePhoto.mockResolvedValue(null);
     remote.getEntity.mockResolvedValue({});
@@ -140,7 +173,7 @@ describe('TelegramMtprotoClient lifecycle', () => {
     });
 
     it('reads the account profile under an abortable connection', async () => {
-      Object.assign(remote, { getMe: jest.fn().mockResolvedValue(user) });
+      remote.getMe.mockResolvedValue(user);
       answerProfile();
 
       await expect(client.getMe(credentials)).resolves.toMatchObject({
@@ -213,11 +246,18 @@ describe('TelegramMtprotoClient lifecycle', () => {
       expect(remote.invoke.mock.calls).toEqual([
         [expect.any(Api.messages.SendMessage)],
       ]);
+      expect(remote.invoke.mock.calls[0]?.[0]).toMatchObject({
+        peer: {},
+        message: 'Hello',
+      });
       expectClosedOnce();
     });
 
     it('does not hold the send outcome while the connection is closing', async () => {
-      close.mockReturnValue(new Promise<void>(() => undefined));
+      close.mockImplementation(() => {
+        timeline.push('close');
+        return new Promise<void>(() => undefined);
+      });
 
       await expect(client.publishPost(publication)).resolves.toEqual(['123']);
       expectClosedOnce();
@@ -242,6 +282,7 @@ describe('TelegramMtprotoClient lifecycle', () => {
       expect(remote.invoke.mock.calls).toEqual([
         [expect.any(Api.channels.DeleteMessages)],
       ]);
+      expect(remote.invoke.mock.calls[0]?.[0]).toMatchObject({ id: [123] });
       expectClosedOnce();
     });
   });
