@@ -456,7 +456,7 @@
 | 9325 | Nexeloq | 2 | Общий компонент DraftModalScaffold (UI-5) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9326 | Nexeloq | 2 | Общий компонент DraftModalBackNavigation (UI-6) | в очереди | docs/audits/2026-12-20-structure.md | 9325 |
 | 9327 | Nexeloq | 2 | Общий компонент DatedLinkRuleEditor (UI-7) | в очереди | docs/audits/2026-12-20-structure.md | — |
-| 9328 | Nexeloq | 2 | Общий компонент MoneyDateFields (UI-8) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9328 | Nexeloq | 2 | Общий компонент MoneyDateFields (UI-8) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
 | 9329 | Nexeloq | 2 | Общий компонент EntityCardActions (UI-9) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9316 | Nexeloq | 2 | shared index: subpath exports (STRUCT-02) | в бэклоге | docs/audits/2026-12-20-structure.md STRUCT-02 | — |
 | 9317 | Nexeloq | 2 | Modal: useModalDismissal (STRUCT-11) | в бэклоге | docs/audits/2026-12-20-structure.md STRUCT-11 | — |

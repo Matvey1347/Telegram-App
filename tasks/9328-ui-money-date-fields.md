@@ -3,7 +3,7 @@ id: 9328
 title: Общий компонент MoneyDateFields (UI-8)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10540
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -21,3 +21,22 @@ estimate: 2
 Деньги/Finance: перед переносом зафиксировать тестами публичные ответы/сериализацию денежных полей, после переноса те же тесты без правок ожиданий.
 
 Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
+
+## Решение 2026-12-22: семантика не совпала, закрыто без кода
+
+Сравнение `campaign-form-modal.tsx` (сумма и дата кампании) и `PaymentEditor`
+в `ad-sales-sale-detail-editors.tsx`:
+
+| | Кампания | Платёж |
+|---|---|---|
+| Владение значением | react-hook-form, `register` + `valueAsNumber` | controlled-строка черновика, `toNumber` при сохранении |
+| Nullable и payload | `price` уходит только если конечное и > 0 | `amount` уходит всегда |
+| Валюта | из выбранного счёта, может отсутствовать | `payment.currency` черновика, меняется вместе со счётом |
+| Ввод и точность | `type="number"`, `step="0.01"` | `inputMode="decimal"`, шага нет |
+| Accessibility | отдельного `aria-label` нет | `aria-label` с валютой |
+| Дата | одна «Date», в другом ряду (с Notes и Creative), по умолчанию сегодня | пара «Paid date» + «Paid time» в часовом поясе канала, скрывается `showDateTime` |
+
+Общие примитивы (`CurrencyAmountInput`, `DateInput`) уже используются в обоих
+местах, расширять в них нечего. `MoneyDateFields` был бы обёрткой из двух
+`FormField`, где все пропсы и раскладка передаются снаружи. Код не меняется,
+поэтому новых тестов нет.
