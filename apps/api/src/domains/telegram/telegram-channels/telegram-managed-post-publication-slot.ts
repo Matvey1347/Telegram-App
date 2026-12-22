@@ -67,6 +67,7 @@ export async function assertManagedPostPublicationSlot(
       },
     },
     select: {
+      kind: true,
       time: true,
       schedule: { select: { workspace: { select: { timezone: true } } } },
     },
@@ -94,6 +95,7 @@ export async function assertManagedPostPublicationSlot(
     },
     exactSlot,
   );
+  return slot.kind;
 }
 
 async function assertManagedPostPublicationSlotVacant(

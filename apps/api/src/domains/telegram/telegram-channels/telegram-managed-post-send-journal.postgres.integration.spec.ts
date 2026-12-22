@@ -27,6 +27,7 @@ import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revisi
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { ADVERTISE_SYSTEM_GROUP_KEY } from './telegram-channels.internal';
+import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
@@ -1198,6 +1199,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     transport: 'exact' | 'LOCAL' | 'NATIVE',
     ordinaryWins: boolean,
     protectedAd = false,
+    bulkMove?: 'swap' | 'shift',
   ) {
     const scheduledAt = new Date(
       Date.UTC(new Date().getUTCFullYear() + 1, 0, 10, 7, 10),
@@ -1212,12 +1214,18 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         name: 'Editorial fixture',
         channelAssignments: { create: { workspaceId, channelId } },
         slots: {
-          create: { title: 'Reviewed slot', time: '09:10', kind: 'CONTENT' },
+          create: ['09:10', '10:10', '11:10'].map((time) => ({
+            title: time,
+            time,
+            kind: 'CONTENT',
+          })),
         },
       },
       include: { slots: true },
     });
-    const publicationSlotId = calendar.slots[0].id;
+    const slot = (time: string) =>
+      calendar.slots.find((entry) => entry.time === time)!.id;
+    const publicationSlotId = slot('09:10');
     const draft = await db.telegramManagedPost.update({
       where: { id: postId },
       data: {
@@ -1248,7 +1256,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     const accountSource = {
       sourceType: 'MTPROTO',
       sourceId: 'account',
-      permissions: { canPostMessages: true },
+      permissions: { canPostMessages: true, canDeleteMessages: true },
     };
     const botSource = {
       sourceType: 'BOT',
@@ -1286,7 +1294,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
           persistMediaUrls: () => ({ imageUrls: [], mediaItems: [] }),
         } as never,
         { restoreCustomEmojiAfterBotDelivery: jest.fn() } as never,
-        {} as never,
+        new TelegramManagedPostNativeRecoveryStore(client as never),
       );
       const publication = new TelegramManagedPostPublicationService(
         client as never,
@@ -1321,6 +1329,71 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         expectedUpdatedAt: post.updatedAt.toISOString(),
         ...overrides,
       });
+
+    if (bulkMove) {
+      sourcesForChannel.mockResolvedValue(
+        transport === 'LOCAL' ? [botSource] : [accountSource],
+      );
+      let messageId = 1006;
+      mtproto.publishPost.mockImplementation(
+        async ({ beforeSend, replacement }) => {
+          await beforeSend();
+          if (replacement) {
+            await replacement.beforeChange();
+            await replacement.afterCancel();
+          }
+          return [String(messageId++)];
+        },
+      );
+      const ten = new Date(+scheduledAt + 3_600_000).toISOString();
+      const last =
+        bulkMove === 'swap'
+          ? scheduledAt.toISOString()
+          : new Date(+scheduledAt + 7_200_000).toISOString();
+      const support = {
+        workspace: () => Promise.resolve(workspaceId),
+        invalidateTelegramChannelReadCache: jest.fn(),
+      };
+      const bulk = new TelegramManagedPostBulkService(
+        db as never,
+        { info: jest.fn(), warn: jest.fn() } as never,
+        support as never,
+        {} as never,
+        { findOne: jest.fn() } as never,
+        {} as never,
+        first.publication,
+      );
+      await schedule(first.publication, draft, { botOnly: false });
+      await schedule(first.publication, other, {
+        botOnly: false,
+        scheduledAt: ten,
+        publicationSlotId: slot('10:10'),
+      });
+      const result = await bulk.scheduleManagedPostsBatch(userId, channelId, {
+        items: [
+          { postId: draft.id, scheduledAt: ten },
+          { postId: other.id, scheduledAt: last },
+        ],
+      });
+      expect(result.results).toMatchObject([
+        { success: true },
+        { success: true },
+      ]);
+      const rows = await db.telegramManagedPost.findMany({
+        where: { workspaceId },
+        select: { id: true, scheduledAt: true, scheduleMode: true },
+      });
+      const scheduleMode = transport === 'LOCAL' ? 'LOCAL' : 'TELEGRAM_NATIVE';
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          { id: draft.id, scheduledAt: new Date(ten), scheduleMode },
+          { id: other.id, scheduledAt: new Date(last), scheduleMode },
+        ]),
+      );
+      if (transport === 'NATIVE')
+        expect(mtproto.publishPost).toHaveBeenCalledTimes(4);
+      return;
+    }
 
     if (transport !== 'exact') {
       if (protectedAd) {
@@ -1623,6 +1696,17 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     'handles slot contention when %s',
     (_scenario, transport, ordinaryWins, protectedAd) =>
       checkContentSlotContention(transport, ordinaryWins, protectedAd),
+  );
+
+  it.each([
+    ['LOCAL', 'swap'],
+    ['LOCAL', 'shift'],
+    ['NATIVE', 'swap'],
+    ['NATIVE', 'shift'],
+  ] as const)(
+    'supports bulk %s %s with stored CONTENT slots',
+    (transport, bulkMove) =>
+      checkContentSlotContention(transport, false, false, bulkMove),
   );
 
   const richOutcomes = ['accepted', 'rejected', 'ready draft'] as const;

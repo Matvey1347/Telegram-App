@@ -101,6 +101,7 @@ export class TelegramManagedPostPublisherService {
       message?: string,
     ) => void,
     autopilotBotSchedule?: AutopilotBotSchedule,
+    explicitContentSlotId?: string,
   ): Promise<
     Prisma.TelegramManagedPostGetPayload<{
       include: typeof managedPostPublisherInclude;
@@ -192,6 +193,8 @@ export class TelegramManagedPostPublisherService {
             actorUserId,
             true,
             onRescheduleProgress,
+            undefined,
+            explicitContentSlotId,
           ),
       });
     }
@@ -278,6 +281,7 @@ export class TelegramManagedPostPublisherService {
         autopilotBotSchedule,
         richPhoto,
         autopilotBotSchedule?.exactSlot ? recordRevision : undefined,
+        explicitContentSlotId,
       );
       return notifyManagedPostSchedulePersisted(scheduled, scheduleAt);
     }
@@ -467,7 +471,12 @@ export class TelegramManagedPostPublisherService {
               beforeSend: scheduleAt
                 ? async () => {
                     await this.prisma.$transaction((tx) =>
-                      admitNativeManagedPostSchedule(tx, post, scheduleAt),
+                      admitNativeManagedPostSchedule(
+                        tx,
+                        post,
+                        scheduleAt,
+                        explicitContentSlotId,
+                      ),
                     );
                     heldScheduleAdmission = true;
                   }

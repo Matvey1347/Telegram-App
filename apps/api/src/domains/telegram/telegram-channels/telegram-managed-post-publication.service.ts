@@ -78,6 +78,7 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
+    explicitContentSlotId?: string,
   ) {
     await requireNonBatchManagedPosts(this.prisma, {
       workspaceId,
@@ -93,6 +94,7 @@ export class TelegramManagedPostPublicationService {
       actorUserId,
       requireTelegramNativeSchedule,
       onRescheduleProgress,
+      explicitContentSlotId,
     );
   }
 
@@ -123,6 +125,7 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
+    explicitContentSlotId?: string,
   ) {
     try {
       return await this.telegramManagedPostPublisherService.publishManagedPost(
@@ -134,6 +137,9 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
+        ...(explicitContentSlotId
+          ? ([undefined, explicitContentSlotId] as const)
+          : []),
       );
     } catch (error) {
       if (error instanceof PublicationSlotOccupiedError) throw error;
@@ -305,16 +311,16 @@ export class TelegramManagedPostPublicationService {
         'Bot-only scheduling requires a publication slot, an explicit time offset and the reviewed draft updatedAt.',
       );
     }
-    if (dto.publicationSlotId) {
-      await assertManagedPostPublicationSlot(this.prisma, {
-        postId,
-        workspaceId,
-        channelId,
-        publicationSlotId: dto.publicationSlotId,
-        scheduledAt,
-        exactSlot,
-      });
-    }
+    const slotKind = dto.publicationSlotId
+      ? await assertManagedPostPublicationSlot(this.prisma, {
+          postId,
+          workspaceId,
+          channelId,
+          publicationSlotId: dto.publicationSlotId,
+          scheduledAt,
+          exactSlot,
+        })
+      : undefined;
     if (autopilotScheduleViaBot || exactSlot) {
       return this.telegramManagedPostPublisherService.publishManagedPost(
         workspaceId,
@@ -353,6 +359,7 @@ export class TelegramManagedPostPublicationService {
       userId,
       false,
       (stage, message) => onProgress?.({ stage, message }, 1, 1),
+      slotKind === 'CONTENT' ? dto.publicationSlotId : undefined,
     );
     return result;
   }
