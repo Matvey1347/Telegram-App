@@ -3,7 +3,7 @@ id: 1382
 title: Длинная подпись к одному фото при переводе расписания на Bot API
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 1382
 depends: [1354]
 links: https://github.com/Matvey1347/Telegram-App/issues/1382
@@ -20,3 +20,5 @@ estimate: 2
 Код влит: PR #1384. Сценарий приёмки закрыт регрессией на PostgreSQL `Rich Message restart (accepted)` в `telegram-managed-post-send-journal.postgres.integration.spec.ts`: 4096 символов, перезапуск обработчика после отмены нативной копии, один `sendRichMessage`, один ID. Повторный прогон 2026-12-22 на временной локальной базе: 5 наборов, 135 тестов, пропущенных нет.
 
 Осталась прод-приёмка проверяющим в workspace `Test` (класс публикации по `ENGINEERING_RULES.md#acceptance-local-first`).
+
+проверено: 2026-12-22 13:31 UTC, версия bdc132738dda452cbe3bf234105eeddecaddbf92 (конвертация) и ae7fd591a0187ceae6b4c8a66b8565f723cf86b6 (отправка). Workspace `Test`, канал Test 2, пост `cmxyq2ck200100cphb5fjcgtn`: нативное расписание (id 97) с одним фото и 4096 символами переведено на Bot API в 13:11, нативная копия отменена, слот 13:26 и текст сохранены, режим `RICH_MESSAGE`. Между отменой и слотом прошёл деплой (API перезапущен). Отправлено в 13:26, один подтверждённый ID `121`, в Telegram одно Rich Message с фото, началом и концом подписи. Пост удалён в приложении; сообщение 121 удалено системным ботом (приложение не удаляет опубликованный органический пост из Telegram), повторное удаление вернуло «message to delete not found».
