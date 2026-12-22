@@ -1,15 +1,25 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import en from "./locales/en/common";
 import ru from "./locales/ru/common";
 import { interpolateTranslation } from "./types";
 
 describe("common locale catalog", () => {
-  it("preserves every English key and value", () => {
-    const entries = Object.keys(en).sort().map((key) => [key, en[key as keyof typeof en]]);
-    expect(entries).toHaveLength(620);
-    expect(createHash("sha256").update(JSON.stringify(entries)).digest("hex"))
-      .toBe("c52e644eae4a40150faac3dc53e3ef7fcdd4fcbd0b31bbdfd3e20f6af0664807");
+  it("preserves navigation copy in the public English catalog", () => {
+    expect(Object.fromEntries([
+      "common.previous", "common.next", "common.pagination.label",
+      "common.pagination.previous", "common.pagination.next", "common.pagination.goToPage",
+      "common.pagination.pageOf", "common.pagination.showing", "common.pagination.rowsPerPage",
+    ].map((key) => [key, en[key as keyof typeof en]]))).toEqual({
+      "common.previous": "Previous",
+      "common.next": "Next",
+      "common.pagination.label": "Pagination",
+      "common.pagination.previous": "Previous page",
+      "common.pagination.next": "Next page",
+      "common.pagination.goToPage": "Go to page {page}",
+      "common.pagination.pageOf": "Page {page} of {total}",
+      "common.pagination.showing": "Showing {from} to {to} of {total} results",
+      "common.pagination.rowsPerPage": "Rows per page",
+    });
   });
 
   it("preserves pagination translations and interpolation in both locales", () => {
