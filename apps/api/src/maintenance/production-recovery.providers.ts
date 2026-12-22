@@ -42,6 +42,7 @@ import { TelegramManagedPostCommandService } from '../domains/telegram/telegram-
 import { TelegramManagedPostHistoryService } from '../domains/telegram/telegram-channels/telegram-managed-post-history.service';
 import { TelegramManagedPostEditTransportService } from '../domains/telegram/telegram-channels/telegram-managed-post-edit-transport.service';
 import { TelegramChannelCatalogService } from '../domains/telegram/telegram-channels/telegram-channel-catalog.service';
+import { TelegramChannelCatalogListService } from '../domains/telegram/telegram-channels/telegram-channel-catalog-list.service';
 import { TelegramChannelBookingReadService } from '../domains/telegram/telegram-channels/telegram-channel-booking-read.service';
 import { TelegramChannelAudienceTrendReadService } from '../domains/telegram/telegram-channels/telegram-channel-audience-trend-read.service';
 import { TelegramChannelTrafficAttributionService } from '../domains/telegram/telegram-channels/telegram-channel-traffic-attribution.service';
@@ -115,6 +116,7 @@ export const productionRecoveryProviders = [
   TelegramManagedPostHistoryService,
   TelegramManagedPostEditTransportService,
   TelegramChannelCatalogService,
+  TelegramChannelCatalogListService,
   TelegramChannelBookingReadService,
   TelegramChannelAudienceTrendReadService,
   TelegramChannelTrafficAttributionService,

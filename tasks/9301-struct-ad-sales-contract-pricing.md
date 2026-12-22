@@ -3,7 +3,7 @@ id: 9301
 title: Ad-sales контракт: pricing/quote (STRUCT-05)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10320
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-05
@@ -27,3 +27,4 @@ estimate: 2
 - Код: PR #1560 (коммит 7d2cb9795), на проде в деплое a1c881c45.
 - Перепроверено 2026-12-22 на `main`: тесты pricing/quote/платежей, typecheck shared, API и web, `architecture:check` проходят; все 39 объявлений контракта совпадают с прежними, 6 перенесённых реэкспортируются.
 - Тип проверки: дымовая (перенесены только типы, поведение не меняется).
+- проверено: 2026-12-22 UTC, версия c103f6e866b79e66eadb5dbf80e40f5160dcc0d5 (содержит 7d2cb9795): дымовая на проде под Test Agent в workspace Test — `POST /telegram-ad-sales/quotes/preview` по двум каналам (CPM и FIXED) вернул 201; `targetCpm`, `recommendedPrice`, `minimumPrice` — строки, `currency` USD, фиксированная цена 12.5 возвращена как "12.5" (на канале с данными). Данные не создавались, очищать нечего. UI не проверялся: перенесены только типы.

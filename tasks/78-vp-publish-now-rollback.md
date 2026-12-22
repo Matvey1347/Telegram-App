@@ -3,7 +3,7 @@ id: 78
 title: ВП: откат неудачного «Опубликовать сейчас» оставляет сообщения в каналах
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 12
 depends: []
 links: PR #101, PR #327
@@ -16,3 +16,7 @@ estimate: 3
 ### Приёмка — 2026-12-20
 
 Версия деплоя 2026-12-20 16:30 UTC: api, www и groshly health = 9cddd5fc16885cb88495f2ecc705901e21231f0c; www и groshly открываются (HTTP 200). Локально (одноразовая PostgreSQL 17 вне репо, схема через db push плюс CHECK из миграций, после прогона остановлена и удалена): cross-promotion-placement-rollback (частичный сбой, отказ удаления, повторная очистка) и send-journal.postgres зелёные; #327 (7b938cd61) — предок деплоя. Реальная отправка в два прод-канала не выполнялась (нужен второй канал и реальная публикация); принято по acceptance-local-first с имитацией Telegram.
+
+## Приёмка — 2026-12-22 (дожим старых задач)
+
+Прод, Test. publish-now ВП, где второй канал отказал (TELEGRAM_POST_IMAGE_UNAVAILABLE): job PARTIAL, план остался DRAFT с lastError, вышедший пост (cmxz6v7vj002b0cnrzfhhhpdc, сообщение 385) записан в placementPostIds и не осиротел; удаление плана удалило и сообщение из Telegram. Повторный прогон (cps6b004218fda8d6fe0fd044, сообщение 387) убран так же. Отката в job-сценарии нет намеренно (SERVER_JOBS, шаг 12а). Откат по отдельной публикации удаляет из Telegram по коду и спекам (61 тест), на проде отдельно не вызывался.
