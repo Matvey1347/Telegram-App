@@ -48,6 +48,8 @@ const BATCH_ATTEMPT_FACTOR = 2;
 const PURCHASE_STOPPERS = new Set(['AI_BUDGET_OR_QUOTA', 'AI_API_UNAVAILABLE']);
 /** A malformed plan buys no drafts. It is replaced once the provider answered every request of the batch. */
 const isSettledPlanRejection = (error: unknown, code: string) => {
+  // An unreadable reply is an answer too; a settlement that failed to save must not end the refill either.
+  if (code === 'AI_POSTING_PLANNING_OUTPUT_INVALID' || code === 'AI_SETTLEMENT_UNCERTAIN') return true;
   if (code !== 'AI_POSTING_PLAN_INVALID') return false;
   const { postingOperations: operations = [] } = error as { postingOperations?: TelegramAiPostingRunOperation[] };
   return operations.length > 0 &&
@@ -347,10 +349,12 @@ export class TelegramAiPostingAutopilotChannelService {
         const code = telegramAiPostingGenerationErrorCode(error);
         if (batchRequest > 0 || reviewOnly || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
             code !== 'AI_POSTING_TOPIC_REPETITION' && !isSettledPlanRejection(error, code))) throw error;
-        if (code === 'AI_POSTING_PLAN_INVALID') rejectedPlans++;
+        // A batch lost as a whole gets the same single replacement as a rejected plan.
+        if (code !== 'AI_POSTING_NO_DRAFTS_CREATED' && code !== 'AI_POSTING_TOPIC_REPETITION') rejectedPlans++;
         // Every draft was rejected; the caller decides whether attempts remain.
         const failures = telegramAiPostingGenerationFailures(error)
           .map(({ code }) => classifyAutopilotError(new Error(code)));
+        if (code === 'AI_SETTLEMENT_UNCERTAIN') failures.push(code);
         summary.errors.push(...failures);
         return !failures.some((failure) => PURCHASE_STOPPERS.has(failure));
       }

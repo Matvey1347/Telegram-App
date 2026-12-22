@@ -495,6 +495,18 @@ describe('AI Posting Autopilot editorial reserve', () => {
     await expect(h.run()).resolves.toMatchObject({ generated: 10, readyDrafts: 150, errors: [] });
   });
 
+  it.each<[string, () => never]>([
+    ['a settlement that could not be written', () => { throw new ServiceUnavailableException('AI_SETTLEMENT_UNCERTAIN'); }],
+    ['an unreadable planning reply', () => {
+      throw Object.assign(new BadGatewayException('AI_POSTING_PLANNING_OUTPUT_INVALID'),
+        { postingOperations: [{ stage: 'planning', status: 'FAILED', actualCost: null }] });
+    }],
+  ])('keeps filling the reserve after %s', async (_name, fail) => {
+    const h = channel({ ready: texts(140), generate: ({ count, call }) => call === 0 ? fail() : { texts: texts(count) } });
+
+    await expect(h.run()).resolves.toMatchObject({ generated: 10, readyDrafts: 150, topUpPending: false });
+  });
+
   it('returns to a due refill soon after an owner batch', async () => {
     const h = channel({ ready: texts(140), generate: ({ count }) => ({ texts: texts(count) }) });
     h.settings.findFirst.mockResolvedValue({

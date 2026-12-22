@@ -548,7 +548,7 @@ export class TelegramAiPostingImageService {
       if (error instanceof TelegramAiPostingRunStopped) throw error;
       const code = imageGatewayErrorCode(error);
       if (code === 'AI_SETTLEMENT_UNCERTAIN')
-        return { failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED', costUnknown: true };
+        return { failureCode: 'AI_SETTLEMENT_UNCERTAIN', costUnknown: true };
       if (code === 'AI_REQUEST_BUDGET_EXCEEDED' || code === 'AI_BUDGET_EXHAUSTED' || code === 'AI_AUTOMATIC_DISABLED')
         return { failureCode: code };
       return { reviewUnavailable: true };
@@ -610,7 +610,7 @@ export class TelegramAiPostingImageService {
         image: null,
         readiness: 'FAILED',
         failureCode:
-          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED'].includes(errorCode)
+          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_SETTLEMENT_UNCERTAIN'].includes(errorCode)
             ? errorCode
             : 'AI_POSTING_IMAGE_PROVIDER_FAILED',
         ...(errorCode === 'AI_SETTLEMENT_UNCERTAIN'

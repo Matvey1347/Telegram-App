@@ -863,7 +863,7 @@ describe('TelegramAiPostingImageService', () => {
 
     expect(result).toMatchObject({
       readiness: 'FAILED',
-      failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED',
+      failureCode: 'AI_SETTLEMENT_UNCERTAIN',
       costUnknown: true,
     });
     expect(result.operation).toBeUndefined();
