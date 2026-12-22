@@ -32,15 +32,18 @@ import {
 import { saveRefusal } from './cross-promotion-save-refusal';
 import type { CompletedSaveAddition } from './cross-promotion-completed-save';
 import { claimAddition } from './cross-promotion-addition-claim';
+import {
+  channelReplacement,
+  cleanupPostView,
+  json,
+  publicationReplacement,
+} from './cross-promotion-placement-mappers';
 
 export const acceptedStatuses = new Set([
   'SCHEDULED',
   'PUBLISHING',
   'PUBLISHED',
 ]);
-
-const json = <T>(value: unknown, fallback: T): T =>
-  value && typeof value === 'object' ? (value as T) : fallback;
 
 export class CrossPromotionPlanPlacementStore {
   constructor(
@@ -412,27 +415,10 @@ export class CrossPromotionPlanPlacementStore {
           },
         })
       : [];
-    const existing = new Set(posts.map(({ id: postId }) => postId));
-    const remote = posts
-      .filter(
-        (post) =>
-          post.status === 'PUBLISHED' ||
-          post.telegramMessageIds.length > 0 ||
-          post.telegramScheduledMessageIds.length > 0 ||
-          post.telegramRemoteStatus === 'AUTO_DELETED',
-      )
-      .map(({ id: postId }) => postId);
     return {
       status: row.status,
       revision: row.revision,
-      placements: linked.filter(({ managedPostId }) =>
-        existing.has(managedPostId),
-      ),
-      remotePostIds: remote,
-      /** Posts being sent right now: their outcome is not known yet. */
-      inFlightPostIds: posts
-        .filter((post) => post.status === 'PUBLISHING')
-        .map(({ id: postId }) => postId),
+      ...cleanupPostView(linked, posts),
     };
   }
 
@@ -549,27 +535,16 @@ export class CrossPromotionPlanPlacementStore {
       select: { placementPostIds: true, publicationPost: true, status: true },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
-    const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
-    const stored = row.publicationPost as CrossPromotionPlacementPost;
-    const changed = dto.publicationPost.publisherPublications?.find(
-      (item) => item.id === publicationId,
-    );
     const updated = await this.prisma.crossPromotionPlan.update({
       where: { id, workspaceId },
       data: {
-        publicationPost:
-          !status && stored.publisherPublications?.length && changed
-            ? {
-                ...stored,
-                publisherPublications: stored.publisherPublications.map(
-                  (item) => (item.id === publicationId ? changed : item),
-                ),
-              }
-            : dto.publicationPost,
-        placementPostIds: [
-          ...placements.filter((item) => item.publicationId !== publicationId),
-          ...replacements,
-        ],
+        ...publicationReplacement(
+          row,
+          publicationId,
+          dto,
+          replacements,
+          !status,
+        ),
         status: status ?? row.status,
         lastError: null,
       },
@@ -592,54 +567,17 @@ export class CrossPromotionPlanPlacementStore {
       select: { placementPostIds: true, publicationPost: true },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
-    const currentPost = json<CrossPromotionPlacementPost>(row.publicationPost, {
-      title: '',
-      text: '',
-      imageUrls: [],
-      buttonRows: [],
-    });
-    const nextPublication = dto.publicationPost.publisherPublications?.find(
-      (publication) => publication.id === publicationId,
+    const data = channelReplacement(
+      row,
+      publicationId,
+      channelId,
+      dto,
+      replacement,
     );
-    const nextPlacement = nextPublication?.placements.find(
-      (placement) => placement.telegramChannelId === channelId,
-    );
-    if (!nextPublication || !nextPlacement)
-      throw new BadRequestException('Partner-post channel placement not found');
-    const currentPublication = currentPost.publisherPublications?.find(
-      (publication) => publication.id === publicationId,
-    );
-    if (!currentPublication)
-      throw new NotFoundException('Partner post publication not found');
-    const publicationPost = {
-      ...currentPost,
-      publisherPublications: currentPost.publisherPublications?.map(
-        (publication) =>
-          publication.id !== publicationId
-            ? publication
-            : {
-                ...publication,
-                placements: publication.placements.map((placement) =>
-                  placement.telegramChannelId === channelId
-                    ? nextPlacement
-                    : placement,
-                ),
-              },
-      ),
-    };
-    const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     const updated = await this.prisma.crossPromotionPlan.update({
       where: { id },
       data: {
-        publicationPost,
-        placementPostIds: [
-          ...placements.filter(
-            (placement) =>
-              placement.publicationId !== publicationId ||
-              placement.telegramChannelId !== channelId,
-          ),
-          replacement,
-        ],
+        ...data,
         status,
         lastError: null,
       },

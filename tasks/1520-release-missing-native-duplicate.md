@@ -3,7 +3,7 @@ id: 1520
 title: Освободить будущий слот подтверждённо отсутствующего нативного дубля
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1520
 depends: [1418]
 links: https://github.com/Matvey1347/Telegram-App/issues/1520

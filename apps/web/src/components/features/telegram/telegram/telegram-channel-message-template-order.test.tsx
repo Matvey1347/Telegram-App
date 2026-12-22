@@ -23,6 +23,27 @@ const channel = (
 });
 
 describe("TelegramChannelMessageTemplateOrder", () => {
+  it("shows group icons and preserves the selected grouping mode", () => {
+    const onGroupModeChange = vi.fn();
+    render(
+      <TelegramChannelMessageTemplateOrder
+        channels={[]}
+        groupChannels={true}
+        groupMode="NETWORK"
+        groupLabels={{}}
+        groupHeaderTemplate="{{group}}"
+        onOrderChange={vi.fn()}
+        onGroupChannelsChange={vi.fn()}
+        onGroupModeChange={onGroupModeChange}
+        onGroupLabelsChange={vi.fn()}
+        onGroupHeaderTemplateChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Group channels by" }));
+    expect(screen.getAllByText("🗂️").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("option", { name: /Custom name/ }));
+    expect(onGroupModeChange).toHaveBeenCalledWith("CUSTOM");
+  });
   it("moves channels and assigns a shared topic without changing the source list", () => {
     const onOrderChange = vi.fn();
     const onGroupChannelsChange = vi.fn();
