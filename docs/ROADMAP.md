@@ -55,7 +55,7 @@
 | 154 | Nexeloq | 1 | Деньги: блокировка member-finance через $queryRaw падает на void (выплата комиссии, распределение прибыли) | проверено на проде | issue #481, PR #482; находка из задачи 144 (PR #464); apps/api/src/prisma/postgres-advisory-lock.ts | — |
 | 156 | Nexeloq | 1 | Повтор задачи 138: оптимизатор не работает — будильник не загружен, тред завершён, доля координации 62% | проверено на проде | повтор задачи 138 (PR #433); docs/agents/OPTIMIZER.md; docs/agents/COST_OPTIMIZER_PLAN.md | — |
 | 161 | Groshly | 1 | Groshly: настоящий мультиселект категорий расхода | проверено на проде | задача 45; PR #219, #111, #120, #175, #190 | — |
-| 272 | Nexeloq | 1 | Durable checkout рекламной сделки и восстановление шагов | в очереди | R262; issue #850; запрос координатора 2026-12-18 | 9265 |
+| 272 | Nexeloq | 1 | Durable checkout рекламной сделки и восстановление шагов | заблокировано: 2 раунда ревью без мержа или блокер | R262; issue #850; запрос координатора 2026-12-18; дизайн docs/adr/0002-durable-ad-sale-checkout.md ждёт одобрения владельцем | 9265 |
 | 73 | Nexeloq | 1 | Бюджет токенов на задачу и тренд расхода на сайте | проверено на проде | https://github.com/Matvey1347/Telegram-App/pull/71 | 72 |
 | 9267 | Nexeloq | 1 | Tenant isolation CRM P2: GET /telegram-crm/contacts читает чужую иконку | проверено на проде | PR #1157; аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P2); высокий приоритет | — |
 | 100 | Nexeloq | 1 | Сайт прогресса: единый список задач двух проектов, расходы по задаче и моделям, кто создал, одни и те же числа везде | проверено на проде | PR #107, #222, #269, #272, #273, #285, #387; слова владельца 2026-12-12 (скриншоты сайта и письма) | — |
@@ -271,7 +271,7 @@
 | 377 | Nexeloq | 1 | Web: внешние img в превью поста раскрывают IP зрителя (H-4) | проверено на проде | задача 356; аудит 2026-12-20: frontend H-4 | — |
 | 378 | Nexeloq | 1 | Измерения по гипотезам аудита 2026-12-20 (остаток задачи 356) | проверено на проде | задача 356; аудит 2026-12-20: frontend H-3, H-5; database; backend; security | 356 |
 | 379 | Nexeloq | 1 | Web: кнопка ремонта истории CRM не обновляет кэш (H-5) | на проде, идёт проверка агентом | задача 378; задача 356: H-5 | — |
-| 380 | Nexeloq | 1 | БД: срок хранения TEXT-квитанций CRM без границы | на проде, идёт проверка агентом | задача 378; аудит database 2026-12-20 | — |
+| 380 | Nexeloq | 1 | БД: срок хранения TEXT-квитанций CRM без границы | проверено на проде | задача 378; аудит database 2026-12-20 | — |
 | 381 | Nexeloq | 1 | Измерения: мобильный вид 390 px (H-3) и состав артефактов | на проде, идёт проверка агентом | задача 378; задача 356 | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 1375 | Nexeloq | 1 | AI Posting: сохранённый водяной знак в предпросмотре без оригинала | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1375 | 9437 |
@@ -283,8 +283,10 @@
 | 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 1414 | Nexeloq | 1 | Принять декодированный ACK отмены расписания Telegram | в работе | https://github.com/Matvey1347/Telegram-App/issues/1414 | 1381 |
 | 1418 | Nexeloq | 1 | Восстановить просроченный дубликат расписания Telegram | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1418 | 1414 |
+| 1420 | Nexeloq | 1 | Передать MTProto-сессию от CRM для операторской отмены расписания | в работе | https://github.com/Matvey1347/Telegram-App/issues/1420 | 1414 |
 | 1426 | Nexeloq | 1 | Preserve the Technique two-reaction rubric without a voting invitation | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1426 | — |
 | 1427 | Nexeloq | 1 | Schedule a reviewed AI Posting draft in an exact Bot API slot | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1427 | — |
+| 1520 | Nexeloq | 1 | Освободить будущий слот подтверждённо отсутствующего нативного дубля | в работе | https://github.com/Matvey1347/Telegram-App/issues/1520 | 1418 |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
 | 9350 | Nexeloq | 1 | Тест теории 1 — впуск 100 заявок вместо 500 | проверено на проде | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
@@ -321,7 +323,7 @@
 | 9461 | Nexeloq | 1 | Показывать аватарки в мультиселектах каналов | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
 | 9466 | Nexeloq | 1 | Сценарий E2E свежести статистики канала на мобильном | на проде, идёт проверка агентом | issue #1416 | 9358 |
 | 9470 | Nexeloq | 1 | Premium emoji in organic Bot API publication reports | на проде, идёт проверка агентом | issue #1402 | — |
-| 9472 | Nexeloq | 1 | E2E не должен отправлять регистрации на чужой localhost API | в работе | issue #1523 | — |
+| 9472 | Nexeloq | 1 | E2E не должен отправлять регистрации на чужой localhost API | проверено на проде | issue #1523 | — |
 | 9473 | Nexeloq | 1 | "Повтор задачи 7: основной и резервный бот канала нельзя назначить в приложении" | в очереди | повтор задачи 7; docs/telegram/BOT_PUBLISHING_PLAN.md (PR 11) | 7 |
 | 1412 | Nexeloq | 1 | AI Posting показывает актуальное название канала в предпросмотре | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1412 | — |
 | 263 | Nexeloq | 1 | Глобальный рефакторинг — аудит и программа без big-bang | проверено на проде | Issue #811 | — |
@@ -385,7 +387,7 @@
 | 1348 | Nexeloq | 2 | AI Posting: светлая стеклянная кромка на дневных открытках | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1348 | 9439 |
 | 1350 | Nexeloq | 2 | AI Posting: целевой запас черновиков на канал | в работе | https://github.com/Matvey1347/Telegram-App/issues/1350 | 152 |
 | 1351 | Nexeloq | 2 | AI Posting: транспорт в отчёте о планировании | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1351 | 152 |
-| 1354 | Nexeloq | 2 | Перевод собственного запланированного Telegram-поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1354 | 90 |
+| 1354 | Nexeloq | 2 | Перевод собственного запланированного Telegram-поста на Bot API | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1354 | 90 |
 | 1356 | Nexeloq | 2 | Планирование новых органических постов автопилота через Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1356 | 90 |
 | 1358 | Nexeloq | 2 | Отчёт в группу о подтверждённой органической публикации через бота | в работе | https://github.com/Matvey1347/Telegram-App/issues/1358 | 90 |
 | 1364 | Nexeloq | 2 | Статус AI Posting в карточке канала в Ресурсах | в работе | https://github.com/Matvey1347/Telegram-App/issues/1364 | 1354, 1356 |
@@ -441,7 +443,7 @@
 | 9308 | Nexeloq | 2 | Ad campaigns типы: analytics (STRUCT-12) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-12 | — |
 | 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
 | 9310 | Nexeloq | 2 | Telegram channels типы: import (STRUCT-16) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-16 | 9309 |
-| 9311 | Nexeloq | 2 | Locale en/common: navigation (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | — |
+| 9311 | Nexeloq | 2 | Locale en/common: navigation (STRUCT-18) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-18 | — |
 | 9312 | Nexeloq | 2 | Locale en/common: actions (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9311 |
 | 9313 | Nexeloq | 2 | Locale en/common: feedback (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9312 |
 | 9314 | Nexeloq | 2 | CRM runtime: чистая CrmRuntimeQueue (STRUCT-27) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-27 | — |

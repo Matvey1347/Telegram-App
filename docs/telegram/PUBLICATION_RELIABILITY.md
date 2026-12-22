@@ -168,6 +168,29 @@ same Telegram account, scheduled message ID and date, including when a stale
 queue snapshot arrives after Bot API projection cleared the local native IDs.
 The journal belongs to the channel and survives deletion of the converted post.
 
+To release a future slot held by a `MISSING` native duplicate whose identical
+content is already published, use `GET .../operator-legacy-withdrawal/missing-duplicate?publishedPostId=`.
+It requires the original sender's complete queue, a complete exact-ID lookup and
+complete history showing only the one published copy. Partial reads, claims,
+uncertain sends, ads, VP, batches, albums and inline buttons are refused. The live
+caption must carry the same link destinations, custom emoji, mentions and styles,
+and the live photo is downloaded and compared with the stored one; anything
+unreadable is refused. The comparison tolerates Telegram's re-encoding, so check
+the live photo by eye for faint edits before approving. No other published post
+or synced channel message, of any age, may have the same text, and a Telegram
+search of the whole channel for the caption's words must be complete and return
+only the known copy. A caption without words to search for is refused. Append the
+reviewed digest to `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS`, keeping existing entries
+(one malformed or empty entry disables the whole list), then POST
+`publishedPostId`, `expectedRevision` and `approvedFingerprint` to the same route.
+The operation makes no Telegram send or delete. One transaction rechecks both
+rows, retires the duplicate as `FAILED`, clears its time and slot, and records the
+proof in the withdrawal journal, which also blocks a later import of that
+scheduled ID and date. Import and retirement take the same lock for that channel
+and scheduled ID, and the import rereads the journal under it before writing, so
+an import that was already downloading media cannot recreate the row. Any change to the duplicate's row, including a sync that
+rewrites `MISSING`, invalidates the approval and needs a new preview.
+
 Missing-schedule sync compares the native schedule, sender, revision, IDs and
 unclaimed state it observed before writing. Run the compatible sync and Bot
 API workers before enabling approvals. A stale worker using an unconditional
