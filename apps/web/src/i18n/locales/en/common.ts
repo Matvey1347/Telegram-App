@@ -1,4 +1,5 @@
 import type { TranslationCatalog } from "@/i18n/types";
+import navigation from "./common-navigation";
 
 const common = {
   "scheduledTasks.inviteName": "Telegram invite links sync",
@@ -492,15 +493,7 @@ const common = {
   "common.replace": "Replace",
   "common.done": "Done",
   "common.today": "Today",
-  "common.previous": "Previous",
-  "common.next": "Next",
-  "common.pagination.label": "Pagination",
-  "common.pagination.previous": "Previous page",
-  "common.pagination.next": "Next page",
-  "common.pagination.goToPage": "Go to page {page}",
-  "common.pagination.pageOf": "Page {page} of {total}",
-  "common.pagination.showing": "Showing {from} to {to} of {total} results",
-  "common.pagination.rowsPerPage": "Rows per page",
+  ...navigation,
   "common.select": "Select",
   "common.noResults": "No results",
   "common.searching": "Searching…",
