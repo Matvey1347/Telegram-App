@@ -4,7 +4,7 @@ title: Публикация: подбор PUBLISHING без claim и мёртв�
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 358
 depends: [354]
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-02, telegram-publication-12
@@ -44,3 +44,5 @@ estimate: 2
 - Исправление влито в `main` как #1234 (5cb88f8af): при несостоявшейся записи `FAILED` `finally` ставит `deliveryClaimExpiresAt = now`, поэтому `publishDueLocallyScheduledManagedPosts` подбирает пост по ветке `PUBLISHING` + истёкший claim; мёртвые `stalePublishingCutoff` и импорт порога удалены (telegram-publication-02, -12).
 - Регрессия: `telegram-managed-post-delivery-dispatcher.service.spec.ts` (сбой записи `FAILED` → claim истекает). Прогон 2026-12-21 на `main`: dispatcher, reconciliation, due-task-schedule, due-work-predicates: 4 набора, 66 тестов, зелёные.
 - Прод: `/api/health` отвечает `ok`, `version` 4829d07 содержит 5cb88f8af; записей на проде не создавалось.
+
+проверено: 2026-12-22 UTC, версия 8cdd58e34 (содержит 5cb88f8af), /api/health и /health ok, www.nexeloq.com открывается (200), мёртвые stalePublishingCutoff и импорт порога в коде отсутствуют; записей на проде не создавалось

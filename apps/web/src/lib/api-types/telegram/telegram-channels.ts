@@ -243,26 +243,10 @@ export type {
   TelegramSyncResult,
 } from "./telegram-channel-sync-types";
 
-export type TelegramChannelImportPayload = {
-  input?: string;
-  username?: string;
-  telegramAccountId?: string;
-  acquisitionType?: "CREATED" | "PURCHASED";
-  postsSyncFrom?: string | null;
-  inviteLinksSyncFrom?: string | null;
-  purchaseTransactionId?: string | null;
-};
-
-export type TelegramChannelBatchImportResult = {
-  channels: TelegramChannel[];
-  failures: Array<{ input: string; error: string }>;
-};
-
-export type TelegramAccountChannelImportItem = {
-  telegramChannelId: string;
-  acquisitionType?: "CREATED" | "PURCHASED";
-  postsSyncFrom?: string | null;
-  inviteLinksSyncFrom?: string | null;
-};
+export type {
+  TelegramAccountChannelImportItem,
+  TelegramChannelBatchImportResult,
+  TelegramChannelImportPayload,
+} from "./telegram-channel-import-types";
 
 export type ApiErrorPayload = StructuredApiError;
