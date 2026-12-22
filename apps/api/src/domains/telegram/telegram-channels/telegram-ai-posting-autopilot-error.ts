@@ -1,4 +1,6 @@
 import { HttpException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
 
 export function classifyAutopilotError(error: unknown) {
   const response = error instanceof HttpException ? error.getResponse() : null;
@@ -15,4 +17,37 @@ export function classifyAutopilotError(error: unknown) {
   if (/TELEGRAM|PUBLISH/i.test(candidate)) return 'PUBLICATION_FAILED';
   if (/PLANNER|SLOT|SCHEDULE/i.test(candidate)) return 'PLANNING_FAILED';
   return 'AUTOPILOT_STAGE_FAILED';
+}
+
+export class CoordinatedScheduleRetry extends Error {
+  constructor(
+    readonly code: 'SLOT_CONFLICT' | 'DRAFT_CHANGED' | 'SCHEDULE_DB_BUSY',
+  ) {
+    super(code);
+  }
+}
+
+/** Only guards that rejected before the new schedule was admitted can reopen it. */
+export function coordinatedScheduleRetry(error: unknown, viaBot: boolean) {
+  if (error instanceof PublicationSlotOccupiedError)
+    return new CoordinatedScheduleRetry('SLOT_CONFLICT');
+  if (error instanceof HttpException && error.getStatus() === 400) {
+    const response = error.getResponse();
+    if (
+      response &&
+      typeof response === 'object' &&
+      'code' in response &&
+      response.code === 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING'
+    )
+      return new CoordinatedScheduleRetry('DRAFT_CHANGED');
+  }
+  // Bot-only scheduling has no remote send. A pool acquisition timeout cannot
+  // have started its local admission transaction. Native projection may follow a send.
+  if (
+    viaBot &&
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2024'
+  )
+    return new CoordinatedScheduleRetry('SCHEDULE_DB_BUSY');
+  return null;
 }

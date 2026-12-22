@@ -149,12 +149,19 @@ describe('AI Posting Autopilot channel execution', () => {
       const nativePost = { ...content('2027-01-08T15:10:00.000Z'), state: 'OCCUPIED', postId: 'native' };
       const rows = [content(morning), content(ad), { ...content(ad), kind: 'AD' },
         nativePost, content('2027-01-08T18:10:00.000Z')];
-      const intents: { postId: string; metadata: string }[] = [];
+      const intents: { id: string; postId: string; metadata: string; status: string }[] = [];
       const stage = prisma.telegramAiPostingAutopilotStage;
       stage.create.mockImplementation(({ data }) => {
-        if (data.postId) intents.push(data);
+        const id = String(intents.length);
+        if (data.postId) intents.push({ ...data, id });
+        return { id };
       });
-      Object.assign(stage, { findMany: jest.fn(async () => intents) });
+      Object.assign(stage, {
+        findMany: jest.fn(() => Promise.resolve(intents.filter(({ status }) => status === 'PENDING'))),
+        update: jest.fn(({ where, data }) => {
+          Object.assign(intents.find(({ id }) => id === where.id)!, data);
+        }),
+      });
       calendar.occurrencesByChannels.mockResolvedValue({ channel: rows });
       const window = { start: new Date('2027-01-07T22:00:00Z'), end: new Date('2027-01-30T22:00:00Z') };
 
@@ -197,12 +204,19 @@ describe('AI Posting Autopilot channel execution', () => {
       publication.scheduleManagedPost.mockRejectedValueOnce(outcome === 'inline buttons'
         ? new AutopilotInlineButtonsRejected()
         : new Error('Uncertain schedule admission'));
-      const intents: { postId: string; metadata: string }[] = [];
+      const intents: { id: string; postId: string; metadata: string; status: string }[] = [];
       const stage = prisma.telegramAiPostingAutopilotStage;
       stage.create.mockImplementation(({ data }) => {
-        if (data.postId) intents.push(data);
+        const id = String(intents.length);
+        if (data.postId) intents.push({ ...data, id });
+        return { id };
       });
-      Object.assign(stage, { findMany: jest.fn(async () => intents) });
+      Object.assign(stage, {
+        findMany: jest.fn(() => Promise.resolve(intents.filter(({ status }) => status === 'PENDING'))),
+        update: jest.fn(({ where, data }) => {
+          Object.assign(intents.find(({ id }) => id === where.id)!, data);
+        }),
+      });
 
       const result = await service.run('workspace', 'channel', 'batch', 'owner', {
         start: new Date(), end: new Date(future(2)),

@@ -9,7 +9,10 @@ import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
-import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import {
+  classifyAutopilotError,
+  CoordinatedScheduleRetry,
+} from './telegram-ai-posting-autopilot-error';
 import {
   COORDINATED_SLOT_INTENT,
   TelegramAiPostingAutopilotChannelService,
@@ -29,6 +32,7 @@ function coordinatedRetryAt(startedAt: Date) {
 }
 
 function isTransientChannelFailure(error: unknown) {
+  if (error instanceof CoordinatedScheduleRetry) return true;
   if (error instanceof HttpException)
     return [502, 503, 504].includes(error.getStatus());
   const code = error instanceof Error && 'code' in error ? error.code : null;
@@ -90,9 +94,10 @@ export class TelegramAiPostingCoordinatedService {
     return this.config.forceStockOnly;
   }
 
+  // Valid batches share the existing channel lease with ordinary Autopilot.
   get scope() {
     const scope = this.config.scope;
-    return scope
+    return scope && !this.config.dates
       ? {
           workspaceId: scope.workspaceId,
           telegramChannelId: { in: scope.channelIds },
@@ -305,12 +310,6 @@ export class TelegramAiPostingCoordinatedService {
           data: {
             autopilotLeaseOwner: null,
             autopilotLeaseExpiresAt: null,
-            autopilotNextRunAt: window.nextStart,
-            autopilotLastRunAt: new Date(),
-            autopilotLastStatus: result.status,
-            autopilotLastSummary: result,
-            autopilotLastError: result.errors.join('; ').slice(0, 1000) || null,
-            autopilotRetryOfRunId: null,
           },
         });
         if (!released.count) throw new Error('AI_POSTING_AUTOPILOT_LEASE_LOST');
@@ -337,7 +336,9 @@ export class TelegramAiPostingCoordinatedService {
             workspaceId,
             channelId,
             runId,
-            classifyAutopilotError(error),
+            error instanceof CoordinatedScheduleRetry
+              ? error.code
+              : classifyAutopilotError(error),
           );
       await this.prisma.$transaction(async (tx) => {
         const released = await tx.telegramAiPostingSettings.updateMany({
@@ -363,7 +364,7 @@ export class TelegramAiPostingCoordinatedService {
     error: string,
   ) {
     const intents = await this.prisma.telegramAiPostingAutopilotStage.findMany({
-      where: { runId, stage: COORDINATED_SLOT_INTENT },
+      where: { runId, stage: COORDINATED_SLOT_INTENT, status: 'PENDING' },
       select: { postId: true, metadata: true },
     });
     const postIds = [
