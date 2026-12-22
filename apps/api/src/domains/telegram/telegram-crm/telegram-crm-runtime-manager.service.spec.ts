@@ -602,6 +602,25 @@ describe('TelegramCrmRuntimeManager', () => {
     await manager.onApplicationShutdown();
   });
 
+  it('characterization: a failed batch is restored at the queue head and global budget is released on shutdown', async () => {
+    jest.useFakeTimers();
+    const { manager, batchStore, push } = queueHarness();
+    batchStore.applyUpdates.mockRejectedValueOnce(new Error('db down'));
+    await manager.onApplicationBootstrap();
+    for (let i = 0; i < 3; i += 1) push(activity(i));
+    await jest.advanceTimersByTimeAsync(50);
+    const first = batchStore.applyUpdates.mock.calls[0][0] as {
+      updates: unknown[];
+    };
+    expect(first.updates).toEqual([activity(0), activity(1), activity(2)]);
+    const internal = manager as unknown as {
+      accounts: Map<string, { queue: { length: number } }>;
+    };
+    expect(internal.accounts.get('account-1')?.queue.length).toBe(3);
+    await manager.onApplicationShutdown();
+    expect(internal.accounts.size).toBe(0);
+  });
+
   it('marks a revoked session as error, closes it, and records a failure marker', async () => {
     let onError: ((error: Error) => void) | undefined;
     const revoked = { ...account, status: 'error' };

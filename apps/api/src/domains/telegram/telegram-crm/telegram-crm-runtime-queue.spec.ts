@@ -19,6 +19,15 @@ describe('CrmRuntimeQueue', () => {
     expect(counter.total).toBe(0);
   });
 
+  it('drain returns everything in order and releases the budget', () => {
+    const counter = { total: 0 };
+    const q = new CrmRuntimeQueue(limits, counter);
+    for (let i = 0; i < 4; i += 1) q.enqueue(upd(i));
+    expect(q.drain()).toEqual([upd(0), upd(1), upd(2), upd(3)]);
+    expect(q.length).toBe(0);
+    expect(counter.total).toBe(0);
+  });
+
   it('overflows at the account limit without mutating', () => {
     const counter = { total: 0 };
     const q = new CrmRuntimeQueue(limits, counter);
