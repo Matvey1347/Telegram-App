@@ -1,4 +1,5 @@
 import { scheduledCancellationSnapshot } from './telegram-scheduled-cancellation-identity';
+import { hasTelegramMessageMedia } from './telegram-message-media';
 import {
   assertScheduledCancellationAck,
   assertOperatorScheduledWithdrawalAck,
@@ -768,7 +769,7 @@ export class TelegramMtprotoPublicationTransport {
       ),
       date: this.context.toTelegramDate(message.date)?.toISOString() ?? null,
       isScheduled,
-      hasMedia: Boolean(message.media),
+      hasMedia: hasTelegramMessageMedia(message.media),
       mediaKind: message.media?.className
         ? String(message.media.className)
         : null,

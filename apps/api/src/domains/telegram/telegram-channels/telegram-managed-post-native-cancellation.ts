@@ -233,7 +233,7 @@ export async function cancelNativeManagedPost(
         return date && Math.floor(new Date(date).getTime() / 1000) === planned;
       })
     ) {
-      throw new Error(
+      throw new ConflictException(
         'The original Telegram schedule could not be verified. Reconcile before cancellation.',
       );
     }
