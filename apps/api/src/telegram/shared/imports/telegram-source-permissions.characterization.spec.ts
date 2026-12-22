@@ -1,0 +1,145 @@
+import { TelegramChannelSourceRole, TelegramSourceType } from '@prisma/client';
+import { TelegramSourceAccessService } from './telegram-source-access.service';
+
+const none = {
+  canPostMessages: false,
+  canEditMessages: false,
+  canDeleteMessages: false,
+  canInviteUsers: false,
+  canManageInviteLinks: false,
+  canViewStats: false,
+};
+const all = {
+  canPostMessages: true,
+  canEditMessages: true,
+  canDeleteMessages: true,
+  canInviteUsers: true,
+  canManageInviteLinks: true,
+  canViewStats: true,
+};
+
+describe('source permission normalization', () => {
+  const service = new TelegramSourceAccessService({} as never);
+
+  it.each([
+    [null, TelegramChannelSourceRole.UNKNOWN, none],
+    [undefined, TelegramChannelSourceRole.UNKNOWN, none],
+    [
+      { isCreator: true, canViewStats: false },
+      TelegramChannelSourceRole.OWNER,
+      { ...all, canViewStats: false },
+    ],
+    [
+      { adminRights: {} },
+      TelegramChannelSourceRole.ADMIN,
+      { ...none, canViewStats: true },
+    ],
+    [
+      {
+        adminRights: {
+          postMessages: true,
+          deleteMessages: true,
+          inviteUsers: true,
+        },
+        canViewStats: false,
+      },
+      TelegramChannelSourceRole.ADMIN,
+      {
+        ...none,
+        canPostMessages: true,
+        canDeleteMessages: true,
+        canInviteUsers: true,
+        canManageInviteLinks: true,
+      },
+    ],
+    [
+      { postMessages: true, can_view_stats: true },
+      TelegramChannelSourceRole.UNKNOWN,
+      none,
+    ],
+  ])('normalizes MTProto input %#', (raw, role, permissions) => {
+    expect(service.normalizeMtprotoPermissions(raw)).toEqual({
+      role,
+      permissions,
+    });
+  });
+
+  it.each([
+    [null, TelegramChannelSourceRole.UNKNOWN, none],
+    [undefined, TelegramChannelSourceRole.UNKNOWN, none],
+    [
+      { status: 'CREATOR' },
+      TelegramChannelSourceRole.OWNER,
+      { ...all, canViewStats: false },
+    ],
+    [
+      {
+        status: 'Administrator',
+        can_post_messages: true,
+        can_edit_messages: true,
+        can_delete_messages: true,
+        can_invite_users: true,
+      },
+      TelegramChannelSourceRole.ADMIN,
+      { ...all, canViewStats: false },
+    ],
+    [{ status: 'member' }, TelegramChannelSourceRole.MEMBER, none],
+    [
+      { status: 'left', canPostMessages: true, canViewStats: true },
+      TelegramChannelSourceRole.UNKNOWN,
+      none,
+    ],
+  ])('normalizes bot input %#', (raw, role, permissions) => {
+    expect(service.normalizeBotPermissions(raw)).toEqual({ role, permissions });
+  });
+
+  it('scopes source and integration lookups to each requested workspace', async () => {
+    const prisma = {
+      telegramChannelSourceAccess: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      telegramBotIntegration: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramUserAccountIntegration: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    const scopedService = new TelegramSourceAccessService(prisma as never);
+    for (const workspaceId of ['workspace-a', 'workspace-b']) {
+      await expect(
+        scopedService.sourcesForChannel(workspaceId, 'channel'),
+      ).resolves.toEqual([]);
+      await expect(
+        scopedService.channelsForSource(
+          workspaceId,
+          'source',
+          TelegramSourceType.BOT,
+        ),
+      ).resolves.toEqual([]);
+    }
+    for (const [index, workspaceId] of [
+      'workspace-a',
+      'workspace-b',
+    ].entries()) {
+      expect(
+        prisma.telegramChannelSourceAccess.findMany.mock.calls[index * 2][0]
+          .where,
+      ).toEqual({ workspaceId, channelId: 'channel' });
+      expect(
+        prisma.telegramChannelSourceAccess.findMany.mock.calls[index * 2 + 1][0]
+          .where,
+      ).toEqual({
+        workspaceId,
+        sourceId: 'source',
+        sourceType: TelegramSourceType.BOT,
+      });
+      expect(
+        prisma.telegramBotIntegration.findMany.mock.calls[index][0].where
+          .workspaceId,
+      ).toBe(workspaceId);
+      expect(
+        prisma.telegramUserAccountIntegration.findMany.mock.calls[index][0]
+          .where.workspaceId,
+      ).toBe(workspaceId);
+    }
+  });
+});
