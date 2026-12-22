@@ -6,6 +6,11 @@ import type { TelegramAdSaleReturnType } from "./telegram-ad-sales";
 import type { DisplayMoney } from "./display-money";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
+export type {
+  CrmAnalyticsPoint,
+  CrmAnalyticsSummary,
+} from "./telegram-crm-analytics";
+
 export const CRM_FORWARD_PRESENTATION_VERSION = 3;
 
 export type CrmForwardSource = {
@@ -326,27 +331,6 @@ export type CrmContactExport = {
     trackingEndsAt: string | null;
     createdAt: string;
   }>;
-};
-
-export type CrmAnalyticsPoint = {
-  date: string;
-  allClients: number;
-  taggedClients: number;
-  untaggedClients: number;
-  buyers: number;
-  conversionRate: number;
-};
-
-export type CrmAnalyticsSummary = {
-  allClients: number;
-  taggedClients: number;
-  untaggedClients: number;
-  buyers: number;
-  conversionRate: number;
-  averagePaidOrderValue: string;
-  currency: string;
-  displayAveragePaidOrderValue?: DisplayMoney;
-  points: CrmAnalyticsPoint[];
 };
 
 export type CrmPeer = {
