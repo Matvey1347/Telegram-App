@@ -9,6 +9,7 @@ describe("TelegramChannelsHeaderActions", () => {
         tab="accounts"
         hasChannels={false}
         canConnectAccount={false}
+        canCreateChannels
         onCreateNetwork={vi.fn()}
         onConnectAccount={vi.fn()}
         onSyncAll={vi.fn()}
@@ -27,6 +28,7 @@ describe("TelegramChannelsHeaderActions", () => {
         tab="channels"
         hasChannels
         canConnectAccount
+        canCreateChannels
         onCreateNetwork={vi.fn()}
         onConnectAccount={vi.fn()}
         onSyncAll={vi.fn()}

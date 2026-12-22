@@ -224,4 +224,56 @@ describe("MutualPromotionParticipantsEditor", () => {
       bulkExpense: { ...noBulkExpense, enabled: true },
     });
   });
+
+  it("shows the account currency next to the participation and total expense amounts", () => {
+    const onChange = vi.fn();
+    const account = { id: "acc-1", name: "Main", currency: "PLN" } as Account;
+    const participant = {
+      channelId: "channel-1",
+      role: "PAID" as const,
+      inviteLinkId: "link-1",
+      accountId: "acc-1",
+      amount: "",
+    };
+    const { rerender } = render(
+      <MutualPromotionParticipantsEditor
+        channels={[channel]}
+        accounts={[account]}
+        participants={[participant]}
+        bulkExpense={noBulkExpense}
+        inviteLinks={[]}
+        inviteLinksLoading={false}
+        onChange={onChange}
+      />,
+    );
+
+    expect(screen.getByPlaceholderText("0.00").parentElement?.textContent).toBe(
+      "PLN",
+    );
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "12.5" },
+    });
+    expect(onChange).toHaveBeenLastCalledWith({
+      participants: [expect.objectContaining({ amount: "12.5" })],
+      bulkExpense: noBulkExpense,
+    });
+
+    rerender(
+      <MutualPromotionParticipantsEditor
+        channels={[channel]}
+        accounts={[account]}
+        participants={[{ ...participant, role: "PUBLISHER" }]}
+        bulkExpense={{ enabled: true, accountId: "acc-1", totalAmount: "30" }}
+        inviteLinks={[]}
+        inviteLinksLoading={false}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByPlaceholderText("0.00").parentElement?.textContent).toBe(
+      "PLN",
+    );
+    expect((screen.getByPlaceholderText("0.00") as HTMLInputElement).value).toBe(
+      "30",
+    );
+  });
 });
