@@ -7,7 +7,7 @@ const { createRequire } = require('node:module');
 const { randomBytes } = require('node:crypto');
 const assert = require('node:assert/strict');
 const { existsSync } = require('node:fs');
-const { assertOwnedApi, e2eApiBase, allowedLoopbackOrigins } = require('./api-guard.cjs');
+const { verifiedLoopbackOrigins, guardBrowserContext, e2eApiBase } = require('./api-guard.cjs');
 const root = process.cwd();
 
 // Loaded after the API ownership check so a refused run touches nothing else.
@@ -82,7 +82,7 @@ async function chooseDate(page, trigger, iso) {
 async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = true } = {}) {
   const marker = 'e2e-' + name + '-' + randomBytes(3).toString('hex');
   databaseUrl();
-  assertOwnedApi(); // fail closed before any registration or database access
+  const allowedOrigins = verifiedLoopbackOrigins(); // fail closed before any registration or database access
   const { chromium, PrismaClient, PrismaPg } = dependencies();
   let browser, workspaceId;
   const blockedRequests = [];
@@ -125,17 +125,9 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   await context.addInitScript((workspaceId) => {
     localStorage.setItem('selected-workspace-id', workspaceId);
   }, workspaceId);
-  // Only the E2E API/web/Groshly origins are reachable; any other loopback
-  // origin (a foreign local API) is aborted and fails the scenario at cleanup.
-  const allowedOrigins = allowedLoopbackOrigins();
-  await context.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    if (['data:', 'blob:'].includes(url.protocol)) return route.continue();
-    if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return route.abort();
-    if (allowedOrigins.has(url.origin)) return route.continue();
-    blockedRequests.push(route.request().method() + ' ' + url.origin);
-    return route.abort();
-  });
+  // Only verified E2E origins are reachable, `/api` only on the API origin; anything
+  // else is aborted and fails the scenario at cleanup.
+  await guardBrowserContext(context, { origins: allowedOrigins, apiOrigin: new URL(API).origin, blocked: blockedRequests });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
 

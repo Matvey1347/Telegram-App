@@ -37,8 +37,12 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
   sent). A foreign server on the port, a missing owner or a missing `lsof` fails
   the run before any mutation. `stack.mjs` also requires the web build to embed
   exactly `http://localhost:<E2E_API_PORT>/api` (another port, `127.0.0.1`, or no
-  baked URL is refused), and the scenario browser aborts any request to another
-  local origin and fails the scenario. Run scenarios only through `pnpm test:e2e`, not `run.cjs`
+  baked URL is refused). The scenario browser only reaches origins of servers the
+  stack started and verified by pid (API, web, and Groshly only when the run
+  includes a Groshly scenario); `/api` paths only on the API origin (a scenario's
+  own `page.route` proxy to the API, like the Groshly finance proxy, runs first).
+  Any other local request, including same-origin `/api` on the web port, is
+  aborted and fails the scenario, whatever the web bundle contains. Run scenarios only through `pnpm test:e2e`, not `run.cjs`
   directly. Tests: `node --test scripts/qa/e2e/*.test.mjs` (part of `test:tooling`).
 - `run.cjs` runs each `scenarios/*.cjs` in its own synthetic workspace: unique
   marker `e2e-<slug>-<hex>`, offline channel fixtures (autosync off, dormant

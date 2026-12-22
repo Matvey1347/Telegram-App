@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 
-const { e2eApiPort, assertOwnedApi, assertWebBuiltForApi } = createRequire(import.meta.url)('./lib/api-guard.cjs');
+const { e2eApiPort, verifiedLoopbackOrigins, assertWebBuiltForApi } = createRequire(import.meta.url)('./lib/api-guard.cjs');
 
 const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const databaseUrl = process.env.E2E_DATABASE_URL;
@@ -81,24 +81,26 @@ try {
       BOT_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
     },
   });
-  start('web', process.execPath, [join(root, 'apps/web/node_modules/next/dist/bin/next'), 'start', '-p', webPort], {
+  const web = start('web', process.execPath, [join(root, 'apps/web/node_modules/next/dist/bin/next'), 'start', '-p', webPort], {
     cwd: join(root, 'apps/web'),
     env: { PATH: process.env.PATH, NEXT_PUBLIC_API_URL: 'http://localhost:' + apiPort + '/api', NEXT_TELEMETRY_DISABLED: '1' },
   });
   await waitFor('http://localhost:' + apiPort + '/api/health', 'API');
-  // The ready answer must come from our own API process, not a foreign server on the port.
-  const apiEnv = { E2E_API_PORT: String(apiPort), E2E_API_PID: String(api.pid) };
-  assertOwnedApi(apiEnv);
   await waitFor('http://localhost:' + webPort, 'web');
+  // Pids of the servers this stack started; Groshly only when it runs (partial runs).
+  const ownedEnv = { E2E_API_PORT: String(apiPort), E2E_API_PID: String(api.pid), E2E_WEB_PORT: webPort, E2E_WEB_PID: String(web.pid), E2E_GROSHLY_PORT: groshlyPort };
   if (needsGroshly) {
     const groshlyWeb = join(root, 'apps/standalone/finance/web');
-    start('groshly', process.execPath, [join(groshlyWeb, 'node_modules/next/dist/bin/next'), 'start', '-p', groshlyPort], {
+    const groshly = start('groshly', process.execPath, [join(groshlyWeb, 'node_modules/next/dist/bin/next'), 'start', '-p', groshlyPort], {
       cwd: groshlyWeb,
       env: { PATH: process.env.PATH, NEXT_TELEMETRY_DISABLED: '1' },
     });
     await waitFor('http://localhost:' + groshlyPort + '/health', 'Groshly');
+    ownedEnv.E2E_GROSHLY_PID = String(groshly.pid);
   }
-  const run = spawn(process.execPath, [process.env.E2E_RUNNER ?? join(root, 'scripts/qa/e2e/run.cjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: process.env.HOME, E2E_DATABASE_URL: databaseUrl, ...apiEnv, E2E_DEBUG: process.env.E2E_DEBUG, E2E_WEB_PORT: webPort, E2E_GROSHLY_PORT: groshlyPort, QA_CHROMIUM_EXECUTABLE: process.env.QA_CHROMIUM_EXECUTABLE } });
+  // Ready answers must come from our own processes, not foreign servers on these ports.
+  verifiedLoopbackOrigins(ownedEnv);
+  const run = spawn(process.execPath, [process.env.E2E_RUNNER ?? join(root, 'scripts/qa/e2e/run.cjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: process.env.HOME, E2E_DATABASE_URL: databaseUrl, ...ownedEnv, E2E_DEBUG: process.env.E2E_DEBUG, QA_CHROMIUM_EXECUTABLE: process.env.QA_CHROMIUM_EXECUTABLE } });
   code = await new Promise((done) => run.on('exit', (value) => done(value ?? 1)));
 } catch (error) {
   console.error(String(error.message));

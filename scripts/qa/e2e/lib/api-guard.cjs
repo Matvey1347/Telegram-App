@@ -32,21 +32,42 @@ function listenerPids(port) {
   }
 }
 
+function assertOwnedListener(label, port, pidValue, listeners) {
+  if (!/^[1-9]\d*$/.test(pidValue ?? '')) {
+    throw new Error('The ' + label + ' pid is not set; run the scenarios through `pnpm test:e2e` so it is started and owned by the E2E stack.');
+  }
+  const owner = Number(pidValue);
+  const pids = listeners(port);
+  if (!pids.length) throw new Error('Nothing listens on ' + label + ' port ' + port + '; refusing to continue.');
+  if (pids.some((pid) => pid !== owner)) {
+    throw new Error('Port ' + port + ' is served by a process that is not the ' + label + ' (pid ' + owner + '); refusing to continue. Stop the other server or choose another port.');
+  }
+}
+
 /**
  * Throws unless every listener on the E2E API port is the API process the E2E
  * stack started (`E2E_API_PID`). Call before any mutation.
  */
 function assertOwnedApi(env = process.env, { listeners = listenerPids } = {}) {
-  const port = e2eApiPort(env);
-  if (!/^[1-9]\d*$/.test(env.E2E_API_PID ?? '')) {
-    throw new Error('E2E_API_PID is not set; run the scenarios through `pnpm test:e2e` so the API is started and owned by the E2E stack.');
+  assertOwnedListener('E2E API', e2eApiPort(env), env.E2E_API_PID, listeners);
+}
+
+/**
+ * Verifies every local server a scenario browser may use and returns their
+ * origins. API and web are always required; Groshly only when the stack started
+ * it (`E2E_GROSHLY_PID`), so a partial run never trusts whatever holds its port.
+ */
+function verifiedLoopbackOrigins(env = process.env, { listeners = listenerPids } = {}) {
+  assertOwnedApi(env, { listeners });
+  const webPort = Number(env.E2E_WEB_PORT ?? '3000');
+  assertOwnedListener('E2E web', webPort, env.E2E_WEB_PID, listeners);
+  const origins = new Set([e2eApiBase(env).replace(/\/api$/, ''), 'http://localhost:' + webPort]);
+  if (env.E2E_GROSHLY_PID) {
+    const port = Number(env.E2E_GROSHLY_PORT ?? '3001');
+    assertOwnedListener('E2E Groshly', port, env.E2E_GROSHLY_PID, listeners);
+    origins.add('http://localhost:' + port);
   }
-  const owner = Number(env.E2E_API_PID);
-  const pids = listeners(port);
-  if (!pids.length) throw new Error('Nothing listens on E2E API port ' + port + '; refusing to send registrations.');
-  if (pids.some((pid) => pid !== owner)) {
-    throw new Error('Port ' + port + ' is served by a process that is not the E2E API (pid ' + owner + '); refusing to send registrations. Stop the other server or set E2E_API_PORT.');
-  }
+  return origins;
 }
 
 function* files(dir) {
@@ -80,17 +101,28 @@ function assertWebBuiltForApi(webDir, port) {
   if (!found.has(expected)) throw new Error('Cannot confirm that apps/web was built for ' + expected + '; rebuild it with NEXT_PUBLIC_API_URL=' + expected + '.');
 }
 
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'];
+const isApiPath = (pathname) => /^\/api(\/|$)/.test(pathname);
+
 /**
- * Browser traffic guard: origins a scenario page may reach on loopback. Any
- * other loopback origin (a different API port, `127.0.0.1` spelling) is a
- * foreign server and must be aborted, never forwarded.
+ * Routes every request of a scenario browser context. Allowed: data/blob URLs
+ * and verified E2E origins; `/api` paths only on the verified API origin. Any
+ * other loopback request (a foreign server, another API spelling or port, or
+ * same-origin `/api` on the web/Groshly host) is aborted and recorded in
+ * `blocked`, so a wrong API never receives it whatever the bundle contains.
+ * Scenario `page.route` handlers (e.g. the Groshly finance proxy, which
+ * forwards to the verified API) run before this context route.
  */
-function allowedLoopbackOrigins(env = process.env) {
-  return new Set([
-    e2eApiBase(env).replace(/\/api$/, ''),
-    'http://localhost:' + (env.E2E_WEB_PORT ?? '3000'),
-    'http://localhost:' + (env.E2E_GROSHLY_PORT ?? '3001'),
-  ]);
+async function guardBrowserContext(context, { origins, apiOrigin, blocked }) {
+  await context.route('**/*', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (['data:', 'blob:'].includes(url.protocol)) return route.continue();
+    if (!LOOPBACK_HOSTS.includes(url.hostname)) return route.abort();
+    if (origins.has(url.origin) && (!isApiPath(url.pathname) || url.origin === apiOrigin)) return route.continue();
+    blocked.push(request.method() + ' ' + url.origin + url.pathname);
+    return route.abort();
+  });
 }
 
-module.exports = { DEFAULT_E2E_API_PORT, e2eApiPort, e2eApiBase, listenerPids, assertOwnedApi, assertWebBuiltForApi, allowedLoopbackOrigins };
+module.exports = { DEFAULT_E2E_API_PORT, e2eApiPort, e2eApiBase, listenerPids, assertOwnedApi, verifiedLoopbackOrigins, guardBrowserContext, assertWebBuiltForApi };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -44,7 +44,7 @@ test('refuses when any extra listener shares the port or nothing listens', () =>
   const env = { E2E_API_PORT: '4999', E2E_API_PID: '111' };
   assert.throws(() => guard.assertOwnedApi(env, { listeners: () => [111, 222] }), /not the E2E API/);
   assert.throws(() => guard.assertOwnedApi(env, { listeners: () => [] }), /Nothing listens/);
-  assert.throws(() => guard.assertOwnedApi({ E2E_API_PORT: '4999' }, { listeners: () => [111] }), /E2E_API_PID is not set/);
+  assert.throws(() => guard.assertOwnedApi({ E2E_API_PORT: '4999' }, { listeners: () => [111] }), /E2E API pid is not set/);
 });
 
 /** Runs `openScenario` in an async child so this process keeps serving the foreign API. */
@@ -95,10 +95,85 @@ test('web build must be confirmed for exactly the E2E API URL', () => {
   assert.throws(() => guard.assertWebBuiltForApi(join(web, 'missing'), 4000), /not built/);
 });
 
-test('browser may reach only the E2E API, web and Groshly origins', () => {
-  const origins = guard.allowedLoopbackOrigins({ E2E_API_PORT: '4310', E2E_WEB_PORT: '3100' });
-  assert.deepEqual([...origins].sort(), ['http://localhost:3001', 'http://localhost:3100', 'http://localhost:4310']);
-  assert.ok(!origins.has('http://127.0.0.1:4310') && !origins.has('http://localhost:4000'));
+const owned = { E2E_API_PORT: '4310', E2E_API_PID: '11', E2E_WEB_PORT: '3100', E2E_WEB_PID: '12', E2E_GROSHLY_PORT: '3101' };
+const byPort = { 4310: [11], 3100: [12], 3101: [13] };
+const listeners = (port) => byPort[port] ?? [];
+
+test('partial run: Groshly origin is trusted only when the stack started and owns it', () => {
+  // A foreign process holds the Groshly port, but the stack did not start Groshly.
+  const partial = guard.verifiedLoopbackOrigins(owned, { listeners });
+  assert.deepEqual([...partial].sort(), ['http://localhost:3100', 'http://localhost:4310']);
+  const full = guard.verifiedLoopbackOrigins({ ...owned, E2E_GROSHLY_PID: '13' }, { listeners });
+  assert.ok(full.has('http://localhost:3101'));
+  assert.throws(() => guard.verifiedLoopbackOrigins({ ...owned, E2E_GROSHLY_PID: '99' }, { listeners }), /not the E2E Groshly/);
+  assert.throws(() => guard.verifiedLoopbackOrigins({ ...owned, E2E_WEB_PID: undefined }, { listeners }), /E2E web pid is not set/);
+  assert.throws(() => guard.verifiedLoopbackOrigins({ ...owned, E2E_WEB_PID: '99' }, { listeners }), /not the E2E web/);
+});
+
+function chromeExecutable() {
+  return [process.env.QA_CHROMIUM_EXECUTABLE, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => path && existsSync(path));
+}
+
+/** Local server that records every request; `page` serves the HTML the browser loads. */
+async function recorder(page = false) {
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push(request.method + ' ' + request.url);
+    response.setHeader('access-control-allow-origin', '*');
+    response.setHeader('content-type', page ? 'text/html' : 'application/json');
+    response.statusCode = 200;
+    response.end(page ? '<!doctype html><title>e2e</title>' : '{}');
+  });
+  servers.push(server);
+  await new Promise((done) => server.listen(0, done));
+  return { port: server.address().port, requests };
+}
+
+test('real browser: requests to a wrong API, same-origin /api and an unstarted Groshly are blocked; allowed ones still go through', async (t) => {
+  const executablePath = chromeExecutable();
+  if (!executablePath) return t.skip('No Chrome found (set QA_CHROMIUM_EXECUTABLE); CI has /usr/bin/google-chrome.');
+  const { chromium } = createRequire(join(root, 'package.json'))('playwright-core');
+  const [web, api, foreign, groshly] = [await recorder(true), await recorder(), await recorder(), await recorder(true)];
+  const webOrigin = 'http://localhost:' + web.port;
+  const apiOrigin = 'http://localhost:' + api.port;
+  const send = (page, url, path = '/api/auth/register') => page.evaluate(
+    (target) => fetch(target, { method: 'POST', mode: 'no-cors', body: 'x' }).then(() => 'sent', () => 'blocked'), url + path);
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    // Async positive control: with no guard the very same browser request reaches the foreign recorder.
+    const open = await browser.newContext();
+    const openPage = await open.newPage();
+    await openPage.goto(webOrigin);
+    assert.equal(await send(openPage, 'http://localhost:' + foreign.port), 'sent');
+    assert.deepEqual(foreign.requests, ['POST /api/auth/register']);
+    foreign.requests.length = 0;
+    web.requests.length = 0;
+    await open.close();
+
+    const blocked = [];
+    const context = await browser.newContext();
+    // Partial run: only web and API are verified; Groshly is not among the origins.
+    await guard.guardBrowserContext(context, { origins: new Set([webOrigin, apiOrigin]), apiOrigin, blocked });
+    // A scenario's own proxy to the verified API (like the Groshly finance proxy) runs before the guard.
+    const page = await context.newPage();
+    await page.route(webOrigin + '/api/finance-bots/**', (route) => route.fulfill({ status: 200, body: 'proxied' }));
+    await page.goto(webOrigin);
+    web.requests.length = 0;
+    assert.equal(await send(page, 'http://localhost:' + foreign.port), 'blocked');
+    assert.equal(await send(page, 'http://127.0.0.1:' + api.port), 'blocked');
+    assert.equal(await send(page, 'http://localhost:' + groshly.port, '/health'), 'blocked');
+    assert.equal(await send(page, webOrigin), 'blocked'); // same-origin /api on the web port
+    assert.equal(await send(page, webOrigin, '/api/finance-bots/1/x'), 'sent'); // explicit scenario proxy only
+    assert.equal(await send(page, apiOrigin), 'sent'); // verified API
+    await new Promise((done) => setTimeout(done, 300));
+    assert.deepEqual(foreign.requests, []);
+    assert.deepEqual(groshly.requests, []);
+    assert.deepEqual(web.requests, []); // neither the blocked /api nor the proxied route reached the web server
+    assert.deepEqual(api.requests, ['POST /api/auth/register']);
+    assert.deepEqual(blocked.map((entry) => entry.replace(/:\d+/, '')).sort(), [
+      'POST http://127.0.0.1/api/auth/register', 'POST http://localhost/api/auth/register', 'POST http://localhost/api/auth/register', 'POST http://localhost/health',
+    ]);
+  } finally { await browser.close(); }
 });
 
 test('stack and harness take the API port from E2E_API_PORT only', () => {
