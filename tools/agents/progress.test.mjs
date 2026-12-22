@@ -133,7 +133,7 @@ test("the published site is refreshed at most once per hour", (t) => {
   const ago = new Date(Date.now() - 45 * 60_000);
   utimesSync(stamp, ago, ago);
   // A separate process: the snapshot directory is resolved at import, so it must see this HOME.
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
   const run = (...flags) => spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish", ...flags], { encoding: "utf8", env }).stderr;
   // The stored main SHA is missing, so main counts as moved: that no longer shortens the interval.
   assert.match(run(), /throttled/);
@@ -161,7 +161,7 @@ await new Promise((r) => setTimeout(r, 1500));
   const lock = join(dir, "site-publish.lock");
   writeFileSync(lock, "dead");
   utimesSync(lock, new Date(0), new Date(0));
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
   const run = () => new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish"], { env }, (_error, _out, stderr) => done(stderr)));
   const results = await Promise.all([run(), run(), run(), run()]);
   assert.equal(results.filter((r) => /site: published/.test(r)).length, 1, results.join("---"));
