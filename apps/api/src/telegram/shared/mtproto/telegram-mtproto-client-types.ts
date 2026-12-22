@@ -57,6 +57,7 @@ export type TelegramManagedPostHistory = {
   recentPublished: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
   scheduledLookupComplete: boolean;
   scheduled: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
+  scheduledQueue?: TelegramScheduledMessage[];
 };
 
 export type ResolvedTelegramCustomEmojiPack = {
