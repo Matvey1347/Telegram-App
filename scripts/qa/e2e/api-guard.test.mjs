@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -108,6 +108,56 @@ test('partial run: Groshly origin is trusted only when the stack started and own
   assert.throws(() => guard.verifiedLoopbackOrigins({ ...owned, E2E_GROSHLY_PID: '99' }, { listeners }), /not the E2E Groshly/);
   assert.throws(() => guard.verifiedLoopbackOrigins({ ...owned, E2E_WEB_PID: undefined }, { listeners }), /E2E web pid is not set/);
   assert.throws(() => guard.verifiedLoopbackOrigins({ ...owned, E2E_WEB_PID: '99' }, { listeners }), /not the E2E web/);
+});
+
+/** Server in its own process; `title` becomes its comm, like Next's `next-server (v16.4.6)`. */
+async function listeningProcess(title) {
+  const child = spawn(process.execPath, ['-e', "process.title=" + JSON.stringify(title) + ";const s=require('http').createServer().listen(0,()=>console.log(s.address().port));setTimeout(()=>{},60000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  servers.push({ close: () => child.kill() });
+  const port = await new Promise((done) => child.stdout.once('data', (chunk) => done(Number(String(chunk).trim()))));
+  return { port, pid: child.pid };
+}
+
+test('a listener whose process title has an unbalanced parenthesis (Next) is attributed to its pid', async () => {
+  // Regression: on Linux, lsof 4.95 skipped `next-server (v16.4.6)`, so the web host looked absent
+  // ("Nothing listens on E2E web port 3000") and CI refused to run.
+  const web = await listeningProcess('next-server (v16.4.6)');
+  assert.deepEqual(guard.listenerPids(web.port), [web.pid]);
+  const env = { E2E_API_PORT: String(web.port), E2E_API_PID: String(web.pid) };
+  guard.assertOwnedApi(env);
+  assert.throws(() => guard.assertOwnedApi({ ...env, E2E_API_PID: String(web.pid + 1) }), /not the E2E API/);
+});
+
+test('procfs listener lookup: owner by pid, unreadable owner fails closed, no listener is empty', () => {
+  const proc = mkdtempSync(join(tmpdir(), 'e2e-proc-'));
+  mkdirSync(join(proc, 'net'));
+  const row = (port, state, inode) => '   0: 00000000:' + port.toString(16).toUpperCase().padStart(4, '0') + ' 00000000:0000 ' + state + ' 00000000:00000000 00:00000000 00000000  1000 0 ' + inode + ' 1 0 100 0 0 10 0';
+  const header = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode';
+  writeFileSync(join(proc, 'net/tcp'), [header, row(3000, '0A', 111), row(3001, '0A', 222), row(3002, '01', 333)].join('\n'));
+  writeFileSync(join(proc, 'net/tcp6'), [header, row(3003, '0A', 444)].join('\n'));
+  mkdirSync(join(proc, '97/fd'), { recursive: true });
+  symlinkSync('socket:[111]', join(proc, '97/fd/18'));
+  symlinkSync('pipe:[5]', join(proc, '97/fd/19'));
+  mkdirSync(join(proc, '98'), { recursive: true }); // another user's process: fd directory unreadable/absent
+  assert.deepEqual(guard.procListenerPids(3000, proc), [97]);
+  assert.deepEqual(guard.procListenerPids(3001, proc), [guard.UNKNOWN_OWNER]); // listening, owner invisible
+  assert.deepEqual(guard.procListenerPids(3002, proc), []); // established, not listening
+  assert.deepEqual(guard.procListenerPids(3003, proc), [guard.UNKNOWN_OWNER]); // IPv6 table is read too
+  assert.deepEqual(guard.procListenerPids(3999, proc), []);
+  assert.throws(() => guard.assertOwnedApi({ E2E_API_PORT: '3001', E2E_API_PID: '97' }, { listeners: (port) => guard.procListenerPids(port, proc) }), /not the E2E API/);
+});
+
+test('bounded readiness: waits for a late listener, never for a foreign one', async () => {
+  let calls = 0;
+  const late = (port) => (++calls < 4 ? [] : byPort[port] ?? []);
+  const origins = await guard.waitForVerifiedOrigins(owned, { listeners: late, intervalMs: 5 });
+  assert.equal(origins.size, 2);
+  assert.ok(calls >= 4);
+  calls = 0;
+  const foreign = (port) => { calls++; return port === 3100 ? [99] : byPort[port] ?? []; };
+  await assert.rejects(guard.waitForVerifiedOrigins(owned, { listeners: foreign, intervalMs: 5 }), /not the E2E web/);
+  assert.equal(calls, 2); // API check, then the web check: no retry on a foreign listener
+  await assert.rejects(guard.waitForVerifiedOrigins(owned, { listeners: () => [], timeoutMs: 40, intervalMs: 10 }), /Nothing listens/);
 });
 
 function chromeExecutable() {

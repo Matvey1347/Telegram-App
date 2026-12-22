@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 
-const { e2eApiPort, verifiedLoopbackOrigins, assertWebBuiltForApi } = createRequire(import.meta.url)('./lib/api-guard.cjs');
+const { e2eApiPort, waitForVerifiedOrigins, assertWebBuiltForApi } = createRequire(import.meta.url)('./lib/api-guard.cjs');
 
 const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const databaseUrl = process.env.E2E_DATABASE_URL;
@@ -99,7 +99,7 @@ try {
     ownedEnv.E2E_GROSHLY_PID = String(groshly.pid);
   }
   // Ready answers must come from our own processes, not foreign servers on these ports.
-  verifiedLoopbackOrigins(ownedEnv);
+  await waitForVerifiedOrigins(ownedEnv);
   const run = spawn(process.execPath, [process.env.E2E_RUNNER ?? join(root, 'scripts/qa/e2e/run.cjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: process.env.HOME, E2E_DATABASE_URL: databaseUrl, ...ownedEnv, E2E_DEBUG: process.env.E2E_DEBUG, QA_CHROMIUM_EXECUTABLE: process.env.QA_CHROMIUM_EXECUTABLE } });
   code = await new Promise((done) => run.on('exit', (value) => done(value ?? 1)));
 } catch (error) {

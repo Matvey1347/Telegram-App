@@ -3,10 +3,10 @@
  * workspaces over HTTP, so the API on the E2E port must be the process
  * `stack.mjs` started against the disposable `e2e_*` database, never another
  * localhost server that happens to hold the port. Nothing here sends an HTTP
- * request; ownership is read from the OS listener table.
+ * request; ownership is read from the OS listener table (/proc on Linux, lsof elsewhere).
  */
 const { execFileSync } = require('node:child_process');
-const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs');
+const { existsSync, readdirSync, readFileSync, readlinkSync, statSync } = require('node:fs');
 const { join } = require('node:path');
 
 const DEFAULT_E2E_API_PORT = 4000;
@@ -21,15 +21,58 @@ function e2eApiPort(env = process.env) {
 
 const e2eApiBase = (env = process.env) => 'http://localhost:' + e2eApiPort(env) + '/api';
 
-/** PIDs of every process listening on `port` (IPv4 and IPv6). */
-function listenerPids(port) {
+/** PIDs of listeners found by `lsof` (macOS and other systems without /proc). */
+function lsofListenerPids(port) {
   try {
     const out = execFileSync('lsof', ['-nP', '-iTCP:' + port, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     return out.split('\n').filter(Boolean).map(Number);
   } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('lsof is required to prove who owns the E2E API port; cannot continue safely.');
+    if (error.code === 'ENOENT') throw new Error('lsof is required to prove who owns an E2E port; cannot continue safely.');
     return []; // lsof exits 1 when nothing listens.
   }
+}
+
+const UNKNOWN_OWNER = -1;
+
+/**
+ * PIDs of listeners on Linux read straight from /proc. `lsof` is not used
+ * there: lsof 4.95 skips any process whose `comm` has an unbalanced
+ * parenthesis, and Next sets `process.title` to `next-server (v16.x)`, so the
+ * web host was invisible on GitHub runners ("Nothing listens on E2E web port").
+ * A listening socket whose owner cannot be read (another user) is reported as
+ * UNKNOWN_OWNER, which never matches the expected pid: fail closed.
+ */
+function procListenerPids(port, procRoot = '/proc') {
+  const inodes = new Set();
+  for (const table of ['net/tcp', 'net/tcp6']) {
+    let text = '';
+    try { text = readFileSync(join(procRoot, table), 'utf8'); } catch { continue; }
+    for (const line of text.split('\n').slice(1)) {
+      const columns = line.trim().split(/\s+/);
+      if (columns[3] === '0A' && parseInt(columns[1].split(':')[1], 16) === port) inodes.add(columns[9]);
+    }
+  }
+  if (!inodes.size) return [];
+  const pids = new Set();
+  const found = new Set();
+  for (const entry of readdirSync(procRoot)) {
+    if (!/^\d+$/.test(entry)) continue;
+    let fds;
+    try { fds = readdirSync(join(procRoot, entry, 'fd')); } catch { continue; }
+    for (const fd of fds) {
+      let target;
+      try { target = readlinkSync(join(procRoot, entry, 'fd', fd)); } catch { continue; }
+      const match = /^socket:\[(\d+)\]$/.exec(target);
+      if (match && inodes.has(match[1])) { pids.add(Number(entry)); found.add(match[1]); }
+    }
+  }
+  if ([...inodes].some((inode) => !found.has(inode))) pids.add(UNKNOWN_OWNER);
+  return [...pids];
+}
+
+/** PIDs of every process listening on `port` (IPv4 and IPv6). */
+function listenerPids(port) {
+  return process.platform === 'linux' && existsSync('/proc/net/tcp') ? procListenerPids(port) : lsofListenerPids(port);
 }
 
 function assertOwnedListener(label, port, pidValue, listeners) {
@@ -38,7 +81,7 @@ function assertOwnedListener(label, port, pidValue, listeners) {
   }
   const owner = Number(pidValue);
   const pids = listeners(port);
-  if (!pids.length) throw new Error('Nothing listens on ' + label + ' port ' + port + '; refusing to continue.');
+  if (!pids.length) throw Object.assign(new Error('Nothing listens on ' + label + ' port ' + port + '; refusing to continue.'), { code: 'E2E_NO_LISTENER' });
   if (pids.some((pid) => pid !== owner)) {
     throw new Error('Port ' + port + ' is served by a process that is not the ' + label + ' (pid ' + owner + '); refusing to continue. Stop the other server or choose another port.');
   }
@@ -101,6 +144,21 @@ function assertWebBuiltForApi(webDir, port) {
   if (!found.has(expected)) throw new Error('Cannot confirm that apps/web was built for ' + expected + '; rebuild it with NEXT_PUBLIC_API_URL=' + expected + '.');
 }
 
+/**
+ * `verifiedLoopbackOrigins` with a bounded wait for listeners that are not yet
+ * visible (readiness race). A foreign or unknown listener, a missing pid or any
+ * other failure is final immediately; only "nothing listens" is retried.
+ */
+async function waitForVerifiedOrigins(env = process.env, { listeners = listenerPids, timeoutMs = 5000, intervalMs = 100 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try { return verifiedLoopbackOrigins(env, { listeners }); } catch (error) {
+      if (error.code !== 'E2E_NO_LISTENER' || Date.now() >= deadline) throw error;
+      await new Promise((done) => setTimeout(done, intervalMs));
+    }
+  }
+}
+
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'];
 const isApiPath = (pathname) => /^\/api(\/|$)/.test(pathname);
 
@@ -125,4 +183,4 @@ async function guardBrowserContext(context, { origins, apiOrigin, blocked }) {
   });
 }
 
-module.exports = { DEFAULT_E2E_API_PORT, e2eApiPort, e2eApiBase, listenerPids, assertOwnedApi, verifiedLoopbackOrigins, guardBrowserContext, assertWebBuiltForApi };
+module.exports = { DEFAULT_E2E_API_PORT, e2eApiPort, e2eApiBase, listenerPids, lsofListenerPids, assertOwnedApi, verifiedLoopbackOrigins, waitForVerifiedOrigins, procListenerPids, UNKNOWN_OWNER, guardBrowserContext, assertWebBuiltForApi };

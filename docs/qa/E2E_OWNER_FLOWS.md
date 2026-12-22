@@ -33,8 +33,9 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
   no Telegram credentials, then runs `run.cjs`.
 - The harness never trusts a port by number alone: before any registration it
   requires `E2E_API_PID` (set by `stack.mjs`) and that every listener on the API
-  port is that process (`lib/api-guard.cjs`, read from `lsof`, no HTTP request
-  sent). A foreign server on the port, a missing owner or a missing `lsof` fails
+  port is that process (`lib/api-guard.cjs`, read from `/proc` on Linux and `lsof` elsewhere, no
+  HTTP request sent; Linux avoids `lsof`, which misses Next's `next-server (v16.x)`
+  process title). A foreign server on the port, an unreadable owner or a missing owner fails
   the run before any mutation. `stack.mjs` also requires the web build to embed
   exactly `http://localhost:<E2E_API_PORT>/api` (another port, `127.0.0.1`, or no
   baked URL is refused). The scenario browser only reaches origins of servers the

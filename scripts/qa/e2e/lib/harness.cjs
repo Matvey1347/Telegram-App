@@ -7,7 +7,7 @@ const { createRequire } = require('node:module');
 const { randomBytes } = require('node:crypto');
 const assert = require('node:assert/strict');
 const { existsSync } = require('node:fs');
-const { verifiedLoopbackOrigins, guardBrowserContext, e2eApiBase } = require('./api-guard.cjs');
+const { waitForVerifiedOrigins, guardBrowserContext, e2eApiBase } = require('./api-guard.cjs');
 const root = process.cwd();
 
 // Loaded after the API ownership check so a refused run touches nothing else.
@@ -82,7 +82,7 @@ async function chooseDate(page, trigger, iso) {
 async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = true } = {}) {
   const marker = 'e2e-' + name + '-' + randomBytes(3).toString('hex');
   databaseUrl();
-  const allowedOrigins = verifiedLoopbackOrigins(); // fail closed before any registration or database access
+  const allowedOrigins = await waitForVerifiedOrigins(); // fail closed before any registration or database access
   const { chromium, PrismaClient, PrismaPg } = dependencies();
   let browser, workspaceId;
   const blockedRequests = [];
