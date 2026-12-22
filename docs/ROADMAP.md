@@ -41,7 +41,7 @@
 | 9158 | Nexeloq | 1 | Черновики сделок: проверять права ролей и описать личное автосохранение | проверено на проде | R157; apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-drafts.service.ts | — |
 | 9159 | Nexeloq | 1 | Проверять разрешения роли при планировании постов | проверено на проде | R157; apps/api/src/domains/telegram/telegram-channels/telegram-channels.controller.ts; apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publication.service.ts | — |
 | 9160 | Nexeloq | 1 | Проверять права роли при постановке ВП на публикацию | проверено на проде | R157; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.controller.ts; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-schedule-admission.service.ts | — |
-| 9356 | Nexeloq | 1 | Sources — реальное состояние сбора данных канала | на проде, идёт проверка агентом | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
+| 9356 | Nexeloq | 1 | Sources — реальное состояние сбора данных канала | проверено на проде | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
 | 114 | Nexeloq | 1 | Сайт прогресса показывает устаревшие статусы при исчерпании лимита деплоев | заблокировано: 2 раунда ревью без мержа или блокер | Issue #152, PR #153, PR #207; обновление сайта ждёт решения по приватному хранилищу | — |
 | 144 | Nexeloq | 1 | Хотфикс: сменить валюту сделки (UAH → USD) из блока Finance transaction | проверено на проде | PR #464 (API, влит d9f80b62); PR #469 (web) | — |
 | 256 | Nexeloq | 1 | Вернуть автоматическое подтверждение бота при планировании сделки и ВП | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/802 | — |
@@ -306,7 +306,7 @@
 | 9429 | Nexeloq | 1 | Перевести все кнопки «Редактировать»/«Удалить» сайта на общие IconButton и EditDeleteActions | на проде, идёт проверка агентом | чат владельца 2026-12-21 | 9428 |
 | 9430 | Nexeloq | 1 | Локальный стенд AI Posting: вход не слетает после перезапуска, «Отправить в бота» через dev-бота | проверено на проде | чат владельца 2026-12-21 | — |
 | 9440 | Nexeloq | 1 | Сделки на заявки — переработка модалок «Оплатили заявки» и сделки на общий UI, переключатель «Размещение/Заявки» | в работе | чат владельца 2026-12-21; продолжение 304/305 | — |
-| 9441 | Nexeloq | 1 | AI: отдельный раздел «AI» с подвкладками «Расходы» и «Агенты», фильтры AI Usage свёрнуты, «Агент контента» сверяется с AI Posting | на проде, идёт проверка агентом | чат владельца 2026-12-21 (скриншоты settings/ai-usage) | — |
+| 9441 | Nexeloq | 1 | AI: отдельный раздел «AI» с подвкладками «Расходы» и «Агенты», фильтры AI Usage свёрнуты, «Агент контента» сверяется с AI Posting | проверено на проде | чат владельца 2026-12-21 (скриншоты settings/ai-usage) | — |
 | 9442 | Nexeloq | 1 | Аудит интерфейса: нативные и самописные контролы вместо общих компонентов сервиса, срезы переделки | на проде, идёт проверка агентом | чат владельца 2026-12-21 («оплатили заявки» — стандартный дейтпикер, Select без иконок, поля финансов не наши) | — |
 | 9443 | Nexeloq | 1 | Везде, где выводится юань (CNY), показывать гривны (UAH) | проверено на проде | чат владельца 2026-12-21; слова владельца 2026-12-19 | — |
 | 9450 | Nexeloq | 1 | Импорт лидов и транзакции финансов: общее время и общий хелпер иконок опций счёта | на проде, идёт проверка агентом | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
@@ -428,7 +428,7 @@
 | 9292 | Nexeloq | 2 | Каталог каналов: list mapper (STRUCT-20) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-20 | — |
 | 9293 | Nexeloq | 2 | Каталог каналов: ListService (DI) (STRUCT-20) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-20 | 9292 |
 | 9294 | Nexeloq | 2 | App shell: useWorkspaceSwitch — шаг 1 (STRUCT-19) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-19 | — |
-| 9295 | Nexeloq | 2 | App shell: useGlobalRefresh — шаг 2 (STRUCT-19) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-19 | 9294 |
+| 9295 | Nexeloq | 2 | App shell: useGlobalRefresh — шаг 2 (STRUCT-19) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-19 | 9294 |
 | 9296 | Nexeloq | 2 | Cross-promotion plans: baseline и чистые преобразования (STRUCT-13) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-13 | — |
 | 9297 | Nexeloq | 2 | Source access: чистые нормализаторы разрешений (STRUCT-15) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-15 | — |
 | 9298 | Nexeloq | 2 | Source access: read-model analytics (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | 9297 |
