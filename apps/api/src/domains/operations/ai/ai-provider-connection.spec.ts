@@ -1,6 +1,9 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
+import { AiGateway } from './ai-gateway';
+import { AiLocalConcurrency } from './ai-local-concurrency';
+import { AiProvider } from './ai-provider';
 import { AiProviderConnectionService } from './ai-provider-connection.service';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
 
@@ -23,8 +26,8 @@ function setup({ manage = true, view = true, serverKey = 'server-key' } = {}) {
       }),
       updateMany: jest.fn(({ where, data }: any) => {
         const matches =
-          row && (!where.updatedAt || row.updatedAt < where.updatedAt.lt);
-        if (matches) row = { ...row!, ...data };
+          row && (!where.updatedAt || row.updatedAt.getTime() === where.updatedAt.getTime());
+        if (matches) row = { ...row!, ...data, updatedAt: new Date(row!.updatedAt.getTime() + 1) };
         return Promise.resolve({ count: matches ? 1 : 0 });
       }),
       deleteMany: jest.fn(() => {
@@ -84,11 +87,11 @@ describe('workspace OpenAI connection', () => {
     expect(JSON.stringify([view, h.row()])).not.toContain(KEY);
     await expect(h.credentials.resolve('ws')).resolves.toEqual({
       key: KEY,
-      connectionId: 'connection',
+      connection: { id: 'connection', version: h.row().updatedAt },
     });
     await expect(h.credentials.resolve('other')).resolves.toEqual({
       key: 'server-key',
-      connectionId: null,
+      connection: null,
     });
   });
 
@@ -105,16 +108,18 @@ describe('workspace OpenAI connection', () => {
     const h = setup();
     answer(200);
     await h.service.saveKey('user', 'OPENAI_API', KEY);
-    const server = { key: 'server-key', connectionId: null };
+    const server = { key: 'server-key', connection: null };
 
     await h.service.setEnabled('user', 'OPENAI_API', false);
     await expect(h.credentials.resolve('ws')).resolves.toEqual(server);
     await h.service.setEnabled('user', 'OPENAI_API', true);
 
     const own = (await h.credentials.resolve('ws'))!;
-    await h.credentials.reject(own, new Date(0));
-    await expect(h.credentials.resolve('ws')).resolves.toEqual(own);
-    await h.credentials.reject(own, new Date(Date.now() + 1000));
+    await h.service.setEnabled('user', 'OPENAI_API', true);
+    const replaced = (await h.credentials.resolve('ws'))!;
+    await h.credentials.reject(own);
+    await expect(h.credentials.resolve('ws')).resolves.toEqual(replaced);
+    await h.credentials.reject(replaced);
     await expect(h.credentials.resolve('ws')).resolves.toEqual(server);
     expect((await h.service.list('user')).connections[0].status).toBe('ERROR');
 
@@ -134,5 +139,39 @@ describe('workspace OpenAI connection', () => {
     await expect(
       setup({ manage: false, view: false }).service.list('user'),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('finishes the same request on the server key when OpenAI refuses the workspace key', async () => {
+    const refused = { usage: null, generationStarted: true, errorCategory: 'TOKEN_COUNT_AUTHENTICATION_FAILED', providerModel: null, providerRequestId: null };
+    const done = { ...refused, errorCategory: null, result: { reply: 'ok' } };
+    const own = { execute: jest.fn().mockResolvedValue(refused) };
+    const provider = { execute: jest.fn().mockResolvedValue(done), withKey: jest.fn(() => own) };
+    const credential = { key: KEY, connection: { id: 'connection', version: new Date() } };
+    const credentials = { resolve: jest.fn().mockResolvedValue(credential), reject: jest.fn().mockResolvedValue(undefined), serverKey: () => 'server-key' };
+    const operation = { id: 'op', deadlineAt: new Date(Date.now() + 1000), createdAt: new Date(), status: 'SUCCEEDED', reservedCost: { toFixed: () => '0' } };
+    const settle = jest.fn().mockResolvedValue(operation);
+    const gateway = new AiGateway(
+      { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never,
+      { admit: jest.fn().mockResolvedValue({ operation, config: {}, replayed: false }) } as never,
+      new AiLocalConcurrency(),
+      provider as never,
+      { settle } as never,
+      credentials as never,
+    );
+    await expect(
+      gateway.execute({ userId: 'user', workspaceId: 'ws', category: 'SUPPORT_ASSISTANT', operationId: 'id', mode: 'MANUAL', input: 'x' }),
+    ).resolves.toMatchObject({ result: { reply: 'ok' } });
+    expect(credentials.reject).toHaveBeenCalledWith(credential);
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledWith(operation, done);
+  });
+
+  it('gives Nest a real token for every AI provider dependency', () => {
+    for (const service of [AiProvider, AiProviderCredentials, AiProviderConnectionService, AiGateway]) {
+      const types = Reflect.getMetadata('design:paramtypes', service) as unknown[];
+      const named = (Reflect.getMetadata('self:paramtypes', service) ?? []) as Array<{ index: number; param: unknown }>;
+      const tokens = types.map((type, index) => named.find((item) => item.index === index)?.param ?? type);
+      expect(tokens).not.toContain(Object);
+    }
   });
 });

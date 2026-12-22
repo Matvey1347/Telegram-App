@@ -29,9 +29,9 @@ const view = (
     },
   ],
 });
-const show = () =>
+const show = (client = new QueryClient()) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <AiConnectionsPanel workspaceId="ws" />
     </QueryClientProvider>,
   );
@@ -58,10 +58,12 @@ describe("AI connections", () => {
     api.saveKey.mockRejectedValue(
       Object.assign(new Error(), {
         isAxiosError: true,
+        config: { data: JSON.stringify({ apiKey: "sk-bad" }) },
         response: { status: 400, data: { message: "AI_KEY_INVALID" } },
       }),
     );
-    show();
+    const client = new QueryClient();
+    show(client);
     fireEvent.change(await screen.findByLabelText("New key"), {
       target: { value: "sk-bad" },
     });
@@ -69,6 +71,8 @@ describe("AI connections", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "OpenAI does not accept this key.",
     );
+    const [{ state }] = client.getMutationCache().getAll();
+    expect(JSON.stringify([state.variables, { ...state.error }])).not.toContain("sk-bad");
   });
 
   it("turns a key off and deletes it", async () => {

@@ -65,7 +65,7 @@ function setup(manage = true, view = true) {
         resolve: () =>
           Promise.resolve(
             deployment.key()
-              ? { key: deployment.key(), connectionId: null }
+              ? { key: deployment.key(), connection: null }
               : null,
           ),
       } as never,

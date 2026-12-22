@@ -3,7 +3,11 @@ import { TokenEncryptionService } from '../../../common/security/token-encryptio
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
 
-export type AiCredential = { key: string; connectionId: string | null };
+export type AiCredential = {
+  key: string;
+  /** Null for the server key. */
+  connection: { id: string; version: Date } | null;
+};
 
 /** OpenAI keys for the gateway only. A workspace key comes first; without a usable one the server key
  * works, so a disabled, refused or unreadable connection never stops the autopilot. */
@@ -33,21 +37,21 @@ export class AiProviderCredentials {
             iv: row.secretIv,
             authTag: row.secretAuthTag,
           }),
-          connectionId: row.id,
+          connection: { id: row.id, version: row.updatedAt },
         };
       } catch {
         this.logger.warn('Workspace OpenAI key could not be decrypted');
       }
     }
     const key = this.serverKey();
-    return key ? { key, connectionId: null } : null;
+    return key ? { key, connection: null } : null;
   }
 
   /** The provider refused the key. A key replaced meanwhile is left alone. */
-  async reject(credential: AiCredential, usedSince: Date) {
-    if (!credential.connectionId) return;
+  async reject({ connection }: AiCredential) {
+    if (!connection) return;
     await this.prisma.aiProviderConnection.updateMany({
-      where: { id: credential.connectionId, updatedAt: { lt: usedSince } },
+      where: { id: connection.id, updatedAt: connection.version },
       data: { lastError: 'KEY_REJECTED', lastCheckedAt: new Date() },
     });
   }

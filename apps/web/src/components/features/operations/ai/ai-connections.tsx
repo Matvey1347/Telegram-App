@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   AiProviderConnections,
@@ -67,20 +67,33 @@ function OpenAiKeyCard({
   const t = useAiText();
   const client = useQueryClient();
   const inputId = useId();
-  const [key, setKey] = useState("");
+  // The key lives only in the field: mutation variables and errors stay in the query cache.
+  const field = useRef<HTMLInputElement>(null);
+  const [filled, setFilled] = useState(false);
   const { kind, status } = connection;
   const saved = status !== "NOT_CONNECTED";
   const change = useMutation({
-    mutationFn: (action: () => Promise<AiProviderConnections>) => action(),
+    gcTime: 0,
+    mutationFn: async (action: "SAVE" | "TURN_ON" | "TURN_OFF" | "DELETE"): Promise<AiProviderConnections> => {
+      try {
+        if (action === "DELETE") return await aiConnectionsApi.remove(kind);
+        if (action === "SAVE")
+          return await aiConnectionsApi.saveKey(kind, field.current?.value.trim() ?? "");
+        return await aiConnectionsApi.setEnabled(kind, action === "TURN_ON");
+      } catch (error) {
+        throw new Error(apiErrorMessage(error));
+      }
+    },
     onSuccess: (data) => {
-      setKey("");
+      if (field.current) field.current.value = "";
+      setFilled(false);
       client.setQueryData(aiKeys.connections(workspaceId), data);
       void client.invalidateQueries({
         queryKey: aiKeys.configuration(workspaceId),
       });
     },
   });
-  const errorCode = change.isError ? apiErrorMessage(change.error) : "";
+  const errorCode = change.error?.message ?? "";
   return (
     <Card>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -104,7 +117,7 @@ function OpenAiKeyCard({
           className="mt-4 flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            change.mutate(() => aiConnectionsApi.saveKey(kind, key.trim()));
+            change.mutate("SAVE");
           }}
         >
           <div className="min-w-64 flex-1">
@@ -115,12 +128,12 @@ function OpenAiKeyCard({
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="sk-…"
-                value={key}
-                onChange={(event) => setKey(event.target.value)}
+                ref={field}
+                onChange={(event) => setFilled(Boolean(event.target.value.trim()))}
               />
             </FormField>
           </div>
-          <Button type="submit" disabled={!key.trim() || change.isPending}>
+          <Button type="submit" disabled={!filled || change.isPending}>
             {change.isPending ? t("Checking…") : t("Check and save")}
           </Button>
           {saved ? (
@@ -130,9 +143,7 @@ function OpenAiKeyCard({
                 variant="secondary"
                 disabled={change.isPending}
                 onClick={() =>
-                  change.mutate(() =>
-                    aiConnectionsApi.setEnabled(kind, status === "DISABLED"),
-                  )
+                  change.mutate(status === "DISABLED" ? "TURN_ON" : "TURN_OFF")
                 }
               >
                 {status === "DISABLED" ? t("Turn on") : t("Turn off")}
@@ -141,9 +152,7 @@ function OpenAiKeyCard({
                 type="button"
                 variant="danger"
                 disabled={change.isPending}
-                onClick={() =>
-                  change.mutate(() => aiConnectionsApi.remove(kind))
-                }
+                onClick={() => change.mutate("DELETE")}
               >
                 {t("Delete key")}
               </Button>

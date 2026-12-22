@@ -15,10 +15,7 @@ import {
 } from './ai-admission.service';
 import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiProvider, type AiProviderDispatch } from './ai-provider';
-import {
-  AiProviderCredentials,
-  type AiCredential,
-} from './ai-provider-credentials.service';
+import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
 
@@ -33,15 +30,6 @@ export class AiGateway {
     private readonly settlement: AiSettlementService,
     private readonly credentials: AiProviderCredentials,
   ) {}
-  /** The provider refused the workspace's own key: later requests use the server key. */
-  private async noteRejectedKey(
-    credential: AiCredential | null,
-    errorCategory: string | null,
-    usedSince: Date,
-  ) {
-    if (!credential || !errorCategory?.endsWith('AUTHENTICATION_FAILED')) return;
-    await this.credentials.reject(credential, usedSince).catch(() => undefined);
-  }
   private async authorize(request: AiExecutionRequest) {
     const context = await this.authorization.require(
       request.userId,
@@ -128,16 +116,7 @@ export class AiGateway {
         dispatchRequest ? [request.postingImageSearch, request.postingImageSize, dispatchRequest]
           : request.postingImageSize ? [request.postingImageSearch, request.postingImageSize]
             : request.postingImageSearch ? [request.postingImageSearch] : [];
-      const outcome = canDispatch && !await canDispatch() ? {
-        generationStarted: false,
-        errorCategory: 'PROVIDER_NOT_DISPATCHED',
-        providerModel: null,
-        providerRequestId: null,
-        usage: null,
-      } : await (credential?.connectionId
-        ? this.provider.withKey(credential.key)
-        : this.provider
-      ).execute(
+      const send = (provider: AiProvider) => provider.execute(
         request.input,
         {
           ...admitted.config,
@@ -152,11 +131,18 @@ export class AiGateway {
         request.revisionDraft,
         ...imageOptions,
       );
-      await this.noteRejectedKey(
-        credential,
-        outcome.errorCategory,
-        admitted.operation.createdAt,
-      );
+      let outcome = canDispatch && !await canDispatch() ? {
+        generationStarted: false,
+        errorCategory: 'PROVIDER_NOT_DISPATCHED',
+        providerModel: null,
+        providerRequestId: null,
+        usage: null,
+      } : await send(credential?.connection ? this.provider.withKey(credential.key) : this.provider);
+      if (credential?.connection && outcome.errorCategory?.endsWith('AUTHENTICATION_FAILED')) {
+        await this.credentials.reject(credential).catch(() => undefined);
+        // A refused key means nothing was generated or billed, so the same operation may use the server key.
+        if (this.credentials.serverKey()) outcome = await send(this.provider);
+      }
       let operation: AiOperation;
       try {
         operation = request.durableVersion

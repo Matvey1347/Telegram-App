@@ -1,5 +1,5 @@
 import { postingImageSearchPayload, readPostingImageSearch } from './ai-posting-image-search';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type {
   AiCategoryConfiguration,
   AiTokenUsage,
@@ -38,6 +38,7 @@ export function openAiJsonBody(body: unknown) {
 @Injectable()
 export class AiProvider {
   constructor(
+    @Inject(AiDeploymentConfig)
     private readonly deployment: Pick<AiDeploymentConfig, 'key'>,
     private readonly registry: AiModelRegistry,
   ) {}
