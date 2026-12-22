@@ -466,7 +466,7 @@
 | 9320 | Nexeloq | 2 | Cross-promotion контракт: save-report (STRUCT-28) | в бэклоге | docs/audits/2026-12-20-structure.md STRUCT-28 | — |
 | 9330 | Nexeloq | 2 | Общий компонент PlacementDateField (UI-10) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9331 | Nexeloq | 2 | Managed post publication: baseline тесты (STRUCT-09) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-09 | — |
-| 9332 | Nexeloq | 2 | Managed post publication: ManagedPostCancellationService (STRUCT-09) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-09 | 9331 |
+| 9332 | Nexeloq | 2 | Managed post publication: ManagedPostCancellationService (STRUCT-09) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-09 | 9331 |
 | 9333 | Nexeloq | 2 | Managed post publication: ManagedPostScheduleService (STRUCT-09) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-09 | 9332 |
 | 9334 | Nexeloq | 2 | Channel access: baseline тесты (STRUCT-10) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-10 | — |
 | 9335 | Nexeloq | 2 | Channel access: ChannelInlineAccessChecker (STRUCT-10) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-10 | 9334 |
