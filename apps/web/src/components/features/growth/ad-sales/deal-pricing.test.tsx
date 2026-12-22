@@ -42,6 +42,7 @@ describe("existing deal pricing", () => {
     const submit = screen.getByRole("button", { name: "Save changes" });
     fireEvent.click(submit);
     expect(save).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Цена за заявку").nextElementSibling).toHaveTextContent("UAH");
     fireEvent.change(screen.getByLabelText("Цена за заявку"), { target: { value: "12,50" } });
     fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "6" } });
     expect(screen.getByText("75.00 UAH")).toBeTruthy();

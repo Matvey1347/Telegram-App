@@ -3,7 +3,7 @@ id: 9270
 title: Tenant isolation: webhook бота раскрывает наличие и состояние runtime
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 5
 depends: []
 links: [PR #1162](https://github.com/Matvey1347/Telegram-App/pull/1162), [issue #1158](https://github.com/Matvey1347/Telegram-App/issues/1158), аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая)
@@ -32,3 +32,5 @@ estimate: 2
 ## Локальная приёмка 2026-12-20
 
 Слито в main в 78d1cce57. На отдельной PostgreSQL через Nest HTTP с заглушками расшифровки и внешнего диспетчера три запроса с неверным секретом (нет runtime, DISABLED, ACTIVE) вернули одинаковые 403 и тело без записи апдейта. Валидный запрос вернул 201, один вызов диспетчера и PROCESSED. Данные удалены. 38 тестов и 7 проверок CI прошли. Ожидается проверка на проде агентом.
+
+проверено: 2026-12-22 UTC, версия 717a87f222e5249a66795cce1234e4f60119e469 (api и web health; содержит 78d1cce57), на проде POST /api/telegram/bots/runtime/<id>/webhook с неверным и пустым секретом для трёх несуществующих id (UUID, UUID, ZZ-9270-20261222) вернул одинаковые 403 «Invalid Telegram webhook secret» без 404, различается только correlationId. Тестовых данных не создавалось, очищать нечего. Не проверено на проде: ветки DISABLED и ACTIVE с неверным секретом (нужны реальные runtime id, доступа к БД нет) и валидный webhook (нужен секрет); покрыто локальной приёмкой 2026-12-20 и тестами PR #1162.

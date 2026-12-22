@@ -3,7 +3,7 @@ id: 9268
 title: Tenant isolation: Stripe webhook раскрывает наличие конфигурации по configId
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 3
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md (низкая)
@@ -32,3 +32,5 @@ estimate: 2
 ## Результат
 
 Исправлено в #1200 (aba3ede07): отсутствующая, незавершённая и настроенная конфигурация до проверки подписи отвечают одинаковым BadRequest. Регрессия в stripe-webhook.service.spec.ts проходит локально.
+
+проверено: 2026-12-22 UTC, версия 01bccb2d85bd0fd0fa4acdf88b316f4674a976b1 (содержит aba3ede07), POST /api/billing/webhooks/stripe/<configId> с неверной подписью для несуществующих configId отвечает 400 «Invalid Stripe webhook signature» (не NotFound); в коде ветка «нет конфигурации» и ветка «неверная подпись» бросают то же BadRequest с тем же сообщением. Существующую настроенную конфигурацию на проде не создавал (нужны реальные ключи Stripe), данных не создавал, чистить нечего.

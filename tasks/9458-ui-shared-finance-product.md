@@ -4,7 +4,7 @@ title: Finance (Groshly): Select счёта с иконками и поля type
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 9458
 depends: [9442]
 links: чат владельца 2026-12-21; срез аудита 9442

@@ -197,7 +197,7 @@ export function FinanceInvestmentActionModal({
               >
                 <option value="">{t.notCorrection}</option>
                 {valuations.map((item) => (
-                  <option key={item.id} value={item.id}>
+                  <option key={item.id} value={item.id} data-icon-emoji="📅">
                     {item.valuedAt.slice(0, 10)} ·{" "}
                     {formatMoney(item.value, item.currency, "symbol")}
                   </option>
