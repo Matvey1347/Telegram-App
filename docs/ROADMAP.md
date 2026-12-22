@@ -480,7 +480,7 @@
 | 9343 | Nexeloq | 2 | MTProto client: фабрика publicationTransport (STRUCT-04) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-04 | 9342 |
 | 9344 | Nexeloq | 2 | Bot API client: профиль (STRUCT-08) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-08 | — |
 | 9345 | Nexeloq | 2 | Bot API client: webhook (STRUCT-08) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-08 | 9344 |
-| 9346 | Nexeloq | 2 | Managed posts контракт: post planner (STRUCT-24) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-24 | — |
+| 9346 | Nexeloq | 2 | Managed posts контракт: post planner (STRUCT-24) | в работе | docs/audits/2026-12-20-structure.md STRUCT-24 | — |
 | 9347 | Nexeloq | 2 | Managed post identity: чистые нормализаторы (STRUCT-29) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-29 | — |
 | 9348 | Nexeloq | 2 | Cross-promotion placement store: чистые mappers (STRUCT-30) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-30 | — |
 | 9349 | Nexeloq | 2 | Cross-promotion placement store: ReadStore (STRUCT-30) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-30 | 9348 |
