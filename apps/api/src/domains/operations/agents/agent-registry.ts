@@ -32,6 +32,14 @@ export type AgentRunContext = {
   ask: AgentAsk;
   /** Call right before writing, inside the same transaction. */
   assertActive: (tx?: Prisma.TransactionClient) => Promise<void>;
+  /**
+   * Saves the report in the same transaction as the changes it describes, so a crash
+   * can leave neither changes without a report nor a report without changes.
+   */
+  complete: (
+    tx: Prisma.TransactionClient,
+    result: AgentRunResult,
+  ) => Promise<void>;
 };
 
 export type AgentRunResult = { title: string; report: AgentReport };

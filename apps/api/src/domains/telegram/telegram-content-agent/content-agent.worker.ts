@@ -9,14 +9,18 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { ContentAgentCommentsService } from './content-agent-comments.service';
 import {
   configurationLanguage,
+  configurationRubrics,
   type ContentAgentChannel,
   ContentAgentDataService,
 } from './content-agent-data.service';
 import {
   admitProposals,
+  changedSince,
   MAX_CHANGES_PER_CYCLE,
+  type RubricChange,
   type RubricProposal,
   testLimit,
+  undoChange,
 } from './content-agent-guard';
 import {
   type AgentPost,
@@ -74,18 +78,16 @@ export class ContentAgentWorker implements AgentWorker {
 
   async run(context: AgentRunContext) {
     const { workspaceId, subjectKey: channelId, now } = context;
-    const [posts, audience, before] = await Promise.all([
+    const [posts, audience, before, saved] = await Promise.all([
       this.data.posts(workspaceId, channelId, now),
       this.data.audience(workspaceId, channelId, now),
       this.history(workspaceId, channelId),
+      this.data.channel(workspaceId, channelId),
     ]);
     const { current, previous } = splitPeriods(posts, now);
-    const tests = await this.finishTests(context, posts, before);
-    // Read after the tests: what has just been removed must not come back.
-    const [channel, history] = await Promise.all([
-      this.data.channel(workspaceId, channelId),
-      this.history(workspaceId, channelId),
-    ]);
+    const tests = this.judgeTests(context, posts, before);
+    // Planned on what will be left after the tests: a removed rubric must not come back.
+    const { channel, history } = afterTests(saved, before, tests);
     const read = await this.comments.read(workspaceId, channelId, posts, now);
     const themes = read.posts?.length
       ? await context.ask({
@@ -98,29 +100,24 @@ export class ContentAgentWorker implements AgentWorker {
         .filter(({ status }) => status === 'TESTING')
         .map((change) => (change.after as unknown as AgentRubric).id),
     );
+    const scored = scorePosts(current);
     const plan =
-      current.length >= MIN_POSTS
+      scored.length >= MIN_POSTS
         ? await this.plan(context, channel, {
-            scored: scorePosts(current),
+            scored,
             themes,
             history,
             testing,
           })
         : { observations: [], accepted: [], rejected: [] };
-    const changes: { title: string; reason: string; evidence: string[] }[] = [];
-    for (const proposal of plan.accepted) {
-      const title =
+    const changes = plan.accepted.map((proposal) => ({
+      proposal,
+      title:
         proposal.kind === 'ADD_RUBRIC'
           ? `Новая рубрика «${proposal.name}»`
-          : `Правка рубрики «${channel.rubrics.find(({ id }) => id === proposal.rubricId)?.name ?? proposal.name}»`;
-      if (!context.dryRun) await this.settings.apply(context, proposal, title);
-      changes.push({
-        title,
-        reason: proposal.hypothesis,
-        evidence: proposal.evidence,
-      });
-    }
-    return {
+          : `Правка рубрики «${channel.rubrics.find(({ id }) => id === proposal.rubricId)?.name ?? proposal.name}»`,
+    }));
+    const result = {
       title: channel.title,
       report: contentAgentReport({
         current: periodStats(current),
@@ -129,11 +126,33 @@ export class ContentAgentWorker implements AgentWorker {
         comments: { count: read.count, failed: read.posts === null, themes },
         observations: plan.observations,
         tests,
-        changes,
+        changes: changes.map(({ title, proposal }) => ({
+          title,
+          reason: proposal.hypothesis,
+          evidence: proposal.evidence,
+        })),
         rejected: plan.rejected,
         dryRun: context.dryRun,
       }),
     };
+    if (!context.dryRun)
+      await this.settings.commit(context, {
+        planned: saved.configuration,
+        tests: tests.flatMap((test) =>
+          test.verdict.decision === 'EXTEND'
+            ? []
+            : [
+                {
+                  changeId: test.id,
+                  decision: test.verdict.decision,
+                  outcome: testLine(test),
+                },
+              ],
+        ),
+        changes,
+        result,
+      });
+    return result;
   }
 
   private history(workspaceId: string, channelId: string) {
@@ -144,7 +163,7 @@ export class ContentAgentWorker implements AgentWorker {
     });
   }
 
-  private async finishTests(
+  private judgeTests(
     context: AgentRunContext,
     posts: AgentPost[],
     history: AgentChange[],
@@ -169,15 +188,7 @@ export class ContentAgentWorker implements AgentWorker {
         change.createdAt,
         context.now,
       );
-      const test = { id: change.id, title: change.title, verdict };
-      if (verdict.decision !== 'EXTEND' && !context.dryRun)
-        await this.settings.finish(
-          context,
-          change.id,
-          verdict.decision,
-          testLine(test),
-        );
-      finished.push(test);
+      finished.push({ id: change.id, title: change.title, verdict });
     }
     return finished;
   }
@@ -259,6 +270,37 @@ export class ContentAgentWorker implements AgentWorker {
     });
     return { observations: decision.observations, accepted: fits, rejected };
   }
+}
+
+/** The channel and its history as they will be once the finished tests are closed. */
+function afterTests(
+  saved: ContentAgentChannel,
+  before: AgentChange[],
+  tests: (FinishedTest & { id: string })[],
+) {
+  let { configuration } = saved;
+  const history = before.map((change) => {
+    const test = tests.find(({ id }) => id === change.id);
+    if (!test || test.verdict.decision === 'EXTEND') return change;
+    const rubric = change as unknown as RubricChange;
+    const undo =
+      test.verdict.decision === 'REVERT' &&
+      !changedSince(configuration, rubric.after);
+    if (undo) configuration = undoChange(configuration, rubric);
+    return {
+      ...change,
+      status: undo ? 'REVERTED' : 'KEPT',
+      outcome: testLine(test),
+    };
+  });
+  return {
+    history,
+    channel: {
+      ...saved,
+      configuration,
+      rubrics: configurationRubrics(configuration),
+    },
+  };
 }
 
 /** The model names the data it used; the numbers come from the database. */

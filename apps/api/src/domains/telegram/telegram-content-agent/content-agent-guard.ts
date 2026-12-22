@@ -195,6 +195,24 @@ export function applyProposal(
   };
 }
 
+/** The rubric is no longer what the agent left: somebody has worked on it since. */
+export function changedSince(
+  configuration: Configuration,
+  after: AgentRubric,
+): boolean {
+  const today = rubricsOf(configuration).find(({ id }) => id === after.id);
+  const fields = (rubric: AgentRubric & { emojiIconId?: unknown }) => [
+    rubric.name,
+    rubric.emoji ?? '',
+    rubric.emojiIconId ?? null,
+    rubric.goal ?? '',
+    rubric.description ?? '',
+    rubric.sphereId || null,
+    [...(rubric.lengthIds ?? [])].sort(),
+  ];
+  return Boolean(today && !isDeepStrictEqual(fields(today), fields(after)));
+}
+
 /** Undoes one change on today's settings, so everything the owner did later stays. */
 export function undoChange(
   configuration: Configuration,

@@ -123,7 +123,7 @@ Shape: {"formats":[{"rubricId":string,"format":string}],"observationsRussian":[s
       `LENGTHS ${JSON.stringify(channel.lengths)}`,
       `BEST POSTS\n${input.best.map(post('B')).join('\n')}`,
       `WEAK POSTS\n${input.worst.map(post('W')).join('\n')}`,
-      `COMMENT THEMES\n${input.themes.map((theme, index) => `C${index + 1} ${JSON.stringify(theme)}`).join('\n') || 'none'}`,
+      `COMMENT THEMES\n${input.themes.map((theme, index) => `C${index + 1} ${wrapUntrusted('comment_theme', JSON.stringify(theme))}`).join('\n') || 'none'}`,
       `PAST IDEAS\n${JSON.stringify(input.past)}`,
     ].join('\n\n'),
   };
@@ -176,7 +176,7 @@ export function framePrompt(
   proposals: { name: string; goal: string; description: string }[],
 ) {
   return {
-    instructions: `You protect the idea of a Telegram channel. For every proposed rubric decide whether a regular reader would find it natural for this channel: same audience, same topic, same style. Refuse a rubric that belongs to another kind of channel, needs facts the writer cannot have (readers' real stories, photos, results of votes), promises medical, legal or financial results, or asks to publish advertising. ${JSON_ONLY}
+    instructions: `You protect the idea of a Telegram channel. For every proposed rubric decide whether a regular reader would find it natural for this channel: same audience, same topic, same style. Refuse a rubric that belongs to another kind of channel, needs facts the writer cannot have (readers' real stories, photos, results of votes), promises medical, legal or financial results, or asks to publish advertising. ${UNTRUSTED_DATA_RULE} ${JSON_ONLY}
 Shape: {"verdicts":[{"index":number,"fits":boolean,"reasonRussian":string}]}. "reasonRussian" is in Russian, one short sentence.`,
     input: `CHANNEL ${JSON.stringify({
       title: channel.title,
@@ -184,13 +184,16 @@ Shape: {"verdicts":[{"index":number,"fits":boolean,"reasonRussian":string}]}. "r
       audience: cut(channel.configuration.audience, 1200),
       style: cut(channel.configuration.style, 1200),
       rubrics: channel.rubrics.map(({ name }) => name),
-    })}\nPROPOSALS ${JSON.stringify(
-      proposals.map(({ name, goal, description }, index) => ({
-        index,
-        name,
-        goal,
-        description,
-      })),
+    })}\nPROPOSALS ${wrapUntrusted(
+      'proposals',
+      JSON.stringify(
+        proposals.map(({ name, goal, description }, index) => ({
+          index,
+          name,
+          goal,
+          description,
+        })),
+      ),
     )}`,
   };
 }

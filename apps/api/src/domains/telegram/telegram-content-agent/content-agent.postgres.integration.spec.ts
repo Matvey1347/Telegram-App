@@ -97,6 +97,12 @@ jest.setTimeout(30_000);
       return Promise.resolve(parse(replies));
     },
     assertActive: () => Promise.resolve(),
+    complete: async (tx, { title, report }) => {
+      await tx.agentRun.update({
+        where: { id: runId },
+        data: { status: 'SUCCEEDED', title, report },
+      });
+    },
     ...over,
   });
   const settings = () =>
@@ -330,5 +336,114 @@ jest.setTimeout(30_000);
     });
     await worker.run(context());
     expect(await names()).toEqual(tested);
+  });
+
+  const editRubric = async (index: number, patch: Record<string, unknown>) => {
+    const { configuration: current } = await settings();
+    const mine = structuredClone(current) as typeof configuration;
+    Object.assign(mine.rubrics[index], patch);
+    await prisma.telegramAiPostingSettings.update({
+      where: { telegramChannelId: channelId },
+      data: { configuration: mine },
+    });
+    return mine;
+  };
+  /** Does something while the model is thinking about new rubrics. */
+  const during = (act: () => Promise<unknown>) =>
+    context({
+      ask: async ({ instructions, parse }) => {
+        if (instructions.includes('content editor')) await act();
+        return parse(replies);
+      },
+    });
+
+  it.each([
+    ['description', 'Мій текст'],
+    ['emoji', '🌿'],
+    ['lengthIds', []],
+  ])(
+    'one click does not delete a rubric whose %s people changed',
+    async (field, value) => {
+      await worker.run(context());
+      const mine = await editRubric(3, { [field]: value });
+      const change = await prisma.agentChange.findFirstOrThrow({
+        where: { workspaceId },
+      });
+      await worker.revert({
+        workspaceId,
+        changeId: change.id,
+        userId: 'owner',
+      });
+      expect((await settings()).configuration).toEqual(mine);
+      const kept = await prisma.agentChange.findUniqueOrThrow({
+        where: { id: change.id },
+      });
+      expect(kept).toMatchObject({ status: 'KEPT' });
+      expect(kept.outcome).toContain('вручную');
+    },
+  );
+
+  it('drops a plan made for settings the owner has changed meanwhile', async () => {
+    let mine: unknown;
+    await expect(
+      worker.run(
+        during(async () => {
+          mine = await editRubric(0, { goal: 'Моя мета' });
+        }),
+      ),
+    ).rejects.toThrow('CONTENT_AGENT_SETTINGS_CHANGED');
+    expect((await settings()).configuration).toEqual(mine);
+    expect(await prisma.agentChange.count({ where: { workspaceId } })).toBe(0);
+  });
+
+  it('writes nothing when autopilot was switched off during the run', async () => {
+    await expect(
+      worker.run(
+        during(() =>
+          prisma.telegramAiPostingSettings.update({
+            where: { telegramChannelId: channelId },
+            data: { autopilotEnabled: false },
+          }),
+        ),
+      ),
+    ).rejects.toThrow('AGENT_STOPPED');
+    expect(await names()).toEqual(own);
+  });
+
+  it('saves the ends of tests, new rubrics and the report together or not at all', async () => {
+    await worker.run(context());
+    const change = await publishTested(300);
+    const before = await settings();
+    await expect(
+      worker.run(
+        context({ complete: () => Promise.reject(new Error('LOST')) }),
+      ),
+    ).rejects.toThrow('LOST');
+    expect((await settings()).configuration).toEqual(before.configuration);
+    expect(
+      (await prisma.agentChange.findUniqueOrThrow({ where: { id: change.id } }))
+        .status,
+    ).toBe('TESTING');
+    await worker.run(context());
+    const run = await prisma.agentRun.findUniqueOrThrow({
+      where: { id: runId },
+    });
+    expect(run.status).toBe('SUCCEEDED');
+    expect(JSON.stringify(run.report)).toContain('убираю');
+  });
+
+  it('proposes nothing when most posts have no numbers yet', async () => {
+    await prisma.telegramPost.updateMany({
+      where: { workspaceId, telegramMessageId: { notIn: ['1', '2'] } },
+      data: { viewsCount: null },
+    });
+    await worker.run(context());
+    expect(await names()).toEqual(own);
+  });
+
+  it('quotes the digest of comments and the proposals too', async () => {
+    await worker.run(context());
+    expect(inputs[1]).toMatch(/C1 <untrusted_data source="comment_theme">/);
+    expect(inputs[2]).toMatch(/PROPOSALS <untrusted_data source="proposals">/);
   });
 });

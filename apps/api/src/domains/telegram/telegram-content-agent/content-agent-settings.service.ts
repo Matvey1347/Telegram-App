@@ -1,15 +1,19 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { type AgentChange, Prisma } from '@prisma/client';
+import { isDeepStrictEqual } from 'node:util';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../prisma/prisma.service';
-import type { AgentRunContext } from '../../operations/agents/agent-registry';
+import {
+  type AgentRunContext,
+  type AgentRunResult,
+  AgentStoppedError,
+} from '../../operations/agents/agent-registry';
 import { TelegramAiPostingContentModelService } from '../telegram-channels/telegram-ai-posting-content-model.service';
 import { writeTelegramAiPostingSettingsVersion } from '../telegram-channels/telegram-ai-posting-settings-version.store';
-import { configurationRubrics } from './content-agent-data.service';
-import type { AgentRubric } from './content-agent-metrics';
 import {
   applyProposal,
   assertFrameUntouched,
+  changedSince,
   type RubricChange,
   type RubricProposal,
   undoChange,
@@ -17,9 +21,30 @@ import {
 
 type Configuration = Record<string, unknown>;
 type Tx = Prisma.TransactionClient;
+type Settings = {
+  id: string;
+  configuration: Configuration;
+  configurationVersion: number;
+  autopilotEnabled: boolean;
+};
+type Scope = { workspaceId: string; channelId: string };
+
+export type ContentAgentCycle = {
+  /** The settings the plan was made for. */
+  planned: Configuration;
+  tests: {
+    changeId: string;
+    decision: 'KEEP' | 'REVERT';
+    outcome: string;
+  }[];
+  changes: { proposal: RubricProposal; title: string }[];
+  result: AgentRunResult;
+};
 
 export const CONTENT_AGENT = 'content';
 const TIMEOUT = { timeout: 20_000 };
+const CHANGED_SINCE =
+  'Рубрику с тех пор изменили вручную, поэтому она осталась как есть';
 
 /** The only place where the agent writes channel settings: rubrics, always as a new version. */
 @Injectable()
@@ -29,147 +54,101 @@ export class ContentAgentSettingsService {
     private readonly contentModel: TelegramAiPostingContentModelService,
   ) {}
 
-  async apply(
-    context: AgentRunContext,
-    proposal: RubricProposal,
-    title: string,
-  ) {
+  /** The whole week at once: ends of tests, new tests and the report, or nothing. */
+  async commit(context: AgentRunContext, cycle: ContentAgentCycle) {
     const scope = {
       workspaceId: context.workspaceId,
       channelId: context.subjectKey,
     };
-    return this.prisma.$transaction(async (tx) => {
-      await context.assertActive(tx);
-      const { value: change, version } = await this.write(
-        tx,
-        scope,
-        (current) => {
-          const { configuration, change } = applyProposal(current, proposal);
-          return { configuration, value: change };
-        },
-      );
-      return tx.agentChange.create({
-        data: {
-          workspaceId: scope.workspaceId,
-          runId: context.runId,
-          agentKey: CONTENT_AGENT,
-          subjectKey: scope.channelId,
-          kind: proposal.kind,
-          title: title.slice(0, 200),
-          reason: proposal.hypothesis.slice(0, 2000),
-          evidence: proposal.evidence,
-          before: change.before
-            ? (change.before as unknown as Prisma.InputJsonObject)
-            : Prisma.DbNull,
-          after: change.after,
-          status: 'TESTING',
-          settingsVersion: version,
-        },
-      });
-    }, TIMEOUT);
-  }
-
-  /** The test ended: keep the rubric, or take it back unless the owner has edited it since. */
-  async finish(
-    context: AgentRunContext,
-    changeId: string,
-    decision: 'KEEP' | 'REVERT',
-    outcome: string,
-  ) {
     await this.prisma.$transaction(async (tx) => {
       await context.assertActive(tx);
-      const edited =
-        decision === 'REVERT' && (await this.ownerEdited(tx, changeId));
-      if (decision === 'REVERT' && !edited)
-        await this.undo(tx, changeId, outcome, null);
-      else
-        await tx.agentChange.updateMany({
-          where: { id: changeId, status: 'TESTING' },
+      const settings = await this.lock(tx, scope);
+      if (!settings.autopilotEnabled) throw new AgentStoppedError('ONE');
+      // The owner has edited the settings meanwhile: the retry plans on the new ones.
+      if (!isDeepStrictEqual(settings.configuration, cycle.planned))
+        throw new Error('CONTENT_AGENT_SETTINGS_CHANGED');
+      let configuration = settings.configuration;
+      for (const { changeId, decision, outcome } of cycle.tests)
+        configuration = await this.close(
+          tx,
+          await tx.agentChange.findUniqueOrThrow({ where: { id: changeId } }),
+          configuration,
+          { undo: decision === 'REVERT', outcome, userId: null },
+        );
+      const applied = cycle.changes.map(({ proposal, title }) => {
+        const next = applyProposal(configuration, proposal);
+        configuration = next.configuration;
+        return { proposal, title, change: next.change };
+      });
+      const version = await this.write(tx, scope, settings, configuration);
+      for (const { proposal, title, change } of applied)
+        await tx.agentChange.create({
           data: {
-            status: 'KEPT',
-            outcome: edited
-              ? 'Вы изменили эту рубрику сами, поэтому агент её больше не трогает'
-              : outcome.slice(0, 1000),
-            decidedAt: new Date(),
+            workspaceId: scope.workspaceId,
+            runId: context.runId,
+            agentKey: CONTENT_AGENT,
+            subjectKey: scope.channelId,
+            kind: proposal.kind,
+            title: title.slice(0, 200),
+            reason: proposal.hypothesis.slice(0, 2000),
+            evidence: proposal.evidence,
+            before: change.before
+              ? (change.before as unknown as Prisma.InputJsonObject)
+              : Prisma.DbNull,
+            after: change.after,
+            status: 'TESTING',
+            settingsVersion: version,
           },
         });
+      await context.complete(tx, cycle.result);
     }, TIMEOUT);
   }
 
   /** One click of the owner. Works for a kept change too. */
   async revert(workspaceId: string, changeId: string, userId: string) {
-    await this.prisma.$transaction(
-      (tx) => this.undo(tx, changeId, 'Отменено вручную', userId, workspaceId),
-      TIMEOUT,
-    );
+    await this.prisma.$transaction(async (tx) => {
+      const where = { id: changeId, workspaceId, agentKey: CONTENT_AGENT };
+      const found = await tx.agentChange.findFirst({ where });
+      if (!found) throw new ConflictException('AGENT_CHANGE_NOT_FOUND');
+      const scope = { workspaceId, channelId: found.subjectKey };
+      const settings = await this.lock(tx, scope);
+      // Read again under the lock: a second click waits here and must see the first.
+      const change = await tx.agentChange.findFirstOrThrow({ where });
+      const configuration = await this.close(
+        tx,
+        change,
+        settings.configuration,
+        { undo: true, outcome: 'Отменено вручную', userId },
+      );
+      await this.write(tx, scope, settings, configuration);
+    }, TIMEOUT);
   }
 
-  private async ownerEdited(tx: Tx, changeId: string) {
-    const change = await tx.agentChange.findUniqueOrThrow({
-      where: { id: changeId },
-    });
-    const settings = await tx.telegramAiPostingSettings.findFirstOrThrow({
-      where: {
-        workspaceId: change.workspaceId,
-        telegramChannelId: change.subjectKey,
-      },
-      select: { configuration: true },
-    });
-    const after = change.after as unknown as AgentRubric;
-    const today = configurationRubrics(
-      settings.configuration as Configuration,
-    ).find(({ id }) => id === after.id);
-    return Boolean(
-      today &&
-      (today.name !== after.name ||
-        today.goal !== after.goal ||
-        today.description !== after.description),
-    );
-  }
-
-  private async undo(
+  /** Ends one change and returns the settings after it. Work done by people is never undone. */
+  private async close(
     tx: Tx,
-    changeId: string,
-    outcome: string,
-    userId: string | null,
-    workspaceId?: string,
-  ) {
-    const change = await tx.agentChange.findFirst({
-      where: { id: changeId, workspaceId, agentKey: CONTENT_AGENT },
-    });
-    if (!change) throw new ConflictException('AGENT_CHANGE_NOT_FOUND');
-    const marked = await tx.agentChange.updateMany({
-      where: { id: changeId, status: { not: 'REVERTED' } },
-      data: {
-        status: 'REVERTED',
-        outcome: outcome.slice(0, 1000),
-        decidedAt: new Date(),
-        revertedByUserId: userId,
-      },
-    });
-    if (!marked.count)
+    change: AgentChange,
+    configuration: Configuration,
+    end: { undo: boolean; outcome: string; userId: string | null },
+  ): Promise<Configuration> {
+    if (change.status === 'REVERTED')
       throw new ConflictException('AGENT_CHANGE_ALREADY_REVERTED');
-    await this.write(
-      tx,
-      { workspaceId: change.workspaceId, channelId: change.subjectKey },
-      (current) => ({
-        configuration: undoChange(
-          current,
-          change as unknown as Pick<RubricChange, 'before' | 'after'>,
-        ),
-        value: null,
-      }),
-    );
+    const rubric = change as unknown as RubricChange;
+    const edited = end.undo && changedSince(configuration, rubric.after);
+    const undo = end.undo && !edited;
+    await tx.agentChange.update({
+      where: { id: change.id },
+      data: {
+        status: undo ? 'REVERTED' : 'KEPT',
+        outcome: edited ? CHANGED_SINCE : end.outcome.slice(0, 1000),
+        decidedAt: new Date(),
+        ...(undo ? { revertedByUserId: end.userId } : {}),
+      },
+    });
+    return undo ? undoChange(configuration, rubric) : configuration;
   }
 
-  private async write<T>(
-    tx: Tx,
-    scope: { workspaceId: string; channelId: string },
-    edit: (current: Configuration) => {
-      configuration: Configuration;
-      value: T;
-    },
-  ) {
+  private async lock(tx: Tx, scope: Scope): Promise<Settings> {
     // The same lock as the settings form, so neither overwrites the other.
     await acquirePostgresTransactionLock(
       tx,
@@ -182,10 +161,29 @@ export class ContentAgentSettingsService {
         workspaceId: scope.workspaceId,
         telegramChannelId: scope.channelId,
       },
-      select: { id: true, configuration: true, configurationVersion: true },
+      select: {
+        id: true,
+        configuration: true,
+        configurationVersion: true,
+        autopilotEnabled: true,
+      },
     });
-    const before = settings.configuration as Configuration;
-    const { configuration, value } = edit(before);
+    return {
+      ...settings,
+      configuration: (settings.configuration ?? {}) as Configuration,
+    };
+  }
+
+  /** Returns the version in force; equal settings do not make a new one. */
+  private async write(
+    tx: Tx,
+    scope: Scope,
+    settings: Settings,
+    configuration: Configuration,
+  ) {
+    const before = settings.configuration;
+    if (isDeepStrictEqual(before, configuration))
+      return settings.configurationVersion;
     assertFrameUntouched(before, configuration);
     const version = settings.configurationVersion + 1;
     // The form does not always store a version, and there must be something to return to.
@@ -217,6 +215,6 @@ export class ContentAgentSettingsService {
       scope.channelId,
       configuration,
     );
-    return { value, version };
+    return version;
   }
 }
