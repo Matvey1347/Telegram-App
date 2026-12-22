@@ -19,10 +19,11 @@ export type UsageAggregateRow = TotalRow & {
 };
 
 /** Local receipts are shown as local. Receipts written before 2026-12-23 marked
- * ordered drafts as TEST; a receipt that belongs to a draft run is manual work. */
+ * ordered drafts as TEST; a receipt that belongs to a draft run is manual work. The cube keeps the run only
+ * together with a draft number, so planning of those old runs stays under checks there. */
 export function postingModeSql(belongsToRun: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`CASE
-    WHEN "source" IN ('LOCAL_SYNCED', 'LOCAL_UNSYNCED') AND "aiPostingMode" IN ('MANUAL', 'AUTOMATIC', 'TEST') THEN 'LOCAL'
+    WHEN "source" IN ('LOCAL_SYNCED', 'LOCAL_UNSYNCED') AND ("aiPostingMode" IN ('MANUAL', 'AUTOMATIC', 'TEST') OR "aiPostingChannelId" <> '') THEN 'LOCAL'
     WHEN "aiPostingMode" = 'TEST' AND ${belongsToRun} THEN 'MANUAL'
     ELSE COALESCE("aiPostingMode", 'NONE') END`;
 }

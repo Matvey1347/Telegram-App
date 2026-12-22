@@ -369,6 +369,12 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
             aiPostingMode: 'TEST',
             knownCost: '8',
           },
+          {
+            ...base,
+            source: 'LOCAL_SYNCED',
+            aiPostingChannelId: 'channel',
+            knownCost: '16',
+          },
         ],
       });
       const date = day.toISOString().slice(0, 10);
@@ -462,6 +468,12 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
             aiPostingMode: 'TEST',
             knownCost: '8',
           },
+          {
+            ...base,
+            source: 'LOCAL_SYNCED',
+            aiPostingChannelId: 'channel',
+            knownCost: '16',
+          },
         ],
       });
       await db.aiOperation.createMany({
@@ -491,7 +503,7 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
           Number(knownCost),
         ]),
       );
-      expect(byMode).toMatchObject({ MANUAL: 3, TEST: 4, LOCAL: 8 });
+      expect(byMode).toMatchObject({ MANUAL: 3, TEST: 4, LOCAL: 24 });
       expect(result.unconfirmed).toEqual({
         requests: 2,
         reservedCost: '0.750000000000',
