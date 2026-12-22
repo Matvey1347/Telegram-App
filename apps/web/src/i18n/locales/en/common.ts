@@ -1,5 +1,6 @@
 import type { TranslationCatalog } from "@/i18n/types";
 import actions from "./common-actions";
+import feedback from "./common-feedback";
 import navigation from "./common-navigation";
 
 const common = {
@@ -477,28 +478,9 @@ const common = {
   "notifications.settings.test.no_subscription": "No active device subscription. Turn on or reconnect this browser first.",
   "notifications.settings.test.rate_limited": "Please wait one minute before sending another test.",
   ...actions,
-  "common.loading": "Loading…",
-  "common.noData": "No data",
+  ...feedback,
   "common.today": "Today",
   ...navigation,
-  "common.noResults": "No results",
-  "common.searching": "Searching…",
-  "common.saving": "Saving…",
-  "common.waitingForServer": "Waiting for the server…",
-  "common.successful": "successful",
-  "common.failed": "failed",
-  "common.skipped": "skipped",
-  "common.completed": "Completed",
-  "common.operation.loading": "Working…",
-  "common.operation.success": "Action completed.",
-  "common.operation.info": "Operation completed.",
-  "common.loadingTranslations": "Loading translations…",
-  "common.deleted": "Deleted.",
-  "common.error.short": "Something went wrong.",
-  "common.empty": "No data yet.",
-  "common.success": "Success",
-  "common.information": "Information",
-  "common.processing": "Processing",
   "workspaceJobs.title": "Background job",
   "workspaceJobs.kind.cross_promotion.schedule": "Scheduling mutual promotion",
   "workspaceJobs.queued": "Waiting in the queue…",
@@ -515,11 +497,6 @@ const common = {
   "common.premiumEmoji": "Telegram Premium emoji",
   "telegram.posts.error.generic":
     "Could not complete this Telegram posts action.",
-  "common.error.generic": "Something went wrong. Please try again.",
-  "common.error.server":
-    "The server could not complete this action. Please try again.",
-  "common.error.network":
-    "Could not connect to the server. Check your connection and try again.",
   "notifications.settings.email": "Email",
   "notifications.settings.autopilotTitle": "Content Autopilot notifications",
   "notifications.settings.autopilotDescription": "Choose delivery methods for all events, then override individual events or a channel. Critical failures are sent as soon as they occur; weekly reports follow the autopilot schedule.",

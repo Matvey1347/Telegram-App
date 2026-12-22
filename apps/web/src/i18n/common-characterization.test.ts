@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "./locales/en/common";
 import actions from "./locales/en/common-actions";
+import feedback from "./locales/en/common-feedback";
 import navigation from "./locales/en/common-navigation";
 import ru from "./locales/ru/common";
 import { interpolateTranslation } from "./types";
@@ -78,9 +79,39 @@ describe("common locale catalog", () => {
     expect(interpolateTranslation(ru["common.confirm.removeMember.question"], { name: "x" })).toContain("x");
   });
 
+  it("preserves feedback copy in the public English catalog", () => {
+    const expected = {
+      "common.loading": "Loading…",
+      "common.noData": "No data",
+      "common.noResults": "No results",
+      "common.searching": "Searching…",
+      "common.saving": "Saving…",
+      "common.waitingForServer": "Waiting for the server…",
+      "common.successful": "successful",
+      "common.failed": "failed",
+      "common.skipped": "skipped",
+      "common.completed": "Completed",
+      "common.operation.loading": "Working…",
+      "common.operation.success": "Action completed.",
+      "common.operation.info": "Operation completed.",
+      "common.loadingTranslations": "Loading translations…",
+      "common.deleted": "Deleted.",
+      "common.error.short": "Something went wrong.",
+      "common.empty": "No data yet.",
+      "common.success": "Success",
+      "common.information": "Information",
+      "common.processing": "Processing",
+      "common.error.generic": "Something went wrong. Please try again.",
+      "common.error.server": "The server could not complete this action. Please try again.",
+      "common.error.network": "Could not connect to the server. Check your connection and try again.",
+    };
+    expect(feedback).toEqual(expected);
+    for (const [key, value] of Object.entries(expected)) expect(en[key as keyof typeof en]).toBe(value);
+  });
+
   it("keeps split parts free of spread collisions", () => {
     const source = readFileSync(join(__dirname, "locales/en/common.ts"), "utf8");
-    const partKeys = [...Object.keys(navigation), ...Object.keys(actions)];
+    const partKeys = [...Object.keys(navigation), ...Object.keys(actions), ...Object.keys(feedback)];
     expect(new Set(partKeys).size).toBe(partKeys.length);
     expect(partKeys.filter((key) => source.includes(`"${key}":`))).toEqual([]);
   });
