@@ -210,7 +210,7 @@ export async function automaticPostingAiAvailable(
 }
 
 /** Texts written on the ChatGPT subscription cost no API money, so the money limit cannot stop them. */
-async function postsOnSubscription(
+export async function postsOnSubscription(
   prisma: PrismaService,
   workspaceId: string,
   now = new Date(),
@@ -249,10 +249,7 @@ export async function monthlyAiLimitReached(
     },
     select: { spent: true, reserved: true },
   });
-  return (
-    workspace.monthlyBudget.lte(bucket?.spent.add(bucket.reserved) ?? 0) &&
-    !(await postsOnSubscription(prisma, workspaceId, now))
-  );
+  return workspace.monthlyBudget.lte(bucket?.spent.add(bucket.reserved) ?? 0);
 }
 
 export function autopilotReadyDraftWhere(
