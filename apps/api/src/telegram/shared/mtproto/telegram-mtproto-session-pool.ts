@@ -1,6 +1,12 @@
 /** Marks an unconfirmed physical shutdown; its session must remain reserved. */
 export class TelegramSessionCloseError extends Error {}
 
+export class TelegramOperatorSessionHandoff extends Error {
+  constructor(readonly finished: Promise<void>) {
+    super('Telegram session yielded to operator withdrawal');
+  }
+}
+
 const CLOSE_WAIT_MS = 5_000;
 
 type InvalidationHandler = (error: Error) => void | Promise<void>;
@@ -15,6 +21,8 @@ type PoolEntry<T> = {
   closePromise?: Promise<boolean>;
   invalidationNotified?: boolean;
   invalidationHandlers: Set<InvalidationHandler>;
+  handoffParticipants: Map<InvalidationHandler, () => boolean>;
+  pendingCalls: number;
 };
 
 type Borrower<T> = {
@@ -32,16 +40,47 @@ export class TelegramMtprotoSessionPool<T extends object> {
 
   constructor(private readonly closePhysical: (client: T) => Promise<void>) {}
 
-  subscribeInvalidation(client: T, handler: InvalidationHandler): () => void {
+  subscribeInvalidation(
+    client: T,
+    handler: InvalidationHandler,
+    canYield?: () => boolean,
+  ): () => void {
     const borrower = this.borrowers.get(client);
     if (!borrower || borrower.closed) return () => undefined;
     const listener: InvalidationHandler = (error) => handler(error);
     borrower.invalidationHandlers.add(listener);
     borrower.entry.invalidationHandlers.add(listener);
+    if (canYield) borrower.entry.handoffParticipants.set(listener, canYield);
     return () => {
       borrower.invalidationHandlers.delete(listener);
       borrower.entry.invalidationHandlers.delete(listener);
+      borrower.entry.handoffParticipants.delete(listener);
     };
+  }
+
+  async yieldIdleCrmSession(
+    key: string,
+    identity: string,
+    reason: TelegramOperatorSessionHandoff,
+    signal: AbortSignal,
+  ) {
+    signal.throwIfAborted();
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    if (
+      entry.identity !== identity ||
+      (!entry.closing &&
+        (entry.references !== 1 ||
+          entry.handoffParticipants.size !== 1 ||
+          entry.pendingCalls !== 0 ||
+          !entry.handoffParticipants.values().next().value?.()))
+    )
+      throw new Error('Telegram session is in use');
+    const closed = await this.wait(this.closeEntry(entry, reason), signal);
+    if (!closed)
+      throw new TelegramSessionCloseError(
+        'Telegram transport shutdown timed out',
+      );
   }
 
   private async wait<R>(promise: Promise<R>, signal?: AbortSignal): Promise<R> {
@@ -144,6 +183,8 @@ export class TelegramMtprotoSessionPool<T extends object> {
         references: 0,
         closing: false,
         invalidationHandlers: new Set(),
+        handoffParticipants: new Map(),
+        pendingCalls: 0,
         ready: Promise.resolve().then(() => open(controller.signal)),
       };
       this.entries.set(entryKey, entry);
@@ -190,7 +231,18 @@ export class TelegramMtprotoSessionPool<T extends object> {
               property !== 'removeEventHandler'
             )
               throw new Error('Telegram session borrower is closed');
-            return Reflect.apply(value, target, args) as unknown;
+            const result: unknown = Reflect.apply(value, target, args);
+            if (
+              borrowedEntry.handoffParticipants.size &&
+              result instanceof Promise
+            ) {
+              borrowedEntry.pendingCalls += 1;
+              const finish = () => {
+                borrowedEntry.pendingCalls -= 1;
+              };
+              void result.then(finish, finish);
+            }
+            return result;
           });
         return methods.get(property);
       },
@@ -241,8 +293,10 @@ export class TelegramMtprotoSessionPool<T extends object> {
         ).catch(() => undefined);
       borrower.closed = true;
       borrower.removeAbort();
-      for (const handler of borrower.invalidationHandlers)
+      for (const handler of borrower.invalidationHandlers) {
         borrower.entry.invalidationHandlers.delete(handler);
+        borrower.entry.handoffParticipants.delete(handler);
+      }
       borrower.invalidationHandlers.clear();
       borrower.entry.references -= 1;
     }

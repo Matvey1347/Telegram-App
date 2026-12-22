@@ -4,7 +4,7 @@ title: SSRF при скачивании медиа публикации (securit
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 370
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-02 (high)
@@ -36,3 +36,5 @@ estimate: 4
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-22 UTC, версия ff5527657453e9616985348b81d10397c328a193 (API health, содержит коммит 5d8b7105b), preflight --required-channels 2 ok, www.nexeloq.com открывается (200); тестовых данных на проде не создавалось

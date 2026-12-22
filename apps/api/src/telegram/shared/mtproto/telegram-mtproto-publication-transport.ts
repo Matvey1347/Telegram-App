@@ -18,6 +18,7 @@ import { Api, TelegramClient } from 'telegram';
 import { ChatAdminRequiredError } from 'telegram/errors';
 import { returnBigInt } from 'telegram/Helpers';
 import { HTMLParser } from 'telegram/extensions/html';
+import { telegramCaptionIdentity } from '@api/telegram/shared/markup/telegram-caption-identity';
 import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
 import {
   convertTelegramPublishImageWithSips,
@@ -284,13 +285,20 @@ export class TelegramMtprotoPublicationTransport {
     verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
     operatorWithdrawal?: TelegramOperatorScheduledWithdrawal;
   }) {
+    const handoff =
+      params.operatorWithdrawal && !params.operatorWithdrawal.expiredDuplicate
+        ? 'operator-withdrawal'
+        : undefined;
     return withTelegramPublicationDeadline({
       timeoutMs: 60_000,
       scheduleAt: params.scheduleAt,
-      create: (signal) =>
-        params.beforeDelete || params.operatorWithdrawal
+      create: (signal) => {
+        if (handoff)
+          return this.context.createClient(params, signal, true, handoff);
+        return params.beforeDelete || params.operatorWithdrawal
           ? this.context.createClient(params, signal, true)
-          : this.context.createClient(params, signal),
+          : this.context.createClient(params, signal);
+      },
       close: (client) => this.context.closeClient(client),
       run: async (client, checkpoint) => {
         const resolved = params.channel
@@ -458,6 +466,42 @@ export class TelegramMtprotoPublicationTransport {
     });
   }
 
+  /**
+   * Published messages of any age containing every word of `query`. Telegram
+   * filters them, so the whole channel is covered without walking its history.
+   */
+  searchPublishedMessages(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    query: string;
+  }): Promise<{ complete: boolean; messages: TelegramScheduledMessage[] }> {
+    const limit = 500;
+    return withTelegramReadDeadline({
+      timeoutMs: 60_000,
+      label: 'Telegram published-copy search',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run: async (client) => {
+        const { entity } = await this.context.resolveStoredChannel(
+          client,
+          params.channel,
+        );
+        const found = await client.getMessages(entity, {
+          search: params.query,
+          limit,
+        });
+        return {
+          complete: found.length < limit && found.length === found.total,
+          messages: found.map((message) =>
+            this.serializeManagedPostMessage(message, false),
+          ),
+        };
+      },
+    });
+  }
+
   private async readPublishedIdentity(
     client: TelegramClient,
     { peer, entity }: Awaited<ReturnType<Dependencies['resolveStoredChannel']>>,
@@ -471,6 +515,11 @@ export class TelegramMtprotoPublicationTransport {
       ...this.serializeManagedPostMessage(message, false),
       cancellationIdentity: snapshot.identity,
       cancellationContentIdentity: snapshot.contentIdentity,
+      hasReplyMarkup: Boolean(message.replyMarkup),
+      captionIdentity: telegramCaptionIdentity(
+        message.message || '',
+        message.entities ?? [],
+      ),
     };
   }
 

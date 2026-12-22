@@ -4,7 +4,7 @@ title: Web: очистка кеша запросов при 401 и подтве�
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 348
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-07, frontend-04
@@ -34,3 +34,5 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-22 UTC, версия web d57997e73 / api 083b9b4ae, код PR #1183 (ff50da340) входит в оба SHA (merge-base --is-ancestor), www.nexeloq.com и /login отвечают 200; записей на проде не создавалось, чистить нечего (дешёвая прод-проверка по сценарию приёмки).

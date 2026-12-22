@@ -4,6 +4,7 @@ import type {
   TelegramCrmMtprotoUpdate,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
+import { TelegramOperatorSessionHandoff } from '@api/telegram/shared/mtproto/telegram-mtproto-session-pool';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 
 // Runtime behavior is tested as the owner, independent of a developer's relay environment.
@@ -104,6 +105,53 @@ describe('TelegramCrmRuntimeManager', () => {
     expect(handle.close).toHaveBeenCalledTimes(1);
     await manager.onApplicationShutdown();
     intervalSpy.mockRestore();
+  });
+
+  it('resumes CRM recovery only after the operator releases the session', async () => {
+    jest.useFakeTimers();
+    const handle = {
+      onUpdate: jest
+        .fn<() => void, [unknown, (error: Error) => void]>()
+        .mockReturnValue(jest.fn()),
+      close: jest.fn().mockResolvedValue(undefined),
+    };
+    const adapter = { open: jest.fn().mockResolvedValue(handle) };
+    const recover = jest.fn().mockResolvedValue({
+      outcome: 'SUCCESS',
+      checkpoint: { pts: 1, qts: 0, date: 2, seq: 3 },
+    });
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never,
+      {
+        startupAccounts: async () => [account],
+        credentials: jest.fn(),
+      } as never,
+      adapter,
+      {} as never,
+      new TelegramAccountRuntimeNotifier(),
+      { recover } as never,
+    );
+    let finish!: () => void;
+    const handoff = new TelegramOperatorSessionHandoff(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    try {
+      await manager.onApplicationBootstrap();
+      handle.onUpdate.mock.calls[0][1](handoff);
+      await jest.advanceTimersByTimeAsync(15_000);
+      expect(handle.close).toHaveBeenCalledTimes(1);
+      expect(adapter.open).toHaveBeenCalledTimes(1);
+
+      finish();
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(adapter.open).toHaveBeenCalledTimes(2);
+      expect(recover).toHaveBeenCalledTimes(2);
+    } finally {
+      finish();
+      await manager.onApplicationShutdown();
+    }
   });
 
   it('replaces the live transport when encrypted API credentials rotate', async () => {

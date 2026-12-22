@@ -18,7 +18,7 @@ const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
 const STAGE1_RESERVE_MAX = 12; // fewer ready stage-1 builds than this: stages 2+ may use the free slots
-export const LIMITS = { total: 24, verify: 8, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 24, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
+export const LIMITS = { total: 30, verify: 12, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 24, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
 // Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
 // non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
 // critical work keep the Codex-first routing.
@@ -71,13 +71,17 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   const tries = (id) => Math.max(last(id) ? 1 : 0, ["build", "finish", "verify"].reduce((n, l) => n + (state[`n:${l}:${id}`] ?? 0), 0));
   // A task out of attempts rests for exhaustedRetryMs and then gets a fresh try, so one bad
   // stretch (broken executor, blocked preflight) cannot freeze it forever.
-  const cool = (id) => now - last(id) < backoffMs(tries(id), limits) ||
-    (tries(id) >= limits.maxAttempts && now - last(id) < limits.exhaustedRetryMs);
+  const resting = (at, n) => now - at < backoffMs(n, limits) || (n >= limits.maxAttempts && now - at < limits.exhaustedRetryMs);
+  const cool = (id) => resting(last(id), tries(id));
+  // Verification counts only its own attempts: build and finish runs must not park a
+  // task that has just reached accepting.
+  const verifyFree = (t) => !liveIds.has(t.id) &&
+    !resting(state[`verify:${t.id}`] ?? 0, state[`n:verify:${t.id}`] ?? (state[`verify:${t.id}`] ? 1 : 0));
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
   const free = (t) => !liveIds.has(t.id) && !cool(t.id);
   const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
   const lanes = {
-    verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && free(t)),
+    verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && verifyFree(t)),
     finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free(t)),
     build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free(t)),
   };
