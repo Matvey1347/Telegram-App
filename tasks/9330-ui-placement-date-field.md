@@ -29,7 +29,7 @@ estimate: 2
 
 | | ad-sale-placement-card | mutual-promotion-imported-post-card |
 |---|---|---|
-| Подпись | Date, не обязательное | Publication date, обязательное |
+| Подпись и обязательность | Date, без звёздочки; сохранение требует корректную дату и время | Publication date, со звёздочкой; `required` у `FormField` только визуальный, не атрибут поля |
 | Изменение даты | сбрасывает `inventoryOpportunityKey` и `telegramPostId` | меняет только `date` |
 | Часовой пояс | канала (`placement.timezone`) | workspace (перевод в UTC в `mutual-promotion-post-import.tsx`) |
 | Проверка границ | `isValidZonedDateTimeInput`, прошлые слоты | период активности папки, в родителе |
