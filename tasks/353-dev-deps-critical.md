@@ -4,7 +4,7 @@ title: Зависимости разработки: critical-группы (secur
 project: nexeloq
 stage: 1
 origin: agent
-status: in_progress
+status: accepting
 order: 353
 depends: [351]
 links: аудит 2026-12-20: docs/audits/2026-12-20-security.md security-02
@@ -36,4 +36,4 @@ estimate: 3
 ## Прогресс
 
 - Срез 1: handlebars 4.7.10 и vite 7.3.8 через pnpm overrides (4 GHSA critical закрыты; dev critical 6 -> 2, prod critical 0, prod-выборка не расширилась).
-- Срез 2 (осталось): tinypool 1.1.1 (GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr) уходит только с vitest 4 (три воркспейса); отдельный PR.
+- Срез 2: vitest 4 во всех трёх воркспейсах удаляет уязвимый tinypool; полный audit: critical 2 → 0, production-граф не изменился. После деплоя проверяющий подтверждает smoke и закрывает задачу.
