@@ -3,7 +3,7 @@ id: 9297
 title: Source access: чистые нормализаторы разрешений (STRUCT-15)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10280
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-15

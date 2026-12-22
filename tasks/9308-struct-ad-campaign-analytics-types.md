@@ -3,7 +3,7 @@ id: 9308
 title: Ad campaigns типы: analytics (STRUCT-12)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10390
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-12
@@ -21,3 +21,10 @@ estimate: 2
 Деньги/Finance: перед переносом зафиксировать тестами публичные ответы/сериализацию денежных полей, после переноса те же тесты без правок ожиданий.
 
 Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
+
+## Результат (2026-12-22)
+
+Влито PR #1561 (722d76c93). Локальная приёмка на main 5b15bd007: перенос без потери строк,
+в packages/shared второго варианта типов нет; web и API typecheck, web-тесты `ad-campaign`,
+jest `ad-campaign-analytics`, `pnpm architecture:check` прошли; источник 139 строк, новый файл 197.
+UI не менялся. Осталась дымовая проверка прода.
