@@ -14,7 +14,7 @@ type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "inputMo
 export function DecimalInput({ value, min, max, onValueChange, onBlur, ...props }: Props) {
   // Keeps the typed text ("12.") until it differs from the outside value.
   const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft !== null && (draft === "" || Number(draft) === value) ? draft : String(value);
+  const shown = draft !== null && (draft === "" || draft === "." || Number(draft) === value) ? draft : String(value);
   return (
     <Input
       {...props}
@@ -25,7 +25,8 @@ export function DecimalInput({ value, min, max, onValueChange, onBlur, ...props 
         const text = event.target.value.replace(",", ".");
         if (!/^\d*\.?\d*$/u.test(text)) return;
         const parsed = Number(text);
-        if (text === "" || !Number.isFinite(parsed)) return setDraft("");
+        // "" and "." are still being typed (".5"): nothing to report yet.
+        if (text === "" || text === ".") return setDraft(text);
         const next = Math.max(min, Math.min(max, parsed));
         setDraft(next === parsed ? text : String(next));
         onValueChange(next);

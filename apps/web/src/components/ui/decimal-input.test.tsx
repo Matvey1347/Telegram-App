@@ -27,6 +27,16 @@ describe("DecimalInput", () => {
     expect(screen.getByRole("status")).toHaveTextContent("12.5");
   });
 
+  it("accepts a fraction typed without the leading zero", () => {
+    render(<Harness />);
+    type("");
+    type(".");
+    expect(field().value).toBe(".");
+    type(".5");
+    expect(screen.getByRole("status")).toHaveTextContent("0.5");
+    expect(field().value).toBe(".5");
+  });
+
   it("clamps to the range, ignores an empty draft and restores it on blur", () => {
     render(<Harness initial={40} />);
     type("250");
