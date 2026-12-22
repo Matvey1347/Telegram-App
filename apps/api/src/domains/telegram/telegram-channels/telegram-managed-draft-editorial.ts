@@ -114,3 +114,18 @@ export async function resolveEditorialDraftClassification(
   `;
   return validated ?? null;
 }
+
+export function exactBotScheduleDraftWhere(): Prisma.TelegramManagedPostWhereInput {
+  return {
+    scheduleMode: null,
+    scheduledAt: null,
+    publishedAt: null,
+    scheduleTargetAt: null,
+    telegramRemoteStatus: 'NONE',
+    telegramScheduledMessageIds: { isEmpty: true },
+    telegramMessageIds: { isEmpty: true },
+    botAdLink: { is: null },
+    nativeRecovery: { is: null },
+    sendOperations: { none: {} },
+  };
+}

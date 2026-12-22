@@ -283,6 +283,7 @@
 | 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 1414 | Nexeloq | 1 | Принять декодированный ACK отмены расписания Telegram | в работе | https://github.com/Matvey1347/Telegram-App/issues/1414 | 1381 |
 | 1418 | Nexeloq | 1 | Восстановить просроченный дубликат расписания Telegram | в работе | https://github.com/Matvey1347/Telegram-App/issues/1418 | 1414 |
+| 1427 | Nexeloq | 1 | Schedule a reviewed AI Posting draft in an exact Bot API slot | в работе | https://github.com/Matvey1347/Telegram-App/issues/1427 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
 | 9350 | Nexeloq | 1 | Тест теории 1 — впуск 100 заявок вместо 500 | проверено на проде | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
