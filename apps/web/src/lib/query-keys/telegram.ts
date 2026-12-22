@@ -253,3 +253,10 @@ export const telegramSystemBotKeys = {
   linkPreview: (token: string) =>
     ["telegram-system-bot", "link-preview", token] as const,
 };
+
+export const networkKeys = {
+  list: (displayCurrency?: string) => ["telegram-channel-networks", ...(displayCurrency ? ["display", displayCurrency] : [])] as const,
+  options: () => ["telegram-channel-networks", "options"] as const,
+  detail: (networkId: string, displayCurrency?: string) =>
+    ["telegram-channel-network", networkId, ...(displayCurrency ? [displayCurrency] : [])] as const,
+};
