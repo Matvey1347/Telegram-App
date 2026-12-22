@@ -34,7 +34,7 @@ estimate: 2
 | Валюта | из выбранного счёта, может отсутствовать | `payment.currency` черновика, меняется вместе со счётом |
 | Ввод и точность | `type="number"`, `step="0.01"` | `inputMode="decimal"`, шага нет |
 | Accessibility | отдельного `aria-label` нет | `aria-label` с валютой |
-| Дата | одна «Date», в другом ряду (с Notes и Creative), по умолчанию сегодня | пара «Paid date» + «Paid time» в часовом поясе канала, скрывается `showDateTime` |
+| Дата | одна «Date», в другом ряду (с Notes и Creative), по умолчанию сегодня | пара «Paid date» + «Paid time» в поясе сделки (`sourceTimezone`, затем пояс первого размещения и UTC), скрывается `showDateTime` |
 
 Общие примитивы (`CurrencyAmountInput`, `DateInput`) уже используются в обоих
 местах, расширять в них нечего. `MoneyDateFields` был бы обёрткой из двух
