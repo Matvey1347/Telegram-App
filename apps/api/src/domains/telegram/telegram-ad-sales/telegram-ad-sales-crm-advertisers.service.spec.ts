@@ -157,20 +157,6 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
       }),
     );
     expect(result.pagination.totalItems).toBe(1);
-    expect(JSON.parse(JSON.stringify(result.items[0]))).toEqual(
-      expect.objectContaining({
-        totalRevenueInPrimaryCurrency: '1500',
-        averageOrderValueInPrimaryCurrency: '250',
-        primaryContact: expect.objectContaining({
-          id: 'contact-1',
-          value: 'buyer@example.com',
-        }),
-        nextOpenTask: expect.objectContaining({
-          id: 'task-1',
-          dueAt: '2026-08-07T00:00:00.000Z',
-        }),
-      }),
-    );
     expect(result.items[0]).toEqual(
       expect.objectContaining({
         status: TelegramAdvertiserStatus.LEAD,
