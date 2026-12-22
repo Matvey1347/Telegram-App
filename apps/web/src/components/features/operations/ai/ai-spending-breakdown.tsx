@@ -83,6 +83,37 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
         <p className="text-xs text-neutral-400">
           {t("Finance bot costs are estimated from recorded usage and included in the totals above. Workspace AI spending limits do not apply to them.", "Стоимость запросов финансового бота оценивается по записям использования и входит в итоги выше. Лимиты AI рабочего пространства на неё не действуют.")}
         </p>
+        {data.byProvider?.some(({ provider }) => provider === "chatgpt") && (
+          <section aria-label={t("Paid by", "Чем оплачено")} className="rounded-lg border border-neutral-800 px-3">
+            <h4 className="pt-2 text-sm font-medium">{t("Paid by", "Чем оплачено")}</h4>
+            <dl className="divide-y divide-neutral-800 text-sm">
+              {(["openai", "chatgpt"] as const).map((provider) => {
+                const row = data.byProvider?.find((item) => item.provider === provider);
+                return (
+                  <div key={provider} className="flex flex-wrap items-center justify-between gap-x-3 py-2">
+                    <dt>
+                      {provider === "openai" ? t("API key", "Ключ API") : t("ChatGPT subscription", "Подписка ChatGPT")}{" "}
+                      <span className="text-xs text-neutral-400">· {requestCount(row?.requests ?? 0)}</span>
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {aiDisplayMoney(row?.knownCost ?? "0").replace(/\.00$/, "")}
+                      {/* A subscription request without a price took no money, so only the key can hide a charge. */}
+                      {provider === "openai" && row && row.unpricedRequests > 0 && (
+                        <span className="ml-2 text-xs text-amber-300">{unpriced(row.unpricedRequests)}</span>
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+            <p className="pb-2 text-xs text-neutral-400">
+              {t(
+                "Subscription requests are priced by API tariffs for comparison and are not charged. A picture is an estimate. The totals above include them.",
+                "Запросы подписки посчитаны по тарифам API для сравнения, деньги за них не списываются. Картинка считается по оценке. Они входят в итоги выше.",
+              )}
+            </p>
+          </section>
+        )}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-400">
           {data.byExecution?.map((row) => (
             <span key={row.source}>

@@ -14,7 +14,8 @@ export async function assertAiSpendGuard(
     userId: string;
     now: Date;
     reservedCost: Prisma.Decimal;
-    unlimitedPosting: boolean;
+    /** Unlimited posting or a ChatGPT subscription run: no money limit. */
+    withoutBudget: boolean;
   },
 ) {
   const { workspaceId, userId: actorUserId, now } = input;
@@ -33,11 +34,13 @@ export async function assertAiSpendGuard(
     );
 
   const budget = aiSpendLimit('AI_DAILY_BUDGET_USER_USD', 10);
-  if (input.unlimitedPosting || budget === Infinity) return;
+  if (input.withoutBudget || budget === Infinity) return;
   const start = utcDay(now);
   const today = {
     workspaceId,
     actorUserId,
+    // Subscription runs record an API-equivalent price, not money spent.
+    provider: { not: 'chatgpt' },
     createdAt: { gte: start, lt: new Date(start.getTime() + DAY_MS) },
   };
   // Running and unpriced operations count with their full reservation.

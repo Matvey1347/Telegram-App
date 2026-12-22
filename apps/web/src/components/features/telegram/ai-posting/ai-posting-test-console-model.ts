@@ -68,6 +68,7 @@ export type TestRun = TelegramAiPostingRunProgressRead & {
   imageCost?: string;
   reviewCost?: string;
   operations?: Array<{
+    provider?: string;
     stage: string;
     status: string;
     publicationIndex?: number;
@@ -237,6 +238,14 @@ export function addMoney(
   )
     return null;
   return addDecimalStrings([left, right]);
+}
+
+/** Subscription work is priced for comparison but not charged, so a sum must say when it holds some. */
+export function subscriptionNote(operations: Array<{ actualCost?: string | null; provider?: string }>) {
+  const priced = operations.filter(({ actualCost }) => Number(actualCost) > 0);
+  const covered = priced.filter(({ provider }) => provider === "chatgpt").length;
+  if (!covered) return "";
+  return covered === priced.length ? " · подписка, не списано" : " · часть по подписке, не списана";
 }
 
 export function totalCost(costs: Record<string, string | null>) {

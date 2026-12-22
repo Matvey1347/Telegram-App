@@ -8,6 +8,9 @@ RUN apt-get update \
 
 RUN corepack enable
 
+# Codex CLI runs a workspace's own ChatGPT subscription (apps/api/src/domains/operations/ai/codex-cli.ts).
+RUN npm install -g @openai/codex@0.179.0 && npm cache clean --force
+
 COPY . .
 
 # Public web build inputs. Railway passes service variables to ARGs that are

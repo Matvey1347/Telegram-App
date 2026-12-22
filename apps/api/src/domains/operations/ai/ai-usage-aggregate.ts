@@ -58,7 +58,7 @@ export function usageAggregateQuery(
   );
   // Finance bot receipts stay in the product-owned journal and join the cube
   // on read, so nothing is copied and one receipt can never be counted twice.
-  const finance = !query.category && (!query.scope || query.scope === 'ALL');
+  const finance = !query.category && query.provider !== 'chatgpt' && (!query.scope || query.scope === 'ALL');
   const stalePending = new Date(now.getTime() - FINANCE_PENDING_MS);
   return Prisma.sql`
     WITH cube AS (
@@ -94,6 +94,7 @@ export function usageAggregateQuery(
     UNION ALL SELECT 'timeline', TO_CHAR("day", 'YYYY-MM-DD'), NULL::text, ${sums}, NULL::text FROM selected GROUP BY "day"
     UNION ALL SELECT 'feature', "category", NULL::text, ${sums}, NULL::text FROM selected GROUP BY "category"
     UNION ALL SELECT 'model', "model", "provider", ${sums}, NULL::text FROM selected GROUP BY "model", "provider"
+    UNION ALL SELECT 'provider', "provider", NULL, ${sums}, NULL FROM selected GROUP BY "provider"
     UNION ALL SELECT 'product', product, NULL, ${sums}, NULL FROM selected GROUP BY product
     UNION ALL SELECT 'execution', CASE WHEN "source" IN ('LOCAL_SYNCED', 'LOCAL_UNSYNCED')
       THEN 'LOCAL' ELSE 'PRODUCTION' END, NULL, ${sums}, NULL FROM selected GROUP BY 2

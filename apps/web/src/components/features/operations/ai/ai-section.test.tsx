@@ -49,10 +49,11 @@ describe("AI section", () => {
     permissionKeys = ["operations.manageAi"];
   });
 
-  it("shows Spending, Limits and Agents sub-tabs as links with the active one marked", async () => {
+  it("shows Spending, Connections, Limits and Agents sub-tabs as links with the active one marked", async () => {
     wrap(<AiAgentsPage />);
     expect(await screen.findByRole("link", { name: "Spending" })).toHaveAttribute("href", "/ai/usage");
     expect(screen.getByRole("link", { name: "Limits" })).toHaveAttribute("href", "/ai/limits");
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/ai/settings");
     const agents = screen.getByRole("link", { name: "Agents" });
     expect(agents).toHaveAttribute("href", "/ai/agents");
     expect(agents).toHaveAttribute("aria-current", "page");

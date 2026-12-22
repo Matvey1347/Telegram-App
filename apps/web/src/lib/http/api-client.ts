@@ -205,7 +205,10 @@ api.interceptors.request.use(async (config) => {
   config.headers["X-Correlation-Id"] = correlationId;
   if (typeof window !== "undefined") {
     const workspaceId = localStorage.getItem("selected-workspace-id");
-    if (workspaceId && !config.headers.has("X-Workspace-Id")) config.headers["X-Workspace-Id"] = workspaceId;
+    if (workspaceId && !config.headers.has("X-Workspace-Id")) {
+      config.headers["X-Workspace-Id"] = workspaceId;
+      (config as typeof config & { selectedWorkspace?: boolean }).selectedWorkspace = true;
+    }
   }
   if (
     String(config.method || "get").toLowerCase() === "get" &&
@@ -350,9 +353,10 @@ function isStaleWorkspaceDenied(error: unknown): error is AxiosError & {
 } {
   if (typeof window === "undefined" || !axios.isAxiosError(error)) return false;
   const config = error.config as
-    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean })
+    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean })
     | undefined;
-  if (!config || config.__workspaceRetried) return false;
+  // A request made for one workspace must not be answered from another one.
+  if (!config?.selectedWorkspace || config.__workspaceRetried) return false;
   if (error.response?.status !== 403) return false;
   const message = (error.response.data as { message?: unknown } | undefined)?.message;
   if (typeof message !== "string" || !message.includes("Access denied for this workspace")) {

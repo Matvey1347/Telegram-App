@@ -3,7 +3,7 @@ id: 9490
 title: "Расходы AI: ручная и локальная генерация отдельно от проверок, отчёт в Telegram"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9490
 depends: []
 links: ""
@@ -29,3 +29,8 @@ estimate: 3
 расход к ручной генерации, отчёт приходит; черновик удалить. Регрессии:
 `telegram-ai-posting-background-run.service.spec.ts`,
 `ai-usage-finance-receipts.postgres.integration.spec.ts`.
+
+## Состояние на 2026-12-22
+
+Реализация влита в `main` (PR #1757, CI 7/7). Задача класса «деньги»: ждёт
+полной прод-приёмки по сценарию выше, после неё `done`.

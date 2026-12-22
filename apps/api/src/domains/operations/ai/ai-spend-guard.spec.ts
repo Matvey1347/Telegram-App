@@ -7,7 +7,7 @@ const input = {
   userId: 'u',
   now,
   reservedCost: new Prisma.Decimal('0.5'),
-  unlimitedPosting: false,
+  withoutBudget: false,
 };
 const tx = (
   recent: { user: number; workspace: number },
@@ -60,10 +60,10 @@ describe('assertAiSpendGuard', () => {
     const client = tx(idle);
     await assertAiSpendGuard(client, input);
     const aggregate = client.aiOperation.aggregate as unknown as jest.Mock<unknown, [{ where: object }]>;
-    expect(aggregate.mock.calls[1][0].where).toMatchObject({ pricingStatus: { not: 'NOT_SENT' } });
+    expect(aggregate.mock.calls[1][0].where).toMatchObject({ pricingStatus: { not: 'NOT_SENT' }, provider: { not: 'chatgpt' } });
   });
   it('keeps unlimited posting outside the user budget but inside the rate limit', async () => {
-    const unlimited = { ...input, unlimitedPosting: true };
+    const unlimited = { ...input, withoutBudget: true };
     await expect(
       assertAiSpendGuard(tx(idle, '20'), unlimited),
     ).resolves.toBeUndefined();

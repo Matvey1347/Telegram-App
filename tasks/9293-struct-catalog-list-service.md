@@ -3,7 +3,7 @@ id: 9293
 title: Каталог каналов: ListService (DI) (STRUCT-20)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10240
 depends: [9292]
 links: docs/audits/2026-12-20-structure.md STRUCT-20

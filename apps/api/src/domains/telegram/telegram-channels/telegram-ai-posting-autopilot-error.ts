@@ -4,6 +4,8 @@ export function classifyAutopilotError(error: unknown) {
   const response = error instanceof HttpException ? error.getResponse() : null;
   const responseCode = response && typeof response === 'object' && 'code' in response
     ? response.code : null;
+  if (/SUBSCRIPTION_/.test(String(responseCode ?? (error instanceof Error ? error.message : ''))))
+    return 'AI_SUBSCRIPTION_STOPPED';
   const candidate = typeof responseCode === 'string' ? responseCode
     : error instanceof Error ? error.message : '';
   if (/TELEGRAM_LENGTH/i.test(candidate)) return 'TEXT_TOO_LONG';

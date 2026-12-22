@@ -74,6 +74,8 @@ export async function settleAiBuckets(
   operation: AiOperation,
   actualCost: Prisma.Decimal | null,
 ) {
+  // Subscription work never touches the money budgets.
+  if (operation.provider === 'chatgpt') return;
   const scopes = [
     'WORKSPACE',
     operation.category,
