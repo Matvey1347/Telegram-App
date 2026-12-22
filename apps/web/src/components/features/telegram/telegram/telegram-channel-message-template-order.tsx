@@ -6,6 +6,7 @@ import type {
   TelegramMessageTemplateGroupMode,
 } from "@telegram-system/shared";
 import { Input, Select } from "@/components/ui/primitives";
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 
 export function TelegramChannelMessageTemplateOrder({
@@ -241,8 +242,12 @@ export function TelegramChannelMessageTemplateOrder({
                 )
               }
             >
-              <option value="NETWORK">Network</option>
-              <option value="CUSTOM">Custom name</option>
+              <option value="NETWORK" {...presentationOptionIcon("Network")}>
+                Network
+              </option>
+              <option value="CUSTOM" {...presentationOptionIcon("Custom name")}>
+                Custom name
+              </option>
             </Select>
           </label>
           <label className="text-xs text-neutral-400">

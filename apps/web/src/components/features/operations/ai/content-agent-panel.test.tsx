@@ -75,7 +75,7 @@ describe("ContentAgentPanel", () => {
     fireEvent.click(
       screen.getByRole("button", { expanded: false, name: /Channel|—/ }),
     );
-    fireEvent.click(await screen.findByRole("option", { name: "Main" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Main$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Check draft" }));
     await waitFor(() => expect(screen.getByText("Text is empty")).toBeTruthy());
     expect(mocks.checkDraft).toHaveBeenCalledWith({
@@ -95,7 +95,7 @@ describe("ContentAgentPanel stale answers", () => {
     fireEvent.click(
       screen.getByRole("button", { expanded: false, name: /Channel|—/ }),
     );
-    fireEvent.click(await screen.findByRole("option", { name: "Main" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Main$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Check draft" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Draft" }), {
       target: { value: "new" },
@@ -117,7 +117,7 @@ async function pickMain() {
   fireEvent.click(
     screen.getByRole("button", { expanded: false, name: /Channel|—/ }),
   );
-  fireEvent.click(await screen.findByRole("option", { name: "Main" }));
+  fireEvent.click(await screen.findByRole("option", { name: /Main$/ }));
 }
 
 describe("ContentAgentPanel review regressions", () => {
@@ -135,7 +135,7 @@ describe("ContentAgentPanel review regressions", () => {
       fireEvent.click(
         document.querySelector('[aria-haspopup="listbox"]') as HTMLElement,
       );
-      fireEvent.click(await screen.findByRole("option", { name }));
+      fireEvent.click(await screen.findByRole("option", { name: new RegExp(`${name}$`) }));
     }
     resolve({
       plan: { bestHoursUtc: [9], preferMedia: false, retentionAlert: false },

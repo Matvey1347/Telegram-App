@@ -89,4 +89,41 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
     });
     expect(onBundleOfferTemplateChange).toHaveBeenCalledWith("💰 {{price}}");
   });
+  it("keeps the discount integer-clamped and shows the currency on package totals", async () => {
+    const user = userEvent.setup();
+    const onDiscount = vi.fn();
+    const onTotals = vi.fn();
+    render(
+      <TelegramChannelMessageTemplatePriceOptions
+        productNames={["1/24"]}
+        excludedProductNames={[]}
+        priceRounding="NONE"
+        priceMode="PUBLIC"
+        productNameOverrides={{}}
+        bundleOfferEnabled
+        bundleDiscountPercent={10}
+        bundleBasePriceOverrides={{}}
+        bundleOfferTemplate="{{bundle_rows}}"
+        currency="USD"
+        onExcludedProductNamesChange={vi.fn()}
+        onPriceRoundingChange={vi.fn()}
+        onPriceModeChange={vi.fn()}
+        onProductNameOverridesChange={vi.fn()}
+        onBundleOfferEnabledChange={vi.fn()}
+        onBundleDiscountPercentChange={onDiscount}
+        onBundleBasePriceOverridesChange={onTotals}
+        onBundleOfferTemplateChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("USD")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Package total for 1/24"), {
+      target: { value: "12,5" },
+    });
+    expect(onTotals).toHaveBeenCalledWith({ "1/24": "12.5" });
+    await user.click(screen.getByRole("tab", { name: "Offer settings" }));
+    const discount = screen.getByLabelText("Package discount, %");
+    expect(discount).not.toHaveAttribute("type", "number");
+    fireEvent.change(discount, { target: { value: "250" } });
+    expect(onDiscount).toHaveBeenCalledWith(100);
+  });
 });

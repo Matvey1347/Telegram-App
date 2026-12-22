@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { TelegramMessageTemplatePriceRounding } from "@telegram-system/shared";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { CustomSelect, FormField, Input } from "@/components/ui/primitives";
 import type { TelegramChannelMessageTemplatePriceMode } from "./telegram-channel-message-template-format";
 import { TelegramTextEditor } from "./telegram-text-editor";
@@ -33,6 +34,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
   bundleDiscountPercent,
   bundleBasePriceOverrides,
   bundleOfferTemplate,
+  currency,
   onExcludedProductNamesChange,
   onPriceRoundingChange,
   onPriceModeChange,
@@ -51,6 +53,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
   bundleDiscountPercent: number;
   bundleBasePriceOverrides: Record<string, string>;
   bundleOfferTemplate: string;
+  currency?: string;
   onExcludedProductNamesChange: (value: string[]) => void;
   onPriceRoundingChange: (value: TelegramMessageTemplatePriceRounding) => void;
   onPriceModeChange: (value: TelegramChannelMessageTemplatePriceMode) => void;
@@ -146,7 +149,8 @@ export function TelegramChannelMessageTemplatePriceOptions({
                       )
                     }
                   />
-                  <Input
+                  <CurrencyAmountInput
+                    currency={currency}
                     aria-label={`Package total for ${name}`}
                     inputMode="decimal"
                     value={bundleBasePriceOverrides[name] || ""}
@@ -230,14 +234,16 @@ export function TelegramChannelMessageTemplatePriceOptions({
             </label>
             <FormField label="Package discount, %">
               <Input
-                type="number"
-                min={0}
-                max={100}
+                aria-label="Package discount, %"
+                inputMode="numeric"
                 disabled={!bundleOfferEnabled}
                 value={bundleDiscountPercent}
                 onChange={(event) =>
                   onBundleDiscountPercentChange(
-                    Math.min(100, Math.max(0, Number(event.target.value) || 0)),
+                    Math.min(
+                      100,
+                      Math.max(0, Number(event.target.value.replace(/\D/g, "")) || 0),
+                    ),
                   )
                 }
               />

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/select";
+import { channelOptionIcon } from "@/components/ui/option-icon";
 import { Textarea } from "@/components/ui/text-fields";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
@@ -119,7 +120,11 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
         >
           <option value="">—</option>
           {(channels.data ?? []).map((channel) => (
-            <option key={channel.id} value={channel.id}>
+            <option
+              key={channel.id}
+              value={channel.id}
+              {...channelOptionIcon(channel)}
+            >
               {channel.title}
             </option>
           ))}

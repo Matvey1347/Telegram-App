@@ -57,8 +57,6 @@ confirms each field.
 | `apps/web/src/components/features/growth/ad-sales/ad-sale-modal.tsx` | money field without visible currency ×1 | 592 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/growth/ad-sales/ad-sale-network-pricing.tsx` | money field without visible currency ×1 | 192 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/growth/ad-sales/ad-sale-placement-card.tsx` | money field without visible currency ×1 | 256 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx` | money field without visible currency ×1 | 256 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx` | entity Select without option icons ×1 | 434 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-channel-picker.tsx` | entity Select without option icons ×1 | 59 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-form.tsx` | entity Select without option icons ×1 | 90 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-settings.tsx` | entity Select without option icons ×1 | 97 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
@@ -66,7 +64,6 @@ confirms each field.
 | `apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx` | money field without visible currency ×1 | 207 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/ai-configuration.tsx` | money field without visible currency ×1 | 239 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/ai-operations.tsx` | money field without visible currency ×1 | 207 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/operations/ai/content-agent-panel.tsx` | entity Select without option icons ×1 | 109 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/operations/dashboard/dashboard-channel-break-even.tsx` | money field without visible currency ×1 | 104 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/dashboard/dashboard-request-price-input.tsx` | money field without visible currency ×1 | 30 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/scheduled-tasks/scheduled-task-modals.tsx` | native number input ×1 | 154 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
@@ -80,10 +77,6 @@ confirms each field.
 | `apps/web/src/components/features/telegram/telegram/channel-post-sync-limit-field.tsx` | native number input ×1 | 20 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/managed-post-group-publication-modals.tsx` | native number input ×1 | 238 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-editor.tsx` | money field without visible currency ×1 | 548 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-order.tsx` | entity Select without option icons ×1 | 234 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx` | native number input ×1 | 232 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
-| `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx` | money field without visible currency ×1 | 149 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/telegram/telegram/telegram-invite-link-maintenance-modal.tsx` | entity Select without option icons ×1 | 119 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `products/finance/web/components/investments/finance-investment-action-modal.tsx` | entity Select without option icons ×1 | 193 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `products/finance/web/components/ledger/finance-quick-investment.tsx` | entity Select without option icons ×1 | 50 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `products/finance/web/components/ledger/finance-quick-regular-payment.tsx` | entity Select without option icons ×1 | 54 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |

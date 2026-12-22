@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorState, Button, FormField, Modal, Select } from "@/components/ui/primitives";
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { telegramChannelsApi } from "@/lib/api";
 import { useAppToast } from "@/providers/toast-provider";
 import { telegramChannelKeys } from "@/lib/query-keys";
@@ -121,7 +122,11 @@ export function TelegramInviteLinkMaintenanceModal({
               onChange={(event) => setSelectedAccountId(event.target.value)}
             >
               {accounts.map((account) => (
-                <option key={account.sourceId} value={account.sourceId}>
+                <option
+                  key={account.sourceId}
+                  value={account.sourceId}
+                  {...presentationOptionIcon(account.displayName)}
+                >
                   {account.displayName}
                 </option>
               ))}

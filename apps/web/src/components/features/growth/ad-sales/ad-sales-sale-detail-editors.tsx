@@ -21,6 +21,7 @@ import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { placementTimer } from "./ad-placement-lifecycle";
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { AdSalePlacementBotActions } from "./ad-sale-placement-bot-actions";
 import {
@@ -253,7 +254,8 @@ export function PlacementEditor(props: {
             />
           </FormField>
           <FormField label={`Price (${props.currency})`}>
-            <Input
+            <CurrencyAmountInput
+              currency={props.currency}
               value={props.draft.agreedPrice}
               inputMode="decimal"
               onChange={(e) => props.onChange({ agreedPrice: e.target.value })}
@@ -443,7 +445,11 @@ export function PlacementEditor(props: {
                     {postOptionsLoading ? "Loading posts…" : "Select a post"}
                   </option>
                   {postOptions.map((post) => (
-                    <option key={post.id} value={post.id}>
+                    <option
+                      key={post.id}
+                      value={post.id}
+                      {...presentationOptionIcon(post.title)}
+                    >
                       {post.title}
                     </option>
                   ))}
