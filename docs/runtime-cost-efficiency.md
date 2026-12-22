@@ -127,6 +127,9 @@ over all channels and a few counts. Thresholds in code decide whether something 
 wrong. The model is called once a week for the full report and on a new alarm, about
 $0.001 each time; a calm day costs nothing and sends nothing.
 
+A question in its chat reads the same numbers once and makes one model call, two when
+the reply is unusable. It runs only on the owner's message; the page does not poll.
+
 ## Database, logging and retention
 
 **Unchanged state means no write.** This applies to metrics, sync results,
