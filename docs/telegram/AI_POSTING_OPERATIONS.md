@@ -59,7 +59,7 @@ pnpm dev:nexeloq
 
 Open AI Posting → Autopilot and review the assigned publication plan. Activation requires saved audience and editorial settings and active CONTENT slots. Autopilot schedules ready drafts even if automatic AI generation is disabled in Operations → AI. The AI gateway applies existing workspace, category and configured channel limits when automatic generation is available.
 
-The reserve is the channel's configured target, 150 ready drafts by default. Required slots are used daily, and optional slots every second local day. Complete editor drafts with text and images are eligible alongside approved AI drafts. Autopilot fills empty CONTENT slots when the next 10 days contain a gap, with a persistent refill horizon of up to 20 days ahead. The canonical slot reservation and publication path keeps existing ads, mutual promotions and occupied slots intact. Each run restores its stock deficit in sequential batches of up to 10 within one lease and emits one report (see the stock top-up rule below). A run attempts at most 40 slot assignments. While slots remain open, another run can start after two hours. Fully stocked channels are checked daily and failed work backs off. Stop prevents new work once the active operation returns. Drafts and accepted schedules stay in place.
+The reserve is the channel's configured target, 150 ready drafts by default. Required slots are used daily, and optional slots every second local day. Complete editor drafts with text and images are eligible alongside approved AI drafts. Autopilot fills empty CONTENT slots when the next 10 days contain a gap, with a persistent refill horizon of up to 20 days ahead. The canonical slot reservation and publication path keeps existing ads, mutual promotions and occupied slots intact. Each run restores its stock deficit in sequential batches of up to 10 within one lease and emits one report (see the stock top-up rule below). A run attempts at most 40 slot assignments. While slots remain open, another run can start after two hours. Fully stocked channels are checked daily at 07:00 Kyiv time and failed work backs off. Stop prevents new work once the active operation returns. Drafts and accepted schedules stay in place.
 
 The worker weights underrepresented editorial categories using up to 300 recent reviewed drafts and published/scheduled posts. It uses normalized engagement from comparable organic posts when a rubric has enough observations. Performance can move a rubric up or down one place in the usage counts. Unsubscribes are not attributed to individual posts. The group report identifies the channel, created and scheduled counts, latest filled slot, covered days, rubrics, spheres and the confirmed cost by stage. Search cost covers paid search calls, model tokens and the visual review based on the existing AI ledger. The report marks operations with unknown pricing separately. A workspace can enable multiple channels, each with its own report.
 
@@ -318,8 +318,16 @@ publication already scheduled.
   settlement, an unconfirmed save, a failed schedule request or a lost lease.
   Saved drafts stay in stock and the report shows a partial result.
 - `autopilotStockOnly: true` schedules existing drafts without paid calls.
-- A run reads the target once with the existing lease lookup. No timer, polling
-  or schema is added; paid volume follows the published volume of each channel.
+- The refill is due once per Kyiv day from 07:00 (`stockRefilledOn` in the run
+  summary). The persisted `autopilotNextRunAt` wakes the channel at 07:00, and a
+  missed morning is caught up by the next run. A completed refill makes later
+  runs of that day planning-only. A confirmed partial refill resumes its deficit
+  at the 6-hour retry. Enabling a channel starts its first refill at once.
+- An AI charge left `UNKNOWN` or `RUNNING` by an earlier refill blocks new refills
+  of that channel until it is reconciled in Operations → AI. Scheduling continues
+  and the report shows `AI_SETTLEMENT_UNCERTAIN`. An owner batch is not blocked.
+- Cost: no timer, polling or schema is added. A due refill adds two indexed reads;
+  paid volume follows the published volume of each channel.
 - REVIEW channels keep the restart threshold `floor(target × 2/3)`
   (`autopilotRestartThreshold`) because new drafts wait for a person.
 - A report is sent only when a run generated drafts or had errors; schedule-only

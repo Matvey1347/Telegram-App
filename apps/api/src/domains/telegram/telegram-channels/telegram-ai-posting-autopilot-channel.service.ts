@@ -27,6 +27,7 @@ import {
   automaticPostingAiAvailable,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
+import { autopilotRefillDay, hasUnsettledAutopilotRefill } from './telegram-ai-posting-autopilot-refill-day';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
 import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 import {
@@ -96,6 +97,8 @@ export class TelegramAiPostingAutopilotChannelService {
       refillThrough: null as string | null,
       /** An interrupted top-up resumes on the next run even above the restart threshold. */
       topUpPending: false,
+      /** Kyiv date of the last completed daily refill; later runs of that day only schedule. */
+      stockRefilledOn: null as string | null,
       timezone: 'Europe/Warsaw',
       coverageDays: 0,
       targetCoverageDays: AUTOPILOT_REFILL_DAYS,
@@ -112,6 +115,12 @@ export class TelegramAiPostingAutopilotChannelService {
       channelTitle: '',
     };
     if (!settings) return summary;
+    const previous = settings.autopilotLastSummary;
+    if (previous && typeof previous === 'object' && !Array.isArray(previous) &&
+        typeof previous.stockRefilledOn === 'string')
+      summary.stockRefilledOn = previous.stockRefilledOn;
+    const refillDay = autopilotRefillDay(now);
+    const refilledToday = summary.stockRefilledOn !== null && summary.stockRefilledOn >= refillDay;
     const [actor, cadence, channel] = await Promise.all([
       this.prisma.workspaceMember.findFirst({
         where: {
@@ -149,7 +158,6 @@ export class TelegramAiPostingAutopilotChannelService {
       scope,
       new Date(+now - settings.draftExpirationDays * DAY_MS),
     );
-    const previous = settings.autopilotLastSummary;
     const pendingThrough =
       previous &&
       typeof previous === 'object' &&
@@ -262,7 +270,8 @@ export class TelegramAiPostingAutopilotChannelService {
     const postcardGaps = postcardAutopilot ? openSlots() : [];
     const scheduledBeforeRecovery = summary.scheduled;
     const batchRequest = reviewOnly || stockOnly ? 0 : readAutopilotBatchRequest(previous);
-    const recoveryPlan = stockOnly || batchRequest > 0
+    const refillDue = !stockOnly && batchRequest === 0 && !refilledToday;
+    const recoveryPlan = !refillDue
       ? [] : postcardRecoveryPlan(settings.configuration, postcardGaps);
     const resumeTopUp =
       !!previous &&
@@ -270,7 +279,7 @@ export class TelegramAiPostingAutopilotChannelService {
       !Array.isArray(previous) &&
       previous.topUpPending === true;
     // Drafts awaiting review do not enter the stock until a person approves them, so REVIEW keeps the restart threshold.
-    const needsStockRefill = !stockOnly && stockDeficit() > 0 &&
+    const needsStockRefill = refillDue && stockDeficit() > 0 &&
       (!reviewOnly || resumeTopUp || readyBefore < autopilotRestartThreshold(targetReadyDrafts));
     const needsRefill = batchRequest > 0 || recoveryPlan.length > 0 || needsStockRefill;
     /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
@@ -283,6 +292,9 @@ export class TelegramAiPostingAutopilotChannelService {
       if (!consumed.count) stopped = true;
       return consumed.count > 0;
     };
+    // An owner batch is a separate explicit request; the daily refill waits until prior charges are reconciled.
+    if (needsRefill && batchRequest === 0 && await hasUnsettledAutopilotRefill(this.prisma, scope))
+      summary.errors.push('AI_SETTLEMENT_UNCERTAIN');
     const canGenerate = needsRefill && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
@@ -431,6 +443,7 @@ export class TelegramAiPostingAutopilotChannelService {
           await this.stage(runId, 'GENERATE_DRAFTS', {
             requested: amount,
             stockTarget: targetReadyDrafts,
+            ...(batchRequest === 0 ? { refillDay } : {}),
           });
           await generateRefill();
         } catch (error) {
@@ -457,9 +470,12 @@ export class TelegramAiPostingAutopilotChannelService {
       summary.refillThrough = new Date(through).toISOString();
     const errorCount = summary.errors.length + additionalFailures;
     summary.errors = [...new Set(summary.errors)];
-    summary.topUpPending =
-      needsRefill && batchRequest === 0 &&
-      (stopped || summary.errors.length > 0) &&
+    const refillCompleted = refillDue && !stopped && !schedulingFailed &&
+      (reviewOnly ? !summary.errors.length : stockDeficit() <= 0 &&
+        (!postcardAutopilot || !postcardRecoveryPlan(settings.configuration, openSlots()).length));
+    if (refillCompleted) summary.stockRefilledOn = refillDay;
+    const refillPending = needsRefill && refillDue && !refillCompleted;
+    summary.topUpPending = refillPending &&
       summary.readyDrafts < targetReadyDrafts;
     summary.status = stopped
       ? 'STOPPED'
@@ -473,12 +489,10 @@ export class TelegramAiPostingAutopilotChannelService {
     // An unfillable daypart waits a day, but an interrupted stock refill keeps its shorter retry.
     summary.nextCheckHours = stalledPostcardRecovery && !summary.topUpPending
       ? 24
-      : summary.errors.length
+      : summary.errors.length || refillPending
       ? 6
       : !reviewOnly &&
-          ((!stockOnly && summary.readyDrafts < targetReadyDrafts) ||
-            summary.topUpPending ||
-            summary.refillThrough !== null)
+          ((batchRequest > 0 && !refilledToday) || summary.refillThrough !== null)
         ? 2
         : 24;
     summary.spheres = [...new Set(summary.spheres)];

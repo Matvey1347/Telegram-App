@@ -29,6 +29,8 @@ function channel(options: {
   const stock: Draft[] = options.ready.map((text) => ({ id: `old-${++sequence}`, text }));
   const scheduled: { id: string; at: string }[] = [];
   const runs = new Map<string, string[]>();
+  const refillRuns: string[] = [];
+  const operations: { runId: string; status: string }[] = [];
   const settings = {
     findFirst: jest.fn().mockResolvedValue({
       id: 'settings',
@@ -59,7 +61,16 @@ function channel(options: {
       }),
     },
     telegramAiPostingAutopilotRun: { update: jest.fn() },
-    telegramAiPostingAutopilotStage: { create: jest.fn() },
+    telegramAiPostingAutopilotStage: {
+      create: jest.fn(({ data }) => {
+        if (data.metadata.refillDay) refillRuns.push(data.runId);
+      }),
+      findMany: jest.fn(() => Promise.resolve(refillRuns.map((runId) => ({ runId })))),
+    },
+    aiOperation: {
+      findFirst: jest.fn(({ where }) => Promise.resolve(operations.find(({ runId, status }) =>
+        where.aiPostingAutopilotRunId.in.includes(runId) && where.status.in.includes(status)) ?? null)),
+    },
     telegramAiPostingTestRun: { findFirst: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
@@ -102,13 +113,21 @@ function channel(options: {
       })),
     }),
   };
-  const service = new TelegramAiPostingAutopilotChannelService(
+  const service = () => new TelegramAiPostingAutopilotChannelService(
     prisma as never, generator as never, { reviewPublication } as never,
     calendar as never, publication as never, { require: jest.fn() } as never,
   );
   return {
-    stock, scheduled, batches, settings, prisma, publication, reviewPublication,
-    run: () => service.run('workspace', 'channel', 'run', 'worker'),
+    stock, scheduled, batches, operations, settings, calendar, publication, reviewPublication,
+    run: (runId = 'run') => service().run('workspace', 'channel', runId, 'worker'),
+    /** Runs a restarted worker at the given time with the summary its predecessor persisted. */
+    async runAt(at: string, runId = at) {
+      jest.setSystemTime(new Date(at));
+      const result = await service().run('workspace', 'channel', runId, 'worker');
+      if (result.status !== 'STOPPED')
+        settings.findFirst.mockResolvedValue({ ...await settings.findFirst(), autopilotLastSummary: result });
+      return result;
+    },
   };
 }
 
@@ -331,6 +350,85 @@ describe('AI Posting Autopilot editorial reserve', () => {
     await expect(h.run()).resolves.toMatchObject({ scheduled: 1, generated: 0, readyDrafts: 19, errors: [] });
 
     expect(h.batches).toEqual([]);
+  });
+
+  it('refills once per Kyiv day, only schedules in between and catches up a missed morning', async () => {
+    const h = channel({ ready: texts(140), generate: ({ count }) => ({ texts: texts(count) }) });
+    await expect(h.runAt('2026-12-21T05:00:00Z')).resolves.toMatchObject({
+      generated: 10, stockRefilledOn: '2026-12-21', nextCheckHours: 24,
+    });
+
+    h.stock.splice(0, 20);
+    await expect(h.runAt('2026-12-21T12:00:00Z')).resolves.toMatchObject({
+      generated: 0, readyDrafts: 130, topUpPending: false, errors: [], nextCheckHours: 24,
+    });
+    await expect(h.runAt('2026-12-22T04:59:59Z')).resolves.toMatchObject({ generated: 0 });
+
+    // The service was down at 07:00 and came back in the afternoon.
+    await expect(h.runAt('2026-12-22T13:00:00Z')).resolves.toMatchObject({
+      generated: 20, readyDrafts: 150, stockRefilledOn: '2026-12-22',
+    });
+    await expect(h.runAt('2026-12-22T15:00:00Z')).resolves.toMatchObject({ generated: 0 });
+  });
+
+  it('resumes the remaining deficit of a confirmed partial refill at the retry', async () => {
+    const h = channel({
+      ready: texts(130),
+      generate: ({ count, call }) => call === 1
+        ? { texts: texts(4), failures: ['AI_CAPACITY_EXHAUSTED'] }
+        : { texts: texts(count) },
+    });
+    await expect(h.runAt('2026-12-21T05:00:00Z')).resolves.toMatchObject({
+      generated: 14, topUpPending: true, stockRefilledOn: null, nextCheckHours: 6,
+    });
+
+    await expect(h.runAt('2026-12-21T11:00:00Z')).resolves.toMatchObject({
+      generated: 6, readyDrafts: 150, topUpPending: false, stockRefilledOn: '2026-12-21',
+    });
+  });
+
+  it.each(['settled as UNKNOWN', 'left RUNNING by a crash'])(
+    'buys nothing until a charge %s is reconciled, and keeps scheduling',
+    async (cause) => {
+      const crashed = cause.includes('crash');
+      const h = channel({
+        ready: texts(100), slots: [morning(23)],
+        generate: ({ count, call }) => {
+          if (call > 0) return { texts: texts(count) };
+          h.operations.push({ runId: 'first', status: crashed ? 'RUNNING' : 'UNKNOWN' });
+          if (crashed) h.settings.findFirst.mockResolvedValueOnce(null);
+          return { texts: texts(1), operations: h.operations };
+        },
+      });
+      const first = await h.runAt('2026-12-21T05:00:00Z', 'first');
+      expect(first.status).toBe(crashed ? 'STOPPED' : 'PARTIAL');
+
+      h.calendar.occurrencesByChannels.mockResolvedValue({
+        channel: [{ kind: 'CONTENT', state: 'AVAILABLE', slotId: 'slot', timezone: 'Europe/Kyiv', scheduledAt: morning(24) }],
+      });
+      for (const at of ['2026-12-21T11:00:00Z', '2026-12-22T05:00:00Z'])
+        await expect(h.runAt(at)).resolves.toMatchObject({
+          scheduled: 1, generated: 0, errors: ['AI_SETTLEMENT_UNCERTAIN'], nextCheckHours: 6,
+        });
+      expect(h.batches).toHaveLength(1);
+
+      h.operations[0].status = 'RECONCILED';
+      await expect(h.runAt('2026-12-22T11:00:00Z')).resolves.toMatchObject({
+        readyDrafts: 150, stockRefilledOn: '2026-12-22', errors: [],
+      });
+    },
+  );
+
+  it('returns to a due refill soon after an owner batch', async () => {
+    const h = channel({ ready: texts(140), generate: ({ count }) => ({ texts: texts(count) }) });
+    h.settings.findFirst.mockResolvedValue({
+      ...await h.settings.findFirst(), autopilotLastSummary: { batchRequest: { count: 1 } },
+    });
+    await expect(h.runAt('2026-12-21T05:00:00Z')).resolves.toMatchObject({
+      generated: 1, stockRefilledOn: null, nextCheckHours: 2,
+    });
+
+    await expect(h.runAt('2026-12-21T07:00:00Z')).resolves.toMatchObject({ generated: 9, readyDrafts: 150 });
   });
 
   it.each([[99, 1], [100, 0]])('keeps the review-queue threshold for a REVIEW channel at %i drafts', async (ready, calls) => {

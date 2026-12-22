@@ -65,7 +65,7 @@ describe('AI Posting Autopilot channel execution', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       telegramAiPostingAutopilotRun: { update: jest.fn() },
-      telegramAiPostingAutopilotStage: { create: jest.fn() },
+      telegramAiPostingAutopilotStage: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest
         .fn()
         .mockResolvedValue([
@@ -482,7 +482,7 @@ describe('AI Posting Autopilot channel execution', () => {
         );
         expect(prisma.telegramAiPostingAutopilotStage.create).toHaveBeenCalledWith({
           data: expect.objectContaining({
-            stage: 'GENERATE_DRAFTS', metadata: { requested: 4, stockTarget: 250 },
+            stage: 'GENERATE_DRAFTS', metadata: { requested: 4, stockTarget: 250, refillDay: '2026-12-20' },
           }),
         });
         if (outcome === 'lease-lost') {
@@ -503,7 +503,7 @@ describe('AI Posting Autopilot channel execution', () => {
         expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
           [id, dto.scheduledAt],
         )).toEqual([['night', night.scheduledAt]]);
-        expect(first).toMatchObject({ scheduled: 1, nextCheckHours: outcome === 'mismatch' ? 2 : 6 });
+        expect(first).toMatchObject({ scheduled: 1, nextCheckHours: 6 });
 
         calendar.occurrencesByChannels.mockResolvedValue({
           channel: [morning, { ...night, state: 'OCCUPIED' }, ...laterMornings],

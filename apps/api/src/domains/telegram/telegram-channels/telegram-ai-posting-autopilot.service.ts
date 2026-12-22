@@ -1,4 +1,5 @@
 import { AUTOPILOT_LEASE_MS } from './telegram-ai-posting-autopilot-policy';
+import { nextAutopilotRunAt } from './telegram-ai-posting-autopilot-refill-day';
 import {
   ConflictException,
   Injectable,
@@ -146,6 +147,7 @@ export class TelegramAiPostingAutopilotService {
       }
       if (!claim.count) continue;
       totals.processed++;
+      const startedAt = new Date();
       let run: { id: string } | null = null;
       try {
         run = await this.prisma.telegramAiPostingAutopilotRun.create({
@@ -214,7 +216,7 @@ export class TelegramAiPostingAutopilotService {
               autopilotLeaseExpiresAt: { gt: new Date() },
             },
             data: {
-              autopilotNextRunAt: new Date(Date.now() + result.nextCheckHours * 60 * 60_000),
+              autopilotNextRunAt: nextAutopilotRunAt(startedAt, result.nextCheckHours),
               autopilotLeaseOwner: null,
               autopilotLeaseExpiresAt: null,
               autopilotLastRunAt: new Date(),

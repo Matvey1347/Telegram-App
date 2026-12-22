@@ -52,6 +52,21 @@ describe('TelegramAiPostingAutopilotService', () => {
     expect(notifications.emitCombinedRunSummary).toHaveBeenCalledTimes(1);
   });
 
+  it('persists the next Kyiv morning as the wake after a run that needs no retry', async () => {
+    const { service, prisma, channel } = setup();
+    prisma.telegramAiPostingSettings.updateMany.mockResolvedValue({ count: 1 });
+    channel.run.mockResolvedValue({ status: 'COMPLETED', generated: 0, scheduled: 1, errors: [], nextCheckHours: 24 });
+    jest.useFakeTimers({ now: new Date('2026-12-22T09:00:00Z') });
+    try {
+      await service.processDueBatch();
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ autopilotNextRunAt: new Date('2026-12-23T05:00:00Z') }),
+    }));
+  });
+
   it('never starts work when a second worker lost the lease claim', async () => {
     const { service, prisma, channel } = setup();
     prisma.telegramAiPostingSettings.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });

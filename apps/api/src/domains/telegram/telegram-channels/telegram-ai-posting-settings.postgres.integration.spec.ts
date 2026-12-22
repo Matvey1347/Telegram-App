@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { WorkspaceService } from '../../../common/workspace.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { hasUnsettledAutopilotRefill } from './telegram-ai-posting-autopilot-refill-day';
 import { TelegramAiPostingContentModelService } from './telegram-ai-posting-content-model.service';
 import { TelegramAiPostingService } from './telegram-ai-posting.service';
 
@@ -26,6 +27,65 @@ integration('AI Posting settings transactions in PostgreSQL', () => {
 
   afterAll(async () => {
     await db?.$disconnect();
+  });
+
+  it('persists a stock target of 100 and serves it after a reload', async () => {
+    const workspace = await db.workspace.create({ data: { name: 'Synthetic stock target QA' } });
+    try {
+      const { id } = await db.telegramChannel.create({
+        data: { workspaceId: workspace.id, title: 'Synthetic stock target QA' },
+      });
+      const service = () => new TelegramAiPostingService(
+        db as unknown as PrismaService,
+        { resolveWorkspaceIdForUser: () => Promise.resolve(workspace.id) } as unknown as WorkspaceService,
+        new TelegramAiPostingContentModelService(),
+      );
+      const save = (autopilotStockTarget: number) => service().save('qa-user', id, {
+        configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotStockTarget },
+      });
+      await save(100);
+      await expect(save(99)).rejects.toThrow('AI_POSTING_AUTOPILOT_STOCK_TARGET_INVALID');
+      const stored = await db.telegramAiPostingSettings.findFirstOrThrow({ where: { telegramChannelId: id } });
+      expect(stored.configuration).toMatchObject({ autopilotStockTarget: 100 });
+      expect((await service().get('qa-user', id)).configuration.autopilotStockTarget).toBe(100);
+    } finally {
+      await db.workspace.delete({ where: { id: workspace.id } });
+    }
+  });
+
+  it('blocks a refill only on unresolved charges of earlier refills of the same channel', async () => {
+    const workspace = await db.workspace.create({ data: { name: 'Synthetic refill QA' } });
+    const scope = { workspaceId: workspace.id, telegramChannelId: 'refill-qa' };
+    const blocked = (telegramChannelId = scope.telegramChannelId) =>
+      hasUnsettledAutopilotRefill(db as unknown as PrismaService, { ...scope, telegramChannelId });
+    const charge = async (operationId: string, metadata: object) => {
+      const run = await db.telegramAiPostingAutopilotRun.create({
+        data: {
+          ...scope, settingsVersion: 1, trigger: 'WEEKLY_DUE', status: 'STOPPED',
+          stages: { create: { stage: 'GENERATE_DRAFTS', status: 'STARTED', metadata } },
+        },
+      });
+      return db.aiOperation.create({
+        data: {
+          workspaceId: workspace.id, operationId, actorUserId: 'qa-user', category: 'TELEGRAM_POSTING_TEXT',
+          provider: 'qa', model: 'qa', mode: 'AUTOMATIC', fingerprint: operationId, status: 'UNKNOWN',
+          pricingStatus: 'UNKNOWN', reservedCost: 1, configurationSnapshot: {}, pricingSnapshot: {},
+          aiPostingAutopilotRunId: run.id, deadlineAt: new Date(), expiresAt: new Date(),
+        },
+      });
+    };
+    try {
+      await charge('before-daily-refill', { requested: 10, stockTarget: 150 });
+      expect(await blocked()).toBe(false);
+      const { id } = await charge('refill', { requested: 10, stockTarget: 150, refillDay: '2026-12-22' });
+      expect(await blocked()).toBe(true);
+      expect(await blocked('another-channel')).toBe(false);
+      await db.aiOperation.update({ where: { id }, data: { status: 'RECONCILED' } });
+      expect(await blocked()).toBe(false);
+    } finally {
+      await db.telegramAiPostingAutopilotRun.deleteMany({ where: { workspaceId: workspace.id } });
+      await db.workspace.delete({ where: { id: workspace.id } });
+    }
   });
 
   it('rolls back a large replacement after writing its links and permits a retry', async () => {
