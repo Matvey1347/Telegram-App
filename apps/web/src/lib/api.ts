@@ -71,7 +71,6 @@ export type {
   ScheduledTaskView,
   UpdateScheduledTaskPayload,
 } from "@telegram-system/shared";
-import type { PaginatedResponse } from "./api-types";
 export type {
   TelegramChannelAccessMode,
   StructuredApiError,
