@@ -3,7 +3,7 @@ id: 9313
 title: Locale en/common: feedback (STRUCT-18)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10440
 depends: [9312]
 links: docs/audits/2026-12-20-structure.md STRUCT-18
