@@ -26,7 +26,7 @@ const safeIdentifier = (value: unknown, max: number) =>
     ? value
     : null;
 
-const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu;
+export const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu;
 
 /** Prompts are cut with String#slice, which can split an emoji; OpenAI rejects the lone half as invalid JSON. */
 export function openAiJsonBody(body: unknown) {
