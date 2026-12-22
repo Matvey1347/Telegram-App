@@ -3,7 +3,7 @@ id: 9311
 title: Locale en/common: navigation (STRUCT-18)
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 10420
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-18
