@@ -191,4 +191,25 @@ describe('TelegramChannelCatalogService.findAll (list mapping)', () => {
     ).rejects.toThrow('The external channel catalog has been removed.');
     expect(external.prisma.telegramChannel.findMany).not.toHaveBeenCalled();
   });
+  it('keeps the query count constant as the page grows (no N+1)', async () => {
+    const counts: number[] = [];
+    for (const size of [1, 5, 10]) {
+      const rows = Array.from({ length: size }, (_, i) => channelRow(`c${i}`));
+      const t = build(rows);
+      await t.service.findAll('user-1', {});
+      const ids = rows.map((r) => r.id);
+      expect(t.compat.timePostsByChannelIds).toHaveBeenCalledWith(ids);
+      expect(t.trend.summariesForChannels).toHaveBeenCalledTimes(1);
+      expect(t.traffic.summariesForChannels).toHaveBeenCalledTimes(1);
+      expect(t.booking.summariesForChannels).toHaveBeenCalledTimes(1);
+      expect(
+        t.financial.buildChannelFinancialSummaryPreview,
+      ).toHaveBeenCalledTimes(1);
+      counts.push(
+        (t.prisma.telegramChannel.findMany as jest.Mock).mock.calls.length +
+          (t.prisma.telegramChannel.count as jest.Mock).mock.calls.length,
+      );
+    }
+    expect(counts).toEqual([4, 4, 4]);
+  });
 });
