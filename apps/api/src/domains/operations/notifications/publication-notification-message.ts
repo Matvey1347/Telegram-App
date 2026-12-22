@@ -168,6 +168,47 @@ export function autopilotReportLines(
   ];
 }
 
+/** Report of a batch a person ordered: it only prepares drafts, nothing is scheduled yet. */
+export function manualGenerationReportLines(
+  channel: PublicationNotificationChannel,
+  run: {
+    requested: number;
+    generated: number;
+    errorCodes: string[];
+    totalCost: string;
+    unknownCosts: number;
+  },
+): PublicationNotificationLine[] {
+  return [
+    channelHeading(channel),
+    {
+      icon: autopilotReportIcon(run.generated ? 'draft' : 'error'),
+      text: run.generated
+        ? `Посты сгенерированы · ${run.generated} из ${run.requested}`
+        : 'Посты не сгенерированы',
+      strong: true,
+    },
+    {
+      icon: autopilotReportIcon('costs'),
+      text: `Расходы · ${reportCost(run.totalCost, run.unknownCosts)}`,
+    },
+    ...(run.errorCodes.length
+      ? [
+          {
+            icon: autopilotReportIcon('error'),
+            text: autopilotErrorText({
+              errorCount: run.errorCodes.length,
+              errorCodes: run.errorCodes,
+            }),
+          },
+        ]
+      : []),
+    ...(run.generated
+      ? [{ text: 'Черновики ждут проверки в AI Posting' }]
+      : []),
+  ];
+}
+
 /** One report for several channels: totals on top, per-channel detail in one expandable quote. */
 export function autopilotCombinedReportLines(
   items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics; postsHref?: string }[],

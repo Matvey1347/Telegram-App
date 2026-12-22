@@ -119,7 +119,7 @@ export function createTelegramAiPostingInvocation(input: {
             : {}),
           ...(publicationIndex !== undefined ? { publicationIndex } : {}),
           attempt,
-          postingMode: mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'TEST',
+          postingMode: mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL',
           dailyBudget: null,
           monthlyBudget,
         },
