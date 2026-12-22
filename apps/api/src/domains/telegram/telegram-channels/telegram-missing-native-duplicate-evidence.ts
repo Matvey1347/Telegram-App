@@ -20,11 +20,17 @@ type Connection = ReturnType<
 
 const refuse = (message: string) => new ConflictException(message);
 
+/** GramJS may put raw RPC text here, so only a bare code passes. */
+function readFailureCode(error: { errorMessage?: string; name?: string }) {
+  const code = error?.errorMessage;
+  return code && /^[A-Z][A-Z0-9_]{1,60}$/.test(code) ? code : error?.name;
+}
+
 /** Names the failed read. Only the Telegram code or error class is logged. */
 function readStep<T>(step: string, read: Promise<T>): Promise<T> {
   return read.catch((error: { errorMessage?: string; name?: string }) => {
     Logger.warn(
-      `Missing duplicate evidence read failed: ${step} (${error?.errorMessage ?? error?.name})`,
+      `Missing duplicate evidence read failed: ${step} (${readFailureCode(error)})`,
       'TelegramMissingNativeDuplicate',
     );
     throw error;
