@@ -278,14 +278,14 @@
 | 1381 | Nexeloq | 1 | Восстановление перевода органического поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1381 | 1354 |
 | 1382 | Nexeloq | 1 | Длинная подпись к одному фото при переводе расписания на Bot API | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1382 | 1354 |
 | 1396 | Nexeloq | 1 | AI Posting — Business Patterns article formatting | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1396 | — |
-| 1397 | Nexeloq | 1 | Use a single Rich Message for long one-photo AI Posting Bot schedules | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1397 | 1382 |
+| 1397 | Nexeloq | 1 | Use a single Rich Message for long one-photo AI Posting Bot schedules | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1397 | 1382 |
 | 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
 | 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 1414 | Nexeloq | 1 | Принять декодированный ACK отмены расписания Telegram | в работе | https://github.com/Matvey1347/Telegram-App/issues/1414 | 1381 |
 | 1418 | Nexeloq | 1 | Восстановить просроченный дубликат расписания Telegram | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1418 | 1414 |
 | 1420 | Nexeloq | 1 | Передать MTProto-сессию от CRM для операторской отмены расписания | в работе | https://github.com/Matvey1347/Telegram-App/issues/1420 | 1414 |
 | 1426 | Nexeloq | 1 | Preserve the Technique two-reaction rubric without a voting invitation | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1426 | — |
-| 1427 | Nexeloq | 1 | Schedule a reviewed AI Posting draft in an exact Bot API slot | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1427 | — |
+| 1427 | Nexeloq | 1 | Schedule a reviewed AI Posting draft in an exact Bot API slot | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1427 | — |
 | 1520 | Nexeloq | 1 | Освободить будущий слот подтверждённо отсутствующего нативного дубля | в работе | https://github.com/Matvey1347/Telegram-App/issues/1520 | 1418 |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
@@ -307,7 +307,7 @@
 | 9430 | Nexeloq | 1 | Локальный стенд AI Posting: вход не слетает после перезапуска, «Отправить в бота» через dev-бота | проверено на проде | чат владельца 2026-12-21 | — |
 | 9440 | Nexeloq | 1 | Сделки на заявки — переработка модалок «Оплатили заявки» и сделки на общий UI, переключатель «Размещение/Заявки» | на проде, идёт проверка агентом | чат владельца 2026-12-21; продолжение 304/305 | — |
 | 9441 | Nexeloq | 1 | AI: отдельный раздел «AI» с подвкладками «Расходы» и «Агенты», фильтры AI Usage свёрнуты, «Агент контента» сверяется с AI Posting | проверено на проде | чат владельца 2026-12-21 (скриншоты settings/ai-usage) | — |
-| 9442 | Nexeloq | 1 | Аудит интерфейса: нативные и самописные контролы вместо общих компонентов сервиса, срезы переделки | на проде, идёт проверка агентом | чат владельца 2026-12-21 («оплатили заявки» — стандартный дейтпикер, Select без иконок, поля финансов не наши) | — |
+| 9442 | Nexeloq | 1 | Аудит интерфейса: нативные и самописные контролы вместо общих компонентов сервиса, срезы переделки | проверено на проде | чат владельца 2026-12-21 («оплатили заявки» — стандартный дейтпикер, Select без иконок, поля финансов не наши) | — |
 | 9443 | Nexeloq | 1 | Везде, где выводится юань (CNY), показывать гривны (UAH) | проверено на проде | чат владельца 2026-12-21; слова владельца 2026-12-19 | — |
 | 9450 | Nexeloq | 1 | Импорт лидов и транзакции финансов: общее время и общий хелпер иконок опций счёта | на проде, идёт проверка агентом | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9451 | Nexeloq | 1 | Финансовые суммы с type=number: общее поле суммы (перевод, участники, расходы взаимопиара) | на проде, идёт проверка агентом | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
@@ -442,7 +442,7 @@
 | 9305 | Nexeloq | 2 | Ad-sales сервис: AnalyticsFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | 9304 |
 | 9306 | Nexeloq | 2 | CRM контракт: analytics types (STRUCT-07) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-07 | — |
 | 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
-| 9308 | Nexeloq | 2 | Ad campaigns типы: analytics (STRUCT-12) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-12 | — |
+| 9308 | Nexeloq | 2 | Ad campaigns типы: analytics (STRUCT-12) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-12 | — |
 | 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
 | 9310 | Nexeloq | 2 | Telegram channels типы: import (STRUCT-16) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-16 | 9309 |
 | 9311 | Nexeloq | 2 | Locale en/common: navigation (STRUCT-18) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-18 | — |
