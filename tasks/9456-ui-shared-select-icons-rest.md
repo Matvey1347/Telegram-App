@@ -4,7 +4,7 @@ title: Select с иконками: детали сделки, AI-агент ко
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 9456
 depends: [9442]
 links: чат владельца 2026-12-21; срез аудита 9442
