@@ -171,12 +171,16 @@ suite('Operator publish with independent local, Railway and worker DB clients', 
         sourceType: 'MTPROTO', scheduleMode: 'TELEGRAM_NATIVE', telegramRemoteStatus: 'PUBLISHED',
         telegramIdVerificationStatus: 'VERIFIED' },
       { ...base, title: 'Legacy', status: 'PUBLISHED', publishedAt },
+      { ...base, title: 'Manual match', status: 'PUBLISHED', publishedAt, telegramMessageIds: ['11'],
+        sourceType: 'BOT', sourceId, publishMode: 'TEXT', scheduleMode: 'LOCAL', telegramRemoteStatus: 'PUBLISHED',
+        telegramIdVerificationStatus: 'VERIFIED' },
     ] });
     try {
       const byTitle = (title: string) => rows.find((row) => row.title === title)!.id;
       await db.telegramManagedPostSendOperation.createMany({ data: [
         { postId: byTitle('Blocked'), status: 'BLOCKED', workspaceId: scope.workspaceId, messageIds: [] },
         { postId: byTitle('Other failure'), status: 'BLOCKED', workspaceId: 'other-scope', messageIds: [] },
+        { postId: byTitle('Manual match'), status: 'SENDER_REFUSED', workspaceId: scope.workspaceId, messageIds: [] },
         { postId: byTitle('Published'), status: 'ACKED', workspaceId: scope.workspaceId, messageIds: ['9'] },
       ].map((operation) => ({
         channelId: scope.channelId, sourceType: 'BOT', sourceId, ordinal: 0,
@@ -187,9 +191,9 @@ suite('Operator publish with independent local, Railway and worker DB clients', 
         to: new Date(scheduledAt.getTime() + 60_000).toISOString(),
       }, { authoritative: true });
       expect(Object.fromEntries(result.items.map((row) => [row.title, row.deliveryTransport])))
-        .toEqual({ 'Operator draft': 'UNKNOWN', Bot: 'BOT', Native: 'MTPROTO', Missing: 'MISSING', Blocked: 'BLOCKED', Published: 'BOT', 'Published native': 'MTPROTO', Legacy: 'UNKNOWN' });
+        .toEqual({ 'Operator draft': 'UNKNOWN', Bot: 'BOT', Native: 'MTPROTO', Missing: 'MISSING', Blocked: 'BLOCKED', Published: 'BOT', 'Published native': 'MTPROTO', Legacy: 'UNKNOWN', 'Manual match': 'UNKNOWN' });
       expect(result.items.find((row) => row.id === byTitle('Missing'))?.scheduledAt).toBe(scheduledAt.toISOString());
-      expect(result.summary).toMatchObject({ scheduledInRange: 3, publishedInRange: 3 });
+      expect(result.summary).toMatchObject({ scheduledInRange: 3, publishedInRange: 4 });
     } finally {
       await db.telegramManagedPost.deleteMany({ where: { id: { in: rows.map(({ id }) => id) } } });
     }
