@@ -869,6 +869,17 @@ describe('TelegramAiPostingImageService', () => {
     expect(result.operation).toBeUndefined();
   });
 
+  it('keeps a generated image whose usage the provider omitted', async () => {
+    gateway.execute.mockResolvedValue({
+      operation: { ...operation('UNKNOWN'), errorCategory: 'USAGE_MISSING' },
+      result: { imageBase64: imageBytes.toString('base64') },
+    });
+
+    const result = await service.resolve(request('ai'));
+
+    expect(result).toMatchObject({ readiness: 'READY' });
+  });
+
   it('marks storage failures as failed while retaining the AI operation', async () => {
     media.persistImageBytes.mockRejectedValue(new Error('storage detail'));
 

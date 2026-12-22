@@ -619,8 +619,11 @@ export class TelegramAiPostingImageService {
       };
     }
     const operation = imageOperation(response, input.aiPosting?.attempt ?? 1, 'GENERATE');
+    // As with text: an image whose usage the provider omitted is paid for and usable.
+    const completedWithUnknownUsage = response.operation.status === 'UNKNOWN' &&
+      response.operation.errorCategory === 'USAGE_MISSING';
     if (
-      response.operation.status !== 'SUCCEEDED' ||
+      (response.operation.status !== 'SUCCEEDED' && !completedWithUnknownUsage) ||
       !response.result ||
       typeof response.result !== 'object'
     )
