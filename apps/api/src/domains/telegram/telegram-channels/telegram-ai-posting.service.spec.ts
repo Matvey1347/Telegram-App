@@ -37,6 +37,26 @@ describe('TelegramAiPostingService', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it.each([
+    [true, undefined, true],
+    [undefined, true, true],
+    [false, true, false],
+  ])('round-trips article headings for supplied value %p and stored value %p', async (boldHeading, stored, expected) => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, boldHeading: stored }]);
+    prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(({ create }) => {
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(create);
+      return Promise.resolve(create);
+    });
+
+    await expect(service.save('user-a', 'channel-a', {
+      configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', boldHeading },
+    })).resolves.toMatchObject({ configuration: { boldHeading: expected } });
+    await expect(service.get('user-a', 'channel-a')).resolves.toMatchObject({
+      configuration: { boldHeading: expected },
+    });
+  });
+
   it('imports a channel stock target and serves it in AI Posting settings', async () => {
     prisma.telegramChannel.findFirst.mockResolvedValue({
       id: 'channel-a',
