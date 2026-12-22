@@ -78,13 +78,8 @@ confirms each field.
 | `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx` | native number input ×1 | 232 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx` | money field without visible currency ×1 | 149 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/telegram/telegram/telegram-invite-link-maintenance-modal.tsx` | entity Select without option icons ×1 | 119 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `products/finance/web/components/investments/finance-investment-action-modal.tsx` | entity Select without option icons ×1 | 193 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `products/finance/web/components/ledger/finance-quick-investment.tsx` | entity Select without option icons ×1 | 50 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `products/finance/web/components/ledger/finance-quick-regular-payment.tsx` | entity Select without option icons ×1 | 54 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `products/finance/web/components/ledger/finance-shared-expense-participants.tsx` | entity Select without option icons ×1 | 52 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `products/finance/web/components/obligations/finance-debt-create-modal.tsx` | entity Select without option icons ×1 | 95 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `products/finance/web/components/obligations/finance-debt-settlement-modal.tsx` | entity Select without option icons ×1 | 172 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `products/finance/web/components/obligations/finance-regular-payment-editor.tsx` | native number input ×1 | 254 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `products/finance/web/components/planning/finance-reminders.tsx` | native number input ×2 | 95, 104 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/growth/ad-campaigns/campaign-multi-value-select.tsx` | page-local fixed overlay/backdrop ×1 | 177 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
 | `apps/web/src/components/features/growth/ad-sales/crm/crm-chat-window.tsx` | page-local fixed overlay/backdrop ×1 | 74 | `Modal` / shared popover; backdrops of layout drawers stay documented | low |
