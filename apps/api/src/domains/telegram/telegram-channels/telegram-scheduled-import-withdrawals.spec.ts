@@ -55,6 +55,12 @@ it('matches a stale observation from another sender only for the exact withdrawn
                 equals: 'expired-native-duplicate',
               },
             },
+            {
+              evidence: {
+                path: ['operation'],
+                equals: 'missing-native-duplicate',
+              },
+            },
           ],
         },
       ],
