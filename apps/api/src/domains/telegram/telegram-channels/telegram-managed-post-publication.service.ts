@@ -127,6 +127,8 @@ export class TelegramManagedPostPublicationService {
     ) => void,
     explicitContentSlotId?: string,
   ) {
+    const slotAdmission: [autopilot?: undefined, contentSlotId?: string] =
+      explicitContentSlotId ? [undefined, explicitContentSlotId] : [];
     try {
       return await this.telegramManagedPostPublisherService.publishManagedPost(
         workspaceId,
@@ -137,9 +139,7 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
-        ...(explicitContentSlotId
-          ? ([undefined, explicitContentSlotId] as const)
-          : []),
+        ...slotAdmission,
       );
     } catch (error) {
       if (error instanceof PublicationSlotOccupiedError) throw error;
