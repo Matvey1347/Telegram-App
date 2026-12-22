@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
@@ -19,6 +19,17 @@ type Connection = ReturnType<
 };
 
 const refuse = (message: string) => new ConflictException(message);
+
+/** Names the failed read. Only the Telegram code or error class is logged. */
+function readStep<T>(step: string, read: Promise<T>) {
+  return read.catch((error: { errorMessage?: string; name?: string }) => {
+    Logger.warn(
+      `Missing duplicate evidence read failed: ${step} (${error?.errorMessage ?? error?.name})`,
+      'TelegramMissingNativeDuplicate',
+    );
+    throw error;
+  });
+}
 
 export function storedContent(post: {
   text: string | null;
@@ -99,24 +110,36 @@ export async function readMissingDuplicateEvidence(
   const matches = nativePostContentMatch(expected.text);
   const { message, history, search, queue } = await (async () => {
     const [message, history, search] = await Promise.all([
-      mtproto.getPublishedIdentity({ ...connection, messageId: publishedId }),
-      mtproto.getManagedPostMessages({
-        ...connection,
-        publishedMessageIds: [],
-        scheduledMessageIds: [scheduledId],
-        recentPublishedFrom: expected.historyFrom,
-        recentPublishedUntil: new Date(),
-      }),
-      mtproto.searchPublishedMessages({
-        ...connection,
-        query: searchQuery(expected.text),
-      }),
+      readStep(
+        'published message',
+        mtproto.getPublishedIdentity({ ...connection, messageId: publishedId }),
+      ),
+      readStep(
+        'history',
+        mtproto.getManagedPostMessages({
+          ...connection,
+          publishedMessageIds: [],
+          scheduledMessageIds: [scheduledId],
+          recentPublishedFrom: expected.historyFrom,
+          recentPublishedUntil: new Date(),
+        }),
+      ),
+      readStep(
+        'search',
+        mtproto.searchPublishedMessages({
+          ...connection,
+          query: searchQuery(expected.text),
+        }),
+      ),
     ]);
-    const queue = await mtproto.getScheduledHistory({
-      ...connection,
-      expectedTelegramUserId: expected.senderTelegramUserId,
-      requirePostingAccess: true,
-    });
+    const queue = await readStep(
+      'scheduled queue',
+      mtproto.getScheduledHistory({
+        ...connection,
+        expectedTelegramUserId: expected.senderTelegramUserId,
+        requirePostingAccess: true,
+      }),
+    );
     return { message, history, search, queue };
   })().catch(() => {
     throw refuse('Complete Telegram evidence could not be read.');
