@@ -33,6 +33,7 @@ interface PublisherSourceInput {
   hasInlineButtons: boolean;
   scheduleAt?: Date;
   requireTelegramNativeSchedule: boolean;
+  requiresScheduledBot?: boolean;
   // Senders that already refused this publication during the current claim.
   refusedSenders?: ReadonlySet<string>;
 }
@@ -48,6 +49,7 @@ export async function resolveManagedPostPublisherSource({
   hasInlineButtons,
   scheduleAt,
   requireTelegramNativeSchedule,
+  requiresScheduledBot,
   refusedSenders,
 }: PublisherSourceInput) {
   if (requireTelegramNativeSchedule && hasInlineButtons) {
@@ -61,7 +63,8 @@ export async function resolveManagedPostPublisherSource({
   );
   const requiresBotApi = requireTelegramNativeSchedule
     ? false
-    : managedPostRequiresBotApi({
+    : requiresScheduledBot ||
+      managedPostRequiresBotApi({
         hasInlineButtons,
         requiresRichMessage,
       });
@@ -80,7 +83,15 @@ export async function resolveManagedPostPublisherSource({
         (candidate) => candidate.permissions.canDeleteMessages,
       )
     : eligibleSources;
-  let source = selectManagedPostPublishingSource(scheduleSources, {
+  // Start with the accepted bot, then consider other eligible bots in order.
+  const preferredBot = requiresScheduledBot && !requireTelegramNativeSchedule && post.sourceId
+    ? selectManagedPostPublishingSource(scheduleSources, {
+        requiresBotApi: true,
+        preferredBotSourceId: post.sourceId,
+        refusedSenders,
+      })
+    : undefined;
+  let source = preferredBot ?? selectManagedPostPublishingSource(scheduleSources, {
     existingScheduledSourceId:
       scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
     requiresBotApi,
@@ -97,11 +108,13 @@ export async function resolveManagedPostPublisherSource({
   if (requiresBotApi && !source) {
     throw telegramPostsBadRequest(
       'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-      requiresRichMessage
-        ? 'Native Telegram rich content (including pull quotes) requires an active workspace bot with posting permission for this channel.'
-        : hasInlineButtons
-          ? 'Publishing inline buttons requires an active workspace bot with posting permission for this channel.'
-          : 'Advertising posts require an active workspace bot with posting permission so inline buttons can be added later.',
+      requiresScheduledBot
+        ? 'This scheduled post requires an active workspace bot with posting permission for this channel.'
+        : requiresRichMessage
+          ? 'Native Telegram rich content (including pull quotes) requires an active workspace bot with posting permission for this channel.'
+          : hasInlineButtons
+            ? 'Publishing inline buttons requires an active workspace bot with posting permission for this channel.'
+            : 'Advertising posts require an active workspace bot with posting permission so inline buttons can be added later.',
     );
   }
   if (

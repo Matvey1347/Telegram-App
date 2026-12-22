@@ -93,6 +93,40 @@ describe('AI Posting Autopilot activation', () => {
     ]);
   });
 
+  it('reports the stock-only channel state and rejects the legacy uncapped batch', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { autopilotStockOnly: true, autopilotStockTarget: 250 },
+      autopilotEnabled: true,
+    });
+
+    await expect(service.read('user', 'channel')).resolves.toMatchObject({
+      enabled: true, stockOnly: true, automaticGenerationAvailable: false,
+      targetReadyDrafts: 250, draftsToGenerate: 0,
+    });
+    expect(prisma.aiWorkspaceConfig.findUnique).not.toHaveBeenCalled();
+    await expect(service.requestBatch('user', 'channel', { count: 10 }))
+      .rejects.toThrow('AI_POSTING_AUTOPILOT_STOCK_ONLY');
+    expect(prisma.telegramAiPostingSettings.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { stored: 225, target: 225, draftsToGenerate: 113 },
+    { stored: 251, target: 150, draftsToGenerate: 38 },
+  ])(
+    'shows a bounded stock target of $target when $stored is stored',
+    async ({ stored, target, draftsToGenerate }) => {
+      const { service, prisma } = setup();
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        configuration: { autopilotStockTarget: stored },
+      });
+      await expect(service.read('user', 'channel')).resolves.toMatchObject({
+        targetReadyDrafts: target,
+        draftsToGenerate,
+      });
+    },
+  );
+
   it('enables scheduling when automatic AI generation is unavailable', async () => {
     const { service, prisma } = setup();
     prisma.aiCategoryConfig.findMany.mockResolvedValue([{}]);

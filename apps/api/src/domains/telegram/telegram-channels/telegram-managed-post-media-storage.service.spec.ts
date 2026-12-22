@@ -1,9 +1,75 @@
 import { BadRequestException } from '@nestjs/common';
 import { B2ObjectStorageService } from '../../../common/object-storage/b2-object-storage.service';
 import sharp from 'sharp';
+import * as publicHttp from '../../../telegram/shared/core/public-http-fetch';
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 
 describe('TelegramManagedPostMediaStorageService', () => {
+  it.each([
+    { sourceStatus: 200, storageStatus: 200, ready: true },
+    { sourceStatus: 403, storageStatus: 200, ready: false },
+    { sourceStatus: 200, storageStatus: 403, ready: false },
+    { sourceStatus: 200, storageStatus: 200, ready: false, unsupported: true },
+  ])(
+    'prepares only readable Rich Message photos (%j)',
+    async ({ sourceStatus, storageStatus, ready, unsupported }) => {
+      const source = 'https://images.example.test/photo.png?download=1';
+      const stored =
+        'https://storage.example.test/telegram/post-images/photo.png';
+      const realPng = await sharp({
+        create: { width: 2, height: 2, channels: 3, background: '#ff00ff' },
+      })
+        .png()
+        .toBuffer();
+      const headers = { 'content-type': 'image/png' };
+      const persistImmutableImages = jest
+        .fn()
+        .mockResolvedValue({ urls: [stored] });
+      const fetch = jest
+        .spyOn(publicHttp, 'fetchPublicMedia')
+        .mockResolvedValueOnce({
+          status: sourceStatus,
+          body: unsupported ? Buffer.from('not an image') : realPng,
+          headers,
+        })
+        .mockResolvedValueOnce({
+          status: storageStatus,
+          body: realPng,
+          headers,
+        });
+      try {
+        const service = new TelegramManagedPostMediaStorageService({
+          persistImmutableImages,
+        } as never);
+        const preparation = service.prepareRichPhoto({
+          kind: 'PHOTO',
+          url: source,
+        });
+        if (ready) {
+          await expect(preparation).resolves.toEqual({
+            imageUrls: [stored],
+            mediaItems: [{ kind: 'PHOTO', url: stored, mimeType: 'image/png' }],
+          });
+        } else {
+          await expect(preparation).rejects.toThrow('publicly readable image');
+        }
+        if (sourceStatus === 200 && !unsupported) {
+          expect(persistImmutableImages).toHaveBeenCalledWith([
+            { bytes: realPng, mimeType: 'image/png' },
+          ]);
+          expect(fetch).toHaveBeenLastCalledWith(
+            new URL(stored),
+            expect.objectContaining({ maxRedirects: 0 }),
+          );
+        } else {
+          expect(persistImmutableImages).not.toHaveBeenCalled();
+        }
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
   it('keeps external HTTP image URLs without downloading or storing them', async () => {
     const persistImmutableImages = jest.fn();
     const fetchSpy = jest.spyOn(global, 'fetch');

@@ -13,6 +13,7 @@ import {
 import { ToastStack, type ToastItem } from "@/components/ui/primitives";
 import { API_MUTATION_EVENT } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { mapOperationToastItems, type OperationEntry } from "@/providers/operation-toast-items";
 
 const identityTranslation = (key: string) => key;
 import { TELEGRAM_POSTS_ERROR_KEYS } from "@telegram-system/shared";
@@ -27,19 +28,6 @@ type ToastIcon = {
 
 type OperationPhase = "loading" | "success" | "error" | "info";
 
-type OperationEntry = {
-  id: string;
-  title?: string;
-  message: string;
-  tone: ToastTone;
-  iconEmoji?: string;
-  iconUrl?: string;
-  progress?: { current: number; total: number };
-  progressSummary?: { successful: number; failed: number };
-  cancelable?: boolean;
-  details?: string;
-  createdAt: number;
-};
 
 type OperationStartInput = {
   id: string;
@@ -498,24 +486,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
     };
   }, [locale, startOperation, t]);
 
-  const items = useMemo<ToastItem[]>(
-    () =>
-      [...entries]
-        .sort((a, b) => a.createdAt - b.createdAt)
-        .map((entry) => ({
-          id: entry.id,
-          title: entry.title,
-          message: entry.message,
-          tone: entry.tone,
-          iconEmoji: entry.iconEmoji,
-          iconUrl: entry.iconUrl,
-          progress: entry.progress,
-          progressSummary: entry.progressSummary,
-          cancelable: entry.cancelable,
-          details: entry.details,
-        })),
-    [entries],
-  );
+  const items = useMemo(() => mapOperationToastItems(entries), [entries]);
 
   const value = useMemo(
     () => ({

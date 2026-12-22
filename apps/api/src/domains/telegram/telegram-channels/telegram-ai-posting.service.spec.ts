@@ -37,6 +37,102 @@ describe('TelegramAiPostingService', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it('imports a channel stock target and serves it in AI Posting settings', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({
+      id: 'channel-a',
+      language: 'en',
+    });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(null);
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(
+      ({ create }: { create: { configuration: Record<string, unknown> } }) => {
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(
+          create,
+        );
+        return Promise.resolve(create);
+      },
+    );
+
+    await expect(
+      service.importSettings('user-a', 'channel-a', {
+        schemaVersion: 2,
+        configuration: { autopilotStockTarget: 225 },
+      }),
+    ).resolves.toMatchObject({
+      saved: {
+        configuration: { autopilotStockTarget: 225, historyMode: 'all' },
+      },
+      report: { ignoredFields: [] },
+    });
+    await expect(service.get('user-a', 'channel-a')).resolves.toMatchObject({
+      configuration: { autopilotStockTarget: 225 },
+    });
+  });
+
+  it.each([149, 251, 225.5, '225', null])(
+    'rejects the invalid stock target %p before saving',
+    async (autopilotStockTarget) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+      await expect(
+        service.save('user-a', 'channel-a', {
+          configuration: {
+            historyMode: 'all',
+            hashtags: 'disabled',
+            imageMode: 'hybrid',
+            autopilotStockTarget,
+          },
+        }),
+      ).rejects.toThrow('AI_POSTING_AUTOPILOT_STOCK_TARGET_INVALID');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([[true, false, true], [undefined, true, true], [false, true, false]])(
+    'saves Bot API opt-in %p with existing setting %p',
+    async (autopilotScheduleViaBot, stored, expected) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+      prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, autopilotScheduleViaBot: stored }]);
+      await service.save('user-a', 'channel-a', {
+        configuration: {
+          historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotScheduleViaBot,
+        },
+      });
+      expect(prisma.telegramAiPostingSettings.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            configuration: expect.objectContaining({ autopilotScheduleViaBot: expected }),
+          }),
+        }),
+      );
+    },
+  );
+
+  it.each([[true, undefined, true], [undefined, true, true], [false, true, false], [undefined, undefined, undefined]])(
+    'round-trips the stock-only option %p with existing setting %p',
+    async (autopilotStockOnly, stored, expected) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a', language: 'en' });
+      prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, autopilotStockOnly: stored }]);
+      prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(({ update }) => {
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(update);
+        return Promise.resolve(update);
+      });
+      const saved = await service.save('user-a', 'channel-a', {
+        configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotStockOnly },
+      });
+      const read = await service.get('user-a', 'channel-a');
+      expect((saved.configuration as Record<string, unknown>).autopilotStockOnly).toBe(expected);
+      expect(read.configuration.autopilotStockOnly).toBe(expected);
+    },
+  );
+
+  it('rejects a non-boolean stock-only option before saving', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    await expect(service.save('user-a', 'channel-a', {
+      configuration: { autopilotStockOnly: 'true' },
+    })).rejects.toThrow('AI_POSTING_AUTOPILOT_STOCK_ONLY_INVALID');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('imports edited media descriptions while retaining omitted references for an existing preference', async () => {
     const previous = { id: 'existing', name: 'Natural moments', emoji: '📷', references: ['https://media.example/reference.jpg'], description: 'Original' };
     const get = jest.spyOn(service, 'get').mockResolvedValue({
@@ -97,6 +193,7 @@ describe('TelegramAiPostingService', () => {
     const result = await service.get('user-a', 'channel-a');
 
     expect(result.configuration).toMatchObject({
+      autopilotStockTarget: 150,
       audience: 'Readers',
       topic: 'Practical advice',
       language: 'en',
