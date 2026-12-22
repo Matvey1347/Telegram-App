@@ -20,4 +20,4 @@ estimate: 1
 - Сценарий `scripts/qa/e2e/scenarios/channel-sync-health.cjs` влит в #1417 (`daec799c7`). Фикс гонки перезагрузки: ждём свежий ответ списка, а не персистентный rehydrate.
 - Проверки сценария: ширина 390 px без горизонтального скролла; рейтинг (`/dashboard/comparison`) совпадает со списком (`sourceHealth`); после PATCH `syncIncludeChannelStats: false` и перезагрузки бейдж «Data stale» исчезает только у выбранного канала, у второго канала остаётся; API даёт `isStale: false`.
 - CI на коммите `7c7d43fc0` (тот же стек, что локальный `pnpm test:e2e`, отдельная e2e_* база): `e2e-owner-flows` — success, все 7 проверок зелёные.
-- Локальный прогон в этом worktree не выполнялся: нет `node_modules` и не поднят локальный Postgres; приёмка опирается на CI-прогон сценария.
+- Локальный прогон: `pnpm test:e2e channel-sync-health` на локальном Postgres 17 (отдельная e2e_owner_flows, TCP 127.0.0.1), API :4000 и web :3000 собраны из этого ветки — `PASS`, 2 с.
