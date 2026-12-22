@@ -5,6 +5,7 @@ import {
   TelegramAdSaleStatus,
   TelegramAdSlotStrategy,
 } from '@prisma/client';
+import type { TelegramAdAvailabilityResponse } from '@telegram-system/shared';
 import { TelegramAdSalesAvailabilityReader } from './telegram-ad-sales-availability-reader';
 
 describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
@@ -156,6 +157,24 @@ describe('TelegramAdSalesAvailabilityReader sale summaries', () => {
       },
       ['channel-1'],
     );
+
+    // Public contract: money fields stay strings after serialization.
+    const serialized = JSON.parse(JSON.stringify(result)) as TelegramAdAvailabilityResponse;
+    expect(Object.keys(serialized).sort()).toEqual(['from', 'slots', 'summaries', 'to', 'warnings']);
+    expect(serialized.slots[0]).toMatchObject({
+      recommendedPrice: '100',
+      minimumPrice: '80',
+      currency: 'USD',
+      expectedViews: 1_000,
+      scheduledAt: '2026-08-02T12:00:00.000Z',
+      existingPlacement: {
+        agreedPrice: '100',
+        currency: 'USD',
+        saleAgreedAmount: '100',
+        saleReceivedAmount: '40',
+        saleReceivedCurrency: 'USD',
+      },
+    });
 
     expect(result.slots[0].existingPlacement).toEqual(
       expect.objectContaining({

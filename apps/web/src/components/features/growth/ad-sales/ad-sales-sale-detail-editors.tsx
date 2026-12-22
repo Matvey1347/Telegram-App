@@ -107,9 +107,7 @@ export function PlacementEditor(props: {
   systemBotUsername?: string | null;
   systemBotConnected?: boolean;
 }) {
-  const [postEditorOpen, setPostEditorOpen] = useState(
-    () => false,
-  );
+  const [postEditorOpen, setPostEditorOpen] = useState(() => false);
   const [postUrl, setPostUrl] = useState("");
   const [postSaving, setPostSaving] = useState(false);
   const [postError, setPostError] = useState("");
@@ -173,7 +171,11 @@ export function PlacementEditor(props: {
         setPostError("Choose Write by hand or import a post from the bot.");
         return;
       }
-      await props.onSave(!props.placement.managedPostId || postEdited ? managedPostDraft : undefined);
+      await props.onSave(
+        !props.placement.managedPostId || postEdited
+          ? managedPostDraft
+          : undefined,
+      );
       return;
     }
     if (!postEditorOpen) {
@@ -440,11 +442,11 @@ export function PlacementEditor(props: {
                   }}
                   searchPlaceholder="Search all posts in this channel"
                 >
-                  <option value="">
+                  <option value="" data-icon-emoji="📄">
                     {postOptionsLoading ? "Loading posts…" : "Select a post"}
                   </option>
                   {postOptions.map((post) => (
-                    <option key={post.id} value={post.id}>
+                    <option key={post.id} value={post.id} data-icon-emoji="📄">
                       {post.title}
                     </option>
                   ))}
@@ -521,19 +523,22 @@ export function PaymentEditor(props: {
           onChange={(e) => props.onChange({ amount: e.target.value })}
         />
       </FormField>
-      {props.showDateTime !== false ? <><FormField label="Paid date">
-        <DateInput
-          value={props.payment.paidDate}
-          onChange={(e) => props.onChange({ paidDate: e.target.value })}
-        />
-      </FormField>
-      <FormField label="Paid time">
-        <TimeInput
-          value={props.payment.paidTime}
-          onChange={(e) => props.onChange({ paidTime: e.target.value })}
-        />
-      </FormField>
-      </> : null}
+      {props.showDateTime !== false ? (
+        <>
+          <FormField label="Paid date">
+            <DateInput
+              value={props.payment.paidDate}
+              onChange={(e) => props.onChange({ paidDate: e.target.value })}
+            />
+          </FormField>
+          <FormField label="Paid time">
+            <TimeInput
+              value={props.payment.paidTime}
+              onChange={(e) => props.onChange({ paidTime: e.target.value })}
+            />
+          </FormField>
+        </>
+      ) : null}
       {props.showNotes !== false ? (
         <div className="md:col-span-2 lg:col-span-4">
           <FormField label="Notes">

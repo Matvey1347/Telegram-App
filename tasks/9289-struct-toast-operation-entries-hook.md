@@ -3,7 +3,7 @@ id: 9289
 title: Toast: хук useOperationEntries — шаг 2 (STRUCT-26)
 project: nexeloq
 stage: 2
-status: queued
+status: done
 order: 10200
 depends: [9288]
 links: docs/audits/2026-12-20-structure.md STRUCT-26

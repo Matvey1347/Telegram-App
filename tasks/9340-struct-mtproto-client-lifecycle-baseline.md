@@ -3,7 +3,7 @@ id: 9340
 title: MTProto client: baseline жизненного цикла (STRUCT-04)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 12110
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-04

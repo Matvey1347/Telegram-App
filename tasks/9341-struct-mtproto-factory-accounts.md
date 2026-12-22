@@ -3,7 +3,7 @@ id: 9341
 title: MTProto client: фабрика accounts (STRUCT-04)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 12120
 depends: [9340]
 links: docs/audits/2026-12-20-structure.md STRUCT-04

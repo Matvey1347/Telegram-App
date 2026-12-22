@@ -7,9 +7,7 @@ import {
   BarChart3,
   BriefcaseBusiness,
   Megaphone,
-  Pencil,
   Send,
-  Trash2,
 } from "lucide-react";
 import { normalizeTelegramPostMediaItems } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
@@ -82,12 +80,11 @@ export function PromoCard({
           </p>
         )}
         {onEdit || onDelete || onToggleArchive || onToggleClient || botActions || canSend ? <div className="shrink-0">
-          <CardActionsMenu label={`Actions for ${promo.title}`}>
-            {onEdit ? <CardMenuAction
-              label="Edit"
-              icon={<Pencil size={16} />}
-              onClick={onEdit}
-            /> : null}
+          <CardActionsMenu
+            label={`Actions for ${promo.title}`}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          >
             {botActions?.onPlace ? (
               <CardMenuAction
                 label="Create placement"
@@ -130,14 +127,6 @@ export function PromoCard({
               }
               onClick={() => onToggleArchive?.()}
             /> : null}
-            {onDelete ? (
-              <CardMenuAction
-                danger
-                label="Delete"
-                icon={<Trash2 size={16} />}
-                onClick={onDelete}
-              />
-            ) : null}
           </CardActionsMenu>
         </div> : null}
       </div>

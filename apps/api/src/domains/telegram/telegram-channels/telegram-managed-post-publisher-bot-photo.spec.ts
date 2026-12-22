@@ -192,3 +192,25 @@ it('rechecks a durable photo ACK without resending the photo', async () => {
   });
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+it('repairs the whole post when a follow-up text also carries custom emoji', async () => {
+  jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(ack())
+    .mockResolvedValueOnce(
+      Response.json({ ok: true, result: { message_id: 9015 } }),
+    );
+  const { input } = fixture('📣');
+  input.render = {
+    ...input.render,
+    followupHtmlParts: [
+      `More <tg-emoji emoji-id="${documentId}">📣</tg-emoji>`,
+    ],
+  };
+  await expect(publishManagedPostViaBot(input)).resolves.toMatchObject({
+    messageIds: ['9014', '9015'],
+    needsEmojiRepair: true,
+    verifyPhotoCaption: true,
+    repairFollowups: true,
+  });
+});
