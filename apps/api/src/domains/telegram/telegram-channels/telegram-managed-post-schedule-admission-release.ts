@@ -111,9 +111,9 @@ export async function releaseUnconfirmedScheduleAdmission(input: {
         telegramChannelId: channelId,
         [field]: { hasSome: messages.map(({ id }) => id) },
       },
-      select: { [field]: true },
+      select: { telegramScheduledMessageIds: true, telegramMessageIds: true },
     });
-    const known = new Set(owners.flatMap((owner) => owner[field] as string[]));
+    const known = new Set(owners.flatMap((owner) => owner[field]));
     if (messages.some(({ id }) => !known.has(id)))
       throw stillHeld(
         'Telegram has a message at the scheduled time that no post owns. Delete it in Telegram or link it to this post, then check again.',

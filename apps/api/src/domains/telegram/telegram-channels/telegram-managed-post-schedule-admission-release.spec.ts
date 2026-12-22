@@ -58,7 +58,7 @@ function scheduleHarness() {
         {
           create: () => Promise.resolve({} as never),
           close: () => Promise.resolve(),
-          resolve: () => Promise.resolve({ entity: {}, peer: {} as never }),
+          resolve: () => Promise.resolve({ entity: {}, peer: {} }),
           parse: (text) => ({ text, entities: [] }),
           sendText,
         } as never,
@@ -219,10 +219,7 @@ describe('owner check of a held schedule admission', () => {
 
   it.each([
     ['an unowned queued message', { queued: ['5'] }],
-    [
-      'an unowned published message',
-      { inMs: -600_000, published: ['9'] },
-    ],
+    ['an unowned published message', { inMs: -600_000, published: ['9'] }],
     ['a send that may still be running', { ageMs: 5_000 }],
   ])('keeps it with %s', async (_, remote) => {
     const h = check(remote);
