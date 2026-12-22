@@ -7,6 +7,10 @@ import { telegramHtmlToGramJsAlbumHtml } from '../markup/telegram-markup';
 import { downloadTelegramPublishMotion } from './telegram-mtproto-publish-image';
 import { withTelegramPublicationDeadline } from './telegram-publication-deadline';
 import { assertScheduledCancellationAck } from './telegram-scheduled-cancellation-ack';
+import {
+  classifyTelegramSendFailure,
+  watchTelegramSendAttempts,
+} from './telegram-mtproto-send-rejection';
 import type {
   StoredTelegramChannelReference,
   TelegramScheduledMessage,
@@ -86,6 +90,8 @@ export function publishTelegramPost(
   params: TelegramPublishPostParams,
 ) {
   const messageIds: string[] = [];
+  // `started`: the first change on Telegram may have happened.
+  const progress = { started: false, accepted: false };
   return withTelegramPublicationDeadline({
     timeoutMs: 60_000,
     signal: params.signal,
@@ -93,6 +99,7 @@ export function publishTelegramPost(
     create: (signal) => deps.create(params, signal),
     close: deps.close,
     run: async (client, checkpoint) => {
+      watchTelegramSendAttempts(client);
       const resolved = params.channel
         ? await deps.resolve(client, params.channel)
         : null;
@@ -100,7 +107,10 @@ export function publishTelegramPost(
         ? resolved.entity
         : await client.getEntity(params.channelRef as string);
       if (entity instanceof Api.Channel && entity.broadcast && !entity.creator && !entity.adminRights?.postMessages)
-        throw new Error('The selected Telegram account no longer has posting rights');
+        throw Object.assign(
+          new Error('The selected Telegram account no longer has posting rights'),
+          { code: 403, errorMessage: 'CHAT_WRITE_FORBIDDEN' },
+        );
       checkpoint();
       const schedule = params.scheduleAt
         ? Math.floor(params.scheduleAt.getTime() / 1000)
@@ -216,6 +226,7 @@ export function publishTelegramPost(
       await params.beforeSend?.();
       checkpoint();
       if (params.replacement) {
+        progress.started = true;
         await params.replacement.beforeChange();
         checkpoint();
         if (params.replacement.previousScheduledAt && params.replacement.previousScheduledAt <= new Date())
@@ -233,6 +244,7 @@ export function publishTelegramPost(
       }
       try {
         if (files.length) {
+          progress.started = true;
           const peer = entity as Parameters<TelegramClient['sendFile']>[0];
           const result =
             files.length > 1
@@ -255,6 +267,7 @@ export function publishTelegramPost(
                   progressCallback: (progress) =>
                     params.onUploadProgress?.(Math.round(progress * 100)),
                 });
+          progress.accepted = true;
           const sentMessages = (
             Array.isArray(result) ? result : [result]
           ) as Array<{ id?: number }>;
@@ -268,7 +281,9 @@ export function publishTelegramPost(
         } else {
           for (const part of params.textHtmlParts ?? [params.html]) {
             checkpoint();
+            progress.started = true;
             const message = await deps.sendText(client, entity, part, schedule);
+            progress.accepted ||= Boolean(message);
             if (message?.id != null) messageIds.push(String(message.id));
           }
         }
@@ -288,6 +303,7 @@ export function publishTelegramPost(
             );
             assertScheduledCancellationAck(deletion, peer, messageIds);
             messageIds.length = 0;
+            progress.accepted = false;
           } catch (cleanupError) {
             throw new TelegramPartialScheduleError(
               messageIds,
@@ -306,6 +322,6 @@ export function publishTelegramPost(
       !(error instanceof TelegramPartialScheduleError)
     )
       throw new TelegramPartialScheduleError(messageIds, error);
-    throw error;
+    throw classifyTelegramSendFailure(error, progress);
   });
 }
