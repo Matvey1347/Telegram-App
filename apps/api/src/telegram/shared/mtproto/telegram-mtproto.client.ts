@@ -38,6 +38,7 @@ import {
 import {
   createTelegramMtprotoAccounts,
   createTelegramMtprotoInviteLinks,
+  createTelegramMtprotoPublicationTransport,
 } from './telegram-mtproto-client-factories';
 import { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
@@ -46,7 +47,7 @@ import { TelegramMtprotoChannelHistory } from './telegram-mtproto-channel-histor
 import { TelegramMtprotoBroadcastStatistics } from './telegram-mtproto-broadcast-statistics';
 import { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admin-reader';
 import type { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
-import { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
+import type { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
 import { editTelegramScheduledMessagesDate } from './telegram-mtproto-scheduled-move';
 export type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 export type { TelegramAccountProfile } from './telegram-mtproto-account-profile';
@@ -275,16 +276,11 @@ export class TelegramMtprotoClient {
   });
 
   private readonly publicationTransport =
-    new TelegramMtprotoPublicationTransport({
-      closeClient: (...args) => this.closeClient(...args),
-      createClient: (...args) => this.createClient(...args),
+    createTelegramMtprotoPublicationTransport(this, {
       getChannelMessagesFromCutoff: (...args) =>
         this.getChannelMessagesFromCutoff(...args),
-      resolveStoredChannel: (...args) => this.resolveStoredChannel(...args),
       telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
       telegramResolveTimeoutMs: this.telegramResolveTimeoutMs,
-      toTelegramDate: (...args) => this.toTelegramDate(...args),
-      withTimeout: (...args) => this.withTimeout(...args),
       downloadPublishImage: (...args) => this.downloadPublishImage(...args),
       convertImageBufferWithSips: (...args) =>
         this.convertImageBufferWithSips(...args),
