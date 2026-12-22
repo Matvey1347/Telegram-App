@@ -14,6 +14,7 @@ import type {
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { telegramChannelsApi, telegramSystemBotApi } from "@/lib/api";
 import { workspaceKeys } from "@/lib/query-keys";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import {
   Button,
   Card,
@@ -546,7 +547,8 @@ export function TelegramChannelMessageTemplateEditor({
                 />
               </FormField>
               <FormField label="Target total (optional)">
-                <Input
+                <CurrencyAmountInput
+                  currency={priceCurrency || "UAH"}
                   inputMode="decimal"
                   value={targetTotal}
                   onChange={(event) =>
