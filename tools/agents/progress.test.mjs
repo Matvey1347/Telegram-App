@@ -29,11 +29,16 @@ test("accepts backlog tasks", () => {
   assert.equal(parseTask(task({ status: "backlog" })).status, "backlog");
 });
 
-test("repository tasks load and the generated table is not committed", () => {
-  const tasks = loadTasks();
-  assert.ok(tasks.some((t) => t.project === "groshly"));
-  const roadmap = readFileSync(new URL("../../docs/ROADMAP.md", import.meta.url), "utf8");
-  assert.ok(!roadmap.includes("tasks:table:start"), "status PRs would conflict on a committed table");
+test("repository tasks load", () => {
+  assert.ok(loadTasks().some((t) => t.project === "groshly"));
+});
+
+test("the roadmap command never rewrites docs/ROADMAP.md, so status PRs cannot conflict on it", () => {
+  const file = new URL("../../docs/ROADMAP.md", import.meta.url);
+  const before = readFileSync(file, "utf8");
+  for (const flag of [[], ["--check"], ["--print"]])
+    execFileSync(process.execPath, [new URL("./progress.mjs", import.meta.url).pathname, "roadmap", ...flag], { stdio: "pipe" });
+  assert.equal(readFileSync(file, "utf8"), before);
 });
 
 test("digest counts per project and per stage", () => {
