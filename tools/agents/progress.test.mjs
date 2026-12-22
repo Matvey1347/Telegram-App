@@ -137,6 +137,14 @@ test("the published site is refreshed at most once per hour", (t) => {
   const run = () => spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish"], { encoding: "utf8", env }).stderr;
   // The stored main SHA is missing, so main counts as moved: that no longer shortens the interval.
   assert.match(run(), /throttled/);
+  // A failed --force inside that hour is still retried after 15 minutes.
+  writeFileSync(join(dir, "site-publication.json"), JSON.stringify({ pending: { reason: "deploy-failed" } }));
+  const attempt = join(dir, "site-last-attempt");
+  writeFileSync(attempt, "x");
+  assert.match(run(), /throttled/);
+  const earlier = new Date(Date.now() - 20 * 60_000);
+  utimesSync(attempt, earlier, earlier);
+  assert.match(run(), /site: published/);
 });
 
 test("origin defaults to owner and rejects unknown values", () => {
@@ -212,6 +220,8 @@ test("a failed host publication keeps the main snapshot pending until a release 
   const expected = loadMainTasks(sha, repo);
   writeFileSync(file("site-publication.json"), JSON.stringify({ publishedAt: previous }));
   writeFileSync(file("site-last-main-sha"), oldMain);
+  mkdirSync(file("snapshots"));
+  writeFileSync(file(`snapshots/${previous.replaceAll(":", "-")}.json`), JSON.stringify({ at: previous, tasks: [], accounts: [], spend: {} }));
 
   const history = () => readdirSync(file("snapshots")).map((name) => JSON.parse(read(`snapshots/${name}`)));
   assert.match(run(["publish"], "1").stderr, /deploy-failed/);
@@ -226,7 +236,7 @@ test("a failed host publication keeps the main snapshot pending until a release 
   utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
   assert.match(run(["publish"], "1").stderr, /deploy-failed/);
   assert.equal(release().pending.at, failed.pending.at);
-  assert.equal(history().length, 1);
+  assert.equal(history().length, 2); // the published one and the pending one
   assert.match(run(["publish"], "1").stderr, /throttled/);
   utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
   assert.match(run(["publish"]).stderr, /site: published/);
@@ -239,6 +249,7 @@ test("a failed host publication keeps the main snapshot pending until a release 
   assert.equal(JSON.parse(read(`site/data/${latest.file}`)).mainCommit, sha);
   // Owner decision: one stored snapshot, not a growing history.
   assert.equal(index.length, 1);
+  assert.deepEqual(readdirSync(file("site/data")).sort(), [latest.file, "index.json"]);
   assert.equal(history().length, 1);
   const productionIndex = read("site/data/index.json");
   utimesSync(file("site-last-publish"), new Date(0), new Date(0));

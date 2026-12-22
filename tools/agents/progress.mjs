@@ -272,7 +272,10 @@ function publish({ dir, deploy = true, signature, mainCommit } = {}) {
     return pending.reason;
   }
   recordPublication(dir, { publishedAt: latest?.at, publishedMainCommit: mainCommit });
-  if (latest) pruneSnapshots(SNAP_DIR, [latest.file]);
+  if (latest) {
+    pruneSnapshots(SNAP_DIR, [latest.file]);
+    buildSite(); // the previous snapshot also leaves site/data
+  }
   console.error(`site deployed: ${SITE_URL}`);
   return "published";
 }
@@ -322,7 +325,8 @@ export function publishNow({ tasks = null, minGapMs, force = false, deploy = tru
   const attempt = join(dir, "site-last-attempt");
   const gapOf = (usual) => Math.min(minGapMs ?? usual * 60_000, force ? 5 * 60_000 : Infinity);
   const recent = (file, gap) => gap > 0 && existsSync(file) && Date.now() - statSync(file).mtimeMs < gap;
-  if (recent(stamp, gapOf(deploy ? 60 : 15)) || (deploy && recent(attempt, gapOf(15)))) return "throttled";
+  // A pending failure is paced by its last attempt only, also inside the hour (--force).
+  if ((!(deploy && previous.pending) && recent(stamp, gapOf(deploy ? 60 : 15))) || (deploy && recent(attempt, gapOf(15)))) return "throttled";
   if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
   writeFileSync(lock, String(process.pid));
   try {
