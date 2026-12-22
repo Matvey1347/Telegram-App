@@ -4,7 +4,7 @@ title: Публикация: освобождение ScheduleAdmission при �
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 361
 depends: [360]
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-04
@@ -48,3 +48,5 @@ PR #1709. Finish-запуск провёл одну узкую проверку 
 Проверено локально: регрессии и PostgreSQL `localhost:5433` (одноразовая база, маркер
 `ZZ-361-2026-12-22`, записи удалены, база удалена). После деплоя: `version` из `/api/health`
 содержит merge-коммит, приложение открывается.
+
+проверено: 2026-12-22T20:10Z, версия 298f1d2e1531ef1ef6d7fb530b9dee2051f91211, прод, workspace Test под Test Agent, канал «Test 2» (preflight 2 канала ok): планирование поста `ZZ-361-2026-12-22` (`cmxz4w7bx001b0cr0sorfnss4`) на 2029 год отклонено Telegram (400, too far in the future), повторная попытка получила тот же отказ, а не «scheduling in progress»; затем тот же пост запланирован на 2026-12-25 (SCHEDULED, telegram id 136), возвращён в черновик (отправка отменена) и удалён (GET 404, в списке остатков нет).
