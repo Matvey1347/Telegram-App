@@ -185,3 +185,52 @@ it('binds ordinary photo identity and UTF-16 caption entities to the published e
   }
   await expect(read()).rejects.toThrow('no supported exact identity');
 });
+
+it.each([false, true])(
+  'reports whether the exact published copy carries a keyboard (%s)',
+  async (hasReplyMarkup) => {
+    const channelId = returnBigInt(512);
+    const peer = new Api.InputPeerChannel({
+      channelId,
+      accessHash: returnBigInt(1),
+    });
+    const message = new Api.Message({
+      id: 907,
+      peerId: new Api.PeerChannel({ channelId }),
+      date: 1_767_261_631,
+      message: 'Caption',
+      ...(hasReplyMarkup
+        ? {
+            replyMarkup: new Api.ReplyInlineMarkup({
+              rows: [
+                new Api.KeyboardButtonRow({
+                  buttons: [
+                    new Api.KeyboardButtonUrl({
+                      text: 'Open',
+                      url: 'https://example.test',
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          }
+        : {}),
+    });
+    const transport = new TelegramMtprotoPublicationTransport({
+      createClient: async () => ({ getMessages: async () => [message] }),
+      closeClient: async () => undefined,
+      resolveStoredChannel: async () => ({ peer, entity: peer }),
+      toTelegramDate: (timestamp: number) => new Date(timestamp * 1000),
+    } as never);
+
+    await expect(
+      transport.getPublishedIdentity({
+        apiId: '1',
+        apiHash: 'fake',
+        session: 'fake',
+        channel: { username: null, telegramChatId: '512' },
+        messageId: '907',
+      }),
+    ).resolves.toMatchObject({ id: '907', hasReplyMarkup });
+  },
+);

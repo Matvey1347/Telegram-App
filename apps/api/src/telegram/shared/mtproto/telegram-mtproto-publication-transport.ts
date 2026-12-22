@@ -471,6 +471,7 @@ export class TelegramMtprotoPublicationTransport {
       ...this.serializeManagedPostMessage(message, false),
       cancellationIdentity: snapshot.identity,
       cancellationContentIdentity: snapshot.contentIdentity,
+      hasReplyMarkup: Boolean(message.replyMarkup),
     };
   }
 

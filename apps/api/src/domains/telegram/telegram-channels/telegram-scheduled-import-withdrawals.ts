@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import type { TelegramScheduledMessage } from '@api/telegram/shared/mtproto/telegram-mtproto-client-types';
 import type { PrismaService } from '../../../prisma/prisma.service';
 
+export const missingNativeDuplicateOperation = 'missing-native-duplicate';
+
 export async function withdrawnScheduledMessageIds(
   prisma: Pick<PrismaService, 'telegramManagedPostLegacyWithdrawal'>,
   history: TelegramScheduledMessage[],
@@ -35,6 +37,12 @@ export async function withdrawnScheduledMessageIds(
               evidence: {
                 path: ['operation'],
                 equals: 'expired-native-duplicate',
+              },
+            },
+            {
+              evidence: {
+                path: ['operation'],
+                equals: missingNativeDuplicateOperation,
               },
             },
           ],

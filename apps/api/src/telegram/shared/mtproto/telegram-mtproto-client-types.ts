@@ -39,6 +39,8 @@ export type TelegramScheduledMessage = {
   cancellationIdentity?: string;
   cancellationContentIdentity?: string;
   cancellationPayload?: string;
+  /** Set only by the exact published-identity read. */
+  hasReplyMarkup?: boolean;
   id: string;
   text: string;
   html: string;

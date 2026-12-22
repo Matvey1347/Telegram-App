@@ -168,6 +168,19 @@ same Telegram account, scheduled message ID and date, including when a stale
 queue snapshot arrives after Bot API projection cleared the local native IDs.
 The journal belongs to the channel and survives deletion of the converted post.
 
+To release a future slot held by a `MISSING` native duplicate whose identical
+content is already published, use `GET .../operator-legacy-withdrawal/missing-duplicate?publishedPostId=`.
+It requires the original sender's complete queue, a complete exact-ID lookup and
+complete history showing only the one published copy. Partial reads, claims,
+uncertain sends, ads, VP, batches, albums and inline buttons are refused. Add the
+reviewed digest to `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS`, then POST
+`publishedPostId`, `expectedRevision` and `approvedFingerprint` to the same route.
+The operation makes no Telegram send or delete. One transaction rechecks both
+rows, retires the duplicate as `FAILED`, clears its time and slot, and records the
+proof in the withdrawal journal, which also blocks a later import of that
+scheduled ID and date. Any change to the duplicate's row, including a sync that
+rewrites `MISSING`, invalidates the approval and needs a new preview.
+
 Missing-schedule sync compares the native schedule, sender, revision, IDs and
 unclaimed state it observed before writing. Run the compatible sync and Bot
 API workers before enabling approvals. A stale worker using an unconditional
