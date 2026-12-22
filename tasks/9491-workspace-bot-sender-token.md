@@ -1,5 +1,5 @@
 ---
-id: 9519
+id: 9491
 title: Бот без Finance-приложения не может публиковать («Telegram bot is not connected»)
 project: nexeloq
 stage: 1

@@ -1,10 +1,10 @@
 ---
-id: 9520
+id: 9523
 title: "Публикация: переход на резервного бота срывается на проверке захвата"
 project: nexeloq
 stage: 1
 status: in_progress
-order: 9520
+order: 9523
 depends: [7]
 links: "Issue #1825"
 origin: agent
