@@ -1,0 +1,181 @@
+import { ConflictException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
+import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
+import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { downloadTelegramPublishImage } from '@api/telegram/shared/mtproto/telegram-mtproto-publish-image';
+import type { TelegramChannelAccessService } from './telegram-channel-access.service';
+import {
+  normalizeManagedPostMarkup,
+  normalizeTelegramPlainText,
+} from './telegram-managed-post-identity-text';
+import { nativePostContentMatch } from './telegram-managed-post-rescheduler-repair';
+import { publishedPhotoMatches } from './telegram-published-photo-match';
+
+type Connection = ReturnType<
+  TelegramChannelAccessService['accountCredentials']
+> & {
+  channel: ReturnType<TelegramChannelAccessService['mtprotoChannelReference']>;
+};
+
+const refuse = (message: string) => new ConflictException(message);
+
+export function storedContent(post: {
+  text: string | null;
+  imageUrls: string[];
+  mediaItems: Prisma.JsonValue;
+  buttonRows: Prisma.JsonValue;
+}) {
+  return {
+    text: post.text ?? '',
+    media: normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls),
+    buttons: normalizeTelegramPostButtonRows(post.buttonRows),
+  };
+}
+
+/**
+ * The channel's whole recorded past, not just the time after either row: posts
+ * published by the app plus every synced Telegram message.
+ */
+export async function assertOnlyPublishedCopy(
+  db: Prisma.TransactionClient,
+  post: {
+    id: string;
+    workspaceId: string;
+    telegramChannelId: string;
+    text: string | null;
+  },
+  published: { id: string; telegramMessageIds: string[] },
+) {
+  const { workspaceId, telegramChannelId } = post;
+  const [managed, synced] = await Promise.all([
+    db.telegramManagedPost.findMany({
+      where: {
+        workspaceId,
+        telegramChannelId,
+        id: { notIn: [post.id, published.id] },
+        OR: [
+          { status: 'PUBLISHED' },
+          { publishedAt: { not: null } },
+          { telegramMessageIds: { isEmpty: false } },
+        ],
+      },
+      select: { text: true },
+    }),
+    db.telegramPost.findMany({
+      where: {
+        workspaceId,
+        telegramChannelId,
+        telegramMessageId: { notIn: published.telegramMessageIds },
+      },
+      select: { text: true },
+    }),
+  ]);
+  const text = normalizeManagedPostMarkup(post.text ?? '');
+  if (
+    managed.some(
+      (copy) => normalizeManagedPostMarkup(copy.text ?? '') === text,
+    ) ||
+    synced.some((copy) => normalizeTelegramPlainText(copy.text ?? '') === text)
+  )
+    throw refuse('More than one published copy of this content exists.');
+}
+
+/** Any failed, partial or ambiguous read refuses; absence is never inferred from it. */
+export async function readMissingDuplicateEvidence(
+  mtproto: TelegramMtprotoClient,
+  connection: Connection,
+  expected: {
+    senderTelegramUserId: string;
+    scheduledId: string;
+    publishedId: string;
+    text: string;
+    captionIdentity: string;
+    photoUrl?: string;
+    historyFrom: Date;
+  },
+) {
+  const { scheduledId, publishedId } = expected;
+  const matches = nativePostContentMatch(expected.text);
+  const { message, history, queue } = await (async () => {
+    const [message, history] = await Promise.all([
+      mtproto.getPublishedIdentity({ ...connection, messageId: publishedId }),
+      mtproto.getManagedPostMessages({
+        ...connection,
+        publishedMessageIds: [],
+        scheduledMessageIds: [scheduledId],
+        recentPublishedFrom: expected.historyFrom,
+        recentPublishedUntil: new Date(),
+      }),
+    ]);
+    const queue = await mtproto.getScheduledHistory({
+      ...connection,
+      expectedTelegramUserId: expected.senderTelegramUserId,
+      requirePostingAccess: true,
+    });
+    return { message, history, queue };
+  })().catch(() => {
+    throw refuse('Complete Telegram evidence could not be read.');
+  });
+  if (!history.scheduledLookupComplete || !history.recentPublishedComplete)
+    throw refuse('Telegram evidence is incomplete.');
+  if (
+    history.scheduled.some(({ id }) => id === scheduledId) ||
+    queue.some((item) => item.id === scheduledId || matches(item))
+  )
+    throw refuse('A matching message is still scheduled in Telegram.');
+  const copies = history.recentPublished.filter(matches);
+  if (copies.length !== 1 || copies[0].id !== publishedId)
+    throw refuse('Telegram history does not show exactly one published copy.');
+  if (
+    message.id !== publishedId ||
+    !message.cancellationIdentity ||
+    !message.date ||
+    message.groupedId ||
+    message.hasReplyMarkup !== false ||
+    message.hasMedia !== Boolean(expected.photoUrl) ||
+    message.captionIdentity !== expected.captionIdentity
+  )
+    throw refuse('The live published message does not match the stored copy.');
+  if (
+    expected.photoUrl &&
+    !(await livePhotoMatches(
+      mtproto,
+      connection,
+      publishedId,
+      expected.photoUrl,
+    ))
+  )
+    throw refuse('The live published photo does not match the stored photo.');
+  return {
+    messageId: publishedId,
+    date: message.date,
+    // Covers Telegram's photo ID, so a photo replaced after review changes it.
+    identity: message.cancellationIdentity,
+  };
+}
+
+async function livePhotoMatches(
+  mtproto: TelegramMtprotoClient,
+  connection: Connection,
+  messageId: string,
+  photoUrl: string,
+) {
+  try {
+    const [uploaded, [live, ...extra]] = await Promise.all([
+      downloadTelegramPublishImage(photoUrl, 0),
+      mtproto.downloadChannelMessagesMedia({
+        ...connection,
+        messageIds: [messageId],
+      }),
+    ]);
+    return (
+      Buffer.isBuffer(uploaded.buffer) &&
+      live?.messageId === messageId &&
+      !extra.length &&
+      (await publishedPhotoMatches(uploaded.buffer, live.buffer))
+    );
+  } catch {
+    return false;
+  }
+}

@@ -1,13 +1,38 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { type Prisma, PrismaClient } from '@prisma/client';
+import { Api } from 'telegram';
+import { telegramCaptionIdentity } from '@api/telegram/shared/markup/telegram-caption-identity';
+import { downloadTelegramPublishImage } from '@api/telegram/shared/mtproto/telegram-mtproto-publish-image';
+import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
+import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramMissingNativeDuplicateService } from './telegram-missing-native-duplicate.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { TelegramRemoteScheduledPostImportService } from './telegram-remote-scheduled-post-import.service';
+import { lockScheduledMessages } from './telegram-scheduled-import-withdrawals';
+import { postcard } from './testing/postcard-image.fixture';
+
+jest.mock(
+  '@api/telegram/shared/mtproto/telegram-mtproto-publish-image',
+  () => ({ downloadTelegramPublishImage: jest.fn() }),
+);
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 const day = 86_400_000;
+const storedPhoto = jest.mocked(downloadTelegramPublishImage);
+const deferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+};
+/** Telegram's reading of "**Fixture** [caption](url)". */
+const caption = (url: string, ...extra: Api.TypeMessageEntity[]) =>
+  telegramCaptionIdentity('Fixture caption', [
+    new Api.MessageEntityBold({ offset: 0, length: 7 }),
+    new Api.MessageEntityTextUrl({ offset: 8, length: 7, url }),
+    ...extra,
+  ]);
 
 integration('Missing native duplicate with PostgreSQL', () => {
   let db: PrismaClient;
@@ -79,7 +104,7 @@ integration('Missing native duplicate with PostgreSQL', () => {
       });
     const [target, neighbour] = await occurrences();
     const content = {
-      text: '**Fixture** caption',
+      text: '**Fixture** [caption](https://example.test/offer)',
       imageUrls: ['https://example.test/card.jpg'],
     };
     const common = {
@@ -129,15 +154,20 @@ integration('Missing native duplicate with PostgreSQL', () => {
       id: '907',
       date: publishedAt.toISOString(),
       text: 'Fixture caption',
-      html: '<b>Fixture</b> caption',
+      html: '<b>Fixture</b> <a href="https://example.test/offer">caption</a>',
       hasMedia: true,
       mediaKind: 'MessageMediaPhoto',
       groupedId: null,
       hasReplyMarkup: false,
       cancellationIdentity: 'published-exact-photo',
+      captionIdentity: caption('https://example.test/offer'),
     };
+    const upload = await postcard({ quality: 95 });
+    storedPhoto.mockResolvedValue({ buffer: upload } as never);
     const telegram = {
       live,
+      // Telegram never returns the uploaded bytes, only its own encoding.
+      photos: [{ messageId: '907', buffer: await postcard({ quality: 87 }) }],
       queue: [{ id: '102', text: 'Another announcement' }] as object[],
       history: {
         recentPublishedComplete: true,
@@ -152,6 +182,7 @@ integration('Missing native duplicate with PostgreSQL', () => {
       getScheduledHistory: jest.fn(async () => telegram.queue),
       getManagedPostMessages: jest.fn(async () => telegram.history),
       getPublishedIdentity: jest.fn(async () => telegram.live),
+      downloadChannelMessagesMedia: jest.fn(async () => telegram.photos),
     };
     const otherCalls: string[] = [];
     const mtproto = new Proxy(reads, {
@@ -174,6 +205,9 @@ integration('Missing native duplicate with PostgreSQL', () => {
       { requireWorkspaceRole: async () => ({ workspaceId }) } as never,
       access as never,
       mtproto as never,
+      new TelegramManagedPostPresentationService(
+        new TelegramManagedPostIdentityService(db as never),
+      ),
       approvals,
     );
     const preview = () =>
@@ -195,7 +229,10 @@ integration('Missing native duplicate with PostgreSQL', () => {
       db.telegramManagedPostLegacyWithdrawal.findUnique({
         where: { postId: stale.id },
       });
-    const importQueue = async (queue: object[]) => {
+    const importQueue = async (
+      queue: object[],
+      downloadChannelMessagesMedia = async (): Promise<object[]> => [],
+    ) => {
       const group = await db.postGroup.create({
         data: {
           workspaceId,
@@ -206,7 +243,10 @@ integration('Missing native duplicate with PostgreSQL', () => {
       });
       return new TelegramRemoteScheduledPostImportService(
         db as never,
-        { getScheduledHistory: async () => queue } as never,
+        {
+          getScheduledHistory: async () => queue,
+          downloadChannelMessagesMedia,
+        } as never,
         { info: jest.fn() } as never,
         { ensurePostGroupSystemColumnsAvailable: jest.fn() } as never,
         access as never,
@@ -215,7 +255,7 @@ integration('Missing native duplicate with PostgreSQL', () => {
           ensureTelegramImportedSystemGroup: async () => group,
           normalizePostGroupNumbering: jest.fn(),
         } as never,
-        {} as never,
+        { persistImmutableImages: async () => ({ urls: [] }) } as never,
       ).syncRemoteScheduledManagedPosts({
         workspaceId,
         channelId: channel.id,
@@ -256,6 +296,16 @@ integration('Missing native duplicate with PostgreSQL', () => {
   const state = async (test: Fixture, scheduledAt: string) =>
     (await test.occurrences()).find((slot) => slot.scheduledAt === scheduledAt)
       ?.state;
+
+  const staleSnapshot = (test: Fixture) => ({
+    id: '101',
+    date: test.target.scheduledAt,
+    text: 'Fixture caption',
+    html: 'Fixture caption',
+    hasMedia: true,
+    mediaKind: 'MessageMediaPhoto',
+    groupedId: null,
+  });
 
   async function expectUnchanged(test: Fixture) {
     expect(await test.row(test.stale.id)).toMatchObject({
@@ -314,17 +364,7 @@ integration('Missing native duplicate with PostgreSQL', () => {
 
     // A stale queue snapshot seen through another account must not revive it.
     await expect(
-      test.importQueue([
-        {
-          id: '101',
-          date: test.target.scheduledAt,
-          text: 'Fixture caption',
-          html: 'Fixture caption',
-          hasMedia: false,
-          mediaKind: null,
-          groupedId: null,
-        },
-      ]),
+      test.importQueue([staleSnapshot(test)]),
     ).resolves.toMatchObject({ importedScheduled: 0, revivedScheduled: 0 });
     expect(await state(test, test.target.scheduledAt)).toBe('AVAILABLE');
     await test.untouched();
@@ -343,7 +383,7 @@ integration('Missing native duplicate with PostgreSQL', () => {
     await expectUnchanged(test);
   });
 
-  it.each<[string, (test: Fixture) => void]>([
+  it.each<[string, (test: Fixture) => unknown]>([
     [
       'queue read fails',
       (t) =>
@@ -392,10 +432,57 @@ integration('Missing native duplicate with PostgreSQL', () => {
       'live identity changed',
       (t) => (t.telegram.live.cancellationIdentity = 'edited'),
     ],
+    [
+      'the live link opens another address',
+      (t) =>
+        (t.telegram.live.captionIdentity = caption('https://example.test/x')),
+    ],
+    [
+      'the live link is gone',
+      (t) =>
+        (t.telegram.live.captionIdentity = telegramCaptionIdentity(
+          'Fixture caption',
+          [new Api.MessageEntityBold({ offset: 0, length: 7 })],
+        )),
+    ],
+    [
+      'a live entity cannot be interpreted',
+      (t) =>
+        (t.telegram.live.captionIdentity = caption(
+          'https://example.test/offer',
+          new Api.MessageEntityUnknown({ offset: 0, length: 1 }),
+        )),
+    ],
+    [
+      'the live photo is another picture',
+      async (t) =>
+        (t.telegram.photos[0].buffer = await postcard({ background: '#fff' })),
+    ],
+    [
+      'the live photo was edited',
+      async (t) =>
+        (t.telegram.photos[0].buffer = await postcard({ badge: true })),
+    ],
+    [
+      'the live photo is unreadable',
+      (t) => (t.telegram.photos[0].buffer = Buffer.from('not an image')),
+    ],
+    ['the live photo is missing', (t) => t.telegram.photos.pop()],
+    [
+      'the live photo download fails',
+      (t) =>
+        t.reads.downloadChannelMessagesMedia.mockRejectedValue(
+          new Error('TIMEOUT'),
+        ),
+    ],
+    [
+      'the stored photo cannot be read',
+      () => storedPhoto.mockRejectedValue(new Error('GONE')),
+    ],
   ])('refuses an approved request when %s', async (_name, change) => {
     const test = await fixture();
     const input = await test.approve();
-    change(test);
+    await change(test);
     await expect(test.retire(input)).rejects.toMatchObject({ status: 409 });
     await expectUnchanged(test);
     await test.untouched();
@@ -451,6 +538,32 @@ integration('Missing native duplicate with PostgreSQL', () => {
       (t) =>
         db.telegramManagedPost.create({
           data: { ...t.common, status: 'PUBLISHED', publishedAt: new Date() },
+        }),
+    ],
+    [
+      'an older managed copy predates both rows',
+      (t) =>
+        db.telegramManagedPost.create({
+          data: {
+            ...t.common,
+            status: 'PUBLISHED',
+            telegramMessageIds: ['400'],
+            createdAt: new Date(Date.now() - 90 * day),
+            publishedAt: new Date(Date.now() - 80 * day),
+          },
+        }),
+    ],
+    [
+      'an older channel message has the same caption',
+      (t) =>
+        db.telegramPost.create({
+          data: {
+            workspaceId: t.workspaceId,
+            telegramChannelId: t.channel.id,
+            telegramMessageId: '401',
+            text: 'Fixture  caption',
+            postDate: new Date(Date.now() - 80 * day),
+          },
         }),
     ],
     [
@@ -592,4 +705,70 @@ integration('Missing native duplicate with PostgreSQL', () => {
       await expectUnchanged(test);
     },
   );
+
+  it('does not recreate the slot when an import read the journal before retirement committed', async () => {
+    const test = await fixture();
+    const input = await test.approve();
+    const stalled = deferred();
+    const release = deferred();
+    const importing = test.importQueue([staleSnapshot(test)], async () => {
+      stalled.resolve();
+      await release.promise;
+      return [];
+    });
+    await stalled.promise;
+    await test.retire(input);
+    release.resolve();
+
+    await expect(importing).resolves.toMatchObject({ importedScheduled: 0 });
+    expect(await state(test, test.target.scheduledAt)).toBe('AVAILABLE');
+    await test.untouched();
+  });
+
+  it('refuses retirement when the import committed first', async () => {
+    const test = await fixture();
+    const input = await test.approve();
+    await expect(
+      test.importQueue([staleSnapshot(test)]),
+    ).resolves.toMatchObject({ importedScheduled: 1 });
+    await expect(test.retire(input)).rejects.toMatchObject({ status: 409 });
+    await expectUnchanged(test);
+  });
+
+  it.each(['retirement', 'import'] as const)(
+    'makes the %s wait for the same scheduled message',
+    async (operation) => {
+      const test = await fixture();
+      const input = await test.approve();
+      let settled = false;
+      const { run } = await db.$transaction(async (tx) => {
+        await lockScheduledMessages(tx, test.channel.id, ['101']);
+        const run = (
+          operation === 'import'
+            ? test.importQueue([staleSnapshot(test)])
+            : test.retire(input)
+        ).finally(() => (settled = true));
+        run.catch(() => undefined);
+        await waitForLockWaiter(tx);
+        expect(settled).toBe(false);
+        return { run };
+      });
+      await expect(run).resolves.toBeDefined();
+    },
+  );
+
+  async function waitForLockWaiter(tx: Prisma.TransactionClient) {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const [{ waiting }] = await tx.$queryRaw<{ waiting: boolean }[]>`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks waiter JOIN pg_locks holder
+            USING (locktype, database, classid, objid, objsubid)
+          WHERE holder.pid = pg_backend_pid() AND holder.granted
+            AND waiter.locktype = 'advisory' AND NOT waiter.granted
+        ) AS waiting`;
+      if (waiting) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('Nothing waited for the scheduled message lock.');
+  }
 });

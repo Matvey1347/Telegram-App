@@ -7,25 +7,26 @@ import {
 import { Prisma, WorkspaceRole } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import {
-  normalizeTelegramPostMediaItems,
-  type TelegramPostMediaItem,
-} from '@telegram-system/shared';
-import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
+import { telegramMarkupCaptionIdentity } from '@api/telegram/shared/markup/telegram-caption-identity';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS } from '../../../config/telegram-legacy-withdrawal-config';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { withdrawalDigest } from './telegram-legacy-withdrawal-dispatch';
-import {
-  normalizeManagedPostMarkup,
-  normalizeTelegramPlainText,
-} from './telegram-managed-post-identity-text';
+import { normalizeManagedPostMarkup } from './telegram-managed-post-identity-text';
 import { missingNativeDraftGuard } from './telegram-managed-post-missing-draft';
-import { nativePostContentMatch } from './telegram-managed-post-rescheduler-repair';
+import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
+import {
+  assertOnlyPublishedCopy,
+  readMissingDuplicateEvidence,
+  storedContent,
+} from './telegram-missing-native-duplicate-evidence';
 import type { TelegramMissingNativeDuplicateDto } from './telegram-missing-native-duplicate.dto';
-import { missingNativeDuplicateOperation as operation } from './telegram-scheduled-import-withdrawals';
+import {
+  lockScheduledMessages,
+  missingNativeDuplicateOperation as operation,
+} from './telegram-scheduled-import-withdrawals';
 
 const include = {
   telegramChannel: { select: { telegramChatId: true, username: true } },
@@ -42,6 +43,7 @@ export class TelegramMissingNativeDuplicateService {
     private readonly workspace: WorkspaceService,
     private readonly access: TelegramChannelAccessService,
     private readonly mtproto: TelegramMtprotoClient,
+    private readonly presentation: TelegramManagedPostPresentationService,
     @Inject(TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS)
     private readonly approvals: ReadonlySet<string>,
   ) {}
@@ -104,6 +106,12 @@ export class TelegramMissingNativeDuplicateService {
       throw refuse('The approved missing duplicate changed.');
 
     await this.prisma.$transaction(async (tx) => {
+      // Imports of this ID wait here, or have already committed a row that shares it.
+      await lockScheduledMessages(
+        tx,
+        channelId,
+        post.telegramScheduledMessageIds,
+      );
       // Lock both rows in one order, then recheck everything against live data.
       await tx.$queryRaw`SELECT id FROM "TelegramManagedPost" WHERE id IN (${postId}, ${publishedPostId}) ORDER BY id FOR UPDATE`;
       const keeper = await tx.telegramManagedPost.count({
@@ -224,6 +232,7 @@ export class TelegramMissingNativeDuplicateService {
       throw refuse('This content type cannot be verified exactly.');
     await this.assertUnshared(this.prisma, post, published);
     await missingNativeDraftGuard(this.prisma, post, publishedPostId);
+    await assertOnlyPublishedCopy(this.prisma, post, published);
 
     const account = await this.access.connectedAccount(
       workspaceId,
@@ -232,15 +241,24 @@ export class TelegramMissingNativeDuplicateService {
     );
     if (!account.telegramUserId)
       throw refuse('The original Telegram sender is unavailable.');
-    const live = await this.readTelegram(
+    const captionIdentity = await this.expectedCaption(published);
+    const live = await readMissingDuplicateEvidence(
+      this.mtproto,
       {
         ...this.access.accountCredentials(account),
         channel: this.access.mtprotoChannelReference(post.telegramChannel),
       },
-      account.telegramUserId,
-      { ...post, scheduledId },
-      { ...published, publishedAt: published.publishedAt, publishedId },
-      content.media.length,
+      {
+        senderTelegramUserId: account.telegramUserId,
+        scheduledId,
+        publishedId,
+        text: normalizeManagedPostMarkup(content.text),
+        captionIdentity,
+        photoUrl: content.media[0]?.url,
+        historyFrom: new Date(
+          Math.min(+post.createdAt, +published.publishedAt) - 1000,
+        ),
+      },
     );
 
     const expectedRevision = post.updatedAt.toISOString();
@@ -283,79 +301,22 @@ export class TelegramMissingNativeDuplicateService {
     };
   }
 
-  /** Any failed, partial or ambiguous read refuses; absence is never inferred from it. */
-  private async readTelegram(
-    connection: ReturnType<
-      TelegramChannelAccessService['accountCredentials']
-    > & {
-      channel: ReturnType<
-        TelegramChannelAccessService['mtprotoChannelReference']
-      >;
-    },
-    expectedTelegramUserId: string,
-    post: { scheduledId: string; text: string | null; createdAt: Date },
-    published: { publishedId: string; publishedAt: Date },
-    mediaCount: number,
-  ) {
-    const { scheduledId } = post;
-    const { publishedId } = published;
-    const text = normalizeManagedPostMarkup(post.text ?? '');
-    const matches = nativePostContentMatch(text);
-    const evidence = await (async () => {
-      const [message, history] = await Promise.all([
-        this.mtproto.getPublishedIdentity({
-          ...connection,
-          messageId: publishedId,
-        }),
-        this.mtproto.getManagedPostMessages({
-          ...connection,
-          publishedMessageIds: [],
-          scheduledMessageIds: [scheduledId],
-          recentPublishedFrom: new Date(
-            Math.min(+post.createdAt, +published.publishedAt) - 1000,
-          ),
-          recentPublishedUntil: new Date(),
-        }),
-      ]);
-      const queue = await this.mtproto.getScheduledHistory({
-        ...connection,
-        expectedTelegramUserId,
-        requirePostingAccess: true,
-      });
-      return { message, history, queue };
-    })().catch(() => {
-      throw refuse('Complete Telegram evidence could not be read.');
-    });
-    const { message, history, queue } = evidence;
-    if (!history.scheduledLookupComplete || !history.recentPublishedComplete)
-      throw refuse('Telegram evidence is incomplete.');
-    if (
-      history.scheduled.some(({ id }) => id === scheduledId) ||
-      queue.some((item) => item.id === scheduledId || matches(item))
-    )
-      throw refuse('A matching message is still scheduled in Telegram.');
-    const copies = history.recentPublished.filter(matches);
-    if (copies.length !== 1 || copies[0].id !== publishedId)
-      throw refuse(
-        'Telegram history does not show exactly one published copy.',
-      );
-    if (
-      message.id !== publishedId ||
-      !message.cancellationIdentity ||
-      !message.date ||
-      message.groupedId ||
-      message.hasReplyMarkup !== false ||
-      message.hasMedia !== Boolean(mediaCount) ||
-      normalizeTelegramPlainText(message.text) !== text
-    )
-      throw refuse(
-        'The live published message does not match the stored copy.',
-      );
-    return {
-      messageId: publishedId,
-      date: message.date,
-      identity: message.cancellationIdentity,
-    };
+  /** What the stored post must look like when published, link targets included. */
+  private async expectedCaption(published: {
+    id: string;
+    workspaceId: string;
+    text: string | null;
+  }) {
+    const identity = await this.presentation
+      .resolveInternalPostLinksForPublish(
+        published.workspaceId,
+        published.id,
+        published.text ?? '',
+      )
+      .then(telegramMarkupCaptionIdentity)
+      .catch(() => null);
+    if (!identity) throw refuse('The stored caption cannot be verified.');
+    return identity;
   }
 
   private async assertUnshared(
@@ -393,23 +354,6 @@ export class TelegramMissingNativeDuplicateService {
 
 const telegramSecond = (date: Date | null) =>
   new Date(Math.floor(Number(date) / 1000) * 1000).toISOString();
-
-function storedContent(post: {
-  text: string | null;
-  imageUrls: string[];
-  mediaItems: Prisma.JsonValue;
-  buttonRows: Prisma.JsonValue;
-}): {
-  text: string;
-  media: TelegramPostMediaItem[];
-  buttons: ReturnType<typeof normalizeTelegramPostButtonRows>;
-} {
-  return {
-    text: post.text ?? '',
-    media: normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls),
-    buttons: normalizeTelegramPostButtonRows(post.buttonRows),
-  };
-}
 
 /** Ads, mutual promotions and batches own their own delivery lanes. */
 const ordinaryPost = {

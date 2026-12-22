@@ -21,3 +21,7 @@ Acceptance: the exact occurrence becomes AVAILABLE, the published copy and all
 other schedules are unchanged, a replay changes nothing and a later import does
 not revive the row. Stale approvals, incomplete reads, ambiguous copies, claims,
 uncertain sends, ads and VP are refused.
+
+The live copy must be proven identical in photo and link targets, no other
+published copy of any age may exist, and an import already in progress cannot
+recreate the row after retirement.

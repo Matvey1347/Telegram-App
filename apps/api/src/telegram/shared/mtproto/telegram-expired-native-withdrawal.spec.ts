@@ -1,3 +1,4 @@
+import { telegramCaptionIdentity } from '../markup/telegram-caption-identity';
 import { Api } from 'telegram';
 import { BinaryReader } from 'telegram/extensions';
 import { returnBigInt } from 'telegram/Helpers';
@@ -199,6 +200,13 @@ it.each([false, true])(
       peerId: new Api.PeerChannel({ channelId }),
       date: 1_767_261_631,
       message: 'Caption',
+      entities: [
+        new Api.MessageEntityTextUrl({
+          offset: 0,
+          length: 7,
+          url: 'https://example.test/offer',
+        }),
+      ],
       ...(hasReplyMarkup
         ? {
             replyMarkup: new Api.ReplyInlineMarkup({
@@ -231,6 +239,10 @@ it.each([false, true])(
         channel: { username: null, telegramChatId: '512' },
         messageId: '907',
       }),
-    ).resolves.toMatchObject({ id: '907', hasReplyMarkup });
+    ).resolves.toMatchObject({
+      id: '907',
+      hasReplyMarkup,
+      captionIdentity: telegramCaptionIdentity('Caption', message.entities!),
+    });
   },
 );

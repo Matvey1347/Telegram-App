@@ -18,6 +18,7 @@ import { Api, TelegramClient } from 'telegram';
 import { ChatAdminRequiredError } from 'telegram/errors';
 import { returnBigInt } from 'telegram/Helpers';
 import { HTMLParser } from 'telegram/extensions/html';
+import { telegramCaptionIdentity } from '@api/telegram/shared/markup/telegram-caption-identity';
 import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
 import {
   convertTelegramPublishImageWithSips,
@@ -472,6 +473,10 @@ export class TelegramMtprotoPublicationTransport {
       cancellationIdentity: snapshot.identity,
       cancellationContentIdentity: snapshot.contentIdentity,
       hasReplyMarkup: Boolean(message.replyMarkup),
+      captionIdentity: telegramCaptionIdentity(
+        message.message || '',
+        message.entities ?? [],
+      ),
     };
   }
 
