@@ -1,6 +1,13 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
-import type { CrmMessageListItem, CrmMessagesCursorPage } from "@telegram-system/shared";
-import { telegramCrmKeys } from "./telegram-crm-query";
+import type {
+  CrmContactDetail,
+  CrmContactsListResult,
+  CrmConversationListItem,
+  CrmConversationsListResult,
+  CrmMessageListItem,
+  CrmMessagesCursorPage,
+} from "@telegram-system/shared";
+import { patchCrmConversation, telegramCrmKeys } from "./telegram-crm-query";
 
 export function appendCrmMessage(
   queryClient: QueryClient,
@@ -91,4 +98,97 @@ export function markOptimisticCrmMessageFailed(
           }
         : current,
   );
+}
+
+export function applyCrmReplyMessage(
+  queryClient: QueryClient,
+  contactId: string,
+  direction: CrmMessageListItem["direction"],
+) {
+  queryClient.setQueriesData<CrmContactsListResult>(
+    { queryKey: telegramCrmKeys.contactLists() },
+    (current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((item) => {
+              if (item.id !== contactId) return item;
+              const inboundMessageCount =
+                item.replySummary.inboundMessageCount +
+                (direction === "INBOUND" ? 1 : 0);
+              const outboundMessageCount =
+                item.replySummary.outboundMessageCount +
+                (direction === "OUTBOUND" ? 1 : 0);
+              const firstInbound =
+                inboundMessageCount === 1 && outboundMessageCount === 0;
+              return {
+                ...item,
+                replySummary: {
+                  ...item.replySummary,
+                  inboundMessageCount,
+                  outboundMessageCount,
+                  muted: false,
+                  unreadCount:
+                    item.replySummary.unreadCount +
+                    (direction === "INBOUND" ? 1 : 0),
+                  status:
+                    direction === "OUTBOUND"
+                      ? "WAITING_FOR_CLIENT"
+                      : firstInbound
+                        ? "FIRST_INBOUND_UNREAD"
+                        : "CONVERSATION_UNANSWERED_UNREAD",
+                },
+              };
+            }),
+          }
+        : current,
+  );
+}
+
+export function changeCrmContactUnread(
+  queryClient: QueryClient,
+  contactId: string,
+  delta: number,
+) {
+  queryClient.setQueryData<CrmContactDetail>(
+    telegramCrmKeys.contactDetail(contactId),
+    (current) =>
+      current
+        ? {
+            ...current,
+            unreadCount: Math.max(0, current.unreadCount + delta),
+          }
+        : current,
+  );
+}
+
+export function reconcileCrmConversationUnread(
+  queryClient: QueryClient,
+  conversationId: string,
+  contactId: string | null,
+  unreadCount: number,
+  fallbackUnreadCount = 0,
+) {
+  const listed = queryClient
+    .getQueriesData<CrmConversationsListResult>({
+      queryKey: telegramCrmKeys.conversationLists(),
+    })
+    .flatMap(([, data]) => data?.items ?? [])
+    .find((item) => item.id === conversationId);
+  const direct = queryClient.getQueryData<CrmConversationListItem>(
+    telegramCrmKeys.conversationDetail(conversationId),
+  );
+  const previousUnread =
+    listed?.unreadCount ?? direct?.unreadCount ?? fallbackUnreadCount;
+  patchCrmConversation(queryClient, conversationId, {
+    unreadCount,
+    readState: unreadCount ? "UNREAD" : "READ",
+  });
+  if (contactId && previousUnread !== unreadCount) {
+    changeCrmContactUnread(
+      queryClient,
+      contactId,
+      unreadCount - previousUnread,
+    );
+  }
 }

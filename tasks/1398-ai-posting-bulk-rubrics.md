@@ -4,7 +4,7 @@ title: AI Posting settings save can time out for large rubric profiles
 project: nexeloq
 stage: 1
 origin: agent
-status: in_progress
+status: accepting
 order: 1398
 depends: []
 links: https://github.com/Matvey1347/Telegram-App/issues/1398

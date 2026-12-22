@@ -3,7 +3,7 @@ id: 9314
 title: CRM runtime: чистая CrmRuntimeQueue (STRUCT-27)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10450
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-27

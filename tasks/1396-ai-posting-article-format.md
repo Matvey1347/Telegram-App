@@ -3,7 +3,7 @@ id: 1396
 title: AI Posting — Business Patterns article formatting
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1396
 depends: []
 links: https://github.com/Matvey1347/Telegram-App/issues/1396

@@ -3,7 +3,7 @@ id: 1397
 title: Use a single Rich Message for long one-photo AI Posting Bot schedules
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1397
 depends: [1382]
 links: https://github.com/Matvey1347/Telegram-App/issues/1397
