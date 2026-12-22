@@ -23,6 +23,9 @@ export class ManagedPostChecksStoppedError extends ManagedPostDeliveryBlockedErr
 
 type Post = { id: string; workspaceId: string; telegramChannelId: string };
 const DEADLINE_MS = 30_000;
+// The claim is stamped before its write, the send deadline starts after it:
+// without the margin another run takes a post that is still being sent.
+const CLAIM_MS = DEADLINE_MS + 10_000;
 
 /** Durable ownership belongs to each post, never to a whole batch of channels. */
 @Injectable()
@@ -116,7 +119,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
         status: 'PUBLISHING',
         scheduleMode: 'LOCAL',
         deliveryClaimOwner: owner,
-        deliveryClaimExpiresAt: new Date(now.getTime() + DEADLINE_MS),
+        deliveryClaimExpiresAt: new Date(now.getTime() + CLAIM_MS),
         deliveryAttemptCount: { increment: 1 },
       },
     });
