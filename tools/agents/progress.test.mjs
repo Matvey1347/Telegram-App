@@ -123,6 +123,22 @@ test("site refresh is throttled and single-flight", () => {
   }
 });
 
+test("the published site is refreshed at most once per hour", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-hourly-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const publisher = join(dir, "fake-host.mjs");
+  writeFileSync(publisher, "");
+  const stamp = join(dir, "site-last-publish");
+  writeFileSync(stamp, "x");
+  const ago = new Date(Date.now() - 45 * 60_000);
+  utimesSync(stamp, ago, ago);
+  // A separate process: the snapshot directory is resolved at import, so it must see this HOME.
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const run = () => spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish"], { encoding: "utf8", env }).stderr;
+  // The stored main SHA is missing, so main counts as moved: that no longer shortens the interval.
+  assert.match(run(), /throttled/);
+});
+
 test("origin defaults to owner and rejects unknown values", () => {
   assert.equal(parseTask(task({ id: 1 })).origin, "owner");
   assert.equal(parseTask(task({ id: 2, origin: "coordinator" })).origin, "coordinator");
@@ -221,7 +237,9 @@ test("a failed host publication keeps the main snapshot pending until a release 
   assert.equal(latest.total, expected.length);
   for (const status of statuses) assert.equal(latest[status], expected.filter((task) => task.status === status).length);
   assert.equal(JSON.parse(read(`site/data/${latest.file}`)).mainCommit, sha);
-  assert.ok(index.some((entry) => entry.at === failed.pending.at));
+  // Owner decision: one stored snapshot, not a growing history.
+  assert.equal(index.length, 1);
+  assert.equal(history().length, 1);
   const productionIndex = read("site/data/index.json");
   utimesSync(file("site-last-publish"), new Date(0), new Date(0));
   assert.match(run(["publish", "--no-deploy"]).stderr, /site: built/);
