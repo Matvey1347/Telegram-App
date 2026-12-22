@@ -63,6 +63,8 @@ for (const path of process.argv.slice(2)) {
   for (const statement of statements) {
     const table = statement.match(tablePattern);
     if (table) created.add(normalize(table[1]));
+    // A dropped or renamed table no longer proves the name belongs to a table made here.
+    if (/^(?:DROP\s+TABLE|ALTER\s+TABLE\b.*\bRENAME\b)/is.test(statement)) created.clear();
     const index = statement.match(indexPattern);
     if (/^(?:DO|CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE))\b/i.test(statement) && /\bEXECUTE\b/i.test(statement)) {
       console.error(`${path}: dynamic SQL cannot be checked for blocking index creation`);

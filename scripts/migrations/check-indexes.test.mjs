@@ -48,3 +48,7 @@ test('refuses procedural index creation that cannot be checked safely', () => {
 test('refuses dynamic SQL in procedural migrations', () => {
   assert.equal(check("DO $$ BEGIN EXECUTE 'CREATE ' || 'INDEX idx ON existing (id)'; END $$;").status, 1);
 });
+
+test('does not trust a created name after drop and rename of an existing table', () => {
+  assert.equal(check('CREATE TABLE new_table (id int); DROP TABLE new_table; ALTER TABLE existing RENAME TO new_table; CREATE INDEX idx ON new_table (id);').status, 1);
+});
