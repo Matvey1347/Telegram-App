@@ -4,7 +4,7 @@ title: Публикация: горизонт и интервалы провер
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 362
 depends: [361]
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-07
