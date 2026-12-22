@@ -53,7 +53,27 @@ function setup(rows: Record<string, unknown>) {
           ),
       ),
     },
-    $transaction: jest.fn((run: (client: typeof tx) => unknown) => run(tx)),
+    // Writes are staged and committed only when the callback resolves.
+    committed: [] as string[],
+    $transaction: jest.fn(async (run: (client: typeof tx) => unknown) => {
+      const staged: string[] = [];
+      const stagedTx = {
+        crossPromotionPlan: {
+          update: (args: { where: { id: string }; data: object }) =>
+            Promise.resolve(tx.crossPromotionPlan.update(args)).then((row) => {
+              staged.push(`update:${args.where.id}`);
+              return row;
+            }),
+          delete: (args: { where: { id: string } }) =>
+            Promise.resolve(tx.crossPromotionPlan.delete(args)).then(() => {
+              staged.push(`delete:${args.where.id}`);
+            }),
+        },
+      };
+      const result = await run(stagedTx as never);
+      prisma.committed.push(...staged);
+      return result;
+    }),
   };
   const shape = jest.fn((_: string, row: unknown) => Promise.resolve(row));
   const service = new CrossPromotionPlansService(
@@ -184,22 +204,39 @@ describe('mergeHistorical', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('propagates a version conflict from the update without deleting the source or shaping', async () => {
-    const { service, tx, shape } = setup(both());
+  it('has no revision guard: the update is keyed by id only, so a concurrent edit is overwritten', async () => {
+    const { service, tx } = setup(both());
+    await service.mergeHistorical('user-1', 'plan-1', 'plan-2');
+    expect(tx.crossPromotionPlan.update.mock.calls[0][0].where).toEqual({
+      id: 'plan-1',
+    });
+  });
+
+  it('surfaces an update failure (e.g. the target vanished) without deleting the source or committing', async () => {
+    const { service, tx, shape, prisma } = setup(both());
     tx.crossPromotionPlan.update.mockRejectedValueOnce(new Error('conflict'));
     await expect(
       service.mergeHistorical('user-1', 'plan-1', 'plan-2'),
     ).rejects.toThrow('conflict');
     expect(tx.crossPromotionPlan.delete).not.toHaveBeenCalled();
+    expect(prisma.committed).toEqual([]);
     expect(shape).not.toHaveBeenCalled();
   });
 
-  it('propagates a delete failure so the transaction rolls back', async () => {
-    const { service, tx, shape } = setup(both());
+  it('rolls the update back when deleting the source fails', async () => {
+    const { service, tx, shape, prisma } = setup(both());
     tx.crossPromotionPlan.delete.mockRejectedValueOnce(new Error('boom'));
     await expect(
       service.mergeHistorical('user-1', 'plan-1', 'plan-2'),
     ).rejects.toThrow('boom');
+    expect(tx.crossPromotionPlan.update).toHaveBeenCalledTimes(1);
+    expect(prisma.committed).toEqual([]);
     expect(shape).not.toHaveBeenCalled();
+  });
+
+  it('commits update then delete together on success', async () => {
+    const { service, prisma } = setup(both());
+    await service.mergeHistorical('user-1', 'plan-1', 'plan-2');
+    expect(prisma.committed).toEqual(['update:plan-1', 'delete:plan-2']);
   });
 });
