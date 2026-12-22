@@ -379,7 +379,7 @@
 | 326 | Nexeloq | 2 | Перенос настроек канала: сферы с родителем (повтор задачи 190) | проверено на проде | повтор задачи 190; scripts/production/ai-posting-settings-transfer.mjs | 190 |
 | 1348 | Nexeloq | 2 | AI Posting: светлая стеклянная кромка на дневных открытках | в работе | https://github.com/Matvey1347/Telegram-App/issues/1348 | 9439 |
 | 1350 | Nexeloq | 2 | AI Posting: целевой запас черновиков на канал | в работе | https://github.com/Matvey1347/Telegram-App/issues/1350 | 152 |
-| 1351 | Nexeloq | 2 | AI Posting: транспорт в отчёте о планировании | в работе | https://github.com/Matvey1347/Telegram-App/issues/1351 | 152 |
+| 1351 | Nexeloq | 2 | AI Posting: транспорт в отчёте о планировании | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1351 | 152 |
 | 1354 | Nexeloq | 2 | Перевод собственного запланированного Telegram-поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1354 | 90 |
 | 1356 | Nexeloq | 2 | Планирование новых органических постов автопилота через Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1356 | 90 |
 | 1358 | Nexeloq | 2 | Отчёт в группу о подтверждённой органической публикации через бота | в работе | https://github.com/Matvey1347/Telegram-App/issues/1358 | 90 |
