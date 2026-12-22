@@ -4,7 +4,7 @@ title: Перестройка структуры кода ради дешёво�
 project: nexeloq
 stage: 3
 origin: coordinator
-status: in_progress
+status: accepting
 order: 160
 depends: [72, 73]
 links: 
@@ -26,3 +26,4 @@ estimate: 8
 - Шаг 2, срез 6: чистые хелперы и константы недавних иконок из `icon-picker.tsx` вынесены в `icon-picker-utils.ts` (780 → 727 строк, + тест). Кандидат #3 уже фасад, #11 частично; остаются #5, #8–#10, #12–#14 (см. документ).
 - Шаг 2, срез 7: типы, константы и чистые хелперы системного бота из `telegram-source-access.service.ts` вынесены в `telegram-source-access.types.ts` (реэкспорт, 748 → 707 строк, кандидат #9; spec без правок).
 - Шаг 2, срез 8: тип `AiExecutionRequest` и `operationFingerprint` из `ai-admission.service.ts` вынесены в `ai-admission-request.ts` (реэкспорт, 523 → 448 строк, кандидат #13; ai-core и ai-ledger spec зелёные).
+- Срез 9 влит (PR #1469). Кандидаты #8, #10, #12 ведут задачи STRUCT (9292, 9296, 9314, 9315), #5 и #15 (публикация) не трогаем рядом со слотами; серия по списку исчерпана, status: accepting.

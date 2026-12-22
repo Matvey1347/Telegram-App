@@ -56,6 +56,7 @@ describe("channel break-even", () => {
       }]}
     />);
     const price = screen.getByRole("textbox");
+    expect(price.parentElement?.querySelector("span")).toHaveTextContent("USD");
     const row = screen.getByRole("row", { name: /News/ });
     expect(price).toHaveValue("5");
     expect(row.querySelector("img")).toHaveAttribute("src", "/news.webp");

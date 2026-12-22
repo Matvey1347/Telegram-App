@@ -3,7 +3,7 @@ id: 1412
 title: AI Posting показывает актуальное название канала в предпросмотре
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9480
 depends: []
 links: https://github.com/Matvey1347/Telegram-App/issues/1412

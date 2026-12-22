@@ -55,6 +55,7 @@ import {
   requestErrorMessage,
   isOwnChannel,
 } from "./telegram-channels-workspace-utils";
+import { telegramChannelsPermissions } from "./telegram-channels-permissions";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
 
@@ -81,6 +82,7 @@ function TelegramChannelsContent() {
   const { workspace } = useAuth();
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
+  const can = telegramChannelsPermissions(access);
   const displayCurrency = useFinanceValuationCurrency();
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
@@ -218,6 +220,7 @@ function TelegramChannelsContent() {
       tab={tab}
       hasChannels={Boolean(channels?.length)}
       canConnectAccount={canConnectAccount}
+      canCreateChannels={can.canCreate}
       onCreateNetwork={() => {
         setEditingNetwork(null);
         setNetworkFormOpen(true);
@@ -275,19 +278,19 @@ function TelegramChannelsContent() {
                 key={channel.id}
                 channel={channel}
                 currencySettings={currencySettings}
-                onRestore={(channelId) => restoreMutation.mutate(channelId)}
-                onArchive={(channelId) => archiveMutation.mutate(channelId)}
-                onDelete={setDeleting}
+                onRestore={can.canEdit ? (channelId) => restoreMutation.mutate(channelId) : undefined}
+                onArchive={can.canEdit ? (channelId) => archiveMutation.mutate(channelId) : undefined}
+                onDelete={can.canDelete ? setDeleting : undefined}
                 onSync={(target) => {
                   setSyncTargetChannel(target);
                   setSyncSelection(syncSelectionFromChannel(target));
                   setSyncPostLimit(target.postSyncLimit ?? 50);
                 }}
-                onRefreshPublicData={(username) =>
+                onRefreshPublicData={can.canCreate ? (username) =>
                   importMutation.mutate({
                     input: `@${username}`,
                     mode: "refresh",
-                  })
+                  }) : undefined
                 }
                 onEditAnalysis={(target, analysis) =>
                   setAnalysisEditor({ channel: target, analysis })

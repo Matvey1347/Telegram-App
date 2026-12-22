@@ -9,13 +9,13 @@ import type {
 } from "@telegram-system/shared";
 import type { Account } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-format";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import {
   Button,
   CustomSelect,
   EmptyState,
   FormError,
   FormField,
-  Input,
   Modal,
 } from "@/components/ui/primitives";
 import { MutualPromotionPostImport } from "./mutual-promotion-post-import";
@@ -68,8 +68,9 @@ function ExpenseEditor({
         />
       </FormField>
       <FormField label="Expense">
-        <Input
+        <CurrencyAmountInput
           type="number"
+          currency={accounts.find((account) => account.id === accountId)?.currency}
           min="0.01"
           step="0.01"
           value={amount}

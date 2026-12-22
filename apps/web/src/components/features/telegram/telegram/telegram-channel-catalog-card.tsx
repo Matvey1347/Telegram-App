@@ -37,11 +37,12 @@ export function TelegramChannelCatalogCard({
 }: {
   channel: TelegramChannel;
   currencySettings?: CurrencySettings | null;
-  onRestore: (channelId: string) => void;
-  onArchive: (channelId: string) => void;
-  onDelete: (channel: TelegramChannel) => void;
+  /** Omitted write handlers hide the action (member lacks the permission). */
+  onRestore?: (channelId: string) => void;
+  onArchive?: (channelId: string) => void;
+  onDelete?: (channel: TelegramChannel) => void;
   onSync: (channel: TelegramChannel) => void;
-  onRefreshPublicData: (username: string) => void;
+  onRefreshPublicData?: (username: string) => void;
   onEditAnalysis: (
     channel: TelegramChannel,
     analysis?: TelegramChannelAdAnalysis,
@@ -76,9 +77,9 @@ export function TelegramChannelCatalogCard({
             currencySettings={currencySettings}
             archived={Boolean(channel.archivedAt)}
             canArchive={isOwned}
-            onRestore={() => onRestore(channel.id)}
-            onArchive={() => onArchive(channel.id)}
-            onDelete={() => onDelete(channel)}
+            onRestore={onRestore ? () => onRestore(channel.id) : undefined}
+            onArchive={onArchive ? () => onArchive(channel.id) : undefined}
+            onDelete={onDelete ? () => onDelete(channel) : undefined}
           >
             {isOwned ? (
               <ChannelMenuLink
@@ -94,7 +95,7 @@ export function TelegramChannelCatalogCard({
                 onClick={() => onSync(channel)}
               />
             ) : null}
-            {!isOwned && username && !channel.archivedAt ? (
+            {!isOwned && username && !channel.archivedAt && onRefreshPublicData ? (
               <ChannelMenuAction
                 label="Refresh public data"
                 icon={<RefreshCw size={17} />}

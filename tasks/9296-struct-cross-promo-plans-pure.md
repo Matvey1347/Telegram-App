@@ -3,7 +3,7 @@ id: 9296
 title: Cross-promotion plans: baseline и чистые преобразования (STRUCT-13)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10270
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-13

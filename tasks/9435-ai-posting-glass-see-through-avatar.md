@@ -4,7 +4,7 @@ title: AI Posting: Liquid Glass, аватар канала прозрачный 
 project: nexeloq
 stage: 2
 origin: owner
-status: in_progress
+status: accepting
 order: 9435
 depends: [9433]
 links: чат владельца 2026-12-21

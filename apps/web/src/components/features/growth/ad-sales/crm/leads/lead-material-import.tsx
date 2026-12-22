@@ -11,6 +11,7 @@ import {
   Input,
   Modal,
   Textarea,
+  TimeInput,
 } from "@/components/ui/primitives";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { invalidateLeadResults } from "@/lib/features/growth/lead-discovery-query";
@@ -151,8 +152,7 @@ export function LeadMaterialImport({
                 />
               </FormField>
               <FormField label={t("Time (UTC)")}>
-                <Input
-                  type="time"
+                <TimeInput
                   aria-label={`Material ${i + 1} time`}
                   value={row.time}
                   onChange={(e) => update(i, { time: e.target.value })}
