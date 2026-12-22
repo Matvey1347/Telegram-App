@@ -5,6 +5,7 @@ import { IconPicker } from "./icon-picker";
 
 const listIcons = vi.fn().mockResolvedValue([]);
 const createEmoji = vi.fn();
+const uploadIcon = vi.fn();
 const getIcon = vi.fn().mockResolvedValue({
   id: "saved-icon",
   type: "emoji",
@@ -17,6 +18,7 @@ vi.mock("@/lib/api", () => ({
     get: (...args: unknown[]) => getIcon(...args),
     list: (...args: unknown[]) => listIcons(...args),
     createEmoji: (...args: unknown[]) => createEmoji(...args),
+    upload: (...args: unknown[]) => uploadIcon(...args),
   },
 }));
 
@@ -84,6 +86,30 @@ describe("IconPicker", () => {
     expect(onChange).toHaveBeenCalledWith("custom", expect.objectContaining({ url: "/custom.png" }));
     expect(screen.queryByPlaceholderText(/search/i)).not.toBeInTheDocument();
     listIcons.mockResolvedValue([]);
+  });
+
+  it("keeps the upload tab empty and re-enables upload after a failed upload", async () => {
+    uploadIcon.mockRejectedValueOnce(new Error("too large"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const { container } = render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={vi.fn()} />
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /upload/i }));
+    const input = container.ownerDocument.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.png", { type: "image/png" })] } });
+    await waitFor(() => expect(uploadIcon).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(input.parentElement?.querySelector("button[disabled]")).toBeNull());
+    expect(container.ownerDocument.querySelector("img[src]")).toBeNull();
+  });
+
+  it("closes on Escape and returns to the closed trigger", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={vi.fn()} />
+    </QueryClientProvider>);
+    expect(await screen.findByPlaceholderText(/search/i)).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByPlaceholderText(/search/i)).not.toBeInTheDocument());
   });
 
   it("resolves and displays a persisted icon id before opening the picker", async () => {
