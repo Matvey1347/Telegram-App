@@ -1,4 +1,5 @@
 "use client";
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { useLeadText } from "./lead-copy";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -102,10 +103,20 @@ export function LeadSourceSettings({
             >
               <option value="">No account selected</option>
               {account && !accounts.data?.some((v) => v.id === account) ? (
-                <option value={account}>Current account</option>
+                <option
+                  value={account}
+                  {...presentationOptionIcon("Current account")}
+                >
+                  Current account
+                </option>
               ) : null}
               {accounts.data?.map((v) => (
-                <option key={v.id} value={v.id} disabled={!v.live}>
+                <option
+                  key={v.id}
+                  value={v.id}
+                  disabled={!v.live}
+                  {...presentationOptionIcon(v.label)}
+                >
                   {v.label}
                   {v.live ? "" : " · not live"}
                 </option>
