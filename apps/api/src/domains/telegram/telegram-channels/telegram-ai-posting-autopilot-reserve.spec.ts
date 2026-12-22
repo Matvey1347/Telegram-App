@@ -338,10 +338,52 @@ describe('AI Posting Autopilot editorial reserve', () => {
       expect(h.batches).toHaveLength(2);
     });
 
-    it('counts a rejected plan for ten drafts as ten attempts without progress', async () => {
-      const h = channel({ ready: texts(100), generate: () => rejectPlan([settled, settled]) });
+    it('replaces one rejected plan for ten drafts and still reaches the reserve', async () => {
+      const h = channel({
+        ready: texts(120),
+        generate: ({ count, call }) => call === 1 ? rejectPlan([settled, settled]) : { texts: texts(count) },
+      });
 
-      await expect(h.run()).resolves.toMatchObject({ generated: 0, topUpPending: true, nextCheckHours: 6 });
+      await expect(h.runAt('2026-12-21T05:00:00Z')).resolves.toMatchObject({
+        generated: 30, readyDrafts: 150, topUpPending: false, stockRefilledOn: '2026-12-21',
+      });
+
+      expect(h.batches.map(({ count }) => count)).toEqual([10, 10, 10, 10]);
+    });
+
+    it.each([
+      ['in a row', [0, 1], 0],
+      ['with saved drafts in between', [0, 2], 10],
+    ])('stops at the second rejected plan for ten drafts %s', async (_name, rejected, generated) => {
+      const h = channel({
+        ready: texts(50),
+        generate: ({ count, call }) => rejected.includes(call) ? rejectPlan([settled, settled]) : { texts: texts(count) },
+      });
+
+      await expect(h.run()).resolves.toMatchObject({ generated, topUpPending: true, nextCheckHours: 6 });
+
+      expect(h.batches).toHaveLength(rejected[1] + 1);
+    });
+
+    it('charges the replaced plan against the attempt limit of twice the deficit', async () => {
+      const h = channel({
+        ready: texts(140),
+        generate: ({ count, call }) => call === 0 ? rejectPlan([settled, settled])
+          : { texts: texts(1), failures: texts(count - 1, 'AI_POSTING_IMAGE_QUALITY_INVALID') },
+      });
+
+      await expect(h.run()).resolves.toMatchObject({ generated: 1, topUpPending: true });
+
+      expect(h.batches.map(({ count }) => count)).toEqual([10, 10]);
+    });
+
+    it('buys nothing after an unknown plan for ten drafts', async () => {
+      const h = channel({
+        ready: texts(100),
+        generate: () => rejectPlan([{ ...settled, status: 'UNKNOWN', actualCost: null }]),
+      });
+
+      await expect(h.run()).resolves.toMatchObject({ generated: 0, topUpPending: true });
 
       expect(h.batches).toHaveLength(1);
     });

@@ -319,9 +319,9 @@ publication already scheduled.
   schedule request or a lost lease. Quality, duplicate and review rejections are
   replaced.
 - A malformed plan is replaced like a rejected batch when all its planning charges
-  are settled; otherwise buying stops until the 6-hour retry. A rejected plan
-  counts as many attempts as the drafts it was for, so one for 10 drafts ends the
-  run by the no-progress limit.
+  are settled; otherwise buying stops until the 6-hour retry. It always counts
+  against twice the deficit. The first one in a run is exempt from the limit of 10
+  attempts without a saved draft; a later one for 10 drafts ends the run.
 - Every paid request of a run is admitted and sent only under the lease of the
   worker that started the run. Once another worker holds the lease, a delayed
   request of the previous worker is refused before it is recorded or sent.

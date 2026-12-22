@@ -318,6 +318,7 @@ export class TelegramAiPostingAutopilotChannelService {
       ? batchRequest * BATCH_ATTEMPT_FACTOR
       : recoveryAttempts + (needsStockRefill ? Math.max(0, stockDeficit()) : 0);
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
+    let rejectedPlans = 0;
     /** Buys one batch under the live lease and saves its ready drafts. Returns false when the run must not buy more. */
     const generateBatch = async (count: number, rubricIds?: string[]) => {
       const current = await lease(true);
@@ -348,6 +349,7 @@ export class TelegramAiPostingAutopilotChannelService {
         const code = telegramAiPostingGenerationErrorCode(error);
         if (batchRequest > 0 || reviewOnly || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
             code !== 'AI_POSTING_TOPIC_REPETITION' && !isSettledPlanRejection(error, code))) throw error;
+        if (code === 'AI_POSTING_PLAN_INVALID') rejectedPlans++;
         // Every draft was rejected; the caller decides whether attempts remain.
         const failures = telegramAiPostingGenerationFailures(error)
           .map(({ code }) => classifyAutopilotError(new Error(code)));
@@ -436,8 +438,11 @@ export class TelegramAiPostingAutopilotChannelService {
         }
         const count = Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, attemptLimit - attempted, missing());
         const savedBefore = freshIds.length;
+        const rejectedBefore = rejectedPlans;
         attempted += count;
         if (!(await generateBatch(count))) return;
+        // The first malformed plan of a run is replaced: it still spends attempts, but drafted nothing to judge progress by.
+        if (rejectedBefore === 0 && rejectedPlans === 1) continue;
         attemptsWithoutDraft = freshIds.length > savedBefore ? 0 : attemptsWithoutDraft + count;
         if (attemptsWithoutDraft >= MAX_TELEGRAM_AI_POSTING_BATCH_SIZE) return;
       }
