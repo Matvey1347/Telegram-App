@@ -17,7 +17,7 @@ estimate: 4
 
 - Сводная карточка вместо отдельных: брать по несколько связанных пунктов в PR до 300 строк, каждый пункт с тестом там, где аудит его требует; закрытые пункты отмечать в файле.
 
-- **backend**: backend-15 (low, суточный кеш `todayCache` удерживает истёкшие ключи, до 70 строк).
+- **backend**: database-13 (проверка indisvalid и indisready у индекса remoteImportKey в reconcile и CI), backend-15 (low, суточный кеш `todayCache` удерживает истёкшие ключи, до 70 строк).
 
 - **database**: database-06 (настройки уведомлений без FK на участника, до 150 строк), database-09 (дубль индекса дневной аналитики, `DROP INDEX CONCURRENTLY`, до 60 строк), database-11 (CHECK для статуса System Bot, до 100 строк), database-12 (устаревшее поле `maxReadyDrafts`, пометить без удаления, до 70 строк; при затрагивании планирования нужен PUBLICATION_RELIABILITY gate), database-13 (проверка `indisvalid` и `indisready` в `prisma-reconcile-baseline.mjs` и CI, до 100 строк).
 
