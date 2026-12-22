@@ -471,7 +471,7 @@
 | 9334 | Nexeloq | 2 | Channel access: baseline тесты (STRUCT-10) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-10 | — |
 | 9335 | Nexeloq | 2 | Channel access: ChannelInlineAccessChecker (STRUCT-10) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-10 | 9334 |
 | 9336 | Nexeloq | 2 | Channel access: перенос recovery (STRUCT-10) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-10 | 9335 |
-| 9337 | Nexeloq | 2 | Cross-promotion plans: CrossPromotionPlanHistoryService (STRUCT-13) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-13 | 9296 |
+| 9337 | Nexeloq | 2 | Cross-promotion plans: CrossPromotionPlanHistoryService (STRUCT-13) | в работе | docs/audits/2026-12-20-structure.md STRUCT-13 | 9296 |
 | 9338 | Nexeloq | 2 | DTO каналов: publication.dto (scheduling) (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | 9291 |
 | 9339 | Nexeloq | 2 | Source access: выбор публикационного источника (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | 9298 |
 | 9340 | Nexeloq | 2 | MTProto client: baseline жизненного цикла (STRUCT-04) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-04 | — |
