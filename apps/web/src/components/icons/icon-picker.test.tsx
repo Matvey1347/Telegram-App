@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { IconPicker } from "./icon-picker";
 
+const listIcons = vi.fn().mockResolvedValue([]);
+const createEmoji = vi.fn();
+const uploadIcon = vi.fn();
 const getIcon = vi.fn().mockResolvedValue({
   id: "saved-icon",
   type: "emoji",
@@ -13,10 +16,102 @@ const getIcon = vi.fn().mockResolvedValue({
 vi.mock("@/lib/api", () => ({
   iconsApi: {
     get: (...args: unknown[]) => getIcon(...args),
+    list: (...args: unknown[]) => listIcons(...args),
+    createEmoji: (...args: unknown[]) => createEmoji(...args),
+    upload: (...args: unknown[]) => uploadIcon(...args),
   },
 }));
 
 describe("IconPicker", () => {
+  it("selects an emoji and remembers it after reopening", async () => {
+    localStorage.clear();
+    const onEmojiChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={vi.fn()} onEmojiChange={onEmojiChange} />
+    </QueryClientProvider>);
+
+    const emoji = await screen.findByTitle("grinning face");
+    fireEvent.click(emoji);
+    expect(onEmojiChange).toHaveBeenCalledWith("😀");
+    fireEvent.click(screen.getByRole("button"));
+    expect(await screen.findByTitle("grinning face")).toBeInTheDocument();
+    expect(Object.values(localStorage).join(" ")).toContain("😀");
+  });
+
+  it("creates an emoji, reports pending and selects the returned icon", async () => {
+    localStorage.clear();
+    const icon = { id: "created", type: "emoji", name: "grinning face", emoji: "😀" };
+    createEmoji.mockResolvedValueOnce(icon);
+    const onChange = vi.fn();
+    const onPendingChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={onChange} onPendingChange={onPendingChange} />
+    </QueryClientProvider>);
+
+    fireEvent.click(await screen.findByTitle("grinning face"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("created", expect.objectContaining({ value: "😀" })));
+    expect(onPendingChange).toHaveBeenCalledWith(true);
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole("button")).toHaveTextContent("😀");
+  });
+
+  it("clears the optimistic emoji after creation fails", async () => {
+    localStorage.clear();
+    createEmoji.mockRejectedValueOnce(new Error("unavailable"));
+    const onChange = vi.fn();
+    const onPendingChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={onChange} onPendingChange={onPendingChange} />
+    </QueryClientProvider>);
+
+    fireEvent.click(await screen.findByTitle("grinning face"));
+    await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(false));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button")).not.toHaveTextContent("😀");
+  });
+
+  it("selects a saved custom icon and closes the picker", async () => {
+    localStorage.clear();
+    listIcons.mockResolvedValue([{ id: "custom", type: "image", name: "Custom icon", imageUrl: "/custom.png" }]);
+    const onChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={onChange} />
+    </QueryClientProvider>);
+    fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: "Custom icon" } });
+    fireEvent.click(await screen.findByTitle("Custom icon"));
+    expect(onChange).toHaveBeenCalledWith("custom", expect.objectContaining({ url: "/custom.png" }));
+    expect(screen.queryByPlaceholderText(/search/i)).not.toBeInTheDocument();
+    listIcons.mockResolvedValue([]);
+  });
+
+  it("keeps the upload tab empty and re-enables upload after a failed upload", async () => {
+    uploadIcon.mockRejectedValueOnce(new Error("too large"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const { container } = render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={vi.fn()} />
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /upload/i }));
+    const input = container.ownerDocument.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.png", { type: "image/png" })] } });
+    await waitFor(() => expect(uploadIcon).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(input.parentElement?.querySelector("button[disabled]")).toBeNull());
+    expect(container.ownerDocument.querySelector("img[src]")).toBeNull();
+  });
+
+  it("closes on Escape and returns to the closed trigger", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={vi.fn()} />
+    </QueryClientProvider>);
+    expect(await screen.findByPlaceholderText(/search/i)).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByPlaceholderText(/search/i)).not.toBeInTheDocument());
+  });
+
   it("resolves and displays a persisted icon id before opening the picker", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

@@ -4,7 +4,7 @@ title: Переводы: конфликт параллельного PATCH и г
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 335
 depends: [333]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-07, backend-14

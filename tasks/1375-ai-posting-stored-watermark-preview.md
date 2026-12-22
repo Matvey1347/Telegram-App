@@ -3,7 +3,7 @@ id: 1375
 title: AI Posting: сохранённый водяной знак в предпросмотре без оригинала
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1375
 depends: [9437]
 links: https://github.com/Matvey1347/Telegram-App/issues/1375

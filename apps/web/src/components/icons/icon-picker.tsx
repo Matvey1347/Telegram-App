@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Plus, Search, Upload } from "lucide-react";
 import { iconsApi, type Icon, type ResolvedEmoji } from "@/lib/api";
 import { iconToResolvedEmoji } from "@/lib/resolved-emoji";
 import { emojiIcons, type EmojiCategory, type EmojiIcon } from "@/lib/emoji-icons";
 import { Button, Input } from "@/components/ui/primitives";
 import { IconAvatar } from "./icon-avatar";
+import { useIconPickerMutations } from "./use-icon-picker-mutations";
 import { type IconPickerAnchor, useIconPickerPosition } from "./use-icon-picker-position";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import {
@@ -26,7 +27,6 @@ import {
   matchesRecentStandard,
   matchesSearch,
   selectableSavedIcon,
-  stripExtension,
 } from "./icon-picker-utils";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import {
@@ -104,7 +104,6 @@ export function IconPicker({
   const [activeSection, setActiveSection] = useState<IconSection>("recent");
   const [standardIconsReady, setStandardIconsReady] = useState(false);
   const [optimisticIcon, setOptimisticIcon] = useState<Icon | null>(null);
-  const mountedRef = useRef(true);
   const previousIconIdRef = useRef(iconId);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -113,13 +112,6 @@ export function IconPicker({
   const sectionRefs = useRef<
     Partial<Record<IconSection, HTMLDivElement | null>>
   >({});
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   const { data: selectedIcon } = useQuery({
     queryKey: ["icon", iconId],
@@ -141,117 +133,9 @@ export function IconPicker({
     [allowImages, iconsQuery.data],
   );
 
-  const createEmojiMutation = useMutation({
-    onMutate: () => onPendingChange?.(true),
-    mutationFn: async (payload: EmojiIcon) => ({
-      icon: await iconsApi.createEmoji({
-        name: payload.name,
-        emoji: payload.emoji,
-      }),
-      payload,
-    }),
-    onSuccess: ({ icon, payload }) => {
-      if (!mountedRef.current) return;
-      const recentItem: RecentStandardIcon = {
-        kind: "standard",
-        name: payload.name,
-        emoji: payload.emoji,
-        category: payload.category,
-        keywords: payload.keywords,
-      };
-      qc.setQueryData(["icon", icon.id], icon);
-      setOptimisticIcon(icon);
-      onChange(icon.id, iconToResolvedEmoji(icon));
-      onPendingChange?.(false);
-      setRecentIcons((prev) =>
-        [
-          recentItem,
-          ...prev.filter(
-            (item) =>
-              !(item.kind === "standard" && item.emoji === payload.emoji),
-          ),
-        ].slice(0, RECENT_LIMIT),
-      );
-      setOpen(false);
-      setSearch("");
-      qc.invalidateQueries({ queryKey: ["icons"] });
-    },
-    onError: () => setOptimisticIcon(null),
-    onSettled: () => {
-      if (mountedRef.current) onPendingChange?.(false);
-    },
-  });
-
-  const createCustomMutation = useMutation({
-    onMutate: () => onPendingChange?.(true),
-    mutationFn: iconsApi.createCustom,
-    onSuccess: (icon) => {
-      if (!mountedRef.current) return;
-      const recentItem: RecentSavedIcon = {
-        kind: "saved",
-        icon: {
-          id: icon.id,
-          type: icon.type,
-          name: icon.name,
-          emoji: icon.emoji,
-          imageUrl: icon.imageUrl,
-        },
-      };
-      qc.setQueryData(["icon", icon.id], icon);
-      setOptimisticIcon(icon);
-      onChange(icon.id, iconToResolvedEmoji(icon));
-      onPendingChange?.(false);
-      setRecentIcons((prev) =>
-        [
-          recentItem,
-          ...prev.filter(
-            (item) => !(item.kind === "saved" && item.icon.id === icon.id),
-          ),
-        ].slice(0, RECENT_LIMIT),
-      );
-      setOpen(false);
-      setUpload(null);
-      setUploadName("");
-      setSaveReusableOpen(false);
-      setSearch("");
-      qc.invalidateQueries({ queryKey: ["icons"] });
-    },
-    onSettled: () => {
-      if (mountedRef.current) onPendingChange?.(false);
-    },
-  });
-
-  const createTemporaryImageMutation = useMutation({
-    onMutate: () => onPendingChange?.(true),
-    mutationFn: iconsApi.createTemporaryImage,
-    onSuccess: (icon) => {
-      if (!mountedRef.current) return;
-      qc.setQueryData(["icon", icon.id], icon);
-      setOptimisticIcon(icon);
-      onChange(icon.id, iconToResolvedEmoji(icon));
-      onPendingChange?.(false);
-      setOpen(false);
-      setUpload(null);
-      setUploadName("");
-      setSaveReusableOpen(false);
-      setSearch("");
-    },
-    onSettled: () => {
-      if (mountedRef.current) onPendingChange?.(false);
-    },
-  });
-
-  const { mutate: uploadFile, isPending: isUploading } = useMutation({
-    mutationFn: iconsApi.upload,
-    onSuccess: (result, file) => {
-      setUpload({
-        imageUrl: result.imageUrl,
-        fileName: stripExtension(file.name || "icon"),
-      });
-      setUploadName("");
-      setSaveReusableOpen(false);
-      setTab("upload");
-    },
+  const { createEmojiMutation, createCustomMutation, createTemporaryImageMutation, uploadFile, isUploading } = useIconPickerMutations({
+    onChange, onPendingChange, setOptimisticIcon, setRecentIcons, setOpen,
+    setSearch, setUpload, setUploadName, setSaveReusableOpen, setTab,
   });
 
   const filteredStandardIcons = useMemo(() => {

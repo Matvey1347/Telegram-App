@@ -3,7 +3,7 @@ id: 1351
 title: AI Posting: транспорт в отчёте о планировании
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 1351
 depends: [152]
 links: https://github.com/Matvey1347/Telegram-App/issues/1351
