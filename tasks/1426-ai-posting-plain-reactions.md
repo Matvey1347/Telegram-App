@@ -3,7 +3,7 @@ id: 1426
 title: Preserve the Technique two-reaction rubric without a voting invitation
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1426
 links: https://github.com/Matvey1347/Telegram-App/issues/1426
 origin: coordinator
