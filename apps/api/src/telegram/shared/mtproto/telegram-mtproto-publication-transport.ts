@@ -1,4 +1,5 @@
 import { scheduledCancellationSnapshot } from './telegram-scheduled-cancellation-identity';
+import { hasTelegramMessageMedia } from './telegram-message-media';
 import {
   assertScheduledCancellationAck,
   assertOperatorScheduledWithdrawalAck,
@@ -638,9 +639,10 @@ export class TelegramMtprotoPublicationTransport {
     expectedTelegramUserId?: string;
     cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
+    timeoutMs?: number;
   }): Promise<TelegramScheduledMessage[]> {
     return withTelegramReadDeadline({
-      timeoutMs: this.context.telegramMetadataTimeoutMs,
+      timeoutMs: params.timeoutMs ?? this.context.telegramMetadataTimeoutMs,
       label: 'Telegram scheduled-history lookup',
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
@@ -768,7 +770,7 @@ export class TelegramMtprotoPublicationTransport {
       ),
       date: this.context.toTelegramDate(message.date)?.toISOString() ?? null,
       isScheduled,
-      hasMedia: Boolean(message.media),
+      hasMedia: hasTelegramMessageMedia(message.media),
       mediaKind: message.media?.className
         ? String(message.media.className)
         : null,

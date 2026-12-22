@@ -201,6 +201,8 @@ describe('AI Posting Autopilot channel execution', () => {
         });
         prisma.telegramManagedPost.count.mockResolvedValue(150);
         const stock = [
+          // Task 9462: the old draft with neither caption nor metadata stays in stock.
+          { id: 'legacy-bare', text: '', imageUrls: ['bare-image'] },
           {
             id: 'legacy-photo',
             text: 'Нехай усе буде добре!',

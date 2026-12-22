@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  HttpException,
   Injectable,
   InternalServerErrorException,
 } from '@nestjs/common';
@@ -447,13 +448,20 @@ export class TelegramManagedPostMoveService {
     const deleteWhere = options?.rollback
       ? await this.rollbackDeletionWhere(post)
       : { status: post.status };
-    const deleteClaim =
-      deleteWhere.status === 'SCHEDULED'
-        ? await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
-            workspaceId,
-            post,
-          )
-        : undefined;
+    let deleteClaim: string | undefined;
+    if (deleteWhere.status === 'SCHEDULED') {
+      try {
+        deleteClaim = await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+          workspaceId,
+          post,
+        );
+      } catch (error) {
+        if (error instanceof HttpException) throw error;
+        throw new ConflictException(
+          'The Telegram schedule could not be verified or cancelled. Reconcile the post before deleting it.',
+        );
+      }
+    }
     return this.prisma.$transaction(async (tx) => {
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
