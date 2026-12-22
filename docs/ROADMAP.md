@@ -437,7 +437,7 @@
 | 9301 | Nexeloq | 2 | Ad-sales контракт: pricing/quote (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | — |
 | 9302 | Nexeloq | 2 | Ad-sales контракт: advertisers/контакты (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9301 |
 | 9303 | Nexeloq | 2 | Ad-sales контракт: availability/slots (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9302 |
-| 9304 | Nexeloq | 2 | Ad-sales сервис: CatalogFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | — |
+| 9304 | Nexeloq | 2 | Ad-sales сервис: CatalogFacade (STRUCT-06) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-06 | — |
 | 9305 | Nexeloq | 2 | Ad-sales сервис: AnalyticsFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | 9304 |
 | 9306 | Nexeloq | 2 | CRM контракт: analytics types (STRUCT-07) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-07 | — |
 | 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
