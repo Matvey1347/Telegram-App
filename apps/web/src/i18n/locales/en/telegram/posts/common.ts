@@ -1,6 +1,9 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "telegram.posts.autopilotReport.previous": "Previous post",
+  "telegram.posts.autopilotReport.next": "Next post",
+  "telegram.posts.autopilotReport.position": "Post {index} of {count}",
   "telegram.posts.autopilotReport.title": "Posts from the Autopilot run",
   "telegram.posts.autopilotReport.unavailable": "Posts from this run are unavailable.",
   "telegram.posts.title": "Telegram posts",
