@@ -283,6 +283,7 @@ export function TelegramInviteLinkCreateInline({
       {monthlyFeeEnabled ? (
         <FormField label="Monthly fee (Telegram Stars)" required>
           <IntegerInput
+            min={1}
             value={monthlyFeeStars}
             onChange={(event) => setMonthlyFeeStars(event.target.value)}
             disabled={pending}
@@ -344,6 +345,7 @@ export function TelegramInviteLinkCreateInline({
         {userLimitPreset < 4 ? (
           <FormField label="Number of users" required>
             <IntegerInput
+              min={1}
               value={usageLimit}
               onChange={(event) => setUsageLimit(event.target.value)}
               disabled={pending}

@@ -153,6 +153,8 @@ function EditTaskForm({
       ) : (
         <FormField label="Interval minutes">
           <IntegerInput
+            min={1}
+            max={1440}
             value={schedule.intervalMinutes}
             onChange={(event) =>
               setSchedule({

@@ -7,7 +7,7 @@ import { Input } from "./primitives";
 export const IntegerInput = forwardRef<
   HTMLInputElement,
   Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "inputMode" | "step">
->(function IntegerInput({ onChange, ...props }, ref) {
+>(function IntegerInput({ onChange, min, max, ...props }, ref) {
   return (
     <Input
       ref={ref}
@@ -18,6 +18,15 @@ export const IntegerInput = forwardRef<
       onChange={(event) => {
         const digits = event.target.value.replace(/\D+/gu, "");
         if (digits !== event.target.value) event.target.value = digits;
+        // type=text has no native min/max check: keep it through form validity.
+        const n = Number(digits);
+        const low = min === undefined ? undefined : Number(min);
+        const high = max === undefined ? undefined : Number(max);
+        event.target.setCustomValidity(
+          digits !== "" && ((low !== undefined && n < low) || (high !== undefined && n > high))
+            ? `${low ?? ""}…${high ?? ""}`
+            : "",
+        );
         onChange?.(event);
       }}
     />

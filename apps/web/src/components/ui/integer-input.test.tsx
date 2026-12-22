@@ -15,6 +15,15 @@ describe("IntegerInput", () => {
     expect(onChange).toHaveReturnedWith("125");
   });
 
+  it("keeps min/max as form validity", () => {
+    render(<IntegerInput aria-label="Interval" min={1} max={1440} />);
+    const input = screen.getByLabelText("Interval") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "2000" } });
+    expect(input.validity.customError).toBe(true);
+    fireEvent.change(input, { target: { value: "60" } });
+    expect(input.validity.valid).toBe(true);
+  });
+
   it("CurrencyAmountInput keeps the currency visible next to the amount", () => {
     render(<CurrencyAmountInput aria-label="Price" currency="USD" defaultValue="1.5" />);
     expect(screen.getByText("USD")).toBeVisible();
