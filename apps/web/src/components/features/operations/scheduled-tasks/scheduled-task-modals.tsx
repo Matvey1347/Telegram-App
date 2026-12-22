@@ -1,5 +1,6 @@
 "use client";
 
+import { IntegerInput } from "@/components/ui/integer-input";
 import { formatDateTime } from "@/lib/date-format";
 
 import { useMemo, useState } from "react";
@@ -151,10 +152,7 @@ function EditTaskForm({
         </FormField>
       ) : (
         <FormField label="Interval minutes">
-          <Input
-            type="number"
-            min={1}
-            max={1440}
+          <IntegerInput
             value={schedule.intervalMinutes}
             onChange={(event) =>
               setSchedule({

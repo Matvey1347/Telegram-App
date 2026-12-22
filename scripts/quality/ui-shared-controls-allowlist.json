@@ -55,10 +55,6 @@
   "apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx": {
     "money-input-without-currency": 1
   },
-  "apps/web/src/components/features/operations/ai/ai-configuration.tsx": {
-    "native-number-input": 2,
-    "money-input-without-currency": 1
-  },
   "apps/web/src/components/features/operations/ai/ai-operations.tsx": {
     "money-input-without-currency": 1
   },
@@ -73,9 +69,6 @@
   },
   "apps/web/src/components/features/operations/notifications/notification-panel.tsx": {
     "hand-rolled-overlay": 1
-  },
-  "apps/web/src/components/features/operations/scheduled-tasks/scheduled-task-modals.tsx": {
-    "native-number-input": 1
   },
   "apps/web/src/components/features/telegram/ai-posting/ai-posting-generation-controls.tsx": {
     "native-number-input": 1
@@ -113,12 +106,6 @@
   "apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx": {
     "native-number-input": 1,
     "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-channels-analysis-modal.tsx": {
-    "native-number-input": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-invite-link-create-inline.tsx": {
-    "native-number-input": 2
   },
   "apps/web/src/components/features/telegram/telegram/telegram-invite-link-maintenance-modal.tsx": {
     "select-without-icons": 1
