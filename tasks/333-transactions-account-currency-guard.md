@@ -10,6 +10,7 @@ depends: [331]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-02, backend-04
 estimate: 3
 ---
+проверено: 2026-12-22 UTC, версия API/web 8cdd58e348c612703552b1d34eb882f52fbe9fbd (содержит c64e8bfb6 из #1252), Groshly dcce89fbe7f27dfa6834fa033b063f70ba5e4905 (тоже содержит); /api/health и /health отвечают ok, nexeloq.com и groshly.nexeloq.com открываются (200). Код в задаче уже влит до старта, тестовые данные на проде не создавались (дымовая проверка по сценарию приёмки); переносы USD→PLN и создание счёта без участника на проде не воспроизводились, покрыты регрессиями transactions-exchange-rate.spec.ts и accounts.service.spec.ts.
 
 # Проводки и счета: запрет переноса между валютами и потери начальной суммы (backend-02, backend-04)
 
