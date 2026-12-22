@@ -1,20 +1,29 @@
 const { ORIGIN, assert } = require('../lib/harness.cjs');
 
+const IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAP8AAAAAACwAAAAAAQABAAACAkQBADs=';
+
 module.exports = {
   slug: 'ai-posting-report-drafts',
-  name: 'AI Posting report opens only the linked run’s generated posts on desktop and mobile',
+  name: 'AI Posting report pages through the linked run’s 13 saved posts on desktop and mobile',
   fixtures: { adProducts: false },
-  async run({ page, db, workspaceId, channels }) {
+  async run({ page, db, workspaceId, channels, readApi }) {
     const [channel, otherChannel] = channels;
     const owner = await db.workspaceMember.findFirstOrThrow({ where: { workspaceId } });
-    const createPost = (title, status = 'DRAFT') => db.telegramManagedPost.create({
-      data: { workspaceId, telegramChannelId: channel.id, assignedMemberId: owner.id, title, status },
+    const createPost = (title, data) => db.telegramManagedPost.create({
+      data: { workspaceId, telegramChannelId: channel.id, assignedMemberId: owner.id, title, text: title, ...data },
     });
-    const [draft, olderDraft, scheduled] = await Promise.all([
-      createPost('Draft from this report'),
-      createPost('Draft from a different report'),
-      createPost('Already scheduled', 'SCHEDULED'),
-    ]);
+    // One draft and twelve scheduled posts; distinct creation times make the API order observable.
+    const posts = await Promise.all(Array.from({ length: 13 }, (_, index) => {
+      const title = 'Report post ' + String(index + 1).padStart(2, '0');
+      return createPost(title, {
+        status: index ? 'SCHEDULED' : 'DRAFT',
+        scheduledAt: index ? new Date(Date.now() + index * 86400000) : null,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, index)),
+        text: '**Bold ' + title + '** [Source ' + (index + 1) + '](https://example.test/' + (index + 1) + ')',
+        imageUrls: [IMAGE],
+      });
+    }));
+    const otherRunPost = await createPost('Draft from a different report', { status: 'DRAFT' });
     const createRun = (reportPostIds) => db.telegramAiPostingAutopilotRun.create({
       data: {
         workspaceId, telegramChannelId: channel.id, settingsVersion: 1,
@@ -22,40 +31,57 @@ module.exports = {
         summary: { reportPostIds },
       },
     });
-    const [report, earlierReport] = await Promise.all([createRun([draft.id, scheduled.id]), createRun([olderDraft.id])]);
+    const [report, earlierReport] = await Promise.all([createRun(posts.map((post) => post.id)), createRun([otherRunPost.id])]);
     const url = (runId, channelId = channel.id) =>
       ORIGIN + '/telegram-posts/' + channelId + '/ai-posting?autopilotRunId=' + runId;
-    // The report shows one post at a time; its editor link ends with the post title.
+    // The editor link ends with the post title.
     const editorLink = (title) => page.getByRole('link', { name: new RegExp(title + '$') });
-    const next = page.getByRole('button', { name: 'Next post', exact: true });
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    const workflowButtons = page.getByRole('button', { name: /generat|import|replan|schedul/i });
+
+    await page.goto(url(report.id));
+    const response = await readApi('/telegram-channels/' + channel.id + '/managed-posts?autopilotRunId=' + report.id + '&all=true');
+    const ordered = response.items.map((item) => posts.find((post) => post.id === item.id));
+    assert.deepEqual(ordered.map((post) => post.title), posts.map((post) => post.title).reverse());
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(url(report.id));
-      await page.getByText('Post 1 of 2', { exact: true }).waitFor();
-      const seen = [];
-      for (const position of [1, 2]) {
-        await page.getByText('Post ' + position + ' of 2', { exact: true }).waitFor();
-        assert.equal(await editorLink(olderDraft.title).count(), 0);
-        const post = (await editorLink(draft.title).count()) ? draft : scheduled;
+      for (const [index, post] of ordered.entries()) {
+        if (index) await button('Next post').click();
+        await page.getByText('Post ' + (index + 1) + ' of 13', { exact: true }).waitFor();
+        const number = posts.indexOf(post) + 1;
         assert.equal(
           await editorLink(post.title).getAttribute('href'),
           '/telegram-posts/' + channel.id + '/editor?postId=' + post.id,
         );
-        seen.push(post.id);
-        if (position === 1) await next.click();
+        const bold = page.getByText('Bold ' + post.title, { exact: true });
+        await bold.waitFor();
+        assert.ok(await bold.evaluate((node) => Number(getComputedStyle(node).fontWeight) >= 600), 'bold formatting is rendered');
+        assert.equal(await page.getByText('**', { exact: false }).count(), 0);
+        assert.equal(
+          await page.getByRole('link', { name: 'Source ' + number, exact: true }).getAttribute('href'),
+          'https://example.test/' + number,
+        );
+        assert.ok(await page.locator('img[src^="data:image/gif"]').first().isVisible(), 'post media is shown');
       }
-      assert.deepEqual(seen.sort(), [draft.id, scheduled.id].sort());
+      assert.ok(await button('Next post').isDisabled());
+      assert.equal(await workflowButtons.count(), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no horizontal scroll');
     }
     await page.goto(url(earlierReport.id));
-    await editorLink(olderDraft.title).waitFor();
-    assert.equal(await editorLink(draft.title).count(), 0);
+    await editorLink(otherRunPost.title).waitFor();
+    await page.getByText('Post 1 of 1', { exact: true }).waitFor();
 
     const unavailable = page.getByText('Posts from this run are unavailable.', { exact: true });
     await page.goto(url(report.id, otherChannel.id));
     await unavailable.waitFor();
+    assert.ok(page.url().includes('/telegram-posts/' + otherChannel.id + '/'), 'the channel is not replaced');
+    await page.goto(url(report.id, 'missing-channel'));
+    await unavailable.waitFor();
+    assert.ok(page.url().includes('/telegram-posts/missing-channel/'), 'the channel is not replaced');
 
-    await db.telegramManagedPost.deleteMany({ where: { workspaceId, id: { in: [draft.id, scheduled.id] } } });
+    await db.telegramManagedPost.deleteMany({ where: { workspaceId, id: { in: posts.map((post) => post.id) } } });
     await page.goto(url(report.id));
     await unavailable.waitFor();
   },
