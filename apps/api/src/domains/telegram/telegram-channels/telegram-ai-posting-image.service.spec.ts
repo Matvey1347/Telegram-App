@@ -295,6 +295,23 @@ describe('TelegramAiPostingImageService', () => {
     expect(gateway.execute).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a failed review', () => gateway.execute.mockResolvedValue(aiResponse('', 'FAILED')), 'AI_POSTING_IMAGE_PROVIDER_FAILED'],
+    ['an unreachable review', () => gateway.execute.mockRejectedValue(new Error('AI_CAPACITY_EXHAUSTED')), 'AI_POSTING_IMAGE_PROVIDER_FAILED'],
+    ['a review without a match', () => gateway.execute.mockResolvedValue({
+      operation: operation(), result: { reply: '{"candidateIndex":0,"rejectionReason":"Another subject"}' },
+    }), 'AI_POSTING_IMAGE_SEARCH_EXHAUSTED'],
+  ])('reports %s of an automatic search under its own cause', async (_name, prepare, failureCode) => {
+    sources.searchOpenImages.mockResolvedValue([
+      { url: 'https://photos.example/a.jpg', sourceId: 'wikimedia-commons', sourceType: 'image-search' },
+    ]);
+    prepare();
+
+    await expect(service.resolve({
+      ...request('found'), mode: 'AUTOMATIC', searchDescription: 'A licensed outdoor photograph',
+    })).resolves.toMatchObject({ image: null, failureCode });
+  });
+
   it('does not redownload a Wikimedia photo already used at a different size', async () => {
     const thumbnail = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/960px-Example.jpg';
     sources.searchOpenImages.mockResolvedValue([{ url: thumbnail, sourceId: 'wikimedia-commons', sourceType: 'image-search' }]);

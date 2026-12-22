@@ -65,7 +65,8 @@ describe('AI Posting Autopilot channel execution', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       telegramAiPostingAutopilotRun: { update: jest.fn() },
-      telegramAiPostingAutopilotStage: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+      telegramAiPostingAutopilotStage: { create: jest.fn() },
+      aiOperation: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest
         .fn()
         .mockResolvedValue([
@@ -79,7 +80,7 @@ describe('AI Posting Autopilot channel execution', () => {
           { imageUrl: 'stored-image', mediaReadiness: 'READY' },
           { imageUrl: null, mediaReadiness: 'MISSING' },
         ],
-        failures: [{ code: 'AI_POSTING_IMAGE_PROVIDER_FAILED' }],
+        failures: [{ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' }],
         runId: 'test-run',
         version: 1,
       }),
@@ -291,7 +292,7 @@ describe('AI Posting Autopilot channel execution', () => {
           ['new', kyivAt('16')],
         ]);
         expect(generator.generate.mock.calls).toEqual([
-          ['owner', 'channel', 1, 'AUTOMATIC', 'run', undefined, undefined, undefined, undefined, ['day']],
+          ['owner', 'channel', 1, 'AUTOMATIC', { runId: 'run', leaseOwner: 'worker' }, undefined, undefined, undefined, undefined, ['day']],
         ]);
       } finally {
         jest.useRealTimers();
@@ -451,7 +452,7 @@ describe('AI Posting Autopilot channel execution', () => {
               code: 'AI_POSTING_NO_DRAFTS_CREATED',
               failures: [{ code: outcome === 'quota'
                 ? 'AI_POSTING_BUDGET_EXHAUSTED'
-                : 'AI_POSTING_IMAGE_PROVIDER_FAILED' }],
+                : 'AI_POSTING_IMAGE_QUALITY_INVALID' }],
             });
           }
           const { rubric } = outputs[index];
@@ -482,7 +483,7 @@ describe('AI Posting Autopilot channel execution', () => {
         );
         expect(prisma.telegramAiPostingAutopilotStage.create).toHaveBeenCalledWith({
           data: expect.objectContaining({
-            stage: 'GENERATE_DRAFTS', metadata: { requested: 4, stockTarget: 250, refillDay: '2026-12-20' },
+            stage: 'GENERATE_DRAFTS', metadata: { requested: 4, stockTarget: 250 },
           }),
         });
         if (outcome === 'lease-lost') {
@@ -587,7 +588,8 @@ describe('AI Posting Autopilot channel execution', () => {
       'channel',
       10,
       'AUTOMATIC',
-      'run',
+      { runId: 'run', leaseOwner: 'worker' },
+      undefined, undefined, undefined, undefined, undefined,
     );
     expect(
       testRuns.reviewPublication.mock.calls.map(([, , , index, , action]) => [
@@ -634,8 +636,8 @@ describe('AI Posting Autopilot channel execution', () => {
     testRuns.reviewPublication.mockReset().mockImplementation((_user, _channel, _run, index: number, version: number) =>
       Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: 'saved' })) }));
     const result = await service.run('workspace', 'channel', 'run', 'worker');
-    expect(generator.generate.mock.calls.map((args) => args.slice(2))).toEqual([
-      ...[10, 10, 10, 10, 10, 5].map((n) => [n, 'AUTOMATIC', 'run']),
+    expect(generator.generate.mock.calls.map((args) => args.slice(2, 5))).toEqual([
+      ...[10, 10, 10, 10, 10, 5].map((n) => [n, 'AUTOMATIC', { runId: 'run', leaseOwner: 'worker' }]),
     ]);
     expect(result).toMatchObject({ generated: 55, readyDrafts: 150, errors: [] });
   });
@@ -648,7 +650,7 @@ describe('AI Posting Autopilot channel execution', () => {
     generator.generate.mockReset()
       .mockResolvedValueOnce({
         generated: [ready, ready], failures: [
-          { code: 'AI_POSTING_IMAGE_PROVIDER_FAILED' },
+          { code: 'AI_POSTING_IMAGE_DUPLICATE' },
           { code: 'AI_POSTING_IMAGE_QUALITY_INVALID' },
         ],
         runId: 'first-batch', version: 1,
@@ -661,8 +663,8 @@ describe('AI Posting Autopilot channel execution', () => {
       }));
 
     const result = await service.run('workspace', 'channel', 'run', 'worker');
-    expect(generator.generate.mock.calls.map((args) => args.slice(2))).toEqual([
-      [10, 'AUTOMATIC', 'run'], [10, 'AUTOMATIC', 'run'],
+    expect(generator.generate.mock.calls.map((args) => args.slice(2, 5))).toEqual([
+      [10, 'AUTOMATIC', { runId: 'run', leaseOwner: 'worker' }], [10, 'AUTOMATIC', { runId: 'run', leaseOwner: 'worker' }],
     ]);
     expect(result).toMatchObject({ generated: 2, readyDrafts: 148, status: 'PARTIAL' });
   });

@@ -314,19 +314,28 @@ publication already scheduled.
   are replaced in the same run.
 - Each provider call asks for at most 10 drafts. Rejected drafts are replaced
   within twice the deficit. A run stops buying after 10 attempts in a row without
-  a saved draft, on a budget, quota, capacity or provider failure, an unknown AI
-  settlement, an unconfirmed save, a failed schedule request or a lost lease.
+  a saved draft, on a budget, quota, capacity or provider failure (also when part
+  of the batch succeeded), an unknown AI settlement, an unconfirmed save, a failed
+  schedule request or a lost lease. Quality, duplicate and review rejections are
+  replaced.
+- Every paid request of a run is admitted and sent only under the lease of the
+  worker that started the run. Once another worker holds the lease, a delayed
+  request of the previous worker is refused before it is recorded or sent.
   Saved drafts stay in stock and the report shows a partial result.
 - `autopilotStockOnly: true` schedules existing drafts without paid calls.
 - The refill is due once per Kyiv day from 07:00 (`stockRefilledOn` in the run
   summary). The persisted `autopilotNextRunAt` wakes the channel at 07:00, and a
   missed morning is caught up by the next run. A completed refill makes later
-  runs of that day planning-only. A confirmed partial refill resumes its deficit
+  runs of that day planning-only. The day counts as completed by the ready drafts
+  found in the database at the end of the run, so drafts withdrawn meanwhile keep
+  it due. A confirmed partial refill resumes its deficit
   at the 6-hour retry. Enabling a channel starts its first refill at once.
-- An AI charge left `UNKNOWN` or `RUNNING` by an earlier refill blocks new refills
-  of that channel until it is reconciled in Operations → AI. Scheduling continues
+- Any automatic AI Posting charge of the channel left `UNKNOWN` or `RUNNING`
+  without a cost blocks new refills until it is reconciled in Operations → AI. This
+  includes charges from before issue #1512 and those whose run history is gone. Scheduling continues
   and the report shows `AI_SETTLEMENT_UNCERTAIN`. An owner batch is not blocked.
-- Cost: no timer, polling or schema is added. A due refill adds two indexed reads;
+- Cost: no timer, polling or schema is added. A due refill adds one indexed
+  existence read, and each paid request one locked settings read at admission;
   paid volume follows the published volume of each channel.
 - REVIEW channels keep the restart threshold `floor(target × 2/3)`
   (`autopilotRestartThreshold`) because new drafts wait for a person.

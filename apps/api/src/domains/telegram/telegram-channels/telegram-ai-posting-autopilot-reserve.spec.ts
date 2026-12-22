@@ -29,8 +29,7 @@ function channel(options: {
   const stock: Draft[] = options.ready.map((text) => ({ id: `old-${++sequence}`, text }));
   const scheduled: { id: string; at: string }[] = [];
   const runs = new Map<string, string[]>();
-  const refillRuns: string[] = [];
-  const operations: { runId: string; status: string }[] = [];
+  const operations: { status: string }[] = [];
   const settings = {
     findFirst: jest.fn().mockResolvedValue({
       id: 'settings',
@@ -61,15 +60,10 @@ function channel(options: {
       }),
     },
     telegramAiPostingAutopilotRun: { update: jest.fn() },
-    telegramAiPostingAutopilotStage: {
-      create: jest.fn(({ data }) => {
-        if (data.metadata.refillDay) refillRuns.push(data.runId);
-      }),
-      findMany: jest.fn(() => Promise.resolve(refillRuns.map((runId) => ({ runId })))),
-    },
+    telegramAiPostingAutopilotStage: { create: jest.fn() },
     aiOperation: {
-      findFirst: jest.fn(({ where }) => Promise.resolve(operations.find(({ runId, status }) =>
-        where.aiPostingAutopilotRunId.in.includes(runId) && where.status.in.includes(status)) ?? null)),
+      findFirst: jest.fn(({ where }) => Promise.resolve(operations.find(({ status }) =>
+        where.status.in.includes(status)) ?? null)),
     },
     telegramAiPostingTestRun: { findFirst: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn().mockResolvedValue([]),
@@ -260,6 +254,11 @@ describe('AI Posting Autopilot editorial reserve', () => {
   it.each<[string, Omit<Outcome, 'texts'>, string]>([
     ['an exhausted budget', { failures: ['AI_BUDGET_EXHAUSTED'] }, 'AI_BUDGET_OR_QUOTA'],
     ['exhausted capacity', { failures: ['AI_CAPACITY_EXHAUSTED'] }, 'AI_API_UNAVAILABLE'],
+    ['an image provider failure', { failures: ['AI_POSTING_IMAGE_PROVIDER_FAILED'] }, 'AI_API_UNAVAILABLE'],
+    ['an unavailable text provider', { failures: ['AI_POSTING_TEXT_PROVIDER_UNAVAILABLE'] }, 'AI_API_UNAVAILABLE'],
+    ['a rate-limited text provider', { failures: ['AI_POSTING_TEXT_PROVIDER_RATE_LIMITED'] }, 'AI_BUDGET_OR_QUOTA'],
+    ['a lost review connection', { failures: ['AI_POSTING_REVIEW_PROVIDER_TRANSPORT'] }, 'AI_API_UNAVAILABLE'],
+    ['a failed token count', { failures: ['AI_POSTING_TEXT_TOKEN_COUNT_UNAVAILABLE'] }, 'AI_API_UNAVAILABLE'],
     ['an uncertain text settlement', { failures: ['AI_SETTLEMENT_UNCERTAIN'] }, 'AI_SETTLEMENT_UNCERTAIN'],
     ['an uncertain image settlement', { unknownImageCost: true }, 'AI_SETTLEMENT_UNCERTAIN'],
     ['an operation with an unknown outcome', { operations: [{ status: 'UNKNOWN' }] }, 'AI_SETTLEMENT_UNCERTAIN'],
@@ -387,6 +386,40 @@ describe('AI Posting Autopilot editorial reserve', () => {
     });
   });
 
+  it('retries a refill whose drafts were withdrawn while it was running', async () => {
+    const h = channel({
+      ready: texts(140),
+      generate: ({ count, call }) => {
+        if (call === 0) h.stock.splice(0, 3);
+        return { texts: texts(count) };
+      },
+    });
+    await expect(h.runAt('2026-12-21T05:00:00Z')).resolves.toMatchObject({
+      generated: 10, readyDrafts: 147, topUpPending: true, stockRefilledOn: null, nextCheckHours: 6,
+    });
+    expect(h.batches).toHaveLength(1);
+
+    await expect(h.runAt('2026-12-21T11:00:00Z')).resolves.toMatchObject({
+      generated: 3, readyDrafts: 150, topUpPending: false, stockRefilledOn: '2026-12-21', nextCheckHours: 24,
+    });
+  });
+
+  it('keeps the day due when a draft is withdrawn from a full stock during a planning-only run', async () => {
+    const h = channel({
+      ready: texts(151), slots: [morning(22)], generate: ({ count }) => ({ texts: texts(count) }),
+    });
+    const schedule = h.publication.scheduleManagedPost.getMockImplementation()!;
+    h.publication.scheduleManagedPost.mockImplementationOnce(async (...args) => {
+      const result = await schedule(...args);
+      h.stock.pop();
+      return result;
+    });
+
+    await expect(h.runAt('2026-12-21T05:00:00Z')).resolves.toMatchObject({
+      generated: 0, readyDrafts: 149, topUpPending: true, stockRefilledOn: null, nextCheckHours: 6,
+    });
+  });
+
   it.each(['settled as UNKNOWN', 'left RUNNING by a crash'])(
     'buys nothing until a charge %s is reconciled, and keeps scheduling',
     async (cause) => {
@@ -395,7 +428,7 @@ describe('AI Posting Autopilot editorial reserve', () => {
         ready: texts(100), slots: [morning(23)],
         generate: ({ count, call }) => {
           if (call > 0) return { texts: texts(count) };
-          h.operations.push({ runId: 'first', status: crashed ? 'RUNNING' : 'UNKNOWN' });
+          h.operations.push({ status: crashed ? 'RUNNING' : 'UNKNOWN' });
           if (crashed) h.settings.findFirst.mockResolvedValueOnce(null);
           return { texts: texts(1), operations: h.operations };
         },

@@ -29,26 +29,31 @@ export function nextAutopilotRunAt(startedAt: Date, nextCheckHours: number, now 
   return nextCheckHours >= 24 || daily < retry ? daily : retry;
 }
 
-/** A refill run marks its paid stage with the refill day, so its unresolved charges are found after a crash. */
-export async function hasUnsettledAutopilotRefill(
+/**
+ * Whether an automatic charge of this channel still has an unknown outcome. The ledger row is the evidence:
+ * it outlives run history and covers charges made before daily refills existed. The lease is exclusive, so a
+ * RUNNING row belongs to an interrupted run. RECONCILED, settled and never-sent rows release the refill.
+ */
+export async function hasUnsettledAutopilotCharge(
   prisma: PrismaService,
-  scope: { workspaceId: string; telegramChannelId: string },
+  { workspaceId, telegramChannelId }: { workspaceId: string; telegramChannelId: string },
 ) {
-  const refills = await prisma.telegramAiPostingAutopilotStage.findMany({
-    where: {
-      stage: 'GENERATE_DRAFTS',
-      metadata: { path: ['refillDay'], string_starts_with: '2' },
-      run: scope,
-    },
-    select: { runId: true },
-  });
-  if (!refills.length) return false;
-  // RECONCILED releases the refill; the lease is exclusive, so RUNNING belongs to an interrupted run.
   return Boolean(await prisma.aiOperation.findFirst({
     where: {
-      workspaceId: scope.workspaceId,
-      aiPostingAutopilotRunId: { in: refills.map(({ runId }) => runId) },
+      workspaceId,
       status: { in: ['RUNNING', 'UNKNOWN'] },
+      mode: 'AUTOMATIC',
+      actualCost: null,
+      pricingStatus: { notIn: ['NOT_SENT', 'MANUAL'] },
+      OR: [
+        { aiPostingChannelId: telegramChannelId },
+        // Rows written before the channel column existed.
+        {
+          aiPostingChannelId: null,
+          businessObjectId: telegramChannelId,
+          category: { startsWith: 'TELEGRAM_POSTING_' },
+        },
+      ],
     },
     select: { id: true },
   }));

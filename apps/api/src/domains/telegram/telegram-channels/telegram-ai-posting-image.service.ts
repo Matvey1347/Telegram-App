@@ -307,7 +307,11 @@ export class TelegramAiPostingImageService {
       return {
         image: null,
         readiness: 'MISSING',
-        failureCode: 'AI_POSTING_IMAGE_SEARCH_EXHAUSTED',
+        // An automatic refill must tell a failed provider request from a search without a match.
+        failureCode: input.mode === 'AUTOMATIC' && (search.reviewUnavailable ||
+          searched?.operations.some(({ status }) => status === 'FAILED'))
+          ? 'AI_POSTING_IMAGE_PROVIDER_FAILED'
+          : 'AI_POSTING_IMAGE_SEARCH_EXHAUSTED',
         ...searchDetails,
       };
 

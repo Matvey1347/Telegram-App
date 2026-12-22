@@ -1,5 +1,9 @@
 import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
-import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
+import {
+  dispatchOrdinaryAutopilotRequest,
+  lockOrdinaryAutopilotLease,
+  type TelegramAiPostingAutopilotLease,
+} from './telegram-ai-posting-dispatch';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -78,7 +82,7 @@ export class TelegramAiPostingGeneratorService {
     channelId: string,
     count: number,
     mode: 'MANUAL' | 'AUTOMATIC' = 'MANUAL',
-    autopilotRunId?: string,
+    autopilot?: TelegramAiPostingAutopilotLease,
     onProgress?: (
       item: TelegramAiPostingProgress,
       current: number,
@@ -143,7 +147,7 @@ export class TelegramAiPostingGeneratorService {
         settings,
         mode,
         run.id,
-        autopilotRunId,
+        autopilot,
         onProgress,
         channel?.language ?? '',
         channel?.photoUrl ?? null,
@@ -227,7 +231,7 @@ export class TelegramAiPostingGeneratorService {
     },
     mode: 'MANUAL' | 'AUTOMATIC',
     testRunId: string,
-    autopilotRunId?: string,
+    autopilot?: TelegramAiPostingAutopilotLease,
     onProgress?: (
       item: TelegramAiPostingProgress,
       current: number,
@@ -365,6 +369,7 @@ export class TelegramAiPostingGeneratorService {
         ];
       });
     });
+    const autopilotRunId = autopilot?.runId;
     const inventory = autopilotRunId
       ? await readAiPostingEditorialHistory(this.prisma, workspaceId, channelId, config.historyMode, config.historyFrom)
       : null;
@@ -404,19 +409,24 @@ export class TelegramAiPostingGeneratorService {
       pendingCheckpoint = write.catch(() => {});
       return write;
     };
-    const assertAutopilotCanGenerate = autopilotRunId ? async () => {
+    const assertAutopilotCanGenerate = autopilot ? async () => {
       const active = await this.prisma.telegramAiPostingSettings.findFirst({
-        where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true, autopilotLeaseExpiresAt: { gt: new Date() } },
+        where: {
+          workspaceId, telegramChannelId: channelId, autopilotEnabled: true,
+          autopilotLeaseOwner: autopilot.leaseOwner, autopilotLeaseExpiresAt: { gt: new Date() },
+        },
         select: { configuration: true },
       });
       if (!active || usesAutopilotStockOnly(active.configuration)) throw new TelegramAiPostingRunStopped();
     } : undefined;
     const execute = telegramAiPostingBatchExecutor(async (request) => {
-      if (!assertAutopilotCanGenerate) return this.gateway.execute(request);
+      if (!autopilot || !assertAutopilotCanGenerate) return this.gateway.execute(request);
       await assertAutopilotCanGenerate();
+      const { leaseOwner } = autopilot;
       return this.gateway.execute(
-        request, assertAutopilotCanGenerate,
-        (send) => dispatchOrdinaryAutopilotRequest(this.prisma, workspaceId, channelId, send),
+        { ...request, admissionGuard: (tx) => lockOrdinaryAutopilotLease(tx, workspaceId, channelId, leaseOwner) },
+        assertAutopilotCanGenerate,
+        (send) => dispatchOrdinaryAutopilotRequest(this.prisma, workspaceId, channelId, leaseOwner, send),
       );
     }, assertActive);
     const invocationContext = {

@@ -27,7 +27,7 @@ import {
   automaticPostingAiAvailable,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
-import { autopilotRefillDay, hasUnsettledAutopilotRefill } from './telegram-ai-posting-autopilot-refill-day';
+import { autopilotRefillDay, hasUnsettledAutopilotCharge } from './telegram-ai-posting-autopilot-refill-day';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
 import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 import {
@@ -293,7 +293,7 @@ export class TelegramAiPostingAutopilotChannelService {
       return consumed.count > 0;
     };
     // An owner batch is a separate explicit request; the daily refill waits until prior charges are reconciled.
-    if (needsRefill && batchRequest === 0 && await hasUnsettledAutopilotRefill(this.prisma, scope))
+    if (needsRefill && batchRequest === 0 && await hasUnsettledAutopilotCharge(this.prisma, scope))
       summary.errors.push('AI_SETTLEMENT_UNCERTAIN');
     const canGenerate = needsRefill && !stopped && !summary.errors.length &&
       await lease() &&
@@ -332,10 +332,10 @@ export class TelegramAiPostingAutopilotChannelService {
       const savedBefore = freshIds.length;
       let generated: Awaited<ReturnType<TelegramAiPostingGeneratorService['generate']>>;
       try {
-        generated = rubricIds
-          ? await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId,
-            undefined, undefined, undefined, undefined, rubricIds)
-          : await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+        generated = await this.generator.generate(
+          userId, telegramChannelId, count, 'AUTOMATIC', { runId, leaseOwner },
+          undefined, undefined, undefined, undefined, rubricIds,
+        );
       } catch (error) {
         const code = telegramAiPostingGenerationErrorCode(error);
         if (batchRequest > 0 || reviewOnly || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
@@ -443,7 +443,6 @@ export class TelegramAiPostingAutopilotChannelService {
           await this.stage(runId, 'GENERATE_DRAFTS', {
             requested: amount,
             stockTarget: targetReadyDrafts,
-            ...(batchRequest === 0 ? { refillDay } : {}),
           });
           await generateRefill();
         } catch (error) {
@@ -470,11 +469,13 @@ export class TelegramAiPostingAutopilotChannelService {
       summary.refillThrough = new Date(through).toISOString();
     const errorCount = summary.errors.length + additionalFailures;
     summary.errors = [...new Set(summary.errors)];
+    // The final count decides: drafts withdrawn or edited during the run are not in the tracked deficit.
+    const finalDeficit = targetReadyDrafts - summary.readyDrafts + (postcardAutopilot ? 0 : openSlots().length);
     const refillCompleted = refillDue && !stopped && !schedulingFailed &&
-      (reviewOnly ? !summary.errors.length : stockDeficit() <= 0 &&
+      (reviewOnly ? !summary.errors.length : finalDeficit <= 0 &&
         (!postcardAutopilot || !postcardRecoveryPlan(settings.configuration, openSlots()).length));
     if (refillCompleted) summary.stockRefilledOn = refillDay;
-    const refillPending = needsRefill && refillDue && !refillCompleted;
+    const refillPending = refillDue && !refillCompleted;
     summary.topUpPending = refillPending &&
       summary.readyDrafts < targetReadyDrafts;
     summary.status = stopped

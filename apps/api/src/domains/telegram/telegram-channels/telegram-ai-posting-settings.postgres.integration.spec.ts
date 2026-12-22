@@ -1,8 +1,8 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import type { WorkspaceService } from '../../../common/workspace.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { hasUnsettledAutopilotRefill } from './telegram-ai-posting-autopilot-refill-day';
+import { hasUnsettledAutopilotCharge } from './telegram-ai-posting-autopilot-refill-day';
 import { TelegramAiPostingContentModelService } from './telegram-ai-posting-content-model.service';
 import { TelegramAiPostingService } from './telegram-ai-posting.service';
 
@@ -53,37 +53,46 @@ integration('AI Posting settings transactions in PostgreSQL', () => {
     }
   });
 
-  it('blocks a refill only on unresolved charges of earlier refills of the same channel', async () => {
+  it('blocks a refill on every unresolved automatic charge of the channel, even without run history', async () => {
     const workspace = await db.workspace.create({ data: { name: 'Synthetic refill QA' } });
-    const scope = { workspaceId: workspace.id, telegramChannelId: 'refill-qa' };
-    const blocked = (telegramChannelId = scope.telegramChannelId) =>
-      hasUnsettledAutopilotRefill(db as unknown as PrismaService, { ...scope, telegramChannelId });
-    const charge = async (operationId: string, metadata: object) => {
-      const run = await db.telegramAiPostingAutopilotRun.create({
-        data: {
-          ...scope, settingsVersion: 1, trigger: 'WEEKLY_DUE', status: 'STOPPED',
-          stages: { create: { stage: 'GENERATE_DRAFTS', status: 'STARTED', metadata } },
-        },
-      });
-      return db.aiOperation.create({
+    const channel = 'refill-qa';
+    const blocked = (telegramChannelId = channel) => hasUnsettledAutopilotCharge(
+      db as unknown as PrismaService, { workspaceId: workspace.id, telegramChannelId },
+    );
+    const charge = (operationId: string, data: Partial<Prisma.AiOperationUncheckedCreateInput> = {}) =>
+      db.aiOperation.create({
         data: {
           workspaceId: workspace.id, operationId, actorUserId: 'qa-user', category: 'TELEGRAM_POSTING_TEXT',
           provider: 'qa', model: 'qa', mode: 'AUTOMATIC', fingerprint: operationId, status: 'UNKNOWN',
           pricingStatus: 'UNKNOWN', reservedCost: 1, configurationSnapshot: {}, pricingSnapshot: {},
-          aiPostingAutopilotRunId: run.id, deadlineAt: new Date(), expiresAt: new Date(),
+          // The run these charges point to was removed by retention.
+          aiPostingChannelId: channel, aiPostingMode: 'AUTOMATIC', aiPostingAutopilotRunId: 'removed-run',
+          deadlineAt: new Date(), expiresAt: new Date(), ...data,
         },
       });
-    };
     try {
-      await charge('before-daily-refill', { requested: 10, stockTarget: 150 });
+      await charge('manual', { mode: 'MANUAL', aiPostingMode: 'TEST', aiPostingAutopilotRunId: null });
+      await charge('reconciled', { status: 'RECONCILED', pricingStatus: 'MANUAL', actualCost: 0 });
+      await charge('failed', { status: 'FAILED', pricingStatus: 'NOT_SENT' });
+      await charge('never-sent', { pricingStatus: 'NOT_SENT' });
+      await charge('priced', { pricingStatus: 'PRICED', actualCost: '0.01' });
+      await charge('other-feature', { aiPostingChannelId: null, businessObjectId: channel, category: 'LEAD_ANALYSIS' });
       expect(await blocked()).toBe(false);
-      const { id } = await charge('refill', { requested: 10, stockTarget: 150, refillDay: '2026-12-22' });
-      expect(await blocked()).toBe(true);
-      expect(await blocked('another-channel')).toBe(false);
-      await db.aiOperation.update({ where: { id }, data: { status: 'RECONCILED' } });
-      expect(await blocked()).toBe(false);
+
+      for (const [name, data] of Object.entries({
+        unknown: {},
+        crashed: { status: 'RUNNING' },
+        unpriced: { pricingStatus: 'UNPRICED' },
+        'before channel columns': {
+          aiPostingChannelId: null, aiPostingMode: null, aiPostingAutopilotRunId: null, businessObjectId: channel,
+        },
+      })) {
+        const { id } = await charge(name, data);
+        expect([name, await blocked(), await blocked('another-channel')]).toEqual([name, true, false]);
+        await db.aiOperation.update({ where: { id }, data: { status: 'RECONCILED', pricingStatus: 'MANUAL' } });
+        expect([name, await blocked()]).toEqual([name, false]);
+      }
     } finally {
-      await db.telegramAiPostingAutopilotRun.deleteMany({ where: { workspaceId: workspace.id } });
       await db.workspace.delete({ where: { id: workspace.id } });
     }
   });

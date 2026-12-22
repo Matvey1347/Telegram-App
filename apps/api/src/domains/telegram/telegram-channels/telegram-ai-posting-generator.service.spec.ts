@@ -216,7 +216,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     images.resolve.mockResolvedValue({ image: { url: 'https://media.example/card.jpg' }, readiness: 'READY' });
 
     const result = await service.generate(
-      'user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot', undefined, undefined, undefined, undefined, ['night'],
+      'user-1', 'channel-1', 1, 'AUTOMATIC', { runId: 'autopilot', leaseOwner: 'worker' }, undefined, undefined, undefined, undefined, ['night'],
     );
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
@@ -251,9 +251,53 @@ describe('TelegramAiPostingGeneratorService', () => {
         });
       });
 
-      await expect(service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot'))
+      await expect(service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', { runId: 'autopilot', leaseOwner: 'worker' }))
         .rejects.toThrow(TelegramAiPostingRunStopped);
       expect(dispatched).toEqual(switchAt === 'after planning' ? ['TELEGRAM_POSTING_PLAN'] : []);
+    },
+  );
+
+  it.each(['before admission', 'during admission', 'at paid dispatch', 'after planning'])(
+    'sends no paid request for a run whose lease another worker takes %s',
+    async (takeoverAt) => {
+      let owner = 'worker-a';
+      const settings = { language: 'en', imageMode: 'ai' };
+      prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
+      prisma.telegramAiPostingSettings.findFirst.mockImplementation(async ({ where }) =>
+        where.autopilotLeaseOwner && where.autopilotLeaseOwner !== owner
+          ? null : { configuration: settings, configurationVersion: 1 });
+      // The stored lease is live throughout; only its owner changes.
+      prisma.$queryRaw.mockImplementation(async (_sql, ...values) =>
+        values.includes(owner) ? [{ configuration: settings }] : []);
+      sources.collect.mockResolvedValue({
+        editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+        sourceContexts: [], imageCandidates: [], sourceRefs: [],
+      });
+      planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+      const admitted: string[] = [];
+      const dispatched: string[] = [];
+      gateway.execute.mockImplementation(async ({ category, admissionGuard }, beforeDispatch, fencePaidDispatch) => {
+        if (takeoverAt === 'before admission') owner = 'worker-b';
+        await admissionGuard(prisma);
+        admitted.push(category);
+        if (takeoverAt === 'during admission') owner = 'worker-b';
+        await beforeDispatch();
+        if (takeoverAt === 'at paid dispatch') owner = 'worker-b';
+        return fencePaidDispatch(async () => {
+          dispatched.push(category);
+          owner = 'worker-b';
+          return {
+            operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+            result: { reply: '{"topics":["How authors find their voice"]}' },
+          };
+        });
+      });
+
+      await expect(service.generate(
+        'user-1', 'channel-1', 1, 'AUTOMATIC', { runId: 'autopilot', leaseOwner: 'worker-a' },
+      )).rejects.toThrow(TelegramAiPostingRunStopped);
+      expect(admitted).toEqual(takeoverAt === 'before admission' ? [] : ['TELEGRAM_POSTING_PLAN']);
+      expect(dispatched).toEqual(takeoverAt === 'after planning' ? ['TELEGRAM_POSTING_PLAN'] : []);
     },
   );
 

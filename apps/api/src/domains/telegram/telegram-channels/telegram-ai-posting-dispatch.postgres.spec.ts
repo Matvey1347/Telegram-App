@@ -2,7 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { AiModelRegistry } from '../../operations/ai/ai-model-registry';
 import { AiProvider } from '../../operations/ai/ai-provider';
-import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
+import { dispatchOrdinaryAutopilotRequest, lockOrdinaryAutopilotLease } from './telegram-ai-posting-dispatch';
 import { TelegramAiPostingRunStopped } from './telegram-ai-posting-progress';
 
 const databaseUrl = process.env.AI_POSTING_TEST_DATABASE_URL ?? '';
@@ -23,7 +23,7 @@ const useLocalDatabase = /^postgres(?:ql)?:\/\/[^/]*@127\.0\.0\.1:\d+\/codex_ai_
       data: {
         workspaceId, telegramChannelId: channelId,
         configuration: { autopilotStockOnly: false }, autopilotEnabled: true,
-        autopilotLeaseExpiresAt: new Date(Date.now() + 60_000),
+        autopilotLeaseOwner: 'worker-a', autopilotLeaseExpiresAt: new Date(Date.now() + 60_000),
       },
     });
   });
@@ -60,7 +60,7 @@ const useLocalDatabase = /^postgres(?:ql)?:\/\/[^/]*@127\.0\.0\.1:\d+\/codex_ai_
           async (send) => {
             if (!switchAfterCounting) await setStockOnly(true);
             try {
-              return await dispatchOrdinaryAutopilotRequest(prisma as never, workspaceId, channelId, send);
+              return await dispatchOrdinaryAutopilotRequest(prisma as never, workspaceId, channelId, 'worker-a', send);
             } catch (error) {
               if (error instanceof TelegramAiPostingRunStopped) return null;
               throw error;
@@ -77,6 +77,55 @@ const useLocalDatabase = /^postgres(?:ql)?:\/\/[^/]*@127\.0\.0\.1:\d+\/codex_ai_
       }
     },
   );
+
+  it('refuses a delayed worker after another worker takes the expired lease', async () => {
+    await setStockOnly(false);
+    const lease = (autopilotLeaseOwner: string, ttl: number) => prisma.telegramAiPostingSettings.update({
+      where: { telegramChannelId: channelId },
+      data: { autopilotLeaseOwner, autopilotLeaseExpiresAt: new Date(Date.now() + ttl) },
+    });
+    const admit = (owner: string) => prisma.$transaction((tx) =>
+      lockOrdinaryAutopilotLease(tx, workspaceId, channelId, owner));
+    const sent: string[] = [];
+    const send = (owner: string) => dispatchOrdinaryAutopilotRequest(
+      prisma as never, workspaceId, channelId, owner, async () => { sent.push(owner); },
+    );
+    try {
+      await admit('worker-a');
+      await lease('worker-a', -1);
+      // The takeover holds the row while the delayed worker reaches its paid dispatch.
+      let commitTakeover!: () => void;
+      let markTaken!: () => void;
+      const taken = new Promise<void>((resolve) => { markTaken = resolve; });
+      const commit = new Promise<void>((resolve) => { commitTakeover = resolve; });
+      const takeover = prisma.$transaction(async (tx) => {
+        const claim = await tx.telegramAiPostingSettings.updateMany({
+          where: { telegramChannelId: channelId, autopilotLeaseExpiresAt: { lte: new Date() } },
+          data: { autopilotLeaseOwner: 'worker-b', autopilotLeaseExpiresAt: new Date(Date.now() + 60_000) },
+        });
+        expect(claim.count).toBe(1);
+        markTaken();
+        await commit;
+      });
+      await taken;
+      const delayed = Promise.allSettled([send('worker-a'), admit('worker-a')]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      commitTakeover();
+      await takeover;
+      for (const outcome of await delayed)
+        expect(outcome).toMatchObject({ status: 'rejected', reason: expect.any(TelegramAiPostingRunStopped) });
+
+      // The live lease of worker B still authorizes nobody else.
+      await expect(send('worker-a')).rejects.toThrow(TelegramAiPostingRunStopped);
+      await expect(admit('worker-a')).rejects.toThrow(TelegramAiPostingRunStopped);
+      expect(sent).toEqual([]);
+      await admit('worker-b');
+      await send('worker-b');
+      expect(sent).toEqual(['worker-b']);
+    } finally {
+      await lease('worker-a', 60_000);
+    }
+  });
 
   it('blocks the settings commit after the locked read until dispatch starts, then releases before the response', async () => {
     await setStockOnly(false);
@@ -112,7 +161,7 @@ const useLocalDatabase = /^postgres(?:ql)?:\/\/[^/]*@127\.0\.0\.1:\d+\/codex_ai_
       markSent();
       return response;
     });
-    const dispatch = dispatchOrdinaryAutopilotRequest(fencedPrisma as never, workspaceId, channelId, send);
+    const dispatch = dispatchOrdinaryAutopilotRequest(fencedPrisma as never, workspaceId, channelId, 'worker-a', send);
     const readerPid = await read;
     const saving = setStockOnly(true).then(() => { committed = true; });
     try {
