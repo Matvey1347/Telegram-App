@@ -21,7 +21,7 @@ type Connection = ReturnType<
 const refuse = (message: string) => new ConflictException(message);
 
 /** Names the failed read. Only the Telegram code or error class is logged. */
-function readStep<T>(step: string, read: Promise<T>) {
+function readStep<T>(step: string, read: Promise<T>): Promise<T> {
   return read.catch((error: { errorMessage?: string; name?: string }) => {
     Logger.warn(
       `Missing duplicate evidence read failed: ${step} (${error?.errorMessage ?? error?.name})`,
