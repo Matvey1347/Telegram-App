@@ -261,15 +261,16 @@ export async function publishManagedPostViaBot({
         }
       : {}),
   });
-  // The photo check covers the caption only. Emoji in follow-up texts need the
-  // full in-place edit of every message.
-  const followupEmoji =
+  // The caption check still guards the post, but emoji in follow-up texts need
+  // every message edited.
+  const repairFollowups =
     trackPhotoEmoji &&
     followupHtmlParts.some((html) => html.includes('<tg-emoji '));
   return {
     messageIds,
-    needsEmojiRepair: needsEmojiRepair || followupEmoji,
+    needsEmojiRepair: needsEmojiRepair || repairFollowups,
     captionHtml: repairCaptionHtml,
-    verifyPhotoCaption: trackPhotoEmoji && !followupEmoji,
+    verifyPhotoCaption: trackPhotoEmoji,
+    ...(repairFollowups && { repairFollowups }),
   };
 }

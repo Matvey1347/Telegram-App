@@ -537,6 +537,8 @@ export class TelegramManagedPostPublisherService {
         });
         ids = botDelivery.messageIds;
         if (botDelivery.needsEmojiRepair) {
+          const captionOnly =
+            botDelivery.verifyPhotoCaption && !botDelivery.repairFollowups;
           repairEmoji = () =>
             this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
               {
@@ -545,12 +547,12 @@ export class TelegramManagedPostPublisherService {
                 channelId,
                 channel,
                 sources,
-                messageIds: botDelivery.verifyPhotoCaption ? ids.slice(0, 1) : ids,
+                messageIds: captionOnly ? ids.slice(0, 1) : ids,
                 imageCount: mediaItems.length,
                 publishMode,
                 captionHtml: botDelivery.captionHtml,
                 verifyPhotoCaption: botDelivery.verifyPhotoCaption,
-                followupHtmlParts: botDelivery.verifyPhotoCaption ? [] : followupHtmlParts,
+                followupHtmlParts: captionOnly ? [] : followupHtmlParts,
                 textHtmlParts,
               },
             );

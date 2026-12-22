@@ -142,7 +142,10 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           const current = await readCaption();
           if (!current)
             throw new Error('Telegram did not return the acknowledged photo.');
-          if (photoCaptionMatches(current, expected, false)) return;
+          // A matching caption still leaves the follow-ups of a split post.
+          const followups = params.followupHtmlParts.length > 0;
+          if (!followups && photoCaptionMatches(current, expected, false))
+            return;
           if (!photoCaptionMatches(current, expected, true)) {
             Logger.warn(
               `Premium emoji repair skipped: the caption of message ${params.messageIds[0]} no longer matches what was sent`,

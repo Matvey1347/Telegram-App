@@ -210,6 +210,7 @@ it('repairs the whole post when a follow-up text also carries custom emoji', asy
   await expect(publishManagedPostViaBot(input)).resolves.toMatchObject({
     messageIds: ['9014', '9015'],
     needsEmojiRepair: true,
-    verifyPhotoCaption: false,
+    verifyPhotoCaption: true,
+    repairFollowups: true,
   });
 });

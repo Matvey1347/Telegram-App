@@ -186,6 +186,45 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
     expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['✨ Offer', 1],
+    ['Operator changed the caption', 0],
+  ])(
+    'guards the caption before repairing a split post (%s)',
+    async (caption, edits) => {
+      const { service, mtprotoClient } = setup();
+      const [text, entities] = parseTelegramHtml(params.captionHtml);
+      mtprotoClient.getPublishedPhotoCaption
+        .mockResolvedValueOnce(
+          caption === text
+            ? { text, entities }
+            : { text: caption, entities: [] },
+        )
+        .mockResolvedValueOnce({ text, entities });
+      mtprotoClient.editPostText.mockResolvedValue({
+        updatedCount: 1,
+        unchangedCount: 1,
+      });
+
+      await service.restoreCustomEmojiAfterBotDelivery({
+        ...params,
+        messageIds: ['42', '43'],
+        followupHtmlParts: [params.captionHtml],
+        verifyPhotoCaption: true,
+        sources: [
+          {
+            sourceId: 'premium-account',
+            sourceType: TelegramSourceType.MTPROTO,
+            isPremium: true,
+            permissions: { canEditMessages: true },
+          },
+        ],
+      });
+
+      expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(edits);
+    },
+  );
+
   it('does not add an MTProto call for ordinary Unicode emoji', async () => {
     const { service, mtprotoClient } = setup();
 
