@@ -87,3 +87,19 @@ send-journal) зелёные; `sender-failover.postgres.integration.spec` в CI 
 ### Приёмка — 2026-12-20
 
 Версия деплоя 2026-12-20 16:30 UTC: api, www и groshly health = 9cddd5fc16885cb88495f2ecc705901e21231f0c; www и groshly открываются (HTTP 200). Локально (одноразовая PostgreSQL 17 вне репо, схема через db push плюс CHECK из миграций, после прогона остановлена и удалена): sender-failover.postgres, send-journal.postgres (20 тестов), publishing-source, publisher-source, dispatcher, alerts зелёные: смена отправителя основной → резерв → MTProto, `ACKED`-часть не повторяется, `SENDERS_EXHAUSTED`. Снятие прав у ботов на прод-канале не выполнялось (нельзя менять права ботов и MTProto владельца); принято по acceptance-local-first.
+
+### Прод-проверка — 2026-12-22
+
+Статус остаётся `accepting`, сценарий отказов не пройден. Деплой API
+`a3dade27b83d7db4b565617cb7eaedb8233ea1e1` содержит #714. Только чтение под Test
+Agent в `Test`: у обоих тестовых каналов единственный источник — MTProto,
+`publishingOrder: null`; ботов в workspace нет. Через Bot API (`getChatMember`):
+`nexeloq_dev_bot` и `nexeloq_bot` — администраторы «Test 2» с правом
+публикации, в «Test Hi Bot» их нет. Тестовых записей не создавалось.
+
+Что мешает приёмке:
+- нужны два отдельных тестовых бота в `Test`. Системного `nexeloq_bot`
+  подключать нельзя: удаление его подключения вызывает `deleteWebhook`;
+- права ботов снимает и возвращает только владелец канала (в приложении такой
+  операции нет);
+- порядок основной/резервный в приложении не задаётся — задача 9473.

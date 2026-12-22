@@ -1,3 +1,4 @@
+import { telegramCaptionIdentity } from '../markup/telegram-caption-identity';
 import { Api } from 'telegram';
 import { BinaryReader } from 'telegram/extensions';
 import { returnBigInt } from 'telegram/Helpers';
@@ -185,3 +186,110 @@ it('binds ordinary photo identity and UTF-16 caption entities to the published e
   }
   await expect(read()).rejects.toThrow('no supported exact identity');
 });
+
+it.each([false, true])(
+  'reports whether the exact published copy carries a keyboard (%s)',
+  async (hasReplyMarkup) => {
+    const channelId = returnBigInt(512);
+    const peer = new Api.InputPeerChannel({
+      channelId,
+      accessHash: returnBigInt(1),
+    });
+    const message = new Api.Message({
+      id: 907,
+      peerId: new Api.PeerChannel({ channelId }),
+      date: 1_767_261_631,
+      message: 'Caption',
+      entities: [
+        new Api.MessageEntityTextUrl({
+          offset: 0,
+          length: 7,
+          url: 'https://example.test/offer',
+        }),
+      ],
+      ...(hasReplyMarkup
+        ? {
+            replyMarkup: new Api.ReplyInlineMarkup({
+              rows: [
+                new Api.KeyboardButtonRow({
+                  buttons: [
+                    new Api.KeyboardButtonUrl({
+                      text: 'Open',
+                      url: 'https://example.test',
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          }
+        : {}),
+    });
+    const transport = new TelegramMtprotoPublicationTransport({
+      createClient: async () => ({ getMessages: async () => [message] }),
+      closeClient: async () => undefined,
+      resolveStoredChannel: async () => ({ peer, entity: peer }),
+      toTelegramDate: (timestamp: number) => new Date(timestamp * 1000),
+    } as never);
+
+    await expect(
+      transport.getPublishedIdentity({
+        apiId: '1',
+        apiHash: 'fake',
+        session: 'fake',
+        channel: { username: null, telegramChatId: '512' },
+        messageId: '907',
+      }),
+    ).resolves.toMatchObject({
+      id: '907',
+      hasReplyMarkup,
+      captionIdentity: telegramCaptionIdentity('Caption', message.entities!),
+    });
+  },
+);
+
+it.each([
+  [1, true],
+  [2, false],
+])(
+  'searches the channel by content and reports a partial result (total %i)',
+  async (total, complete) => {
+    const channelId = returnBigInt(512);
+    const peer = new Api.InputPeerChannel({
+      channelId,
+      accessHash: returnBigInt(1),
+    });
+    const message = new Api.Message({
+      id: 12,
+      peerId: new Api.PeerChannel({ channelId }),
+      date: 1_767_261_631,
+      message: 'Fixture caption',
+    });
+    const getMessages = jest
+      .fn()
+      .mockResolvedValue(Object.assign([message], { total }));
+    const transport = new TelegramMtprotoPublicationTransport({
+      createClient: async () => ({ getMessages }),
+      closeClient: async () => undefined,
+      resolveStoredChannel: async () => ({ peer, entity: peer }),
+      toTelegramDate: (timestamp: number) => new Date(timestamp * 1000),
+    } as never);
+
+    await expect(
+      transport.searchPublishedMessages({
+        apiId: '1',
+        apiHash: 'fake',
+        session: 'fake',
+        channel: { username: null, telegramChatId: '512' },
+        query: 'fixture caption',
+      }),
+    ).resolves.toMatchObject({
+      complete,
+      messages: [{ id: '12', text: 'Fixture caption' }],
+    });
+    // No date or ID bound: age must not hide a copy.
+    expect(getMessages).toHaveBeenCalledWith(peer, {
+      search: 'fixture caption',
+      limit: 500,
+    });
+  },
+);
