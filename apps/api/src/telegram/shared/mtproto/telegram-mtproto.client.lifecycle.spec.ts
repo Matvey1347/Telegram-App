@@ -94,7 +94,7 @@ describe('TelegramMtprotoClient lifecycle', () => {
     remote.session.save.mockReturnValue('saved');
     remote.downloadProfilePhoto.mockResolvedValue(null);
     remote.getEntity.mockResolvedValue({});
-    remote.getInputEntity.mockResolvedValue({});
+    remote.getInputEntity.mockResolvedValue({ name: 'channel-peer' });
     client = new TelegramMtprotoClient();
   });
 
@@ -247,7 +247,7 @@ describe('TelegramMtprotoClient lifecycle', () => {
       const sent = remote.invoke.mock.calls as unknown[][];
       expect(sent).toEqual([[expect.any(Api.messages.SendMessage)]]);
       expect(sent[0]?.[0]).toMatchObject({
-        peer: {},
+        peer: { name: 'channel-peer' },
         message: 'Hello',
       });
       expectClosedOnce();
