@@ -227,7 +227,7 @@
 | 333 | Nexeloq | 1 | Проводки и счета: запрет переноса между валютами и потери начальной суммы (backend-02, backend-04) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-02, backend-04 | 331 |
 | 334 | Nexeloq | 1 | Счета: запрет смены валюты при истории движений (backend-03) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-03 | 333 |
 | 335 | Nexeloq | 1 | Переводы: конфликт параллельного PATCH и границы дат по календарю workspace (backend-07, backend-14) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-07, backend-14 | 333 |
-| 336 | Nexeloq | 1 | Переводы: ключ идемпотентности против двойного движения при повторе (backend-09) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-09 | 335 |
+| 336 | Nexeloq | 1 | Переводы: ключ идемпотентности против двойного движения при повторе (backend-09) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-09 | 335 |
 | 337 | Nexeloq | 1 | Workspace: гонка при удалении и понижении последнего владельца (database-01) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-01 | — |
 | 338 | Nexeloq | 1 | Реклама: линейный пересчёт рекламодателя вместо квадратичного (backend-11) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-11 | — |
 | 339 | Nexeloq | 1 | Реклама: платёж и пересчёт выручки в одной транзакции, в том числе сторно (backend-10) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-10 | 338 |
@@ -282,7 +282,7 @@
 | 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | в работе | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
 | 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 1414 | Nexeloq | 1 | Принять декодированный ACK отмены расписания Telegram | в работе | https://github.com/Matvey1347/Telegram-App/issues/1414 | 1381 |
-| 1418 | Nexeloq | 1 | Восстановить просроченный дубликат расписания Telegram | в работе | https://github.com/Matvey1347/Telegram-App/issues/1418 | 1414 |
+| 1418 | Nexeloq | 1 | Восстановить просроченный дубликат расписания Telegram | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1418 | 1414 |
 | 1427 | Nexeloq | 1 | Schedule a reviewed AI Posting draft in an exact Bot API slot | в работе | https://github.com/Matvey1347/Telegram-App/issues/1427 | — |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
@@ -319,7 +319,7 @@
 | 9460 | Nexeloq | 1 | Права MTProto и видимость ссылок после смены владельца | в работе | issue #1361 | — |
 | 9461 | Nexeloq | 1 | Показывать аватарки в мультиселектах каналов | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
 | 9466 | Nexeloq | 1 | Сценарий E2E свежести статистики канала на мобильном | на проде, идёт проверка агентом | issue #1416 | 9358 |
-| 9470 | Nexeloq | 1 | Premium emoji in organic Bot API publication reports | в работе | issue #1402 | — |
+| 9470 | Nexeloq | 1 | Premium emoji in organic Bot API publication reports | на проде, идёт проверка агентом | issue #1402 | — |
 | 1412 | Nexeloq | 1 | AI Posting показывает актуальное название канала в предпросмотре | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1412 | — |
 | 263 | Nexeloq | 1 | Глобальный рефакторинг — аудит и программа без big-bang | проверено на проде | Issue #811 | — |
 | 264 | Nexeloq | 1 | Убрать повтор группировки инвестиций участников workspace | проверено на проде | docs/agents/REFACTOR_PROGRAM.md | 263 |
@@ -398,7 +398,7 @@
 | 9422 | Nexeloq | 2 | AI Posting: водяной знак на публикациях в стиле Liquid Glass | на проде, идёт проверка агентом | чат владельца 2026-12-20 | — |
 | 9427 | Nexeloq | 2 | AI Posting: переключатель Liquid Glass у водяного знака, прозрачное стекло как в iOS, новая раскладка полей | проверено на проде | чат владельца 2026-12-20 | 9422 |
 | 9433 | Nexeloq | 2 | Водяной знак Liquid Glass: картинка под стеклом в тонкой оболочке, без увеличения и размытия | на проде, идёт проверка агентом | чат владельца 2026-12-21 | 9427 |
-| 9435 | Nexeloq | 2 | AI Posting: Liquid Glass, аватар канала прозрачный и вписан в стекло | в работе | чат владельца 2026-12-21 | 9433 |
+| 9435 | Nexeloq | 2 | AI Posting: Liquid Glass, аватар канала прозрачный и вписан в стекло | на проде, идёт проверка агентом | чат владельца 2026-12-21 | 9433 |
 | 9437 | Nexeloq | 2 | AI Posting: превью водяного знака на сайте показывает тот же рендер, что уйдёт в Telegram | на проде, идёт проверка агентом | чат владельца 2026-12-21 | 9427 |
 | 9438 | Nexeloq | 2 | Security: обновить Next.js до 16.4.6 (предупреждение Security Insight) | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
 | 9439 | Nexeloq | 2 | AI Posting: вид знака в стекле (всегда светлый / стеклянный шар / на весь круг) | в работе | чат владельца 2026-12-21 | 9435 |
@@ -413,9 +413,9 @@
 | 9285 | Nexeloq | 2 | Query keys: workspace-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | — |
 | 9286 | Nexeloq | 2 | Query keys: telegram-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | 9285 |
 | 9287 | Nexeloq | 2 | Query keys: growth-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | 9286 |
-| 9288 | Nexeloq | 2 | Toast: mapOperationToastItems — шаг 1 (STRUCT-26) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-26 | — |
+| 9288 | Nexeloq | 2 | Toast: mapOperationToastItems — шаг 1 (STRUCT-26) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-26 | — |
 | 9289 | Nexeloq | 2 | Toast: хук useOperationEntries — шаг 2 (STRUCT-26) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-26 | 9288 |
-| 9290 | Nexeloq | 2 | DTO каналов: channel.dto (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | — |
+| 9290 | Nexeloq | 2 | DTO каналов: channel.dto (STRUCT-14) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-14 | — |
 | 9291 | Nexeloq | 2 | DTO каналов: post-group.dto (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | 9290 |
 | 9292 | Nexeloq | 2 | Каталог каналов: list mapper (STRUCT-20) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-20 | — |
 | 9293 | Nexeloq | 2 | Каталог каналов: ListService (DI) (STRUCT-20) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-20 | 9292 |
