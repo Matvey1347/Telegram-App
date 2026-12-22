@@ -7,14 +7,21 @@ const { createRequire } = require('node:module');
 const { randomBytes } = require('node:crypto');
 const assert = require('node:assert/strict');
 const { existsSync } = require('node:fs');
+const { waitForVerifiedOrigins, guardBrowserContext, e2eApiBase } = require('./api-guard.cjs');
 const root = process.cwd();
-const req = createRequire(root + '/package.json');
-const apiReq = createRequire(root + '/apps/api/package.json');
-const { chromium } = req('playwright-core');
-const { PrismaClient } = apiReq('@prisma/client');
-const { PrismaPg } = apiReq('@prisma/adapter-pg');
 
-const API = 'http://localhost:4000/api';
+// Loaded after the API ownership check so a refused run touches nothing else.
+function dependencies() {
+  const req = createRequire(root + '/package.json');
+  const apiReq = createRequire(root + '/apps/api/package.json');
+  return {
+    chromium: req('playwright-core').chromium,
+    PrismaClient: apiReq('@prisma/client').PrismaClient,
+    PrismaPg: apiReq('@prisma/adapter-pg').PrismaPg,
+  };
+}
+
+const API = e2eApiBase();
 const ORIGIN = 'http://localhost:' + (process.env.E2E_WEB_PORT ?? '3000');
 const GROSHLY = 'http://localhost:' + (process.env.E2E_GROSHLY_PORT ?? '3001');
 const TIMEZONE = 'Europe/Warsaw';
@@ -74,7 +81,11 @@ async function chooseDate(page, trigger, iso) {
  */
 async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = true } = {}) {
   const marker = 'e2e-' + name + '-' + randomBytes(3).toString('hex');
+  databaseUrl();
+  const allowedOrigins = await waitForVerifiedOrigins(); // fail closed before any registration or database access
+  const { chromium, PrismaClient, PrismaPg } = dependencies();
   let browser, workspaceId;
+  const blockedRequests = [];
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
   const cleanup = async () => {
     try {
@@ -83,6 +94,7 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
         await db.workspace.delete({ where: { id: workspaceId } });
         assert.equal(await db.workspace.count({ where: { id: workspaceId } }), 0, 'workspace cleanup failed');
       }
+      assert.deepEqual(blockedRequests, [], 'browser tried to reach a non-E2E local server');
     } finally { await db.$disconnect(); }
   };
   try {
@@ -113,10 +125,9 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   await context.addInitScript((workspaceId) => {
     localStorage.setItem('selected-workspace-id', workspaceId);
   }, workspaceId);
-  await context.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    return ['localhost', '127.0.0.1'].includes(url.hostname) || ['data:', 'blob:'].includes(url.protocol) ? route.continue() : route.abort();
-  });
+  // Only verified E2E origins are reachable, `/api` only on the API origin; anything
+  // else is aborted and fails the scenario at cleanup.
+  await guardBrowserContext(context, { origins: allowedOrigins, apiOrigin: new URL(API).origin, blocked: blockedRequests });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
 
