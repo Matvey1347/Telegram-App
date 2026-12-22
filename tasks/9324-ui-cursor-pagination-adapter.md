@@ -3,7 +3,7 @@ id: 9324
 title: Общий компонент CursorPaginationAdapter (UI-4)
 project: nexeloq
 stage: 2
-status: done
+status: accepting
 order: 10500
 depends: []
 links: docs/audits/2026-12-20-structure.md
