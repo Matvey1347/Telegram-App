@@ -277,9 +277,9 @@
 | 1375 | Nexeloq | 1 | AI Posting: сохранённый водяной знак в предпросмотре без оригинала | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1375 | 9437 |
 | 1381 | Nexeloq | 1 | Восстановление перевода органического поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1381 | 1354 |
 | 1382 | Nexeloq | 1 | Длинная подпись к одному фото при переводе расписания на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1382 | 1354 |
-| 1396 | Nexeloq | 1 | AI Posting — Business Patterns article formatting | в работе | https://github.com/Matvey1347/Telegram-App/issues/1396 | — |
+| 1396 | Nexeloq | 1 | AI Posting — Business Patterns article formatting | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1396 | — |
 | 1397 | Nexeloq | 1 | Use a single Rich Message for long one-photo AI Posting Bot schedules | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1397 | 1382 |
-| 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | в работе | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
+| 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
 | 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 1414 | Nexeloq | 1 | Принять декодированный ACK отмены расписания Telegram | в работе | https://github.com/Matvey1347/Telegram-App/issues/1414 | 1381 |
 | 1418 | Nexeloq | 1 | Восстановить просроченный дубликат расписания Telegram | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1418 | 1414 |
@@ -434,7 +434,7 @@
 | 9306 | Nexeloq | 2 | CRM контракт: analytics types (STRUCT-07) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-07 | — |
 | 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
 | 9308 | Nexeloq | 2 | Ad campaigns типы: analytics (STRUCT-12) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-12 | — |
-| 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
+| 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
 | 9310 | Nexeloq | 2 | Telegram channels типы: import (STRUCT-16) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-16 | 9309 |
 | 9311 | Nexeloq | 2 | Locale en/common: navigation (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | — |
 | 9312 | Nexeloq | 2 | Locale en/common: actions (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9311 |

@@ -2,9 +2,6 @@
   "apps/web/src/components/features/finance/internal/finance-overview-modals.tsx": {
     "native-number-input": 1
   },
-  "apps/web/src/components/features/finance/internal/transaction-modal.tsx": {
-    "select-without-icons": 2
-  },
   "apps/web/src/components/features/growth/ad-campaigns/campaign-multi-value-select.tsx": {
     "hand-rolled-overlay": 1
   },
@@ -39,9 +36,6 @@
   },
   "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-channel-picker.tsx": {
     "select-without-icons": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-material-import.tsx": {
-    "native-date-input": 1
   },
   "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-form.tsx": {
     "select-without-icons": 1
