@@ -30,6 +30,8 @@ integration('Transfers with real PostgreSQL', () => {
       admin as never,
       {
         resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+        resolveAssignedMemberId: (_u: string, id?: string | null) =>
+          Promise.resolve({ workspaceId, assignedMemberId: id ?? null }),
       } as never,
       {
         requireOwnOrAny: gate,
@@ -177,5 +179,67 @@ integration('Transfers with real PostgreSQL', () => {
     expect(page.items.some((i: { id: string }) => i.id === transferId)).toBe(
       expected,
     );
+  });
+
+  describe('create idempotency key', () => {
+    const body = (extra: object = {}) => ({
+      fromAccountId: accounts.pln,
+      toAccountId: accounts.usd,
+      fromAmount: 40,
+      toAmount: 10,
+      date: '2026-12-21T10:00:00Z',
+      description: marker,
+      ...extra,
+    });
+    const count = () =>
+      admin.transfer.count({ where: { workspaceId, description: marker } });
+    let userId: string;
+    beforeEach(async () => {
+      userId = (
+        await admin.user.create({
+          data: {
+            email: `${randomUUID()}@example.test`,
+            passwordHash: 'x',
+            name: marker,
+          },
+        })
+      ).id;
+    });
+    afterEach(async () => {
+      await admin.user.delete({ where: { id: userId } });
+    });
+    const create = (dto: ReturnType<typeof body>) =>
+      service(() => Promise.resolve()).create(userId, dto);
+
+    it('concurrent retries with one key create a single transfer', async () => {
+      const dto = body({ idempotencyKey: `key-${randomUUID()}` });
+      const results = await Promise.all([create(dto), create(dto), create(dto)]);
+      expect(new Set(results.map((r) => r.id)).size).toBe(1);
+      expect(await count()).toBe(1);
+    });
+
+    it('sequential retry returns the original transfer', async () => {
+      const dto = body({ idempotencyKey: `key-${randomUUID()}` });
+      const first = await create(dto);
+      expect((await create(dto)).id).toBe(first.id);
+      expect(await count()).toBe(1);
+    });
+
+    it('identical transfers with different keys are both created', async () => {
+      await create(body({ idempotencyKey: `key-${randomUUID()}` }));
+      await create(body({ idempotencyKey: `key-${randomUUID()}` }));
+      await create(body());
+      await create(body());
+      expect(await count()).toBe(4);
+    });
+
+    it('same key with another body gives 409 and creates nothing', async () => {
+      const idempotencyKey = `key-${randomUUID()}`;
+      await create(body({ idempotencyKey }));
+      await expect(
+        create(body({ idempotencyKey, fromAmount: 80 })),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(await count()).toBe(1);
+    });
   });
 });

@@ -1713,6 +1713,7 @@ model Transfer {
   description          String?
   createdByUserId      String?
   assignedMemberId     String?
+  idempotencyKey       String?   @db.VarChar(128)
   deletedAt            DateTime?
 
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -1724,6 +1725,7 @@ model Transfer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, assignedMemberId])
   @@index([workspaceId, deletedAt])
 }
