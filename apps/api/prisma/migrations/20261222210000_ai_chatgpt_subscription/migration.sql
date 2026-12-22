@@ -3,5 +3,6 @@ ALTER TABLE "AiProviderConnection"
   ADD COLUMN "useForImages" BOOLEAN NOT NULL DEFAULT true,
   ADD COLUMN "fallbackToApi" BOOLEAN NOT NULL DEFAULT true,
   ADD COLUMN "limitedUntil" TIMESTAMP(3),
+  ADD COLUMN "accountKey" VARCHAR(64),
   ADD COLUMN "leaseToken" VARCHAR(36),
   ADD COLUMN "leaseUntil" TIMESTAMP(3);

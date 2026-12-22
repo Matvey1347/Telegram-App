@@ -4,6 +4,7 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import type { AiSubscriptionLogin } from '@telegram-system/shared';
+import { createHash } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -133,9 +134,7 @@ export class ChatgptLoginService implements OnModuleDestroy {
       lastError: null,
       limitedUntil: null,
       lastCheckedAt: new Date(),
-      // Takes the lease from a run on the previous login, so that run cannot write it back.
-      leaseToken: null,
-      leaseUntil: null,
+      accountKey: chatgptAccountKey(auth),
     };
     await this.prisma.aiProviderConnection.upsert({
       where: { workspaceId_kind: { workspaceId, kind: 'CHATGPT' } },
@@ -155,6 +154,14 @@ export function readDeviceCode(output: string) {
   const url = /https:\/\/auth\.openai\.com\/[\w/-]+/.exec(text)?.[0];
   const code = /\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b/.exec(text)?.[0];
   return url && code ? { url, code } : null;
+}
+
+/** Null for a login without an account id: it is then serialized by its own row. */
+export function chatgptAccountKey(auth: string) {
+  const account = aiRecord(aiRecord(JSON.parse(auth) as unknown).tokens).account_id;
+  return typeof account === 'string' && account
+    ? createHash('sha256').update(account).digest('hex')
+    : null;
 }
 
 /** "ma…@gmail.com · plus". Null when the file is not a ChatGPT login. */

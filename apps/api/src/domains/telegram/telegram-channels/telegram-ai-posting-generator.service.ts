@@ -411,7 +411,15 @@ export class TelegramAiPostingGeneratorService {
       });
       if (!active || usesAutopilotStockOnly(active.configuration)) throw new TelegramAiPostingRunStopped();
     } : undefined;
-    const execute = telegramAiPostingBatchExecutor(async (request) => {
+    const keepAlive = async () => {
+      await (assertAutopilotCanGenerate ?? assertActive)?.();
+      await this.prisma.telegramAiPostingTestRun.updateMany({
+        where: { id: testRunId, workspaceId, status: 'RUNNING' },
+        data: { updatedAt: new Date() },
+      });
+    };
+    const execute = telegramAiPostingBatchExecutor(async (incoming) => {
+      const request = { ...incoming, heartbeat: keepAlive };
       if (!assertAutopilotCanGenerate)
         return assertActive ? this.gateway.execute(request, assertActive) : this.gateway.execute(request);
       await assertAutopilotCanGenerate();

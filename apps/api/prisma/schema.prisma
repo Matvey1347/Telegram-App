@@ -7006,7 +7006,8 @@ model AiProviderConnection {
   useForImages Boolean @default(true)
   fallbackToApi Boolean @default(true)
   limitedUntil DateTime?
-  /// One CLI run per account at a time; the holder alone may write the refreshed login back.
+  /// Hash of the ChatGPT account: one CLI run at a time even if several workspaces use it.
+  accountKey String? @db.VarChar(64)
   leaseToken String? @db.VarChar(36)
   leaseUntil DateTime?
   createdAt DateTime @default(now())

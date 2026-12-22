@@ -14,8 +14,12 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { aiRecord } from './ai-pricing';
+import type { AiProviderDispatch } from './ai-provider';
 
-const NOBODY = 65534;
+/** Runs get their own numeric user, so one workspace's process cannot reach another's folder. */
+const FIRST_RUN_UID = 200_000;
+let runs = 0;
+const homeUids = new Map<string, number>();
 const MAX_OUTPUT = 2 * 1024 * 1024;
 const MAX_IMAGE = 25 * 1024 * 1024;
 const STALE_HOME_MS = 60 * 60_000;
@@ -63,9 +67,14 @@ export async function withCodexHome<T>(work: (home: string) => Promise<T>): Prom
   const home = await mkdtemp(join(root, 'run-'));
   try {
     await chmod(home, 0o700);
-    if (asRoot()) await chown(home, NOBODY, NOBODY);
+    if (asRoot()) {
+      const uid = FIRST_RUN_UID + (runs++ % 100_000);
+      homeUids.set(home, uid);
+      await chown(home, uid, uid);
+    }
     return await work(home);
   } finally {
+    homeUids.delete(home);
     await rm(home, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
   }
 }
@@ -83,14 +92,16 @@ async function sweep(root: string) {
 export async function writeCodexFile(home: string, name: string, data: string | Buffer) {
   const path = join(home, name);
   await writeFile(path, data, { mode: 0o600 });
-  if (asRoot()) await chown(path, NOBODY, NOBODY);
+  const uid = homeUids.get(home);
+  if (uid !== undefined) await chown(path, uid, uid);
   return path;
 }
 export const readCodexAuth = (home: string) =>
   readFile(join(home, 'auth.json'), 'utf8').catch(() => null);
 
-/** Starts the CLI as an unprivileged user with an empty environment: no server secret reaches it. */
+/** Starts the CLI at once, as an unprivileged user with an empty environment: no server secret reaches it. */
 export function spawnCodex(cli: CodexBinary, home: string, args: string[]) {
+  const uid = homeUids.get(home);
   const child = spawn(cli.binary, args, {
     cwd: home,
     detached: true,
@@ -102,7 +113,7 @@ export function spawnCodex(cli: CodexBinary, home: string, args: string[]) {
       TMPDIR: home,
       LANG: 'C.UTF-8',
     } as unknown as NodeJS.ProcessEnv,
-    ...(asRoot() ? { uid: NOBODY, gid: NOBODY } : {}),
+    ...(uid !== undefined ? { uid, gid: uid } : {}),
   });
   child.stdin.on('error', () => undefined);
   return {
@@ -118,7 +129,11 @@ export function spawnCodex(cli: CodexBinary, home: string, args: string[]) {
   };
 }
 
-export async function runCodex(request: CodexRequest): Promise<CodexOutcome> {
+/** Null when `dispatch` did not let the prepared run start. */
+export async function runCodex(
+  request: CodexRequest,
+  dispatch: AiProviderDispatch = (send) => send(),
+): Promise<CodexOutcome | null> {
   return withCodexHome(async (home) => {
     await writeCodexFile(home, 'auth.json', request.auth);
     const instructions = await writeCodexFile(home, 'instructions.md', request.instructions);
@@ -129,7 +144,8 @@ export async function runCodex(request: CodexRequest): Promise<CodexOutcome> {
       ? await writeCodexFile(home, 'reference.jpg', request.image)
       : null;
     const disabled = schema ? [...DISABLED, 'image_generation'] : DISABLED;
-    const run = await execute(home, [
+    // Everything is ready before the fence, so the process starts while the fence still holds.
+    const run = await dispatch(() => execute(home, [
       'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config',
       '--sandbox', 'read-only',
       ...disabled.flatMap((feature) => ['--disable', feature]),
@@ -143,7 +159,8 @@ export async function runCodex(request: CodexRequest): Promise<CodexOutcome> {
       ...(image ? ['-i', image] : []),
       '-m', request.model,
       '-',
-    ], request);
+    ], request));
+    if (!run) return null;
     const auth = await readCodexAuth(home);
     return {
       ...readCodexEvents(run.stdout, run.stderr),

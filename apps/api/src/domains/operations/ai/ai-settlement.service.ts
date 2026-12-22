@@ -62,6 +62,8 @@ export class AiSettlementService {
       const modelCompatible = outcome.providerModel === fresh.model;
       const tokenCost =
         outcome.usage && modelCompatible ? priceUsage(price, outcome.usage) : null;
+      // Nothing was reserved or charged for a subscription run, so there is no money left to confirm:
+      // without usage it closes as FAILED/UNPRICED instead of waiting for reconciliation.
       const subscription = fresh.provider === 'chatgpt';
       const actualCost = price.imageUsd !== undefined ? tokenCost && !outcome.errorCategory ? tokenCost.plus(price.imageUsd) : tokenCost
         : price.webSearchCallUsd === undefined ? tokenCost

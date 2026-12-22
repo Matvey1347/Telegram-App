@@ -4,7 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { AiOperation } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type {
   AiOperationView,
   AiReconciliationInput,
@@ -24,6 +24,14 @@ import { subscriptionAdmission } from './chatgpt-subscription.models';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
+
+/** A request may have waited for its turn past midnight; admission accepts only today's ids. */
+const dated = (operationId: string) =>
+  `${new Date().toISOString().slice(0, 10)}${operationId.slice(10)}`;
+export const fallbackOperationId = (operationId: string) => {
+  const hex = createHash('sha256').update(`api-fallback:${operationId.slice(11)}`).digest('hex');
+  return `${operationId.slice(0, 11)}${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
 
 export type AiGatewayResult = {
   operation: AiOperationView;
@@ -81,13 +89,16 @@ export class AiGateway {
     const route = await this.subscription?.route(request);
     if (!route) return this.run(request, beforeDispatch, fenceDispatch);
     const outcome = await this.subscription!.withTurn(route, request, (turn) =>
-      this.run(request, beforeDispatch, fenceDispatch, turn),
+      this.run({ ...request, operationId: dated(request.operationId) }, beforeDispatch, fenceDispatch, turn),
     );
-    if (outcome.result !== undefined || outcome.replayed || !route.fallbackToApi || request.signal?.aborted)
-      return outcome;
-    // The failed attempt stays in the ledger; the API request is an operation of its own.
+    const failed = outcome.replayed
+      ? outcome.operation.status === 'FAILED'
+      : outcome.result === undefined && outcome.operation.errorCategory !== 'ABORTED';
+    if (!failed || !route.fallbackToApi || request.signal?.aborted) return outcome;
+    // The failed attempt stays in the ledger. The API operation has an id derived from it,
+    // so a repeated request finds the same API operation instead of paying again.
     return this.run(
-      { ...request, operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}` },
+      { ...request, operationId: dated(fallbackOperationId(request.operationId)) },
       beforeDispatch,
       fenceDispatch,
     );

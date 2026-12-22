@@ -1,14 +1,15 @@
 import { ConfigService } from '@nestjs/config';
+import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import type { AiExecutionRequest } from './ai-admission-request';
-import { AiGateway } from './ai-gateway';
+import { AiGateway, fallbackOperationId } from './ai-gateway';
 import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiModelRegistry } from './ai-model-registry';
-import { ChatgptLoginService, chatgptAccountHint, readDeviceCode } from './chatgpt-login.service';
+import { ChatgptLoginService, chatgptAccountHint, chatgptAccountKey, readDeviceCode } from './chatgpt-login.service';
 import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
 import { FairQueue } from './fair-queue';
 
@@ -17,18 +18,29 @@ const encryption = new TokenEncryptionService(
 );
 const claims = { email: 'person@example.com', 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' } };
 const AUTH = JSON.stringify({
-  tokens: { refresh_token: 'refresh-secret', id_token: `a.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c` },
+  tokens: { account_id: 'account-1', refresh_token: 'refresh-secret', id_token: `a.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c` },
 });
 type Row = Record<string, any>;
+/** Created just before midnight: the ledger accepts only today's ids. */
+const ID = '2026-01-01:0f8fad5b-d9cb-469f-a165-70867728950e';
+jest.mock('node:child_process', () => {
+  const actual = jest.requireActual('node:child_process');
+  return { ...actual, spawn: jest.fn(actual.spawn) };
+});
 
 function database(row: Row | null) {
   const matches = (where: any) =>
     row &&
     (where.leaseToken === undefined || row.leaseToken === where.leaseToken) &&
-    (!where.OR || !row.leaseUntil || row.leaseUntil < where.OR[1].leaseUntil.lt);
-  return {
+    (where.secretIv === undefined || row.secretIv === where.secretIv);
+  const db = {
     row: () => row!,
+    set: (data: Row) => (row = { ...row, ...data }),
+    $executeRaw: jest.fn(),
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn((work: any): Promise<unknown> => work(db)),
     aiProviderConnection: {
+      count: jest.fn(({ where }: any) => Promise.resolve(row?.leaseUntil > where.leaseUntil.gt ? 1 : 0)),
       findUnique: jest.fn(() => Promise.resolve(row && { ...row })),
       updateMany: jest.fn(({ where, data }: any) => {
         const ok = matches(where);
@@ -41,6 +53,7 @@ function database(row: Row | null) {
       }),
     },
   };
+  return db;
 }
 const connection = (extra: Row = {}): Row => {
   const secret = encryption.encrypt(AUTH);
@@ -51,7 +64,7 @@ const connection = (extra: Row = {}): Row => {
   };
 };
 const request = (extra: Partial<AiExecutionRequest> = {}): AiExecutionRequest => ({
-  userId: 'user', workspaceId: 'ws', category: 'TELEGRAM_POSTING_TEXT', operationId: 'first', mode: 'MANUAL',
+  userId: 'user', workspaceId: 'ws', category: 'TELEGRAM_POSTING_TEXT', operationId: ID, mode: 'MANUAL',
   input: 'PROMPT-TEXT', instructions: 'SERVER-RULES', ...extra,
 });
 
@@ -159,6 +172,56 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     expect(existsSync(seen().home)).toBe(false);
   });
 
+  it('does not touch a login replaced during the run and still frees the account', async () => {
+    cli(`fs.writeFileSync(path.join(home, 'auth.json'), '{"refreshed":true}'); done('{"reply":"ok"}');`);
+    const prisma = database(connection());
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service.route(request()))!;
+    await service.withTurn(route, request(), (turn) => {
+      prisma.set({ secretIv: 'new-login', secretEncrypted: 'new' });
+      return service.execute(turn, request(), { ...registry.category('TELEGRAM_POSTING_TEXT'), modelId: 'model' });
+    });
+    expect(prisma.row()).toMatchObject({ secretIv: 'new-login', secretEncrypted: 'new', leaseUntil: null });
+  });
+
+  it('starts the CLI inside the dispatch fence and not at all when the fence refuses', async () => {
+    cli(`done('{"reply":"ok"}');`);
+    const prisma = database(connection());
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service.route(request()))!;
+    const config = { ...registry.category('TELEGRAM_POSTING_TEXT'), modelId: 'model' };
+    const spawned = jest.mocked(spawn).mockClear();
+    let duringFence = -1;
+    await service.withTurn(route, request(), (turn) => service.execute(turn, request(), config, (send) => {
+      const before = spawned.mock.calls.length;
+      const pending = send();
+      duringFence = spawned.mock.calls.length - before;
+      return pending;
+    }));
+    expect(duringFence).toBe(1);
+    const refused = await service.withTurn(route, request(), (turn) => service.execute(turn, request(), config, () => Promise.resolve(null)));
+    expect(refused).toMatchObject({ errorCategory: 'PROVIDER_NOT_DISPATCHED', generationStarted: false });
+    expect(spawned).toHaveBeenCalledTimes(1);
+  });
+
+  it('serializes one ChatGPT account across workspaces and leaves the queue when the run is stopped', async () => {
+    const prisma = database(connection({ accountKey: 'account' }));
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = { connectionId: 'connection', account: 'account', fallbackToApi: true };
+    let finish!: () => void;
+    const first = service.withTurn(route, request(), () => new Promise<void>((resolve) => { finish = resolve; }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    jest.useFakeTimers();
+    const heartbeat = jest.fn().mockRejectedValue(new Error('stopped'));
+    const second = service.withTurn({ ...route, connectionId: 'other' }, request({ heartbeat }), (turn) => Promise.resolve(turn));
+    await jest.advanceTimersByTimeAsync(60_000);
+    await expect(second).resolves.toEqual({ ready: false, reason: 'SUBSCRIPTION_BUSY' });
+    jest.useRealTimers();
+    finish();
+    await first;
+    expect(heartbeat).toHaveBeenCalledTimes(1);
+  });
+
   it('takes only the posting work it is allowed to', async () => {
     const route = (row: Row | null, extra: Partial<AiExecutionRequest> = {}) =>
       new ChatgptSubscriptionService(database(row) as never, encryption, deployment, registry).route(request(extra));
@@ -199,11 +262,12 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
       const outcome = await h.gateway.execute(request());
       expect(outcome).toMatchObject({ result: { reply: 'api' }, operation: { provider: 'openai' } });
       expect(h.admit).toHaveBeenCalledTimes(2);
-      expect(outcome.operation.operationId).not.toBe('first');
+      expect(outcome.operation.operationId.slice(11)).toBe(fallbackOperationId(ID).slice(11));
+      expect(outcome.operation.operationId).toMatch(/^\d{4}-\d{2}-\d{2}:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     });
     it('stops without touching the API when the owner chose so', async () => {
       const h = gateway(false);
-      await expect(h.gateway.execute(request())).resolves.toMatchObject({ operation: { provider: 'chatgpt', operationId: 'first' } });
+      await expect(h.gateway.execute(request())).resolves.toMatchObject({ operation: { provider: 'chatgpt', operationId: `${new Date().toISOString().slice(0, 10)}${ID.slice(10)}` } });
       expect(h.provider.execute).not.toHaveBeenCalled();
     });
     it('does not fall back when the generation itself was stopped', async () => {
@@ -228,7 +292,7 @@ console.log('Open \\u001b[94mhttps://auth.openai.com/codex/device\\u001b[0m and 
     for (let i = 0; i < 50 && (await login.status('user')).status === 'WAITING'; i++)
       await new Promise((resolve) => setTimeout(resolve, 50));
     await expect(login.status('user')).resolves.toEqual({ status: 'CONNECTED', url: null, code: null, expiresAt: null });
-    expect(prisma.row()).toMatchObject({ kind: 'CHATGPT', hint: 'pe…@example.com · plus' });
+    expect(prisma.row()).toMatchObject({ kind: 'CHATGPT', accountKey: chatgptAccountKey(AUTH), hint: 'pe…@example.com · plus' });
     expect(JSON.stringify(prisma.row())).not.toContain('refresh-secret');
   });
 
