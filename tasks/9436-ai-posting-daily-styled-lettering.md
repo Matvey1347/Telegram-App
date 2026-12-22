@@ -4,7 +4,7 @@ title: AI Posting: «Листівки Привітання щодня» — на
 project: nexeloq
 stage: 2
 origin: owner
-status: accepting
+status: in_progress
 order: 9436
 depends: [9420]
 links: чат владельца 2026-12-21
