@@ -39,7 +39,7 @@ it("switches workspace and clears the previous workspace cache", async () => {
   await waitFor(() => expect(screen.getByTestId("workspace").textContent).toBe("one"));
   fireEvent.click(screen.getByText("Switch"));
   await waitFor(() => expect(screen.getByTestId("workspace").textContent).toBe("two"));
-  await waitFor(() => expect(client.getQueryData(["telegram-channels"])).toBeUndefined());
+  await waitFor(() => expect(client.getQueryCache().find({ queryKey: ["telegram-channels"] })).toBeUndefined());
   expect(client.getQueryData(["unrelated"])).toEqual(["preserved"]);
   expect(localStorage.getItem("selected-workspace-id")).toBe("two");
 });
