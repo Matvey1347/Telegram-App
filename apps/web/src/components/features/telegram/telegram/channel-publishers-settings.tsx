@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, ErrorState } from "@/components/ui/primitives";
-import { telegramChannelsApi, type TelegramChannelSourceAccess } from "@/lib/api";
+import {
+  telegramChannelsApi,
+  type TelegramChannelSourceAccess,
+} from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { useAuth } from "@/hooks/use-auth";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -13,9 +15,13 @@ import { telegramChannelsPermissions } from "./telegram-channels-permissions";
 export function ChannelPublishersSettings({
   channelId,
   sources,
+  draft,
+  onDraftChange: setDraft,
 }: {
   channelId: string;
   sources: TelegramChannelSourceAccess[];
+  draft: string[] | null;
+  onDraftChange: (draft: string[] | null) => void;
 }) {
   const isRussian = useOptionalI18n()?.locale === "ru";
   const { canEdit } = telegramChannelsPermissions(useAuth().workspace?.access);
@@ -25,7 +31,6 @@ export function ChannelPublishersSettings({
     .filter((bot) => bot.publishingOrder != null)
     .sort((a, b) => a.publishingOrder! - b.publishingOrder!)
     .map((bot) => bot.sourceId);
-  const [draft, setDraft] = useState<string[] | null>(null);
   const order = draft ?? saved;
   const save = useMutation({
     mutationFn: () => telegramChannelsApi.setPublishers(channelId, order),
@@ -64,18 +69,27 @@ export function ChannelPublishersSettings({
           const assigned = index >= 0;
           const name = bot.displayName;
           return (
-            <li key={bot.sourceId} className="flex flex-wrap items-center gap-2">
+            <li
+              key={bot.sourceId}
+              className="flex flex-wrap items-center gap-2"
+            >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-white">{name}</p>
                 <p className="text-xs text-neutral-400">
                   {!assigned
-                    ? isRussian ? "Без позиции" : "Unassigned"
+                    ? isRussian
+                      ? "Без позиции"
+                      : "Unassigned"
                     : index === 0
-                      ? isRussian ? "Основной" : "Primary"
+                      ? isRussian
+                        ? "Основной"
+                        : "Primary"
                       : `${isRussian ? "Резервный" : "Reserve"} ${index}`}
                   {bot.permissions.canPostMessages
                     ? null
-                    : isRussian ? " · нет права публиковать" : " · cannot post"}
+                    : isRussian
+                      ? " · нет права публиковать"
+                      : " · cannot post"}
                 </p>
               </div>
               {canEdit && index > 0 ? (
@@ -103,7 +117,13 @@ export function ChannelPublishersSettings({
                     )
                   }
                 >
-                  {assigned ? (isRussian ? "Убрать" : "Remove") : isRussian ? "Назначить" : "Assign"}
+                  {assigned
+                    ? isRussian
+                      ? "Убрать"
+                      : "Remove"
+                    : isRussian
+                      ? "Назначить"
+                      : "Assign"}
                 </Button>
               ) : null}
             </li>
@@ -112,7 +132,11 @@ export function ChannelPublishersSettings({
       </ul>
       {save.isError ? (
         <ErrorState
-          text={isRussian ? "Не удалось сохранить порядок." : "Could not save the order."}
+          text={
+            isRussian
+              ? "Не удалось сохранить порядок."
+              : "Could not save the order."
+          }
         />
       ) : null}
       {canEdit ? (

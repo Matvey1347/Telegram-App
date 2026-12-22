@@ -13,7 +13,11 @@ import { TelegramChannelPublishersService } from './telegram-channel-publishers.
 type Row = Record<string, any>;
 
 const matches = (row: Row, where: Row) =>
-  Object.entries(where).every(([key, value]) => row[key] === value);
+  Object.entries(where).every(([key, value]) =>
+    value && typeof value === 'object' && 'not' in value
+      ? row[key] !== value.not
+      : row[key] === value,
+  );
 
 function setup() {
   const access = (sourceId: string, sourceType: TelegramSourceType) => ({
@@ -31,6 +35,7 @@ function setup() {
     access('bot-c', TelegramSourceType.BOT),
     access('account', TelegramSourceType.MTPROTO),
   ];
+  const updated: string[] = [];
   const prisma: any = {
     telegramChannel: {
       findFirst: async ({ where }: Row) =>
@@ -43,6 +48,7 @@ function setup() {
         rows.filter((row) => matches(row, where)),
       updateMany: async ({ where, data }: Row) => {
         const found = rows.filter((row) => matches(row, where));
+        updated.push(...found.map((row) => row.sourceId));
         found.forEach((row) => Object.assign(row, data));
         return { count: found.length };
       },
@@ -80,10 +86,16 @@ function setup() {
     )?.sourceId;
   const order = () =>
     Object.fromEntries(rows.map((row) => [row.sourceId, row.publishingOrder]));
-  return { service, sender, order };
+  return { service, sender, order, updated };
 }
 
 describe('channel publishers order', () => {
+  it('leaves unassigned fallback bots untouched when changing assigned publishers', async () => {
+    const { service, updated } = setup();
+    await service.setOrder('user', 'channel', ['bot-b']);
+    expect(updated).not.toContain('bot-a');
+    expect(updated).not.toContain('bot-c');
+  });
   it('changes which bot publishes: primary, then reserve, then unassigned', async () => {
     const { service, sender, order } = setup();
 

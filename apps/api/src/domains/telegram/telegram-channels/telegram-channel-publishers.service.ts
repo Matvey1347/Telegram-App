@@ -30,7 +30,7 @@ export class TelegramChannelPublishersService {
     await this.prisma.$transaction(async (tx) => {
       // Cleared first: (channelId, publishingOrder) is unique.
       await tx.telegramChannelSourceAccess.updateMany({
-        where: bots,
+        where: { ...bots, publishingOrder: { not: null } },
         data: { publishingOrder: null },
       });
       for (const [index, sourceId] of botSourceIds.entries()) {
