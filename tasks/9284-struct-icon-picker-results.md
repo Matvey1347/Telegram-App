@@ -3,7 +3,7 @@ id: 9284
 title: Icon picker: IconPickerResults — шаг 2 (STRUCT-22)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10150
 depends: [9283]
 links: docs/audits/2026-12-20-structure.md STRUCT-22
