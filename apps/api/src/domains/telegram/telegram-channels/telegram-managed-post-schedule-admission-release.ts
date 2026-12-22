@@ -12,6 +12,24 @@ const IN_FLIGHT_MS = 2 * 60_000;
 /** Telegram publishes a scheduled message within seconds of its time. */
 const PUBLISH_LAG_MS = 60_000;
 
+/** One publish call's admission: `admit` takes it before the send. */
+export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
+  let running: Promise<unknown> | undefined;
+  let held = false;
+  return {
+    get held() {
+      return held;
+    },
+    async admit(admission: Promise<unknown>) {
+      running = admission;
+      await admission;
+      held = true;
+    },
+    releaseIfRefused: (error: unknown) =>
+      releaseRefusedScheduleAdmission(prisma, postId, running, held, error),
+  };
+}
+
 /** A definite non-send frees the post; an unclear outcome keeps it held. */
 export async function releaseRefusedScheduleAdmission(
   prisma: PrismaService,
