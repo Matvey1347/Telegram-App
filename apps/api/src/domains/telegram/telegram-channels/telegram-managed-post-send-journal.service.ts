@@ -449,12 +449,29 @@ export class TelegramManagedPostSendJournalService {
     const rows = await this.prisma.telegramManagedPostSendOperation.findMany({
       where: { postId, workspaceId, channelId },
       orderBy: { ordinal: 'asc' },
-      select: { status: true, retryAt: true },
+      select: {
+        status: true,
+        retryAt: true,
+        startedAt: true,
+        createdAt: true,
+      },
     });
-    if (
-      rows.some((row) => row.status === 'UNKNOWN' || row.status === 'STARTED')
-    )
-      return { state: 'UNKNOWN' as const, retryAt: null };
+    const uncertain = rows.filter(
+      (row) => row.status === 'UNKNOWN' || row.status === 'STARTED',
+    );
+    if (uncertain.length)
+      return {
+        state: 'UNKNOWN' as const,
+        retryAt: null,
+        // When the oldest unresolved send left; legacy rows lack startedAt.
+        since: new Date(
+          Math.min(
+            ...uncertain.map((row) =>
+              (row.startedAt ?? row.createdAt).getTime(),
+            ),
+          ),
+        ),
+      };
     if (
       rows.some(
         (row) => row.status === 'BLOCKED' || row.status === 'SENDER_REFUSED',

@@ -1,3 +1,4 @@
+import type { AiPostingMode } from '@telegram-system/shared';
 import { isUnletteredPostcard, matchesEmbeddedPostcardGreeting, postcardImageSize, postcardReviewInstruction, usesEmbeddedPostcardGreeting, type PostcardLettering } from './telegram-ai-posting-postcard';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { BadGatewayException, HttpException, Injectable, Optional } from '@nestjs/common';
@@ -115,7 +116,7 @@ type ImageRequest = {
     autopilotRunId?: string;
     publicationIndex?: number;
     attempt?: number;
-    postingMode: 'TEST' | 'AUTOMATIC';
+    postingMode: AiPostingMode;
     dailyBudget?: string | null;
     monthlyBudget?: string | null;
   };

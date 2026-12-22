@@ -1,6 +1,11 @@
 import type { ResolvedEmoji } from "./resolved-emoji";
 import type { AiCategory, AiProvider } from "./ai-configuration";
 export const AI_OPERATION_STATUSES = ["RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN", "RECONCILED"] as const;
+/** MANUAL: drafts a person ordered for the channel queue. TEST: settings checks and analysis. */
+export const AI_POSTING_MODES = ["MANUAL", "AUTOMATIC", "TEST"] as const;
+export type AiPostingMode = (typeof AI_POSTING_MODES)[number];
+/** Spend breakdown: receipts of a local stand are LOCAL whatever mode they ran in. */
+export type AiPostingUsageMode = AiPostingMode | "LOCAL" | "OTHER";
 export type AiOperationStatus = (typeof AI_OPERATION_STATUSES)[number];
 export type AiPricingStatus = "PRICED" | "UNKNOWN" | "UNPRICED" | "NOT_SENT" | "MANUAL";
 export type AiUsageFilter = {
@@ -20,7 +25,7 @@ export type AiOperationView = AiTokenUsage & {
   pricingVersion: string | null; pricingEffectiveAt: string | null; businessObjectId: string | null;
   aiPostingChannelId: string | null; aiPostingTestRunId: string | null;
   aiPostingAutopilotRunId: string | null; aiPostingPublicationIndex: number | null;
-  aiPostingAttempt: number | null; aiPostingMode: "TEST" | "AUTOMATIC" | null;
+  aiPostingAttempt: number | null; aiPostingMode: AiPostingMode | null;
   aiPostingManagedPostId: string | null;
 };
 export type AiUsageTotals = {
@@ -34,7 +39,7 @@ export type AiBudgetBalance = {
   limit: string | null; spent: string; reserved: string; remaining: string | null; warning: boolean; exhausted: boolean;
 };
 type AiPostingUsage = Pick<AiUsageTotals, "requests" | "knownCost" | "unpricedRequests"> & {
-  mode: "TEST" | "AUTOMATIC" | "OTHER";
+  mode: AiPostingUsageMode;
 };
 export type AiUsageDashboard = {
   workspaceId: string; currency: "USD"; from: string; to: string; asOf: string;
@@ -49,6 +54,8 @@ export type AiUsageDashboard = {
   byPostingMode?: AiPostingUsage[];
   byPostingChannel?: Array<AiPostingUsage & { channelId: string; title: string; iconPresentation?: ResolvedEmoji | null }>;
   budgets: AiBudgetBalance[]; pendingRequests: number; unresolvedRequests: number;
+  /** Money held in the selected period for requests whose price the provider never confirmed; not in knownCost. */
+  unconfirmed?: { requests: number; reservedCost: string };
 };
 export type AiOperationsPage = { items: AiOperationView[]; nextCursor: string | null; hasMore: boolean };
 
