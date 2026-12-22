@@ -29,10 +29,11 @@ export function AccountModal({ open, initial, currencies, onClose, onSubmit, sav
     <FormField label="Member"><MemberSelect value={watch("assignedMemberId")} onChange={(value) => setValue("assignedMemberId", value || null)} defaultToCurrent={!initial} /></FormField>
     <FormField label="Currency"><CurrencySelect value={watch("currency")} currencies={currencies} onChange={(value) => setValue("currency", value)} /></FormField>
     <FormField label={initial ? "Add opening investment" : "Opening investment"}>
-      <Input
+      <CurrencyAmountInput
         type="number"
         min="0"
         step="0.01"
+        currency={watch("currency")}
         {...register("initialBalance", { valueAsNumber: true })}
       />
     </FormField>

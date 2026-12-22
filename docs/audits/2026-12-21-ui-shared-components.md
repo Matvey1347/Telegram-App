@@ -44,11 +44,6 @@ confirms each field.
 <!-- audit-table:start -->
 | File | What is wrong | Lines | Shared replacement | Priority |
 | --- | --- | --- | --- | --- |
-| `apps/web/src/components/features/finance/internal/finance-overview-modals.tsx` | native number input ×1 | 32 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
-| `apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-bulk-expense-controls.tsx` | native number input ×1 | 61 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
-| `apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-folder-detail-modal.tsx` | native number input ×1 | 71 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
-| `apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-participants-editor.tsx` | native number input ×1 | 268 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
-| `apps/web/src/components/features/workspace/workspace-member-finance.tsx` | native number input ×1 | 311 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
 | `apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-participants-editor.tsx` | entity Select without option icons ×1 | 174 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/ad-campaign-tracking-page.tsx` | entity Select without option icons ×1 | 157 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx` | entity Select without option icons ×1 | 435 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
