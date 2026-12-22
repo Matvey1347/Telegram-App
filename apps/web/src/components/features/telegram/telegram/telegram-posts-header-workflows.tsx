@@ -1,6 +1,6 @@
 "use client";
 
-import { Upload } from "lucide-react";
+import { CalendarDays, Upload } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
 import { Button, CustomSelect, PageHeader } from "@/components/ui/primitives";
@@ -62,6 +62,14 @@ export function TelegramPostsHeaderWorkflows({
                     onClick={() => onImportModeChange("unified")}
                   >
                     <Upload size={17} /> {t("common.import")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="h-[42px] shrink-0"
+                    onClick={() => onImportModeChange("calendar")}
+                  >
+                    <CalendarDays size={17} /> {t("telegram.posts.tabs.calendar")}
                   </Button>
                 </>
               ) : null}
