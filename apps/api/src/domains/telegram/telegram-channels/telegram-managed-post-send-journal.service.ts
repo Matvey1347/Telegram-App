@@ -328,7 +328,10 @@ export class TelegramManagedPostSendJournalService {
             ? 'SENDER_REFUSED'
             : 'BLOCKED',
         errorCode: error.errorCode ?? null,
-        retryAt: retryable ? new Date(Date.now() + seconds * 1000) : null,
+        // Nothing was sent: the next dispatcher pass may retry, no added delay.
+        retryAt: retryable
+          ? new Date(Date.now() + (error.notSent ? 0 : seconds * 1000))
+          : null,
       },
     });
   }

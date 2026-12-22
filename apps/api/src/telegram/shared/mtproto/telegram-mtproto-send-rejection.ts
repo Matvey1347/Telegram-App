@@ -6,7 +6,6 @@ type QueuedRequest = { request: object; promise: Promise<unknown> };
 type Sender = { addStateToQueue: (state: QueuedRequest) => void };
 export type TelegramSendProgress = { started: boolean; accepted: boolean };
 
-const PRE_SEND_RETRY_SECONDS = 30;
 const watched = new WeakSet<Sender>();
 const uncertainRequests = new WeakSet<object>();
 /** Refusals of a request whose earlier attempt may have been executed. */
@@ -33,7 +32,17 @@ function rpcRefusalCode(error: unknown) {
  * traffic stay unchanged.
  */
 export function watchTelegramSendAttempts(client: TelegramClient) {
-  const sender = (client as unknown as { _sender?: Sender })._sender;
+  const current = () => (client as unknown as { _sender?: Sender })._sender;
+  const sender = current();
+  observeSender(sender);
+  /** A DC switch replaces the sender: its attempts were not observed. */
+  return (error: unknown) => {
+    if (current() !== sender && error instanceof Error)
+      unprovenRefusals.add(error);
+  };
+}
+
+function observeSender(sender: Sender | undefined) {
   if (!sender || watched.has(sender)) return;
   watched.add(sender);
   const queue = sender.addStateToQueue;
@@ -67,11 +76,10 @@ export function classifyTelegramSendFailure(
     });
   if (code !== null)
     return Object.assign(error, { explicitRejected: true, errorCode: code });
-  // Nothing was sent (connection, media, cancellation): safe to try again.
+  // Nothing was sent (connection, media, cancellation): safe to try again at once.
   return Object.assign(error, {
     explicitRejected: true,
     notSent: true,
     errorCode: 408,
-    retryAfterSeconds: PRE_SEND_RETRY_SECONDS,
   });
 }

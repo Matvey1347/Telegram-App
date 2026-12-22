@@ -54,7 +54,6 @@ describe('MTProto publication failure classification', () => {
       explicitRejected: true,
       notSent: true,
       errorCode: 408,
-      retryAfterSeconds: 30,
     });
     expect(h.sendText).not.toHaveBeenCalled();
   });
@@ -116,6 +115,57 @@ describe('MTProto publication failure classification', () => {
       .mockRejectedValueOnce(rpc('CHAT_WRITE_FORBIDDEN', 403));
     expect((await h.publish()).explicitRejected).toBeUndefined();
   });
+
+  it('counts a part as accepted even when its message ID is not mapped', async () => {
+    const h = harness(['first', 'second']);
+    h.sendText
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(rpc('CHAT_WRITE_FORBIDDEN', 403));
+    expect((await h.publish()).explicitRejected).toBeUndefined();
+  });
+
+  it('distrusts a refusal from a sender that replaced the observed one', async () => {
+    const answering = (...answers: [string, number][]) => ({
+      addStateToQueue(state: {
+        request: unknown;
+        reject: (error: unknown) => void;
+      }) {
+        const [errorMessage, errorCode] = answers.shift()!;
+        state.reject(
+          RPCMessageToError(
+            { errorMessage, errorCode } as never,
+            state.request as never,
+          ),
+        );
+      },
+    });
+    const h = harness();
+    Object.assign(h.client, {
+      _sender: answering(['RPC_CALL_FAIL', 500], ['USER_MIGRATE_2', 303]),
+      _switchDC: jest.fn(() => {
+        Object.assign(h.client, {
+          _sender: answering(['CHAT_WRITE_FORBIDDEN', 403]),
+        });
+        return Promise.resolve();
+      }),
+      _connectedDeferred: { promise: Promise.resolve() },
+      _requestRetries: 5,
+      _log: { warn: jest.fn(), info: jest.fn() },
+      getInputEntity: (peer: unknown) => Promise.resolve(peer),
+    });
+    h.sendText.mockImplementation((client: TelegramClient) =>
+      invoke(
+        client,
+        new Api.messages.SendMessage({
+          peer: new Api.InputPeerSelf(),
+          message: 'x',
+        }),
+      ),
+    );
+    const error = await h.publish();
+    expect(error.errorMessage).toBe('CHAT_WRITE_FORBIDDEN');
+    expect(error.explicitRejected).toBeUndefined();
+  }, 10_000);
 
   // Runs the installed library's own retry loop: it repeats a send by itself.
   it.each([

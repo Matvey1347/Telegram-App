@@ -79,10 +79,11 @@ can reset only definite rejected operations in its workspace/channel.
 
 MTProto `publishPost` tells these apart itself. Before the first change on
 Telegram every failure is a rejection (RPC 400/401/403 keep their code, FLOOD_WAIT
-becomes 429; connection, media and cancellation failures retry after 30 s, at most
-5 attempts, then BLOCKED). After it, only an RPC 400/401/403/420 with no accepted
-part is definite. `RANDOM_ID_DUPLICATE`, and any refusal that follows a hidden
-library retry after a server error, stay UNKNOWN.
+becomes 429; connection, media and cancellation failures may retry on the next dispatcher
+pass without an added delay, at most 5 attempts, then BLOCKED). After it, only an RPC 400/401/403/420 with no accepted
+part is definite. `RANDOM_ID_DUPLICATE`, any refusal that follows a hidden
+library retry after a server error, and any refusal after the sender was replaced
+(DC switch) stay UNKNOWN.
 
 For ordinary posts, replace a native schedule only under its scoped claim and
 through the original sender. Check the stored channel, IDs, content and prior

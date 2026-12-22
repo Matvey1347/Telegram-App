@@ -257,7 +257,6 @@ describe('Managed post failures before the first send', () => {
       explicitRejected: true,
       notSent: true,
       errorCode: 408,
-      retryAfterSeconds: 30,
     });
 
   function retrySetup(attemptCount: number) {
@@ -274,7 +273,7 @@ describe('Managed post failures before the first send', () => {
     return context;
   }
 
-  it('retries later and sends once, without duplicating an accepted retry', async () => {
+  it('retries without a delay and sends once, without duplicating an accepted retry', async () => {
     const { service, input, current } = retrySetup(1);
     const call = jest
       .fn()
@@ -285,10 +284,7 @@ describe('Managed post failures before the first send', () => {
 
     await expect(run()).rejects.toThrow('media download failed');
     expect(current()).toMatchObject({ status: 'REJECTED', errorCode: 408 });
-    expect(current().retryAt).toBeInstanceOf(Date);
-    await expect(run()).rejects.toThrow('not due');
-
-    current().retryAt = new Date(0);
+    expect(current().retryAt.getTime()).toBeLessThanOrEqual(Date.now());
     await expect(run()).resolves.toEqual(['123']);
     await expect(run()).resolves.toEqual(['123']);
     expect(call).toHaveBeenCalledTimes(2);

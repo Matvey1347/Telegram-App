@@ -100,7 +100,7 @@ export function publishTelegramPost(
     create: (signal) => deps.create(params, signal),
     close: deps.close,
     run: async (client, checkpoint) => {
-      watchTelegramSendAttempts(client);
+      const settleAttempts = watchTelegramSendAttempts(client);
       const resolved = params.channel
         ? await deps.resolve(client, params.channel)
         : null;
@@ -284,12 +284,14 @@ export function publishTelegramPost(
             checkpoint();
             progress.started = true;
             const message = await deps.sendText(client, entity, part, schedule);
-            progress.accepted ||= Boolean(message);
+            // null: an empty part, nothing was requested. An unmapped ID is still sent.
+            progress.accepted ||= message !== null;
             if (message?.id != null) messageIds.push(String(message.id));
           }
         }
         return messageIds;
       } catch (error) {
+        settleAttempts(error);
         if (schedule && messageIds.length) {
           try {
             checkpoint();
