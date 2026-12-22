@@ -4,10 +4,10 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
+import { TelegramBotProfileApi } from './telegram-bot-profile-api';
 
 import {
   TelegramBotApiError,
-  getTelegramProfileImageUrl,
   type TelegramApiResponse,
   type TelegramBotApiErrorKind,
   type TelegramBotApiRejection,
@@ -29,92 +29,34 @@ export type {
 
 @Injectable()
 export class TelegramBotApiClient {
+  private readonly profile = new TelegramBotProfileApi({
+    call: (...args) => this.call(...args),
+    callForm: (...args) => this.callForm(...args),
+  });
+
   async getMe(token: string) {
-    return this.call<{
-      id: number;
-      username?: string;
-      first_name?: string;
-      last_name?: string;
-    }>(token, 'getMe', {}, 'GET');
+    return this.profile.getMe(token);
   }
-
   async getMyName(token: string) {
-    return this.call<{ name?: string }>(token, 'getMyName', {}, 'GET');
+    return this.profile.getMyName(token);
   }
-
   async getChat(token: string, chatId: string) {
-    return this.call<{ photo?: { small_file_id?: string } }>(token, 'getChat', { chat_id: chatId });
+    return this.profile.getChat(token, chatId);
   }
-
   async setMyName(token: string, name: string) {
-    return this.call<boolean>(token, 'setMyName', { name });
+    return this.profile.setMyName(token, name);
   }
-
   async setMyDescription(token: string, description: string) {
-    return this.call<boolean>(token, 'setMyDescription', { description });
+    return this.profile.setMyDescription(token, description);
   }
-
   async getUserProfilePhotos(token: string, userId: string) {
-    return this.call<{
-      total_count?: number;
-      photos?: Array<
-        Array<{ file_id: string; width?: number; height?: number }>
-      >;
-    }>(
-      token,
-      'getUserProfilePhotos',
-      { user_id: userId, offset: 0, limit: 1 },
-      'GET',
-    );
+    return this.profile.getUserProfilePhotos(token, userId);
   }
-
   async setMyProfilePhoto(token: string, jpeg: Buffer) {
-    const form = new FormData();
-    form.append(
-      'photo',
-      JSON.stringify({ type: 'static', photo: 'attach://profile_photo' }),
-    );
-    form.append(
-      'profile_photo',
-      new Blob([Uint8Array.from(jpeg)], { type: 'image/jpeg' }),
-      'profile-photo.jpg',
-    );
-    return this.callForm<boolean>(token, 'setMyProfilePhoto', form);
+    return this.profile.setMyProfilePhoto(token, jpeg);
   }
-
-  /**
-   * Bot API does not consistently return a bot's own BotFather profile photo.
-   * Read the current public Telegram profile preview as a bounded dashboard
-   * fallback; updates remain owned by BotFather/Telegram.
-   */
   async downloadUsernameProfilePhoto(username: string) {
-    assertTelegramTransportEnabled();
-    const normalizedUsername = username.replace(/^@/, '').trim();
-    if (!/^[a-zA-Z0-9_]{5,32}$/.test(normalizedUsername)) return null;
-    const profileResponse = await fetch(
-      `https://t.me/${encodeURIComponent(normalizedUsername)}`,
-      { signal: AbortSignal.timeout(15_000) },
-    );
-    if (!profileResponse.ok) return null;
-
-    const imageUrl = getTelegramProfileImageUrl(await profileResponse.text());
-    if (!imageUrl) return null;
-
-    const response = await fetch(imageUrl, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (
-      !response.ok ||
-      !response.headers.get('content-type')?.startsWith('image/')
-    ) {
-      return null;
-    }
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > 5 * 1024 * 1024) return null;
-    return {
-      bytes,
-      contentType: response.headers.get('content-type') || 'image/jpeg',
-    };
+    return this.profile.downloadUsernameProfilePhoto(username);
   }
 
   async getChatMember(token: string, chatId: string, userId: string) {
