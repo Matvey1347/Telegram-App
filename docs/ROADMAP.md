@@ -417,7 +417,7 @@
 | 9287 | Nexeloq | 2 | Query keys: growth-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | 9286 |
 | 9288 | Nexeloq | 2 | Toast: mapOperationToastItems — шаг 1 (STRUCT-26) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-26 | — |
 | 9289 | Nexeloq | 2 | Toast: хук useOperationEntries — шаг 2 (STRUCT-26) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-26 | 9288 |
-| 9290 | Nexeloq | 2 | DTO каналов: channel.dto (STRUCT-14) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-14 | — |
+| 9290 | Nexeloq | 2 | DTO каналов: channel.dto (STRUCT-14) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-14 | — |
 | 9291 | Nexeloq | 2 | DTO каналов: post-group.dto (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | 9290 |
 | 9292 | Nexeloq | 2 | Каталог каналов: list mapper (STRUCT-20) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-20 | — |
 | 9293 | Nexeloq | 2 | Каталог каналов: ListService (DI) (STRUCT-20) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-20 | 9292 |
