@@ -10,7 +10,16 @@ const api = vi.hoisted(() => ({
   setEnabled: vi.fn(),
   remove: vi.fn(),
 }));
-vi.mock("@/lib/features/operations/ai-api", () => ({ aiConnectionsApi: api }));
+const chat = vi.hoisted(() => ({
+  update: vi.fn(),
+  remove: vi.fn(),
+  loginStatus: vi.fn(),
+  startLogin: vi.fn(),
+  cancelLogin: vi.fn(),
+}));
+vi.mock("@/lib/features/operations/ai-api", () => ({ aiConnectionsApi: api, aiSubscriptionApi: chat }));
+const codeShown = { status: "WAITING", url: "https://auth.openai.com/codex/device", code: "ABCD-12345", expiresAt: null };
+const noLogin = { status: "NONE", url: null, code: null, expiresAt: null };
 
 const view = (
   status: AiProviderConnections["connections"][number]["status"],
@@ -46,7 +55,10 @@ const show = (client = new QueryClient()) =>
   );
 
 describe("AI connections", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    chat.loginStatus.mockResolvedValue(noLogin);
+  });
 
   it("saves a key, clears the field and shows only the masked ending", async () => {
     api.list.mockResolvedValue(view("NOT_CONNECTED"));
@@ -103,5 +115,67 @@ describe("AI connections", () => {
     show();
     await screen.findByText("Connected · …WXYZ");
     expect(screen.queryByRole("button")).toBeNull();
+    expect(chat.loginStatus).not.toHaveBeenCalled();
+  });
+
+  it("connects ChatGPT with a one-time code and loads the account when OpenAI confirms", async () => {
+    api.list.mockResolvedValueOnce(view("CONNECTED"));
+    const connected = view("CONNECTED");
+    connected.subscription = { ...connected.subscription, status: "CONNECTED", hint: "pe…@example.com · plus" };
+    api.list.mockResolvedValue(connected);
+    chat.startLogin.mockImplementation(async () => {
+      chat.loginStatus.mockResolvedValue(codeShown);
+      return codeShown;
+    });
+    const client = new QueryClient();
+    show(client);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect ChatGPT" }));
+    expect(await screen.findByText("ABCD-12345")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open the OpenAI sign-in page" })).toHaveAttribute("href", "https://auth.openai.com/codex/device");
+    chat.loginStatus.mockResolvedValue({ ...noLogin, status: "CONNECTED" });
+    await client.refetchQueries({ queryKey: ["ai"], type: "active" }).catch(() => undefined);
+    expect(await screen.findByText("Connected · pe…@example.com · plus", undefined, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByText("ABCD-12345")).toBeNull();
+  });
+
+  it("keeps no one-time code after leaving the screen", async () => {
+    api.list.mockResolvedValue(view("CONNECTED"));
+    chat.loginStatus.mockResolvedValue(codeShown);
+    const client = new QueryClient();
+    const { unmount } = show(client);
+    expect(await screen.findByText("ABCD-12345")).toBeVisible();
+    unmount();
+    await waitFor(() => expect(JSON.stringify(client.getQueryCache().getAll().map(({ state }) => state.data))).not.toContain("ABCD-12345"));
+  });
+
+  it("keeps no code when the answer comes after the screen is left", async () => {
+    api.list.mockResolvedValue(view("CONNECTED"));
+    let answer!: (value: unknown) => void;
+    chat.startLogin.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const client = new QueryClient();
+    const { unmount } = show(client);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect ChatGPT" }));
+    await waitFor(() => expect(chat.startLogin).toHaveBeenCalled());
+    unmount();
+    chat.loginStatus.mockClear().mockResolvedValue(codeShown);
+    answer(codeShown);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    const kept = [...client.getQueryCache().getAll(), ...client.getMutationCache().getAll()].map(({ state }) => state);
+    expect(JSON.stringify(kept)).not.toContain("ABCD-12345");
+    expect(chat.loginStatus).not.toHaveBeenCalled();
+  });
+
+  it("saves what the subscription does and what happens at the limit", async () => {
+    const connected = view("CONNECTED");
+    connected.subscription = { ...connected.subscription, status: "CONNECTED", limitedUntil: "2026-12-22T20:00:00.000Z" };
+    api.list.mockResolvedValue(connected);
+    chat.update.mockResolvedValue(connected);
+    show();
+    expect(await screen.findByText(/The plan limit is reached/)).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Texts, plans and checks" }));
+    await waitFor(() => expect(chat.update).toHaveBeenCalledWith({ useForText: false }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Stop and show the error" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("radio", { name: "Stop and show the error" }));
+    await waitFor(() => expect(chat.update).toHaveBeenCalledWith({ fallbackToApi: false }));
   });
 });

@@ -8,6 +8,8 @@ import type {
   AiOperationView,
   AiProviderConnections,
   AiReconciliationInput,
+  AiSubscriptionLogin,
+  AiSubscriptionSettings,
   AiUsageDashboard,
   AiUsageFilter,
   AiWorkspaceConfigurationPatch,
@@ -60,6 +62,20 @@ export const aiConnectionsApi = {
     ).data,
   remove: async (kind: AiApiKeyKind) =>
     (await api.delete<AiProviderConnections>(`${connectionsUrl}/${kind}`, silentFeedbackConfig)).data,
+};
+
+const subscriptionUrl = "/operations/ai/subscription";
+export const aiSubscriptionApi = {
+  update: async (settings: AiSubscriptionSettings) =>
+    (await api.patch<AiProviderConnections>(subscriptionUrl, settings, silentFeedbackConfig)).data,
+  remove: async () =>
+    (await api.delete<AiProviderConnections>(subscriptionUrl, silentFeedbackConfig)).data,
+  loginStatus: async () =>
+    (await api.get<AiSubscriptionLogin>(`${subscriptionUrl}/login`, silentFeedbackConfig)).data,
+  startLogin: async () =>
+    (await api.post<AiSubscriptionLogin>(`${subscriptionUrl}/login`, undefined, silentFeedbackConfig)).data,
+  cancelLogin: async () =>
+    (await api.delete<AiSubscriptionLogin>(`${subscriptionUrl}/login`, silentFeedbackConfig)).data,
 };
 
 export const aiApi = {

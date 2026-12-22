@@ -97,6 +97,7 @@ export async function regenerateTestRunText(
     operationId: result.operation.operationId,
     category: result.operation.category,
     model: result.operation.model,
+    provider: result.operation.provider,
     status: result.operation.status,
     actualCost: result.operation.actualCost,
     pricingStatus: result.operation.pricingStatus,

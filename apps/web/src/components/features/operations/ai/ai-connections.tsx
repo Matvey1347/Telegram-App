@@ -11,6 +11,7 @@ import { apiErrorMessage } from "@/lib/http/api-client";
 import { aiConnectionsApi } from "@/lib/features/operations/ai-api";
 import { aiKeys, aiQueryPolicy } from "@/lib/features/operations/ai-query-keys";
 import { useAiText } from "./ai-copy";
+import { AiSubscriptionCard } from "./ai-subscription-card";
 
 const STATUS = {
   CONNECTED: "Connected",
@@ -43,6 +44,11 @@ export function AiConnectionsPanel({ workspaceId }: { workspaceId: string }) {
     );
   return (
     <div className="space-y-4">
+      <AiSubscriptionCard
+        workspaceId={workspaceId}
+        subscription={query.data.subscription}
+        canManage={query.data.canManage}
+      />
       {query.data.connections.map((connection) => (
         <OpenAiKeyCard
           key={connection.kind}
