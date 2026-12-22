@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -29,11 +29,11 @@ test("accepts backlog tasks", () => {
   assert.equal(parseTask(task({ status: "backlog" })).status, "backlog");
 });
 
-test("repository tasks load and the roadmap table is in sync", () => {
+test("repository tasks load and the generated table is not committed", () => {
   const tasks = loadTasks();
   assert.ok(tasks.some((t) => t.project === "groshly"));
   const roadmap = readFileSync(new URL("../../docs/ROADMAP.md", import.meta.url), "utf8");
-  assert.equal(syncRoadmap(roadmap, tasks), roadmap);
+  assert.ok(!roadmap.includes("tasks:table:start"), "status PRs would conflict on a committed table");
 });
 
 test("digest counts per project and per stage", () => {

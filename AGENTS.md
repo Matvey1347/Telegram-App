@@ -39,7 +39,7 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
 
 ## How work flows
 
-- Queue: `tasks/*.md`; table `node tools/agents/progress.mjs roadmap`; rules
+- Queue: `tasks/*.md`; table `node tools/agents/progress.mjs roadmap --print`; rules
   `docs/agents/PROGRESS_AND_USAGE.md`. Find or add the task before starting.
 - Agents: `docs/agents/MULTI_AGENT.md`. Launch executors only through
   `node tools/agents/delegate.mjs run`; the LaunchAgent dispatcher
