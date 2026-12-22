@@ -5,9 +5,9 @@
 
 ## 1. Задачи: один файл на задачу
 
-Источник правды: `tasks/<id>-<slug>.md`. Таблица в `docs/ROADMAP.md`
-генерируется из них (`node tools/agents/progress.mjs roadmap`), CI проверяет
-синхронность (`roadmap --check`). Описания и сценарии приёмки остаются в
+Источник правды: `tasks/<id>-<slug>.md`. Таблица статусов не хранится в репозитории
+(статусные PR конфликтовали на ней): `node tools/agents/progress.mjs roadmap --print`.
+CI проверяет карточки (`roadmap --check`). Описания и сценарии приёмки остаются в
 `docs/ROADMAP.md`.
 
 ```yaml
