@@ -4,7 +4,7 @@ title: Premium emoji in organic Bot API publication reports
 project: nexeloq
 stage: 1
 origin: owner
-status: in_progress
+status: accepting
 order: 9470
 depends: []
 links: issue #1402
