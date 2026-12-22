@@ -3,7 +3,7 @@ id: 9291
 title: DTO каналов: post-group.dto (STRUCT-14)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10220
 depends: [9290]
 links: docs/audits/2026-12-20-structure.md STRUCT-14

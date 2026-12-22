@@ -3,6 +3,12 @@ import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { AiModelRegistry } from './ai-model-registry';
 import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiProvider } from './ai-provider';
+import { AiProviderConnectionController } from './ai-provider-connection.controller';
+import { AiProviderConnectionService } from './ai-provider-connection.service';
+import { AiProviderCredentials } from './ai-provider-credentials.service';
+import { ChatgptLoginService } from './chatgpt-login.service';
+import { ChatgptSubscriptionController } from './chatgpt-subscription.controller';
+import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
 import { AiAdmissionService } from './ai-admission.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { AiGateway } from './ai-gateway';
@@ -21,6 +27,8 @@ import { McpReadersService } from './mcp-readers.service';
 
 @Module({
   controllers: [
+    AiProviderConnectionController,
+    ChatgptSubscriptionController,
     AiUsageController,
     ContentAgentController,
     McpController,
@@ -31,6 +39,10 @@ import { McpReadersService } from './mcp-readers.service';
     AiModelRegistry,
     AiLocalConcurrency,
     AiProvider,
+    AiProviderCredentials,
+    AiProviderConnectionService,
+    ChatgptSubscriptionService,
+    ChatgptLoginService,
     AiAdmissionService,
     AiSettlementService,
     AiGateway,
