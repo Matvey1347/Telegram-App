@@ -3,7 +3,7 @@ id: 9303
 title: Ad-sales контракт: availability/slots (STRUCT-05)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10340
 depends: [9302]
 links: docs/audits/2026-12-20-structure.md STRUCT-05

@@ -3,7 +3,7 @@ id: 9332
 title: Managed post publication: ManagedPostCancellationService (STRUCT-09)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 12030
 depends: [9331]
 links: docs/audits/2026-12-20-structure.md STRUCT-09
@@ -32,3 +32,5 @@ estimate: 3
 на временной БД 735 тестов, typecheck, eslint, `architecture:check`.
 Для done (прод-приёмка, класс публикации): в workspace Test запланировать пост,
 вернуть в черновик, убедиться, что в Telegram очереди его нет, удалить.
+
+проверено: 2026-12-22 18:56 UTC, версия e5e92345909e7a5c78e9cd305adb5dfd9c30f841 (API; web 3dc81fcc), workspace Test под Test Agent, канал «Test 2», через API прода: пост A запланирован (в очереди Telegram id 121), возвращён в черновик (очередь пуста, DRAFT, ревизия before_return_to_draft, повторный возврат даёт TELEGRAM_POST_NOT_SCHEDULED), удалён; пост B запланирован (id 122) и удалён из SCHEDULED (очередь пуста). Оба поста после удаления 404, маркера ZZ-9332 нет. Ветка onlyIfMissing на проде не проверялась.
