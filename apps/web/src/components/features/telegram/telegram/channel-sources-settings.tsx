@@ -11,6 +11,7 @@ import {
   ToggleRow,
   Button,
 } from "@/components/ui/primitives";
+import { ChannelPublishersSettings } from "./channel-publishers-settings";
 import { ChannelPostSyncLimitField } from "./channel-post-sync-limit-field";
 import { TelegramSourceAvatar } from "./telegram-source-avatar";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -218,6 +219,12 @@ export function ChannelSourcesSettings({
       !sources.isError &&
       !sources.data?.sources.length ? (
         <EmptyState text="No connected sources yet." />
+      ) : null}
+      {sources.data ? (
+        <ChannelPublishersSettings
+          channelId={channel.id}
+          sources={sources.data.sources}
+        />
       ) : null}
       <div className="grid gap-2 sm:grid-cols-2">
         {sources.data?.sources.map((source) => (
