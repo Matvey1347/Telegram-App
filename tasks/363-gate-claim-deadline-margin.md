@@ -4,7 +4,7 @@ title: Публикация: запас срока claim относительн�
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 363
 depends: [362]
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-08
@@ -36,3 +36,9 @@ estimate: 1
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Проверено 2026-12-22 (локально, до мержа)
+
+- Claim = дедлайн отправки 30 с + 10 с; регрессия в `telegram-managed-post-delivery-dispatcher.service.spec.ts` (медленная запись claim).
+- Ручной прогон на одноразовой БД `localhost:5433` с отключённой отправкой: claim 40009 мс, повторный захват отклонён, после дедлайна FAILED и claim снят; записи `ZZ-363-2026-12-22` удалены, БД удалена.
+- Осталось после деплоя: `version` из `/api/health` содержит коммит PR, приложение открывается.

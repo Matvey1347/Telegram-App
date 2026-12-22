@@ -3,7 +3,7 @@ id: 157
 title: Богдан (со-владелец): проверить полный доступ владельца к публикации, сделке и ВП
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 0
 depends: []
 links: слова владельца 2026-12-15; docs/agents/OWNER_WISHES.md
@@ -23,3 +23,7 @@ estimate: 3
 ### Приёмка — 2026-12-20
 
 Проверка ролей без записи на проде: пробелы 9157, 9158, 9159, 9160 закрыты и имеют статус done (PR #602, #595, #603, #597). Версия деплоя 2026-12-20 16:30 UTC: api, www и groshly health = 9cddd5fc16885cb88495f2ecc705901e21231f0c; www и groshly открываются (HTTP 200). Локально (одноразовая PostgreSQL 17 вне репо, схема через db push плюс CHECK из миграций, после прогона остановлена и удалена): workspace-roles, workspace-authorization, publication-write-authorization, ai-posting-write-authorization, user-accounts.authorization, ad-sales-http-authorization зелёные (57 наборов). Вход Bodia и запись на проде не выполнялись (нужна авторизованная сессия Bodia и тестовый канал); права owner определяются ролью участника.
+
+## Приёмка — 2026-12-22 (дожим старых задач)
+
+Прод, workspace Test, API 0f97a7b4. Bodia временно добавлен в Test как owner (пароль не менялся). Под Bodia без ошибок доступа: пост создан и опубликован (cmxz6t1ou000x0cnrdw9q2yhd); ВП запланирована, перенесена и опубликована сейчас (cps1958a615ff1f28a60ff598); сделка прошла reserve → confirm → schedule → attach → delete (cmxz72eps00c30cnryvia3zv3). Посты и сделки удалены, сообщения в Telegram проверены как удалённые, Bodia убран из Test.
