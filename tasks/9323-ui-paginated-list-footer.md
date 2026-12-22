@@ -3,7 +3,7 @@ id: 9323
 title: Общий компонент PaginatedListFooter (UI-3)
 project: nexeloq
 stage: 2
-status: queued
+status: done
 order: 10490
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -19,3 +19,18 @@ estimate: 2
 Один PR ≤300 handwritten строк, поведение не меняется, тест до и после, регрессионный тест; сначала characterization test, потом перенос (tdd).
 
 Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
+
+## Результат (2026-12-22, закрыто без кода)
+
+Сравнение двух мест: оба уже используют общий `components/ui/pagination.tsx`
+(`Pagination`) с идентичным набором пропсов (`page, pageSize, totalItems,
+totalPages, hasNextPage, hasPreviousPage, onPageChange, onPageSizeChange,
+loading`); клавиатура, aria (`nav`, `aria-current`, `aria-live`), мобильная
+вёрстка (`sm:hidden` «Page X of Y»), состояния loading/disabled и скрытие при
+одной странице живут в самом примитиве. Различается только источник данных
+(пропс `pagination` против `clientsQuery.data.pagination`) и обработчик
+смены размера (клиенты сбрасывают `page=1`) — это владение состоянием
+фичи, а не футера. Отдельный `PaginatedListFooter` дал бы лишь обёртку над
+спредом ~8 строк без новой семантики; расширение `Pagination` объектом
+`pagination` затронуло бы публичные пропсы 13 потребителей ради ~16 строк.
+Семантика (в т.ч. cursor) не меняется; код не правился, PR не нужен.
