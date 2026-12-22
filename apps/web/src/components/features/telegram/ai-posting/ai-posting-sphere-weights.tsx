@@ -1,4 +1,5 @@
-import { FormField, Input } from "@/components/ui/primitives";
+import { FormField } from "@/components/ui/primitives";
+import { IntegerInput } from "@/components/ui/integer-input";
 import type { AiPostingSphere } from "./ai-posting-content-model";
 
 export function AiPostingSphereWeights({ spheres, weights, onChange }: {
@@ -15,10 +16,10 @@ export function AiPostingSphereWeights({ spheres, weights, onChange }: {
     </p>
     <div className="grid gap-2 sm:grid-cols-2">
       {roots.map(({ id, name }) => <FormField key={id} label={name}>
-        <Input type="number" min={0} max={100} step={1} value={weights[id] ?? ""}
+        <IntegerInput min={0} max={100} value={weights[id] ?? ""}
           onChange={(event) => {
             const next = { ...weights };
-            const value = event.currentTarget.valueAsNumber;
+            const value = Number(event.currentTarget.value);
             if (event.currentTarget.value === "") delete next[id];
             else if (Number.isInteger(value) && value >= 0 && value <= 100) next[id] = value;
             else return;

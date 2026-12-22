@@ -51,11 +51,7 @@ confirms each field.
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-form.tsx` | entity Select without option icons ×1 | 90 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-settings.tsx` | entity Select without option icons ×1 | 97 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/operations/ai/content-agent-panel.tsx` | entity Select without option icons ×1 | 109 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `apps/web/src/components/features/telegram/ai-posting/ai-posting-generation-controls.tsx` | native number input ×1 | 36 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/ai-posting/ai-posting-images-section.tsx` | native number input ×1 | 174 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
-| `apps/web/src/components/features/telegram/ai-posting/ai-posting-length-editor.tsx` | native number input ×2 | 136, 144 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
-| `apps/web/src/components/features/telegram/ai-posting/ai-posting-mode-fields.tsx` | native number input ×1 | 32 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
-| `apps/web/src/components/features/telegram/ai-posting/ai-posting-sphere-weights.tsx` | native number input ×1 | 18 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/channel-analytics/channel-analytics-posts-table.tsx` | native number input ×2 | 515, 523 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/channel-post-sync-limit-field.tsx` | native number input ×1 | 20 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/telegram/managed-post-group-publication-modals.tsx` | native number input ×1 | 238 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
