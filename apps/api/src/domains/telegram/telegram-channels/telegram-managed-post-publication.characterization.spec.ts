@@ -156,6 +156,39 @@ describe('batch ownership and manual retry', () => {
     expect(publisher.publishManagedPost).toHaveBeenCalledTimes(1);
   });
 
+  it('publishes immediately as the user and relays progress', async () => {
+    const publishManagedPost = jest.fn().mockResolvedValue({ id: 'post' });
+    const service = build({
+      prisma: {
+        telegramManagedPost: { findFirst: () => Promise.resolve(null) },
+        telegramManagedPostSendOperation: { deleteMany: jest.fn() },
+      },
+      publisher: { publishManagedPost },
+    });
+    const onProgress = jest.fn();
+
+    await expect(
+      service.publishManagedPostNow('user', 'channel', 'post', {}, onProgress),
+    ).resolves.toEqual({ id: 'post' });
+
+    const args = publishManagedPost.mock.calls[0] as unknown[];
+    expect(args.slice(0, 7)).toEqual([
+      'ws',
+      'channel',
+      'post',
+      undefined,
+      'IMAGES_THEN_TEXT',
+      'user',
+      false,
+    ]);
+    (args[7] as (stage: string) => void)('SCHEDULING_AGAIN');
+    expect(onProgress).toHaveBeenCalledWith(
+      { stage: 'SCHEDULING_AGAIN', message: undefined },
+      1,
+      1,
+    );
+  });
+
   it('keeps every send operation for an operator recovery request', async () => {
     const deleteMany = jest.fn();
     const service = build({
@@ -249,6 +282,41 @@ describe('cancelling a native schedule', () => {
     expect(updateMany.mock.calls[0][0].data.deliveryClaimOwner).toMatch(
       /^native-cancel:/,
     );
+  });
+});
+
+describe('claiming a native schedule', () => {
+  it('sends nothing to Telegram when the per-post claim is lost', async () => {
+    const updateMany = jest
+      .fn<Promise<{ count: number }>, [Write]>()
+      .mockResolvedValue({ count: 0 });
+    const mtproto = {
+      getScheduledHistory: jest.fn(),
+      deleteScheduledPost: jest.fn(),
+    };
+    const service = build({
+      prisma: {
+        telegramManagedPost: {
+          updateMany,
+          findFirst: () => Promise.resolve(null),
+        },
+      },
+      mtproto,
+      access,
+    });
+
+    await expect(
+      service.cancelScheduledManagedPost('ws', scheduledPost() as never),
+    ).rejects.toThrow('active or requires reconciliation');
+
+    expect(updateMany.mock.calls[0][0].where).toMatchObject({
+      id: 'post',
+      status: 'SCHEDULED',
+      deliveryClaimOwner: null,
+      sendOperations: { none: {} },
+    });
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+    expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
   });
 });
 
