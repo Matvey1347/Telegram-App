@@ -35,7 +35,7 @@ import {
   toJsonSafe,
   toTelegramDate,
 } from './telegram-mtproto-values';
-import { TelegramMtprotoAccounts } from './telegram-mtproto-account';
+import { createTelegramMtprotoAccounts } from './telegram-mtproto-client-factories';
 import { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import { TelegramMtprotoEmojiPacks } from './telegram-mtproto-emoji-packs';
@@ -145,15 +145,12 @@ export class TelegramMtprotoClient {
 
   public readonly withTimeout = waitTelegramOperationWithTimeout;
 
-  private readonly accounts = new TelegramMtprotoAccounts({
-    closeClient: (...args) => this.closeClient(...args),
-    createClient: (...args) => this.createClient(...args),
-    profilePhotoDataUrl: (...args) => this.profilePhotoDataUrl(...args),
-    telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
-    toFiniteNumber: (...args) => this.toFiniteNumber(...args),
-    toJsonSafe: (...args) => this.toJsonSafe(...args),
+  private readonly accounts = createTelegramMtprotoAccounts(this, {
     getAccountProfileFromClient: (...args) =>
       this.getAccountProfileFromClient(...args),
+    profilePhotoDataUrl: (...args) => this.profilePhotoDataUrl(...args),
+    telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
+    toJsonSafe: (...args) => this.toJsonSafe(...args),
   });
 
   private readonly channelResolution = new TelegramMtprotoChannelResolution({
@@ -601,6 +598,7 @@ export class TelegramMtprotoClient {
     followupHtmlParts?: string[];
     textHtmlParts?: string[];
     scheduleAt?: Date | null;
+    replacementPhotoUrl?: string;
   }) {
     return this.publicationTransport.editPostText(params);
   }
@@ -691,6 +689,7 @@ export class TelegramMtprotoClient {
     scheduledMessageIds: string[];
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
+    scheduledQueueSender?: string;
   }): Promise<TelegramManagedPostHistory> {
     return this.publicationTransport.getManagedPostMessages(params);
   }

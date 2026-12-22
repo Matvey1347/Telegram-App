@@ -258,6 +258,24 @@ describe("ChannelEconomicsSummary", () => {
     expect(screen.getByText("MTProto preferred for new Autopilot posts")).toBeInTheDocument();
   });
 
+  it("shows a channel without settings as Autopilot off with no new-post transport", () => {
+    render(<ChannelEconomicsSummary channel={{
+      id: "channel-1", title: "Channel", preview: {
+        financialSummary: {},
+        bookingSchedule: {
+          aiPosting: {
+            autopilot: "OFF", newAutopilotPostsRequireBot: false,
+            scheduledTransports: { BOT: 0, MTPROTO: 0, UNKNOWN: 0 },
+          },
+        },
+      },
+    } as TelegramChannel} />);
+
+    expect(screen.getByText("Autopilot off")).toBeInTheDocument();
+    expect(screen.getByText("No content scheduled")).toBeInTheDocument();
+    expect(screen.queryByText(/new Autopilot posts/)).not.toBeInTheDocument();
+  });
+
   it("keeps the existing indicators for older Resources responses", () => {
     render(<ChannelEconomicsSummary channel={{ id: "channel-1", title: "Channel" } as TelegramChannel} />);
     expect(screen.getByLabelText("Drafts")).toBeInTheDocument();

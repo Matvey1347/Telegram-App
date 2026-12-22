@@ -254,11 +254,13 @@ export class TelegramAiPostingAutopilotChannelService {
       : [];
     const scheduledBeforeRecovery = summary.scheduled;
     const recoveryPlan = stockOnly ? [] : postcardRecoveryPlan(settings.configuration, postcardGaps);
-    const resumeTopUp =
+    const interrupted =
       !!previous &&
       typeof previous === 'object' &&
       !Array.isArray(previous) &&
-      previous.topUpPending === true &&
+      previous.topUpPending === true;
+    const resumeTopUp =
+      interrupted &&
       readyBefore < targetReadyDrafts + slots.length;
     const batchRequest = reviewOnly || stockOnly ? 0 : readAutopilotBatchRequest(previous);
     const needsStockRefill = !stockOnly && (
@@ -277,6 +279,11 @@ export class TelegramAiPostingAutopilotChannelService {
       if (!consumed.count) stopped = true;
       return consumed.count > 0;
     };
+    /** Saved before the first paid call: a stopped run or a killed process never writes its summary. */
+    const markTopUpPending = () => this.prisma.telegramAiPostingSettings.updateMany({
+      where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
+      data: { autopilotLastSummary: { ...(previous as Prisma.JsonObject | null), topUpPending: true } },
+    });
     const canGenerate = needsRefill && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
@@ -304,6 +311,7 @@ export class TelegramAiPostingAutopilotChannelService {
       if (!canGenerate) {
         summary.errors.push('AI_AUTOMATIC_DISABLED');
       } else {
+        if (batchRequest === 0) await markTopUpPending();
         try {
           await this.stage(runId, 'GENERATE_DRAFTS', {
             requested: amount,
@@ -438,9 +446,10 @@ export class TelegramAiPostingAutopilotChannelService {
       summary.refillThrough = new Date(through).toISOString();
     const errorCount = summary.errors.length + additionalFailures;
     summary.errors = [...new Set(summary.errors)];
+    // A paused ("stock only") or owner-batch run does not attempt the top-up, so it must not forget it.
     summary.topUpPending =
-      needsRefill && batchRequest === 0 &&
-      (stopped || summary.errors.length > 0) &&
+      ((needsRefill && batchRequest === 0 && (stopped || summary.errors.length > 0)) ||
+        (interrupted && (stockOnly || batchRequest > 0))) &&
       summary.readyDrafts < targetReadyDrafts;
     summary.status = stopped
       ? 'STOPPED'
@@ -457,7 +466,7 @@ export class TelegramAiPostingAutopilotChannelService {
       ? 6
       : !reviewOnly &&
           ((!stockOnly && summary.readyDrafts < autopilotRestartThreshold(targetReadyDrafts)) ||
-            summary.topUpPending ||
+            (!stockOnly && summary.topUpPending) ||
             summary.refillThrough !== null)
         ? 2
         : 24;

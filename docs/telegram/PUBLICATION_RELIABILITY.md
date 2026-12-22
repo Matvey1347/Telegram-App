@@ -77,6 +77,14 @@ other definite 4xx responses become actionable BLOCKED failures. Network failure
 remote identity reconciliation, never blind resend. Authenticated manual retry
 can reset only definite rejected operations in its workspace/channel.
 
+MTProto `publishPost` tells these apart itself. Before the first change on
+Telegram every failure is a rejection (RPC 400/401/403 keep their code, FLOOD_WAIT
+becomes 429; connection, media and cancellation failures may retry on the next dispatcher
+pass without an added delay, at most 5 attempts, then BLOCKED). After it, only an RPC 400/401/403/420 with no accepted
+part is definite. `RANDOM_ID_DUPLICATE`, any refusal that follows a hidden
+library retry after a server error, and any refusal after the sender was replaced
+(DC switch) stay UNKNOWN.
+
 For ordinary posts, replace a native schedule only under its scoped claim and
 through the original sender. Check the stored channel, IDs, content and prior
 schedule before deleting, and require Telegram's acknowledgement for those
@@ -171,7 +179,10 @@ The journal belongs to the channel and survives deletion of the converted post.
 To release a future slot held by a `MISSING` native duplicate whose identical
 content is already published, use `GET .../operator-legacy-withdrawal/missing-duplicate?publishedPostId=`.
 It requires the original sender's complete queue, a complete exact-ID lookup and
-complete history showing only the one published copy. Partial reads, claims,
+complete history showing only the one published copy. The queue is read on the
+history read's connection with its resolved channel: resolving a private channel
+again can outlast the 20-second dialog scan. A failed read is logged with the
+read and, for our own deadlines, the deadline that expired. Partial reads, claims,
 uncertain sends, ads, VP, batches, albums and inline buttons are refused. The live
 caption must carry the same link destinations, custom emoji, mentions and styles,
 and the live photo is downloaded and compared with the stored one; anything

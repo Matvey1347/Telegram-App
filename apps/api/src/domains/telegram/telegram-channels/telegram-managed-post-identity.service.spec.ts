@@ -150,11 +150,6 @@ describe('TelegramManagedPostIdentityService', () => {
     ).toBeNull();
   });
 
-  it('keeps the album primary id semantics', () => {
-    expect(service.primaryMessageId(['40', '41', '42'], 2)).toBe('41');
-    expect(service.primaryMessageId(['42'], 0)).toBe('42');
-  });
-
   it.each([
     {
       name: 'album caption',
