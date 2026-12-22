@@ -3,7 +3,7 @@ id: 9342
 title: MTProto client: фабрика invite links (STRUCT-04)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 12130
 depends: [9341]
 links: docs/audits/2026-12-20-structure.md STRUCT-04
