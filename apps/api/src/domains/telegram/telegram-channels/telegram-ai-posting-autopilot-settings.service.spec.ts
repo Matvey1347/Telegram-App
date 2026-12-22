@@ -111,7 +111,9 @@ describe('AI Posting Autopilot activation', () => {
   });
 
   it.each([
+    { stored: 100, target: 100, draftsToGenerate: 0 },
     { stored: 225, target: 225, draftsToGenerate: 113 },
+    { stored: 99, target: 150, draftsToGenerate: 38 },
     { stored: 251, target: 150, draftsToGenerate: 38 },
   ])(
     'shows a bounded stock target of $target when $stored is stored',

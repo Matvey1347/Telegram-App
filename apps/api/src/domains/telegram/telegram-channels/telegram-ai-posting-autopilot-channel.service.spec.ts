@@ -199,7 +199,7 @@ describe('AI Posting Autopilot channel execution', () => {
           mode: 'AUTOPILOT', draftExpirationDays: 60,
           configuration: { rubrics: [{ id: 'day', name: 'Гарного дня' }] },
         });
-        prisma.telegramManagedPost.count.mockResolvedValue(150);
+        prisma.telegramManagedPost.count.mockResolvedValue(155);
         const stock = [
           {
             id: 'legacy-photo',
@@ -429,6 +429,7 @@ describe('AI Posting Autopilot channel execution', () => {
         prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
           mode: 'AUTOPILOT', draftExpirationDays: 60, configuration,
         });
+        prisma.telegramManagedPost.count.mockResolvedValue(250);
         const stock: { id: string; text: string; imageUrls: string[]; aiPostingGeneration: object }[] = [];
         prisma.telegramManagedPost.findMany.mockImplementation(async ({ where }) =>
           stock.filter((draft) => !where.id.notIn.includes(draft.id)),
@@ -639,7 +640,7 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(result).toMatchObject({ generated: 55, readyDrafts: 150, errors: [] });
   });
 
-  it('keeps ready drafts and reports failures without buying replacement slots in the same run', async () => {
+  it('keeps ready drafts and stops buying after a batch without a ready draft', async () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
     prisma.telegramManagedPost.count.mockResolvedValueOnce(98).mockResolvedValueOnce(148);
@@ -722,13 +723,14 @@ describe('AI Posting Autopilot channel execution', () => {
   });
 
   it.each([
-    { override: undefined, target: 150, threshold: 100 },
-    { override: 200, target: 200, threshold: 133 },
-    { override: 225, target: 225, threshold: 150 },
-    { override: 250, target: 250, threshold: 166 },
+    { override: undefined, target: 150 },
+    { override: 100, target: 100 },
+    { override: 200, target: 200 },
+    { override: 225, target: 225 },
+    { override: 250, target: 250 },
   ])(
-    'tops stock up to $target and stays idle at $threshold',
-    async ({ override, target, threshold }) => {
+    'tops stock up to $target, stays idle there and restores a small deficit',
+    async ({ override, target }) => {
       const { service, prisma, calendar, generator, testRuns } = make();
       prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
         id: 'settings',
@@ -786,16 +788,12 @@ describe('AI Posting Autopilot channel execution', () => {
         generated: 0,
         readyDrafts: target,
       });
-      stock = threshold;
+      expect(generator.generate).not.toHaveBeenCalled();
+      stock = target - 4;
       await expect(
         service.run('workspace', 'channel', 'run-2', 'worker'),
-      ).resolves.toMatchObject({ generated: 0, scheduled: 0 });
-      expect(generator.generate).not.toHaveBeenCalled();
-      stock = threshold - 1;
-      await expect(
-        service.run('workspace', 'channel', 'run-3', 'worker'),
       ).resolves.toMatchObject({
-        generated: target - threshold + 1,
+        generated: 4,
         readyDrafts: target,
       });
     },
@@ -837,7 +835,7 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
-  it('resumes an interrupted top-up above the restart threshold, then stops at the target', async () => {
+  it('resumes an interrupted top-up, then stops at the target', async () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       id: 'settings',
@@ -1007,8 +1005,8 @@ describe('AI Posting Autopilot channel execution', () => {
     }
   });
 
-  it('is idempotent: a run at stock at or above the restart threshold generates nothing', async () => {
-    for (const stock of [150, 139, 100]) {
+  it('is idempotent: a run at or above the target generates nothing', async () => {
+    for (const stock of [150, 161]) {
       const { service, prisma, calendar, generator } = make();
       calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
       prisma.telegramManagedPost.count.mockResolvedValue(stock);

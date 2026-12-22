@@ -13,6 +13,7 @@ export const AUTOPILOT_LEASE_MS = 60 * 60_000;
 export const AUTOPILOT_REFILL_DAYS = 10;
 export const AUTOPILOT_COVERAGE_DAYS = 20;
 export const AUTOPILOT_STOCK_DAYS = 50;
+export const MIN_AUTOPILOT_STOCK_TARGET = 100;
 export const DEFAULT_AUTOPILOT_STOCK_TARGET = 150;
 export const MAX_AUTOPILOT_STOCK_TARGET = 250;
 
@@ -20,7 +21,7 @@ export function isAutopilotStockTarget(value: unknown): value is number {
   return (
     typeof value === 'number' &&
     Number.isInteger(value) &&
-    value >= DEFAULT_AUTOPILOT_STOCK_TARGET &&
+    value >= MIN_AUTOPILOT_STOCK_TARGET &&
     value <= MAX_AUTOPILOT_STOCK_TARGET
   );
 }
@@ -68,9 +69,9 @@ export function effectiveAutopilotCoverageDays(configuration: unknown): number {
 }
 
 /**
- * Hysteresis: once generation tops a channel up to its target, it is not run
- * again until stock falls below this share of the target (150 -> 100), so the
- * daily publications do not trigger a tiny top-up and report every day.
+ * Hysteresis for REVIEW channels: new drafts wait for a person, so generation
+ * pauses until approved stock falls below this share of the target (150 -> 100).
+ * Active autopilot restores the whole target in every run.
  */
 export const AUTOPILOT_RESTART_STOCK_RATIO = 2 / 3;
 export const autopilotRestartThreshold = (target: number) =>

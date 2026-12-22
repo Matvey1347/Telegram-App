@@ -59,7 +59,7 @@ pnpm dev:nexeloq
 
 Open AI Posting → Autopilot and review the assigned publication plan. Activation requires saved audience and editorial settings and active CONTENT slots. Autopilot schedules ready drafts even if automatic AI generation is disabled in Operations → AI. The AI gateway applies existing workspace, category and configured channel limits when automatic generation is available.
 
-The reserve is approximately 50 days at the midpoint of the assigned plan minimum and maximum, capped at 150 ready drafts. Required slots are used daily, and optional slots every second local day. Complete editor drafts with text and images are eligible alongside approved AI drafts. Autopilot fills empty CONTENT slots when the next 10 days contain a gap, with a persistent refill horizon of up to 20 days ahead. The canonical slot reservation and publication path keeps existing ads, mutual promotions and occupied slots intact. Each channel refill attempts its calculated stock deficit in sequential batches of up to 10 within one lease and emits one report. A batch with no ready posts or a budget rejection stops further generation. The stock target is capped at 150 and a run attempts at most 40 slot assignments. While replenishing, another run can start after two hours. Fully stocked channels are checked daily and failed work backs off. Stop prevents new work once the active operation returns. Drafts and accepted schedules stay in place.
+The reserve is the channel's configured target, 150 ready drafts by default. Required slots are used daily, and optional slots every second local day. Complete editor drafts with text and images are eligible alongside approved AI drafts. Autopilot fills empty CONTENT slots when the next 10 days contain a gap, with a persistent refill horizon of up to 20 days ahead. The canonical slot reservation and publication path keeps existing ads, mutual promotions and occupied slots intact. Each run restores its stock deficit in sequential batches of up to 10 within one lease and emits one report (see the stock top-up rule below). A run attempts at most 40 slot assignments. While slots remain open, another run can start after two hours. Fully stocked channels are checked daily and failed work backs off. Stop prevents new work once the active operation returns. Drafts and accepted schedules stay in place.
 
 The worker weights underrepresented editorial categories using up to 300 recent reviewed drafts and published/scheduled posts. It uses normalized engagement from comparable organic posts when a rubric has enough observations. Performance can move a rubric up or down one place in the usage counts. Unsubscribes are not attributed to individual posts. The group report identifies the channel, created and scheduled counts, latest filled slot, covered days, rubrics, spheres and the confirmed cost by stage. Search cost covers paid search calls, model tokens and the visual review based on the existing AI ledger. The report marks operations with unknown pricing separately. A workspace can enable multiple channels, each with its own report.
 
@@ -303,21 +303,25 @@ publication already scheduled.
 - Channels with content slots default to 150 ready drafts. To change one
   channel's target, send `POST /api/telegram-channels/{channelId}/ai-posting/settings/import`
   with `{"schemaVersion":2,"configuration":{"autopilotStockTarget":225}}`.
-  The accepted range is 150–250 whole drafts. Set the value to 150 to restore
+  The accepted range is 100–250 whole drafts. Set the value to 150 to restore
   the default. The Autopilot status endpoint returns it as `targetReadyDrafts`.
-- A run attempts the whole refill (39 → 150 with the default target), using the
-  existing batches of at most 10 drafts. At a target of 225, automatic generation
-  resumes below 150 ready drafts after accounting for slots to fill.
-- A full refill to 225 budgets up to 75 additional draft attempts for the
-  configured channel with the same starting stock and vacant slots. Each run
-  reads the target once with the existing lease lookup. A 100-channel workspace
-  incurs the extra generation only for channels whose targets are raised and
-  are due for a refill.
-- Restart threshold (hysteresis): generation starts again only when ready stock
-  drops below `floor(target × 2/3)` (100 for a 150 target;
-  `autopilotRestartThreshold`). Between 100 and 150 runs only place existing
-  drafts into vacant slots; they do not spend on AI and do not create posts, so
-  a repeated run is idempotent.
+- An active autopilot run (issue #1512) schedules compatible drafts and restores
+  the configured target under one lease with one report. The deficit is counted
+  after scheduling, so 150 means 150 ready drafts remain once the calendar is
+  filled. At the target a run makes no AI call.
+- Postcard channels first buy up to 4 drafts for the dayparts of open slots and
+  place them. The general refill follows; its drafts may fill leftover gaps and
+  are replaced in the same run.
+- Each provider call asks for at most 10 drafts. Rejected drafts are replaced
+  within twice the deficit. A run stops buying after 10 attempts in a row without
+  a saved draft, on a budget, quota, capacity or provider failure, an unknown AI
+  settlement, an unconfirmed save, a failed schedule request or a lost lease.
+  Saved drafts stay in stock and the report shows a partial result.
+- `autopilotStockOnly: true` schedules existing drafts without paid calls.
+- A run reads the target once with the existing lease lookup. No timer, polling
+  or schema is added; paid volume follows the published volume of each channel.
+- REVIEW channels keep the restart threshold `floor(target × 2/3)`
+  (`autopilotRestartThreshold`) because new drafts wait for a person.
 - A report is sent only when a run generated drafts or had errors; schedule-only
   runs stay silent.
 - Report: heading, drafts, schedule, `Запас · N <draft icon> · D дн.`, then one
@@ -325,4 +329,4 @@ publication already scheduled.
   planning. Money is rounded to cents; non-zero amounts below a cent show `<$0.01`.
 - A tick that processes several channels of one workspace sends one combined report (totals + one expandable quote with per-channel details).
 
-Прерванное пополнение (ошибка или остановка до цели канала) помечается `topUpPending` в последней сводке и продолжается следующим запуском даже выше порога перезапуска; завершённое пополнение снова запускается только ниже порога.
+Прерванное пополнение (ошибка или остановка до цели канала) помечается `topUpPending` в последней сводке и продолжается следующим запуском; для каналов REVIEW это действует и выше порога перезапуска.

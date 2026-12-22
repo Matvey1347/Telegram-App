@@ -57,7 +57,7 @@ describe('TelegramAiPostingService', () => {
     });
   });
 
-  it('imports a channel stock target and serves it in AI Posting settings', async () => {
+  it.each([100, 225, 250])('imports a channel stock target of %i and serves it in AI Posting settings', async (target) => {
     prisma.telegramChannel.findFirst.mockResolvedValue({
       id: 'channel-a',
       language: 'en',
@@ -76,20 +76,20 @@ describe('TelegramAiPostingService', () => {
     await expect(
       service.importSettings('user-a', 'channel-a', {
         schemaVersion: 2,
-        configuration: { autopilotStockTarget: 225 },
+        configuration: { autopilotStockTarget: target },
       }),
     ).resolves.toMatchObject({
       saved: {
-        configuration: { autopilotStockTarget: 225, historyMode: 'all' },
+        configuration: { autopilotStockTarget: target, historyMode: 'all' },
       },
       report: { ignoredFields: [] },
     });
     await expect(service.get('user-a', 'channel-a')).resolves.toMatchObject({
-      configuration: { autopilotStockTarget: 225 },
+      configuration: { autopilotStockTarget: target },
     });
   });
 
-  it.each([149, 251, 225.5, '225', null])(
+  it.each([99, 251, 225.5, '225', null])(
     'rejects the invalid stock target %p before saving',
     async (autopilotStockTarget) => {
       prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });

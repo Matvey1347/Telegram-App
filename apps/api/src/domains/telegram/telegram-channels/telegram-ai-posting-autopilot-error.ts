@@ -6,6 +6,7 @@ export function classifyAutopilotError(error: unknown) {
     ? response.code : null;
   const candidate = typeof responseCode === 'string' ? responseCode
     : error instanceof Error ? error.message : '';
+  if (candidate === 'AI_SETTLEMENT_UNCERTAIN') return candidate;
   if (/BUDGET|QUOTA|LIMIT/i.test(candidate)) return 'AI_BUDGET_OR_QUOTA';
   if (/AI_GATEWAY|AI_API|AI_AUTOMATIC_DISABLED|AI_DISABLED|AI_CAPACITY_EXHAUSTED|BAD_GATEWAY|TIMEOUT/i.test(candidate))
     return 'AI_API_UNAVAILABLE';

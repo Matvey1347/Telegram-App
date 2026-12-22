@@ -37,8 +37,12 @@ import {
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
-/** An owner batch of N may spend up to this many generation attempts to end with N saved drafts. */
+/** A batch or stock deficit of N may spend up to this many generation attempts to end with N saved drafts. */
 const BATCH_ATTEMPT_FACTOR = 2;
+/** Failures after which another paid call could overspend or repeat work with an unknown outcome. */
+const PURCHASE_STOPPERS = new Set(['AI_BUDGET_OR_QUOTA', 'AI_API_UNAVAILABLE', 'AI_SETTLEMENT_UNCERTAIN']);
+const hasUnknownAiOutcome = (operations: { status: string }[] = []) =>
+  operations.some(({ status }) => status === 'UNKNOWN');
 
 @Injectable()
 export class TelegramAiPostingAutopilotChannelService {
@@ -186,6 +190,8 @@ export class TelegramAiPostingAutopilotChannelService {
     );
 
     let stopped = false;
+    /** The outcome of a failed schedule request may be unknown, so nothing else is bought or placed after it. */
+    let schedulingFailed = false;
     let additionalFailures = 0;
     const used = new Set<string>();
     const freshIds: string[] = [];
@@ -193,10 +199,10 @@ export class TelegramAiPostingAutopilotChannelService {
     const attemptedSlots = new Set<string>();
     const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
       const limit = availableSlots.length;
-      if (limit <= 0) return;
+      if (limit <= 0 || schedulingFailed) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
       const stockAssignments = async () => {
-        const fresh = freshIds.slice(0, limit);
+        const fresh = freshIds.filter((id) => !used.has(id)).slice(0, limit);
         const existing = fresh.length < limit
           ? await this.prisma.telegramManagedPost.findMany({
               where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
@@ -241,30 +247,32 @@ export class TelegramAiPostingAutopilotChannelService {
           summary.scheduled++;
         } catch (error) {
           summary.errors.push(classifyAutopilotError(error));
+          schedulingFailed = true;
           break;
         }
       }
     };
+    const openSlots = () => slots.filter(({ scheduledAt }) => !attemptedSlots.has(scheduledAt));
+    // Any ready draft fits an ordinary open slot, so those slots are part of the deficit. A postcard
+    // must match the daypart: its gaps have targeted recovery and count once a draft is placed.
+    const stockDeficit = () => targetReadyDrafts - readyBefore + summary.scheduled - freshIds.length +
+      (postcardAutopilot ? 0 : openSlots().length);
 
     if (postcardAutopilot) await fill(slots);
-    const postcardGaps = postcardAutopilot
-      ? slots.filter(({ scheduledAt }) => !attemptedSlots.has(scheduledAt))
-      : [];
+    const postcardGaps = postcardAutopilot ? openSlots() : [];
     const scheduledBeforeRecovery = summary.scheduled;
-    const recoveryPlan = stockOnly ? [] : postcardRecoveryPlan(settings.configuration, postcardGaps);
+    const batchRequest = reviewOnly || stockOnly ? 0 : readAutopilotBatchRequest(previous);
+    const recoveryPlan = stockOnly || batchRequest > 0
+      ? [] : postcardRecoveryPlan(settings.configuration, postcardGaps);
     const resumeTopUp =
       !!previous &&
       typeof previous === 'object' &&
       !Array.isArray(previous) &&
-      previous.topUpPending === true &&
-      readyBefore < targetReadyDrafts + slots.length;
-    const batchRequest = reviewOnly || stockOnly ? 0 : readAutopilotBatchRequest(previous);
-    const needsStockRefill = !stockOnly && (
-      resumeTopUp ||
-      readyBefore < autopilotRestartThreshold(targetReadyDrafts) + slots.length
-    );
-    const needsRefill = batchRequest > 0 ||
-      (postcardGaps.length ? recoveryPlan.length > 0 : needsStockRefill);
+      previous.topUpPending === true;
+    // Drafts awaiting review do not enter the stock until a person approves them, so REVIEW keeps the restart threshold.
+    const needsStockRefill = !stockOnly && stockDeficit() > 0 &&
+      (!reviewOnly || resumeTopUp || readyBefore < autopilotRestartThreshold(targetReadyDrafts));
+    const needsRefill = batchRequest > 0 || recoveryPlan.length > 0 || needsStockRefill;
     /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
     const consumeBatchRequest = async () => {
       const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
@@ -285,18 +293,135 @@ export class TelegramAiPostingAutopilotChannelService {
     const reservedSlots = new Set(Array.from({ length: freshSlotTarget }, (_, index) =>
       slots[Math.floor((index + 0.5) * slots.length / freshSlotTarget)].scheduledAt));
     if (!postcardAutopilot) await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
-    const remaining = slots.filter((slot) => !attemptedSlots.has(slot.scheduledAt));
-    const stockAfterScheduling = readyBefore - summary.scheduled;
-    // A batch request ignores the stock cap and aims at N fresh drafts; rejected attempts are replaced
-    // until N are saved or the attempt budget (twice N) is spent.
+    const recoveryAttempts = recoveryPlan.reduce((total, target) => total + target.count, 0);
     const requested = batchRequest > 0
       ? batchRequest * BATCH_ATTEMPT_FACTOR
-      : postcardGaps.length
-        ? recoveryPlan.reduce((total, target) => total + target.count, 0)
-        : needsStockRefill
-          ? Math.max(0, targetReadyDrafts - stockAfterScheduling + remaining.length)
-          : 0;
+      : recoveryAttempts + (needsStockRefill ? Math.max(0, stockDeficit()) : 0);
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
+    /** Buys one batch under the live lease and saves its ready drafts. Returns false when the run must not buy more. */
+    const generateBatch = async (count: number, rubricIds?: string[]) => {
+      const current = await lease(true);
+      if (!current || usesAutopilotStockOnly(current.configuration)) {
+        stopped = true;
+        return false;
+      }
+      if (current.autopilotLeaseExpiresAt &&
+          +current.autopilotLeaseExpiresAt - Date.now() < AUTOPILOT_LEASE_MS / 2) {
+        const refreshedAt = new Date();
+        const renewed = await this.prisma.telegramAiPostingSettings.updateMany({
+          where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: refreshedAt } },
+          data: { autopilotLeaseExpiresAt: new Date(+refreshedAt + AUTOPILOT_LEASE_MS) },
+        });
+        if (!renewed.count) {
+          stopped = true;
+          return false;
+        }
+      }
+      const savedBefore = freshIds.length;
+      let generated: Awaited<ReturnType<TelegramAiPostingGeneratorService['generate']>>;
+      try {
+        generated = rubricIds
+          ? await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId,
+            undefined, undefined, undefined, undefined, rubricIds)
+          : await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+      } catch (error) {
+        const code = telegramAiPostingGenerationErrorCode(error);
+        if (batchRequest > 0 || reviewOnly || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
+            code !== 'AI_POSTING_TOPIC_REPETITION')) throw error;
+        // Every draft was rejected; the caller decides whether attempts remain.
+        const failures = telegramAiPostingGenerationFailures(error)
+          .map(({ code }) => classifyAutopilotError(new Error(code)));
+        if (hasUnknownAiOutcome((error as { postingOperations?: { status: string }[] }).postingOperations))
+          failures.push('AI_SETTLEMENT_UNCERTAIN');
+        summary.errors.push(...failures);
+        return !failures.some((failure) => PURCHASE_STOPPERS.has(failure));
+      }
+      const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
+      if (batchRequest === 0 && (generated.unknownImageCost || hasUnknownAiOutcome(generated.operations)))
+        failures.push('AI_SETTLEMENT_UNCERTAIN');
+      summary.errors.push(...failures);
+      if (reviewOnly) reviewDrafts = {
+        testRunId: generated.runId,
+        indices: generated.generated.flatMap((item) =>
+          item.mediaReadiness === 'READY' && item.imageUrl ? [item.publicationIndex] : []),
+      };
+      let version = generated.version;
+      for (const [index, item] of generated.generated.entries()) {
+        if (reviewOnly || item.mediaReadiness !== 'READY' || !item.imageUrl)
+          continue;
+        if (!(await lease())) {
+          stopped = true;
+          break;
+        }
+        const approved = await this.testRuns.reviewPublication(
+          userId,
+          telegramChannelId,
+          generated.runId,
+          index,
+          version,
+          'approve',
+        );
+        version = approved.version;
+        const saved = await this.testRuns.reviewPublication(
+          userId,
+          telegramChannelId,
+          generated.runId,
+          index,
+          version,
+          'save',
+        );
+        version = saved.version;
+        const savedPostId = saved.publications?.[index]?.savedPostId;
+        if (!savedPostId) throw new Error('AI_POSTING_DRAFT_SAVE_UNCONFIRMED');
+        freshIds.push(savedPostId);
+        summary.generated++;
+        if (item.editorialMetadata?.sphere?.name)
+          summary.spheres.push(item.editorialMetadata.sphere.name);
+        if (item.editorialMetadata?.rubric?.name)
+          summary.rubrics.push(item.editorialMetadata.rubric.name);
+      }
+      if (reviewOnly)
+        await markTelegramAiPostingRunForReview(this.prisma, workspaceId, generated.runId);
+      if (stopped || reviewOnly) return false;
+      return batchRequest > 0
+        ? !failures.includes('AI_BUDGET_OR_QUOTA') && freshIds.length > savedBefore
+        : !failures.some((failure) => PURCHASE_STOPPERS.has(failure));
+    };
+    /** Places saved drafts into the open slots, fresh ones into the reserved slots first. */
+    const fillOpenSlots = async () => {
+      const remaining = openSlots();
+      const freshSlots = remaining.filter((slot) => reservedSlots.has(slot.scheduledAt)).slice(0, freshIds.length);
+      await fill([...freshSlots, ...remaining.filter((slot) => !freshSlots.includes(slot))], freshIds);
+    };
+    const generateRefill = async () => {
+      for (const { count, rubricIds } of recoveryPlan)
+        if (!(await generateBatch(count, rubricIds))) return;
+      // Secure the targeted calendar gaps before paying for the general reserve.
+      if (recoveryPlan.length) await fillOpenSlots();
+      const missing = () => batchRequest > 0
+        ? batchRequest - freshIds.length
+        : reviewOnly ? amount : stockDeficit();
+      const attemptLimit = batchRequest > 0
+        ? amount
+        : BATCH_ATTEMPT_FACTOR * (Math.max(0, missing()) + (postcardAutopilot ? openSlots().length : 0));
+      let attempted = 0;
+      let attemptsWithoutDraft = 0;
+      while (!stopped && !schedulingFailed && attempted < attemptLimit) {
+        if (missing() <= 0) {
+          // General postcards may match a leftover gap; replace the ones that leave the stock.
+          const scheduledBefore = summary.scheduled;
+          if (postcardAutopilot && batchRequest === 0) await fillOpenSlots();
+          if (summary.scheduled === scheduledBefore) return;
+          continue;
+        }
+        const count = Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, attemptLimit - attempted, missing());
+        const savedBefore = freshIds.length;
+        attempted += count;
+        if (!(await generateBatch(count))) return;
+        attemptsWithoutDraft = freshIds.length > savedBefore ? 0 : attemptsWithoutDraft + count;
+        if (attemptsWithoutDraft >= MAX_TELEGRAM_AI_POSTING_BATCH_SIZE) return;
+      }
+    };
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
         (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
       if (!canGenerate) {
@@ -307,117 +432,13 @@ export class TelegramAiPostingAutopilotChannelService {
             requested: amount,
             stockTarget: targetReadyDrafts,
           });
-          const targets = (batchRequest === 0 ? recoveryPlan : []).values();
-          // A failed draft still consumes a slot in this refill's generation budget.
-          for (let attempted = 0; attempted < amount; ) {
-            const current = await lease(true);
-            if (!current || usesAutopilotStockOnly(current.configuration)) {
-              stopped = true;
-              break;
-            }
-            if (current.autopilotLeaseExpiresAt &&
-                +current.autopilotLeaseExpiresAt - Date.now() < AUTOPILOT_LEASE_MS / 2) {
-              const refreshedAt = new Date();
-              const renewed = await this.prisma.telegramAiPostingSettings.updateMany({
-                where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: refreshedAt } },
-                data: { autopilotLeaseExpiresAt: new Date(+refreshedAt + AUTOPILOT_LEASE_MS) },
-              });
-              if (!renewed.count) {
-                stopped = true;
-                break;
-              }
-            }
-            const missing = batchRequest > 0 ? batchRequest - freshIds.length : amount - attempted;
-            if (missing <= 0) break;
-            const target = targets.next().value;
-            const count = target?.count ?? Math.min(
-              MAX_TELEGRAM_AI_POSTING_BATCH_SIZE,
-              amount - attempted,
-              missing,
-            );
-            attempted += count;
-            const readyBeforeBatch = freshIds.length;
-            let generated: Awaited<ReturnType<TelegramAiPostingGeneratorService['generate']>>;
-            try {
-              generated = target
-                ? await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId,
-                  undefined, undefined, undefined, undefined, target.rubricIds)
-                : await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
-            } catch (error) {
-              const code = telegramAiPostingGenerationErrorCode(error);
-              if (!target || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
-                  code !== 'AI_POSTING_TOPIC_REPETITION')) throw error;
-              const failures = telegramAiPostingGenerationFailures(error)
-                .map(({ code }) => classifyAutopilotError(new Error(code)));
-              summary.errors.push(classifyAutopilotError(error), ...failures);
-              if (failures.includes('AI_BUDGET_OR_QUOTA') || failures.includes('AI_API_UNAVAILABLE'))
-                break;
-              continue;
-            }
-            const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
-            summary.errors.push(...failures);
-            if (reviewOnly) reviewDrafts = {
-              testRunId: generated.runId,
-              indices: generated.generated.flatMap((item) =>
-                item.mediaReadiness === 'READY' && item.imageUrl ? [item.publicationIndex] : []),
-            };
-            let version = generated.version;
-            for (const [index, item] of generated.generated.entries()) {
-              if (reviewOnly || item.mediaReadiness !== 'READY' || !item.imageUrl)
-                continue;
-              if (!(await lease())) {
-                stopped = true;
-                break;
-              }
-              const approved = await this.testRuns.reviewPublication(
-                userId,
-                telegramChannelId,
-                generated.runId,
-                index,
-                version,
-                'approve',
-              );
-              version = approved.version;
-              const saved = await this.testRuns.reviewPublication(
-                userId,
-                telegramChannelId,
-                generated.runId,
-                index,
-                version,
-                'save',
-              );
-              version = saved.version;
-              const savedPostId = saved.publications?.[index]?.savedPostId;
-              if (savedPostId) {
-                freshIds.push(savedPostId);
-                summary.generated++;
-                if (item.editorialMetadata?.sphere?.name)
-                  summary.spheres.push(item.editorialMetadata.sphere.name);
-                if (item.editorialMetadata?.rubric?.name)
-                  summary.rubrics.push(item.editorialMetadata.rubric.name);
-              }
-            }
-            if (reviewOnly)
-              await markTelegramAiPostingRunForReview(
-                this.prisma,
-                workspaceId,
-                generated.runId,
-              );
-            if (stopped || reviewOnly || failures.includes('AI_BUDGET_OR_QUOTA') ||
-                (target && failures.includes('AI_API_UNAVAILABLE')) ||
-                (!target && freshIds.length === readyBeforeBatch))
-              break;
-          }
+          await generateRefill();
         } catch (error) {
           summary.errors.push(classifyAutopilotError(error));
           // A wholly failed batch throws with its per-item failures in the response.
           additionalFailures = Math.max(0, telegramAiPostingGenerationFailures(error).length - 1);
         }
-        if (!stopped && !summary.errors.includes('SLOT_CONFLICT')) {
-          const freshSlots = remaining.filter((slot) => reservedSlots.has(slot.scheduledAt)).slice(0, freshIds.length);
-          const remainingSlots = remaining.filter((slot) => !freshSlots.includes(slot));
-          await fill([...freshSlots, ...remainingSlots], freshIds);
-        }
+        if (!stopped) await fillOpenSlots();
       }
     }
     summary.readyDrafts = await this.prisma.telegramManagedPost.count({
@@ -449,12 +470,13 @@ export class TelegramAiPostingAutopilotChannelService {
           : 'COMPLETED';
     const stalledPostcardRecovery = postcardGaps.length > 0 && batchRequest === 0 &&
       summary.scheduled === scheduledBeforeRecovery;
-    summary.nextCheckHours = stalledPostcardRecovery
+    // An unfillable daypart waits a day, but an interrupted stock refill keeps its shorter retry.
+    summary.nextCheckHours = stalledPostcardRecovery && !summary.topUpPending
       ? 24
       : summary.errors.length
       ? 6
       : !reviewOnly &&
-          ((!stockOnly && summary.readyDrafts < autopilotRestartThreshold(targetReadyDrafts)) ||
+          ((!stockOnly && summary.readyDrafts < targetReadyDrafts) ||
             summary.topUpPending ||
             summary.refillThrough !== null)
         ? 2
