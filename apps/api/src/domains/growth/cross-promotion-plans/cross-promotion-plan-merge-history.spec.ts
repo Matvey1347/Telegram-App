@@ -36,10 +36,12 @@ const planRow = (id: string, over: Record<string, unknown> = {}) => ({
 function setup(rows: Record<string, unknown>) {
   const tx = {
     crossPromotionPlan: {
-      update: jest.fn((args: { data: object }) =>
+      update: jest.fn((args: { where: { id: string }; data: object }) =>
         Promise.resolve({ id: 'plan-1', ...args.data }),
       ),
-      delete: jest.fn(() => Promise.resolve()),
+      delete: jest.fn((args: { where: { id: string } }) =>
+        Promise.resolve(args.where.id).then(() => undefined),
+      ),
     },
   };
   const prisma = {
