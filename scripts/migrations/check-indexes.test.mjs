@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -51,4 +51,13 @@ test('refuses dynamic SQL in procedural migrations', () => {
 
 test('does not trust a created name after drop and rename of an existing table', () => {
   assert.equal(check('CREATE TABLE new_table (id int); DROP TABLE new_table; ALTER TABLE existing RENAME TO new_table; CREATE INDEX idx ON new_table (id);').status, 1);
+});
+
+test('CI checks only the pull request own migrations, not ones already on the base branch', () => {
+  // `pull_request.base.sha` goes stale on a long-lived PR, so migrations merged
+  // to main since then were reported against it. The first parent of the
+  // checked-out merge commit is the base tip the PR is merged into.
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const step = workflow.split('\n').find((line) => line.includes('check-indexes.mjs') && line.includes('git diff'));
+  assert.match(step, /git diff [^|]*HEAD\^1 HEAD /);
 });
