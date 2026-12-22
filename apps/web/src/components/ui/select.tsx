@@ -222,11 +222,13 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
         >
           <span className="flex min-w-0 items-center gap-2">
             {selected ? (
-              <OptionIcon
-                iconUrl={selected.iconUrl}
-                iconEmoji={selected.iconEmoji}
-                fallback={selected.iconFallback}
-              />
+              <span aria-hidden="true">
+                <OptionIcon
+                  iconUrl={selected.iconUrl}
+                  iconEmoji={selected.iconEmoji}
+                  fallback={selected.iconFallback}
+                />
+              </span>
             ) : null}
             <span
               className={`truncate ${selected ? selected.className || "text-white" : "text-neutral-400"}`}
@@ -319,11 +321,13 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
                       className="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        <OptionIcon
-                          iconUrl={opt.iconUrl}
-                          iconEmoji={opt.iconEmoji}
-                          fallback={opt.iconFallback}
-                        />
+                        <span aria-hidden="true">
+                          <OptionIcon
+                            iconUrl={opt.iconUrl}
+                            iconEmoji={opt.iconEmoji}
+                            fallback={opt.iconFallback}
+                          />
+                        </span>
                         <span className={`truncate ${opt.className}`}>
                           {opt.label}
                         </span>
