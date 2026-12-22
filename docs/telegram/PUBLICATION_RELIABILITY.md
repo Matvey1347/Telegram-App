@@ -177,7 +177,9 @@ caption must carry the same link destinations, custom emoji, mentions and styles
 and the live photo is downloaded and compared with the stored one; anything
 unreadable is refused. The comparison tolerates Telegram's re-encoding, so check
 the live photo by eye for faint edits before approving. No other published post
-or synced channel message, of any age, may have the same text. Append the
+or synced channel message, of any age, may have the same text, and a Telegram
+search of the whole channel for the caption's words must be complete and return
+only the known copy. A caption without words to search for is refused. Append the
 reviewed digest to `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS`, keeping existing entries
 (one malformed or empty entry disables the whole list), then POST
 `publishedPostId`, `expectedRevision` and `approvedFingerprint` to the same route.

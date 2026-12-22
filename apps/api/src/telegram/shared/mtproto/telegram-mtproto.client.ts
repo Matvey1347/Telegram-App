@@ -665,6 +665,14 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.getPublishedPhotoCaption(params);
   }
 
+  searchPublishedMessages(
+    params: Parameters<
+      TelegramMtprotoPublicationTransport['searchPublishedMessages']
+    >[0],
+  ): Promise<{ complete: boolean; messages: TelegramScheduledMessage[] }> {
+    return this.publicationTransport.searchPublishedMessages(params);
+  }
+
   getPublishedIdentity(
     params: Parameters<TelegramMtprotoPublicationTransport['getPublishedIdentity']>[0],
   ) {

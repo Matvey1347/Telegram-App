@@ -2,11 +2,15 @@ import sharp from 'sharp';
 
 const block = 8;
 /**
- * Largest mean difference (0-255) of one 8x8 block in one colour channel.
- * Re-encoded postcards at JPEG quality 75-87 stay under 7.9; a different
- * picture exceeds 100.
+ * Limits (0-255) for one 8x8 block in one colour channel, measured on postcards
+ * re-encoded at JPEG quality 75-87. The shift is signed and catches faint
+ * recolouring. The error is unsigned, so opposite differences cannot cancel; it
+ * may grow only with the loss a reference encoding shows in the same block.
+ * Pattern changes of only a few levels stay within encoding noise and can pass.
  */
-const maxBlockDifference = 8;
+const maxShift = 8;
+const baseError = 7;
+const maxError = 24;
 const minimumLongSide = 800;
 
 const pixels = (image: sharp.Sharp) =>
@@ -48,21 +52,46 @@ export async function publishedPhotoMatches(uploaded: Buffer, live: Buffer) {
             .resize(width, height, { fit: 'fill' })
             .raw()
             .toBuffer();
+    const encoded = await referenceEncoding(source, size, width, height);
     for (const top of blockStarts(height))
       for (const left of blockStarts(width))
         for (let channel = 0; channel < 3; channel += 1) {
-          let sum = 0;
+          let shift = 0;
+          let error = 0;
+          let loss = 0;
           for (let y = top; y < top + block; y += 1)
             for (let x = left; x < left + block; x += 1) {
               const at = (y * width + x) * 3 + channel;
-              sum += expected[at] - actual[at];
+              const difference = expected[at] - actual[at];
+              shift += difference;
+              error += Math.abs(difference);
+              loss += Math.abs(expected[at] - encoded[at]);
             }
-          if (Math.abs(sum) > maxBlockDifference * block * block) return false;
+          const area = block * block;
+          if (
+            Math.abs(shift) > maxShift * area ||
+            error > Math.min(baseError * area + 2 * loss, maxError * area)
+          )
+            return false;
         }
     return true;
   } catch {
     return false;
   }
+}
+
+/** Another plausible resize and encoding of the upload, to measure honest loss. */
+async function referenceEncoding(
+  source: Buffer,
+  size: sharp.OutputInfo,
+  width: number,
+  height: number,
+) {
+  const jpeg = await sharp(source, { raw: { ...size, channels: 3 } })
+    .resize(width, height, { fit: 'fill', kernel: 'mitchell' })
+    .jpeg({ quality: 75 })
+    .toBuffer();
+  return (await pixels(sharp(jpeg))).data;
 }
 
 /** Every pixel is covered: the last block is aligned to the far edge. */

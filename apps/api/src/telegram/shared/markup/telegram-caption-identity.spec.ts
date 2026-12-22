@@ -30,6 +30,38 @@ describe('telegramCaptionIdentity', () => {
     expect(identity(text, link(left))).toBe(identity(text, link(right)));
   });
 
+  it('keeps an explicit scheme apart from the one inferred for a bare domain', () => {
+    const label = 'example.test';
+    const all = { offset: 0, length: label.length };
+    const to = (url: string) =>
+      identity(label, [new Api.MessageEntityTextUrl({ ...all, url })]);
+    const plain = identity(label, [new Api.MessageEntityUrl(all)]);
+
+    expect(to('https://example.test')).not.toBe(to('http://example.test'));
+    expect(to('https://example.test')).not.toBe(plain);
+    expect(to('http://example.test')).toBe(plain);
+    expect(telegramMarkupCaptionIdentity(label)).toBe(plain);
+    expect(
+      telegramMarkupCaptionIdentity('[example.test](https://example.test)'),
+    ).toBe(to('https://example.test'));
+  });
+
+  it.each(['http', 'https'])(
+    'reads a written %s address as itself',
+    (scheme) => {
+      const label = `${scheme}://example.test/a`;
+      const all = { offset: 0, length: label.length };
+      const other = label.replace(
+        /^https?/,
+        scheme === 'http' ? 'https' : 'http',
+      );
+      const to = (url: string) =>
+        identity(label, [new Api.MessageEntityTextUrl({ ...all, url })]);
+      expect(to(label)).toBe(telegramMarkupCaptionIdentity(label));
+      expect(to(other)).not.toBe(to(label));
+    },
+  );
+
   it('separates destinations, styles, emoji and mentions', () => {
     const emoji = (id: number) => [
       new Api.MessageEntityCustomEmoji({ ...at, documentId: returnBigInt(id) }),

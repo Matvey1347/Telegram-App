@@ -459,6 +459,42 @@ export class TelegramMtprotoPublicationTransport {
     });
   }
 
+  /**
+   * Published messages of any age containing every word of `query`. Telegram
+   * filters them, so the whole channel is covered without walking its history.
+   */
+  searchPublishedMessages(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    query: string;
+  }): Promise<{ complete: boolean; messages: TelegramScheduledMessage[] }> {
+    const limit = 500;
+    return withTelegramReadDeadline({
+      timeoutMs: 60_000,
+      label: 'Telegram published-copy search',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run: async (client) => {
+        const { entity } = await this.context.resolveStoredChannel(
+          client,
+          params.channel,
+        );
+        const found = await client.getMessages(entity, {
+          search: params.query,
+          limit,
+        });
+        return {
+          complete: found.length < limit && found.length === found.total,
+          messages: found.map((message) =>
+            this.serializeManagedPostMessage(message, false),
+          ),
+        };
+      },
+    });
+  }
+
   private async readPublishedIdentity(
     client: TelegramClient,
     { peer, entity }: Awaited<ReturnType<Dependencies['resolveStoredChannel']>>,

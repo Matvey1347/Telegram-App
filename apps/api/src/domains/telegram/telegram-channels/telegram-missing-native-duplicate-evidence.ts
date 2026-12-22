@@ -97,8 +97,8 @@ export async function readMissingDuplicateEvidence(
 ) {
   const { scheduledId, publishedId } = expected;
   const matches = nativePostContentMatch(expected.text);
-  const { message, history, queue } = await (async () => {
-    const [message, history] = await Promise.all([
+  const { message, history, search, queue } = await (async () => {
+    const [message, history, search] = await Promise.all([
       mtproto.getPublishedIdentity({ ...connection, messageId: publishedId }),
       mtproto.getManagedPostMessages({
         ...connection,
@@ -107,26 +107,40 @@ export async function readMissingDuplicateEvidence(
         recentPublishedFrom: expected.historyFrom,
         recentPublishedUntil: new Date(),
       }),
+      mtproto.searchPublishedMessages({
+        ...connection,
+        query: searchQuery(expected.text),
+      }),
     ]);
     const queue = await mtproto.getScheduledHistory({
       ...connection,
       expectedTelegramUserId: expected.senderTelegramUserId,
       requirePostingAccess: true,
     });
-    return { message, history, queue };
+    return { message, history, search, queue };
   })().catch(() => {
     throw refuse('Complete Telegram evidence could not be read.');
   });
-  if (!history.scheduledLookupComplete || !history.recentPublishedComplete)
+  if (
+    !history.scheduledLookupComplete ||
+    !history.recentPublishedComplete ||
+    !search.complete
+  )
     throw refuse('Telegram evidence is incomplete.');
   if (
     history.scheduled.some(({ id }) => id === scheduledId) ||
     queue.some((item) => item.id === scheduledId || matches(item))
   )
     throw refuse('A matching message is still scheduled in Telegram.');
-  const copies = history.recentPublished.filter(matches);
-  if (copies.length !== 1 || copies[0].id !== publishedId)
-    throw refuse('Telegram history does not show exactly one published copy.');
+  // Recent history covers a search index that lags. The search covers any age: an
+  // older copy has the same words, so a query that finds this one finds it too.
+  for (const messages of [history.recentPublished, search.messages]) {
+    const copies = messages.filter(matches);
+    if (copies.length !== 1 || copies[0].id !== publishedId)
+      throw refuse(
+        'Telegram history does not show exactly one published copy.',
+      );
+  }
   if (
     message.id !== publishedId ||
     !message.cancellationIdentity ||
@@ -153,6 +167,16 @@ export async function readMissingDuplicateEvidence(
     // Covers Telegram's photo ID, so a photo replaced after review changes it.
     identity: message.cancellationIdentity,
   };
+}
+
+/** The caption's longest words. A caption without any cannot be searched for. */
+function searchQuery(text: string) {
+  const words = new Set(text.match(/[\p{L}\p{N}]{3,}/gu));
+  if (!words.size) throw new Error('No searchable words.');
+  return [...words]
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 5)
+    .join(' ');
 }
 
 async function livePhotoMatches(

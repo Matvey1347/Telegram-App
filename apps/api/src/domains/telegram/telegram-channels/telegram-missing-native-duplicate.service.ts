@@ -112,6 +112,8 @@ export class TelegramMissingNativeDuplicateService {
         channelId,
         post.telegramScheduledMessageIds,
       );
+      // A copy may have been recorded while Telegram was read.
+      await assertOnlyPublishedCopy(tx, post, published);
       // Lock both rows in one order, then recheck everything against live data.
       await tx.$queryRaw`SELECT id FROM "TelegramManagedPost" WHERE id IN (${postId}, ${publishedPostId}) ORDER BY id FOR UPDATE`;
       const keeper = await tx.telegramManagedPost.count({

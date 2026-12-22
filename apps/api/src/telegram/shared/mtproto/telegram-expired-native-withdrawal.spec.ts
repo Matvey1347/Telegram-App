@@ -246,3 +246,50 @@ it.each([false, true])(
     });
   },
 );
+
+it.each([
+  [1, true],
+  [2, false],
+])(
+  'searches the channel by content and reports a partial result (total %i)',
+  async (total, complete) => {
+    const channelId = returnBigInt(512);
+    const peer = new Api.InputPeerChannel({
+      channelId,
+      accessHash: returnBigInt(1),
+    });
+    const message = new Api.Message({
+      id: 12,
+      peerId: new Api.PeerChannel({ channelId }),
+      date: 1_767_261_631,
+      message: 'Fixture caption',
+    });
+    const getMessages = jest
+      .fn()
+      .mockResolvedValue(Object.assign([message], { total }));
+    const transport = new TelegramMtprotoPublicationTransport({
+      createClient: async () => ({ getMessages }),
+      closeClient: async () => undefined,
+      resolveStoredChannel: async () => ({ peer, entity: peer }),
+      toTelegramDate: (timestamp: number) => new Date(timestamp * 1000),
+    } as never);
+
+    await expect(
+      transport.searchPublishedMessages({
+        apiId: '1',
+        apiHash: 'fake',
+        session: 'fake',
+        channel: { username: null, telegramChatId: '512' },
+        query: 'fixture caption',
+      }),
+    ).resolves.toMatchObject({
+      complete,
+      messages: [{ id: '12', text: 'Fixture caption' }],
+    });
+    // No date or ID bound: age must not hide a copy.
+    expect(getMessages).toHaveBeenCalledWith(peer, {
+      search: 'fixture caption',
+      limit: 500,
+    });
+  },
+);

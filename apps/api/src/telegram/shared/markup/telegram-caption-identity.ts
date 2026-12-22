@@ -43,8 +43,9 @@ function linkDestination(value: string) {
 function meaning(entity: Api.TypeMessageEntity, label: string) {
   if (entity instanceof Api.MessageEntityTextUrl) {
     const destination = linkDestination(entity.url);
-    // Telegram turns a link whose label is its own address into a plain URL.
-    return [label, `https://${label}`, `http://${label}`].some(
+    // Such a link is what Telegram derives from its label alone: the address as
+    // written, or http for a bare domain. Any other scheme is a destination.
+    return [label, `http://${label}`].some(
       (own) => linkDestination(own) === destination,
     )
       ? ''
