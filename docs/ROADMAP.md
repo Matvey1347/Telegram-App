@@ -227,7 +227,7 @@
 | 333 | Nexeloq | 1 | Проводки и счета: запрет переноса между валютами и потери начальной суммы (backend-02, backend-04) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-02, backend-04 | 331 |
 | 334 | Nexeloq | 1 | Счета: запрет смены валюты при истории движений (backend-03) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-03 | 333 |
 | 335 | Nexeloq | 1 | Переводы: конфликт параллельного PATCH и границы дат по календарю workspace (backend-07, backend-14) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-07, backend-14 | 333 |
-| 336 | Nexeloq | 1 | Переводы: ключ идемпотентности против двойного движения при повторе (backend-09) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-09 | 335 |
+| 336 | Nexeloq | 1 | Переводы: ключ идемпотентности против двойного движения при повторе (backend-09) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-09 | 335 |
 | 337 | Nexeloq | 1 | Workspace: гонка при удалении и понижении последнего владельца (database-01) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-01 | — |
 | 338 | Nexeloq | 1 | Реклама: линейный пересчёт рекламодателя вместо квадратичного (backend-11) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-11 | — |
 | 339 | Nexeloq | 1 | Реклама: платёж и пересчёт выручки в одной транзакции, в том числе сторно (backend-10) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-10 | 338 |
@@ -321,6 +321,7 @@
 | 9461 | Nexeloq | 1 | Показывать аватарки в мультиселектах каналов | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
 | 9466 | Nexeloq | 1 | Сценарий E2E свежести статистики канала на мобильном | на проде, идёт проверка агентом | issue #1416 | 9358 |
 | 9470 | Nexeloq | 1 | Premium emoji in organic Bot API publication reports | на проде, идёт проверка агентом | issue #1402 | — |
+| 9472 | Nexeloq | 1 | E2E не должен отправлять регистрации на чужой localhost API | в работе | issue #1523 | — |
 | 1412 | Nexeloq | 1 | AI Posting показывает актуальное название канала в предпросмотре | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1412 | — |
 | 263 | Nexeloq | 1 | Глобальный рефакторинг — аудит и программа без big-bang | проверено на проде | Issue #811 | — |
 | 264 | Nexeloq | 1 | Убрать повтор группировки инвестиций участников workspace | проверено на проде | docs/agents/REFACTOR_PROGRAM.md | 263 |
@@ -416,7 +417,7 @@
 | 9286 | Nexeloq | 2 | Query keys: telegram-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | 9285 |
 | 9287 | Nexeloq | 2 | Query keys: growth-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | 9286 |
 | 9288 | Nexeloq | 2 | Toast: mapOperationToastItems — шаг 1 (STRUCT-26) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-26 | — |
-| 9289 | Nexeloq | 2 | Toast: хук useOperationEntries — шаг 2 (STRUCT-26) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-26 | 9288 |
+| 9289 | Nexeloq | 2 | Toast: хук useOperationEntries — шаг 2 (STRUCT-26) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-26 | 9288 |
 | 9290 | Nexeloq | 2 | DTO каналов: channel.dto (STRUCT-14) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-14 | — |
 | 9291 | Nexeloq | 2 | DTO каналов: post-group.dto (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | 9290 |
 | 9292 | Nexeloq | 2 | Каталог каналов: list mapper (STRUCT-20) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-20 | — |
@@ -445,7 +446,7 @@
 | 9315 | Nexeloq | 2 | CRM runtime: подключить очередь в manager (STRUCT-27) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-27 | 9314 |
 | 9321 | Nexeloq | 2 | Общий компонент ScrollableDataTable (UI-1) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
 | 9322 | Nexeloq | 2 | Общий компонент SortableTableHeader (UI-2) | в очереди | docs/audits/2026-12-20-structure.md | — |
-| 9323 | Nexeloq | 2 | Общий компонент PaginatedListFooter (UI-3) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9323 | Nexeloq | 2 | Общий компонент PaginatedListFooter (UI-3) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
 | 9324 | Nexeloq | 2 | Общий компонент CursorPaginationAdapter (UI-4) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9325 | Nexeloq | 2 | Общий компонент DraftModalScaffold (UI-5) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9326 | Nexeloq | 2 | Общий компонент DraftModalBackNavigation (UI-6) | в очереди | docs/audits/2026-12-20-structure.md | 9325 |
@@ -493,7 +494,7 @@
 | 9421 | Nexeloq | 3 | AI Posting автопилот: пакет из 10 черновиков одним запуском и одним отчётом, сверх лимита 150 | на проде, идёт проверка агентом | чат владельца 2026-12-20; PR #1173 | — |
 | 9431 | Nexeloq | 3 | Пакет черновиков автопилота догоняет до N: отбракованные заменяются (до 2N попыток) | на проде, идёт проверка агентом | чат владельца 2026-12-21; прод-прогон пакета 10: создано 4 (6 отбраковано IMAGE_GENERATION_FAILED) | 9421 |
 | 9432 | Nexeloq | 3 | Отчёт автопилота в группе: «Канал — Посты» со ссылкой на посты в браузере | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
-| 9465 | Nexeloq | 3 | AI Posting: «Посты» открывают публикации конкретного отчёта автопилота | в работе | https://github.com/Matvey1347/Telegram-App/issues/1368 | 9432 |
+| 9465 | Nexeloq | 3 | AI Posting: «Посты» открывают публикации конкретного отчёта автопилота | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1368 | 9432 |
 | 9471 | Nexeloq | 3 | Просмотр сохранённых публикаций из отчёта автопилота | в работе | https://github.com/Matvey1347/Telegram-App/issues/1539 | 9465 |
 <!-- tasks:table:end -->
 
