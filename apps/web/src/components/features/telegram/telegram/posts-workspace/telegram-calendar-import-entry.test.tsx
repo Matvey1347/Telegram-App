@@ -1,15 +1,40 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { TestI18nProvider } from "@/test/render-with-i18n";
-import { TelegramPostsHeaderWorkflows } from "../telegram-posts-header-workflows";
-import { TelegramCalendarImportModal } from "./telegram-calendar-import-modal";
-import { useTelegramAutomaticPlanner } from "./use-telegram-automatic-planner";
+import { telegramChannelsApi } from "@/lib/api";
+import { TelegramPostsPageClient } from "./telegram-posts-page-client";
 
-// Integration: real header button -> import mode state -> real calendar import window.
+// Real path: page client -> real header button -> importMode -> real workspace -> real calendar window.
+// Only data hooks, navigation and heavy sub-views are stubbed.
+const navigation = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+  router: { replace: vi.fn(), push: vi.fn() },
+}));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => navigation.params,
+  useRouter: () => navigation.router,
+}));
+vi.mock("@/providers/i18n-provider", () => ({
+  useOptionalI18n: () => undefined,
+  useI18n: () => ({
+    t: (key: string) => key,
+    ensureNamespaces: () => undefined,
+    hasNamespaces: () => true,
+  }),
+}));
+vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "UTC" }));
+vi.mock("@/components/layout/app-shell", () => ({
+  AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn() }),
+}));
+vi.mock("@/components/features/telegram/telegram/telegram-time-posts-control", () => ({
+  TimePostsControl: () => null,
+}));
+vi.mock("@/components/features/telegram/telegram/reschedule-channel-posts-button", () => ({
+  RescheduleChannelPostsButton: () => null,
 }));
 vi.mock("@/components/features/telegram/telegram/channel-import-navigation", () => ({
   ChannelImportNavigation: () => null,
@@ -20,99 +45,97 @@ vi.mock("@/components/features/telegram/telegram/calendar-plan-import", () => ({
 vi.mock("@/components/features/telegram/telegram/auto-calendar-planner-preview", () => ({
   AutoCalendarPlannerPreview: () => <div>Planner preview</div>,
 }));
-vi.mock("./telegram-calendar-planner-format-settings", () => ({
+vi.mock("@/components/features/telegram/telegram/posts-workspace/telegram-calendar-planner-format-settings", () => ({
   TelegramCalendarPlannerFormatSettings: () => null,
 }));
-vi.mock("../telegram-time-posts-control", () => ({ TimePostsControl: () => null }));
-vi.mock("../reschedule-channel-posts-button", () => ({
-  RescheduleChannelPostsButton: () => null,
+vi.mock("./telegram-post-workspace-lazy-views", () => ({
+  TelegramCustomEmojiPacksModal: () => null,
+  AiPostingPage: () => null,
+  TelegramPostPreview: () => null,
 }));
-
-const channel = {
-  id: "channel-1",
-  title: "News",
-  isActive: true,
-  canPostMessages: true,
-  publishingCapabilities: {
-    source: null,
-    captionLengthMax: 1024,
-    messageLengthMax: 4096,
-    maxUploadFileSizeMb: null,
-    supportsCustomEmoji: false,
-    canPublishInlineButtons: false,
-    checkedAt: null,
-    isFallback: true,
-  },
-};
-
-const preview = {
-  from: "2026-12-20",
-  to: "2026-12-20",
-  assignments: [{ postId: "post-1", scheduledAt: "2026-12-20T10:00:00Z" }],
-  summary: { availableSlots: 1, plannedPosts: 1, unfilledSlots: 0 },
-};
-
-function PostsHarness() {
-  const [importMode, setImportMode] = useState<"unified" | "calendar" | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [plan, setPlan] = useState<typeof preview | null>(preview);
-  const input = {
-    channelId: "channel-1",
-    autoPlannerBusy: busy,
-    setAutoPlannerBusy: setBusy,
-    autoPlannerPreview: plan,
-    setAutoPlannerPreview: setPlan,
-    autoPlannerPreviewSource: "import",
-    setCalendarPlanImportContent: vi.fn(),
-    invalidatePlannerCalendar: vi.fn().mockResolvedValue(undefined),
-    pushToast: vi.fn(),
+vi.mock("./telegram-post-calendar", () => ({ TelegramPostCalendar: () => null }));
+vi.mock("./telegram-managed-post-editor", () => ({ TelegramManagedPostEditor: () => null }));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  telegramChannelsApi: { select: vi.fn(), managedPostsPage: vi.fn() },
+}));
+// Data hook stub: passes the route's importMode through unchanged, as the real hook does.
+vi.mock("./use-telegram-post-workspace", () => ({
+  useTelegramPostWorkspace: (props: { importMode: string | null; onImportModeChange: (m: string | null) => void }) => ({
+    postView: "editor",
+    channelTitle: "Channel",
+    channelPhotoUrl: null,
+    channelId: "channel",
     t: (key: string) => key,
-    localizedApiError: () => "Failed",
-    setProgress: vi.fn(),
-    clearProgress: vi.fn(),
     locale: "en",
-  } as unknown as Parameters<typeof useTelegramAutomaticPlanner>[0];
-  const planner = useTelegramAutomaticPlanner(input);
-  const model = {
-    ...input,
-    ...planner,
-    importMode,
-    onImportModeChange: setImportMode,
+    queryClient: {},
+    pushToast: vi.fn(),
+    channels: [],
+    importMode: props.importMode,
+    onImportModeChange: props.onImportModeChange,
     calendarPlanImportPosts: [],
     calendarSchedulablePosts: [],
     calendarPlanImportContent: "Original plan",
+    autoPlannerBusy: false,
+    autoPlannerPreview: {
+      from: "2026-12-20",
+      to: "2026-12-20",
+      assignments: [{ postId: "post-1", scheduledAt: "2026-12-20T10:00:00Z" }],
+      summary: { availableSlots: 1, plannedPosts: 1, unfilledSlots: 0 },
+    },
+    autoPlannerPreviewSource: "import",
     autoPlannerMode: "import",
     plannerFormatsWithWeights: [],
     plannerFormats: {},
-  } as unknown as Parameters<typeof TelegramCalendarImportModal>[0]["model"];
-  return (
-    <>
-      <TelegramPostsHeaderWorkflows
-        channel={channel as never}
-        channels={[channel as never]}
-        importMode={importMode as never}
-        importTranslationsReady
-        onChannelChange={vi.fn()}
-        onImportModeChange={setImportMode as never}
-      />
-      <TelegramCalendarImportModal model={model} />
-    </>
-  );
-}
+    deletingPlannerFormat: null,
+    setDeletingPlannerFormat: vi.fn(),
+    deletingPlannerSlotGroup: null,
+    setDeletingPlannerSlotGroup: vi.fn(),
+    runPlannerMutation: vi.fn(),
+    invalidatePlannerCalendar: vi.fn(),
+    customEmojiPacksOpen: false,
+    customEmojiPacks: {},
+    deletingPost: null,
+    bulkDeleteOpen: false,
+    selectedPosts: [],
+    movingPost: null,
+    editing: null,
+    effectiveCaptionLengthMax: 1024,
+    effectiveMessageLengthMax: 4096,
+  }),
+}));
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  navigation.params = new URLSearchParams();
+  vi.mocked(telegramChannelsApi.select).mockResolvedValue([
+    {
+      id: "channel",
+      title: "Channel",
+      isActive: true,
+      canPostMessages: true,
+      publishingCapabilities: {
+        source: null,
+        captionLengthMax: 1024,
+        messageLengthMax: 4096,
+        maxUploadFileSizeMb: null,
+        supportsCustomEmoji: false,
+        canPublishInlineButtons: false,
+        checkedAt: null,
+        isFallback: true,
+      },
+    },
+  ] as never);
+});
 
-it("opens the real calendar import window from the posts header button", () => {
+it("opens the real calendar import window from the posts header button", async () => {
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <TestI18nProvider>
-        <PostsHarness />
-      </TestI18nProvider>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TelegramPostsPageClient routeChannelId="channel" routePostView="ai-posting" />
     </QueryClientProvider>,
   );
 
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /calendar/i }));
-  expect(screen.getByRole("dialog")).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: /calendar/i }));
+  expect(await screen.findByRole("dialog")).toBeVisible();
   expect(screen.getByText("Original plan")).toBeVisible();
 });
