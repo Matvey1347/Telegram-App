@@ -115,13 +115,11 @@ integration('Missing native duplicate with PostgreSQL', () => {
     });
     await test.untouched();
 
-    const readsBeforeReplay = test.reads.getScheduledHistory.mock.calls.length;
+    const readsBeforeReplay = test.reads.readQueue.mock.calls.length;
     await expect(test.retire(input)).resolves.toMatchObject({
       status: 'retired',
     });
-    expect(test.reads.getScheduledHistory).toHaveBeenCalledTimes(
-      readsBeforeReplay,
-    );
+    expect(test.reads.readQueue).toHaveBeenCalledTimes(readsBeforeReplay);
     expect(await test.row(test.stale.id)).toEqual(retired);
     expect(await test.journal()).toEqual(proof);
 
@@ -142,15 +140,14 @@ integration('Missing native duplicate with PostgreSQL', () => {
         approvedFingerprint: 'a'.repeat(64),
       }),
     ).rejects.toMatchObject({ status: 403 });
-    expect(test.reads.getScheduledHistory).not.toHaveBeenCalled();
+    expect(test.reads.readQueue).not.toHaveBeenCalled();
     await expectUnchanged(test);
   });
 
   it.each<[string, (test: Fixture) => unknown]>([
     [
       'queue read fails',
-      (t) =>
-        t.reads.getScheduledHistory.mockRejectedValue(new Error('TIMEOUT')),
+      (t) => t.reads.readQueue.mockRejectedValue(new Error('TIMEOUT')),
     ],
     [
       'published read fails',
@@ -473,7 +470,7 @@ integration('Missing native duplicate with PostgreSQL', () => {
     async (which) => {
       const test = await fixture();
       const input = await test.approve();
-      test.reads.getScheduledHistory.mockImplementation(async () => {
+      test.reads.readQueue.mockImplementation(async () => {
         await edit(which, { deliveryClaimOwner: 'publisher' })(test);
         return test.telegram.queue;
       });
@@ -496,7 +493,7 @@ integration('Missing native duplicate with PostgreSQL', () => {
   it('rolls back when an older copy is recorded after Telegram was read', async () => {
     const test = await fixture();
     const input = await test.approve();
-    test.reads.getScheduledHistory.mockImplementation(async () => {
+    test.reads.readQueue.mockImplementation(async () => {
       await db.telegramPost.create({
         data: {
           workspaceId: test.workspaceId,

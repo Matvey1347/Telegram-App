@@ -577,7 +577,7 @@ export async function generateTelegramAiPostingDraft(
       'Return approved and up to two concise reasons. Reject only substantive factual, safety, repetition or language problems, or a concrete violation of the supplied editorial requirements. Reject if the assigned subsphere is not the main subject or the assigned rubric is missing from the actual text. Do not reject for subjective wording or a preferred synonym. Do not assess hashtags or the channel signature.',
       plainReactions
         ? `${plainReactionsInstruction} Reject any invitation to vote or other call to action, or any mismatch between an emoji and its answer or between an answer and the question.`
-        : 'For a two-reaction rubric, reject unless the body asks the reader to vote and explicitly lists two distinct emoji reactions paired with distinct choices.',
+        : assignedVote && 'For a two-reaction rubric, reject unless the body asks the reader to vote and explicitly lists two distinct emoji reactions paired with distinct choices.',
       compactPost && `For a quotation, check the language of the quoted words themselves against ${lang}, regardless of the author’s language. Reject a reused author when a recent post already featured that author in this rubric.`,
       guidance,
       editorial,

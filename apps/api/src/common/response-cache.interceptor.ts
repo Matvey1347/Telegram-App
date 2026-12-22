@@ -114,11 +114,19 @@ export class ResponseCacheInterceptor implements NestInterceptor {
     if (
       /^\/(?:api\/)?telegram-channels\/[^/?]+\/managed-posts\?/u.test(url) &&
       new URLSearchParams(url.slice(url.indexOf('?') + 1)).has('autopilotRunId')
-    ) return true;
+    )
+      return true;
     if (
       /^\/(?:api\/)?(?:telegram-crm|telegram-ad-sales)(?:\?|\/|$)/.test(url) ||
-      /^\/(?:api\/)?telegram-channel-message-templates\/[^/?]+(?:\?|$)/.test(url) ||
-      /^\/(?:api\/)?telegram-channels\/[^/]+\/ai-posting\/test-runs(?:[/?]|$)/.test(url) ||
+      /^\/(?:api\/)?telegram-channel-message-templates\/[^/?]+(?:\?|$)/.test(
+        url,
+      ) ||
+      /^\/(?:api\/)?telegram-channels\/[^/?]+\/analytics-sources(?:\?|$)/.test(
+        url,
+      ) ||
+      /^\/(?:api\/)?telegram-channels\/[^/]+\/ai-posting\/test-runs(?:[/?]|$)/.test(
+        url,
+      ) ||
       /^\/(?:api\/)?operations\/ai(?:\?|\/|$)/.test(url) ||
       /^\/(?:api\/)?operations\/notifications(?:\?|\/|$)/.test(url) ||
       // Progress is written by the job runner, not by a request of this user.
@@ -137,7 +145,9 @@ export class ResponseCacheInterceptor implements NestInterceptor {
   private isReadOnlyPost(method: string, url: string) {
     return (
       method === 'POST' &&
-      /^\/(?:api\/)?telegram-channel-message-templates\/source(?:\?|$)/.test(url)
+      /^\/(?:api\/)?telegram-channel-message-templates\/source(?:\?|$)/.test(
+        url,
+      )
     );
   }
 
