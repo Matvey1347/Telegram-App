@@ -34,7 +34,7 @@ const ownDeadlines = new Set([
   'Telegram scheduled-message identity lookup',
 ]);
 const expired =
-  /^(.+?)(?: transport cleanup \(session remains owned\))? timed out after \d+ms$/;
+  /^(.+?)( transport cleanup \(session remains owned\))? timed out after \d+ms$/;
 
 /** GramJS may put raw RPC text here, so only a bare code passes. */
 function readFailureCode(error: {
@@ -43,10 +43,11 @@ function readFailureCode(error: {
   message?: string;
 }) {
   const message = error?.message ?? '';
-  if (/ timed out after \d+ms$/.test(message))
-    return ownDeadlines.has(expired.exec(message)?.[1] ?? '')
-      ? `TIMEOUT: ${message}`
-      : 'TIMEOUT';
+  if (/ timed out after \d+ms$/.test(message)) {
+    // Only our own constant wording is repeated, never a value from the message.
+    const [, label = '', cleanup = ''] = expired.exec(message) ?? [];
+    return ownDeadlines.has(label) ? `TIMEOUT: ${label}${cleanup}` : 'TIMEOUT';
+  }
   const code = error?.errorMessage;
   return code && /^[A-Z][A-Z0-9_]{1,60}$/.test(code) ? code : error?.name;
 }

@@ -78,7 +78,16 @@ it('asks the history read for the queue and refuses an answer without it', async
 it.each([
   [
     'Telegram channel dialogs timed out after 20000ms',
-    'TIMEOUT: Telegram channel dialogs timed out after 20000ms',
+    'TIMEOUT: Telegram channel dialogs',
+  ],
+  [
+    'Telegram published-copy search transport cleanup (session remains owned) timed out after 5000ms',
+    'TIMEOUT: Telegram published-copy search transport cleanup (session remains owned)',
+  ],
+  // Digits after our label are still remote text, such as a phone number.
+  [
+    'Telegram channel dialogs timed out after 380501234567ms',
+    'TIMEOUT: Telegram channel dialogs',
   ],
   ['request for +000 timed out after 5ms', 'TIMEOUT'],
   // Remote text shaped like our own deadline must not reach the log.
