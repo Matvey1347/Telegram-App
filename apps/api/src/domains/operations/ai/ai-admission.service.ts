@@ -1,5 +1,5 @@
 import { AI_POSTING_SEARCH_CALL_USD, AI_POSTING_SEARCH_MODEL, AI_POSTING_SEARCH_PROMPT_VERSION } from './ai-posting-image-search';
-import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
+import { AI_POSTING_MODES, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -160,7 +160,7 @@ export class AiAdmissionService {
             (!Number.isInteger(request.aiPosting.attempt) ||
               request.aiPosting.attempt < 1 ||
               request.aiPosting.attempt > 20)) ||
-          !['TEST', 'AUTOMATIC'].includes(request.aiPosting.postingMode))) ||
+          !AI_POSTING_MODES.includes(request.aiPosting.postingMode))) ||
       Buffer.byteLength(request.input, 'utf8') +
         Buffer.byteLength(request.instructions ?? '', 'utf8') >
         256 * 1024 ||

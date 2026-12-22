@@ -20,7 +20,7 @@ it("shows one expandable channel, with its icon, exact total and existing catego
   expect(details).not.toHaveAttribute("open");
   fireEvent.click(summary);
   expect(details).toHaveAttribute("open");
-  expect(within(details).getByText("Testing")).toBeVisible();
+  expect(within(details).getByText("Settings checks")).toBeVisible();
   expect(within(details).getByText("Autopilot")).toBeVisible();
   expect(within(details).getByText("Other / unclassified")).toBeVisible();
 });

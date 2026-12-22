@@ -212,6 +212,8 @@ const messages = {
   "telegram.posts.aiPostingAutopilot.loading": "Загружаю состояние…",
   "telegram.posts.aiPostingAutopilot.loadError": "Не удалось загрузить автопилот.",
   "telegram.posts.aiPostingAutopilot.slots": "Слотов контента в неделю",
+  "telegram.posts.aiPostingAutopilot.viaBot": "Планировать новые посты автопилота через Bot API",
+  "telegram.posts.aiPostingAutopilot.viaBotDescription": "Новые посты автопилота в сохранённое время отправит бот канала, без нативной очереди Telegram. Уже запланированные посты не меняются.",
   "telegram.posts.aiPostingAutopilot.stock": "Готовые черновики / цель",
   "telegram.posts.aiPostingAutopilot.updateError": "Не удалось изменить состояние автопилота.",
   "telegram.posts.aiPostingAutopilot.profileRequired": "Сначала сохраните идею и аудиторию канала.",

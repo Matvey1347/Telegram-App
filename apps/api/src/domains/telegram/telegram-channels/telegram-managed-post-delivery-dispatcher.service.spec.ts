@@ -141,6 +141,37 @@ describe('durable publication dispatch', () => {
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
   });
 
+  it('holds the claim past the send deadline when the claim write is slow', async () => {
+    const test = setup();
+    const claimedAt = Date.now();
+    let expiresAt = 0;
+    let failedAt = 0;
+    test.publication.publishManagedPost.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    test.prisma.telegramManagedPost.updateMany.mockImplementation(
+      (input: {
+        data: { status?: string; deliveryClaimExpiresAt?: Date | null };
+      }) => {
+        if (input.data.status === 'FAILED') failedAt = Date.now();
+        if (input.data.status !== 'PUBLISHING')
+          return Promise.resolve({ count: 1 });
+        expiresAt = input.data.deliveryClaimExpiresAt!.getTime();
+        // The send deadline starts only once this write has returned.
+        return new Promise((resolve) =>
+          setTimeout(() => resolve({ count: 1 }), 4_000),
+        );
+      },
+    );
+    const admitted = test.service.dispatch(post);
+    await jest.advanceTimersByTimeAsync(4_000);
+    await expect(admitted).resolves.toBe(true);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(expiresAt - claimedAt).toBeGreaterThanOrEqual(30_000 + 10_000);
+    expect(failedAt).toBeGreaterThan(0);
+    expect(expiresAt).toBeGreaterThan(failedAt);
+  });
+
   it('bounds admission when a journal read never resolves without blocking another channel', async () => {
     const test = setup();
     test.journal.summarise.mockImplementationOnce(() => new Promise(() => {}));

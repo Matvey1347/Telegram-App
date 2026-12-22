@@ -3,6 +3,7 @@ import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
 import { TelegramAiPostingAutopilotController } from './telegram-ai-posting-autopilot.controller';
+import { TelegramAiPostingBackgroundRunService } from './telegram-ai-posting-background-run.service';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { TelegramOperatorSendService } from './telegram-operator-send.service';
@@ -73,6 +74,7 @@ import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.servic
 import { TelegramChannelAdmissionSyncService } from './telegram-channel-admission-sync.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
+import { TelegramChannelCatalogListService } from './telegram-channel-catalog-list.service';
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 import { TelegramChannelBookingReadService } from './telegram-channel-booking-read.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
@@ -217,6 +219,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingService,
     TelegramAiPostingContentModelService,
     TelegramAiPostingGeneratorService,
+    TelegramAiPostingBackgroundRunService,
     TelegramAiPostingAutopilotService,
     TelegramAiPostingAutopilotChannelService,
     TelegramAiPostingAutopilotSettingsService,
@@ -275,6 +278,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelPerformanceHistoryService,
     TelegramChannelPeriodComparisonReadService,
     TelegramChannelCatalogService,
+    TelegramChannelCatalogListService,
     TelegramChannelLifecycleService,
     TelegramManagedPostGroupPresentationService,
     TelegramPostGroupsService,
