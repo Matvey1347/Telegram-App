@@ -1,4 +1,5 @@
-import { openAiJsonBody } from './ai-provider';
+import { AiModelRegistry } from './ai-model-registry';
+import { AiProvider, openAiJsonBody } from './ai-provider';
 
 describe('openAiJsonBody', () => {
   it('drops half of an emoji left by a length cut, which OpenAI rejects as invalid JSON', () => {
@@ -13,5 +14,32 @@ describe('openAiJsonBody', () => {
     expect(JSON.parse(body)).toEqual({
       input: [{ content: 'Листівка \nCALENDAR', keep: 'день 🌙', low: ' x' }],
     });
+  });
+});
+
+describe('paid Responses dispatch', () => {
+  it('rechecks the dispatch guard after the token count completes', async () => {
+    const registry = new AiModelRegistry();
+    const provider = new AiProvider({ key: () => 'fixture' } as never, registry);
+    let allowed = true;
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      allowed = false;
+      return new Response('{"input_tokens":42}');
+    });
+    try {
+      await expect(provider.execute(
+        'Post topic',
+        registry.category('TELEGRAM_POSTING_TEXT'),
+        undefined, undefined, undefined, false, undefined, undefined,
+        async (send) => allowed ? send() : null,
+      )).resolves.toMatchObject({
+        generationStarted: false,
+        errorCategory: 'PROVIDER_NOT_DISPATCHED',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/responses/input_tokens');
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });

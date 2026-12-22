@@ -14,7 +14,7 @@ import {
   type AiExecutionRequest,
 } from './ai-admission.service';
 import { AiLocalConcurrency } from './ai-local-concurrency';
-import { AiProvider } from './ai-provider';
+import { AiProvider, type AiProviderDispatch } from './ai-provider';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
 
@@ -57,7 +57,11 @@ export class AiGateway {
       replayed: true,
     };
   }
-  async execute(request: AiExecutionRequest): Promise<{
+  async execute(
+    request: AiExecutionRequest,
+    beforeDispatch?: () => Promise<void>,
+    fenceDispatch?: AiProviderDispatch,
+  ): Promise<{
     operation: AiOperationView;
     result?: unknown;
     replayed: boolean;
@@ -80,10 +84,42 @@ export class AiGateway {
           replayed: true,
         };
       }
-      const imageOptions: [AiExecutionRequest['postingImageSearch']?, AiExecutionRequest['postingImageSize']?] =
-        request.postingImageSize ? [request.postingImageSearch, request.postingImageSize]
-          : request.postingImageSearch ? [request.postingImageSearch] : [];
-      const outcome = await this.provider.execute(
+      let blocked: { error: unknown } | undefined;
+      const canDispatch = beforeDispatch ? async () => {
+        try {
+          await beforeDispatch();
+          return true;
+        } catch (error) {
+          blocked = { error };
+          return false;
+        }
+      } : undefined;
+      const dispatchRequest: AiProviderDispatch | undefined = fenceDispatch
+        ? async (send) => {
+            let started = false;
+            try {
+              return await fenceDispatch(() => {
+                started = true;
+                return send();
+              });
+            } catch (error) {
+              if (started) throw error;
+              blocked = { error };
+              return null;
+            }
+          }
+        : undefined;
+      const imageOptions: [AiExecutionRequest['postingImageSearch']?, AiExecutionRequest['postingImageSize']?, AiProviderDispatch?] =
+        dispatchRequest ? [request.postingImageSearch, request.postingImageSize, dispatchRequest]
+          : request.postingImageSize ? [request.postingImageSearch, request.postingImageSize]
+            : request.postingImageSearch ? [request.postingImageSearch] : [];
+      const outcome = canDispatch && !await canDispatch() ? {
+        generationStarted: false,
+        errorCategory: 'PROVIDER_NOT_DISPATCHED',
+        providerModel: null,
+        providerRequestId: null,
+        usage: null,
+      } : await this.provider.execute(
         request.input,
         {
           ...admitted.config,
@@ -111,6 +147,7 @@ export class AiGateway {
         // Never re-run a provider after an uncertain database commit. Reservation stays held.
         throw new ServiceUnavailableException('AI_SETTLEMENT_UNCERTAIN');
       }
+      if (blocked) throw blocked.error;
       return {
         operation: mapAiOperationView(operation),
         ...((!request.durableVersion || operation.status === 'SUCCEEDED') &&

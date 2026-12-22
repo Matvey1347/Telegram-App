@@ -1845,6 +1845,7 @@ model TelegramChannel {
   dataSources                   TelegramChannelDataSource[]
   posts                         TelegramPost[]
   managedPosts                  TelegramManagedPost[]
+  managedPostLegacyWithdrawals  TelegramManagedPostLegacyWithdrawal[]
   managedPostRevisions          TelegramManagedPostRevision[]
   postPlannerFormats            TelegramPostPlannerFormat[]
   postPlannerSlots              TelegramPostPlannerSlot[]
@@ -6434,6 +6435,8 @@ model TelegramManagedPost {
   sourceWasPremium             Boolean?
   captionLengthMaxUsed         Int?
   messageLengthMaxUsed         Int?
+  /// Links the prepared Rich photo to its original scheduling identity.
+  richSchedulePhotoIdentity    Json?
   publishMode                  String?
   deliveryClaimOwner           String?
   deliveryClaimExpiresAt       DateTime?
@@ -6481,6 +6484,7 @@ model TelegramManagedPost {
   plannerSlot             TelegramPostPlannerSlot?               @relation(fields: [plannerSlotId], references: [id], onDelete: SetNull)
   scheduleAdmission       TelegramManagedPostScheduleAdmission?
   nativeRecovery          TelegramManagedPostNativeRecovery?
+  legacyWithdrawal        TelegramManagedPostLegacyWithdrawal?
   sendOperations          TelegramManagedPostSendOperation[]
   revisions               TelegramManagedPostRevision[]
   adSalePlacements        TelegramAdSalePlacement[]              @relation("TelegramAdPlacementManagedPost")
@@ -6550,6 +6554,19 @@ model TelegramManagedPostScheduleAdmission {
   post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Restrict)
 
   @@unique([workspaceId, channelId, scheduledAt, payloadHash], map: "TelegramManagedPostScheduleAdmission_identity_key")
+}
+
+model TelegramManagedPostLegacyWithdrawal {
+  postId        String  @id
+  managedPostId String? @unique
+  channelId     String
+  owner         String
+  evidence      Json
+
+  post    TelegramManagedPost? @relation(fields: [managedPostId], references: [id], onDelete: SetNull)
+  channel TelegramChannel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
 }
 
 model TelegramManagedPostNativeRecovery {
