@@ -27,7 +27,7 @@ import {
 import { publishedIdentityMatches } from './managed-post-identity-sequences';
 import type { NativeScheduleEvidence } from './managed-post-missed-native-schedule';
 import { selectPublishedIdentityMatch } from './managed-post-identity-match';
-import { telegramPostsBadRequest } from './telegram-posts.errors';
+import { telegramPostsBadRequest, UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 import {
   updateIdentityIfUnchanged,
   type IdentityWritePost,
@@ -260,10 +260,9 @@ export class TelegramManagedPostIdentityService {
           ];
     });
     if (errors.length) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PUBLISH_FAILED',
+      throw new UnresolvedManagedPostLinksError(
         `Cannot publish post because some internal post links are unresolved: ${errors.join('; ')}.`,
-        { unresolvedCount: errors.length },
+        errors.length,
       );
     }
     const urls = new Map<string, string>();

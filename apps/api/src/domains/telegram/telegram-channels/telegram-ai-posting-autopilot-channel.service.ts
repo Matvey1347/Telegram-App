@@ -30,10 +30,12 @@ import {
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
 import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 import {
-  matchAutopilotPostcardSlots,
+  loadAutopilotPostcardStock,
   postcardRecoveryPlan,
   postcardSlotDaypart,
 } from './telegram-ai-posting-postcard-slots';
+
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
@@ -195,53 +197,63 @@ export class TelegramAiPostingAutopilotChannelService {
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
-      const stockAssignments = async () => {
+      const retryBrokenLinks = stockOnly && autopilotScheduleViaBot;
+      const loadStock = async () => {
         const fresh = freshIds.slice(0, limit);
-        const existing = fresh.length < limit
+        const take = limit - fresh.length + (retryBrokenLinks ? MAX_SCHEDULE_PER_RUN : 0);
+        const existing = take > 0
           ? await this.prisma.telegramManagedPost.findMany({
               where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
               orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
               select: { id: true },
-              take: limit - fresh.length,
+              take,
             })
           : [];
-        return [...fresh, ...existing.map(({ id }) => id)].map((draft, index) => ({
-          draft, slot: availableSlots[index],
-        }));
+        const candidates = [...fresh, ...existing.map(({ id }) => id)].values();
+        return () => candidates.next().value;
       };
-      const assignments = postcardAutopilot
-        ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)
-        : await stockAssignments();
-      for (const { draft, slot } of assignments) {
-        if (!(await lease())) {
-          stopped = true;
-          break;
-        }
-        attemptedSlots.add(slot.scheduledAt);
-        used.add(draft);
-        try {
-          const scheduled = await this.publication.scheduleManagedPost(
-            userId,
-            telegramChannelId,
-            draft,
-            {
-              scheduledAt: slot.scheduledAt,
-              publicationSlotId: slot.slotId,
-              longTextMode: 'CAPTION_THEN_TEXT',
-            },
-            undefined,
-            autopilotScheduleViaBot,
-          );
-          occupied.add(slot.scheduledAt);
-          summary.scheduleMode =
-            summary.scheduleMode === 'NO_SCHEDULE' ||
-            summary.scheduleMode === scheduled.scheduleMode
-              ? (scheduled.scheduleMode ?? 'NO_SCHEDULE')
-              : 'MIXED';
-          summary.scheduled++;
-        } catch (error) {
-          summary.errors.push(classifyAutopilotError(error));
-          break;
+      const nextDraft = postcardAutopilot
+        ? await loadAutopilotPostcardStock(this.prisma, draftWhere, used)
+        : await loadStock();
+      let rejected = 0;
+      for (const slot of availableSlots) {
+        for (let draft = nextDraft(slot); draft; draft = nextDraft(slot)) {
+          if (!(await lease())) {
+            stopped = true;
+            return;
+          }
+          attemptedSlots.add(slot.scheduledAt);
+          used.add(draft);
+          try {
+            const scheduled = await this.publication.scheduleManagedPost(
+              userId,
+              telegramChannelId,
+              draft,
+              {
+                scheduledAt: slot.scheduledAt,
+                publicationSlotId: slot.slotId,
+                longTextMode: 'CAPTION_THEN_TEXT',
+              },
+              undefined,
+              autopilotScheduleViaBot,
+            );
+            occupied.add(slot.scheduledAt);
+            summary.scheduleMode =
+              summary.scheduleMode === 'NO_SCHEDULE' ||
+              summary.scheduleMode === scheduled.scheduleMode
+                ? (scheduled.scheduleMode ?? 'NO_SCHEDULE')
+                : 'MIXED';
+            summary.scheduled++;
+            break;
+          } catch (error) {
+            if (retryBrokenLinks && error instanceof UnresolvedManagedPostLinksError) {
+              rejected++;
+              if (rejected >= MAX_SCHEDULE_PER_RUN) return;
+              continue;
+            }
+            summary.errors.push(classifyAutopilotError(error));
+            return;
+          }
         }
       }
     };

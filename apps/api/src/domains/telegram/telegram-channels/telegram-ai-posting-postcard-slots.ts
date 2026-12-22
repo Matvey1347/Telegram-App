@@ -115,10 +115,9 @@ export function postcardRecoveryPlan(
   });
 }
 
-export async function matchAutopilotPostcardSlots(
+export async function loadAutopilotPostcardStock(
   prisma: PrismaService,
   draftWhere: Prisma.TelegramManagedPostWhereInput,
-  slots: TelegramPublicationSlotOccurrence[],
   used: ReadonlySet<string>,
 ) {
   const rows = await prisma.telegramManagedPost.findMany({
@@ -170,9 +169,8 @@ export async function matchAutopilotPostcardSlots(
     const daypart = greeting ?? (media.length === 0 ? editorialDaypart : undefined);
     if (daypart) stock[daypart].push(draft.id);
   }
-  return slots.flatMap((slot) => {
+  return (slot: TelegramPublicationSlotOccurrence) => {
     const daypart = postcardSlotDaypart(slot.scheduledAt);
-    const draft = daypart && stock[daypart].pop();
-    return draft ? [{ slot, draft }] : [];
-  });
+    return daypart && stock[daypart].pop();
+  };
 }

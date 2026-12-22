@@ -224,6 +224,18 @@ export class TelegramManagedPostPublisherService {
         'TELEGRAM_POST_NOT_SCHEDULED',
         'Autopilot Bot API scheduling only accepts posts without inline buttons.',
       );
+    const resolveScheduledLinks = (at: Date) =>
+      this.telegramManagedPostPresentationService.resolveInternalPostLinksForPublish(
+        workspaceId,
+        post.id,
+        post.text ?? '',
+        at,
+      );
+    // Automatic fill can skip this rejection because no revision, media or slot has been written.
+    const autopilotText =
+      scheduleAt && autopilotBotSchedule && !autopilotBotSchedule.exactSlot && !botAdLink
+        ? await resolveScheduledLinks(scheduleAt)
+        : undefined;
     const recordRevision = (db: Prisma.TransactionClient) =>
       this.telegramManagedPostRevisionStore.createManagedPostRevision(
         db,
@@ -271,7 +283,10 @@ export class TelegramManagedPostPublisherService {
         !botAdLink &&
         mediaItems.length === 1 &&
         photo.kind === 'PHOTO'
-          ? await this.prepareScheduledRichPhoto(post, scheduleAt, photo)
+          ? await this.prepareScheduledRichPhoto(
+              autopilotText ?? (await resolveScheduledLinks(scheduleAt)),
+              photo,
+            )
           : undefined;
       const scheduled = await persistLocalManagedPostSchedule(
         this.prisma,
@@ -751,17 +766,10 @@ export class TelegramManagedPostPublisherService {
   }
 
   private async prepareScheduledRichPhoto(
-    post: { workspaceId: string; id: string; text: string | null },
-    scheduleAt: Date,
+    text: string,
     photo: ReturnType<typeof normalizeTelegramPostMediaItems>[number],
   ) {
     const presentation = this.telegramManagedPostPresentationService;
-    const text = await presentation.resolveInternalPostLinksForPublish(
-      post.workspaceId,
-      post.id,
-      post.text ?? '',
-      scheduleAt,
-    );
     const [plainText] = parseTelegramHtml(telegramMarkupToHtml(text));
     if (plainText.length <= TELEGRAM_CAPTION_LIMIT) return;
 
