@@ -7,6 +7,7 @@ import {
   publicationScheduleLocalDateParts,
 } from './telegram-publication-schedule-times';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { budgetPeriods } from '../../operations/ai/ai-pricing';
 import { editorialDraftWhere } from './telegram-managed-draft-editorial';
 
 export const AUTOPILOT_LEASE_MS = 60 * 60_000;
@@ -181,9 +182,7 @@ export async function automaticPostingAiAvailable(
         enabled: true,
         automaticEnabled: true,
         aiPostingUnlimited: true,
-        dailyBudget: true,
         monthlyBudget: true,
-        maxRequestCost: true,
       },
     }),
     prisma.aiCategoryConfig.findMany({
@@ -193,22 +192,43 @@ export async function automaticPostingAiAvailable(
         enabled: true,
         automaticEnabled: true,
       },
-      select: { dailyBudget: true, monthlyBudget: true },
+      select: { category: true },
     }),
   ]);
   return Boolean(
     workspace?.enabled &&
     workspace.automaticEnabled &&
     configured.length === categories.length &&
-    (workspace.aiPostingUnlimited ||
-      (workspace.dailyBudget?.gt(0) &&
-        workspace.monthlyBudget?.gt(0) &&
-        workspace.maxRequestCost?.gt(0) &&
-        configured.every(
-          (category) =>
-            category.dailyBudget?.gt(0) && category.monthlyBudget?.gt(0),
-        ))),
+    (workspace.monthlyBudget
+      ? workspace.monthlyBudget.gt(0)
+      : workspace.aiPostingUnlimited),
   );
+}
+
+/** The month is already spent, so no generation can start until it ends or the limit is raised. */
+export async function monthlyAiLimitReached(
+  prisma: PrismaService,
+  workspaceId: string,
+  now = new Date(),
+) {
+  const workspace = await prisma.aiWorkspaceConfig.findUnique({
+    where: { workspaceId },
+    select: { monthlyBudget: true },
+  });
+  if (!workspace?.monthlyBudget) return false;
+  const month = budgetPeriods(now).find(({ period }) => period === 'MONTH')!;
+  const bucket = await prisma.aiBudgetPeriod.findUnique({
+    where: {
+      workspaceId_scope_period_periodStart: {
+        workspaceId,
+        scope: 'WORKSPACE',
+        period: month.period,
+        periodStart: month.periodStart,
+      },
+    },
+    select: { spent: true, reserved: true },
+  });
+  return workspace.monthlyBudget.lte(bucket?.spent.add(bucket.reserved) ?? 0);
 }
 
 export function autopilotReadyDraftWhere(

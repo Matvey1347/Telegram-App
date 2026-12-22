@@ -1,4 +1,4 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
@@ -729,6 +729,30 @@ describe('AI Posting Autopilot channel execution', () => {
       false,
     );
     expect(generator.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('at the monthly AI limit still schedules every ready draft (spent before the run: %s)', async (spent) => {
+    const { service, prisma, publication, generator, calendar } = make();
+    prisma.aiWorkspaceConfig.findUnique.mockResolvedValue({
+      enabled: true, automaticEnabled: true, aiPostingUnlimited: false,
+      monthlyBudget: new Prisma.Decimal('100'),
+    });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2), slot(4)] });
+    prisma.telegramManagedPost.count.mockResolvedValue(2);
+    prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }: { where: { id: { notIn: string[] } }; take: number }) =>
+      Promise.resolve(['ready-1', 'ready-2'].filter((id) => !where.id.notIn.includes(id)).slice(0, take).map((id) => ({ id }))));
+    Object.assign(prisma, { aiBudgetPeriod: { findUnique: jest.fn().mockResolvedValue({
+      spent: new Prisma.Decimal(spent ? '99.5' : '98'), reserved: new Prisma.Decimal('0.5'),
+    }) } });
+    generator.generate.mockReset().mockRejectedValue(new ConflictException('AI_BUDGET_EXHAUSTED'));
+
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+
+    // Nothing waits for a generation that cannot start.
+    expect(generator.generate).toHaveBeenCalledTimes(spent ? 0 : 1);
+    expect(publication.scheduleManagedPost.mock.calls.map((args) => String(args[2])).sort()).toEqual(['ready-1', 'ready-2']);
+    expect(result).toMatchObject({ scheduled: 2, generated: 0 });
+    expect(result.errors).toContain('AI_BUDGET_OR_QUOTA');
   });
 
   it('reserves slots across the calendar for fresh drafts even when older stock can fill every slot', async () => {

@@ -25,6 +25,7 @@ import {
   readAutopilotBatchRequest,
   autopilotContentSlots,
   automaticPostingAiAvailable,
+  monthlyAiLimitReached,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
@@ -284,7 +285,9 @@ export class TelegramAiPostingAutopilotChannelService {
       where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
       data: { autopilotLastSummary: { ...(previous as Prisma.JsonObject | null), topUpPending: true } },
     });
-    const canGenerate = needsRefill && !stopped && !summary.errors.length &&
+    // At the limit no slot waits for new drafts: ready ones take them all at once.
+    const limitReached = needsRefill && await monthlyAiLimitReached(this.prisma, workspaceId, now);
+    const canGenerate = needsRefill && !limitReached && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
     // Keep capacity for fresh posts without waiting on AI to secure all slots.
@@ -309,7 +312,7 @@ export class TelegramAiPostingAutopilotChannelService {
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
         (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
       if (!canGenerate) {
-        summary.errors.push('AI_AUTOMATIC_DISABLED');
+        summary.errors.push(limitReached ? 'AI_BUDGET_OR_QUOTA' : 'AI_AUTOMATIC_DISABLED');
       } else {
         if (batchRequest === 0) await markTopUpPending();
         try {
