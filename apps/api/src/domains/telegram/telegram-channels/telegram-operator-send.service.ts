@@ -7,7 +7,10 @@ import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.
 import { telegramOperationSignal } from '@api/telegram/shared/mtproto/telegram-operation-signal';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
-import { managedPostSendPayloadHash } from './telegram-managed-post-send-journal.service';
+import {
+  botPublicationDate,
+  managedPostSendPayloadHash,
+} from './telegram-managed-post-send-journal.service';
 import { productionRecoveryPublicationData } from './telegram-production-recovery-publication';
 import type { TelegramOperatorSendDto } from './telegram-operator-send.dto';
 
@@ -114,7 +117,13 @@ export class TelegramOperatorSendService {
         throw new Error('Telegram did not return message IDs');
       const saved = await this.prisma.telegramManagedPostSendOperation.updateMany({
         where: { id: operation.id, relayStartedAt, status: { in: ['STARTED', 'UNKNOWN'] } },
-        data: { status: 'ACKED', messageIds: ids, confirmedAt: new Date() },
+        data: {
+          status: 'ACKED',
+          messageIds: ids,
+          confirmedAt: new Date(),
+          telegramPublishedAt:
+            input.kind === 'mtproto' ? undefined : botPublicationDate(result),
+        },
       });
       if (saved.count !== 1) throw new Error('Telegram send receipt could not be saved');
       if (input.kind === 'mtproto') return ids;

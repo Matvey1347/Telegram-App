@@ -193,6 +193,10 @@ export class TelegramManagedPostEditTransportService {
         'Telegram can replace existing photos, but cannot safely change this post media structure. Republish the post instead.',
       );
     }
+    const useStoredRichMessage =
+      post.status === TelegramManagedPostStatus.PUBLISHED &&
+      post.publishMode === 'RICH_MESSAGE' &&
+      source.sourceType === TelegramSourceType.BOT;
     const rendered =
       this.telegramManagedPostPresentationService.renderManagedPostText(
         resolvedText,
@@ -208,6 +212,7 @@ export class TelegramManagedPostEditTransportService {
         post.publishMode === 'CAPTION_THEN_TEXT'
           ? 'CAPTION_THEN_TEXT'
           : 'IMAGES_THEN_TEXT',
+        useStoredRichMessage,
       );
     const expectedMessageCount = rendered.richHtml
       ? 1
@@ -457,6 +462,12 @@ export class TelegramManagedPostEditTransportService {
         await call('editMessageText', {
           message_id: Number(effectiveMessageIds[0]),
           rich_message: { html: rendered.richHtml },
+          ...(useStoredRichMessage &&
+            !otherBot && {
+              reply_markup: toTelegramBotInlineKeyboard(buttonRows) ?? {
+                inline_keyboard: [],
+              },
+            }),
         });
       } else if (mediaItems.length) {
         const caption = toBotFormattedText(rendered.captionHtml);
@@ -514,7 +525,7 @@ export class TelegramManagedPostEditTransportService {
           .catch(() => undefined);
       throw error;
     }
-    if (!otherBot)
+    if (!otherBot && !(useStoredRichMessage && rendered.richHtml))
       await this.botApiClient.editMessageReplyMarkup(
         token,
         markupBody(buttonRows),
@@ -524,21 +535,22 @@ export class TelegramManagedPostEditTransportService {
     // an eligible Premium editor after the keyboard update, just as delivery
     // does.  MTProto edits message text/caption only, so the Bot-owned inline
     // keyboard remains intact.
-    await this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
-      {
-        text: resolvedText,
-        workspaceId,
-        channelId,
-        channel,
-        sources,
-        messageIds: effectiveMessageIds,
-        imageCount: mediaItems.length,
-        publishMode: rendered.publishMode,
-        captionHtml: rendered.captionHtml,
-        followupHtmlParts: rendered.followupHtmlParts,
-        textHtmlParts: rendered.textHtmlParts,
-      },
-    );
+    if (!useStoredRichMessage || !rendered.richHtml)
+      await this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
+        {
+          text: resolvedText,
+          workspaceId,
+          channelId,
+          channel,
+          sources,
+          messageIds: effectiveMessageIds,
+          imageCount: mediaItems.length,
+          publishMode: rendered.publishMode,
+          captionHtml: rendered.captionHtml,
+          followupHtmlParts: rendered.followupHtmlParts,
+          textHtmlParts: rendered.textHtmlParts,
+        },
+      );
 
     return {
       // The message stays authored by the bot that sent it.

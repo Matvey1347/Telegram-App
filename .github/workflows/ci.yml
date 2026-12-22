@@ -22,6 +22,15 @@ jobs:
       DATABASE_URL: postgresql://postgres@127.0.0.1:5432/telegram_system_ci?schema=public
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check new migration indexes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only -z --diff-filter=AM "$BASE_SHA" HEAD -- 'apps/api/prisma/migrations/*/migration.sql' | xargs -0 -r node scripts/migrations/check-indexes.mjs
+      - run: node --test scripts/migrations/check-indexes.test.mjs
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -85,6 +94,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
       - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" SOURCE_STATE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
           MEMBER_FINANCE_TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
       - name: API lint (legacy debt report)
@@ -170,6 +180,9 @@ jobs:
         run: pnpm --filter api exec jest src/prisma-reconcile-baseline --maxWorkers=2
         env:
           BASELINE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      - name: Verify index readiness
+        run: |
+          test "$(psql "${DATABASE_URL%%\?*}" -Atc "SELECT count(*) FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = 'public' AND (NOT i.indisvalid OR NOT i.indisready)")" = "0"
       - name: Verify unsupported partial index
         run: |
           test "$(psql "${DATABASE_URL%%\?*}" -Atc "

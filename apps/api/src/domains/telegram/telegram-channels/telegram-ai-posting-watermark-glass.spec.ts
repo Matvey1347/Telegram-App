@@ -265,6 +265,11 @@ describe('AI Posting Liquid Glass watermark', () => {
       expect(light.mean).toBeGreaterThan(auto.mean + 30);
     });
 
+    it('keeps the glass around light artwork bright on a light photo', async () => {
+      const spot = await spotAt(await envelope(), 'light', 0.38, cream);
+      expect(spot.mean).toBeGreaterThan(225);
+    });
+
     it('glass look etches a round badge avatar into the glass instead of filling the disc', async () => {
       const blue = { r: 190, g: 200, b: 215 };
       expect((await spotAt(await badge(), 'auto', 0.3, blue)).g).toBeGreaterThan((await spotAt(await badge(), 'auto', 0.3, blue)).b);
@@ -277,6 +282,31 @@ describe('AI Posting Liquid Glass watermark', () => {
       // the centre dot is a bright green (#5cc84a): its hue and its brightness both survive; the darkening path would give ~120
       expect(own.g).toBeGreaterThan(own.r + 60);
       expect(own.g).toBeGreaterThan(150);
+    });
+
+    it('shows the photo through the badge avatar', async () => {
+      const avatarBytes = await photo({ r: 40, g: 65, b: 45 });
+      const dark = await spotAt(avatarBytes, 'badge', 0, { r: 24, g: 24, b: 24 });
+      const light = await spotAt(avatarBytes, 'badge', 0, cream);
+      expect(light.mean - dark.mean).toBeGreaterThan(20);
+    });
+
+    it('keeps the badge rim and faint inner reflection without a bright outer crescent', async () => {
+      const background = await photo({ r: 24, g: 24, b: 24 });
+      const avatarBytes = await photo({ r: 40, g: 65, b: 45 });
+      const output = await addTelegramAiPostingAvatarWatermark(background, avatarBytes, 20, 100, 100, 100, true, 'badge');
+      const { data, info } = await region(output, bounds.left, bounds.top, bounds.ringSize);
+      const brightnessAt = (x: number, y: number) => {
+        const col = Math.round(x * info.width);
+        const row = Math.round(y * info.height);
+        return data[(row * info.width + col) * info.channels];
+      };
+
+      expect(brightnessAt(0.35, 0.12)).toBeLessThan(110);
+      const innerReflection = brightnessAt(0.35, 0.21);
+      expect(innerReflection).toBeGreaterThan(88);
+      expect(innerReflection).toBeLessThan(110);
+      expect(brightnessAt(0.5, 0.015)).toBeGreaterThan(150);
     });
 
     it('badge look fills the disc with the whole avatar', async () => {

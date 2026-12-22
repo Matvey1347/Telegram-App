@@ -208,6 +208,7 @@ const messages = {
   "telegram.posts.import.invalidFile": "Некорректный файл",
   "telegram.posts.aiPostingAutopilot.tab": "Автопилот",
   "telegram.posts.aiPostingAutopilot.description": "Автопилот копит проверенные черновики с изображениями и заполняет слоты контента. Когда в ближайшие 10 дней есть пропуски, он подбирает публикации на период до 20 дней.",
+  "telegram.posts.aiPostingAutopilot.stockOnlyDescription": "Автопилот заполняет свободные слоты подходящими готовыми черновиками. Фоновая генерация приостановлена.",
   "telegram.posts.aiPostingAutopilot.loading": "Загружаю состояние…",
   "telegram.posts.aiPostingAutopilot.loadError": "Не удалось загрузить автопилот.",
   "telegram.posts.aiPostingAutopilot.slots": "Слотов контента в неделю",
