@@ -233,7 +233,7 @@ export async function cancelNativeManagedPost(
         return date && Math.floor(new Date(date).getTime() / 1000) === planned;
       })
     ) {
-      throw new ConflictException(
+      throw new Error(
         'The original Telegram schedule could not be verified. Reconcile before cancellation.',
       );
     }
@@ -257,6 +257,10 @@ export async function cancelNativeManagedPost(
         : undefined;
     };
     const fingerprint = conversion ? fingerprintFor(queue) : undefined;
+    if (conversion && !fingerprint)
+      throw new ConflictException(
+        'The original Telegram message identity could not be verified for conversion.',
+      );
     const verifyOriginal = (snapshot: typeof queue) => {
       if (recovering && fingerprintFor(snapshot) !== recovering.fingerprint)
         throw new Error(

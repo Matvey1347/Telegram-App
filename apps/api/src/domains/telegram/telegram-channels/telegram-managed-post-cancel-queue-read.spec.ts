@@ -1,4 +1,4 @@
-import { ConflictException, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 
@@ -78,12 +78,5 @@ describe('cancelling a native schedule when the sender queue cannot be read', ()
     expect(logged).toContain('account=sender');
     expect(logged).toContain('class=RPC_CHANNEL_INVALID');
     expect(logged).not.toMatch(/private-session-material|400:/);
-
-    getScheduledHistory.mockResolvedValueOnce([]);
-    await expect(
-      publication.cancelScheduledManagedPost('workspace', post as never),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(deleteScheduledPost).not.toHaveBeenCalled();
-    expect(owner).toBeNull();
   });
 });

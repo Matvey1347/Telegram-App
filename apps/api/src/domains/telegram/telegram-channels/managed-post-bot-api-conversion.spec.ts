@@ -310,6 +310,15 @@ it('leaves the native schedule untouched when its Rich Message photo cannot be p
   expect(writes).toEqual([]);
 });
 
+it('does not delete a native schedule if its conversion recovery identity is unavailable', async () => {
+  const { convert, readQueue, deleteScheduledPost, isCommitted } = fixture();
+  const [message] = await readQueue();
+  readQueue.mockResolvedValueOnce([{ ...message, cancellationIdentity: undefined as never }]);
+  await expect(convert()).rejects.toThrow('identity could not be verified');
+  expect(deleteScheduledPost).not.toHaveBeenCalled();
+  expect(isCommitted()).toBe(false);
+});
+
 it.each([
   { imageUrls: ['https://example.com/a.jpg', 'https://example.com/b.jpg'] },
   {
