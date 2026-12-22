@@ -4,7 +4,7 @@ title: Перестройка структуры кода ради дешёво�
 project: nexeloq
 stage: 3
 origin: coordinator
-status: accepting
+status: done
 order: 160
 depends: [72, 73]
 links: 
@@ -27,3 +27,7 @@ estimate: 8
 - Шаг 2, срез 7: типы, константы и чистые хелперы системного бота из `telegram-source-access.service.ts` вынесены в `telegram-source-access.types.ts` (реэкспорт, 748 → 707 строк, кандидат #9; spec без правок).
 - Шаг 2, срез 8: тип `AiExecutionRequest` и `operationFingerprint` из `ai-admission.service.ts` вынесены в `ai-admission-request.ts` (реэкспорт, 523 → 448 строк, кандидат #13; ai-core и ai-ledger spec зелёные).
 - Срез 9 влит (PR #1469). Кандидаты #8, #10, #12 ведут задачи STRUCT (9292, 9296, 9314, 9315), #5 и #15 (публикация) не трогаем рядом со слотами; серия по списку исчерпана, status: accepting.
+
+## Дожим приёмки 2026-12-22
+
+проверено: рефакторинг без смены поведения; мержи #484, #523, #1469 входят в версию прода 0f97a7b44bc6d6a4fe7dc15e352a30bcb6337c78, `check-architecture.mjs` на `main` проходит, www.nexeloq.com отвечает 200, нативное планирование, отмена и отправка ботом в workspace `Test` на этой версии прошли.

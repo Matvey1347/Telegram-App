@@ -3,7 +3,7 @@ id: 1520
 title: Освободить будущий слот подтверждённо отсутствующего нативного дубля
 project: nexeloq
 stage: 1
-status: accepting
+status: blocked
 order: 1520
 depends: [1418]
 links: https://github.com/Matvey1347/Telegram-App/issues/1520
@@ -37,3 +37,9 @@ recreate the row after retirement.
 Для этого нужны будущая нативная строка `MISSING` с опубликованной копией (в Test таких нет;
 запланированное сообщение нужно удалить в Telegram вне приложения) и одобренный владельцем
 digest в `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS`. Дефект не найден, статус остаётся `accepting`.
+
+## Дожим приёмки 2026-12-22
+
+Версия прода 0f97a7b44bc6d6a4fe7dc15e352a30bcb6337c78; отклоняющие ответы маршрута проверены раньше, освобождение слота не проверено. Дефект не найден.
+
+Нужно от владельца: удалить прямо в Telegram одно отложенное сообщение тестового канала, которое подготовит агент, и разрешить добавить digest из preview в `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS` на Railway.
