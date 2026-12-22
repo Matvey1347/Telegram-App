@@ -5,6 +5,7 @@ import {
   releaseManagedPostSchedule,
   type AutopilotBotSchedule,
 } from './telegram-managed-post-schedule-admission';
+import { trackScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
 import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import {
@@ -301,7 +302,7 @@ export class TelegramManagedPostPublisherService {
       sourceId: source.sourceId,
     });
     let repairEmoji: (() => Promise<unknown>) | undefined;
-    let heldScheduleAdmission = false;
+    const admission = trackScheduleAdmission(this.prisma, post.id);
     try {
       const mediaItemsBeforeStorage = mediaItems;
       const persistMediaUrls =
@@ -470,17 +471,18 @@ export class TelegramManagedPostPublisherService {
               mediaItems,
               scheduleAt,
               beforeSend: scheduleAt
-                ? async () => {
-                    await this.prisma.$transaction((tx) =>
-                      admitNativeManagedPostSchedule(
-                        tx,
-                        post,
-                        scheduleAt,
-                        explicitContentSlotId,
+                ? () =>
+                    admission.admit(
+                      this.prisma.$transaction((tx) =>
+                        admitNativeManagedPostSchedule(
+                          tx,
+                          post,
+                          scheduleAt,
+                          explicitContentSlotId,
+                          source.sourceId,
+                        ),
                       ),
-                    );
-                    heldScheduleAdmission = true;
-                  }
+                    )
                 : undefined,
               signal:
                 rescheduleContext.getStore()?.signal ??
@@ -660,8 +662,7 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
-        if (heldScheduleAdmission)
-          await releaseManagedPostSchedule(tx, post.id);
+        if (admission.held) await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
@@ -697,9 +698,10 @@ export class TelegramManagedPostPublisherService {
         Boolean(post.deleteAfterHours),
       );
     } catch (error) {
+      await admission.releaseIfRefused(error);
       const admissionError = managedPostScheduleAdmissionHttpError(
         error,
-        Boolean(scheduleAt) && !heldScheduleAdmission,
+        Boolean(scheduleAt) && !admission.held,
       );
       if (admissionError) throw admissionError;
       if (error instanceof PublicationSlotOccupiedError) throw error;
