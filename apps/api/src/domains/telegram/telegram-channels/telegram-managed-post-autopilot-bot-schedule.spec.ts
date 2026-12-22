@@ -356,6 +356,34 @@ describe('Autopilot Bot API scheduling', () => {
     );
   });
 
+  it('schedules a photo album linking to a post whose Bot delivery is still pending', async () => {
+    const h = setup({
+      text: '[Link](tg-post:earlier)',
+      imageUrls: [
+        'https://example.com/first.jpg',
+        'https://example.com/second.jpg',
+      ],
+    });
+    h.postTable.findMany.mockImplementation(async ({ where }) =>
+      where.id.in?.includes('earlier')
+        ? [{
+            ...h.post,
+            id: 'earlier',
+            status: 'SCHEDULED',
+            scheduleMode: 'LOCAL',
+            scheduledAt: new Date(+h.scheduledAt - 30_000),
+            telegramRemoteStatus: 'NONE',
+          }]
+        : [],
+    );
+
+    await expect(h.schedule()).resolves.toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'LOCAL',
+      sourceType: 'BOT',
+    });
+  });
+
   it('keeps an existing draft eligible for a retry when photo preparation fails', async () => {
     const h = setup({
       text: 'a'.repeat(1500),

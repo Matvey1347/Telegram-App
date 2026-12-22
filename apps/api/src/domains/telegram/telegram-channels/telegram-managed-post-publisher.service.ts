@@ -224,6 +224,9 @@ export class TelegramManagedPostPublisherService {
         'TELEGRAM_POST_NOT_SCHEDULED',
         'Autopilot Bot API scheduling only accepts posts without inline buttons.',
       );
+    const [photo] = mediaItems;
+    const canPrepareRichPhoto =
+      autopilotBotSchedule && !botAdLink && mediaItems.length === 1 && photo.kind === 'PHOTO';
     const resolveScheduledLinks = (at: Date) =>
       this.telegramManagedPostPresentationService.resolveInternalPostLinksForPublish(
         workspaceId,
@@ -233,7 +236,7 @@ export class TelegramManagedPostPublisherService {
       );
     // Automatic fill can skip this rejection because no revision, media or slot has been written.
     const autopilotText =
-      scheduleAt && autopilotBotSchedule && !autopilotBotSchedule.exactSlot && !botAdLink
+      scheduleAt && canPrepareRichPhoto && !autopilotBotSchedule.exactSlot
         ? await resolveScheduledLinks(scheduleAt)
         : undefined;
     const recordRevision = (db: Prisma.TransactionClient) =>
@@ -277,12 +280,7 @@ export class TelegramManagedPostPublisherService {
           'Scheduled Bot API delivery must use the production bot',
         );
       }
-      const [photo] = mediaItems;
-      const richPhoto =
-        autopilotBotSchedule &&
-        !botAdLink &&
-        mediaItems.length === 1 &&
-        photo.kind === 'PHOTO'
+      const richPhoto = canPrepareRichPhoto
           ? await this.prepareScheduledRichPhoto(
               autopilotText ?? (await resolveScheduledLinks(scheduleAt)),
               photo,
