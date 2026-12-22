@@ -85,6 +85,7 @@ export class AiUsageReadService {
         FROM "AiOperation" WHERE "workspaceId" = ${workspaceId}
           AND ("status" = 'UNKNOWN' OR ("status" = 'RUNNING' AND "deadlineAt" <= ${now}))
           AND "createdAt" >= ${range.from} AND "createdAt" < ${range.end}
+          ${query.status && query.status !== 'UNKNOWN' ? Prisma.sql`AND FALSE` : Prisma.empty}
           ${dimensionFilter(query)}`),
         this.prisma.aiWorkspaceConfig.findUnique({ where: { workspaceId } }),
         query.category

@@ -502,6 +502,11 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
         requests: 2,
         reservedCost: '0.750000000000',
       });
+      const held = async (status: 'SUCCEEDED' | 'UNKNOWN') =>
+        (await dashboard({ from: date, to: date, status })).unconfirmed
+          ?.requests;
+      await expect(held('SUCCEEDED')).resolves.toBe(0);
+      await expect(held('UNKNOWN')).resolves.toBe(2);
     } finally {
       await db.aiUsageDaily.deleteMany({ where: { model: tag } });
       await db.aiOperation.deleteMany({ where: { model: tag } });
