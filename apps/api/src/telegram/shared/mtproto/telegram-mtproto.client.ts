@@ -150,6 +150,7 @@ export class TelegramMtprotoClient {
       this.getAccountProfileFromClient(...args),
     profilePhotoDataUrl: (...args) => this.profilePhotoDataUrl(...args),
     telegramMetadataTimeoutMs: this.telegramMetadataTimeoutMs,
+    toJsonSafe: (...args) => this.toJsonSafe(...args),
   });
 
   private readonly channelResolution = new TelegramMtprotoChannelResolution({

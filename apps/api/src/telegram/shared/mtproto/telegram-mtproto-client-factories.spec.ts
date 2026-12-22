@@ -4,6 +4,7 @@ import { TelegramMtprotoClient } from './telegram-mtproto.client';
 describe('createTelegramMtprotoAccounts', () => {
   it('resolves client methods at call time and reads the profile itself', async () => {
     const client = new TelegramMtprotoClient();
+    const toJsonSafe = jest.fn();
     const getAccountProfileFromClient = jest
       .fn()
       .mockResolvedValue({ telegramUserId: '7' });
@@ -11,6 +12,7 @@ describe('createTelegramMtprotoAccounts', () => {
       getAccountProfileFromClient,
       profilePhotoDataUrl: jest.fn(),
       telegramMetadataTimeoutMs: 10_000,
+      toJsonSafe,
     });
     const session = {};
     const createClient = jest
@@ -29,5 +31,9 @@ describe('createTelegramMtprotoAccounts', () => {
     expect(createClient).toHaveBeenCalledTimes(1);
     expect(getAccountProfileFromClient).toHaveBeenCalledWith(session);
     expect(closeClient).toHaveBeenCalledWith(session);
+    expect(
+      (accounts as unknown as { context: { toJsonSafe: unknown } }).context
+        .toJsonSafe,
+    ).toBe(toJsonSafe);
   });
 });
