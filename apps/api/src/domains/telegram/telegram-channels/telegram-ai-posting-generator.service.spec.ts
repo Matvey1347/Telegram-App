@@ -356,6 +356,18 @@ describe('TelegramAiPostingGeneratorService', () => {
       },
     );
 
+    it('reports the settled planning charges of a plan rejected twice', async () => {
+      gateway.execute.mockImplementation(({ category }) =>
+        Promise.resolve({ ...reply(category), result: { reply: 'not a plan' } }));
+
+      await expect(service.generate('user-1', 'channel-1', 3, 'AUTOMATIC', lease)).rejects.toMatchObject({
+        message: 'AI_POSTING_PLAN_INVALID',
+        postingOperations: [1, 2].map((attempt) => expect.objectContaining({
+          stage: 'planning', attempt, status: 'SUCCEEDED', pricingStatus: 'PRICED', actualCost: '0.01',
+        })),
+      });
+    });
+
     it.each(['settles as UNKNOWN', 'cannot be settled'])(
       'stops drafts still waiting to be sent when a concurrent request %s',
       async (outcome) => {

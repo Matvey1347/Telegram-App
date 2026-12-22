@@ -7,6 +7,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import {
   telegramAiPostingGenerationErrorCode,
   telegramAiPostingGenerationFailures,
+  type TelegramAiPostingRunOperation,
 } from './telegram-ai-posting-generation-outcome';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
@@ -44,6 +45,13 @@ const BATCH_ATTEMPT_FACTOR = 2;
 const PURCHASE_STOPPERS = new Set(['AI_BUDGET_OR_QUOTA', 'AI_API_UNAVAILABLE', 'AI_SETTLEMENT_UNCERTAIN']);
 const hasUnknownAiOutcome = (operations: { status: string }[] = []) =>
   operations.some(({ status }) => status === 'UNKNOWN');
+/** A malformed plan buys no drafts. It may be replaced only when the ledger shows every charge of the batch settled. */
+const isSettledPlanRejection = (error: unknown, code: string) => {
+  if (code !== 'AI_POSTING_PLAN_INVALID') return false;
+  const { postingOperations: operations = [] } = error as { postingOperations?: TelegramAiPostingRunOperation[] };
+  return operations.length > 0 &&
+    operations.every(({ status, actualCost }) => status === 'SUCCEEDED' && actualCost !== null);
+};
 
 @Injectable()
 export class TelegramAiPostingAutopilotChannelService {
@@ -339,7 +347,7 @@ export class TelegramAiPostingAutopilotChannelService {
       } catch (error) {
         const code = telegramAiPostingGenerationErrorCode(error);
         if (batchRequest > 0 || reviewOnly || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
-            code !== 'AI_POSTING_TOPIC_REPETITION')) throw error;
+            code !== 'AI_POSTING_TOPIC_REPETITION' && !isSettledPlanRejection(error, code))) throw error;
         // Every draft was rejected; the caller decides whether attempts remain.
         const failures = telegramAiPostingGenerationFailures(error)
           .map(({ code }) => classifyAutopilotError(new Error(code)));

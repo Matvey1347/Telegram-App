@@ -301,6 +301,52 @@ describe('AI Posting Autopilot editorial reserve', () => {
     expect(h.batches).toHaveLength(1);
   });
 
+  describe('a batch whose plan is rejected', () => {
+    const settled = { stage: 'planning', status: 'SUCCEEDED', pricingStatus: 'PRICED', actualCost: '0.01' };
+    const rejectPlan = (operations?: object[]) => {
+      throw Object.assign(new BadGatewayException('AI_POSTING_PLAN_INVALID'), { postingOperations: operations });
+    };
+
+    it('continues to the reserve after a saved batch when every planning charge is settled', async () => {
+      const h = channel({
+        ready: texts(135),
+        generate: ({ count, call }) => call === 1 ? rejectPlan([settled, settled]) : { texts: texts(count) },
+      });
+
+      await expect(h.runAt('2026-12-21T05:00:00Z')).resolves.toMatchObject({
+        generated: 15, readyDrafts: 150, topUpPending: false, stockRefilledOn: '2026-12-21',
+      });
+
+      expect(h.batches.map(({ count }) => count)).toEqual([10, 5, 5]);
+    });
+
+    it.each<[string, object[] | undefined]>([
+      ['an unknown planning charge', [settled, { ...settled, status: 'UNKNOWN', pricingStatus: 'UNKNOWN', actualCost: null }]],
+      ['a planning charge without a cost', [{ ...settled, actualCost: null }]],
+      ['a failed planning request', [{ ...settled, status: 'FAILED' }]],
+      ['no recorded operations', undefined],
+    ])('buys nothing more after %s', async (_name, operations) => {
+      const h = channel({
+        ready: texts(135),
+        generate: ({ count, call }) => call === 1 ? rejectPlan(operations) : { texts: texts(count) },
+      });
+
+      await expect(h.run()).resolves.toMatchObject({
+        status: 'PARTIAL', generated: 10, readyDrafts: 145, topUpPending: true, nextCheckHours: 6,
+      });
+
+      expect(h.batches).toHaveLength(2);
+    });
+
+    it('counts a rejected plan for ten drafts as ten attempts without progress', async () => {
+      const h = channel({ ready: texts(100), generate: () => rejectPlan([settled, settled]) });
+
+      await expect(h.run()).resolves.toMatchObject({ generated: 0, topUpPending: true, nextCheckHours: 6 });
+
+      expect(h.batches).toHaveLength(1);
+    });
+  });
+
   it('stops when a paid draft is not confirmed as saved', async () => {
     const h = channel({ ready: texts(100), generate: ({ count }) => ({ texts: texts(count) }) });
     h.reviewPublication.mockResolvedValue({ version: 2, publications: [{ savedPostId: null }] });
