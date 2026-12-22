@@ -96,7 +96,14 @@ export function calendarDeliveryTransport(
 
   if (post.scheduleMode === 'TELEGRAM_NATIVE' && post.sourceType === 'MTPROTO')
     return 'MTPROTO';
-  if (post.origin === 'SYSTEM' && post.sourceId && post.publishMode)
+  // The publisher clears scheduleMode when it sends. A LOCAL or BATCH value left
+  // here is only the planned route of a post reconciled with a manual message.
+  if (
+    post.scheduleMode === null &&
+    post.origin === 'SYSTEM' &&
+    post.sourceId &&
+    post.publishMode
+  )
     return post.sourceType ?? 'UNKNOWN';
   return 'UNKNOWN';
 }

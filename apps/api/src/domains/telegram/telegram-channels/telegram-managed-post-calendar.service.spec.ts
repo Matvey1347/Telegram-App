@@ -10,6 +10,12 @@ describe('TelegramManagedPostCalendarService', () => {
     });
     const bot = ack('BOT', '1');
     const mtproto = ack('MTPROTO', '2');
+    const unsent = (status: 'BLOCKED' | 'SENDER_REFUSED') => ({
+      status,
+      sourceType: 'BOT',
+      messageIds: [],
+    });
+    const plannedBot = { scheduleMode: 'LOCAL', sourceType: 'BOT' };
     const cases = [
       ['BOT', ['1'], [bot], {}],
       ['BOT', ['1'], [bot], { telegramRemoteStatus: 'MISSING' }],
@@ -20,6 +26,13 @@ describe('TelegramManagedPostCalendarService', () => {
       ['MTPROTO', ['1'], [], {}],
       ['UNKNOWN', ['1'], [], { origin: 'TELEGRAM' }],
       ['UNKNOWN', ['1'], [], { telegramLinkSource: 'MANUAL' }],
+      // The publisher clears scheduleMode; reconciliation keeps the planned route.
+      ['BOT', ['1'], [], { sourceType: 'BOT' }],
+      ['UNKNOWN', ['1'], [], plannedBot],
+      ['UNKNOWN', ['1'], [unsent('BLOCKED')], plannedBot],
+      ['UNKNOWN', ['1'], [unsent('SENDER_REFUSED')], plannedBot],
+      ['BOT', ['1'], [bot], plannedBot],
+      ['MTPROTO', ['2'], [mtproto], plannedBot],
     ] as const;
     const rows = cases.map(([, messageIds, operations, overrides], index) => ({
       id: String(index),
@@ -35,6 +48,7 @@ describe('TelegramManagedPostCalendarService', () => {
       sourceType: 'MTPROTO',
       sourceId: 'private-source',
       publishMode: 'TEXT',
+      scheduleMode: null,
       deliveryClaimOwner: 'private-claim',
       ...overrides,
     }));
