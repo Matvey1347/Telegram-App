@@ -38,9 +38,13 @@ export function openAiJsonBody(body: unknown) {
 @Injectable()
 export class AiProvider {
   constructor(
-    private readonly deployment: AiDeploymentConfig,
+    private readonly deployment: Pick<AiDeploymentConfig, 'key'>,
     private readonly registry: AiModelRegistry,
   ) {}
+  /** The same transport on another key: the workspace's own one instead of the server key. */
+  withKey(key: string) {
+    return new AiProvider({ key: () => key }, this.registry);
+  }
   async execute(
     input: string,
     config: AiCategoryConfiguration,

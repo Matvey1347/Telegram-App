@@ -15,6 +15,10 @@ import {
 } from './ai-admission.service';
 import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiProvider, type AiProviderDispatch } from './ai-provider';
+import {
+  AiProviderCredentials,
+  type AiCredential,
+} from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
 
@@ -27,7 +31,17 @@ export class AiGateway {
     private readonly pool: AiLocalConcurrency,
     private readonly provider: AiProvider,
     private readonly settlement: AiSettlementService,
+    private readonly credentials: AiProviderCredentials,
   ) {}
+  /** The provider refused the workspace's own key: later requests use the server key. */
+  private async noteRejectedKey(
+    credential: AiCredential | null,
+    errorCategory: string | null,
+    usedSince: Date,
+  ) {
+    if (!credential || !errorCategory?.endsWith('AUTHENTICATION_FAILED')) return;
+    await this.credentials.reject(credential, usedSince).catch(() => undefined);
+  }
   private async authorize(request: AiExecutionRequest) {
     const context = await this.authorization.require(
       request.userId,
@@ -70,7 +84,8 @@ export class AiGateway {
     // A separate singleton enforces process-wide capacity across request-scoped callers.
     const release = this.pool.acquire();
     try {
-      const admitted = await this.admission.admit(request);
+      const credential = await this.credentials.resolve(request.workspaceId);
+      const admitted = await this.admission.admit(request, Boolean(credential));
       if (admitted.replayed) {
         const result = request.durableVersion
           ? await this.settlement.readDurableResult(
@@ -119,7 +134,10 @@ export class AiGateway {
         providerModel: null,
         providerRequestId: null,
         usage: null,
-      } : await this.provider.execute(
+      } : await (credential?.connectionId
+        ? this.provider.withKey(credential.key)
+        : this.provider
+      ).execute(
         request.input,
         {
           ...admitted.config,
@@ -133,6 +151,11 @@ export class AiGateway {
         request.image,
         request.revisionDraft,
         ...imageOptions,
+      );
+      await this.noteRejectedKey(
+        credential,
+        outcome.errorCategory,
+        admitted.operation.createdAt,
       );
       let operation: AiOperation;
       try {

@@ -690,6 +690,7 @@ describe('AI gateway authorization and failure idempotency', () => {
       new AiLocalConcurrency(),
       provider,
       h.settlement,
+      { resolve: () => Promise.resolve({ key: 'server', connectionId: null }) } as never,
     );
     await expect(
       gateway.execute({ ...h.request(), workspaceId: 'other' }),
@@ -723,7 +724,7 @@ describe('AI gateway authorization and failure idempotency', () => {
     });
     const provider = { execute: jest.fn() };
     const pool = new AiLocalConcurrency();
-    const gateway = new AiGateway(h.auth, h.admission, pool, provider as never, h.settlement);
+    const gateway = new AiGateway(h.auth, h.admission, pool, provider as never, h.settlement, { resolve: () => Promise.resolve({ key: 'server', connectionId: null }) } as never);
     let admitted!: () => void;
     let resume!: () => void;
     const admissionPaused = new Promise<void>((resolve) => { admitted = resolve; });
@@ -788,6 +789,7 @@ describe('AI gateway authorization and failure idempotency', () => {
         new AiLocalConcurrency(),
         provider,
         settlement,
+        { resolve: () => Promise.resolve({ key: 'server', connectionId: null }) } as never,
       ),
       request = h.request();
     await expect(gateway.execute(request)).rejects.toThrow(
