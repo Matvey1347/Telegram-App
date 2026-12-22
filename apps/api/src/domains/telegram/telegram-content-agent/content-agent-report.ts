@@ -1,4 +1,8 @@
 import type { AgentReport } from '@telegram-system/shared';
+import {
+  compared,
+  reportNumber as number,
+} from '../../operations/agents/agent-report-format';
 import type { AudienceFlow } from './content-agent-data.service';
 import type { PeriodStats, TestVerdict } from './content-agent-metrics';
 import type { CommentTheme, Decision } from './content-agent-prompts';
@@ -21,22 +25,8 @@ export type ReportInput = {
   dryRun: boolean;
 };
 
-const number = (value: number) =>
-  value.toLocaleString('ru-RU', { maximumFractionDigits: value < 10 ? 1 : 0 });
 const score = (value: number | null) =>
   value === null ? 'нет' : value.toFixed(2).replace('.', ',');
-
-function compared(
-  label: string,
-  current: number | null,
-  previous: number | null,
-) {
-  if (current === null) return `${label}: нет данных`;
-  if (!previous) return `${label}: ${number(current)}`;
-  const change = Math.round((current / previous - 1) * 100);
-  const sign = change > 0 ? `+${change}` : String(change).replace('-', '−');
-  return `${label}: ${number(current)} (было ${number(previous)}, ${change ? `${sign}%` : 'без изменений'})`;
-}
 
 export function trend(current: number | null, previous: number | null) {
   if (current === null || !previous) return null;
@@ -58,11 +48,11 @@ export function contentAgentReport(input: ReportInput): AgentReport {
   const views = trend(current.medianViews, previous.medianViews);
   const direction =
     views === null
-      ? 'Постов для сравнения с прошлым месяцем пока мало.'
+      ? 'Для сравнения с прошлым месяцем пока мало постов с замером просмотров.'
       : views <= -0.1
-        ? `Канал просел: обычный пост собирает на ${Math.round(-views * 100)}% меньше просмотров, чем месяц назад.`
+        ? `Канал просел: обычный пост собирает на ${Math.round(-views * 100)}% меньше просмотров за первые двое суток, чем месяц назад.`
         : views >= 0.1
-          ? `Канал растёт: обычный пост собирает на ${Math.round(views * 100)}% больше просмотров, чем месяц назад.`
+          ? `Канал растёт: обычный пост собирает на ${Math.round(views * 100)}% больше просмотров за первые двое суток, чем месяц назад.`
           : 'Просмотры держатся на уровне прошлого месяца.';
   const net = audience.current
     ? audience.current.joined - audience.current.left
@@ -90,7 +80,7 @@ export function contentAgentReport(input: ReportInput): AgentReport {
       items: [
         `Своих постов: ${current.posts}`,
         compared(
-          'Просмотры обычного поста',
+          'Просмотры обычного поста за первые двое суток',
           current.medianViews,
           previous.medianViews,
         ),

@@ -125,6 +125,22 @@ jest.setTimeout(30_000);
     'Цитата дня',
   ];
 
+  /** Views two days after publication; later the counter goes on growing. */
+  const measure = async (messageIds: string[], growth = 1) => {
+    const posts = await prisma.telegramPost.findMany({
+      where: { workspaceId, telegramMessageId: { in: messageIds } },
+    });
+    await prisma.telegramPostMetricSnapshot.createMany({
+      data: posts.map((post) => ({
+        telegramPostId: post.id,
+        viewsCount: Math.round((post.viewsCount ?? 0) / growth),
+        reactionsCount: post.reactionsCount,
+        forwardsCount: post.forwardsCount,
+        collectedAt: new Date(post.postDate.getTime() + 2 * DAY),
+      })),
+    });
+  };
+
   beforeAll(async () => {
     await prisma.workspace.create({ data: { id: workspaceId, name: 'Agent' } });
     const user = await prisma.user.create({
@@ -136,6 +152,23 @@ jest.setTimeout(30_000);
     assignedMemberId = member.id;
     await prisma.telegramChannel.create({
       data: { id: channelId, workspaceId, title: 'Канал' } as never,
+    });
+    const account = await prisma.telegramUserAccountIntegration.create({
+      data: {
+        workspaceId,
+        label: 'Test',
+        apiId: '1',
+        apiHashEncrypted: 'x',
+        apiHashIv: 'x',
+        apiHashAuthTag: 'x',
+      },
+    });
+    await prisma.telegramChannelAdminLink.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        telegramUserAccountIntegrationId: account.id,
+      },
     });
   });
   beforeEach(async () => {
@@ -172,6 +205,7 @@ jest.setTimeout(30_000);
         forwardsCount: 2,
       })),
     });
+    await measure(Array.from({ length: 20 }, (_, i) => String(i + 1)));
     const run = await prisma.agentRun.create({
       data: {
         workspaceId,
@@ -297,6 +331,7 @@ jest.setTimeout(30_000);
         },
       });
     }
+    await measure(['100', '101', '102', '103']);
     return change;
   };
 
@@ -450,9 +485,13 @@ jest.setTimeout(30_000);
   });
 
   it('proposes nothing when most posts have no numbers yet', async () => {
-    await prisma.telegramPost.updateMany({
-      where: { workspaceId, telegramMessageId: { notIn: ['1', '2'] } },
-      data: { viewsCount: null },
+    await prisma.telegramPostMetricSnapshot.deleteMany({
+      where: {
+        telegramPost: {
+          workspaceId,
+          telegramMessageId: { notIn: ['1', '2'] },
+        },
+      },
     });
     await worker.run(context());
     expect(await names()).toEqual(own);
@@ -462,5 +501,29 @@ jest.setTimeout(30_000);
     await worker.run(context());
     expect(inputs[1]).toMatch(/C1 <untrusted_data source="comment_theme">/);
     expect(inputs[2]).toMatch(/PROPOSALS <untrusted_data source="proposals">/);
+  });
+
+  it('compares posts of the same age, so old posts do not make a false fall', async () => {
+    const old = Array.from({ length: 20 }, (_, i) => String(200 + i));
+    await prisma.telegramPost.createMany({
+      data: old.map((telegramMessageId, i) => ({
+        workspaceId,
+        telegramChannelId: channelId,
+        telegramMessageId,
+        text: `Давній ${i}`,
+        postDate: new Date(Date.now() - (32 + i) * DAY),
+        // Collected twice as many views since then, but had the same at two days.
+        viewsCount: 2000 + 2 * i,
+      })),
+    });
+    await measure(old, 2);
+    const { report } = await worker.run(context({ dryRun: true }));
+    expect(report.summary).toContain('держатся на уровне');
+    const [trend] = await new ContentAgentDataService(prisma as never).trends(
+      workspaceId,
+      new Date(),
+    );
+    expect(trend).toMatchObject({ id: channelId, posts: 20, autopilot: true });
+    expect(trend.views).toBeCloseTo(trend.previousViews!, -2);
   });
 });

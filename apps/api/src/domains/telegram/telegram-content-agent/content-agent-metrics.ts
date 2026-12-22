@@ -1,6 +1,8 @@
 export const DAY = 24 * 60 * 60_000;
 export const PERIOD_DAYS = 28;
 /** Younger posts are still collecting views, so they are not compared. */
+/** A median of fewer posts, or of less than half of them, is chance, not a level. */
+export const MIN_MEASURED = 4;
 export const MATURE_MS = 2 * DAY;
 
 export type AgentPost = {
@@ -80,7 +82,10 @@ export function periodStats(posts: AgentPost[]): PeriodStats {
       : null;
   return {
     posts: posts.length,
-    medianViews: median(viewed.map((post) => post.views)),
+    medianViews:
+      viewed.length < Math.max(MIN_MEASURED, posts.length / 2)
+        ? null
+        : median(viewed.map((post) => post.views)),
     reactionsPer1k: per1k((post) => post.reactions),
     forwardsPer1k: per1k((post) => post.forwards),
     commentsPer1k: per1k((post) => post.comments),

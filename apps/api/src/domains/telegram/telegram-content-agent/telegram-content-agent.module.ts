@@ -19,6 +19,7 @@ import { ContentAgentWorker } from './content-agent.worker';
     ContentAgentSettingsService,
     ContentAgentWorker,
   ],
+  exports: [ContentAgentDataService],
 })
 export class TelegramContentAgentModule implements OnModuleInit {
   constructor(private readonly registry: AgentRegistry) {}

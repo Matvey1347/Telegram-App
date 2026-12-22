@@ -251,7 +251,7 @@ describe('content agent report', () => {
       dryRun: false,
     });
     expect(report.summary).toBe(
-      'Канал просел: обычный пост собирает на 30% меньше просмотров, чем месяц назад. Подписчиков стало меньше на 50. Новых изменений нет.',
+      'Канал просел: обычный пост собирает на 30% меньше просмотров за первые двое суток, чем месяц назад. Подписчиков стало меньше на 50. Новых изменений нет.',
     );
     expect(JSON.stringify(report.sections)).toContain('убираю');
     expect(JSON.stringify(report.sections)).toContain('прочитать не удалось');
