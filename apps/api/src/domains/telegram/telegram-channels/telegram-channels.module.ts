@@ -6,7 +6,10 @@ import { TelegramAiPostingAutopilotController } from './telegram-ai-posting-auto
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { TelegramOperatorSendService } from './telegram-operator-send.service';
-import { TelegramOperatorContractController, TelegramProductionRecoveryTransportController } from './telegram-production-recovery-transport.controller';
+import {
+  TelegramOperatorContractController,
+  TelegramProductionRecoveryTransportController,
+} from './telegram-production-recovery-transport.controller';
 import { TelegramProductionRecoveryTransportService } from './telegram-production-recovery-transport.service';
 import { ChannelAvatarEmojiProcessorService } from './channel-avatar-emoji-processor.service';
 import { ChannelAvatarEmojiController } from './channel-avatar-emoji.controller';
@@ -30,6 +33,8 @@ import { TelegramPublisherRightsPrecheckService } from './telegram-publisher-rig
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
+import { TelegramChannelPublishersController } from './telegram-channel-publishers.controller';
+import { TelegramChannelPublishersService } from './telegram-channel-publishers.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
 import { TelegramAiPostingService } from './telegram-ai-posting.service';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
@@ -178,6 +183,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramOperatorContractController,
     ChannelAvatarEmojiController,
     TelegramChannelPostGroupsController,
+    TelegramChannelPublishersController,
     TelegramChannelsController,
     TelegramAiPostingController,
     TelegramAiPostingAutopilotController,
@@ -197,6 +203,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchesController,
   ],
   providers: [
+    TelegramChannelPublishersService,
     TelegramManagedPostNativeRecoveryStore,
     TelegramProductionRecoveryTransportService,
     TelegramOperatorSendService,

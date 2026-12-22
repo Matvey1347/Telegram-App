@@ -4,7 +4,7 @@ title: Публикация: запись FAILED не затирает PUBLISHED
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: done
 order: 359
 depends: [358]
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-03
@@ -36,3 +36,5 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-22 13:09 UTC, версия API 4f68ad706e13aceef0de7afd8992a426e42984fe, web bdc132738dda452cbe3bf234105eeddecaddbf92 (обе содержат 4f04cb40f, #1326). Локально на PostgreSQL localhost:5433 (временная БД v359_verify, после прогона удалена): journal integration (поздний сбой параллельного вызова не затирает PUBLISHED, два диспетчера дают одну отправку), failure-guard, publication.service (409 под чужим claim), native-replacement: 73/73. Прод: preflight ok (2 тестовых канала), страница входа www.nexeloq.com открывается, API-вход Test Agent и /auth/me: 201/200, workspace Test. Записей и отправок на проде не было.

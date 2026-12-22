@@ -3,7 +3,7 @@ id: 9300
 title: web api.ts: growth api-instance (STRUCT-03)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10310
 depends: [9299]
 links: docs/audits/2026-12-20-structure.md STRUCT-03

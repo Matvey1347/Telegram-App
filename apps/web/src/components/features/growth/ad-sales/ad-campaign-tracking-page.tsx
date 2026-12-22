@@ -1,5 +1,6 @@
 "use client";
 
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -165,6 +166,9 @@ function CampaignTrackingBody({
                     <option
                       value={row.id}
                       key={row.id}
+                      {...presentationOptionIcon(
+                        channels.get(row.channelId) ?? "—",
+                      )}
                     >{`${channels.get(row.channelId) ?? "—"} · ${formatDateTime(row.publishedAt!, locale, timezone)}`}</option>
                   ))}
                 </Select>

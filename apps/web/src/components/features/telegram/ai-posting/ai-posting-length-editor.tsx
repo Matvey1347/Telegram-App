@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { Button, Card, FormField, Input } from "@/components/ui/primitives";
+import { IntegerInput } from "@/components/ui/integer-input";
 import type { AiPostingLength } from "./ai-posting-content-model";
 import {
   AiPostingSettingsCardActions,
@@ -133,16 +134,14 @@ export function AiPostingLengthEditor({
             />
           </FormField>
           <FormField label="От символов">
-            <Input
-              type="number"
+            <IntegerInput
               min="0"
               value={draft.min}
               onChange={(e) => setDraft({ ...draft, min: e.target.value })}
             />
           </FormField>
           <FormField label="До (пусто = ∞)">
-            <Input
-              type="number"
+            <IntegerInput
               min={draft.min || 0}
               value={draft.max}
               onChange={(e) => setDraft({ ...draft, max: e.target.value })}

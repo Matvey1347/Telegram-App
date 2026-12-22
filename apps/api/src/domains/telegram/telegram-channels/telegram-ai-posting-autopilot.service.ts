@@ -205,27 +205,34 @@ export class TelegramAiPostingAutopilotService {
           });
           continue;
         }
-        const released = await this.prisma.telegramAiPostingSettings.updateMany(
-          {
-            where: {
-              id: row.id,
-              autopilotLeaseOwner: owner,
-              autopilotEnabled: true,
-              autopilotLeaseExpiresAt: { gt: new Date() },
-            },
-            data: {
-              autopilotNextRunAt: new Date(Date.now() + result.nextCheckHours * 60 * 60_000),
-              autopilotLeaseOwner: null,
-              autopilotLeaseExpiresAt: null,
-              autopilotLastRunAt: new Date(),
-              autopilotLastStatus: result.status,
-              autopilotLastError:
-                result.errors.join('; ').slice(0, 1000) || null,
-              autopilotLastSummary: result,
-              autopilotRetryOfRunId: null,
-            },
+        const releaseWhere = {
+          id: row.id,
+          autopilotLeaseOwner: owner,
+          autopilotEnabled: true,
+          autopilotLeaseExpiresAt: { gt: new Date() },
+        };
+        const outcome = {
+          autopilotLeaseOwner: null,
+          autopilotLeaseExpiresAt: null,
+          autopilotLastRunAt: new Date(),
+          autopilotLastStatus: result.status,
+          autopilotLastError: result.errors.join('; ').slice(0, 1000) || null,
+          autopilotLastSummary: result,
+        };
+        let released = await this.prisma.telegramAiPostingSettings.updateMany({
+          where: { ...releaseWhere, autopilotNextRunAt: row.autopilotNextRunAt },
+          data: {
+            ...outcome,
+            autopilotNextRunAt: new Date(Date.now() + result.nextCheckHours * 60 * 60_000),
+            autopilotRetryOfRunId: null,
           },
-        );
+        });
+        // The owner requested an earlier run while this one was working: keep that request.
+        if (!released.count)
+          released = await this.prisma.telegramAiPostingSettings.updateMany({
+            where: releaseWhere,
+            data: outcome,
+          });
         if (!released.count) {
           const current = await this.prisma.telegramAiPostingSettings.findFirst(
             {

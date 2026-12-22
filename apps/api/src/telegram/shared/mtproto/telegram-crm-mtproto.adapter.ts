@@ -55,8 +55,11 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
   readonly leadDiscovery: TelegramLeadChannelReader;
   readonly chatActions: TelegramCrmChatActionTransport;
 
-  constructor(private readonly client: TelegramClient) {
-    this.chatActions = new TelegramCrmChatActionTransport(client);
+  constructor(
+    private readonly client: TelegramClient,
+    accountId?: string,
+  ) {
+    this.chatActions = new TelegramCrmChatActionTransport(client, accountId);
     this.forwardAvatars = new TelegramCrmForwardAvatars(client);
     this.profilePhotos = new TelegramCrmProfilePhotos(client);
     this.reactionAssets = new CrmReactionAssets(client);
@@ -504,7 +507,7 @@ export class TelegramCrmMtprotoAdapter {
     signal?: AbortSignal,
   ): Promise<TelegramCrmMtprotoHandle> {
     const client = await createTelegramMtprotoSession(credentials, signal);
-    return new GramJsTelegramCrmHandle(client);
+    return new GramJsTelegramCrmHandle(client, credentials.accountId);
   }
 }
 

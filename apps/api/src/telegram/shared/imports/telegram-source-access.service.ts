@@ -1,9 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import { analyticsSourcesReadModel } from './telegram-analytics-sources.read-model';
 import {
   normalizeBotPermissions,
   normalizeMtprotoPermissions,
 } from './telegram-source-permissions';
-import { orderedMtprotoPublishingSources } from './telegram-publishing-source-order';
+import { publicationSourceSelectionReadModel } from './telegram-publication-source-selection.read-model';
+import {
+  telegramAccountDisplayName,
+  telegramBotDisplayName,
+} from './telegram-source-display-name';
 import {
   Prisma,
   TelegramChannelDataType,
@@ -18,11 +23,9 @@ import type { TelegramPublishingCapabilities } from '@telegram-system/shared';
 import {
   BOT_API_CAPTION_LIMIT,
   BOT_API_MESSAGE_LIMIT,
-  TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS,
   TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
   TELEGRAM_SYSTEM_BOT_SOURCE_ID,
   builtInSystemBotDisplayName,
-  dataTypeLabels,
   isBuiltInSystemBotSource,
   type AccessInput,
   type AttributionInput,
@@ -72,7 +75,11 @@ export class TelegramSourceAccessService {
     );
   }
 
-  async upsertAccess(input: AccessInput, tx: Pick<PrismaService, 'telegramChannelSourceAccess'> = this.prisma, checkedAt = new Date()) {
+  async upsertAccess(
+    input: AccessInput,
+    tx: Pick<PrismaService, 'telegramChannelSourceAccess'> = this.prisma,
+    checkedAt = new Date(),
+  ) {
     return tx.telegramChannelSourceAccess.upsert({
       where: {
         channelId_sourceId_sourceType: {
@@ -231,8 +238,8 @@ export class TelegramSourceAccessService {
             row.sourceType === TelegramSourceType.BOT
               ? isBuiltInSystemBotSource(row.sourceId)
                 ? builtInSystemBotDisplayName(row.sourceId)
-                : this.botDisplayName(botById.get(row.sourceId))
-              : this.accountDisplayName(accountById.get(row.sourceId)),
+                : telegramBotDisplayName(botById.get(row.sourceId))
+              : telegramAccountDisplayName(accountById.get(row.sourceId)),
           avatarUrl:
             row.sourceType === TelegramSourceType.BOT
               ? null
@@ -266,7 +273,9 @@ export class TelegramSourceAccessService {
             row.sourceType === TelegramSourceType.MTPROTO
               ? account?.mtprotoPublishingEnabled !== false
               : null,
-          isPreferredInviteLinkAccount: Boolean(account?.isPreferredInviteLinkAccount),
+          isPreferredInviteLinkAccount: Boolean(
+            account?.isPreferredInviteLinkAccount,
+          ),
           isPriorityPublisher:
             row.sourceType === TelegramSourceType.MTPROTO
               ? Boolean(account?.isPriorityPublisher)
@@ -305,259 +314,21 @@ export class TelegramSourceAccessService {
     workspaceId: string,
     channelIds: string[],
   ): Promise<Map<string, TelegramPublishingCapabilities>> {
-    const uniqueChannelIds = [...new Set(channelIds.filter(Boolean))];
-    if (!uniqueChannelIds.length) return new Map();
-
-    const rows = await this.prisma.telegramChannelSourceAccess.findMany({
-      where: { workspaceId, channelId: { in: uniqueChannelIds } },
-      orderBy: [{ role: 'asc' }, { updatedAt: 'desc' }],
-    });
-    const [bots, accounts] = await Promise.all([
-      this.prisma.telegramBotIntegration.findMany({
-        where: {
-          workspaceId,
-          isActive: true,
-          id: {
-            in: rows
-              .filter((row) => row.sourceType === TelegramSourceType.BOT)
-              .map((row) => row.sourceId),
-          },
-        },
-        include: {
-          runtimeInstances: {
-            orderBy: { environment: 'desc' },
-            take: 1,
-          },
-        },
-      }),
-      this.prisma.telegramUserAccountIntegration.findMany({
-        where: {
-          workspaceId,
-          isActive: true,
-          mtprotoPublishingEnabled: true,
-          status: TelegramUserAccountStatus.connected,
-          sessionEncrypted: { not: null },
-          sessionIv: { not: null },
-          sessionAuthTag: { not: null },
-          id: {
-            in: rows
-              .filter((row) => row.sourceType === TelegramSourceType.MTPROTO)
-              .map((row) => row.sourceId),
-          },
-        },
-        select: {
-          id: true,
-          label: true,
-          username: true,
-          phoneMasked: true,
-          firstName: true,
-          lastName: true,
-          photoUrl: true,
-          isPremium: true,
-          captionLengthMax: true,
-          messageLengthMax: true,
-          premiumCheckedAt: true,
-          lastCheckedAt: true,
-          isPriorityPublisher: true,
-          premiumCapabilities: true,
-        },
-      }),
-    ]);
-
-    const botById = new Map(bots.map((bot) => [bot.id, bot]));
-    const accountById = new Map(
-      accounts.map((account) => [account.id, account]),
+    return publicationSourceSelectionReadModel(
+      this.prisma,
+      workspaceId,
+      channelIds,
     );
-    const result = new Map<string, TelegramPublishingCapabilities>();
-
-    for (const channelId of uniqueChannelIds) {
-      const canPublishInlineButtons = rows.some(
-        (row) =>
-          row.channelId === channelId &&
-          row.sourceType === TelegramSourceType.BOT &&
-          row.canPostMessages &&
-          (botById.has(row.sourceId) || isBuiltInSystemBotSource(row.sourceId)),
-      );
-      const preferredMtprotoSource = orderedMtprotoPublishingSources(rows
-        .filter((row) => row.channelId === channelId && accountById.has(row.sourceId))
-        .map((row) => ({
-          ...row,
-          permissions: { canPostMessages: row.canPostMessages },
-          accountLastCheckedAt: accountById.get(row.sourceId)?.lastCheckedAt,
-          isPriorityPublisher: accountById.get(row.sourceId)?.isPriorityPublisher,
-        })))[0];
-      const preferredSource =
-        preferredMtprotoSource ??
-        rows.find(
-          (row) =>
-            row.channelId === channelId &&
-            row.sourceType === TelegramSourceType.BOT &&
-            row.canPostMessages &&
-            (botById.has(row.sourceId) ||
-              isBuiltInSystemBotSource(row.sourceId)),
-        ) ??
-        null;
-
-      if (!preferredSource) {
-        result.set(channelId, {
-          source: null,
-          captionLengthMax: BOT_API_CAPTION_LIMIT,
-          messageLengthMax: BOT_API_MESSAGE_LIMIT,
-          maxUploadFileSizeMb: null,
-          supportsCustomEmoji: false,
-          canPublishInlineButtons,
-          checkedAt: null,
-          isFallback: true,
-        });
-        continue;
-      }
-
-      if (preferredSource.sourceType === TelegramSourceType.BOT) {
-        const bot = botById.get(preferredSource.sourceId);
-        result.set(channelId, {
-          source: {
-            sourceId: preferredSource.sourceId,
-            sourceType: 'BOT',
-            displayName: isBuiltInSystemBotSource(preferredSource.sourceId)
-              ? builtInSystemBotDisplayName(preferredSource.sourceId)
-              : this.botDisplayName(bot),
-            avatarUrl: null,
-            isPremium: false,
-          },
-          captionLengthMax: BOT_API_CAPTION_LIMIT,
-          messageLengthMax: BOT_API_MESSAGE_LIMIT,
-          maxUploadFileSizeMb: null,
-          supportsCustomEmoji: false,
-          canPublishInlineButtons,
-          checkedAt: null,
-          isFallback: false,
-        });
-        continue;
-      }
-
-      const account = accountById.get(preferredSource.sourceId);
-      const premiumCapabilities =
-        (account?.premiumCapabilities as
-          | {
-              maxUploadFileSizeMb?: number;
-              supportsCustomEmoji?: boolean;
-              limitsSource?: string;
-            }
-          | null
-          | undefined) ?? null;
-
-      result.set(channelId, {
-        source: {
-          sourceId: preferredSource.sourceId,
-          sourceType: 'MTPROTO',
-          displayName: this.accountDisplayName(account),
-          avatarUrl: account?.photoUrl ?? null,
-          isPremium: Boolean(account?.isPremium),
-        },
-        captionLengthMax: account?.captionLengthMax ?? BOT_API_CAPTION_LIMIT,
-        messageLengthMax: account?.messageLengthMax ?? BOT_API_MESSAGE_LIMIT,
-        maxUploadFileSizeMb: premiumCapabilities?.maxUploadFileSizeMb ?? null,
-        supportsCustomEmoji: Boolean(
-          premiumCapabilities?.supportsCustomEmoji ?? account?.isPremium,
-        ),
-        canPublishInlineButtons,
-        checkedAt: account?.premiumCheckedAt?.toISOString() ?? null,
-        isFallback: premiumCapabilities?.limitsSource === 'fallback',
-      });
-    }
-
-    return result;
   }
 
   async analyticsSources(workspaceId: string, channelId: string) {
-    const [channel, sources, dataRows] = await Promise.all([
-      this.prisma.telegramChannel.findFirst({
-        where: { id: channelId, workspaceId },
-        select: {
-          id: true,
-          telegramChatId: true,
-          title: true,
-          username: true,
-          currentSubscribersCount: true,
-        },
-      }),
-      this.sourcesForChannel(workspaceId, channelId),
-      this.prisma.telegramChannelDataSource.findMany({
-        where: { workspaceId, channelId },
-        orderBy: { syncedAt: 'desc' },
-      }),
-    ]);
-    const latestByType = new Map<TelegramChannelDataType, typeof dataRows>();
-    for (const row of dataRows) {
-      const rows = latestByType.get(row.dataType) || [];
-      if (
-        !rows.length ||
-        rows[0]?.syncedAt.getTime() === row.syncedAt.getTime()
-      ) {
-        rows.push(row);
-        latestByType.set(row.dataType, rows);
-      }
-    }
-    const usedBySource = new Map<string, Set<TelegramChannelDataType>>();
-    const visibleSourceKeys = new Set(
-      sources.map((source) => `${source.sourceType}:${source.sourceId}`),
+    return analyticsSourcesReadModel(
+      this.prisma,
+      (sourceWorkspaceId, sourceChannelId) =>
+        this.sourcesForChannel(sourceWorkspaceId, sourceChannelId),
+      workspaceId,
+      channelId,
     );
-    for (const row of dataRows.filter(
-      (item) =>
-        item.status !== TelegramDataSourceStatus.FAILED &&
-        visibleSourceKeys.has(`${item.sourceType}:${item.sourceId}`),
-    )) {
-      const key = `${row.sourceType}:${row.sourceId}`;
-      const set = usedBySource.get(key) || new Set<TelegramChannelDataType>();
-      set.add(row.dataType);
-      usedBySource.set(key, set);
-    }
-    const dataAttribution = Object.values(TelegramChannelDataType).map(
-      (dataType) => {
-        const rows = latestByType.get(dataType) || [];
-        const latestStatus =
-          rows[0]?.status || TelegramDataSourceStatus.SKIPPED;
-        const rawErrorMessage =
-          rows.find((row) => row.errorMessage)?.errorMessage ||
-          (rows.length ? null : 'No connected source has required permission');
-        const statsUnavailableBecauseChannelIsTooSmall =
-          dataType === TelegramChannelDataType.STATS &&
-          latestStatus === TelegramDataSourceStatus.FAILED &&
-          (channel?.currentSubscribersCount ?? 0) > 0 &&
-          (channel?.currentSubscribersCount ?? 0) <
-            TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS;
-        const status = statsUnavailableBecauseChannelIsTooSmall
-          ? TelegramDataSourceStatus.SKIPPED
-          : latestStatus;
-        const errorMessage = statsUnavailableBecauseChannelIsTooSmall
-          ? `Stats are not available yet: Telegram usually opens channel analytics after ${TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS}+ subscribers. Current subscribers: ${channel?.currentSubscribersCount ?? 0}.`
-          : rawErrorMessage;
-        return {
-          dataType,
-          label: dataTypeLabels[dataType],
-          status,
-          sources: rows
-            .filter((row) => row.status !== TelegramDataSourceStatus.FAILED)
-            .map((row) => ({
-              sourceId: row.sourceId,
-              sourceType: row.sourceType,
-              displayName: row.sourceDisplayName || null,
-            })),
-          syncedAt: rows[0]?.syncedAt || null,
-          errorMessage,
-        };
-      },
-    );
-    return {
-      channel,
-      sources: sources.map((source) => ({
-        ...source,
-        usedFor: Array.from(
-          usedBySource.get(`${source.sourceType}:${source.sourceId}`) || [],
-        ),
-      })),
-      dataAttribution,
-    };
   }
 
   scoreSource(
@@ -602,10 +373,13 @@ export class TelegramSourceAccessService {
       .filter(
         (source) =>
           source.sourceType === TelegramSourceType.MTPROTO &&
-          (!options?.excludePublishingAccounts || !source.mtprotoPublishingEnabled) &&
+          (!options?.excludePublishingAccounts ||
+            !source.mtprotoPublishingEnabled) &&
           source.canBeUsedForAnalytics &&
-          (dataType !== TelegramChannelDataType.INVITE_LINKS || source.permissions.canManageInviteLinks) &&
-          (dataType !== TelegramChannelDataType.STATS || source.permissions.canViewStats),
+          (dataType !== TelegramChannelDataType.INVITE_LINKS ||
+            source.permissions.canManageInviteLinks) &&
+          (dataType !== TelegramChannelDataType.STATS ||
+            source.permissions.canViewStats),
       )
       .sort(
         (left, right) =>
@@ -624,38 +398,5 @@ export class TelegramSourceAccessService {
       canManageInviteLinks: row.canManageInviteLinks,
       canViewStats: row.canViewStats,
     };
-  }
-
-  private botDisplayName(bot?: {
-    label: string;
-    runtimeInstances: Array<{
-      username: string | null;
-      firstName: string | null;
-      botTokenMasked: string;
-    }>;
-  }) {
-    if (!bot) return 'Telegram bot';
-    const runtime = bot.runtimeInstances[0];
-    return runtime?.username
-      ? `@${runtime.username}`
-      : runtime?.firstName ||
-          bot.label ||
-          runtime?.botTokenMasked ||
-          'Telegram bot';
-  }
-
-  private accountDisplayName(account?: {
-    label: string;
-    username: string | null;
-    phoneMasked: string | null;
-    firstName: string | null;
-  }) {
-    if (!account) return 'MTProto account';
-    return account.username
-      ? `@${account.username}`
-      : account.firstName ||
-          account.label ||
-          account.phoneMasked ||
-          'MTProto account';
   }
 }
