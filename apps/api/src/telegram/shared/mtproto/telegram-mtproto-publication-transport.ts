@@ -96,6 +96,7 @@ export class TelegramMtprotoPublicationTransport {
     messageId: string | number,
     html: string,
     scheduleAt?: Date | null,
+    photoUrl?: string,
   ) {
     const { text, entities } = this.parseMtprotoHtml(html);
     try {
@@ -105,6 +106,9 @@ export class TelegramMtprotoPublicationTransport {
           id: Number(messageId),
           message: text,
           entities,
+          media: photoUrl
+            ? new Api.InputMediaPhotoExternal({ url: photoUrl })
+            : undefined,
           scheduleDate: scheduleAt
             ? Math.floor(scheduleAt.getTime() / 1000)
             : undefined,
@@ -150,6 +154,7 @@ export class TelegramMtprotoPublicationTransport {
     followupHtmlParts?: string[];
     textHtmlParts?: string[];
     scheduleAt?: Date | null;
+    replacementPhotoUrl?: string;
   }) {
     const client = await this.context.createClient(params);
     let updatedCount = 0;
@@ -176,6 +181,7 @@ export class TelegramMtprotoPublicationTransport {
           mediaMessageIds[0],
           params.captionHtml ?? '',
           params.scheduleAt,
+          params.replacementPhotoUrl,
         );
         if (captionUpdated) updatedCount += 1;
         else unchangedCount += 1;
