@@ -3,7 +3,7 @@ id: 9295
 title: App shell: useGlobalRefresh — шаг 2 (STRUCT-19)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10260
 depends: [9294]
 links: docs/audits/2026-12-20-structure.md STRUCT-19
