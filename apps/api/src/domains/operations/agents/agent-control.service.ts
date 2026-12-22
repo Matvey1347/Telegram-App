@@ -12,7 +12,8 @@ import type {
 } from '@telegram-system/shared';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { AgentRegistry } from './agent-registry';
+import { enqueueAgentRuns } from './agent-queue';
+import { AgentRegistry, AgentStoppedError } from './agent-registry';
 import { AgentRunExecutor } from './agent-run-executor.service';
 import { AGENT_TASK_KEY, ALL_AGENTS } from './agent-schedule';
 
@@ -142,43 +143,31 @@ export class AgentControlService {
   ) {
     const definition = this.definition(agentKey);
     const dryRun = input.dryRun ?? false;
-    const states = await this.prisma.agentState.findMany({
-      where: { workspaceId, agentKey: { in: [ALL_AGENTS, agentKey] } },
-    });
-    if (isStopped(states)) throw new ConflictException('AGENTS_STOPPED');
-    if (!dryRun && !states.find((row) => row.agentKey === agentKey)?.enabled)
-      throw new ConflictException('AGENT_DISABLED');
+    const scope = { workspaceId, agentKey };
     const worker = await this.executor.worker(definition, workspaceId);
     const subjects = (await worker.subjects(workspaceId)).filter(
       ({ key }) => input.subjectKey === undefined || key === input.subjectKey,
     );
     if (!subjects.length)
       throw new NotFoundException('AGENT_SUBJECT_NOT_FOUND');
-    const waiting = await this.prisma.agentRun.findMany({
-      where: { workspaceId, agentKey, status: { in: ['QUEUED', 'RUNNING'] } },
-      select: { subjectKey: true },
+    const queued = await enqueueAgentRuns(
+      this.prisma,
+      scope,
+      subjects.map(({ key }) => key),
+      { trigger: 'MANUAL', dryRun },
+    ).catch((error: unknown) => {
+      if (error instanceof AgentStoppedError)
+        throw new ConflictException(
+          error.scope === 'ALL' ? 'AGENTS_STOPPED' : 'AGENT_DISABLED',
+        );
+      throw error;
     });
-    const free = subjects.filter(
-      ({ key }) => !waiting.some(({ subjectKey }) => subjectKey === key),
-    );
-    if (free.length)
-      await this.prisma.agentRun.createMany({
-        data: free.map(({ key }) => ({
-          workspaceId,
-          agentKey,
-          subjectKey: key,
-          trigger: 'MANUAL',
-          dryRun,
-          status: 'QUEUED',
-        })),
-      });
-    await this.prisma.agentState.upsert({
-      where: { workspaceId_agentKey: { workspaceId, agentKey } },
-      create: { workspaceId, agentKey, nextRunAt: new Date() },
-      update: { nextRunAt: new Date() },
+    await this.prisma.agentState.update({
+      where: { workspaceId_agentKey: scope },
+      data: { nextRunAt: new Date() },
     });
     notifyScheduledTaskDueWorkChanged(AGENT_TASK_KEY);
-    return { queued: free.length };
+    return { queued };
   }
 
   async revert(workspaceId: string, changeId: string, userId: string) {

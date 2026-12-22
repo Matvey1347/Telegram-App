@@ -154,8 +154,10 @@ jest.setTimeout(30_000);
 
   it('does not run twice when two processes wake together or a run is requested twice', async () => {
     await control.setEnabled(workspaceId, key, true, 'owner');
-    await control.requestRun(workspaceId, key, {});
-    await control.requestRun(workspaceId, key, {});
+    await Promise.all(
+      Array.from({ length: 5 }, () => control.requestRun(workspaceId, key, {})),
+    );
+    expect(await runs()).toHaveLength(1);
     work = () => new Promise((resolve) => setTimeout(resolve, 200));
     await Promise.all([runtime.processDue(), runtime.processDue()]);
     expect(await runs()).toHaveLength(1);
@@ -179,6 +181,79 @@ jest.setTimeout(30_000);
     await makeDue();
     await runtime.processDue();
     expect(await runs()).toHaveLength(3);
+  });
+
+  it('makes «stop» wait for a write that has started, and refuses the next one', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    const order: string[] = [];
+    let stopping: Promise<void> | undefined;
+    work = async ({ assertActive }) => {
+      await prisma.$transaction(async (tx) => {
+        await assertActive(tx);
+        stopping = control
+          .setStopped(workspaceId, true, 'owner')
+          .then(() => void order.push('stopped'));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        order.push('written');
+      });
+      await stopping;
+      await prisma.$transaction((tx) => assertActive(tx));
+      order.push('must not happen');
+    };
+    await runtime.processDue();
+    expect(order).toEqual(['written', 'stopped']);
+    expect(await runs()).toMatchObject([{ status: 'STOPPED' }]);
+  });
+
+  it('a run that lost its lease can neither write nor change its result, and keeps its cost', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    const write = jest.fn();
+    work = async ({ ask, runId, assertActive }) => {
+      await ask({ instructions: '', input: '', parse: (value) => value });
+      await prisma.agentRun.update({
+        where: { id: runId },
+        data: { status: 'FAILED', errorCode: 'INTERRUPTED' },
+      });
+      await prisma.$transaction((tx) => assertActive(tx));
+      write();
+    };
+    await runtime.processDue();
+    expect(write).not.toHaveBeenCalled();
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: 'FAILED', errorCode: 'INTERRUPTED' });
+    expect(run.cost.toString()).toBe('0.01');
+  });
+
+  it('keeps a wake-up requested while a pass was going', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    work = async () => {
+      await control.setEnabled(workspaceId, key, false, 'owner');
+      await control.setEnabled(workspaceId, key, true, 'owner');
+    };
+    await runtime.processDue();
+    const due = await runtime.nextDueAt();
+    expect(due!.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('closes a dead run even when all agents were stopped meanwhile', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    await prisma.agentRun.create({
+      data: {
+        workspaceId,
+        agentKey: key,
+        subjectKey: 'channel',
+        trigger: 'SCHEDULE',
+        status: 'RUNNING',
+      },
+    });
+    await control.setStopped(workspaceId, true, 'owner');
+    await prisma.agentState.updateMany({
+      where: { workspaceId, agentKey: key },
+      data: { leaseOwner: 'dead', leaseExpiresAt: new Date(0) },
+    });
+    await runtime.processDue();
+    expect(await runs()).toMatchObject([{ errorCode: 'INTERRUPTED' }]);
+    expect(await runtime.nextDueAt()).toBeNull();
   });
 
   it('closes a run whose process died and frees the agent', async () => {

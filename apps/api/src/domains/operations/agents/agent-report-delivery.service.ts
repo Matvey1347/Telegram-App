@@ -32,54 +32,58 @@ export class AgentReportDelivery {
       select: { id: true, title: true, status: true, report: true },
     });
     if (!runs.length) return;
-    // Claimed before sending: a lost answer must not send the same report twice.
-    const ids = runs.map(({ id }) => id);
-    await this.prisma.agentRun.updateMany({
-      where: { id: { in: ids } },
-      data: { reportedAt: new Date() },
-    });
+    const mark = (ids: string[], reportedAt: Date | null) =>
+      this.prisma.agentRun.updateMany({
+        where: { id: { in: ids } },
+        data: { reportedAt },
+      });
     const workspace = await this.prisma.workspace.findUniqueOrThrow({
       where: { id: workspaceId },
       select: { autopilotNotificationDestination: true },
     });
     const destination = workspace.autopilotNotificationDestination;
-    if (destination === 'IN_APP') return;
+    if (destination === 'IN_APP') {
+      await mark(
+        runs.map(({ id }) => id),
+        new Date(),
+      );
+      return;
+    }
     const origin = publicWebOrigin();
     const messages = agentReportMessages(
       definition.name,
       runs.map((run) => ({
+        id: run.id,
         title: run.title || definition.name,
         failed: run.status === 'FAILED',
         report: run.report as AgentReport | null,
       })),
       origin?.startsWith('https://') ? `${origin}/ai/agents` : undefined,
     );
-    let sent = 0;
-    try {
-      const bot = await this.moduleRef.resolve(
-        TelegramSystemBotNotificationsService,
-        undefined,
-        { strict: false },
-      );
-      for (const message of messages) {
+    const bot = await this.moduleRef.resolve(
+      TelegramSystemBotNotificationsService,
+      undefined,
+      { strict: false },
+    );
+    for (const { text, runIds } of messages) {
+      // Claimed before sending: a lost answer must not send the same report twice.
+      await mark(runIds, new Date());
+      try {
         const result =
           destination === 'TELEGRAM_PRIVATE'
-            ? await bot.sendToWorkspaceAccount(workspaceId, message, 'HTML')
-            : await bot.sendToWorkspace(workspaceId, message, 'HTML');
-        if (result.status !== 'SENT') {
+            ? await bot.sendToWorkspaceAccount(workspaceId, text, 'HTML')
+            : await bot.sendToWorkspace(workspaceId, text, 'HTML');
+        // The chat is not connected; the report stays on the page.
+        if (result.status !== 'SENT')
           this.logger.warn(`Agent report not sent: ${result.status}`);
+      } catch (error) {
+        this.logger.warn('Agent report not sent: TELEGRAM_ERROR');
+        // Telegram answered with a refusal, so this message was not delivered: try next time.
+        if (error instanceof TelegramBotApiError) {
+          await mark(runIds, null);
           return;
         }
-        sent++;
       }
-    } catch (error) {
-      this.logger.warn('Agent report not sent: TELEGRAM_ERROR');
-      // Telegram answered with a refusal, so nothing was delivered: try next time.
-      if (!sent && error instanceof TelegramBotApiError)
-        await this.prisma.agentRun.updateMany({
-          where: { id: { in: ids } },
-          data: { reportedAt: null },
-        });
     }
   }
 }

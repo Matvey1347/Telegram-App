@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiGateway } from '../ai/ai-gateway';
@@ -11,11 +11,8 @@ import {
   type AgentWorker,
 } from './agent-registry';
 import { parseAgentReply } from './agent-reply';
-import {
-  AGENT_MAX_FAILURES,
-  ALL_AGENTS,
-  failuresInRow,
-} from './agent-schedule';
+import { AGENT_MAX_FAILURES, failuresInRow } from './agent-schedule';
+import { assertAgentEnabled } from './agent-queue';
 
 type QueuedRun = {
   id: string;
@@ -44,22 +41,24 @@ export class AgentRunExecutor {
     });
   }
 
-  async assertActive(
-    run: Pick<QueuedRun, 'workspaceId' | 'agentKey' | 'dryRun'>,
-    client: Prisma.TransactionClient = this.prisma,
-  ) {
-    const states = await client.agentState.findMany({
-      where: {
-        workspaceId: run.workspaceId,
-        agentKey: { in: [ALL_AGENTS, run.agentKey] },
-      },
-      select: { agentKey: true, enabled: true },
-    });
-    const enabled = (key: string) =>
-      states.find((state) => state.agentKey === key)?.enabled;
-    if (enabled(ALL_AGENTS) === false) throw new AgentStoppedError();
-    // A run without changes is a preview, so it also works for an agent that is off.
-    if (!run.dryRun && !enabled(run.agentKey)) throw new AgentStoppedError();
+  /**
+   * Inside a transaction the locks make «остановить» wait for this write, so nothing
+   * changes after it returns. A run that lost its lease is no longer RUNNING.
+   */
+  async assertActive(run: QueuedRun, tx?: Prisma.TransactionClient) {
+    if (tx)
+      await tx.$queryRaw`SELECT id FROM "AgentState"
+        WHERE "workspaceId" = ${run.workspaceId} AND "agentKey" = ${run.agentKey} FOR SHARE`;
+    const client = tx ?? this.prisma;
+    const [current] = tx
+      ? await tx.$queryRaw<{ status: string }[]>`
+          SELECT status FROM "AgentRun" WHERE id = ${run.id} FOR SHARE`
+      : await client.agentRun.findMany({
+          where: { id: run.id },
+          select: { status: true },
+        });
+    if (current?.status !== 'RUNNING') throw new AgentStoppedError('RUN');
+    await assertAgentEnabled(client, run, run.dryRun);
   }
 
   async execute(definition: AgentDefinition, run: QueuedRun) {
@@ -68,7 +67,6 @@ export class AgentRunExecutor {
       data: { status: 'RUNNING', startedAt: new Date() },
     });
     if (!claimed.count) return;
-    let cost = new Prisma.Decimal(0);
     try {
       await this.assertActive(run);
       const userId = await this.ownerId(run.workspaceId);
@@ -92,7 +90,11 @@ export class AgentRunExecutor {
             instructions,
             businessObjectId: run.subjectKey || run.id,
           });
-          cost = cost.add(response.operation.actualCost ?? 0);
+          // Written at once: a crash later must not hide money already spent.
+          await this.prisma.agentRun.update({
+            where: { id: run.id },
+            data: { cost: { increment: response.operation.actualCost ?? 0 } },
+          });
           try {
             if (response.operation.status !== 'SUCCEEDED')
               throw new Error('AGENT_AI_FAILED');
@@ -112,7 +114,7 @@ export class AgentRunExecutor {
         ask,
         assertActive: (tx) => this.assertActive(run, tx),
       });
-      await this.finish(run.id, cost, {
+      await this.finish(run.id, {
         status: 'SUCCEEDED',
         title: result.title.slice(0, 200),
         report: result.report,
@@ -124,7 +126,7 @@ export class AgentRunExecutor {
       const errorCode = agentErrorCode(error);
       if (!stopped)
         this.logger.warn(`Agent ${run.agentKey} run ${run.id}: ${errorCode}`);
-      await this.finish(run.id, cost, {
+      await this.finish(run.id, {
         status: stopped ? 'STOPPED' : 'FAILED',
         errorCode,
         // The owner hears about a failure once, when the retries are over.
@@ -144,14 +146,10 @@ export class AgentRunExecutor {
     return contextId;
   }
 
-  private finish(
-    id: string,
-    cost: Prisma.Decimal,
-    data: Prisma.AgentRunUpdateInput,
-  ) {
-    return this.prisma.agentRun.update({
-      where: { id },
-      data: { ...data, cost, completedAt: new Date() },
+  private finish(id: string, data: Prisma.AgentRunUpdateManyMutationInput) {
+    return this.prisma.agentRun.updateMany({
+      where: { id, status: 'RUNNING' },
+      data: { ...data, completedAt: new Date() },
     });
   }
 

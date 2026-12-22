@@ -1,7 +1,13 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import type { AgentRun } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { AgentRegistry, type AgentDefinition } from './agent-registry';
+import { enqueueAgentRuns } from './agent-queue';
+import {
+  AgentRegistry,
+  AgentStoppedError,
+  type AgentDefinition,
+} from './agent-registry';
 import { AgentReportDelivery } from './agent-report-delivery.service';
 import { AgentRunExecutor } from './agent-run-executor.service';
 import {
@@ -35,7 +41,8 @@ export class AgentRuntimeService {
         select: { nextRunAt: true },
       }),
       this.prisma.agentState.findFirst({
-        where: { nextRunAt: { lte: now }, leaseExpiresAt: { gt: now } },
+        // Also after a stop: a run whose process died must still be closed.
+        where: { leaseExpiresAt: { not: null } },
         orderBy: { leaseExpiresAt: 'asc' },
         select: { leaseExpiresAt: true },
       }),
@@ -49,7 +56,13 @@ export class AgentRuntimeService {
   async processDue() {
     const now = new Date();
     const due = await this.prisma.agentState.findMany({
-      where: { nextRunAt: { lte: now }, ...unleased(now) },
+      where: {
+        OR: [
+          { nextRunAt: { lte: now }, leaseExpiresAt: null },
+          // A finished pass clears its lease, so an expired one means a crash.
+          { leaseExpiresAt: { lte: now } },
+        ],
+      },
       orderBy: { nextRunAt: 'asc' },
       take: 5,
       select: { id: true, workspaceId: true, agentKey: true },
@@ -61,7 +74,7 @@ export class AgentRuntimeService {
       else
         await this.prisma.agentState.update({
           where: { id: state.id },
-          data: { nextRunAt: null },
+          data: { nextRunAt: null, leaseExpiresAt: null },
         });
     }
     return { agents: due.length, runs };
@@ -78,6 +91,10 @@ export class AgentRuntimeService {
       data: { leaseOwner: owner, leaseExpiresAt: leaseEnd() },
     });
     if (!claim.count) return 0;
+    const before = await this.prisma.agentState.findUniqueOrThrow({
+      where: { id: state.id },
+      select: { nextRunAt: true },
+    });
     let runs = 0;
     let nextRunAt: Date | null = new Date(Date.now() + AGENT_DISCOVERY_MS);
     try {
@@ -118,8 +135,13 @@ export class AgentRuntimeService {
       await this.delivery.deliver(definition, state.workspaceId);
     } finally {
       await this.prisma.agentState.updateMany({
+        where: { id: state.id, leaseOwner: owner, nextRunAt: before.nextRunAt },
+        data: { nextRunAt },
+      });
+      // A time set meanwhile (switched on, resumed, requested) is newer and stays.
+      await this.prisma.agentState.updateMany({
         where: { id: state.id, leaseOwner: owner },
-        data: { leaseOwner: null, leaseExpiresAt: null, nextRunAt },
+        data: { leaseOwner: null, leaseExpiresAt: null },
       });
       // A run requested while this pass was finishing must not wait for the schedule.
       const queued = await this.prisma.agentRun.count({
@@ -143,7 +165,7 @@ export class AgentRuntimeService {
     scope: { workspaceId: string; agentKey: string },
     definition: AgentDefinition,
     listSubjects: () => Promise<{ key: string }[]>,
-  ) {
+  ): Promise<{ run: AgentRun | null; dueAt: Date | null }> {
     const now = new Date();
     const queued = await this.prisma.agentRun.findFirst({
       where: { ...scope, status: 'QUEUED' },
@@ -188,15 +210,14 @@ export class AgentRuntimeService {
         run: null,
         dueAt: due && due.at < discovery ? due.at : discovery,
       };
-    const run = await this.prisma.agentRun.create({
-      data: {
-        ...scope,
-        subjectKey: due.key,
-        trigger: 'SCHEDULE',
-        status: 'QUEUED',
-      },
+    await enqueueAgentRuns(this.prisma, scope, [due.key], {
+      trigger: 'SCHEDULE',
+      dryRun: false,
+    }).catch((error: unknown) => {
+      // Switched off between the two reads: the next look finds nothing to do.
+      if (!(error instanceof AgentStoppedError)) throw error;
     });
-    return { run, dueAt: now };
+    return this.next(scope, definition, listSubjects);
   }
 }
 

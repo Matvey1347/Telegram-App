@@ -8,7 +8,7 @@ import type {
 
 /** Thrown when the agent was switched off or all agents were stopped while a run was going. */
 export class AgentStoppedError extends Error {
-  constructor() {
+  constructor(readonly scope: 'ALL' | 'ONE' | 'RUN') {
     super('AGENT_STOPPED');
   }
 }

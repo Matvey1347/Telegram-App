@@ -3,6 +3,7 @@ import { nexeloqIconHtml } from '@api/telegram/shared/bot/nexeloq-icon-html';
 import { escapeSystemBotHtml } from '../../telegram/telegram-system-bot/telegram-system-bot-post-preview';
 
 export type AgentReportItem = {
+  id: string;
   title: string;
   failed: boolean;
   report: AgentReport | null;
@@ -22,16 +23,17 @@ export function agentReportMessages(
   const link = pageUrl
     ? `\n\n<a href="${escapeSystemBotHtml(pageUrl)}">Все изменения и откат</a>`
     : '';
-  const messages: string[] = [];
-  let current = head;
-  for (const block of items.map(reportBlock)) {
-    if (current !== head && current.length + block.length > MESSAGE_LIMIT) {
-      messages.push(current);
-      current = head;
-    }
-    current += `\n\n${block}`;
+  const messages: { text: string; runIds: string[] }[] = [];
+  for (const item of items) {
+    const block = `\n\n${reportBlock(item)}`;
+    const last = messages.at(-1);
+    if (last && last.text.length + block.length <= MESSAGE_LIMIT) {
+      last.text += block;
+      last.runIds.push(item.id);
+    } else messages.push({ text: head + block, runIds: [item.id] });
   }
-  messages.push(current + link);
+  const last = messages.at(-1);
+  if (last) last.text += link;
   return messages;
 }
 
