@@ -40,13 +40,19 @@ const UNKNOWN_OWNER = -1;
  * parenthesis, and Next sets `process.title` to `next-server (v16.x)`, so the
  * web host was invisible on GitHub runners ("Nothing listens on E2E web port").
  * A listening socket whose owner cannot be read (another user) is reported as
- * UNKNOWN_OWNER, which never matches the expected pid: fail closed.
+ * UNKNOWN_OWNER, which never matches the expected pid, and an unreadable socket
+ * table throws: fail closed.
  */
 function procListenerPids(port, procRoot = '/proc') {
   const inodes = new Set();
   for (const table of ['net/tcp', 'net/tcp6']) {
-    let text = '';
-    try { text = readFileSync(join(procRoot, table), 'utf8'); } catch { continue; }
+    let text;
+    try { text = readFileSync(join(procRoot, table), 'utf8'); } catch (error) {
+      // Only a kernel without IPv6 (no tcp6 table at all) proves there are no IPv6
+      // listeners; any other read failure leaves the port's owners unknown.
+      if (table === 'net/tcp6' && error.code === 'ENOENT') continue;
+      throw new Error('Cannot read ' + join(procRoot, table) + ' (' + (error.code ?? error.message) + '); cannot prove who owns the port, refusing to continue.');
+    }
     for (const line of text.split('\n').slice(1)) {
       const columns = line.trim().split(/\s+/);
       if (columns[3] === '0A' && parseInt(columns[1].split(':')[1], 16) === port) inodes.add(columns[9]);

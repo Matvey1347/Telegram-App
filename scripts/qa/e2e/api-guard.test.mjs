@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -145,6 +145,37 @@ test('procfs listener lookup: owner by pid, unreadable owner fails closed, no li
   assert.deepEqual(guard.procListenerPids(3003, proc), [guard.UNKNOWN_OWNER]); // IPv6 table is read too
   assert.deepEqual(guard.procListenerPids(3999, proc), []);
   assert.throws(() => guard.assertOwnedApi({ E2E_API_PORT: '3001', E2E_API_PID: '97' }, { listeners: (port) => guard.procListenerPids(port, proc) }), /not the E2E API/);
+});
+
+test('procfs lookup fails closed on an unreadable socket table; only a missing tcp6 proves no IPv6', () => {
+  const header = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode';
+  const ipv4Owner = '   0: 00000000:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000 0 111 1 0 100 0 0 10 0';
+  const make = () => {
+    const proc = mkdtempSync(join(tmpdir(), 'e2e-proc-'));
+    mkdirSync(join(proc, 'net'));
+    writeFileSync(join(proc, 'net/tcp'), header + '\n' + ipv4Owner);
+    mkdirSync(join(proc, '97/fd'), { recursive: true });
+    symlinkSync('socket:[111]', join(proc, '97/fd/18'));
+    return proc;
+  };
+  // Owned IPv4 listener is visible but the IPv6 table cannot be read (a directory stands in for EACCES/EIO): refuse.
+  const unreadableIpv6 = make();
+  mkdirSync(join(unreadableIpv6, 'net/tcp6'));
+  assert.throws(() => guard.procListenerPids(3000, unreadableIpv6), /Cannot read .*net\/tcp6.*refusing/);
+  assert.throws(() => guard.assertOwnedApi({ E2E_API_PORT: '3000', E2E_API_PID: '97' }, { listeners: (port) => guard.procListenerPids(port, unreadableIpv6) }), /Cannot read .*net\/tcp6/);
+  // The same layout with a readable (empty) IPv6 table is accepted.
+  const readableIpv6 = make();
+  writeFileSync(join(readableIpv6, 'net/tcp6'), header + '\n');
+  assert.deepEqual(guard.procListenerPids(3000, readableIpv6), [97]);
+  // No tcp6 table at all: IPv6 is established as absent, the IPv4 owner stands.
+  assert.deepEqual(guard.procListenerPids(3000, make()), [97]);
+  // A missing or unreadable IPv4 table is never treated as "no listeners".
+  const noIpv4 = make();
+  rmSync(join(noIpv4, 'net/tcp'));
+  assert.throws(() => guard.procListenerPids(3000, noIpv4), /Cannot read .*net\/tcp\b/);
+  // Foreign/unknown owners stay refused alongside a readable IPv6 table.
+  rmSync(join(readableIpv6, '97/fd/18'));
+  assert.deepEqual(guard.procListenerPids(3000, readableIpv6), [guard.UNKNOWN_OWNER]);
 });
 
 test('bounded readiness: waits for a late listener, never for a foreign one', async () => {
