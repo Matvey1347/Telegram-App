@@ -26,7 +26,12 @@ function readFailureCode(error: {
   name?: string;
   message?: string;
 }) {
-  if (/ timed out after \d+ms$/.test(error?.message ?? '')) return 'TIMEOUT';
+  const message = error?.message ?? '';
+  // Our own deadline labels are fixed words, so they are safe to repeat.
+  if (/ timed out after \d+ms$/.test(message))
+    return /^Telegram [A-Za-z ()-]{1,90} timed out after \d+ms$/.test(message)
+      ? `TIMEOUT: ${message}`
+      : 'TIMEOUT';
   const code = error?.errorMessage;
   return code && /^[A-Z][A-Z0-9_]{1,60}$/.test(code) ? code : error?.name;
 }
@@ -120,45 +125,38 @@ export async function readMissingDuplicateEvidence(
 ) {
   const { scheduledId, publishedId } = expected;
   const matches = nativePostContentMatch(expected.text);
-  const { message, history, search, queue } = await (async () => {
-    const [message, history, search] = await Promise.all([
-      readStep(
-        'published message',
-        mtproto.getPublishedIdentity({ ...connection, messageId: publishedId }),
-      ),
-      readStep(
-        'history',
-        mtproto.getManagedPostMessages({
-          ...connection,
-          publishedMessageIds: [],
-          scheduledMessageIds: [scheduledId],
-          recentPublishedFrom: expected.historyFrom,
-          recentPublishedUntil: new Date(),
-        }),
-      ),
-      readStep(
-        'search',
-        mtproto.searchPublishedMessages({
-          ...connection,
-          query: searchQuery(expected.text),
-        }),
-      ),
-    ]);
-    const queue = await readStep(
-      'scheduled queue',
-      mtproto.getScheduledHistory({
+  // Kept apart from the destructuring, which would otherwise widen the types.
+  const reads = Promise.all([
+    readStep(
+      'published message',
+      mtproto.getPublishedIdentity({ ...connection, messageId: publishedId }),
+    ),
+    readStep(
+      'history and scheduled queue',
+      mtproto.getManagedPostMessages({
         ...connection,
-        expectedTelegramUserId: expected.senderTelegramUserId,
-        requirePostingAccess: true,
-        // Resolving the channel alone can outlast the metadata deadline.
-        timeoutMs: 60_000,
+        publishedMessageIds: [],
+        scheduledMessageIds: [scheduledId],
+        recentPublishedFrom: expected.historyFrom,
+        recentPublishedUntil: new Date(),
+        // Resolving a private channel again can outlast its dialog deadline.
+        scheduledQueueSender: expected.senderTelegramUserId,
       }),
-    );
-    return { message, history, search, queue };
-  })().catch(() => {
+    ),
+    readStep(
+      'search',
+      mtproto.searchPublishedMessages({
+        ...connection,
+        query: searchQuery(expected.text),
+      }),
+    ),
+  ]);
+  const [message, history, search] = await reads.catch(() => {
     throw refuse('Complete Telegram evidence could not be read.');
   });
+  const queue = history.scheduledQueue;
   if (
+    !queue ||
     !history.scheduledLookupComplete ||
     !history.recentPublishedComplete ||
     !search.complete
