@@ -1,4 +1,5 @@
 import type { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
+import { hasTelegramMessageMedia } from './telegram-message-media';
 import {
   readTelegramHistoryFromCutoff,
   type TelegramHistoryCutoff,
@@ -280,7 +281,7 @@ export class TelegramMtprotoChannelHistory {
                 String(message.message || ''),
                 message.entities || [],
               ),
-              hasMedia: Boolean(message.media),
+              hasMedia: hasTelegramMessageMedia(message.media),
               mediaKind: message.media?.className
                 ? String(message.media.className)
                 : null,

@@ -1,0 +1,96 @@
+import { BadGatewayException } from '@nestjs/common';
+import { regenerateTestRunText } from './telegram-ai-posting-test-run-regenerate-text';
+
+const operation = (category: string) => ({
+  operationId: `op-${category}`,
+  category,
+  model: 'm',
+  status: 'SUCCEEDED',
+  actualCost: '0.01',
+  pricingStatus: 'KNOWN',
+  inputTokens: 1,
+  outputTokens: 1,
+});
+
+function setup(
+  textResult: unknown,
+  reviewResult: unknown = { reply: '{"approved":true}' },
+) {
+  const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  const prisma = {
+    telegramAiPostingSettings: {
+      findFirst: jest.fn().mockResolvedValue({
+        configuration: { language: 'English' },
+        aiDailyBudget: null,
+        aiMonthlyBudget: null,
+      }),
+    },
+    telegramAiPostingTestRun: { updateMany },
+    telegramAiPostingLanguage: { findFirst: jest.fn().mockResolvedValue(null) },
+  };
+  const gateway = {
+    execute: jest
+      .fn()
+      .mockResolvedValueOnce({
+        operation: operation('TELEGRAM_POSTING_TEXT'),
+        result: textResult,
+      })
+      .mockResolvedValueOnce({
+        operation: operation('TELEGRAM_POSTING_REVIEW'),
+        result: reviewResult,
+      }),
+  };
+  const item: any = {
+    topic: 't',
+    title: 'old',
+    text: 'old text',
+    imagePrompt: 'p',
+    imageUrl: 'u',
+    imageSourceId: null,
+    operations: [],
+    costs: { text: '0', review: '0' },
+  };
+  const ctx: any = {
+    userId: 'u1',
+    workspaceId: 'w1',
+    channelId: 'c1',
+    index: 0,
+    expectedVersion: 3,
+    textLimit: 1024,
+    value: 'shorter',
+    run: { id: 'r1', failures: [], operations: [] },
+    item,
+    publications: [item],
+    sourceDiagnostics: undefined,
+  };
+  return { prisma, gateway, ctx, item, updateMany };
+}
+
+describe('regenerateTestRunText', () => {
+  it('rewrites the text, reviews it and bumps the run version', async () => {
+    const { prisma, gateway, ctx, item, updateMany } = setup({
+      title: ' New ',
+      text: 'new text',
+    });
+    const result = await regenerateTestRunText({ prisma, gateway } as any, ctx);
+    expect(item.title).toBe('New');
+    expect(item.operations.map((o: any) => o.stage)).toEqual([
+      'text',
+      'review',
+    ]);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(result.version).toBe(4);
+    expect(result.status).toBe('COMPLETED');
+  });
+
+  it('saves PARTIAL and throws when the rewrite is invalid', async () => {
+    const { prisma, gateway, ctx, updateMany } = setup({
+      title: 'x',
+      text: '   ',
+    });
+    await expect(
+      regenerateTestRunText({ prisma, gateway } as any, ctx),
+    ).rejects.toThrow(BadGatewayException);
+    expect(updateMany.mock.calls[0][0].data.status).toBe('PARTIAL');
+  });
+});

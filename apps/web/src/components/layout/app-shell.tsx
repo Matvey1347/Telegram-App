@@ -1,24 +1,15 @@
 "use client";
 
-import { pickDefaultWorkspaceId } from "./default-workspace";
+import { useWorkspaceSwitch } from "./use-workspace-switch";
+import { useGlobalRefresh } from "./use-global-refresh";
 import Link from "next/link";
 import { publicWebEnvironment } from "@/config/public-env";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { logout } from "@/lib/features/identity/auth";
-import {
-  accountApi,
-  withFreshApiReads,
-  workspacesApi,
-} from "@/lib/api";
-import { runProgressSequence } from "@/lib/progress";
-import { clearRefreshableCache, reloadWorkspaceData } from "@/lib/refresh-app-data";
-import {
-  clearPersistedQueryCache,
-  isWorkspaceScopedQuery,
-} from "@/providers/query-provider";
-import { useAppToast } from "@/providers/toast-provider";
+import { accountApi } from "@/lib/api";
+import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { SystemBrandLogo } from "@/components/layout/system-brand-logo";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
@@ -35,7 +26,7 @@ import { AppPwaNavigation } from "@/components/layout/app-pwa-navigation";
 import pwaStyles from "@/components/layout/app-pwa-navigation.module.css";
 import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
 import { useI18n } from "@/providers/i18n-provider";
-import { accountKeys, workspaceKeys } from "@/lib/query-keys";
+import { accountKeys } from "@/lib/query-keys";
 import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 
 const sidebarPreferenceEvent = "nexeloq-sidebar-preference";
@@ -64,7 +55,6 @@ export function AppShell({ children }: {
   const { locale, setLocale, t } = useI18n();
   const pathname = usePathname();
   const qc = useQueryClient();
-  const { pushToast, setProgress, clearProgress } = useAppToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const sidebarCollapsed = useSyncExternalStore(subscribeToSidebarPreference, readSidebarPreference, () => false);
   const [sidebarPeekBlocked, setSidebarPeekBlocked] = useState(true);
@@ -79,15 +69,8 @@ export function AppShell({ children }: {
     setSidebarPeekBlocked(next);
     window.dispatchEvent(new Event(sidebarPreferenceEvent));
   };
-  const [refreshing, setRefreshing] = useState(false);
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>(() => {
-    if (typeof window === "undefined") return "";
-    return localStorage.getItem("selected-workspace-id") ?? "";
-  });
-  const { data: workspaces } = useQuery({
-    queryKey: workspaceKeys.workspaces(),
-    queryFn: workspacesApi.list,
-  });
+  const { refreshing, handleGlobalRefresh } = useGlobalRefresh();
+  const { workspaces, selectedWorkspaceId, activeWorkspaceId, switchWorkspace } = useWorkspaceSwitch();
   const { data: currentAccount } = useQuery({
     queryKey: accountKeys.shell(),
     queryFn: accountApi.shell,
@@ -110,92 +93,12 @@ export function AppShell({ children }: {
     };
   }, [mobileMenuOpen]);
 
-  useEffect(() => {
-    if (!workspaces?.length) return;
-    if (
-      selectedWorkspaceId &&
-      workspaces.some((workspace) => workspace.id === selectedWorkspaceId)
-    )
-      return;
-    const nextWorkspaceId = pickDefaultWorkspaceId(workspaces);
-    localStorage.setItem("selected-workspace-id", nextWorkspaceId);
-    // Workspace list supplies the initial selected workspace fallback.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedWorkspaceId(nextWorkspaceId);
-  }, [selectedWorkspaceId, workspaces]);
-
-  const resetWorkspaceQueries = async () => {
-    await qc.cancelQueries({
-      predicate: (query) => isWorkspaceScopedQuery(query.queryKey),
-    });
-    await qc.resetQueries({
-      predicate: (query) => isWorkspaceScopedQuery(query.queryKey),
-    });
-    qc.removeQueries({
-      predicate: (query) =>
-        isWorkspaceScopedQuery(query.queryKey) &&
-        query.getObserversCount() === 0,
-    });
-  };
-
-  const switchWorkspace = async (workspaceId: string) => {
-    if (!workspaceId || workspaceId === activeWorkspaceId) return;
-    localStorage.setItem("selected-workspace-id", workspaceId);
-    setSelectedWorkspaceId(workspaceId);
-    clearPersistedQueryCache();
-    await resetWorkspaceQueries();
-    await qc.resetQueries({ queryKey: ["auth", "me"] });
-    await qc.invalidateQueries({ queryKey: workspaceKeys.workspaces() });
-  };
-
   const handleLogout = () => {
     qc.clear();
     clearPersistedQueryCache();
     void logout();
   };
 
-  const handleGlobalRefresh = async () => {
-    setRefreshing(true);
-    try {
-      // The dashboard shows block skeletons while it reloads; no progress alert.
-      if (pathname === "/") {
-        await withFreshApiReads(async () => {
-          await clearRefreshableCache(qc);
-          await reloadWorkspaceData(qc);
-        });
-        return;
-      }
-      await withFreshApiReads(async () =>
-        runProgressSequence({
-          api: { pushToast, setProgress, clearProgress },
-          id: `global-refresh:${Date.now()}`,
-          title: t("navigation.refreshingWorkspace"),
-          steps: [
-            {
-              message: t("navigation.clearCache"),
-              run: async () => clearRefreshableCache(qc),
-            },
-            {
-              message: t("navigation.refetch"),
-              run: () => reloadWorkspaceData(qc),
-            },
-            {
-              message: t("navigation.finalize"),
-              run: async () => {
-                await Promise.resolve();
-              },
-            },
-          ],
-        }),
-      );
-    } catch {
-      pushToast(t("navigation.refreshError"), "error");
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const activeWorkspaceId = selectedWorkspaceId || workspaces?.[0]?.id || "";
   useSystemBotWorkspaceSync(activeWorkspaceId);
   const activeWorkspace = (workspaces ?? []).find(
     (workspace) => workspace.id === activeWorkspaceId,

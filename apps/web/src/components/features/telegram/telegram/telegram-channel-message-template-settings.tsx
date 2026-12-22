@@ -316,7 +316,10 @@ export function TelegramChannelMessageTemplateSettings({
                     channelId={channel.id}
                     links={channel.inviteLinks}
                     value={
-                      resolveTemplateInviteLink(channel, inviteLinkOverrides[channel.id])?.id ?? ""
+                      resolveTemplateInviteLink(
+                        channel,
+                        inviteLinkOverrides[channel.id],
+                      )?.id ?? ""
                     }
                     onChange={(linkId) =>
                       onInviteLinkOverridesChange({
@@ -488,6 +491,20 @@ export function TelegramChannelMessageTemplateSettings({
   return (
     <TelegramChannelMessageTemplatePriceOptions
       productNames={availableProductNames}
+      productCurrencies={Object.fromEntries(
+        availableProductNames.map((name) => [
+          name,
+          [
+            ...new Set(
+              (sourceChannels ?? []).flatMap((channel) =>
+                channel.products
+                  .filter((product) => product.name === name)
+                  .map((product) => product.currency),
+              ),
+            ),
+          ].join(", "),
+        ]),
+      )}
       excludedProductNames={excludedProductNames}
       priceRounding={priceRounding}
       priceMode={priceMode}

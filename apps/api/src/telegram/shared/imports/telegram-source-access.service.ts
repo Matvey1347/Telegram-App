@@ -1,4 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { analyticsSourcesReadModel } from './telegram-analytics-sources.read-model';
+import {
+  normalizeBotPermissions,
+  normalizeMtprotoPermissions,
+} from './telegram-source-permissions';
 import { orderedMtprotoPublishingSources } from './telegram-publishing-source-order';
 import {
   Prisma,
@@ -14,11 +19,9 @@ import type { TelegramPublishingCapabilities } from '@telegram-system/shared';
 import {
   BOT_API_CAPTION_LIMIT,
   BOT_API_MESSAGE_LIMIT,
-  TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS,
   TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
   TELEGRAM_SYSTEM_BOT_SOURCE_ID,
   builtInSystemBotDisplayName,
-  dataTypeLabels,
   isBuiltInSystemBotSource,
   type AccessInput,
   type AttributionInput,
@@ -46,63 +49,11 @@ export class TelegramSourceAccessService {
   }
 
   normalizeMtprotoPermissions(raw: Record<string, unknown> | null | undefined) {
-    const adminRights = raw?.adminRights as
-      | Record<string, unknown>
-      | null
-      | undefined;
-    const role = raw?.isCreator
-      ? TelegramChannelSourceRole.OWNER
-      : adminRights
-        ? TelegramChannelSourceRole.ADMIN
-        : TelegramChannelSourceRole.UNKNOWN;
-    return {
-      role,
-      permissions: {
-        canPostMessages: Boolean(raw?.isCreator || adminRights?.postMessages),
-        canEditMessages: Boolean(raw?.isCreator || adminRights?.editMessages),
-        canDeleteMessages: Boolean(
-          raw?.isCreator || adminRights?.deleteMessages,
-        ),
-        canInviteUsers: Boolean(raw?.isCreator || adminRights?.inviteUsers),
-        canManageInviteLinks: Boolean(
-          raw?.isCreator || adminRights?.inviteUsers,
-        ),
-        canViewStats: typeof raw?.canViewStats === 'boolean'
-          ? raw.canViewStats : Boolean(raw?.isCreator || adminRights),
-      },
-    };
+    return normalizeMtprotoPermissions(raw);
   }
 
   normalizeBotPermissions(raw: Record<string, unknown> | null | undefined) {
-    const status =
-      typeof raw?.status === 'string' ? raw.status.toLowerCase() : '';
-    const role =
-      status === 'creator'
-        ? TelegramChannelSourceRole.OWNER
-        : status === 'administrator'
-          ? TelegramChannelSourceRole.ADMIN
-          : status === 'member'
-            ? TelegramChannelSourceRole.MEMBER
-            : TelegramChannelSourceRole.UNKNOWN;
-    return {
-      role,
-      permissions: {
-        canPostMessages: Boolean(
-          raw?.can_post_messages || status === 'creator',
-        ),
-        canEditMessages: Boolean(
-          raw?.can_edit_messages || status === 'creator',
-        ),
-        canDeleteMessages: Boolean(
-          raw?.can_delete_messages || status === 'creator',
-        ),
-        canInviteUsers: Boolean(raw?.can_invite_users || status === 'creator'),
-        canManageInviteLinks: Boolean(
-          raw?.can_invite_users || status === 'creator',
-        ),
-        canViewStats: false,
-      },
-    };
+    return normalizeBotPermissions(raw);
   }
 
   canBeUsedForAnalytics(
@@ -518,94 +469,13 @@ export class TelegramSourceAccessService {
   }
 
   async analyticsSources(workspaceId: string, channelId: string) {
-    const [channel, sources, dataRows] = await Promise.all([
-      this.prisma.telegramChannel.findFirst({
-        where: { id: channelId, workspaceId },
-        select: {
-          id: true,
-          telegramChatId: true,
-          title: true,
-          username: true,
-          currentSubscribersCount: true,
-        },
-      }),
-      this.sourcesForChannel(workspaceId, channelId),
-      this.prisma.telegramChannelDataSource.findMany({
-        where: { workspaceId, channelId },
-        orderBy: { syncedAt: 'desc' },
-      }),
-    ]);
-    const latestByType = new Map<TelegramChannelDataType, typeof dataRows>();
-    for (const row of dataRows) {
-      const rows = latestByType.get(row.dataType) || [];
-      if (
-        !rows.length ||
-        rows[0]?.syncedAt.getTime() === row.syncedAt.getTime()
-      ) {
-        rows.push(row);
-        latestByType.set(row.dataType, rows);
-      }
-    }
-    const usedBySource = new Map<string, Set<TelegramChannelDataType>>();
-    const visibleSourceKeys = new Set(
-      sources.map((source) => `${source.sourceType}:${source.sourceId}`),
+    return analyticsSourcesReadModel(
+      this.prisma,
+      (sourceWorkspaceId, sourceChannelId) =>
+        this.sourcesForChannel(sourceWorkspaceId, sourceChannelId),
+      workspaceId,
+      channelId,
     );
-    for (const row of dataRows.filter(
-      (item) =>
-        item.status !== TelegramDataSourceStatus.FAILED &&
-        visibleSourceKeys.has(`${item.sourceType}:${item.sourceId}`),
-    )) {
-      const key = `${row.sourceType}:${row.sourceId}`;
-      const set = usedBySource.get(key) || new Set<TelegramChannelDataType>();
-      set.add(row.dataType);
-      usedBySource.set(key, set);
-    }
-    const dataAttribution = Object.values(TelegramChannelDataType).map(
-      (dataType) => {
-        const rows = latestByType.get(dataType) || [];
-        const latestStatus =
-          rows[0]?.status || TelegramDataSourceStatus.SKIPPED;
-        const rawErrorMessage =
-          rows.find((row) => row.errorMessage)?.errorMessage ||
-          (rows.length ? null : 'No connected source has required permission');
-        const statsUnavailableBecauseChannelIsTooSmall =
-          dataType === TelegramChannelDataType.STATS &&
-          latestStatus === TelegramDataSourceStatus.FAILED &&
-          (channel?.currentSubscribersCount ?? 0) > 0 &&
-          (channel?.currentSubscribersCount ?? 0) <
-            TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS;
-        const status = statsUnavailableBecauseChannelIsTooSmall
-          ? TelegramDataSourceStatus.SKIPPED
-          : latestStatus;
-        const errorMessage = statsUnavailableBecauseChannelIsTooSmall
-          ? `Stats are not available yet: Telegram usually opens channel analytics after ${TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS}+ subscribers. Current subscribers: ${channel?.currentSubscribersCount ?? 0}.`
-          : rawErrorMessage;
-        return {
-          dataType,
-          label: dataTypeLabels[dataType],
-          status,
-          sources: rows
-            .filter((row) => row.status !== TelegramDataSourceStatus.FAILED)
-            .map((row) => ({
-              sourceId: row.sourceId,
-              sourceType: row.sourceType,
-              displayName: row.sourceDisplayName || null,
-            })),
-          syncedAt: rows[0]?.syncedAt || null,
-          errorMessage,
-        };
-      },
-    );
-    return {
-      channel,
-      sources: sources.map((source) => ({
-        ...source,
-        usedFor: Array.from(
-          usedBySource.get(`${source.sourceType}:${source.sourceId}`) || [],
-        ),
-      })),
-      dataAttribution,
-    };
   }
 
   scoreSource(

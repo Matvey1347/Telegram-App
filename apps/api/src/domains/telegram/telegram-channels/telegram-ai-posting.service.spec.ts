@@ -37,6 +37,26 @@ describe('TelegramAiPostingService', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it.each([
+    [true, undefined, true],
+    [undefined, true, true],
+    [false, true, false],
+  ])('round-trips article headings for supplied value %p and stored value %p', async (boldHeading, stored, expected) => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, boldHeading: stored }]);
+    prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(({ create }) => {
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(create);
+      return Promise.resolve(create);
+    });
+
+    await expect(service.save('user-a', 'channel-a', {
+      configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', boldHeading },
+    })).resolves.toMatchObject({ configuration: { boldHeading: expected } });
+    await expect(service.get('user-a', 'channel-a')).resolves.toMatchObject({
+      configuration: { boldHeading: expected },
+    });
+  });
+
   it('imports a channel stock target and serves it in AI Posting settings', async () => {
     prisma.telegramChannel.findFirst.mockResolvedValue({
       id: 'channel-a',
@@ -83,6 +103,40 @@ describe('TelegramAiPostingService', () => {
           },
         }),
       ).rejects.toThrow('AI_POSTING_AUTOPILOT_STOCK_TARGET_INVALID');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('imports a 30-day Bot API coverage horizon together with the channel move', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(null);
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(({ create }) => {
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(create);
+      return Promise.resolve(create);
+    });
+
+    await expect(service.importSettings('user-a', 'channel-a', {
+      schemaVersion: 2,
+      configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays: 30 },
+    })).resolves.toMatchObject({
+      saved: { configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays: 30 } },
+      report: { ignoredFields: [] },
+    });
+    await expect(service.get('user-a', 'channel-a')).resolves.toMatchObject({
+      configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays: 30 },
+    });
+  });
+
+  it.each([19, 31, 25.5, '30', null])(
+    'rejects the invalid coverage horizon %p before saving',
+    async (autopilotCoverageDays) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+      await expect(service.save('user-a', 'channel-a', {
+        configuration: {
+          historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotCoverageDays,
+        },
+      })).rejects.toThrow('AI_POSTING_AUTOPILOT_COVERAGE_DAYS_INVALID');
       expect(prisma.$transaction).not.toHaveBeenCalled();
     },
   );

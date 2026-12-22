@@ -1,8 +1,8 @@
 import type {
   TelegramCrmMtprotoCheckpoint,
   TelegramCrmMtprotoHandle,
-  TelegramCrmMtprotoUpdate,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
+import type { CrmRuntimeQueue } from './telegram-crm-runtime-queue';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
 
 export const CRM_RUNTIME_POLICY = {
@@ -25,7 +25,7 @@ export type TelegramCrmManagedAccount = {
   handle?: TelegramCrmMtprotoHandle;
   connecting?: Promise<void>;
   detach?: () => void;
-  queue: TelegramCrmMtprotoUpdate[];
+  queue: CrmRuntimeQueue;
   flushTimer?: NodeJS.Timeout;
   retryTimer?: NodeJS.Timeout;
   retryAttempt: number;

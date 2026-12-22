@@ -1,16 +1,21 @@
-import type { PaginatedResponse } from "../pagination";
+export type {
+  TelegramAdPricingMode,
+  TelegramAdProduct,
+  TelegramAdChannelPricingSettings,
+  TelegramAdPriceSnapshot,
+  TelegramAdPriceQuote,
+  TelegramAdChannelBaseline,
+} from "./telegram-ad-sales-pricing";
+
+import type {
+  TelegramAdPricingMode,
+  TelegramAdProduct,
+  TelegramAdChannelBaseline,
+} from "./telegram-ad-sales-pricing";
 import type { DisplayMoney } from "./display-money";
 import type { ResolvedEmoji } from "./resolved-emoji";
-import type {
-  TelegramAdvertiserStatus,
-  TelegramAdvertiserLifecycleStage,
-  TelegramAdvertiserContactType,
-  TelegramAdCrmDealStage,
-  TelegramAdvertiserActivityType,
-  TelegramAdvertiserTaskType,
-  TelegramAdvertiserTaskStatus,
-  TelegramAdvertiserTaskPriority,
-} from "./telegram-ad-sales-advertiser-enums";
+import type { TelegramAdCrmDealStage } from "./telegram-ad-sales-advertiser-enums";
+import type { TelegramAdvertiser } from "./telegram-ad-sales-advertisers";
 import type { TelegramAdPlacementStatus } from "./telegram-ad-sales-status";
 import type { TelegramPostButtonRows } from "./telegram-post-buttons";
 import type { TelegramPostMediaItem } from "./telegram-post-media";
@@ -26,8 +31,6 @@ export type {
   TelegramAdvertiserTaskStatus,
   TelegramAdvertiserTaskPriority,
 } from "./telegram-ad-sales-advertiser-enums";
-
-export type TelegramAdPricingMode = "CPM" | "FIXED" | "MANUAL";
 
 export type TelegramAdSlotStrategy =
   | "BEFORE_ORGANIC_POST"
@@ -51,7 +54,6 @@ export type TelegramAdSaleOrigin =
   | "TELEGA_IO";
 
 export type TelegramAdSalePaymentStatus = "ACTIVE" | "VOIDED";
-
 
 export type TelegramAdSaleComputedPaymentStatus =
   | "UNPAID"
@@ -91,38 +93,6 @@ export type TelegramAdStructuredError = {
   details: Record<string, unknown>;
 };
 
-export type TelegramAdProduct = {
-  id: string;
-  workspaceId: string;
-  telegramChannelId: string;
-  name: string;
-  description: string | null;
-  topDurationMinutes: number | null;
-  feedDurationHours: number | null;
-  deleteAfterHours: number | null;
-  isPermanent: boolean;
-  defaultPricingMode: TelegramAdPricingMode;
-  defaultCpm: string | null;
-  defaultFixedPrice: string | null;
-  minimumPrice: string | null;
-  currency: string;
-  isActive: boolean;
-  position: number;
-  pricingWindowHours?: number | null;
-  pricingWindowLabel?: string | null;
-  estimatedViews?: number | null;
-  estimatedPrice?: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type TelegramAdChannelPricingSettings = {
-  channelId: string;
-  baseCpm: string | null;
-  currency: string;
-  updatedAt?: string | null;
-};
-
 export type TelegramAdSchedulePolicy = {
   id: string;
   workspaceId: string;
@@ -160,98 +130,6 @@ export type TelegramAdSalesMemberPreferences = {
   initialized: boolean;
   createdAt: string;
   updatedAt: string;
-};
-
-export type TelegramAdPriceSnapshot = {
-  id: string;
-  workspaceId: string;
-  telegramChannelId: string;
-  telegramAdProductId: string | null;
-  calculatedAt: string;
-  source: string;
-  methodVersion: string;
-  statisticsWindowDays: number;
-  postsSampleCount: number;
-  expectedViews: number;
-  averageViews: string | null;
-  medianViews: string | null;
-  adjustedViews: string | null;
-  targetCpm: string;
-  minimumCpm: string | null;
-  recommendedPrice: string;
-  minimumPrice: string;
-  currency: string;
-  metadata: Record<string, unknown> | null;
-  createdAt: string;
-};
-
-export type TelegramAdPriceQuote = {
-  snapshotId: string | null;
-  expectedViews: number | null;
-  targetCpm: string;
-  recommendedPrice: string;
-  minimumPrice: string;
-  currency: string;
-  dataQuality: string;
-  warnings: TelegramAdStructuredWarning[];
-};
-
-export type TelegramAdChannelBaseline = {
-  channelId: string;
-  expectedViews: number | null;
-  averageViews: number | null;
-  medianViews: number | null;
-  adjustedViews: number | null;
-  postsSampleCount: number;
-  methodVersion: string;
-  dataQuality: "READY" | "NOT_ENOUGH_DATA";
-  warnings: string[];
-  fallbackSource: "POSTS" | "NONE";
-  sample: Array<{
-    postId: string | null;
-    date: string;
-    rawViews: number | null;
-    included: boolean;
-    reason: string | null;
-  }>;
-  pricing: TelegramAdChannelPricingSettings;
-  windows: {
-    final: {
-      expectedViews: number | null;
-      averageViews: number | null;
-      medianViews: number | null;
-      postsSampleCount: number;
-      dataQuality: "READY" | "NOT_ENOUGH_DATA";
-    };
-    h24: {
-      expectedViews: number | null;
-      averageViews: number | null;
-      medianViews: number | null;
-      postsSampleCount: number;
-      dataQuality: "READY" | "NOT_ENOUGH_DATA";
-    };
-    h48: {
-      expectedViews: number | null;
-      averageViews: number | null;
-      medianViews: number | null;
-      postsSampleCount: number;
-      dataQuality: "READY" | "NOT_ENOUGH_DATA";
-    };
-    h72: {
-      expectedViews: number | null;
-      averageViews: number | null;
-      medianViews: number | null;
-      postsSampleCount: number;
-      dataQuality: "READY" | "NOT_ENOUGH_DATA";
-    };
-    d7: {
-      expectedViews: number | null;
-      averageViews: number | null;
-      medianViews: number | null;
-      postsSampleCount: number;
-      dataQuality: "READY" | "NOT_ENOUGH_DATA";
-    };
-  };
 };
 
 export type TelegramAdChannelSetup = {
@@ -532,110 +410,15 @@ export type TelegramAdSalePublicationDeletionResult = {
   results: TelegramAdSalePublicationDeletionProgress[];
 };
 
-export type TelegramAdvertiserContact = {
-  instagram?: import("./crm-instagram-contacts").CrmInstagramMethod;
-  id: string;
-  workspaceId: string;
-  advertiserId: string;
-  type: TelegramAdvertiserContactType;
-  value: string;
-  normalizedValue: string;
-  label: string | null;
-  isPrimary: boolean;
-  isVerified: boolean;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type TelegramAdvertiserActivity = {
-  id: string;
-  workspaceId: string;
-  advertiserId: string;
-  saleId: string | null;
-  placementId: string | null;
-  taskId: string | null;
-  actorUserId: string | null;
-  actorMemberId: string | null;
-  type: TelegramAdvertiserActivityType;
-  title: string;
-  description: string | null;
-  metadata: Record<string, unknown> | null;
-  occurredAt: string;
-  createdAt: string;
-};
-
-export type TelegramAdvertiserTask = {
-  id: string;
-  workspaceId: string;
-  advertiserId: string;
-  saleId: string | null;
-  placementId: string | null;
-  assignedMemberId: string;
-  createdByUserId: string | null;
-  type: TelegramAdvertiserTaskType;
-  status: TelegramAdvertiserTaskStatus;
-  priority: TelegramAdvertiserTaskPriority;
-  title: string;
-  description: string | null;
-  dueAt: string;
-  remindAt: string | null;
-  completedAt: string | null;
-  skippedAt: string | null;
-  snoozedUntil: string | null;
-  completionNote: string | null;
-  automationRuleId: string | null;
-  metadata: Record<string, unknown> | null;
-  createdAt: string;
-  updatedAt: string;
-};
+export type {
+  TelegramAdvertiserContact,
+  TelegramAdvertiserActivity,
+  TelegramAdvertiserTask,
+  TelegramAdvertiser,
+  TelegramAdvertiserLeadPrice,
+  TelegramAdvertisersListResult,
+} from "./telegram-ad-sales-advertisers";
 
 export * from "./telegram-ad-sales-crm";
-export type TelegramAdvertiser = {
-  id: string;
-  workspaceId: string;
-  displayName: string;
-  photoUrl?: string | null;
-  companyName: string | null;
-  telegramUsername: string | null;
-  telegramUserId: string | null;
-  phone: string | null;
-  email: string | null;
-  website: string | null;
-  description: string | null;
-  source: string | null;
-  status: TelegramAdvertiserStatus;
-  lifecycleStage: TelegramAdvertiserLifecycleStage;
-  ownerMemberId: string | null;
-  createdByUserId: string | null;
-  lastContactAt: string | null;
-  lastPurchaseAt: string | null;
-  nextContactAt: string | null;
-  defaultFollowUpDays: number | null;
-  preferredCurrency: string | null;
-  preferredContactMethod: TelegramAdvertiserContactType | null;
-  totalSalesCount: number;
-  completedSalesCount: number;
-  totalPlacementsCount: number;
-  totalRevenueInPrimaryCurrency: string;
-  averageOrderValueInPrimaryCurrency: string;
-  firstPurchaseAt: string | null;
-  repeatCustomerAt: string | null;
-  archivedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  contacts?: TelegramAdvertiserContact[];
-  recentActivities?: TelegramAdvertiserActivity[];
-  openTasks?: TelegramAdvertiserTask[];
-  sales?: TelegramAdSale[];
-};
-
-/** Price per lead from the client's latest leads deal; both null when they have none. */
-export type TelegramAdvertiserLeadPrice = {
-  unitPrice: string | null;
-  currency: string | null;
-};
-
-export type TelegramAdvertisersListResult =
-  PaginatedResponse<TelegramAdvertiser>;
 
 export * from "./telegram-ad-sales-analytics";

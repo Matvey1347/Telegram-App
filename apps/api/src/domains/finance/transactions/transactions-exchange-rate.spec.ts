@@ -179,7 +179,8 @@ describe('ordinary transaction PATCH', () => {
     expect(note.status).toBe('rejected');
     if (note.status === 'rejected')
       expect(note.reason).toBeInstanceOf(ConflictException);
-    expect(row).toMatchObject({ amount: 150, amountInPrimaryCurrency: 150 });
+    expect(row.amount).toBe(150);
+    expect(String(row.amountInPrimaryCurrency)).toBe('150');
   });
 
   it('conflicts if the row is deleted after reading', async () => {
@@ -222,8 +223,9 @@ describe('transaction exchange rate', () => {
       accountId: 'usd',
       currency: 'USD',
       exchangeRateToPrimary: 40,
-      amountInPrimaryCurrency: 4000,
+      amountInPrimaryCurrency: expect.anything(),
     });
+    expect(String(updateData(prisma).amountInPrimaryCurrency)).toBe('4000');
   });
 
   it('keeps the stored rate and equivalent when only the description changes', async () => {
@@ -232,7 +234,7 @@ describe('transaction exchange rate', () => {
     const data = updateData(prisma);
     expect(getRate).not.toHaveBeenCalled();
     expect(data.exchangeRateToPrimary).toBe(40);
-    expect(data.amountInPrimaryCurrency).toBe(4000);
+    expect(String(data.amountInPrimaryCurrency)).toBe('4000');
     expect(sync.syncContribution).not.toHaveBeenCalled();
   });
 
@@ -241,7 +243,7 @@ describe('transaction exchange rate', () => {
     await service.update('u', 'tx-1', { amount: 200 });
     const data = updateData(prisma);
     expect(data.exchangeRateToPrimary).toBe(40);
-    expect(data.amountInPrimaryCurrency).toBe(8000);
+    expect(String(data.amountInPrimaryCurrency)).toBe('8000');
   });
 
   it('writes an explicit rate together with its equivalent', async () => {
@@ -252,7 +254,7 @@ describe('transaction exchange rate', () => {
     });
     const data = updateData(prisma);
     expect(data.exchangeRateToPrimary).toBe(42);
-    expect(data.amountInPrimaryCurrency).toBe(4200);
+    expect(String(data.amountInPrimaryCurrency)).toBe('4200');
   });
 
   it('revalues at the current rate when the date changes', async () => {
@@ -260,7 +262,7 @@ describe('transaction exchange rate', () => {
     await service.update('u', 'tx-1', { date: '2026-12-02T00:00:00.000Z' });
     const data = updateData(prisma);
     expect(data.exchangeRateToPrimary).toBe(41);
-    expect(data.amountInPrimaryCurrency).toBe(4100);
+    expect(String(data.amountInPrimaryCurrency)).toBe('4100');
   });
 
   it('rejects a rate other than 1 for an account in the primary currency', async () => {
@@ -291,7 +293,32 @@ describe('transaction exchange rate', () => {
     });
     const data = (prisma.transaction.create.mock.calls as Call[])[0][0].data;
     expect(data.exchangeRateToPrimary).toBe(1);
-    expect(data.amountInPrimaryCurrency).toBe(10);
+    expect(String(data.amountInPrimaryCurrency)).toBe('10');
+  });
+});
+
+describe('equivalent in the primary currency is exact', () => {
+  it('stores 0.1 at rate 0.2 as 0.02 on create', async () => {
+    const { prisma, service } = makeService();
+    await service.create('u', {
+      accountId: 'account-1',
+      type: 'income',
+      amount: 0.1,
+      categoryId: 'cat-1',
+      date: '2026-12-01',
+      exchangeRateToPrimary: 0.2,
+    });
+    const data = (prisma.transaction.create.mock.calls as Call[])[0][0].data;
+    expect(String(data.amountInPrimaryCurrency)).toBe('0.02');
+  });
+
+  it('stores 0.1 at rate 0.2 as 0.02 on update', async () => {
+    const { prisma, service } = makeService();
+    await service.update('u', 'tx-1', {
+      amount: 0.1,
+      exchangeRateToPrimary: 0.2,
+    });
+    expect(String(updateData(prisma).amountInPrimaryCurrency)).toBe('0.02');
   });
 });
 
