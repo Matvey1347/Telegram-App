@@ -534,6 +534,8 @@ export class TelegramMtprotoPublicationTransport {
     scheduledMessageIds: string[];
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
+    /** Also reads the whole queue of this sender, without resolving the channel again. */
+    scheduledQueueSender?: string;
   }): Promise<TelegramManagedPostHistory> {
     return withTelegramReadDeadline({
       timeoutMs: 60_000,
@@ -541,9 +543,12 @@ export class TelegramMtprotoPublicationTransport {
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
+        const sender = params.scheduledQueueSender;
+        if (sender) await this.assertSender(client, sender);
         const resolved = params.channel
-          ? await this.context.resolveStoredChannel(client, params.channel)
+          ? await this.context.resolveStoredChannel(client, params.channel, Boolean(sender))
           : null;
+        if (sender) this.assertPostingRights(resolved);
         const entity = resolved
           ? resolved.entity
           : await this.context.withTimeout(
@@ -624,6 +629,9 @@ export class TelegramMtprotoPublicationTransport {
           scheduled: (scheduled as any[])
             .filter((message) => message?.id && message?.date)
             .map((message) => serialize(message, true)),
+          ...(sender && {
+            scheduledQueue: await this.readScheduledHistory(client, peer),
+          }),
         };
       },
     });
@@ -639,28 +647,19 @@ export class TelegramMtprotoPublicationTransport {
     expectedTelegramUserId?: string;
     cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
-    timeoutMs?: number;
   }): Promise<TelegramScheduledMessage[]> {
     return withTelegramReadDeadline({
-      timeoutMs: params.timeoutMs ?? this.context.telegramMetadataTimeoutMs,
+      timeoutMs: this.context.telegramMetadataTimeoutMs,
       label: 'Telegram scheduled-history lookup',
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
-        if (params.expectedTelegramUserId) {
-          const user = await client.getMe();
-          if (!(user instanceof Api.User) || user.id.toString() !== params.expectedTelegramUserId)
-            throw new Error('The original Telegram account could not be verified.');
-        }
+        if (params.expectedTelegramUserId)
+          await this.assertSender(client, params.expectedTelegramUserId);
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
-        if (
-          params.requirePostingAccess &&
-          !resolved?.channel.isCreator &&
-          !resolved?.channel.adminRights?.postMessages
-        )
-          throw new BadRequestException('The selected Telegram account no longer has posting rights.');
+        if (params.requirePostingAccess) this.assertPostingRights(resolved);
         if (
           params.requireDeletionAccess &&
           !resolved?.channel.isCreator &&
@@ -679,6 +678,19 @@ export class TelegramMtprotoPublicationTransport {
         );
       },
     });
+  }
+
+  private async assertSender(client: TelegramClient, telegramUserId: string) {
+    const user = await client.getMe();
+    if (!(user instanceof Api.User) || user.id.toString() !== telegramUserId)
+      throw new Error('The original Telegram account could not be verified.');
+  }
+
+  private assertPostingRights(
+    resolved: Awaited<ReturnType<Dependencies['resolveStoredChannel']>> | null,
+  ) {
+    if (!resolved?.channel.isCreator && !resolved?.channel.adminRights?.postMessages)
+      throw new BadRequestException('The selected Telegram account no longer has posting rights.');
   }
 
   private async readScheduledHistory(
