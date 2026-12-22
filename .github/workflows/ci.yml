@@ -180,7 +180,7 @@ jobs:
         run: pnpm --filter api exec jest src/prisma-reconcile-baseline --maxWorkers=2
         env:
           BASELINE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
-      - run: node --test apps/api/scripts/remote-import-index.test.mjs
+      - run: node --test apps/api/scripts/remote-import-index.test.mjs apps/api/scripts/schema-duplicate-indexes.test.mjs
       - name: Verify index readiness
         run: |
           test "$(psql "${DATABASE_URL%%\?*}" -Atc "SELECT count(*) FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = 'public' AND (NOT i.indisvalid OR NOT i.indisready)")" = "0"
