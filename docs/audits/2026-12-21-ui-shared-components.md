@@ -52,13 +52,7 @@ confirms each field.
 | `apps/web/src/components/features/telegram/telegram/telegram-channels-analysis-modal.tsx` | native number input ×1 | 100 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
 | `apps/web/src/components/features/telegram/telegram/telegram-invite-link-create-inline.tsx` | native number input ×2 | 284, 349 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
 | `apps/web/src/components/features/workspace/workspace-member-finance.tsx` | native number input ×1 | 311 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
-| `apps/web/src/components/features/growth/ad-sales/ad-sale-modal.tsx` | money field without visible currency ×1 | 592 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/ad-sale-network-pricing.tsx` | money field without visible currency ×1 | 192 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/ad-sale-placement-card.tsx` | money field without visible currency ×1 | 256 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx` | money field without visible currency ×1 | 256 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx` | entity Select without option icons ×1 | 434 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `apps/web/src/components/features/growth/ad-sales/deal-pricing.tsx` | money field without visible currency ×1 | 118 | `CurrencyAmountInput` (currency always visible) | medium |
-| `apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx` | money field without visible currency ×1 | 207 | `CurrencyAmountInput` (currency always visible) | medium |
+| `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx` | entity Select without option icons ×1 | 435 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
 | `apps/web/src/components/features/operations/ai/ai-configuration.tsx` | money field without visible currency ×1 | 239 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/ai-operations.tsx` | money field without visible currency ×1 | 207 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/content-agent-panel.tsx` | entity Select without option icons ×1 | 109 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |

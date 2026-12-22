@@ -14,27 +14,11 @@
   "apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-participants-editor.tsx": {
     "native-number-input": 1
   },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-modal.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-network-pricing.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-placement-card.tsx": {
-    "money-input-without-currency": 1
-  },
   "apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx": {
-    "money-input-without-currency": 1,
     "select-without-icons": 1
   },
   "apps/web/src/components/features/growth/ad-sales/crm/crm-chat-window.tsx": {
     "hand-rolled-overlay": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/deal-pricing.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx": {
-    "money-input-without-currency": 1
   },
   "apps/web/src/components/features/operations/ai/ai-configuration.tsx": {
     "native-number-input": 2,
