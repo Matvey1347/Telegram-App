@@ -28,7 +28,26 @@ export const MAX_COMPUTED_DAYS = 120;
 // Separate workspace-wide aggregates from the former active-channel rows.
 const storedDay = (day: string) => '2:' + day.replaceAll('-', '');
 const linkCache = new Map<string, { at: number; links: RequestLink[] }>();
-const todayCache = new Map<string, { at: number; totals: DayTotals }>();
+/** One entry per workspace and zone: yesterday's key is overwritten, not kept. */
+export const TODAY_CACHE_LIMIT = 500;
+const todayCache = new Map<
+  string,
+  { day: string; at: number; totals: DayTotals }
+>();
+function rememberToday(
+  cacheKey: string,
+  day: string,
+  at: number,
+  totals: DayTotals,
+) {
+  todayCache.delete(cacheKey);
+  todayCache.set(cacheKey, { day, at, totals });
+  // Map keeps insertion order, so the first key is the least recently written.
+  while (todayCache.size > TODAY_CACHE_LIMIT) {
+    todayCache.delete(todayCache.keys().next().value as string);
+  }
+}
+export const todayCacheSize = () => todayCache.size;
 const earliestCache = new Map<string, string>();
 const zoned = (workspaceId: string, timezone: string) =>
   JSON.stringify([workspaceId, timezone]);
@@ -135,9 +154,8 @@ export async function readBotRequestConversion(
   const toCompute: string[] = [];
   let since = start;
   const needToday = last === today;
-  const todayCached = todayCache.get(
-    `${zoned(workspaceId, timezone)}:${today}`,
-  );
+  const cachedToday = todayCache.get(zoned(workspaceId, timezone));
+  const todayCached = cachedToday?.day === today ? cachedToday : undefined;
   const todayFresh =
     needToday && todayCached && now.getTime() - todayCached.at < TODAY_TTL_MS;
   if (needToday) {
@@ -188,10 +206,12 @@ export async function readBotRequestConversion(
     );
     for (const [day, value] of fresh) totals.set(day, value);
     if (needToday && !todayFresh) {
-      todayCache.set(`${zoned(workspaceId, timezone)}:${today}`, {
-        at: now.getTime(),
-        totals: totals.get(today)!,
-      });
+      rememberToday(
+        zoned(workspaceId, timezone),
+        today,
+        now.getTime(),
+        totals.get(today)!,
+      );
     }
     const past = fresh.filter(([day]) => day <= pastLast);
     if (past.length) {

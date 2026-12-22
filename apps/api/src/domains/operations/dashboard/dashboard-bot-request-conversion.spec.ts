@@ -9,6 +9,8 @@ import {
   botRequestShare,
   readBotRequestConversion,
   resetBotRequestConversionCache,
+  TODAY_CACHE_LIMIT,
+  todayCacheSize,
 } from './dashboard-bot-request-conversion';
 
 const NOW = new Date('2026-12-18T12:00:00.000Z');
@@ -233,6 +235,29 @@ describe('readBotRequestConversion', () => {
     expect(activities).toHaveBeenCalledTimes(1);
     await read('2026-12-18', '2026-12-18', new Date(NOW.getTime() + 61_000));
     expect(activities).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps one today entry per workspace across days and bounds the map', async () => {
+    const { read, prisma } = setup(() => [row('BOT', 3), row('OTHER', 7)]);
+    await read('2026-12-18', '2026-12-18');
+    await read(
+      '2026-12-19',
+      '2026-12-19',
+      new Date(NOW.getTime() + 86_400_000),
+    );
+    expect(todayCacheSize()).toBe(1);
+    for (let i = 0; i < TODAY_CACHE_LIMIT + 5; i++) {
+      await readBotRequestConversion(prisma as never, {
+        workspaceId: `w${i}`,
+        range: {
+          from: new Date('2026-12-18T00:00:00Z'),
+          to: new Date('2026-12-18T23:59:59.999Z'),
+        },
+        timezone: 'UTC',
+        now: NOW,
+      });
+    }
+    expect(todayCacheSize()).toBe(TODAY_CACHE_LIMIT);
   });
 
   it('reports the date the data starts when the period begins earlier', async () => {
