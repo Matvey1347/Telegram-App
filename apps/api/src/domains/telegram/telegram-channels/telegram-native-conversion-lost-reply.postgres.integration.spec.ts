@@ -11,10 +11,15 @@ import {
 } from './managed-post-bot-api-conversion';
 import { TelegramLegacyWithdrawalService } from './telegram-legacy-withdrawal.service';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
+import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { cancelNativeManagedPost } from './telegram-managed-post-native-cancellation';
+import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
+import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
+import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
+import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -39,6 +44,7 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
 
   it.each([
     ['saved ID confirmed', ''],
+    ['reply names another ID', 'withdrawal could not be confirmed'],
     ['saved ID absent', 'scheduled message cannot be verified'],
     ['publication time elapsed', 'publication time has elapsed'],
     ['claim owner changed', 'withdrawal snapshot changed'],
@@ -102,32 +108,36 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
       const telegramPeer = new Api.PeerChannel({
         channelId: returnBigInt(512),
       });
-      const queue = [
-        new Api.Message({
-          id: 812,
-          peerId: telegramPeer,
-          date: scheduledAt.getTime() / 1000,
-          message: 'Original',
-        }),
-      ];
+      const queue = new Map(
+        [812, 900].map((id) => [
+          id,
+          new Api.Message({
+            id,
+            peerId: telegramPeer,
+            date: scheduledAt.getTime() / 1000,
+            message: 'Original',
+          }),
+        ]),
+      );
       let deleteRequests = 0;
       const remote = {
         getMe: () =>
           Promise.resolve(new Api.User({ id: returnBigInt(41), self: true })),
         invoke: (request: unknown) => {
           if (request instanceof Api.messages.GetScheduledHistory)
-            return Promise.resolve({ messages: [...queue] });
+            return Promise.resolve({ messages: [...queue.values()] });
           if (!(request instanceof Api.messages.DeleteScheduledMessages))
             return Promise.reject(new Error('Unexpected mocked RPC'));
           // Telegram never answers the first request and keeps the message.
+          expect(request.id).toEqual([812]);
           if (++deleteRequests === 1)
             return Promise.reject(new Error('Lost reply'));
-          queue.length = 0;
+          for (const id of request.id) queue.delete(id);
           const reply = new Api.UpdateShort({
             date: 1,
             update: new Api.UpdateDeleteScheduledMessages({
               peer: telegramPeer,
-              messages: request.id,
+              messages: scenario === 'reply names another ID' ? [900] : [812],
             }),
           });
           return Promise.resolve(
@@ -184,6 +194,20 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
         'No rejected Telegram cancellation',
       );
 
+      const sources = {
+        sourcesForChannel: () =>
+          Promise.resolve([
+            {
+              sourceType: 'BOT',
+              sourceId: 'bot',
+              permissions: { canPostMessages: true },
+            },
+          ]),
+      } as never;
+      const presentation = new TelegramManagedPostPresentationService(
+        new TelegramManagedPostIdentityService(db as never),
+      );
+      const revisions = new TelegramManagedPostRevisionStore(db as never);
       const approvals = new Set<string>();
       const operator = new TelegramLegacyWithdrawalService(
         db as never,
@@ -193,20 +217,9 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
         } as never,
         access,
         mtproto,
-        {
-          sourcesForChannel: () =>
-            Promise.resolve([
-              {
-                sourceType: 'BOT',
-                sourceId: 'bot',
-                permissions: { canPostMessages: true },
-              },
-            ]),
-        } as never,
-        new TelegramManagedPostPresentationService(
-          new TelegramManagedPostIdentityService(db as never),
-        ),
-        new TelegramManagedPostRevisionStore(db as never),
+        sources,
+        presentation,
+        revisions,
         approvals,
       );
       const preview = await operator.preview(user.id, channel.id, postId);
@@ -219,7 +232,44 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
           approvedFingerprint: preview.approvedFingerprint,
         });
 
-      const dispatch = jest.fn().mockResolvedValue(true);
+      // Real dispatcher, journal and publisher; only the Bot API is stubbed.
+      const botApi = jest.fn().mockResolvedValue({ message_id: 1005 });
+      const journal = new TelegramManagedPostSendJournalService(db as never);
+      const publisher = new TelegramManagedPostPublisherService(
+        db as never,
+        journal,
+        {} as never,
+        sources,
+        { call: botApi } as never,
+        {
+          botTokenForSource: () => Promise.resolve('test-only'),
+          botChatId: () => '-100512',
+          mtprotoChannelReference: (reference: unknown) => reference,
+          isCapabilityStale: () => false,
+          telegramMessageUrlsForPost: () => [],
+        } as never,
+        presentation,
+        revisions,
+        { normalizePostGroupNumbering: jest.fn() } as never,
+        {
+          persistMediaUrls: () => ({ imageUrls: [], mediaItems: [] }),
+        } as never,
+        { restoreCustomEmojiAfterBotDelivery: jest.fn() } as never,
+        new TelegramManagedPostNativeRecoveryStore(db as never),
+      );
+      const publication = new TelegramManagedPostPublicationService(
+        db as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        { workspace: () => Promise.resolve(workspace.id) } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        publisher,
+      );
       const worker = new TelegramManagedPostReconciliationService(
         db as never,
         {} as never,
@@ -230,7 +280,12 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
         {} as never,
         {} as never,
         {} as never,
-        { dispatch } as never,
+        new TelegramManagedPostDeliveryDispatcherService(
+          db as never,
+          publication,
+          journal,
+          {} as never,
+        ),
       );
       const runDeadline = async () => {
         jest.useFakeTimers({
@@ -238,7 +293,15 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
           doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout'],
         });
         try {
-          return await worker.publishDueLocallyScheduledManagedPosts();
+          const first = await worker.publishDueLocallyScheduledManagedPosts();
+          // Delivery runs after admission; wait until it releases its claim.
+          for (let attempt = 0; first.published && attempt < 200; attempt++) {
+            const row = await readPost();
+            if (row.status === 'PUBLISHED' && !row.deliveryClaimOwner) break;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          const repeat = await worker.publishDueLocallyScheduledManagedPosts();
+          return { first, repeat };
         } finally {
           jest.useRealTimers();
         }
@@ -256,17 +319,32 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
           telegramScheduledMessageIds: [],
           deliveryClaimOwner: null,
         });
-        await expect(runDeadline()).resolves.toEqual({
-          considered: 1,
-          published: 1,
-          failed: 0,
+        expect([...queue.keys()]).toEqual([900]);
+        expect(botApi).not.toHaveBeenCalled();
+        await expect(runDeadline()).resolves.toMatchObject({
+          first: { considered: 1, published: 1 },
+          repeat: { considered: 0 },
         });
-        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(await readPost()).toMatchObject({
+          status: 'PUBLISHED',
+          telegramMessageIds: ['1005'],
+        });
+        expect(botApi).toHaveBeenCalledTimes(1);
+        expect(botApi).toHaveBeenCalledWith(
+          expect.any(String),
+          'sendMessage',
+          expect.objectContaining({ text: 'Prepared caption' }),
+        );
+        expect(
+          await db.telegramManagedPostSendOperation.findMany({
+            where: { postId },
+          }),
+        ).toMatchObject([{ sourceType: 'BOT', status: 'ACKED' }]);
         return;
       }
 
       let expectedClaim = fenced.deliveryClaimOwner;
-      if (scenario === 'saved ID absent') queue.length = 0;
+      if (scenario === 'saved ID absent') queue.delete(812);
       if (scenario === 'claim owner changed') {
         expectedClaim = `native-cancel:${randomUUID()}`;
         await db.telegramManagedPost.update({
@@ -286,15 +364,25 @@ integration('Lost cancellation reply recovery with PostgreSQL', () => {
       } finally {
         clock?.mockRestore();
       }
-      expect(deleteRequests).toBe(1);
+      // An inexact reply spends the retry and leaves the operator fence.
+      const retried = scenario === 'reply names another ID';
+      expect(deleteRequests).toBe(retried ? 2 : 1);
       expect(await readPost()).toMatchObject({
         sourceType: 'MTPROTO',
         scheduleMode: 'TELEGRAM_NATIVE',
         telegramScheduledMessageIds: ['812'],
-        deliveryClaimOwner: expectedClaim,
+        deliveryClaimOwner: retried
+          ? (expect.stringMatching(/^native-cancel:operator:/) as string)
+          : expectedClaim,
       });
-      await expect(runDeadline()).resolves.toMatchObject({ considered: 0 });
-      expect(dispatch).not.toHaveBeenCalled();
+      if (retried) {
+        await expect(recover()).rejects.toMatchObject({ status: 409 });
+        expect(deleteRequests).toBe(2);
+      }
+      await expect(runDeadline()).resolves.toMatchObject({
+        first: { considered: 0 },
+      });
+      expect(botApi).not.toHaveBeenCalled();
     } finally {
       await db.telegramManagedPost.deleteMany({
         where: { workspaceId: workspace.id },
