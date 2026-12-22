@@ -33,6 +33,11 @@ it.each([false, true])('values detail amounts on the placement date (invite wind
 
   const detail = await service.findOne('workspace', 'campaign', 'UAH');
 
+  // Without these flags a never-observed counter reads as a measured zero.
+  expect(findFirst.mock.calls[0][0].include.inviteLinks.select).toMatchObject({
+    joinedObserved: true, requestedObserved: true, joinedObservedAt: true, requestedObservedAt: true,
+  });
+
   expect(detail.resultMoney).toMatchObject({
     currency: 'UAH', spend: 738, cpa: 123, activeCpa: 123, peakCpa: windowed ? null : 61.5,
     kpi: { targetCpa: 164, status: 'good' },

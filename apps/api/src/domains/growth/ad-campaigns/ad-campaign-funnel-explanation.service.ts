@@ -39,11 +39,11 @@ export class AdCampaignFunnelExplanationService {
   ): Promise<AdFunnelExplanation> {
     const workspaceId = await this.workspaces.resolveWorkspaceIdForUser(userId);
     const { analytics } = await this.campaigns.findOne(userId, campaignId);
-    const judged = [
-      analytics.bottleneck,
-      ...analytics.linkFunnels.map((l) => l.bottleneck),
-    ];
-    if (judged.every((b) => b.status === 'insufficient_data'))
+    // Only links with enough data may be judged, so only they are sent.
+    const links = analytics.linkFunnels
+      .filter((l) => l.bottleneck.status !== 'insufficient_data')
+      .slice(0, MAX_LINKS);
+    if (analytics.bottleneck.status === 'insufficient_data' && !links.length)
       throw new BadRequestException('AD_FUNNEL_INSUFFICIENT_DATA');
     const response = await this.gateway.execute({
       userId,
@@ -61,7 +61,7 @@ export class AdCampaignFunnelExplanationService {
             views: analytics.funnel.views,
             bottleneck: analytics.bottleneck,
           },
-          links: analytics.linkFunnels.slice(0, MAX_LINKS),
+          links,
         }),
       ),
     });

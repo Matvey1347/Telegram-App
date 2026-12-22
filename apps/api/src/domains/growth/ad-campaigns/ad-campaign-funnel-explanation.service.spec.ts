@@ -76,6 +76,21 @@ describe('ad funnel explanation', () => {
     expect(execute).toHaveBeenCalled();
   });
 
+  it('sends the links that have enough data, wherever they are in the list', async () => {
+    const detail = campaign('insufficient_data');
+    const [small] = detail.analytics.linkFunnels;
+    detail.analytics.linkFunnels = [
+      ...Array.from({ length: 25 }, () => small),
+      { name: 'late link', requests: 90, bottleneck: step('ok') },
+    ];
+    const { service, execute } = setup(detail, {
+      operation: { status: 'SUCCEEDED' },
+      result: { explanation: 'x', hypotheses: [] },
+    });
+    await service.explain('u1', 'c1');
+    expect(execute.mock.calls[0][0].input).toContain('late link');
+  });
+
   it('reports a failed generation', async () => {
     const { service } = setup(campaign('ok'), {
       operation: { status: 'FAILED' },
