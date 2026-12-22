@@ -638,9 +638,10 @@ export class TelegramMtprotoPublicationTransport {
     expectedTelegramUserId?: string;
     cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
+    timeoutMs?: number;
   }): Promise<TelegramScheduledMessage[]> {
     return withTelegramReadDeadline({
-      timeoutMs: this.context.telegramMetadataTimeoutMs,
+      timeoutMs: params.timeoutMs ?? this.context.telegramMetadataTimeoutMs,
       label: 'Telegram scheduled-history lookup',
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),

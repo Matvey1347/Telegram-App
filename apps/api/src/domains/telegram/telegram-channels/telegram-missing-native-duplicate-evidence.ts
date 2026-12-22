@@ -21,7 +21,12 @@ type Connection = ReturnType<
 const refuse = (message: string) => new ConflictException(message);
 
 /** GramJS may put raw RPC text here, so only a bare code passes. */
-function readFailureCode(error: { errorMessage?: string; name?: string }) {
+function readFailureCode(error: {
+  errorMessage?: string;
+  name?: string;
+  message?: string;
+}) {
+  if (/ timed out after \d+ms$/.test(error?.message ?? '')) return 'TIMEOUT';
   const code = error?.errorMessage;
   return code && /^[A-Z][A-Z0-9_]{1,60}$/.test(code) ? code : error?.name;
 }
@@ -29,7 +34,7 @@ function readFailureCode(error: { errorMessage?: string; name?: string }) {
 /** Names the failed read. Only the Telegram code or error class is logged. */
 function readStep<P extends Promise<unknown>>(step: string, read: P): P {
   // Observes the failure without wrapping, so the read keeps its own type.
-  void read.catch((error: { errorMessage?: string; name?: string }) => {
+  void read.catch((error: Parameters<typeof readFailureCode>[0]) => {
     Logger.warn(
       `Missing duplicate evidence read failed: ${step} (${readFailureCode(error)})`,
       'TelegramMissingNativeDuplicate',
@@ -145,6 +150,8 @@ export async function readMissingDuplicateEvidence(
         ...connection,
         expectedTelegramUserId: expected.senderTelegramUserId,
         requirePostingAccess: true,
+        // Resolving the channel alone can outlast the metadata deadline.
+        timeoutMs: 60_000,
       }),
     );
     return { message, history, search, queue };
