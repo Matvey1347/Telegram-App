@@ -421,7 +421,7 @@
 | 9291 | Nexeloq | 2 | DTO каналов: post-group.dto (STRUCT-14) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-14 | 9290 |
 | 9292 | Nexeloq | 2 | Каталог каналов: list mapper (STRUCT-20) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-20 | — |
 | 9293 | Nexeloq | 2 | Каталог каналов: ListService (DI) (STRUCT-20) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-20 | 9292 |
-| 9294 | Nexeloq | 2 | App shell: useWorkspaceSwitch — шаг 1 (STRUCT-19) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-19 | — |
+| 9294 | Nexeloq | 2 | App shell: useWorkspaceSwitch — шаг 1 (STRUCT-19) | в работе | docs/audits/2026-12-20-structure.md STRUCT-19 | — |
 | 9295 | Nexeloq | 2 | App shell: useGlobalRefresh — шаг 2 (STRUCT-19) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-19 | 9294 |
 | 9296 | Nexeloq | 2 | Cross-promotion plans: baseline и чистые преобразования (STRUCT-13) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-13 | — |
 | 9297 | Nexeloq | 2 | Source access: чистые нормализаторы разрешений (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | — |
@@ -442,7 +442,7 @@
 | 9312 | Nexeloq | 2 | Locale en/common: actions (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9311 |
 | 9313 | Nexeloq | 2 | Locale en/common: feedback (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9312 |
 | 9314 | Nexeloq | 2 | CRM runtime: чистая CrmRuntimeQueue (STRUCT-27) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-27 | — |
-| 9315 | Nexeloq | 2 | CRM runtime: подключить очередь в manager (STRUCT-27) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-27 | 9314 |
+| 9315 | Nexeloq | 2 | CRM runtime: подключить очередь в manager (STRUCT-27) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-27 | 9314 |
 | 9321 | Nexeloq | 2 | Общий компонент ScrollableDataTable (UI-1) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
 | 9322 | Nexeloq | 2 | Общий компонент SortableTableHeader (UI-2) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9323 | Nexeloq | 2 | Общий компонент PaginatedListFooter (UI-3) | в очереди | docs/audits/2026-12-20-structure.md | — |
