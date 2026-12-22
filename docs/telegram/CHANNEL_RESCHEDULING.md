@@ -102,6 +102,13 @@ connection must await confirmed shutdown. Unconfirmed shutdown retains ownership
 Read cleanup has a five-second waiting bound without releasing the live lease.
 This reuses the existing CRM socket and adds no idle socket, timer or DB work.
 
+For the explicit legacy operator withdrawal, an idle CRM borrower in the
+same API process can yield the exact original sender session. The operator
+reserves its turn before closing the CRM transport. Active requests and other
+borrowers keep their connection. The isolated client requires confirmed
+shutdown, uses one DELETE attempt, and releases the session before CRM
+reconnects through its existing recovery path.
+
 The authenticated `GET :id/recovery-managed-posts-snapshot` returns bounded
 read-only evidence: each connected linked sender's full queue, one published
 history, explicit per-account errors and its completeness flag. It never runs

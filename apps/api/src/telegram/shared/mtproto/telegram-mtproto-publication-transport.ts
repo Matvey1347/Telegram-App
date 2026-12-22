@@ -284,13 +284,20 @@ export class TelegramMtprotoPublicationTransport {
     verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
     operatorWithdrawal?: TelegramOperatorScheduledWithdrawal;
   }) {
+    const handoff =
+      params.operatorWithdrawal && !params.operatorWithdrawal.expiredDuplicate
+        ? 'operator-withdrawal'
+        : undefined;
     return withTelegramPublicationDeadline({
       timeoutMs: 60_000,
       scheduleAt: params.scheduleAt,
-      create: (signal) =>
-        params.beforeDelete || params.operatorWithdrawal
+      create: (signal) => {
+        if (handoff)
+          return this.context.createClient(params, signal, true, handoff);
+        return params.beforeDelete || params.operatorWithdrawal
           ? this.context.createClient(params, signal, true)
-          : this.context.createClient(params, signal),
+          : this.context.createClient(params, signal);
+      },
       close: (client) => this.context.closeClient(client),
       run: async (client, checkpoint) => {
         const resolved = params.channel
