@@ -35,6 +35,7 @@ import {
   postcardSlotDaypart,
 } from './telegram-ai-posting-postcard-slots';
 
+import { AutopilotInlineButtonsRejected } from './telegram-posts.errors';
 import { coordinatedCoverage } from './telegram-ai-posting-coordinated-window';
 
 export const COORDINATED_SLOT_INTENT = 'COORDINATED_SLOT_INTENT';
@@ -43,6 +44,7 @@ const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
 /** An owner batch of N may spend up to this many generation attempts to end with N saved drafts. */
 const BATCH_ATTEMPT_FACTOR = 2;
+const MAX_CONCURRENT_BUTTON_REJECTIONS = 3;
 
 @Injectable()
 export class TelegramAiPostingAutopilotChannelService {
@@ -61,6 +63,7 @@ export class TelegramAiPostingAutopilotChannelService {
     runId: string,
     leaseOwner: string,
     window?: { start: Date; end: Date },
+    forceStockOnly = false,
   ) {
     const now = new Date();
     const scope = { workspaceId, telegramChannelId };
@@ -131,7 +134,7 @@ export class TelegramAiPostingAutopilotChannelService {
     ]);
     summary.channelTitle = channel?.title ?? '';
     const autopilotScheduleViaBot = usesAutopilotBotApi(settings.configuration);
-    const stockOnly = Boolean(window) || usesAutopilotStockOnly(settings.configuration);
+    const stockOnly = forceStockOnly || Boolean(window) || usesAutopilotStockOnly(settings.configuration);
     if (!actor) throw new Error('AI_POSTING_WORKSPACE_MEMBER_REQUIRED');
     if (!cadence.weeklySlotsMax) {
       summary.status = 'FAILED';
@@ -151,6 +154,13 @@ export class TelegramAiPostingAutopilotChannelService {
       scope,
       new Date(+now - settings.draftExpirationDays * DAY_MS),
     );
+    // Filter keyboard drafts before the bounded stock lookup consumes candidate slots.
+    // The publisher still rejects a keyboard added concurrently to a chosen draft.
+    const compatibleStock = window && autopilotScheduleViaBot
+      ? { ...draftWhere, AND: [...draftWhere.AND, {
+        OR: [{ buttonRows: { equals: [] } }, { buttonRows: { equals: Prisma.AnyNull } }],
+      }] }
+      : draftWhere;
     const previous = settings.autopilotLastSummary;
     const pendingThrough =
       previous &&
@@ -199,7 +209,7 @@ export class TelegramAiPostingAutopilotChannelService {
     const freshIds: string[] = [];
     const slots = window ? vacancies : vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
     const attemptedSlots = new Set<string>();
-    const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
+    const fillPass = async (availableSlots: typeof slots, freshIds: string[]) => {
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
@@ -207,7 +217,7 @@ export class TelegramAiPostingAutopilotChannelService {
         const fresh = freshIds.slice(0, limit);
         const existing = fresh.length < limit
           ? await this.prisma.telegramManagedPost.findMany({
-              where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
+              where: { ...compatibleStock, id: { notIn: [...used, ...fresh] } },
               orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
               select: { id: true },
               take: limit - fresh.length,
@@ -218,7 +228,7 @@ export class TelegramAiPostingAutopilotChannelService {
         }));
       };
       const assignments = postcardAutopilot
-        ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)
+        ? await matchAutopilotPostcardSlots(this.prisma, compatibleStock, availableSlots, used)
         : await stockAssignments();
       for (const { draft, slot } of assignments) {
         if (!(await lease())) {
@@ -252,10 +262,20 @@ export class TelegramAiPostingAutopilotChannelService {
               : 'MIXED';
           summary.scheduled++;
         } catch (error) {
+          if (window && error instanceof AutopilotInlineButtonsRejected) return true;
           summary.errors.push(classifyAutopilotError(error));
           break;
         }
       }
+    };
+
+    const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
+      let pending = availableSlots;
+      for (let rejected = 0; rejected < MAX_CONCURRENT_BUTTON_REJECTIONS; rejected++) {
+        if (!(await fillPass(pending, freshIds))) return;
+        pending = pending.filter(({ scheduledAt }) => !occupied.has(scheduledAt));
+      }
+      summary.errors.push('INCOMPATIBLE_STOCK_SCAN_LIMIT');
     };
 
     if (postcardAutopilot) await fill(slots);

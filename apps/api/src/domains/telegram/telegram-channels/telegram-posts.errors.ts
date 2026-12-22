@@ -5,6 +5,7 @@ import type {
 import {
   badRequest,
   notFound,
+  StructuredBadRequestException,
 } from '../../../common/http/structured-http-error';
 
 export function telegramPostsBadRequest(
@@ -46,3 +47,13 @@ export const postGroupNotFound = () =>
     'TELEGRAM_POST_GROUP_NOT_FOUND',
     'Post group not found',
   );
+
+// Raised before revisions, sender selection, or any scheduling admission.
+export class AutopilotInlineButtonsRejected extends StructuredBadRequestException {
+  constructor() {
+    super({
+      code: 'TELEGRAM_POST_NOT_SCHEDULED',
+      message: 'Autopilot Bot API scheduling only accepts posts without inline buttons.',
+    });
+  }
+}

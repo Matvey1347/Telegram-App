@@ -14,44 +14,52 @@ const midnight = (day: number) =>
   );
 
 export function readCoordinatedAutopilot(raw?: string) {
-  if (!raw) return null;
-  let value: Record<string, unknown> | null;
+  let value: Record<string, unknown> | null = null;
   try {
-    value = JSON.parse(raw);
+    const parsed: unknown = raw ? (JSON.parse(raw) as unknown) : null;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      value = parsed as Record<string, unknown>;
   } catch {
-    throw new Error('Invalid INTERNAL_AI_COORDINATED_AUTOPILOT configuration');
+    // When the channel identity is unreadable, ordinary Autopilot may only place stock.
   }
   const { workspaceId, channelIds, firstRunOn, firstThrough } = value ?? {};
+  const scope =
+    typeof workspaceId === 'string' &&
+    workspaceId.trim() === workspaceId &&
+    workspaceId &&
+    Array.isArray(channelIds) &&
+    channelIds.length === 5 &&
+    new Set(channelIds).size === 5 &&
+    channelIds.every(
+      (id): id is string =>
+        typeof id === 'string' &&
+        id.length > 0 &&
+        id.trim() === id &&
+        !id.includes(','),
+    )
+      ? { workspaceId, channelIds: [...channelIds].sort() }
+      : null;
   const validDay = (day: unknown): day is string =>
     typeof day === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    /^20\d{2}-\d{2}-\d{2}$/.test(day) &&
     Number.isFinite(Date.parse(day)) &&
     new Date(day).toISOString().slice(0, 10) === day;
-  if (
-    typeof workspaceId !== 'string' ||
-    !workspaceId.trim() ||
-    !Array.isArray(channelIds) ||
-    channelIds.length !== 5 ||
-    new Set(channelIds).size !== 5 ||
-    channelIds.some(
-      (id) => typeof id !== 'string' || !id.trim() || id.includes(','),
-    ) ||
-    !validDay(firstRunOn) ||
-    !validDay(firstThrough) ||
-    Date.parse(firstThrough) < Date.parse(firstRunOn) ||
-    Date.parse(firstThrough) - Date.parse(firstRunOn) >= 30 * DAY
-  )
-    throw new Error('Invalid INTERNAL_AI_COORDINATED_AUTOPILOT configuration');
-  return {
-    workspaceId: workspaceId as string,
-    channelIds: (channelIds as string[]).sort(),
-    firstDay: Date.parse(firstRunOn),
-    firstThrough: Date.parse(firstThrough),
-  };
+  const dates =
+    scope &&
+    validDay(firstRunOn) &&
+    validDay(firstThrough) &&
+    Date.parse(firstThrough) >= Date.parse(firstRunOn) &&
+    Date.parse(firstThrough) - Date.parse(firstRunOn) < 30 * DAY
+      ? {
+          firstDay: Date.parse(firstRunOn),
+          firstThrough: Date.parse(firstThrough),
+        }
+      : null;
+  return { scope, dates, forceStockOnly: Boolean(raw && !scope) };
 }
 
 export function coordinatedWindow(
-  config: NonNullable<ReturnType<typeof readCoordinatedAutopilot>>,
+  config: NonNullable<ReturnType<typeof readCoordinatedAutopilot>['dates']>,
   now: Date,
 ) {
   const elapsed = Date.parse(kyivDate.format(now)) - config.firstDay;

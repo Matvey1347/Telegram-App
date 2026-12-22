@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { TelegramBotApiError } from '../../../telegram/shared/bot/telegram-bot-api.types';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 
@@ -58,7 +59,8 @@ export async function dispatchDueAutopilotNotifications(
         where: {
           id: delivery.id,
           status: { in: ['PENDING', 'FAILED'] },
-          attempts: { lt: 3 },
+          attempts: delivery.attempts,
+          nextAttemptAt: { lte: now },
           OR: [{ claimExpiresAt: null }, { claimExpiresAt: { lte: now } }],
         },
         data: {
@@ -130,8 +132,20 @@ export async function dispatchDueAutopilotNotifications(
     } catch (error) {
       failed++;
       const errorType = classifyTransportError(error);
-      // A failed group send can have reached Telegram. Retain the receipt for review.
-      const hasAttempts = delivery.eventKey !== 'COORDINATED_REPORT' && delivery.attempts + 1 < 3;
+      // A coordinated send is retryable only when Telegram explicitly rejected it.
+      const coordinated = delivery.eventKey === 'COORDINATED_REPORT';
+      const rejectedForRateLimit =
+        error instanceof TelegramBotApiError &&
+        error.kind === 'TRANSIENT' &&
+        error.explicitRejected &&
+        error.errorCode === 429;
+      const hasAttempts =
+        delivery.attempts + 1 < 3 && (!coordinated || rejectedForRateLimit);
+      const retryMs =
+        Math.max(
+          300,
+          rejectedForRateLimit ? (error.retryAfterSeconds ?? 0) : 0,
+        ) * 1000;
       await prisma.telegramAiPostingNotificationDelivery.updateMany({
         where: { id: delivery.id, claimOwner: owner },
         data: {
@@ -140,7 +154,9 @@ export async function dispatchDueAutopilotNotifications(
           claimExpiresAt: null,
           lastErrorType: errorType,
           lastErrorMessage: errorType,
-          nextAttemptAt: hasAttempts ? new Date(Date.now() + 5 * 60_000) : null,
+          nextAttemptAt: hasAttempts
+            ? new Date(Date.now() + (coordinated ? retryMs : 5 * 60_000))
+            : null,
         },
       });
       await recordFailure(

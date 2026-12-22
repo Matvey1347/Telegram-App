@@ -1,6 +1,7 @@
 import { BadGatewayException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
+import { AutopilotInlineButtonsRejected } from './telegram-posts.errors';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 
 describe('AI Posting Autopilot channel execution', () => {
@@ -179,6 +180,45 @@ describe('AI Posting Autopilot channel execution', () => {
       jest.useRealTimers();
     }
   });
+
+  it.each(['inline buttons', 'ambiguous'] as const)(
+    'tries another candidate in the same slot only after a definite pre-admission rejection (%s)',
+    async (outcome) => {
+      const { service, prisma, publication, generator, calendar } = make();
+      const occurrence = slot(1);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [occurrence] });
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        mode: 'AUTOPILOT', draftExpirationDays: 60,
+        configuration: { autopilotScheduleViaBot: true },
+      });
+      prisma.telegramManagedPost.findMany
+        .mockResolvedValueOnce([{ id: 'edited' }])
+        .mockResolvedValueOnce([{ id: 'ready' }]);
+      publication.scheduleManagedPost.mockRejectedValueOnce(outcome === 'inline buttons'
+        ? new AutopilotInlineButtonsRejected()
+        : new Error('Uncertain schedule admission'));
+      const intents: { postId: string; metadata: string }[] = [];
+      const stage = prisma.telegramAiPostingAutopilotStage;
+      stage.create.mockImplementation(({ data }) => {
+        if (data.postId) intents.push(data);
+      });
+      Object.assign(stage, { findMany: jest.fn(async () => intents) });
+
+      const result = await service.run('workspace', 'channel', 'batch', 'owner', {
+        start: new Date(), end: new Date(future(2)),
+      });
+
+      expect(publication.scheduleManagedPost.mock.calls.map((call) => call[2])).toEqual(
+        outcome === 'inline buttons' ? ['edited', 'ready'] : ['edited'],
+      );
+      expect(publication.scheduleManagedPost).toHaveBeenLastCalledWith(
+        'owner', 'channel', outcome === 'inline buttons' ? 'ready' : 'edited',
+        expect.objectContaining({ scheduledAt: occurrence.scheduledAt }), undefined, true,
+      );
+      expect(result.reportPostIds).toEqual(outcome === 'inline buttons' ? ['ready'] : []);
+      expect(generator.generate).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([true, false, 'true', undefined])(
     'uses Bot API scheduling only for a boolean opt-in (%p)',

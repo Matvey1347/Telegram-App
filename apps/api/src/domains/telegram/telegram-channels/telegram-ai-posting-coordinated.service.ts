@@ -1,15 +1,66 @@
-import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import {
+  forwardRef,
+  HttpException,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
-import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
+import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import {
+  COORDINATED_SLOT_INTENT,
+  TelegramAiPostingAutopilotChannelService,
+} from './telegram-ai-posting-autopilot-channel.service';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { AUTOPILOT_LEASE_MS } from './telegram-ai-posting-autopilot-policy';
 import {
   coordinatedWindow,
   readCoordinatedAutopilot,
 } from './telegram-ai-posting-coordinated-window';
+
+const MAX_CHANNEL_ATTEMPTS = 3;
+const CHANNEL_RETRY_MS = 5 * 60_000;
+
+function coordinatedRetryAt(startedAt: Date) {
+  return +startedAt + CHANNEL_RETRY_MS;
+}
+
+function isTransientChannelFailure(error: unknown) {
+  if (error instanceof HttpException)
+    return [502, 503, 504].includes(error.getStatus());
+  const code = error instanceof Error && 'code' in error ? error.code : null;
+  return (
+    typeof code === 'string' &&
+    [
+      'P1001',
+      'P1002',
+      'P1017',
+      'P2024',
+      'P2034',
+      'ECONNRESET',
+      'ETIMEDOUT',
+    ].includes(code)
+  );
+}
+
+function channelFailureSummary(error: string, reportPostIds: string[] = []) {
+  return {
+    generated: 0,
+    scheduled: reportPostIds.length,
+    readyDrafts: 0,
+    costs: {},
+    coverageDays: 0,
+    coveredThrough: null,
+    openSlots: null,
+    errors: [error],
+    errorCount: 1,
+    scheduleMode: 'NO_SCHEDULE',
+    reportPostIds,
+  };
+}
 
 const REPORTED = 'COORDINATED_REPORT_QUEUED';
 type Summary = Awaited<
@@ -28,26 +79,34 @@ export class TelegramAiPostingCoordinatedService {
     deployment: AiDeploymentConfig,
   ) {
     this.config = readCoordinatedAutopilot(deployment.coordinatedAutopilot);
+    if (deployment.coordinatedAutopilot && !this.config.dates)
+      Logger.warn(
+        'Invalid coordinated Autopilot configuration',
+        TelegramAiPostingCoordinatedService.name,
+      );
+  }
+
+  get forceStockOnly() {
+    return this.config.forceStockOnly;
   }
 
   get scope() {
-    return this.config
+    const scope = this.config.scope;
+    return scope
       ? {
-          workspaceId: this.config.workspaceId,
-          telegramChannelId: { in: this.config.channelIds },
+          workspaceId: scope.workspaceId,
+          telegramChannelId: { in: scope.channelIds },
         }
       : undefined;
   }
 
   private async due(now: Date) {
-    if (!this.config) return null;
-    const { workspaceId, channelIds } = this.config;
-    const current = coordinatedWindow(this.config, now);
+    const { scope, dates } = this.config;
+    if (!scope || !dates) return null;
+    const { workspaceId, channelIds } = scope;
+    const current = coordinatedWindow(dates, now);
     if (current.start > now) return { at: current.start };
-    const previous = coordinatedWindow(
-      this.config,
-      new Date(+current.start - 1),
-    );
+    const previous = coordinatedWindow(dates, new Date(+current.start - 1));
     const runIds = (end: Date) =>
       channelIds.map(
         (channelId) =>
@@ -73,37 +132,51 @@ export class TelegramAiPostingCoordinatedService {
     const runs = recent.filter((run) => ids.includes(run.id));
     if (runs.some((run) => run.id === ids[0] && run.currentStage === REPORTED))
       return { at: window.nextStart };
-    const index = ids.findIndex(
-      (id) => !runs.some((run) => run.id === id && run.completedAt),
-    );
-    if (index === -1)
+    const pending = ids.flatMap((runId, index) => {
+      const run = runs.find(({ id }) => id === runId);
+      return run?.completedAt
+        ? []
+        : [{ runId, run, channelId: channelIds[index] }];
+    });
+    if (!pending.length)
       return {
         at: now,
         report: { workspaceId, anchorId: ids[0], runs, end: window.end },
       };
-    const channelId = channelIds[index];
-    const settings = await this.prisma.telegramAiPostingSettings.findFirst({
-      where: { workspaceId, telegramChannelId: channelId },
+
+    const settingsRows = await this.prisma.telegramAiPostingSettings.findMany({
+      where: {
+        workspaceId,
+        telegramChannelId: { in: pending.map(({ channelId }) => channelId) },
+      },
       select: {
         id: true,
         configurationVersion: true,
         autopilotLeaseExpiresAt: true,
+        telegramChannelId: true,
         autopilotEnabled: true,
         mode: true,
         telegramChannel: { select: { isActive: true } },
       },
     });
-    const run = runs.find(({ id }) => id === ids[index]);
-    return {
-      at: new Date(
-        Math.max(
-          +now,
-          +(settings?.autopilotLeaseExpiresAt ?? 0),
-          run?.status === 'RETRY' ? +run.startedAt + 5 * 60_000 : 0,
-        ),
-      ),
-      work: { workspaceId, channelId, runId: ids[index], settings, window },
-    };
+    return pending
+      .map(({ runId, run, channelId }) => {
+        const settings = settingsRows.find(
+          ({ telegramChannelId }) => telegramChannelId === channelId,
+        );
+        const at = new Date(
+          Math.max(
+            +now,
+            +(settings?.autopilotLeaseExpiresAt ?? 0),
+            run?.status === 'RETRY' ? coordinatedRetryAt(run.startedAt) : 0,
+          ),
+        );
+        return {
+          at,
+          work: { workspaceId, channelId, runId, settings, window },
+        };
+      })
+      .sort((left, right) => +left.at - +right.at)[0];
   }
 
   async nextDueAt() {
@@ -115,7 +188,7 @@ export class TelegramAiPostingCoordinatedService {
     const due = await this.due(now);
     if (!due || due.at > now) return null;
     const totals = { processed: 1, scheduled: 0, generated: 0, failed: 0 };
-    if (due.report) {
+    if ('report' in due && due.report) {
       const { workspaceId, anchorId, runs, end } = due.report;
       await this.notifications.queueCoordinatedSummary(
         workspaceId,
@@ -134,7 +207,7 @@ export class TelegramAiPostingCoordinatedService {
       );
       return totals;
     }
-    if (!due.work) return null;
+    if (!('work' in due) || !due.work) return null;
     const { workspaceId, channelId, runId, settings, window } = due.work;
     const owner = randomUUID();
     const data = {
@@ -150,19 +223,7 @@ export class TelegramAiPostingCoordinatedService {
       settings.mode !== 'AUTOPILOT' ||
       !settings.telegramChannel.isActive
     ) {
-      const summary = {
-        generated: 0,
-        scheduled: 0,
-        readyDrafts: 0,
-        costs: {},
-        coverageDays: 0,
-        coveredThrough: null,
-        openSlots: null,
-        errors: ['CHANNEL_UNAVAILABLE'],
-        errorCount: 1,
-        scheduleMode: 'NO_SCHEDULE',
-        reportPostIds: [],
-      };
+      const summary = channelFailureSummary('CHANNEL_UNAVAILABLE');
       await this.prisma.telegramAiPostingAutopilotRun.upsert({
         where: { id: runId },
         create: { ...data, status: 'FAILED', summary, completedAt: now },
@@ -191,19 +252,31 @@ export class TelegramAiPostingCoordinatedService {
       },
     });
     if (!claim.count) return null;
+    let attempts = 0;
     try {
       const run = await this.prisma.telegramAiPostingAutopilotRun.upsert({
         where: { id: runId },
-        create: data,
+        create: { ...data, attempts: 0 },
         update: {},
       });
-      if (run.completedAt) {
+      if (
+        run.completedAt ||
+        (run.status === 'RETRY' && coordinatedRetryAt(run.startedAt) > +now)
+      ) {
         await this.prisma.telegramAiPostingSettings.updateMany({
           where: { id: settings.id, workspaceId, autopilotLeaseOwner: owner },
           data: { autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },
         });
         return null;
       }
+      attempts = run.attempts;
+      if (attempts >= MAX_CHANNEL_ATTEMPTS)
+        throw new Error('COORDINATED_CHANNEL_ATTEMPTS_EXHAUSTED');
+      await this.prisma.telegramAiPostingAutopilotRun.update({
+        where: { id: runId },
+        data: { status: 'RUNNING', attempts: { increment: 1 }, startedAt: now },
+      });
+      attempts++;
       const contextId = ContextIdFactory.create();
       this.moduleRef.registerRequestByContextId(
         { headers: { 'x-workspace-id': workspaceId } },
@@ -255,7 +328,17 @@ export class TelegramAiPostingCoordinatedService {
         scheduled: result.scheduled,
         failed: result.errors.length ? 1 : 0,
       };
-    } catch {
+    } catch (error) {
+      const retry =
+        attempts < MAX_CHANNEL_ATTEMPTS && isTransientChannelFailure(error);
+      const summary = retry
+        ? undefined
+        : await this.failedChannelSummary(
+            workspaceId,
+            channelId,
+            runId,
+            classifyAutopilotError(error),
+          );
       await this.prisma.$transaction(async (tx) => {
         const released = await tx.telegramAiPostingSettings.updateMany({
           where: { id: settings.id, workspaceId, autopilotLeaseOwner: owner },
@@ -264,10 +347,50 @@ export class TelegramAiPostingCoordinatedService {
         if (released.count)
           await tx.telegramAiPostingAutopilotRun.updateMany({
             where: { id: runId, completedAt: null },
-            data: { status: 'RETRY', startedAt: new Date() },
+            data: retry
+              ? { status: 'RETRY', startedAt: new Date() }
+              : { status: 'FAILED', completedAt: new Date(), summary },
           });
       });
       return { ...totals, failed: 1 };
     }
+  }
+
+  private async failedChannelSummary(
+    workspaceId: string,
+    channelId: string,
+    runId: string,
+    error: string,
+  ) {
+    const intents = await this.prisma.telegramAiPostingAutopilotStage.findMany({
+      where: { runId, stage: COORDINATED_SLOT_INTENT },
+      select: { postId: true, metadata: true },
+    });
+    const postIds = [
+      ...new Set(intents.flatMap(({ postId }) => (postId ? [postId] : []))),
+    ];
+    const accepted = postIds.length
+      ? await this.prisma.telegramManagedPost.findMany({
+          where: {
+            workspaceId,
+            telegramChannelId: channelId,
+            id: { in: postIds },
+            status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+          },
+          select: { id: true, scheduledAt: true },
+        })
+      : [];
+    const confirmed = accepted.filter(
+      ({ id, scheduledAt }) =>
+        scheduledAt &&
+        intents.some(
+          ({ postId, metadata }) =>
+            postId === id && metadata === scheduledAt.toISOString(),
+        ),
+    );
+    return channelFailureSummary(
+      error,
+      confirmed.map(({ id }) => id),
+    );
   }
 }

@@ -49,6 +49,7 @@ import {
 } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
 import {
+  AutopilotInlineButtonsRejected,
   telegramPostsBadRequest,
   telegramPostsNotFound,
   telegramPostPublishErrorCode,
@@ -220,10 +221,7 @@ export class TelegramManagedPostPublisherService {
       );
     const buttonRows = normalizeTelegramPostButtonRows(post.buttonRows);
     if (autopilotBotSchedule && buttonRows.length)
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_NOT_SCHEDULED',
-        'Autopilot Bot API scheduling only accepts posts without inline buttons.',
-      );
+      throw new AutopilotInlineButtonsRejected();
     const recordRevision = (db: Prisma.TransactionClient) =>
       this.telegramManagedPostRevisionStore.createManagedPostRevision(
         db,

@@ -342,7 +342,9 @@ export class TelegramAiPostingAutopilotService {
     const contextId = ContextIdFactory.create();
     this.moduleRef.registerRequestByContextId({ headers: { 'x-workspace-id': workspaceId } }, contextId);
     const channel = await this.moduleRef.resolve(TelegramAiPostingAutopilotChannelService, contextId, { strict: false });
-    return channel.run(workspaceId, channelId, runId, leaseOwner);
+    return this.coordinated?.forceStockOnly
+      ? channel.run(workspaceId, channelId, runId, leaseOwner, undefined, true)
+      : channel.run(workspaceId, channelId, runId, leaseOwner);
   }
 
   async listRuns(userId: string, channelId: string) {
