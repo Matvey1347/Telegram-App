@@ -49,7 +49,7 @@
 | 9265 | Nexeloq | 1 | «New ad sale» — «Create sale» бесконечно загружается | проверено на проде | R262; issue #809; запрос владельца 2026-12-17 | 1 |
 | 9266 | Nexeloq | 1 | Tenant isolation CRM P1: initial-sync пишет sync state чужого аккаунта | проверено на проде | Исправлено в [PR #1156](https://github.com/Matvey1347/Telegram-App/pull/1156) · 5cd129041 · аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-crm.md (ДЫРА P1); высокий приоритет | — |
 | 9462 | Nexeloq | 1 | Автопилот подбирает открытки по времени публикации в Киеве | в работе | issue #1372, PR #1373 | — |
-| 9464 | Nexeloq | 1 | Автопилот канала использует готовые черновики без фоновой генерации | на проде, идёт проверка агентом | issue #1392 | 9462 |
+| 9464 | Nexeloq | 1 | Автопилот канала использует готовые черновики без фоновой генерации | проверено на проде | issue #1392 | 9462 |
 | 99 | Nexeloq | 1 | Привести статусы задач в tasks/ к реальности (что уже смержено в main) | проверено на проде | PR #100 | — |
 | 134 | Groshly | 1 | Groshly: возврат по расходу можно записать на текущий или другой счёт (в том числе в другой валюте) | проверено на проде | PR #401, PR #420, PR #421, PR #423, PR #424; просьба владельца 2026-12-14; связано с 41, 42, 64, 87 | — |
 | 154 | Nexeloq | 1 | Деньги: блокировка member-finance через $queryRaw падает на void (выплата комиссии, распределение прибыли) | проверено на проде | issue #481, PR #482; находка из задачи 144 (PR #464); apps/api/src/prisma/postgres-advisory-lock.ts | — |
@@ -193,7 +193,7 @@
 | 287 | Nexeloq | 1 | ВП: единая модель сохранения, срез 1 — аудит, классификатор изменений, каталог отказов | проверено на проде | cross-promotion-plans; docs/telegram/CROSS_PROMOTION_SAVE_MODEL.md | 286 |
 | 288 | Nexeloq | 1 | ВП: добавление партнёр-поста — честные коды отказа, русская ошибка в модалке, залипший claim | проверено на проде | cross-promotion-plans; замечания ревью #981; не блокеры, но владельцу нужна надёжность | 286 |
 | 291 | Nexeloq | 1 | Native-пост после срока не сверяется, удаление ВП блокируется | проверено на проде | — | 286 |
-| 296 | Nexeloq | 1 | ВП: захват claim добавления с fencing и перехватом по тайм-ауту | на проде, идёт проверка агентом | cross-promotion-plans; ревью #983, раунд 1 | 288 |
+| 296 | Nexeloq | 1 | ВП: захват claim добавления с fencing и перехватом по тайм-ауту | проверено на проде | cross-promotion-plans; ревью #983, раунд 1 | 288 |
 | 297 | Nexeloq | 1 | ВП: просмотры считаются по всем размещениям (72 ч), многодневное ВП одной карточкой | проверено на проде | cross-promotion-plans; publication-plan-calendar; владелец ждёт на проде | — |
 | 298 | Nexeloq | 1 | ВП: единая модель сохранения, срез 2 — неотправленные слоты и правка текста | проверено на проде | cross-promotion-plans; docs/telegram/CROSS_PROMOTION_SAVE_MODEL.md | 287 |
 | 299 | Nexeloq | 1 | ВП: многодневное ВП одной растянутой полосой в недельном календаре | проверено на проде | publication-plan-calendar; продолжение 297; владелец ждёт на проде | — |
@@ -232,7 +232,7 @@
 | 338 | Nexeloq | 1 | Реклама: линейный пересчёт рекламодателя вместо квадратичного (backend-11) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-11 | — |
 | 339 | Nexeloq | 1 | Реклама: платёж и пересчёт выручки в одной транзакции, в том числе сторно (backend-10) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-10 | 338 |
 | 340 | Nexeloq | 1 | Счета: согласованный снимок баланса и один запрос курсов на страницу (backend-08, backend-13) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-08, backend-13 | 334 |
-| 341 | Nexeloq | 1 | Финансы: расчёт эквивалентов и сальдо в Decimal (backend-18) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-18 | 331, 340 |
+| 341 | Nexeloq | 1 | Финансы: расчёт эквивалентов и сальдо в Decimal (backend-18) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-18 | 331, 340 |
 | 342 | Nexeloq | 1 | Реклама: минимальная доля 0,01 в распределении цены (backend-12) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-12 | — |
 | 343 | Nexeloq | 1 | Дашборд: часовой пояс в ключах дневных итогов и кешей (backend-16) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-16 | — |
 | 344 | Nexeloq | 1 | System Bot: удалять истёкшие ссылки привязки с идентификаторами Telegram (database-04) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-04 | — |
@@ -274,24 +274,24 @@
 | 380 | Nexeloq | 1 | БД: срок хранения TEXT-квитанций CRM без границы | проверено на проде | задача 378; аудит database 2026-12-20 | — |
 | 381 | Nexeloq | 1 | Измерения: мобильный вид 390 px (H-3) и состав артефактов | на проде, идёт проверка агентом | задача 378; задача 356 | — |
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
-| 1375 | Nexeloq | 1 | AI Posting: сохранённый водяной знак в предпросмотре без оригинала | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1375 | 9437 |
+| 1375 | Nexeloq | 1 | AI Posting: сохранённый водяной знак в предпросмотре без оригинала | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1375 | 9437 |
 | 1381 | Nexeloq | 1 | Восстановление перевода органического поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1381 | 1354 |
 | 1382 | Nexeloq | 1 | Длинная подпись к одному фото при переводе расписания на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1382 | 1354 |
-| 1396 | Nexeloq | 1 | AI Posting — Business Patterns article formatting | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1396 | — |
+| 1396 | Nexeloq | 1 | AI Posting — Business Patterns article formatting | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1396 | — |
 | 1397 | Nexeloq | 1 | Use a single Rich Message for long one-photo AI Posting Bot schedules | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1397 | 1382 |
-| 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
+| 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
 | 1404 | Nexeloq | 1 | Сохранить кастомный эмодзи канала в подписи фото Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1404 | — |
 | 1414 | Nexeloq | 1 | Принять декодированный ACK отмены расписания Telegram | в работе | https://github.com/Matvey1347/Telegram-App/issues/1414 | 1381 |
 | 1418 | Nexeloq | 1 | Восстановить просроченный дубликат расписания Telegram | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1418 | 1414 |
 | 1420 | Nexeloq | 1 | Передать MTProto-сессию от CRM для операторской отмены расписания | в работе | https://github.com/Matvey1347/Telegram-App/issues/1420 | 1414 |
-| 1426 | Nexeloq | 1 | Preserve the Technique two-reaction rubric without a voting invitation | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1426 | — |
+| 1426 | Nexeloq | 1 | Preserve the Technique two-reaction rubric without a voting invitation | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1426 | — |
 | 1427 | Nexeloq | 1 | Schedule a reviewed AI Posting draft in an exact Bot API slot | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1427 | — |
 | 1520 | Nexeloq | 1 | Освободить будущий слот подтверждённо отсутствующего нативного дубля | в работе | https://github.com/Matvey1347/Telegram-App/issues/1520 | 1418 |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
 | 9350 | Nexeloq | 1 | Тест теории 1 — впуск 100 заявок вместо 500 | проверено на проде | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
 | 9351 | Nexeloq | 1 | Теория «ВП только в листовках»: итоги за период | проверено на проде | слова владельца 2026-12-19; уточнение владельца 2026-12-20 | 106, 107, 111 |
-| 9352 | Nexeloq | 1 | Рейтинг каналов — недостаточно данных по подписчикам | на проде, идёт проверка агентом | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
+| 9352 | Nexeloq | 1 | Рейтинг каналов — недостаточно данных по подписчикам | проверено на проде | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
 | 9353 | Nexeloq | 1 | Теория «ВП только в листовках»: сводка за период в интерфейсе | проверено на проде | слова владельца 2026-12-19; уточнение владельца 2026-12-20; задачи 9351, 9355 | 9351, 9355 |
 | 9354 | Nexeloq | 1 | Сохранение настроек и разовый запуск синхронизации канала | на проде, идёт проверка агентом | слова владельца 2026-12-20 | 9352 |
 | 9355 | Nexeloq | 1 | ВП в листовках: просмотры за период по снимкам постов | проверено на проде | слова владельца 2026-12-19; уточнения координатора 2026-12-20; задачи 9351 и 9353 | 9351 |
@@ -325,6 +325,7 @@
 | 9470 | Nexeloq | 1 | Premium emoji in organic Bot API publication reports | на проде, идёт проверка агентом | issue #1402 | — |
 | 9472 | Nexeloq | 1 | E2E не должен отправлять регистрации на чужой localhost API | проверено на проде | issue #1523 | — |
 | 9473 | Nexeloq | 1 | "Повтор задачи 7: основной и резервный бот канала нельзя назначить в приложении" | в очереди | повтор задачи 7; docs/telegram/BOT_PUBLISHING_PLAN.md (PR 11) | 7 |
+| 9474 | Nexeloq | 1 | "Отложенный пост со ссылкой нельзя отменить и удалить (превью считается медиа)" | в очереди | найдено при проверке задачи 296; docs/telegram/PUBLICATION_RELIABILITY.md | — |
 | 1412 | Nexeloq | 1 | AI Posting показывает актуальное название канала в предпросмотре | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1412 | — |
 | 263 | Nexeloq | 1 | Глобальный рефакторинг — аудит и программа без big-bang | проверено на проде | Issue #811 | — |
 | 264 | Nexeloq | 1 | Убрать повтор группировки инвестиций участников workspace | проверено на проде | docs/agents/REFACTOR_PROGRAM.md | 263 |
