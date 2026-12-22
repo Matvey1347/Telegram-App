@@ -109,9 +109,16 @@ export class TelegramAiPostingBackgroundRunService {
       where: {
         workspaceId: run.workspaceId,
         aiPostingTestRunId: runId,
+        provider: { not: 'chatgpt' },
         actualCost: null,
         pricingStatus: { in: ['UNKNOWN', 'UNPRICED'] },
       },
+    });
+    const subscription = await this.prisma.aiOperation.groupBy({
+      by: ['status'],
+      where: { workspaceId: run.workspaceId, aiPostingTestRunId: runId, provider: 'chatgpt' },
+      _sum: { actualCost: true },
+      _count: { _all: true },
     });
     const lines = manualGenerationReportLines(
       publicationNotificationChannel(run.telegramChannel),
@@ -120,6 +127,11 @@ export class TelegramAiPostingBackgroundRunService {
         generated,
         errorCodes,
         unknownCosts,
+        subscription: {
+          cost: subscription.reduce((sum, row) => sum.plus(row._sum.actualCost ?? 0), new Prisma.Decimal(0)).toString(),
+          requests: subscription.reduce((sum, row) => sum + row._count._all, 0),
+          failed: subscription.find(({ status }) => status === 'FAILED')?._count._all ?? 0,
+        },
         totalCost: (spend._sum.actualCost ?? new Prisma.Decimal(0)).toString(),
       },
     );

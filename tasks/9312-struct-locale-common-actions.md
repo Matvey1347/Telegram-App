@@ -3,7 +3,7 @@ id: 9312
 title: Locale en/common: actions (STRUCT-18)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10430
 depends: [9311]
 links: docs/audits/2026-12-20-structure.md STRUCT-18

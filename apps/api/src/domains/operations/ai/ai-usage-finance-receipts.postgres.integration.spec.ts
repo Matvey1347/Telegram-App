@@ -171,6 +171,36 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
     await db?.$disconnect();
   });
 
+  it('separates subscription work from money on the API key and filters by it', async () => {
+    const row = await db.aiUsageDaily.create({
+      data: {
+        workspaceId,
+        day: new Date(new Date().toISOString().slice(0, 10)),
+        category: 'TELEGRAM_POSTING_GENERATION',
+        provider: 'chatgpt',
+        model: 'subscription-model',
+        status: 'SUCCEEDED',
+        requests: 3,
+        pricedRequests: 3,
+        knownCost: '0.03',
+      },
+    });
+    try {
+      const all = await dashboard();
+      expect(all.byProvider).toHaveLength(2);
+      expect(all.byProvider).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ provider: 'chatgpt', requests: 3, knownCost: '0.030000000000' }),
+          expect.objectContaining({ provider: 'openai', requests: 9, knownCost: '0.012112000000' }),
+        ]),
+      );
+      const only = await dashboard({ provider: 'chatgpt' });
+      expect(only.summary.selected).toMatchObject({ requests: 3, knownCost: '0.030000000000' });
+    } finally {
+      await db.aiUsageDaily.delete({ where: { id: row.id } });
+    }
+  });
+
   it('counts a bot request in the totals, timeline, model and product views', async () => {
     const result = await dashboard();
     for (const totals of [result.summary.selected, result.summary.sevenDays])

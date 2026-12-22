@@ -80,7 +80,8 @@ export function AiFilters({
             onChange={(e) => patch("provider", e.target.value)}
           >
             <option value="">{t("All providers")}</option>
-            <option value="openai">OpenAI</option>
+            <option value="openai">OpenAI API</option>
+            <option value="chatgpt">{t("ChatGPT subscription")}</option>
           </Select>
         </FormField>
         <FormField label={t("Model")}>
