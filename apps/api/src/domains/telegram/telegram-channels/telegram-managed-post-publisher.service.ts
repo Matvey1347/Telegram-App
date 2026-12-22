@@ -478,6 +478,7 @@ export class TelegramManagedPostPublisherService {
                         post,
                         scheduleAt,
                         explicitContentSlotId,
+                        source.sourceId,
                       ),
                     );
                     await scheduleAdmission;
@@ -686,6 +687,7 @@ export class TelegramManagedPostPublisherService {
         this.prisma,
         post.id,
         scheduleAdmission,
+        heldScheduleAdmission,
         error,
       );
       const admissionError = managedPostScheduleAdmissionHttpError(

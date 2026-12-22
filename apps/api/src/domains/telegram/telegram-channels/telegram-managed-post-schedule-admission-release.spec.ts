@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { publishTelegramPost } from '@api/telegram/shared/mtproto/telegram-mtproto-publish-post';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
-import { releaseUnconfirmedScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
+import {
+  releaseRefusedScheduleAdmission,
+  releaseUnconfirmedScheduleAdmission,
+} from './telegram-managed-post-schedule-admission-release';
 
 /** In-memory post and admission tables around the real MTProto publish flow. */
 function scheduleHarness() {
@@ -21,7 +24,7 @@ function scheduleHarness() {
     groupId: null,
     updatedAt: new Date(),
   };
-  const admissions = new Set<string>();
+  const admissions = new Map<string, string | undefined>();
   const beforeAdmitted = jest.fn<Promise<void>, []>().mockResolvedValue();
   const prisma = {
     telegramManagedPost: {
@@ -36,10 +39,14 @@ function scheduleHarness() {
       },
     },
     telegramManagedPostScheduleAdmission: {
-      create: async ({ data }: { data: { postId: string } }) => {
+      create: async ({
+        data,
+      }: {
+        data: { postId: string; sourceId?: string };
+      }) => {
         if (admissions.has(data.postId)) throw new Error('admission is held');
         await beforeAdmitted();
-        admissions.add(data.postId);
+        admissions.set(data.postId, data.sourceId);
       },
       deleteMany: ({ where }: { where: { postId: string } }) => {
         admissions.delete(where.postId);
@@ -59,7 +66,7 @@ function scheduleHarness() {
           create: () => Promise.resolve({} as never),
           close: () => Promise.resolve(),
           resolve: () => Promise.resolve({ entity: {}, peer: {} }),
-          parse: (text) => ({ text, entities: [] }),
+          parse: (text: string) => ({ text, entities: [] }),
           sendText,
         } as never,
         params,
@@ -143,7 +150,7 @@ describe('schedule admission after a failed native schedule', () => {
 
     await expect(h.schedule()).rejects.toThrow('TIMEOUT');
 
-    expect(h.admissions.has(h.post.id)).toBe(true);
+    expect(h.admissions.get(h.post.id)).toBe(h.post.sourceId);
     await expect(h.schedule()).rejects.toThrow();
     expect(h.sendText).toHaveBeenCalledTimes(1);
   });
@@ -156,15 +163,20 @@ describe('owner check of a held schedule admission', () => {
     queued = [] as string[],
     published = [] as string[],
     ownedByOthers = [] as string[],
+    sender = 'sender-of-the-attempt' as string | null,
+    unchanged = 1,
   }) {
     const at = new Date(Math.floor((Date.now() + inMs) / 1_000) * 1_000);
     const message = (id: string) => ({ id, date: at.toISOString() });
     const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+    const connectedAccount = jest.fn().mockResolvedValue({});
     const prisma = {
+      $transaction: (work: (tx: unknown) => unknown) => work(prisma),
       telegramManagedPostScheduleAdmission: {
         findUnique: () =>
           Promise.resolve({
             scheduledAt: at,
+            sourceId: sender,
             createdAt: new Date(Date.now() - ageMs),
             post: {
               status: 'FAILED',
@@ -176,6 +188,7 @@ describe('owner check of a held schedule admission', () => {
         deleteMany,
       },
       telegramManagedPost: {
+        updateMany: () => Promise.resolve({ count: unchanged }),
         findMany: () =>
           Promise.resolve([
             {
@@ -196,7 +209,8 @@ describe('owner check of a held schedule admission', () => {
           }),
       } as never,
       access: {
-        connectedAccount: () => Promise.resolve({}),
+        connectedAccount,
+        recoveryPublisherIds: () => Promise.resolve(['first', 'second']),
         accountCredentials: () => ({}),
         mtprotoChannelReference: () => ({}),
       } as never,
@@ -204,7 +218,7 @@ describe('owner check of a held schedule admission', () => {
       channelId: randomUUID(),
       postId: randomUUID(),
     });
-    return { run, deleteMany };
+    return { run, deleteMany, connectedAccount };
   }
 
   it.each([
@@ -221,9 +235,41 @@ describe('owner check of a held schedule admission', () => {
     ['an unowned queued message', { queued: ['5'] }],
     ['an unowned published message', { inMs: -600_000, published: ['9'] }],
     ['a send that may still be running', { ageMs: 5_000 }],
+    ['a post claimed or changed during the check', { unchanged: 0 }],
   ])('keeps it with %s', async (_, remote) => {
     const h = check(remote);
     await expect(h.run).rejects.toThrow();
     expect(h.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['its own sender', 'sender-of-the-attempt', ['sender-of-the-attempt']],
+    ['every publisher when unrecorded', null, ['first', 'second']],
+  ])('reads the queue of %s', async (_, sender, expected) => {
+    const h = check({ sender });
+    await h.run;
+    const read = h.connectedAccount.mock.calls as unknown[][];
+    expect(read.map((call) => call[2])).toEqual(expected);
+  });
+});
+
+describe('a deadline that beats the admission transaction', () => {
+  it('does not hold the caller and releases once it commits', async () => {
+    const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+    let commit!: () => void;
+    const admission = new Promise<void>((resolve) => (commit = resolve));
+
+    await releaseRefusedScheduleAdmission(
+      { telegramManagedPostScheduleAdmission: { deleteMany } } as never,
+      randomUUID(),
+      admission,
+      false,
+      { explicitRejected: true, errorCode: 408 },
+    );
+    expect(deleteMany).not.toHaveBeenCalled();
+
+    commit();
+    await admission;
+    expect(deleteMany).toHaveBeenCalledTimes(1);
   });
 });

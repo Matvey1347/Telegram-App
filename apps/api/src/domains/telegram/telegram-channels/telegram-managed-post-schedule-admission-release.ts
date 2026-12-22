@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import type { TelegramChannel } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -16,20 +17,20 @@ export async function releaseRefusedScheduleAdmission(
   prisma: PrismaService,
   postId: string,
   admission: Promise<unknown> | undefined,
+  held: boolean,
   error: unknown,
 ) {
   if (!admission || !isDefiniteSendRejection(error)) return;
-  // The deadline can win against a running admission: wait for its outcome.
-  await admission.then(
-    () =>
-      releaseManagedPostSchedule(prisma, postId).catch(() =>
-        Logger.warn(
-          `Schedule admission of post ${postId} was not released`,
-          'TelegramManagedPostPublisher',
-        ),
+  const release = () =>
+    releaseManagedPostSchedule(prisma, postId).catch(() =>
+      Logger.warn(
+        `Schedule admission of post ${postId} was not released`,
+        'TelegramManagedPostPublisher',
       ),
-    () => undefined,
-  );
+    );
+  if (held) await release();
+  // The deadline beat a running admission: release on commit, never wait here.
+  else void admission.then(release, () => undefined);
 }
 
 const stillHeld = (message: string) =>
@@ -47,7 +48,7 @@ export async function releaseUnconfirmedScheduleAdmission(input: {
   channelId: string;
   postId: string;
 }) {
-  const { prisma, mtproto, access, workspaceId, channelId, postId } = input;
+  const { prisma, access, workspaceId, channelId, postId } = input;
   const admission =
     await prisma.telegramManagedPostScheduleAdmission.findUnique({
       where: { postId, workspaceId, channelId },
@@ -61,19 +62,69 @@ export async function releaseUnconfirmedScheduleAdmission(input: {
     post.telegramMessageIds.length
   )
     return;
-  const claimed =
-    post.deliveryClaimOwner &&
-    (!post.deliveryClaimExpiresAt || post.deliveryClaimExpiresAt > new Date());
-  if (claimed || Date.now() - +admission.createdAt < IN_FLIGHT_MS)
+  if (Date.now() - +admission.createdAt < IN_FLIGHT_MS)
     throw stillHeld(
       'Scheduling may still be running. Check the post again in two minutes.',
     );
 
-  const at = admission.scheduledAt.getTime();
-  const account = await access.connectedAccount(workspaceId, channelId);
+  // Each account has its own queue: only the sender's can prove absence.
+  const senders = admission.sourceId
+    ? [admission.sourceId]
+    : await access.recoveryPublisherIds(workspaceId, channelId);
+  if (!senders.length)
+    throw stillHeld('No connected account can read the scheduled queue.');
+  for (const senderId of senders)
+    await assertNothingAtScheduledTime({
+      ...input,
+      senderId,
+      channel: post.telegramChannel,
+      at: admission.scheduledAt.getTime(),
+    });
+  await prisma.$transaction(async (tx) => {
+    // Locks the post row until commit, so no claim can start in between.
+    const unclaimed = await tx.telegramManagedPost.updateMany({
+      where: {
+        id: postId,
+        workspaceId,
+        updatedAt: post.updatedAt,
+        OR: [
+          { deliveryClaimOwner: null },
+          { deliveryClaimExpiresAt: { lte: new Date() } },
+        ],
+      },
+      data: { lastTelegramSyncNote: 'Telegram queue checked by the owner.' },
+    });
+    if (!unclaimed.count)
+      throw stillHeld('The post is busy or changed. Check it again.');
+    await tx.telegramManagedPostScheduleAdmission.deleteMany({
+      where: { postId, createdAt: admission.createdAt },
+    });
+  });
+}
+
+async function assertNothingAtScheduledTime({
+  prisma,
+  mtproto,
+  access,
+  workspaceId,
+  channelId,
+  postId,
+  senderId,
+  channel,
+  at,
+}: Parameters<typeof releaseUnconfirmedScheduleAdmission>[0] & {
+  senderId: string;
+  channel: TelegramChannel;
+  at: number;
+}) {
+  const account = await access.connectedAccount(
+    workspaceId,
+    channelId,
+    senderId,
+  );
   const remote = {
     ...access.accountCredentials(account),
-    channel: access.mtprotoChannelReference(post.telegramChannel),
+    channel: access.mtprotoChannelReference(channel),
   };
   const queued = (
     await mtproto.getScheduledHistory({
@@ -119,7 +170,4 @@ export async function releaseUnconfirmedScheduleAdmission(input: {
         'Telegram has a message at the scheduled time that no post owns. Delete it in Telegram or link it to this post, then check again.',
       );
   }
-  await prisma.telegramManagedPostScheduleAdmission.deleteMany({
-    where: { postId, createdAt: admission.createdAt },
-  });
 }

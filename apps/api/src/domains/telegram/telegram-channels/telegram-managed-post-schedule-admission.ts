@@ -135,6 +135,7 @@ export async function admitManagedPostSchedule(
   post: Schedule,
   scheduleAt: Date,
   preparedUrl?: string,
+  senderId?: string,
 ) {
   const second = Math.floor(scheduleAt.getTime() / 1_000) * 1_000;
   const scheduledAt = new Date(second);
@@ -192,6 +193,7 @@ export async function admitManagedPostSchedule(
         channelId: post.telegramChannelId,
         scheduledAt,
         payloadHash,
+        sourceId: senderId,
       },
     });
   } catch (error) {
@@ -338,9 +340,10 @@ export async function admitNativeManagedPostSchedule(
   post: Schedule,
   scheduledAt: Date,
   explicitContentSlotId?: string,
+  senderId?: string,
 ) {
   await claimOrdinaryContentSlot(tx, post, scheduledAt, explicitContentSlotId);
-  await admitManagedPostSchedule(tx, post, scheduledAt);
+  await admitManagedPostSchedule(tx, post, scheduledAt, undefined, senderId);
 }
 
 export async function persistLocalManagedPostSchedule(
