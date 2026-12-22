@@ -55,7 +55,9 @@ module.exports = {
           await editorLink(post.title).getAttribute('href'),
           '/telegram-posts/' + channel.id + '/editor?postId=' + post.id,
         );
-        await page.getByText('Bold ' + post.title, { exact: true }).waitFor();
+        const bold = page.getByText('Bold ' + post.title, { exact: true });
+        await bold.waitFor();
+        assert.ok(await bold.evaluate((node) => Number(getComputedStyle(node).fontWeight) >= 600), 'bold formatting is rendered');
         assert.equal(await page.getByText('**', { exact: false }).count(), 0);
         assert.equal(
           await page.getByRole('link', { name: 'Source ' + number, exact: true }).getAttribute('href'),
