@@ -286,6 +286,8 @@ describe('TelegramAiPostingGeneratorService', () => {
     });
 
     const result = await service.generate('user-1', 'channel-1', 1);
+    const review = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_REVIEW');
+    expect(review?.[0].input).not.toContain('two-reaction');
     expect(result.generated[0].text).toBe(boldHeading
       ? `${expected}\n\nChoices?\nА — License\nБ — Subscribe.\n\nRead the [source](https://example.com/Research_%282026%29).`
       : expected);
@@ -334,6 +336,8 @@ describe('TelegramAiPostingGeneratorService', () => {
     }));
     expect(result.generated[0].text).toContain('👍 — Спокійний ритм');
     expect(result.generated[0].text).toContain('💬 — Більше змін');
+    const review = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_REVIEW');
+    expect(review?.[0].input).toContain('two-reaction');
     expect(result.generated[0].text.length).toBeGreaterThanOrEqual(100);
     expect(result.generated[0].text.length).toBeLessThanOrEqual(299);
     expect(gateway.execute.mock.calls.filter(([request]) => request.category === 'TELEGRAM_POSTING_TEXT')).toHaveLength(2);
