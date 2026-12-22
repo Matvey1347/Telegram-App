@@ -23,6 +23,7 @@ import {
   TelegramAdAnalyticsSeriesQueryDto,
 } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
+import { TelegramAdSalesAnalyticsController } from './telegram-ad-sales-analytics.controller';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 
 const decimal = (value: number | string) => new Prisma.Decimal(value);
@@ -1244,6 +1245,60 @@ describe('TelegramAdSalesService', () => {
       }),
     );
     expect(prisma.telegramAdvertiser.create).not.toHaveBeenCalled();
+  });
+
+  it('serializes advertiser details, contacts, activities and tasks', async () => {
+    const { service, prisma } = createService();
+    const date = new Date('2026-08-07T10:00:00.000Z');
+    prisma.telegramAdvertiser.findFirst.mockResolvedValue({
+      id: 'advertiser-1',
+      workspaceId: 'ws-1',
+      stage: TelegramCrmContactStage.CUSTOMER,
+      totalRevenueInPrimaryCurrency: decimal('1500.25'),
+      averageOrderValueInPrimaryCurrency: decimal('250.05'),
+      createdAt: date,
+      updatedAt: date,
+      contacts: [
+        {
+          id: 'contact-1',
+          type: 'EMAIL',
+          value: 'buyer@example.com',
+          createdAt: date,
+          updatedAt: date,
+        },
+      ],
+      activities: [{ id: 'activity-1', occurredAt: date, createdAt: date }],
+      tasks: [{ id: 'task-1', dueAt: date, createdAt: date, updatedAt: date }],
+    });
+
+    const result = await service.getAdvertiserDetails('user-1', 'advertiser-1');
+    expect(JSON.parse(JSON.stringify(result))).toEqual(
+      expect.objectContaining({
+        id: 'advertiser-1',
+        totalRevenueInPrimaryCurrency: '1500.25',
+        averageOrderValueInPrimaryCurrency: '250.05',
+        contacts: [
+          expect.objectContaining({
+            id: 'contact-1',
+            value: 'buyer@example.com',
+            createdAt: '2026-08-07T10:00:00.000Z',
+          }),
+        ],
+        recentActivities: [
+          expect.objectContaining({
+            id: 'activity-1',
+            occurredAt: '2026-08-07T10:00:00.000Z',
+          }),
+        ],
+        openTasks: [
+          expect.objectContaining({
+            id: 'task-1',
+            dueAt: '2026-08-07T10:00:00.000Z',
+            remindAt: null,
+          }),
+        ],
+      }),
+    );
   });
 
   it('reuses the existing client when a Telegram username is submitted again', async () => {
@@ -3403,7 +3458,8 @@ describe('TelegramAdSalesService', () => {
       },
       { channelId: 'channel-1', state: 'PAST', existingPlacement: null },
     ]);
-    const result = await service.analyticsSummary('user-1', {
+    const controller = new TelegramAdSalesAnalyticsController(service);
+    const result = await controller.analyticsSummary({ sub: 'user-1' } as never, {
       dateFrom: '2026-08-01',
       dateTo: '2026-08-31',
       networkId: 'network-1',
@@ -3413,6 +3469,12 @@ describe('TelegramAdSalesService', () => {
     expect(result.currency).toBe('USD');
     expect(result.accountsReceivable).toBe('50');
     expect(result.revenuePreviousMonth).toBe('75');
+    expect(JSON.parse(JSON.stringify(result))).toMatchObject({
+      paidRevenue: '100',
+      accountsReceivable: '50',
+      revenuePreviousMonth: '75',
+      currency: 'USD',
+    });
     expect(result.monthOverMonthChangePercent).toBe(100);
     expect(result.bestChannelByRevenue?.channelId).toBe('channel-1');
     expect(result.paymentOverdueCount).toBe(1);
@@ -3620,6 +3682,11 @@ describe('TelegramAdSalesService', () => {
     expect(result.placements.slotFillRate).toBe(50);
     expect(result.performance.actualViewsFinal).toBe(900);
     expect(result.recentSales[0]?.advertiserName).toBe('Advertiser');
+    expect(JSON.parse(JSON.stringify(result.revenue))).toMatchObject({
+      totalAgreedRevenue: '150',
+      totalPaidRevenue: '120',
+      currency: 'USD',
+    });
   });
 
   it('calculates elapsed plan versus sold revenue only for past selected-period placements', async () => {

@@ -1,5 +1,5 @@
 import { render as baseRender, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { ToastProvider } from "@/providers/toast-provider";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1289,7 +1289,7 @@ describe("SaleDetailsModal", () => {
   const renderTwoChannels = (fixture: never, onSave: ReturnType<typeof vi.fn>) => render(
     <SaleDetailsModal open onClose={vi.fn()} sale={fixture} accounts={[]}
       channels={[{ id: "channel-1", title: "Psychology" }, { id: "channel-2", title: "Travel" }] as never}
-      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave as ComponentProps<typeof SaleDetailsModal>["onSave"]} onAction={vi.fn()} />,
   );
   const setPrice = async (user: ReturnType<typeof userEvent.setup>, channel: string, value: string) => {
     await user.click(screen.getByRole("button", { name: `Edit placement ${channel}` }));
@@ -1368,7 +1368,7 @@ describe("SaleDetailsModal", () => {
   const renderUah = (deal: Deal, onSave: ReturnType<typeof vi.fn>) => render(
     <SaleDetailsModal open onClose={vi.fn()} sale={deal as never} accounts={[]}
       channels={deal.placements.map((placement, index) => ({ id: placement.telegramChannelId, title: `Channel ${index + 1}` })) as never}
-      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+      productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave as ComponentProps<typeof SaleDetailsModal>["onSave"]} onAction={vi.fn()} />,
   );
   /** The saved payload after JSON, checked by the API's real validator (Prisma Decimal) with the saved prices applied first. */
   const serverAccepts = (deal: Deal, onSave: ReturnType<typeof vi.fn>) => {

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   operations: vi.fn(),
   usage: vi.fn(),
   me: vi.fn(),
+  reconcile: vi.fn(),
 }));
 vi.mock("@/lib/features/operations/ai-api", () => ({ aiApi: { ...mocks } }));
 vi.mock("@/components/layout/app-shell", () => ({
@@ -157,6 +158,27 @@ describe("AI usage safeguards", () => {
     expect(await screen.findByText("Web searches: 2")).toBeTruthy();
     expect(screen.getByText("Web searches: 0")).toBeTruthy();
     expect(screen.getAllByText(/Web searches:/)).toHaveLength(2);
+  });
+  it("shows USD on the verified cost and settles with the typed amount", async () => {
+    mocks.operations.mockResolvedValue({
+      items: [{ id: "held", status: "UNKNOWN", category: "CRM", provider: "openai", model: "gpt-6-luna", currency: "USD", createdAt: "2026-12-01T10:00:00.000Z", actualCost: null, reservedCost: "0.30", totalTokens: null, webSearchCalls: null, durationMs: null }],
+      nextCursor: null,
+      hasMore: false,
+    });
+    mocks.reconcile.mockResolvedValue({});
+    wrap(<AiOperations workspaceId="one" filter={{}} canManage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    const cost = screen.getByRole("textbox", { name: "Verified cost (USD)" });
+    expect(cost.nextElementSibling?.textContent).toBe("USD");
+    fireEvent.change(cost, { target: { value: "0.25" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Evidence reference" }), {
+      target: { value: "invoice:1" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "I verified this amount against the provider record." }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm settlement" }));
+    await waitFor(() =>
+      expect(mocks.reconcile).toHaveBeenCalledWith("held", { actualCost: "0.25", evidence: "invoice:1" }),
+    );
   });
   it("applies filters only after explicit submit, avoiding reads while typing", () => {
     const change = vi.fn();

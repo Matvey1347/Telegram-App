@@ -6552,6 +6552,7 @@ model TelegramManagedPostScheduleAdmission {
   scheduledAt DateTime
   payloadHash String
   createdAt   DateTime @default(now())
+  sourceId    String?
 
   post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Restrict)
 

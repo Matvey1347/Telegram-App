@@ -117,9 +117,15 @@ export function ContentAgentPanel({ canManage }: { canManage: boolean }) {
             setCheck(null);
           }}
         >
-          <option value="">—</option>
+          <option value="" data-icon-emoji="📣">
+            —
+          </option>
           {(channels.data ?? []).map((channel) => (
-            <option key={channel.id} value={channel.id}>
+            <option
+              key={channel.id}
+              value={channel.id}
+              data-icon-fallback={channel.title}
+            >
               {channel.title}
             </option>
           ))}

@@ -4,7 +4,7 @@ title: Security: обновить Next.js до 16.4.6 (предупрежден�
 project: nexeloq
 stage: 2
 origin: owner
-status: accepting
+status: done
 order: 9438
 depends: []
 links: чат владельца 2026-12-21
@@ -29,3 +29,5 @@ Dev-оверлей Next.js показывает «Security Insight: Next.js 16.4
 ## Рамки
 
 Один PR, только версии и lockfile.
+
+проверено: 2026-12-22 15:12 UTC, версия e0af4f3e4dabba3339debc5618db741ebf754f68, дымовая проверка: api, web и Groshly health отдают эту версию, она содержит 973a25fec (PR #1246); www.nexeloq.com, /login и groshly.nexeloq.com отвечают 200; данные на проде не создавались.

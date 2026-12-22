@@ -22,6 +22,7 @@ type RunNotificationSummary = {
   readyDrafts: number;
   generated: number;
   errorCount?: number;
+  schedulingErrorCount?: number;
   scheduledInWindow: number;
   errors: string[];
   scheduleMode: string;
@@ -74,6 +75,8 @@ export class TelegramAiPostingAutopilotNotificationService {
           coverageDays: result.coverageDays,
           readyDrafts: result.readyDrafts,
           errorCount: result.errorCount ?? result.errors.length,
+          schedulingErrorCount: result.schedulingErrorCount,
+          errorCodes: result.errors,
           totalCost:
             costs.length || (result.costBreakdown && !result.unknownCosts)
               ? total.toString()
@@ -145,6 +148,8 @@ export class TelegramAiPostingAutopilotNotificationService {
               coverageDays: result.coverageDays,
               readyDrafts: result.readyDrafts,
               errorCount: result.errorCount ?? result.errors.length,
+              schedulingErrorCount: result.schedulingErrorCount,
+              errorCodes: result.errors,
               totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
               unknownCosts: result.unknownCosts,
               costBreakdown: result.costBreakdown,
@@ -196,7 +201,7 @@ export class TelegramAiPostingAutopilotNotificationService {
         ? costs.reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0)).toString()
         : null;
     const lines = autopilotReportLines(channel, {
-      generated: 0, scheduled: 0, coverageDays: null, readyDrafts: 0, errorCount: 1,
+      generated: 0, scheduled: 0, coverageDays: null, readyDrafts: 0, errorCount: 1, errorCodes: [errorType],
       totalCost, unknownCosts: receipt?.unknownCosts, costBreakdown: receipt?.costBreakdown,
     }, this.postsHref(channelId, runId));
     await service.notify({

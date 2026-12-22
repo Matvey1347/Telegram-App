@@ -201,6 +201,8 @@ describe('AI Posting Autopilot channel execution', () => {
         });
         prisma.telegramManagedPost.count.mockResolvedValue(150);
         const stock = [
+          // Task 9462: the old draft with neither caption nor metadata stays in stock.
+          { id: 'legacy-bare', text: '', imageUrls: ['bare-image'] },
           {
             id: 'legacy-photo',
             text: 'Нехай усе буде добре!',
@@ -1049,6 +1051,24 @@ describe('AI Posting Autopilot channel execution', () => {
     });
     expect(generator.generate).not.toHaveBeenCalled();
     expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('counts a rejected schedule as a scheduling failure, but not an over-long generated text', async () => {
+    const rejected = make();
+    rejected.prisma.telegramManagedPost.count.mockResolvedValue(153);
+    rejected.prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'existing' }]);
+    rejected.publication.scheduleManagedPost.mockRejectedValue(new Error('TELEGRAM_SCHEDULE_REJECTED'));
+    await expect(rejected.service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      generated: 0, scheduled: 0, readyDrafts: 153,
+      errors: ['PUBLICATION_FAILED'], errorCount: 1, schedulingErrorCount: 1,
+    });
+    expect(rejected.generator.generate).not.toHaveBeenCalled();
+
+    const tooLong = make();
+    tooLong.generator.generate.mockReset().mockRejectedValue(new Error('AI_POSTING_TELEGRAM_LENGTH'));
+    await expect(tooLong.service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      errors: ['PUBLICATION_FAILED'], errorCount: 1, schedulingErrorCount: 0,
+    });
   });
 
   it('finishes a previously started refill after the first ten days are covered', async () => {

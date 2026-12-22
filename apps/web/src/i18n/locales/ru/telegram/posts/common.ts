@@ -1,6 +1,9 @@
 import type en from "@/i18n/locales/en/telegram/posts/common";
 
 const messages = {
+  "telegram.posts.autopilotReport.previous": "Предыдущая публикация",
+  "telegram.posts.autopilotReport.next": "Следующая публикация",
+  "telegram.posts.autopilotReport.position": "Публикация {index} из {count}",
   "telegram.posts.autopilotReport.title": "Публикации из запуска автопилота",
   "telegram.posts.autopilotReport.unavailable": "Публикации из этого запуска недоступны.",
   "telegram.posts.title": "Публикации Telegram",
@@ -362,6 +365,9 @@ const messages = {
     "Сохраните ссылку перед проверкой идентификатора Telegram.",
   "telegram.posts.telegramLink.checking": "Проверяем…",
   "telegram.posts.telegramLink.check": "Проверить идентификатор Telegram",
+  "telegram.posts.telegramLink.checkQueue": "Сверить очередь Telegram",
+  "telegram.posts.telegramLink.queueChecked":
+    "Telegram проверен: этот пост там не ждёт отправки. Его можно запланировать снова.",
   "telegram.posts.telegramLink.save": "Сохранить ссылку",
   "telegram.posts.telegramLink.remove": "Удалить ссылку",
 } as const satisfies Record<keyof typeof en, string>;
