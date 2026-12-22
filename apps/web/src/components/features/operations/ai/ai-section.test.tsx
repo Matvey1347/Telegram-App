@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AiAgentsPage, AiLimitsPage } from "./ai-section-pages";
+import { AiAgentsPage } from "./agents/ai-agents-page";
+import { AiLimitsPage } from "./ai-section-pages";
 import { AiUsagePage } from "./ai-usage-page";
 
 const replace = vi.fn();
@@ -32,8 +33,8 @@ vi.mock("@/lib/api", () => ({
     ),
   },
 }));
-vi.mock("./content-agent-panel", () => ({
-  ContentAgentPanel: () => <p>content-panel</p>,
+vi.mock("./agents/agents-panel", () => ({
+  AgentsPanel: () => <p>content-panel</p>,
 }));
 
 const wrap = (node: React.ReactNode) =>

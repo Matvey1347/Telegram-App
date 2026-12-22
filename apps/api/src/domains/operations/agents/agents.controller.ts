@@ -48,13 +48,14 @@ export class AgentsController {
   }
 
   @Get() async overview(@CurrentUser() user: JwtUser) {
-    const access = await this.authorization.require(
-      user.sub,
-      'operations.viewAiUsage',
-    );
     const canManage = await this.authorization.can(
       user.sub,
       'operations.manageAi',
+    );
+    // Whoever may switch agents may also see them.
+    const access = await this.authorization.require(
+      user.sub,
+      canManage ? 'operations.manageAi' : 'operations.viewAiUsage',
     );
     return this.agents.overview(access.workspaceId, canManage);
   }
