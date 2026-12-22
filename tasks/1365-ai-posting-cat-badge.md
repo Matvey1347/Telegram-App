@@ -3,7 +3,7 @@ id: 1365
 title: AI Posting: локальный вид знака с котом для «Улюблені листівки»
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 1365
 depends: [9439, 1348]
 links: https://github.com/Matvey1347/Telegram-App/issues/1365

@@ -1,4 +1,5 @@
 "use client";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
@@ -589,7 +590,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
                         </FormField>
                         {externalSale ? (
                           <FormField label={`Amount received (${paymentCurrency})`} required>
-                            <Input aria-label="Amount received" value={externalAmount} inputMode="decimal"
+                            <CurrencyAmountInput currency={paymentCurrency} aria-label="Amount received" value={externalAmount} inputMode="decimal"
                               onChange={(event) => setExternalAmount(event.target.value)} />
                           </FormField>
                         ) : <AdSaleNetworkPricing

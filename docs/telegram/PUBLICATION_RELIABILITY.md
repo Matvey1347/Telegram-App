@@ -168,6 +168,29 @@ same Telegram account, scheduled message ID and date, including when a stale
 queue snapshot arrives after Bot API projection cleared the local native IDs.
 The journal belongs to the channel and survives deletion of the converted post.
 
+To release a future slot held by a `MISSING` native duplicate whose identical
+content is already published, use `GET .../operator-legacy-withdrawal/missing-duplicate?publishedPostId=`.
+It requires the original sender's complete queue, a complete exact-ID lookup and
+complete history showing only the one published copy. Partial reads, claims,
+uncertain sends, ads, VP, batches, albums and inline buttons are refused. The live
+caption must carry the same link destinations, custom emoji, mentions and styles,
+and the live photo is downloaded and compared with the stored one; anything
+unreadable is refused. The comparison tolerates Telegram's re-encoding, so check
+the live photo by eye for faint edits before approving. No other published post
+or synced channel message, of any age, may have the same text, and a Telegram
+search of the whole channel for the caption's words must be complete and return
+only the known copy. A caption without words to search for is refused. Append the
+reviewed digest to `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS`, keeping existing entries
+(one malformed or empty entry disables the whole list), then POST
+`publishedPostId`, `expectedRevision` and `approvedFingerprint` to the same route.
+The operation makes no Telegram send or delete. One transaction rechecks both
+rows, retires the duplicate as `FAILED`, clears its time and slot, and records the
+proof in the withdrawal journal, which also blocks a later import of that
+scheduled ID and date. Import and retirement take the same lock for that channel
+and scheduled ID, and the import rereads the journal under it before writing, so
+an import that was already downloading media cannot recreate the row. Any change to the duplicate's row, including a sync that
+rewrites `MISSING`, invalidates the approval and needs a new preview.
+
 Missing-schedule sync compares the native schedule, sender, revision, IDs and
 unclaimed state it observed before writing. Run the compatible sync and Bot
 API workers before enabling approvals. A stale worker using an unconditional
@@ -655,3 +678,33 @@ message per post and check the recorded slot, Telegram timestamp and sender.
 Disable the setting and verify that the next publication is silent. Confirm
 that advertising and both kinds of VP only produce their existing messages.
 
+
+## Rollback after Rich photo scheduling
+
+Rich photo scheduling is forward-fix once any of these schedules exist. Keep
+the additive `richSchedulePhotoIdentity` column. Production source
+`0b4d84022beb97d1bb940f3564777c1ea91e0346` can still read and deliver the
+prepared Rich payload, but its schedule admission compares the prepared URL
+and can accept another post with the original URL at the same deadline. Use
+a forward fix that retains admission compatibility. During a mixed-version
+rollout, route organic schedule creation for affected channels only to
+instances with the new admission code after the first Rich schedule is
+created. If reverting the app is unavoidable, pause new organic schedule
+creation for the affected channels until the Rich schedules finish or are
+removed through the application. Continue publication workers and keep ad
+and VP scheduling and delivery live.
+
+Older conversions may have only the prepared photo. A revision taken before
+conversion cannot establish the original URL when the conversion also
+replaced the photo. For an organic one-photo request, admission refuses a
+same-channel, same-second legacy Rich schedule with matching caption and
+buttons when the original photo cannot be verified. The existing schedule
+and its deadline are unaffected.
+
+Organic Rich photo admission checks both the original and prepared URLs
+for duplicate content in the same channel and second. Ads and VP retain
+their ordinary stored-URL comparison. An organic queued one-photo edit
+uses the same reservation through the save transaction. Rich edits
+validate the caption and prepare a replacement photo before saving.
+Queued and failed retryable Rich posts refuse payload edits once a send
+operation has been recorded.

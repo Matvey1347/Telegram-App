@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { TelegramPostsViewNavigation } from "../telegram/telegram-posts-workspace-navigation";
@@ -77,7 +77,31 @@ const settings = {
   detectedLanguage: "uk",
 };
 
-function renderPage(withNavigation = false) {
+const completedRun = {
+  id: "run-1",
+  version: 1,
+  status: "COMPLETED",
+  settingsVersion: 1,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  publications: ["First publication", "Second publication"].map((text) => ({
+    topic: text,
+    title: text,
+    text,
+    imageUrl: null,
+    imageSourceId: null,
+    savedPostId: null,
+    status: "SAVED_DRAFT",
+    rejectionReason: null,
+    format: "standard",
+    category: "general",
+    costs: {},
+    operations: [],
+  })),
+  failures: [],
+  feedback: [],
+};
+
+function renderPage(withNavigation = false, channelTitle = "Channel") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -86,7 +110,7 @@ function renderPage(withNavigation = false) {
       <QueryClientProvider client={client}>
         <AiPostingPage
           channelId="channel-1"
-          channelTitle="Channel"
+          channelTitle={channelTitle}
           viewNavigation={withNavigation ? <TelegramPostsViewNavigation
             view="ai-posting"
             onViewChange={vi.fn()}
@@ -217,6 +241,40 @@ describe("AiPostingPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("uses the current channel title across publications even when the selector title is stale", async () => {
+    mocks.get.mockImplementation(async (url: string) => ({
+      data: url.endsWith("/test-runs") ? [completedRun] : {
+        ...settings,
+        channel: { id: "channel-1", title: "Бізнес-патерни" },
+      },
+    }));
+
+    renderPage(false, "Alex SS");
+    const carousel = within(await screen.findByRole("region", { name: "Предпросмотр публикаций" }));
+    expect(carousel.getByText("Бізнес-патерни")).toBeVisible();
+    expect(carousel.getByText("First publication")).toBeVisible();
+
+    fireEvent.click(carousel.getByRole("button", { name: "Следующая публикация" }));
+    expect(carousel.getByText("Бізнес-патерни")).toBeVisible();
+    expect(carousel.getByText("Second publication")).toBeVisible();
+    expect(carousel.queryByText("Alex SS")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["another channel", { id: "channel-2", title: "Other channel" }],
+    ["a missing channel ID", { title: "Unverified title" }],
+    ["a blank title", { id: "channel-1", title: "  " }],
+    ["no channel in settings", undefined],
+  ])("uses the selected title when settings have %s", async (_reason, channel) => {
+    mocks.get.mockImplementation(async (url: string) => ({
+      data: url.endsWith("/test-runs") ? [completedRun] : { ...settings, channel },
+    }));
+
+    renderPage(false, "Selected channel");
+    const carousel = within(await screen.findByRole("region", { name: "Предпросмотр публикаций" }));
+    expect(carousel.getByText("Selected channel")).toBeVisible();
+  });
+
   it("treats settings reverted to the saved value as clean", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("link", { name: "Медиа" }));
@@ -283,6 +341,7 @@ describe("AiPostingPage", () => {
             ending: "Авторская подпись",
           },
           channel: {
+            id: "channel-1",
             title: "Science",
             username: "science_channel",
             presentationIconPresentation: {
@@ -325,6 +384,7 @@ describe("AiPostingPage", () => {
         data: {
           ...settings,
           channel: {
+            id: "channel-1",
             title: "Science",
             username: "science_channel",
             presentationIconPresentation: {
@@ -368,5 +428,6 @@ describe("AiPostingPage", () => {
       "href",
       "https://t.me/science_channel",
     );
+    expect(screen.getByText("Science", { selector: "span" })).toBeVisible();
   });
 });

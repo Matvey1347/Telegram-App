@@ -1,3 +1,4 @@
+import { fitsTelegramRichHtmlLimits } from '@api/telegram/shared/markup/telegram-rich-html-limits';
 import { Injectable } from '@nestjs/common';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import {
@@ -13,6 +14,7 @@ import {
   TelegramPostRenderingLimits,
 } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
+import { telegramPostsBadRequest } from './telegram-posts.errors';
 import {
   normalizeTelegramPostMediaItems,
   type TelegramPostMediaItem,
@@ -119,6 +121,21 @@ export class TelegramManagedPostPresentationService {
       textHtmlParts,
       publishMode,
     };
+  }
+
+  public assertRichPhotoLayout(text: string, photo: TelegramPostMediaItem) {
+    const { richHtml } = this.renderManagedPostText(
+      text,
+      [photo],
+      undefined,
+      undefined,
+      true,
+    );
+    if (!richHtml || !fitsTelegramRichHtmlLimits(richHtml))
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_NOT_EDITABLE',
+        'This caption exceeds Telegram Rich Message formatting limits.',
+      );
   }
 
   public sameImageUrls(left: string[], right: string[]) {

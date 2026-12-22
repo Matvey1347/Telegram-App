@@ -37,7 +37,11 @@ export type ResolvedStoredTelegramChannel = {
 
 export type TelegramScheduledMessage = {
   cancellationIdentity?: string;
+  cancellationContentIdentity?: string;
   cancellationPayload?: string;
+  /** Both are set only by the exact published-identity read. */
+  hasReplyMarkup?: boolean;
+  captionIdentity?: string | null;
   id: string;
   text: string;
   html: string;
@@ -116,6 +120,11 @@ export type TelegramLongLike =
     };
 
 export type TelegramOperatorScheduledWithdrawal = {
+  expiredDuplicate?: {
+    scheduledAt: Date;
+    publishedId: string;
+    verifyPublished: (message: TelegramScheduledMessage) => void;
+  };
   telegramUserId: string;
   markDispatching: () => Promise<void>;
   recordNotDispatched: () => Promise<void>;

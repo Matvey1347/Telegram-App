@@ -4,7 +4,7 @@ title: Черновики продаж: FK на workspace и очистка си
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 347
 depends: [346]
 links: аудит 2026-12-20: docs/audits/2026-12-20-database.md database-05
@@ -34,3 +34,5 @@ estimate: 3
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
 
 Слито в [PR #1143](https://github.com/Matvey1347/Telegram-App/pull/1143) (60f3e9544). Архивация сирот с payload в `TelegramAdSaleDraftConflict` согласована. После деплоя проверяющий делает дымовую проверку (`/api/health`, приложение открывается).
+
+проверено: 2026-12-22 UTC, версия d57997e733273d3bc6cef4639ed7ddbbe346a76f, health api/web = ok, SHA деплоя содержит коммит PR #1143 (60f3e9544), www.nexeloq.com открывается (200); прод-записей не создавалось, чистить нечего (локальная приёмка по сценарию в PR)

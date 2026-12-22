@@ -299,6 +299,71 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
+  it.each([
+    { stock: 'full', readyDrafts: 275, expectedCount: 6 },
+    { stock: 'no compatible night draft', readyDrafts: 275, expectedCount: 5 },
+    { stock: 'empty', readyDrafts: 0, expectedCount: 0 },
+  ])(
+    'schedules Favorites from compatible stock only ($stock)',
+    async ({ readyDrafts, expectedCount }) => {
+      const { service, prisma, calendar, publication, generator } = make();
+      const plan = [
+        ['morning', 'Доброго ранку!', '09'],
+        ['occasion', 'З Днем матері!', '12'],
+        ['day-1', 'Гарного дня!', '13'],
+        ['day-2', 'Гарного зимового дня!', '16'],
+        ['evening', 'Затишного вечора!', '17'],
+        ['night', 'Доброго вечора й тихої тобі ночі!', '20'],
+      ].map(([id, text, hour]) => ({
+        id, text, scheduledAt: new Date(`2026-12-22T${hour}:10:00+02:00`).toISOString(),
+      }));
+      jest.useFakeTimers({ now: new Date('2026-12-21T00:00:00Z') });
+      try {
+        prisma.telegramChannel.findFirst.mockResolvedValue({ title: 'Улюблені листівки' });
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+          mode: 'AUTOPILOT',
+          draftExpirationDays: 60,
+          autopilotLastSummary: readyDrafts ? { topUpPending: true } : { batchRequest: { count: 10 } },
+          configuration: {
+            autopilotStockOnly: true,
+            autopilotScheduleViaBot: true,
+            autopilotStockTarget: 250,
+            rubrics: [{ id: 'night', name: 'Доброї ночі' }],
+          },
+        });
+        prisma.telegramManagedPost.count.mockResolvedValue(readyDrafts);
+        prisma.telegramManagedPost.findMany.mockResolvedValue(
+          plan.slice(0, expectedCount).map(({ id, text }) => ({ id, text })).reverse(),
+        );
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: [
+            ...plan.map(({ scheduledAt }) => ({ ...slot(1), scheduledAt })),
+            { ...slot(2, 'CONTENT', 'OCCUPIED'), scheduledAt: '2026-12-23T07:10:00.000Z' },
+            { ...slot(2, 'AD'), scheduledAt: '2026-12-23T10:10:00.000Z' },
+            { ...slot(2, 'VP'), scheduledAt: '2026-12-23T11:10:00.000Z' },
+          ],
+        });
+
+        const result = await service.run('workspace', 'channel', 'retry-run', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls).toEqual(
+          plan.slice(0, expectedCount).map(({ id, scheduledAt }) =>
+            ['owner', 'channel', id, expect.objectContaining({ scheduledAt }), undefined, true],
+          ),
+        );
+        expect(generator.generate).not.toHaveBeenCalled();
+        expect(prisma.aiWorkspaceConfig.findUnique).not.toHaveBeenCalled();
+        expect(result).toMatchObject({
+          generated: 0, scheduled: expectedCount,
+          refillThrough: expectedCount === 6 ? null : expect.any(String),
+          topUpPending: false, errors: [],
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it.each(['enabled', 'disabled', 'unconfigured'])(
     'keeps vacancies open when recovery makes no progress (%s)',
     async (recovery) => {

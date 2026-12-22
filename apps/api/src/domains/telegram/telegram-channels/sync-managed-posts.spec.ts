@@ -549,7 +549,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
     expect(create).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'imported-scheduled' },
+        where: expect.objectContaining({ id: 'imported-scheduled' }),
         data: expect.objectContaining({
           title: 'цвуакпецуак',
           status: TelegramManagedPostStatus.SCHEDULED,

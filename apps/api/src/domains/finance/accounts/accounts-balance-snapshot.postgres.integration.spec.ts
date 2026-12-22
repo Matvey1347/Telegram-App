@@ -8,7 +8,7 @@ const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
 integration('Account balances (PostgreSQL)', () => {
-  const marker = `ZZ-340-${new Date().toISOString().slice(0, 10)}-${randomUUID()}`;
+  const marker = `ZZ-341-${new Date().toISOString().slice(0, 10)}-${randomUUID()}`;
   const client = () =>
     new PrismaClient({
       adapter: new PrismaPg({ connectionString, max: 1 }),
@@ -48,6 +48,7 @@ integration('Account balances (PostgreSQL)', () => {
   afterEach(async () => {
     if (!workspaceId) return;
     await writer.transfer.deleteMany({ where: { workspaceId } });
+    await writer.transaction.deleteMany({ where: { workspaceId } });
     await writer.account.deleteMany({ where: { workspaceId } });
     await writer.workspace.delete({ where: { id: workspaceId } });
     await writer.exchangeRate.deleteMany({ where: { source: marker } });
@@ -119,6 +120,30 @@ integration('Account balances (PostgreSQL)', () => {
     const totals = await service(db).balances(marker, {});
     expect(transferId).toBeDefined();
     expect(totals).toEqual([{ currency: 'USD', balance: 200 }]);
+  });
+
+  it('shows exactly zero for income 0.3, expense 0.2 and transfer 0.1 out', async () => {
+    const [a, b] = await accounts(2, 'USD', 0);
+    const row = (type: 'income' | 'expense', amount: string) => ({
+      workspaceId, accountId: a.id, type, amount, currency: 'USD',
+      amountInPrimaryCurrency: amount, exchangeRateToPrimary: 1,
+      category: marker, date: new Date(),
+    });
+    await writer.transaction.createMany({
+      data: [row('income', '0.3'), row('expense', '0.2')],
+    });
+    await writer.transfer.create({
+      data: {
+        workspaceId, fromAccountId: a.id, toAccountId: b.id, fromAmount: '0.1',
+        fromCurrency: 'USD', toAmount: '0.1', toCurrency: 'USD', date: new Date(),
+      },
+    });
+    const { items } = await service(reader).findAll(marker);
+    const card = items.find(({ id }) => id === a.id)!;
+    expect(card.balance).toBe(0);
+    expect(card.transactionStats.delta).toBe(0);
+    const totals = await service(reader).balances(marker, {});
+    expect(totals).toEqual([{ currency: 'USD', balance: 0.1 }]);
   });
 
   it('skips the rate query for zero balances', async () => {

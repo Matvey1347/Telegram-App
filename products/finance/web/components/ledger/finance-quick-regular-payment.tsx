@@ -60,16 +60,29 @@ export function QuickRegularPaymentPicker({
         }
       >
         <option value="">
-          {payments.isLoading ? t.loadingRegularPayments : t.chooseRegularPayment}
+          {payments.isLoading
+            ? t.loadingRegularPayments
+            : t.chooseRegularPayment}
         </option>
         {items.map((item) => (
-          <option key={item.id} value={item.id} data-option-meta={`${item.amount} ${item.currency}`}>
+          <option
+            key={item.id}
+            value={item.id}
+            data-option-meta={`${item.amount} ${item.currency}`}
+            data-icon-emoji={
+              item.iconPresentation?.type === "unicode"
+                ? item.iconPresentation.value
+                : "🔁"
+            }
+          >
             {item.name}
           </option>
         ))}
       </Select>
       {payments.isError ? (
-        <p className="mt-1 text-sm text-rose-300">{t.regularPaymentsLoadError}</p>
+        <p className="mt-1 text-sm text-rose-300">
+          {t.regularPaymentsLoadError}
+        </p>
       ) : null}
       {payments.isSuccess && items.length === 0 ? (
         <p className="mt-1 text-xs text-neutral-400">{t.noRegularPayments}</p>
@@ -87,14 +100,18 @@ export function confirmQuickRegularPayment(
   >,
 ) {
   const { amount, accountId, description, occurredAt } = payload;
-  return consumerFinanceObligationsApi.confirmRegularPayment(botId, payment.id, {
-    expectedOccurrenceAt: payment.nextOccurrenceAt,
-    expectedVersion: payment.version,
-    amount,
-    accountId,
-    description,
-    occurredAt,
-  });
+  return consumerFinanceObligationsApi.confirmRegularPayment(
+    botId,
+    payment.id,
+    {
+      expectedOccurrenceAt: payment.nextOccurrenceAt,
+      expectedVersion: payment.version,
+      amount,
+      accountId,
+      description,
+      occurredAt,
+    },
+  );
 }
 
 export function quickRegularPaymentError(
@@ -109,7 +126,8 @@ export function quickRegularPaymentError(
     if (
       error.response?.status === 404 &&
       error.response.data?.message === "Finance account not found"
-    ) return "regularPaymentAccountUnavailable";
+    )
+      return "regularPaymentAccountUnavailable";
   }
   return "transactionSaveError";
 }
@@ -132,7 +150,8 @@ export function useQuickRegularPaymentResult(
 
   return {
     refreshAfterConflict(error: unknown) {
-      if (quickRegularPaymentError(error) !== "regularPaymentConflict") return false;
+      if (quickRegularPaymentError(error) !== "regularPaymentConflict")
+        return false;
       void client.invalidateQueries({
         queryKey: consumerFinanceKeys.regularPaymentsRoot(botId),
       });

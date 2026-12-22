@@ -59,7 +59,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
   // for planning/architecture, publication and finance risk (tier "critical"
   // or review with critical=true). docs/agents/MULTI_AGENT.md.
   let list;
-  const sonnet = (effort) => CLAUDE("claude-sonnet-5-5", effort);
+  const sonnet = (effort) => CLAUDE("claude-sonnet-5-6", effort);
   if (tier === "quick")
     list = [CODEX("low", "gpt-6.1-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
   else if (tier === "critical")
@@ -69,7 +69,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       CODEX("high"),
       sonnet("high"),
       CLAUDE("claude-fable-5-2", "high"),
-      CLAUDE("claude-opus-5-5", "high"),
+      CLAUDE("claude-opus-5-6", "high"),
       CODEX("high", "gpt-6.2-sol"),
     ];
   else if (tier === "complex")
@@ -111,7 +111,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
 
 export function plannedCandidates(opts) {
   if (!opts.plan) return routeCandidates(opts);
-  return [CLAUDE("claude-haiku-5-5", "low"), CLAUDE("claude-sonnet-5-5", "medium")];
+  return [CLAUDE("claude-haiku-5-5", "low"), CLAUDE("claude-sonnet-5-6", "medium")];
 }
 
 function readJson(path, fallback) {

@@ -264,6 +264,7 @@ export interface TelegramCrmMtprotoHandle {
   onUpdate(
     handler: (update: TelegramCrmMtprotoUpdate) => void,
     onError?: (error: Error) => void,
+    canYield?: () => boolean,
   ): () => void;
   close(): Promise<void>;
 }

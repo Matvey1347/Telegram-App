@@ -1,10 +1,29 @@
 import type { Prisma } from '@prisma/client';
 import type { TelegramScheduledMessage } from '@api/telegram/shared/mtproto/telegram-mtproto-client-types';
-import type { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
+
+export const missingNativeDuplicateOperation = 'missing-native-duplicate';
+
+/**
+ * Serializes an import of these scheduled IDs with their retirement. The key has
+ * no sender: another account can observe, and import, the same scheduled ID.
+ * Take it before any row lock, then reread the journal.
+ */
+export async function lockScheduledMessages(
+  tx: Prisma.TransactionClient,
+  channelId: string,
+  messageIds: string[],
+) {
+  for (const id of [...new Set(messageIds)].sort())
+    await acquirePostgresTransactionLock(
+      tx,
+      JSON.stringify(['scheduled-message', channelId, id]),
+    );
+}
 
 export async function withdrawnScheduledMessageIds(
-  prisma: PrismaService,
-  history: TelegramScheduledMessage[],
+  prisma: Pick<Prisma.TransactionClient, 'telegramManagedPostLegacyWithdrawal'>,
+  history: Pick<TelegramScheduledMessage, 'id' | 'date'>[],
   scope: {
     workspaceId: string;
     channelId: string;
@@ -24,10 +43,26 @@ export async function withdrawnScheduledMessageIds(
           },
         },
         {
-          evidence: {
-            path: ['operatorWithdrawal', 'telegramUserId'],
-            equals: scope.telegramUserId,
-          },
+          OR: [
+            {
+              evidence: {
+                path: ['operatorWithdrawal', 'telegramUserId'],
+                equals: scope.telegramUserId,
+              },
+            },
+            {
+              evidence: {
+                path: ['operation'],
+                equals: 'expired-native-duplicate',
+              },
+            },
+            {
+              evidence: {
+                path: ['operation'],
+                equals: missingNativeDuplicateOperation,
+              },
+            },
+          ],
         },
       ],
     },

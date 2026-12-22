@@ -29,6 +29,8 @@ export function scheduledCancellationSnapshot(
       media.ttlSeconds ?? null,
     ];
   }
+  const entities =
+    message.entities?.map((entity) => entity.getBytes().toString('hex')) ?? [];
   const payload = JSON.stringify([
     message.id,
     message.date,
@@ -37,12 +39,15 @@ export function scheduledCancellationSnapshot(
     message.groupedId?.toString() ?? null,
     message.replyTo?.getBytes().toString('hex') ?? null,
     message.fwdFrom?.getBytes().toString('hex') ?? null,
-    message.entities?.map((entity) => entity.getBytes().toString('hex')) ?? [],
+    entities,
     message.replyMarkup?.getBytes().toString('hex') ?? null,
     photo,
   ]);
   return {
     payload,
     identity: createHash('sha256').update(payload).digest('hex'),
+    contentIdentity: createHash('sha256')
+      .update(JSON.stringify([message.message, entities, photo]))
+      .digest('hex'),
   };
 }

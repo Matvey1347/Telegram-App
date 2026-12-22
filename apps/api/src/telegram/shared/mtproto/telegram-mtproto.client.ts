@@ -121,6 +121,7 @@ export class TelegramMtprotoClient {
     { apiId, apiHash, session }: SessionParams,
     signal?: AbortSignal,
     singleRequestAttempt = false,
+    handoff?: 'operator-withdrawal',
   ) {
     const startedAt = this.now();
     this.logger.log(
@@ -130,6 +131,7 @@ export class TelegramMtprotoClient {
       { apiId, apiHash, session },
       signal,
       singleRequestAttempt,
+      handoff,
     );
     this.logger.log(
       `MTProto client connected in ${this.elapsed(startedAt)}: apiId=${apiId}`,
@@ -663,6 +665,20 @@ export class TelegramMtprotoClient {
     params: Parameters<TelegramMtprotoPublicationTransport['getPublishedPhotoCaption']>[0],
   ) {
     return this.publicationTransport.getPublishedPhotoCaption(params);
+  }
+
+  searchPublishedMessages(
+    params: Parameters<
+      TelegramMtprotoPublicationTransport['searchPublishedMessages']
+    >[0],
+  ): Promise<{ complete: boolean; messages: TelegramScheduledMessage[] }> {
+    return this.publicationTransport.searchPublishedMessages(params);
+  }
+
+  getPublishedIdentity(
+    params: Parameters<TelegramMtprotoPublicationTransport['getPublishedIdentity']>[0],
+  ) {
+    return this.publicationTransport.getPublishedIdentity(params);
   }
 
   async getManagedPostMessages(params: {

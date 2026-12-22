@@ -18,6 +18,7 @@ import { Api, TelegramClient } from 'telegram';
 import { ChatAdminRequiredError } from 'telegram/errors';
 import { returnBigInt } from 'telegram/Helpers';
 import { HTMLParser } from 'telegram/extensions/html';
+import { telegramCaptionIdentity } from '@api/telegram/shared/markup/telegram-caption-identity';
 import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
 import {
   convertTelegramPublishImageWithSips,
@@ -284,13 +285,20 @@ export class TelegramMtprotoPublicationTransport {
     verifyBeforeDelete?: (queue: TelegramScheduledMessage[]) => void;
     operatorWithdrawal?: TelegramOperatorScheduledWithdrawal;
   }) {
+    const handoff =
+      params.operatorWithdrawal && !params.operatorWithdrawal.expiredDuplicate
+        ? 'operator-withdrawal'
+        : undefined;
     return withTelegramPublicationDeadline({
       timeoutMs: 60_000,
       scheduleAt: params.scheduleAt,
-      create: (signal) =>
-        params.beforeDelete || params.operatorWithdrawal
+      create: (signal) => {
+        if (handoff)
+          return this.context.createClient(params, signal, true, handoff);
+        return params.beforeDelete || params.operatorWithdrawal
           ? this.context.createClient(params, signal, true)
-          : this.context.createClient(params, signal),
+          : this.context.createClient(params, signal);
+      },
       close: (client) => this.context.closeClient(client),
       run: async (client, checkpoint) => {
         const resolved = params.channel
@@ -299,9 +307,23 @@ export class TelegramMtprotoPublicationTransport {
         const peer =
           resolved?.peer ||
           (await client.getInputEntity(params.channelRef as string));
+        const duplicate = params.operatorWithdrawal?.expiredDuplicate;
+        const verifyPublished = async () => {
+          if (!duplicate || !resolved) return;
+          duplicate.verifyPublished(await this.readPublishedIdentity(
+            client, resolved, duplicate.publishedId,
+          ));
+          checkpoint();
+        };
         if (params.operatorWithdrawal) {
           const user = await client.getMe();
-          if (!params.verifyBeforeDelete || !params.scheduleAt ||
+          const deadlineVerified = duplicate
+            ? !params.scheduleAt && Number.isFinite(duplicate.scheduledAt.getTime()) &&
+              duplicate.scheduledAt.getTime() <= Date.now() && params.messageIds.length === 1 &&
+              /^[1-9]\d{0,9}$/.test(duplicate.publishedId) &&
+              Number(duplicate.publishedId) <= 2_147_483_647 && !params.messageIds.includes(duplicate.publishedId)
+            : Boolean(params.scheduleAt);
+          if (!params.verifyBeforeDelete || !deadlineVerified ||
               !resolved || !(user instanceof Api.User) ||
               user.id.toString() !== params.operatorWithdrawal.telegramUserId ||
               (!resolved.channel.isCreator && !resolved.channel.adminRights?.deleteMessages)) {
@@ -313,6 +335,7 @@ export class TelegramMtprotoPublicationTransport {
           await params.beforeDelete();
           checkpoint();
         }
+        await verifyPublished();
         if (params.verifyBeforeDelete) {
           const queue = await this.readScheduledHistory(
             client,
@@ -354,6 +377,7 @@ export class TelegramMtprotoPublicationTransport {
           if (queue.some((message) => params.messageIds.includes(message.id)))
             throw new Error('Telegram still lists an original scheduled ID after deletion.');
           checkpoint();
+          await verifyPublished();
         } else if (params.scheduleAt)
           assertScheduledCancellationAck(
             result,
@@ -422,6 +446,81 @@ export class TelegramMtprotoPublicationTransport {
         return { text: message.message, entities: message.entities ?? [] };
       },
     });
+  }
+
+  getPublishedIdentity(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    messageId: string;
+  }) {
+    return withTelegramReadDeadline({
+      timeoutMs: 30_000,
+      label: 'Telegram published-copy identity lookup',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run: async (client) => this.readPublishedIdentity(
+        client, await this.context.resolveStoredChannel(client, params.channel), params.messageId,
+      ),
+    });
+  }
+
+  /**
+   * Published messages of any age containing every word of `query`. Telegram
+   * filters them, so the whole channel is covered without walking its history.
+   */
+  searchPublishedMessages(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+    query: string;
+  }): Promise<{ complete: boolean; messages: TelegramScheduledMessage[] }> {
+    const limit = 500;
+    return withTelegramReadDeadline({
+      timeoutMs: 60_000,
+      label: 'Telegram published-copy search',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run: async (client) => {
+        const { entity } = await this.context.resolveStoredChannel(
+          client,
+          params.channel,
+        );
+        const found = await client.getMessages(entity, {
+          search: params.query,
+          limit,
+        });
+        return {
+          complete: found.length < limit && found.length === found.total,
+          messages: found.map((message) =>
+            this.serializeManagedPostMessage(message, false),
+          ),
+        };
+      },
+    });
+  }
+
+  private async readPublishedIdentity(
+    client: TelegramClient,
+    { peer, entity }: Awaited<ReturnType<Dependencies['resolveStoredChannel']>>,
+    id: string,
+  ): Promise<TelegramScheduledMessage> {
+    const [message, ...extra] = await client.getMessages(entity, { ids: [Number(id)] });
+    const snapshot = scheduledCancellationSnapshot(message, peer);
+    if (!snapshot || String(message.id) !== id || extra.length)
+      throw new Error('The distinct published message has no supported exact identity.');
+    return {
+      ...this.serializeManagedPostMessage(message, false),
+      cancellationIdentity: snapshot.identity,
+      cancellationContentIdentity: snapshot.contentIdentity,
+      hasReplyMarkup: Boolean(message.replyMarkup),
+      captionIdentity: telegramCaptionIdentity(
+        message.message || '',
+        message.entities ?? [],
+      ),
+    };
   }
 
   async getManagedPostMessages(params: {
@@ -595,6 +694,7 @@ export class TelegramMtprotoPublicationTransport {
       if (identityIds?.has(scheduled.id)) {
         const snapshot = scheduledCancellationSnapshot(message, peer);
         scheduled.cancellationIdentity = snapshot?.identity;
+        scheduled.cancellationContentIdentity = snapshot?.contentIdentity;
         scheduled.cancellationPayload = snapshot?.payload;
       }
       return scheduled;

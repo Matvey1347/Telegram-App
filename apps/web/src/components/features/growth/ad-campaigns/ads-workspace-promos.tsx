@@ -8,6 +8,8 @@ import {
   MasonryGrid,
 } from "@/components/ui/primitives";
 import { PromoCard } from "@/components/features/growth/ad-campaigns/promo-card";
+import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
+import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 
 export function PromosSection({
   promos,
@@ -17,7 +19,9 @@ export function PromosSection({
   onDelete,
   onToggleArchive,
   onToggleClient,
+  access,
 }: {
+  access: Pick<EffectiveWorkspaceAccess, "isOwner" | "permissionKeys"> | null | undefined;
   promos: Promo[];
   loading: boolean;
   error: unknown;
@@ -39,10 +43,11 @@ export function PromosSection({
             <PromoCard
               key={promo.id}
               promo={promo}
-              onEdit={() => onEdit(promo)}
-              onDelete={() => onDelete(promo)}
-              onToggleArchive={() => onToggleArchive(promo)}
-              onToggleClient={() => onToggleClient(promo)}
+              onEdit={workspaceCan(access, "advertising.editAny") ? () => onEdit(promo) : undefined}
+              onDelete={workspaceCan(access, "advertising.deleteAny") ? () => onDelete(promo) : undefined}
+              onToggleArchive={workspaceCan(access, "advertising.editAny") ? () => onToggleArchive(promo) : undefined}
+              onToggleClient={workspaceCan(access, "advertising.editAny") ? () => onToggleClient(promo) : undefined}
+              canSend={workspaceCan(access, "posts.create")}
             />
           ))}
         </MasonryGrid>

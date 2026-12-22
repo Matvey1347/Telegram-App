@@ -1,4 +1,7 @@
-import type { TelegramUnifiedImportEditorial } from '@telegram-system/shared';
+import {
+  normalizeTelegramPostMediaItems,
+  type TelegramUnifiedImportEditorial,
+} from '@telegram-system/shared';
 import { resolveImportedEditorial } from './telegram-unified-import-editorial';
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -34,6 +37,11 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
+import {
+  managedPostScheduleAdmissionHttpError,
+  releaseManagedPostSchedule,
+  reserveOrganicQueuedPhotoEdit,
+} from './telegram-managed-post-schedule-admission';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
@@ -409,7 +417,7 @@ export class TelegramManagedPostHistoryService {
       dto.buttonRows === undefined
         ? normalizeTelegramPostButtonRows(post.buttonRows)
         : normalizeTelegramPostButtonRows(dto.buttonRows);
-    const nextMedia =
+    let nextMedia =
       dto.imageUrls === undefined && dto.mediaItems === undefined
         ? undefined
         : this.telegramManagedPostMediaStorageService.persistMediaUrls(
@@ -537,6 +545,74 @@ export class TelegramManagedPostHistoryService {
       storedText.includes('&#x27;')
         ? requestedText.replaceAll('&#x27;', "'")
         : requestedText;
+    const currentMedia = normalizeTelegramPostMediaItems(
+      post.mediaItems,
+      post.imageUrls,
+    );
+    const editsPayload =
+      dto.text !== undefined || dto.buttonRows !== undefined || Boolean(nextMedia);
+    const queuedAt =
+      post.status === TelegramManagedPostStatus.SCHEDULED &&
+      post.scheduleMode === 'LOCAL'
+        ? post.scheduledAt
+        : null;
+    const retryableRich =
+      post.status === TelegramManagedPostStatus.FAILED &&
+      post.scheduleMode === 'LOCAL' &&
+      post.botOnlySchedule &&
+      post.publishMode === 'RICH_MESSAGE';
+    const editingRichPhoto =
+      post.publishMode === 'RICH_MESSAGE' &&
+      post.sourceType === TelegramSourceType.BOT &&
+      currentMedia.length === 1 &&
+      currentMedia[0].kind === 'PHOTO' &&
+      editsPayload &&
+      (post.status === TelegramManagedPostStatus.PUBLISHED ||
+        (post.botOnlySchedule && (queuedAt !== null || retryableRich)));
+    const protectRichJournal =
+      editsPayload &&
+      (retryableRich || (editingRichPhoto && queuedAt !== null));
+    if (
+      protectRichJournal &&
+      (post.telegramMessageIds.length ||
+        (await this.prisma.telegramManagedPostSendOperation.count({
+          where: { postId, workspaceId, channelId },
+        })))
+    )
+      throw new ConflictException(
+        'A send operation has already been recorded. Reconcile this Rich post before editing its content.',
+      );
+    let richSchedulePhotoIdentity:
+      | { originalUrl: string; preparedUrl: string }
+      | undefined;
+    if (editingRichPhoto) {
+      const media = nextMedia?.mediaItems ?? currentMedia;
+      const [photo] = media;
+      if (media.length !== 1 || photo.kind !== 'PHOTO')
+        throw telegramPostsBadRequest(
+          'TELEGRAM_POST_NOT_EDITABLE',
+          'A Rich photo post must keep exactly one photo.',
+        );
+      const presentation = this.telegramManagedPostPresentationService;
+      const resolved = await presentation.resolveInternalPostLinksForPublish(
+        workspaceId,
+        post.id,
+        nextText,
+        queuedAt ??
+          (retryableRich ? (post.scheduledAt ?? undefined) : undefined),
+      );
+      presentation.assertRichPhotoLayout(resolved, photo);
+      if (photo.url !== currentMedia[0].url) {
+        nextMedia =
+          await this.telegramManagedPostMediaStorageService.prepareRichPhoto(
+            photo,
+          );
+        richSchedulePhotoIdentity = {
+          originalUrl: photo.url,
+          preparedUrl: nextMedia.mediaItems[0].url,
+        };
+      }
+    }
     const canEditRemoteTelegramText =
       (post.status === TelegramManagedPostStatus.PUBLISHED &&
         post.telegramRemoteStatus ===
@@ -561,21 +637,37 @@ export class TelegramManagedPostHistoryService {
           })
         : null;
     const telegramEdit = channel
-        ? await this.telegramManagedPostEditTransportService.editManagedPostTextInTelegram(
-            {
-              workspaceId,
-              channelId,
-              post,
-              channel,
-              nextText,
-              buttonRows:
-                dto.buttonRows === undefined ? post.buttonRows : dto.buttonRows,
-              inPlaceOnly: dto.inPlaceOnly,
-              nextMediaItems: nextMedia?.mediaItems,
-            },
-          )
-        : null;
+      ? await this.telegramManagedPostEditTransportService.editManagedPostTextInTelegram(
+          {
+            workspaceId,
+            channelId,
+            post,
+            channel,
+            nextText,
+            buttonRows:
+              dto.buttonRows === undefined ? post.buttonRows : dto.buttonRows,
+            inPlaceOnly: editingRichPhoto || dto.inPlaceOnly,
+            nextMediaItems: nextMedia?.mediaItems,
+          },
+        )
+      : null;
     const update = this.prisma.$transaction(async (tx) => {
+      const reserved =
+        queuedAt &&
+        editsPayload &&
+        (await reserveOrganicQueuedPhotoEdit(
+          tx,
+          {
+            ...post,
+            text: nextText,
+            imageUrls: nextMedia?.imageUrls ?? post.imageUrls,
+            mediaItems: nextMedia?.mediaItems ?? post.mediaItems,
+            buttonRows: nextButtonRows,
+            richSchedulePhotoIdentity:
+              richSchedulePhotoIdentity ?? post.richSchedulePhotoIdentity,
+          },
+          queuedAt,
+        ));
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
         post,
@@ -590,7 +682,7 @@ export class TelegramManagedPostHistoryService {
             options.editorial,
           )
         : undefined;
-      return tx.telegramManagedPost.update({
+      const saved = await tx.telegramManagedPost.update({
         where: {
           id: postId,
           workspaceId,
@@ -599,6 +691,9 @@ export class TelegramManagedPostHistoryService {
           deliveryClaimOwner: cancellation ?? null,
           scheduledAt: post.scheduledAt,
           ...(cancellation ? {} : { updatedAt: post.updatedAt }),
+          ...((protectRichJournal || reserved) && {
+            sendOperations: { none: {} },
+          }),
           ...(editableDraft && {
             ...editableDraft,
             workspaceId,
@@ -620,6 +715,7 @@ export class TelegramManagedPostHistoryService {
               : undefined,
           imageUrls: nextMedia?.imageUrls,
           mediaItems: nextMedia?.mediaItems,
+          richSchedulePhotoIdentity,
           buttonRows: dto.buttonRows === undefined ? undefined : nextButtonRows,
           ...(cancellation && {
             deliveryClaimOwner: null,
@@ -673,17 +769,23 @@ export class TelegramManagedPostHistoryService {
         },
         include: this.managedPostInclude,
       });
+      if (reserved) await releaseManagedPostSchedule(tx, postId);
+      return saved;
     });
     const updatedPost = await update.catch((error: unknown) => {
+      const admissionError = managedPostScheduleAdmissionHttpError(error);
+      if (admissionError) throw admissionError;
       if (
-        editableDraft &&
+        (editableDraft || protectRichJournal || (queuedAt && editsPayload)) &&
         typeof error === 'object' &&
         error &&
         'code' in error &&
         error.code === 'P2025'
       ) {
         throw new ConflictException(
-          'Draft changed while saving. Reload the editor.',
+          !editableDraft
+            ? 'The post or its delivery changed while saving. Reload the editor.'
+            : 'Draft changed while saving. Reload the editor.',
         );
       }
       throw error;

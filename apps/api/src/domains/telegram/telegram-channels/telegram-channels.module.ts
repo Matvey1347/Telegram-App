@@ -135,6 +135,8 @@ import {
   telegramLegacyWithdrawalApprovals,
 } from '../../../config/telegram-legacy-withdrawal-config';
 import { TelegramLegacyWithdrawalController } from './telegram-legacy-withdrawal.controller';
+import { TelegramExpiredNativeDuplicateService } from './telegram-expired-native-duplicate.service';
+import { TelegramMissingNativeDuplicateService } from './telegram-missing-native-duplicate.service';
 import { TelegramLegacyWithdrawalService } from './telegram-legacy-withdrawal.service';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
@@ -290,6 +292,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostReschedulerService,
     TelegramManagedPostRecoverySnapshotService,
     TelegramLegacyWithdrawalService,
+    TelegramExpiredNativeDuplicateService,
+    TelegramMissingNativeDuplicateService,
     {
       provide: TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS,
       useFactory: () => telegramLegacyWithdrawalApprovals(),
