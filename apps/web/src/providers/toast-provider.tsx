@@ -13,7 +13,8 @@ import {
 import { ToastStack, type ToastItem } from "@/components/ui/primitives";
 import { API_MUTATION_EVENT } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { mapOperationToastItems, type OperationEntry } from "@/providers/operation-toast-items";
+import { mapOperationToastItems } from "@/providers/operation-toast-items";
+import { INFO_DISMISS_MS, useOperationEntries } from "@/providers/use-operation-entries";
 
 const identityTranslation = (key: string) => key;
 import { TELEGRAM_POSTS_ERROR_KEYS } from "@telegram-system/shared";
@@ -26,7 +27,6 @@ type ToastIcon = {
   imageUrl?: string | null;
 };
 
-type OperationPhase = "loading" | "success" | "error" | "info";
 
 
 type OperationStartInput = {
@@ -91,9 +91,6 @@ export type AppProgress = {
   iconUrl?: string;
 };
 
-const SUCCESS_DISMISS_MS = 3200;
-const ERROR_DISMISS_MS = 6000;
-const INFO_DISMISS_MS = 4000;
 const TOAST_DEDUPE_WINDOW_MS = 5000;
 const API_RESULT_OVERRIDE_WINDOW_MS = 1000;
 
@@ -117,43 +114,19 @@ const ToastContext = createContext<{
   clearProgress: (id?: string) => void;
 } | null>(null);
 
-function buildDetails({
-  details,
-  code,
-  correlationId,
-}: {
-  details?: string;
-  code?: string;
-  correlationId?: string;
-}) {
-  const parts = [
-    details?.trim(),
-    code ? `Code: ${code}` : undefined,
-    correlationId ? `Correlation ID: ${correlationId}` : undefined,
-  ].filter(Boolean);
-  return parts.join("\n");
-}
-
-function normalizeProgress(current?: number, total?: number) {
-  if (
-    typeof current !== "number" ||
-    typeof total !== "number" ||
-    !Number.isFinite(current) ||
-    !Number.isFinite(total) ||
-    total <= 0
-  ) {
-    return undefined;
-  }
-  return { current, total };
-}
-
 export function ToastProvider({ children }: PropsWithChildren) {
   const i18n = useOptionalI18n();
   const locale = i18n?.locale ?? "en";
   const t = i18n?.t ?? identityTranslation;
-  const [entries, setEntries] = useState<OperationEntry[]>([]);
-  const entriesRef = useRef<Map<string, OperationEntry>>(new Map());
-  const dismissTimersRef = useRef<Map<string, number>>(new Map());
+  const {
+    entries,
+    entriesRef,
+    clearPending,
+    upsertEntry,
+    scheduleDismiss,
+    dismissOperation,
+    transitionOperation,
+  } = useOperationEntries(locale);
   const recentToastRef = useRef<Map<string, number>>(new Map());
   const sequenceRef = useRef(0);
   const cancelHandlersRef = useRef<Map<string, () => void>>(new Map());
@@ -162,96 +135,6 @@ export function ToastProvider({ children }: PropsWithChildren) {
     phase: "success" | "error";
     createdAt: number;
   } | null>(null);
-
-  const clearDismissTimer = useCallback((id: string) => {
-    const timer = dismissTimersRef.current.get(id);
-    if (timer) {
-      window.clearTimeout(timer);
-      dismissTimersRef.current.delete(id);
-    }
-  }, []);
-
-  const upsertEntry = useCallback(
-    (id: string, updater: (existing?: OperationEntry) => OperationEntry) => {
-      setEntries((current) => {
-        const existing = current.find((entry) => entry.id === id);
-        const nextEntry = updater(existing);
-        const next = current.filter((entry) => entry.id !== id);
-        next.push(nextEntry);
-        entriesRef.current.set(id, nextEntry);
-        return next;
-      });
-    },
-    [],
-  );
-
-  const dismissOperation = useCallback(
-    (id: string) => {
-      clearDismissTimer(id);
-      setEntries((current) => {
-        const next = current.filter((entry) => entry.id !== id);
-        entriesRef.current.delete(id);
-        return next;
-      });
-    },
-    [clearDismissTimer],
-  );
-
-  const scheduleDismiss = useCallback(
-    (id: string, delayMs: number) => {
-      clearDismissTimer(id);
-      const timer = window.setTimeout(() => dismissOperation(id), delayMs);
-      dismissTimersRef.current.set(id, timer);
-    },
-    [clearDismissTimer, dismissOperation],
-  );
-
-  const transitionOperation = useCallback(
-    (
-      id: string,
-      phase: OperationPhase,
-      input: OperationUpdateInput & {
-        code?: string;
-        correlationId?: string;
-      },
-    ) => {
-      clearDismissTimer(id);
-      const rawMessage =
-        input.message ?? entriesRef.current.get(id)?.message ?? "Working…";
-      upsertEntry(id, (existing) => ({
-        id,
-        createdAt: existing?.createdAt ?? Date.now(),
-        title: input.title ?? existing?.title,
-        message: rawMessage,
-        tone:
-          phase === "loading"
-            ? "loading"
-            : phase === "success"
-              ? "success"
-              : phase === "error"
-                ? "error"
-                : "info",
-        iconEmoji: input.icon?.emoji ?? existing?.iconEmoji,
-        iconUrl: input.icon?.imageUrl ?? existing?.iconUrl,
-        progress: input.clearProgress
-          ? undefined
-          : (normalizeProgress(input.current, input.total) ??
-            existing?.progress),
-        progressSummary: input.progressSummary ?? existing?.progressSummary,
-        cancelable: input.cancelable ?? existing?.cancelable,
-        details:
-          buildDetails({
-            details: locale === "ru" ? undefined : input.details,
-            code: input.code,
-            correlationId: input.correlationId,
-          }) || existing?.details,
-      }));
-      if (phase === "success") scheduleDismiss(id, SUCCESS_DISMISS_MS);
-      if (phase === "error") scheduleDismiss(id, ERROR_DISMISS_MS);
-      if (phase === "info") scheduleDismiss(id, INFO_DISMISS_MS);
-    },
-    [clearDismissTimer, locale, scheduleDismiss, upsertEntry],
-  );
 
   const startOperation = useCallback(
     (input: OperationStartInput): OperationHandle => {
@@ -479,12 +362,10 @@ export function ToastProvider({ children }: PropsWithChildren) {
     window.addEventListener(API_MUTATION_EVENT, handleMutation);
     return () => {
       window.removeEventListener(API_MUTATION_EVENT, handleMutation);
-      dismissTimersRef.current.forEach((timer) => window.clearTimeout(timer));
-      dismissTimersRef.current.clear();
-      entriesRef.current.clear();
+      clearPending();
       cancelHandlersRef.current.clear();
     };
-  }, [locale, startOperation, t]);
+  }, [clearPending, locale, startOperation, t]);
 
   const items = useMemo(() => mapOperationToastItems(entries), [entries]);
 
