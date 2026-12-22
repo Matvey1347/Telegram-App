@@ -81,6 +81,8 @@ it.each([
     'TIMEOUT: Telegram channel dialogs timed out after 20000ms',
   ],
   ['request for +000 timed out after 5ms', 'TIMEOUT'],
+  // Remote text shaped like our own deadline must not reach the log.
+  ['Telegram user John Smith timed out after 5ms', 'TIMEOUT'],
 ])('names which of our deadlines expired (%s)', async (message, logged) => {
   const warn = jest.spyOn(Logger, 'warn').mockImplementation(() => undefined);
 

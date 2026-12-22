@@ -20,6 +20,22 @@ type Connection = ReturnType<
 
 const refuse = (message: string) => new ConflictException(message);
 
+/** The deadlines these reads can hit. Any other wording stays out of the log. */
+const ownDeadlines = new Set([
+  'Telegram channel dialogs',
+  'Telegram managed-post channel lookup',
+  'Telegram managed-post identity lookup',
+  'Telegram managed-post peer lookup',
+  'Telegram managed-post reconciliation read',
+  'Telegram post-history page',
+  'Telegram published-copy identity lookup',
+  'Telegram published-copy search',
+  'Telegram recent-post identity lookup',
+  'Telegram scheduled-message identity lookup',
+]);
+const expired =
+  /^(.+?)(?: transport cleanup \(session remains owned\))? timed out after \d+ms$/;
+
 /** GramJS may put raw RPC text here, so only a bare code passes. */
 function readFailureCode(error: {
   errorMessage?: string;
@@ -27,9 +43,8 @@ function readFailureCode(error: {
   message?: string;
 }) {
   const message = error?.message ?? '';
-  // Our own deadline labels are fixed words, so they are safe to repeat.
   if (/ timed out after \d+ms$/.test(message))
-    return /^Telegram [A-Za-z ()-]{1,90} timed out after \d+ms$/.test(message)
+    return ownDeadlines.has(expired.exec(message)?.[1] ?? '')
       ? `TIMEOUT: ${message}`
       : 'TIMEOUT';
   const code = error?.errorMessage;
