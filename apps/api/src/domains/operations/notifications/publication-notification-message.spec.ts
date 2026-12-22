@@ -169,17 +169,20 @@ describe('autopilot report failures', () => {
     ]);
   });
 
-  it('calls failures scheduling ones only when all of them are', () => {
+  it('includes the scheduling subtotal when errors have mixed origins', () => {
     const mixed = { ...business, errorCount: 3, errorCodes: ['GENERATION_FAILED', 'PUBLICATION_FAILED'] };
     expect(texts(autopilotReportLines(channel, mixed))).toContain(
-      'Ошибок · 3 · не удалось поставить пост в расписание, генерация не удалась',
+      'Ошибок · 3 · из них ошибок планирования · 1 · не удалось поставить пост в расписание, генерация не удалась',
     );
     // A generated text over the Telegram length limit is classified as PUBLICATION_FAILED too.
     const unknownOrigin = { ...business, schedulingErrorCount: undefined };
     expect(texts(autopilotReportLines(channel, unknownOrigin))).toContain('Ошибок · 1');
     expect(texts(autopilotCombinedReportLines([
-      { channel, metrics: business }, { channel, metrics: withFailed('0.05', 0) },
-    ]))).toContain('Ошибок · 2');
+      { channel, metrics: mixed }, { channel, metrics: withFailed('0.05', 0) },
+    ]))).toEqual(expect.arrayContaining([
+      'Ошибок · 4 · из них ошибок планирования · 1',
+      'Ошибок · 3 · из них ошибок планирования · 1 · не удалось поставить пост в расписание, генерация не удалась',
+    ]));
   });
 
   it.each([

@@ -26,14 +26,18 @@ function schedulingOnly({
   return errorCount > 0 && schedulingErrorCount >= errorCount;
 }
 
-/** `Ошибок планирования · 1` when every failure is a scheduling one, otherwise `Ошибок · N`. */
+/** Use a scheduling subtotal when the report mixes failures from different stages. */
 export function autopilotErrorCountText(...rows: AutopilotReportErrors[]) {
   const failed = rows.filter(({ errorCount }) => errorCount > 0);
-  const label =
-    failed.length && failed.every(schedulingOnly)
-      ? 'Ошибок планирования'
-      : 'Ошибок';
-  return `${label} · ${failed.reduce((total, { errorCount }) => total + errorCount, 0)}`;
+  const total = failed.reduce((sum, { errorCount }) => sum + errorCount, 0);
+  const scheduled = failed.reduce(
+    (sum, { errorCount, schedulingErrorCount = 0 }) =>
+      sum + Math.min(errorCount, Math.max(0, schedulingErrorCount)),
+    0,
+  );
+  if (total > 0 && scheduled === total) return `Ошибок планирования · ${total}`;
+  const subtotal = scheduled > 0 ? ` · из них ошибок планирования · ${scheduled}` : '';
+  return `Ошибок · ${total}${subtotal}`;
 }
 
 /** The count with short reasons from a fixed list: no raw messages, links or IDs. */
