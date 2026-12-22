@@ -30,6 +30,16 @@ describe('source permission normalization', () => {
       { ...all, canViewStats: false },
     ],
     [
+      { canViewStats: true },
+      TelegramChannelSourceRole.UNKNOWN,
+      { ...none, canViewStats: true },
+    ],
+    [
+      { adminRights: { editMessages: true } },
+      TelegramChannelSourceRole.ADMIN,
+      { ...none, canEditMessages: true, canViewStats: true },
+    ],
+    [
       { adminRights: {} },
       TelegramChannelSourceRole.ADMIN,
       { ...none, canViewStats: true },
@@ -82,6 +92,26 @@ describe('source permission normalization', () => {
       },
       TelegramChannelSourceRole.ADMIN,
       { ...all, canViewStats: false },
+    ],
+    [
+      { status: 'administrator', can_post_messages: true },
+      TelegramChannelSourceRole.ADMIN,
+      { ...none, canPostMessages: true },
+    ],
+    [
+      { status: 'administrator', can_edit_messages: true },
+      TelegramChannelSourceRole.ADMIN,
+      { ...none, canEditMessages: true },
+    ],
+    [
+      { status: 'administrator', can_delete_messages: true },
+      TelegramChannelSourceRole.ADMIN,
+      { ...none, canDeleteMessages: true },
+    ],
+    [
+      { status: 'administrator', can_invite_users: true },
+      TelegramChannelSourceRole.ADMIN,
+      { ...none, canInviteUsers: true, canManageInviteLinks: true },
     ],
     [{ status: 'member' }, TelegramChannelSourceRole.MEMBER, none],
     [
