@@ -22,6 +22,41 @@ const scheduledPost = (
   ...overrides,
 });
 
+type PostRow = ReturnType<typeof scheduledPost> & {
+  adSalePlacements?: unknown[];
+  mutualPromotionDelivery?: unknown;
+};
+
+type PostQuery = {
+  where: {
+    adSalePlacements?: { none: object };
+    mutualPromotionDelivery?: { is: null };
+    OR: Array<{
+      status: TelegramManagedPostStatus;
+      scheduledAt?: { gt: Date; lte?: Date };
+    }>;
+  };
+};
+
+// Applies the relation and date filters the database would apply to the rows.
+const queryPosts =
+  (rows: PostRow[]) =>
+  ({ where }: PostQuery) =>
+    Promise.resolve(
+      rows.filter(
+        (row) =>
+          !(where.adSalePlacements && row.adSalePlacements?.length) &&
+          !(where.mutualPromotionDelivery && row.mutualPromotionDelivery) &&
+          where.OR.some(
+            ({ status, scheduledAt }) =>
+              row.status === status &&
+              scheduledAt &&
+              row.scheduledAt > scheduledAt.gt &&
+              (!scheduledAt.lte || row.scheduledAt <= scheduledAt.lte),
+          ),
+      ),
+    );
+
 describe('TelegramChannelBookingReadService', () => {
   it('reports the current organic queue independently of the Autopilot cutover setting', async () => {
     const future = '2026-08-24T12:00:00Z';
@@ -71,16 +106,36 @@ describe('TelegramChannelBookingReadService', () => {
     expect(result.get('bot')?.aiPosting?.scheduledTransports.BOT).toBe(1);
     expect(queryRaw).toHaveBeenCalledTimes(1);
     expect(findMany).toHaveBeenCalledTimes(1);
-    // A VP or ad post may sit in an ordinary content group, so the relations
-    // must be excluded by the query itself, not only by the group key.
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          adSalePlacements: { none: {} },
-          mutualPromotionDelivery: { is: null },
-        }) as unknown,
-      }),
+  });
+
+  it('shows every future content transport and ignores ads and VP in ordinary groups', async () => {
+    const soon = '2026-08-24T12:00:00Z';
+    const rows = [
+      scheduledPost('channel-1', soon, { sourceType: 'BOT', adSalePlacements: [{}] }),
+      scheduledPost('channel-1', soon, { sourceType: 'BOT', mutualPromotionDelivery: {} }),
+      // Further than the calendar look-ahead of the content horizon.
+      scheduledPost('channel-1', '2028-01-10T12:00:00Z', { scheduleMode: 'TELEGRAM_NATIVE' }),
+    ];
+    const service = new TelegramChannelBookingReadService({
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      workspace: { findUnique: jest.fn().mockResolvedValue({ timezone: 'UTC' }) },
+      telegramManagedPost: {
+        findMany: queryPosts(rows),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+    } as never);
+
+    const result = await service.summariesForChannels(
+      'workspace-1', ['channel-1'],
+      new Date('2026-08-23T10:00:00Z'), new Map(), { includeAiPosting: true },
     );
+
+    expect(result.get('channel-1')).toMatchObject({
+      aiPosting: { scheduledTransports: { BOT: 0, MTPROTO: 1, UNKNOWN: 0 } },
+      // The horizon metrics keep their own look-ahead window.
+      futureScheduledTotal: 0,
+      lastScheduledAt: null,
+    });
   });
 
   it('returns the first free calendar day instead of the furthest booking', async () => {
