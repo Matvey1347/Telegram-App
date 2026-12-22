@@ -170,4 +170,25 @@ describe('TelegramChannelCatalogService.findAll (list mapping)', () => {
     expect(result.counts).toEqual({ active: 7, archived: 2 });
     expect(compat.timePostsByChannelIds).not.toHaveBeenCalled();
   });
+  it('applies archived and owned filters to the list and rejects owned=false', async () => {
+    const archived = build([channelRow('c1')]);
+    await archived.service.findAll('user-1', { archived: true, owned: true });
+    expect(archived.prisma.telegramChannel.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId: 'workspace-1',
+          isActive: true,
+          archivedAt: { not: null },
+          adminLinks: { some: {} },
+        },
+      }),
+    );
+    expect(archived.prisma.telegramChannel.count).toHaveBeenCalledTimes(3);
+
+    const external = build([]);
+    await expect(
+      external.service.findAll('user-1', { owned: false }),
+    ).rejects.toThrow('The external channel catalog has been removed.');
+    expect(external.prisma.telegramChannel.findMany).not.toHaveBeenCalled();
+  });
 });
