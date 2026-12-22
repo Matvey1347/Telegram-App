@@ -257,6 +257,18 @@ export async function cancelNativeManagedPost(
         : undefined;
     };
     const fingerprint = conversion ? fingerprintFor(queue) : undefined;
+    if (
+      conversion &&
+      !fingerprint &&
+      queue.some(
+        (message) =>
+          post.telegramScheduledMessageIds.includes(message.id) &&
+          message.mediaKind === 'MessageMediaWebPage',
+      )
+    )
+      throw new ConflictException(
+        'The original Telegram message identity could not be verified for conversion.',
+      );
     const verifyOriginal = (snapshot: typeof queue) => {
       if (recovering && fingerprintFor(snapshot) !== recovering.fingerprint)
         throw new Error(

@@ -1,6 +1,7 @@
 import { Api, type TelegramClient } from 'telegram';
 import { getInputMedia } from 'telegram/Utils';
 import type { FileLike } from 'telegram/define';
+import { hasTelegramMessageMedia } from './telegram-message-media';
 import type { TelegramPostMediaItem } from '@telegram-system/shared';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { telegramHtmlToGramJsAlbumHtml } from '../markup/telegram-markup';
@@ -179,7 +180,7 @@ export function publishTelegramPost(
         );
         const oldMedia = ordered.filter(
           (message): message is Api.Message =>
-            message instanceof Api.Message && Boolean(message.media),
+            message instanceof Api.Message && hasTelegramMessageMedia(message.media),
         );
         if (oldMedia.length !== mediaItems.length)
           throw new Error(

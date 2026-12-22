@@ -443,4 +443,16 @@ describe('prepared native schedule replacement', () => {
     ]);
     expect(h.events).toEqual(['read', 'before', 'delete', 'ack', 'text']);
   });
+
+  it('replaces a text-only schedule with a link preview', async () => {
+    const previous = rawMessage();
+    previous.media = new Api.MessageMediaWebPage({
+      webpage: new Api.WebPageEmpty({ id: returnBigInt(1) }),
+    });
+    const h = harness([previous]);
+    h.params.imageUrls = [];
+    h.params.textHtmlParts = ['Caption'];
+    await expect(publishTelegramPost(h.deps, h.params)).resolves.toEqual(['203']);
+    expect(h.events).toEqual(['read', 'before', 'delete', 'ack', 'text']);
+  });
 });
