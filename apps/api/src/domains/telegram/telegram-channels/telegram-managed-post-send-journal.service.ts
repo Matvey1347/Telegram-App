@@ -42,6 +42,17 @@ type Rejection = {
 /** Bounds automatic retries of a failure that happens before every send. */
 const MAX_NOT_SENT_ATTEMPTS = 5;
 
+/** An explicit 4xx answer or a failure before every send: nothing was published. */
+export function isDefiniteSendRejection(error: unknown): error is Rejection {
+  const rejection = error as Rejection | null;
+  return Boolean(
+    (rejection?.confirmedRejection || rejection?.explicitRejected) &&
+    rejection.errorCode &&
+    rejection.errorCode >= 400 &&
+    rejection.errorCode < 500,
+  );
+}
+
 export function botPublicationDate(response: unknown) {
   const message = Array.isArray(response) ? response[0] : response;
   const date = (message as { date?: unknown } | null)?.date;
@@ -513,14 +524,8 @@ export class TelegramManagedPostSendJournalService {
       await this.confirmed(attempt.key, ids, telegramPublishedAt);
       return ids;
     } catch (error) {
-      const rejection = error as Rejection | null;
-      if (
-        (rejection?.confirmedRejection || rejection?.explicitRejected) &&
-        rejection.errorCode &&
-        rejection.errorCode >= 400 &&
-        rejection.errorCode < 500
-      ) {
-        await this.rejected(attempt.key, rejection);
+      if (isDefiniteSendRejection(error)) {
+        await this.rejected(attempt.key, error);
       } else {
         await this.unknown(attempt.key);
       }

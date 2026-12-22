@@ -5,6 +5,7 @@ import {
   releaseManagedPostSchedule,
   type AutopilotBotSchedule,
 } from './telegram-managed-post-schedule-admission';
+import { releaseRefusedScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
 import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import {
@@ -300,6 +301,7 @@ export class TelegramManagedPostPublisherService {
       sourceId: source.sourceId,
     });
     let repairEmoji: (() => Promise<unknown>) | undefined;
+    let scheduleAdmission: Promise<unknown> | undefined;
     let heldScheduleAdmission = false;
     try {
       const mediaItemsBeforeStorage = mediaItems;
@@ -470,7 +472,7 @@ export class TelegramManagedPostPublisherService {
               scheduleAt,
               beforeSend: scheduleAt
                 ? async () => {
-                    await this.prisma.$transaction((tx) =>
+                    scheduleAdmission = this.prisma.$transaction((tx) =>
                       admitNativeManagedPostSchedule(
                         tx,
                         post,
@@ -478,6 +480,7 @@ export class TelegramManagedPostPublisherService {
                         explicitContentSlotId,
                       ),
                     );
+                    await scheduleAdmission;
                     heldScheduleAdmission = true;
                   }
                 : undefined,
@@ -679,6 +682,12 @@ export class TelegramManagedPostPublisherService {
         Boolean(post.deleteAfterHours),
       );
     } catch (error) {
+      await releaseRefusedScheduleAdmission(
+        this.prisma,
+        post.id,
+        scheduleAdmission,
+        error,
+      );
       const admissionError = managedPostScheduleAdmissionHttpError(
         error,
         Boolean(scheduleAt) && !heldScheduleAdmission,

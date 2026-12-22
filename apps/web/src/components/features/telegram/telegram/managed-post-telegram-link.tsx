@@ -141,6 +141,8 @@ export function ManagedPostTelegramLink({
   const tone = managedPostTelegramIdentityTone(post);
   const storedUrl = post.telegramMessageUrls[0] ?? "";
   const hasUnsavedUrl = telegramUrl.trim() !== storedUrl;
+  // Without a link the check asks Telegram about an unfinished scheduling.
+  const checksQueue = !storedUrl && post.status !== "PUBLISHED";
   const isLocalSchedule =
     post.status === "SCHEDULED" && post.scheduleMode === "LOCAL";
   const scheduledStatusLabel = isLocalSchedule
@@ -216,6 +218,10 @@ export function ManagedPostTelegramLink({
     );
     if (result.status !== "success") return;
     const updated = result.value;
+    if (checksQueue && updated.status !== "PUBLISHED") {
+      pushToast(t("telegram.posts.telegramLink.queueChecked"), "info", 7000);
+      return;
+    }
     pushToast(
       updated.telegramIdVerificationStatus === "VERIFIED"
         ? t("telegram.posts.telegramLink.verified")
@@ -352,12 +358,16 @@ export function ManagedPostTelegramLink({
                 variant="secondary"
                 type="button"
                 loading={verifyingNow}
-                disabled={hasUnsavedUrl || !storedUrl}
+                disabled={hasUnsavedUrl || (!storedUrl && !checksQueue)}
                 onClick={() => void verify()}
               >
                 {verifyingNow
                   ? t("telegram.posts.telegramLink.checking")
-                  : t("telegram.posts.telegramLink.check")}
+                  : t(
+                      checksQueue
+                        ? "telegram.posts.telegramLink.checkQueue"
+                        : "telegram.posts.telegramLink.check",
+                    )}
               </Button>
               <Button
                 type="button"

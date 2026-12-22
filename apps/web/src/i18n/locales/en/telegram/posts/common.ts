@@ -335,6 +335,9 @@ const messages = {
     "Save this link before checking its Telegram ID.",
   "telegram.posts.telegramLink.checking": "Checking…",
   "telegram.posts.telegramLink.check": "Check Telegram ID",
+  "telegram.posts.telegramLink.checkQueue": "Check Telegram queue",
+  "telegram.posts.telegramLink.queueChecked":
+    "Telegram checked: nothing is waiting for this post. It can be scheduled again.",
   "telegram.posts.telegramLink.save": "Save link",
   "telegram.posts.telegramLink.remove": "Remove link",
 } as const satisfies TranslationCatalog;

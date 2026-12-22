@@ -85,6 +85,11 @@ part is definite. `RANDOM_ID_DUPLICATE`, any refusal that follows a hidden
 library retry after a server error, and any refusal after the sender was replaced
 (DC switch) stay UNKNOWN.
 
+A native schedule's admission follows the same classification: a definite
+non-send releases it, so the post can be scheduled again; an unclear outcome
+keeps it. The owner releases it with the post's check button, which refuses while
+Telegram has an unowned message at that time (queue, and history once due).
+
 For ordinary posts, replace a native schedule only under its scoped claim and
 through the original sender. Check the stored channel, IDs, content and prior
 schedule before deleting, and require Telegram's acknowledgement for those
