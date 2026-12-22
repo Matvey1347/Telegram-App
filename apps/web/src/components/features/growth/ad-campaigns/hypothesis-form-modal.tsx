@@ -354,12 +354,7 @@ export function HypothesisFormModal({
             ) : null}
           </div>
           <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isSubmitting}
-              onClick={onClose}
-            >
+            <Button type="button" variant="secondary" disabled={isSubmitting} onClick={onClose}>
               Cancel
             </Button>
             <Button type="button" loading={isSubmitting} onClick={submit}>
