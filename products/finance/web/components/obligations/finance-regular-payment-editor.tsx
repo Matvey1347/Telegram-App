@@ -254,7 +254,9 @@ export function FinanceRegularPaymentEditor({
             <Input
               inputMode="numeric"
               value={intervalCount}
-              onChange={(event) => setIntervalCount(event.target.value)}
+              onChange={(event) => {
+                if (/^\d*$/.test(event.target.value)) setIntervalCount(event.target.value);
+              }}
             />
             <Select
               uiLocale={locale}
