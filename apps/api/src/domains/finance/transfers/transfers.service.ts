@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueDatedMoney } from '../../../common/value-dated-money';
@@ -14,6 +18,10 @@ import {
   withWorkspaceMemberAvatar,
   type WorkspaceMemberAvatarSource,
 } from '../../../common/workspace-member-presentation';
+import {
+  isCalendarDate,
+  transactionDateFilter,
+} from '../transactions/transaction-date-filter';
 import { lockAccountCurrency } from '../accounts/account-currency-lock';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
@@ -120,14 +128,17 @@ export class TransfersService {
     const workspaceId = access.workspaceId;
     const where: Prisma.TransferWhereInput = { workspaceId, deletedAt: null };
     if (query.assignedMemberId) where.assignedMemberId = query.assignedMemberId;
-    if (query.dateFrom || query.dateTo) {
-      where.date = {};
-      if (query.dateFrom) where.date.gte = new Date(query.dateFrom);
-      if (query.dateTo) {
-        const end = new Date(query.dateTo);
-        end.setHours(23, 59, 59, 999);
-        where.date.lte = end;
+    const { dateFrom, dateTo } = query;
+    if (dateFrom || dateTo) {
+      let zone = 'UTC';
+      if (isCalendarDate(dateFrom) || isCalendarDate(dateTo)) {
+        const workspace = await this.prisma.workspace.findUnique({
+          where: { id: workspaceId },
+          select: { timezone: true },
+        });
+        zone = workspace?.timezone ?? 'UTC';
       }
+      where.date = transactionDateFilter<'Transfer'>(dateFrom, dateTo, zone);
     }
     if (query.accountId) {
       where.OR = [
@@ -283,51 +294,81 @@ export class TransfersService {
               dto.assignedMemberId,
             )
           ).assignedMemberId;
-    const fromAccountId = dto.fromAccountId ?? existing.fromAccountId;
-    const toAccountId = dto.toAccountId ?? existing.toAccountId;
-    const [from, to] = await Promise.all([
-      this.prisma.account.findFirst({
-        where: { id: fromAccountId, workspaceId },
-      }),
-      this.prisma.account.findFirst({
-        where: { id: toAccountId, workspaceId },
-      }),
-    ]);
-    if (!from || !to) throw new NotFoundException('Account not found');
-    const fromAmount = dto.fromAmount ?? Number(existing.fromAmount);
-    const toAmount = dto.toAmount ?? Number(existing.toAmount);
-    const transferDate = dto.date ? new Date(dto.date) : existing.date;
-    const bestRates = await this.bestTransferRates(workspaceId);
-    const calc = this.calc(
-      fromAmount,
-      toAmount,
-      from.currency,
-      to.currency,
-      bestRates,
-    );
-    return this.prisma.$transaction(async (tx) => {
-      await lockAccountCurrency(tx, [from, to]);
-      return tx.transfer.update({
-      where: { id },
-      data: {
-        ...dto,
-        date: dto.date ? transferDate : undefined,
+    const moneyChanged =
+      dto.fromAccountId !== undefined ||
+      dto.toAccountId !== undefined ||
+      dto.fromAmount !== undefined ||
+      dto.toAmount !== undefined;
+    let moneyData: Prisma.TransferUncheckedUpdateManyInput = {};
+    let lockedAccounts: { id: string; currency: string }[] = [];
+    if (moneyChanged) {
+      const [from, to] = await Promise.all([
+        this.prisma.account.findFirst({
+          where: {
+            id: dto.fromAccountId ?? existing.fromAccountId,
+            workspaceId,
+          },
+        }),
+        this.prisma.account.findFirst({
+          where: { id: dto.toAccountId ?? existing.toAccountId, workspaceId },
+        }),
+      ]);
+      if (!from || !to) throw new NotFoundException('Account not found');
+      lockedAccounts = [from, to];
+      const calc = this.calc(
+        dto.fromAmount ?? Number(existing.fromAmount),
+        dto.toAmount ?? Number(existing.toAmount),
+        from.currency,
+        to.currency,
+        await this.bestTransferRates(workspaceId),
+      );
+      moneyData = {
         fromCurrency: from.currency,
         toCurrency: to.currency,
         transferLossCurrency: to.currency,
         ...calc,
-        assignedMemberId,
-      },
-      include: {
-        fromAccount: {
-          include: { assignedMember: WorkspaceService.assignedMemberInclude },
+      };
+    }
+    return this.prisma.$transaction(async (tx) => {
+      if (lockedAccounts.length) await lockAccountCurrency(tx, lockedAccounts);
+      const { count } = await tx.transfer.updateMany({
+        where: {
+          id,
+          workspaceId,
+          deletedAt: null,
+          updatedAt: existing.updatedAt,
+          fromAccountId: existing.fromAccountId,
+          toAccountId: existing.toAccountId,
+          fromAmount: existing.fromAmount,
+          toAmount: existing.toAmount,
         },
-        toAccount: {
-          include: { assignedMember: WorkspaceService.assignedMemberInclude },
+        data: {
+          ...dto,
+          date: dto.date ? new Date(dto.date) : undefined,
+          ...moneyData,
+          // A second PATCH can land in the same millisecond, even on one host.
+          updatedAt: new Date(
+            Math.max(Date.now(), existing.updatedAt.getTime() + 1),
+          ),
+          assignedMemberId,
         },
-        assignedMember: WorkspaceService.assignedMemberInclude,
-        createdByUser: WorkspaceService.createdByUserInclude,
-      },
+      });
+      if (count === 0)
+        throw new ConflictException(
+          'Transfer was changed or deleted; reload and retry',
+        );
+      return tx.transfer.findUniqueOrThrow({
+        where: { id },
+        include: {
+          fromAccount: {
+            include: { assignedMember: WorkspaceService.assignedMemberInclude },
+          },
+          toAccount: {
+            include: { assignedMember: WorkspaceService.assignedMemberInclude },
+          },
+          assignedMember: WorkspaceService.assignedMemberInclude,
+          createdByUser: WorkspaceService.createdByUserInclude,
+        },
       });
     });
   }
