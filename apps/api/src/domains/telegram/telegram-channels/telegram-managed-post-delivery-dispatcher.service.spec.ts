@@ -428,6 +428,61 @@ describe('durable publication dispatch', () => {
     );
   });
 
+  it('lets the next sender send after the publisher recorded FAILED for the refused one', async () => {
+    const test = setup();
+    const refused = { state: 'BLOCKED', retryAt: null, senderRefused: true };
+    test.journal.summarise
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // admission
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // before send
+      .mockResolvedValue(refused);
+    // Like the database: the claim fence only counts a PUBLISHING post.
+    let status = 'SCHEDULED';
+    test.prisma.telegramManagedPost.updateMany.mockImplementation(
+      async ({ data }: { data: { status?: string } }) => {
+        status = data.status ?? status;
+        return { count: 1 };
+      },
+    );
+    test.prisma.telegramManagedPost.count.mockImplementation(async () =>
+      status === 'PUBLISHING' ? 1 : 0,
+    );
+    let sends = 0;
+    test.publication.publishManagedPost.mockImplementation(async () => {
+      await assertManagedPostDeliveryActive(test.prisma as never, post.id);
+      sends += 1;
+      if (sends > 1) return { status: 'PUBLISHED' };
+      status = 'FAILED'; // the real publisher records every refusal
+      throw new Error('need administrator rights in the channel chat');
+    });
+
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(sends).toBe(2);
+    expect(test.alerts.notify).not.toHaveBeenCalled();
+  });
+
+  it('does not try the next sender when the claim was lost or the post was withdrawn', async () => {
+    const test = setup();
+    test.journal.summarise
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null })
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null })
+      .mockResolvedValue({
+        state: 'BLOCKED',
+        retryAt: null,
+        senderRefused: true,
+      });
+    test.prisma.telegramManagedPost.updateMany
+      .mockResolvedValueOnce({ count: 1 }) // claim
+      .mockResolvedValue({ count: 0 });
+    test.publication.publishManagedPost.mockRejectedValue(new Error('refused'));
+
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(1);
+  });
+
   it('stops after the last sender refuses and retries later instead of blocking forever', async () => {
     const test = setup();
     test.journal.summarise
