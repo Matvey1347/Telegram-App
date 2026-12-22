@@ -47,6 +47,15 @@ it("shows product shares, unpriced requests and spend that has no channel", () =
   expect(within(products).getByText(/^12\.5%/)).toBeVisible();
 });
 
+it("rounds the product chart exactly like the channel list", () => {
+  render(<AiSpendingBreakdown data={{
+    byProduct: [{ product: "CHANNELS", requests: 1, knownCost: "8200.005000000000", unpricedRequests: 0 }],
+    byPostingChannel: [{ requests: 1, knownCost: "8200.005000000000", unpricedRequests: 0, channelId: "c", title: "Channel", mode: "TEST" }],
+  } as AiUsageDashboard} />);
+  expect(within(screen.getByRole("region", { name: "AI spend by product" })).getAllByText("$8200.01").length).toBeGreaterThan(0);
+  expect(screen.getByText("Channel").closest("summary")).toHaveTextContent("$8200.01");
+});
+
 it("splits money on the API key from work covered by the subscription", () => {
   const { rerender } = render(<AiSpendingBreakdown data={{
     byProvider: [

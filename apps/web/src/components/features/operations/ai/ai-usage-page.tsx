@@ -23,8 +23,13 @@ export function AiUsagePage() {
   const presentation = useFilterPresentation();
   const [panelOpen, setPanelOpen] = useState(false);
   // null follows the current month, also after midnight on the first day.
-  const [chosen, setChosen] = useState<AiPeriod | null>(null);
-  const period = chosen ?? currentAiMonth();
+  const [chosen, setChosen] = useState<
+    (AiPeriod & { workspaceId: string }) | null
+  >(null);
+  const periodOf = (workspaceId: string): AiPeriod =>
+    chosen?.workspaceId === workspaceId
+      ? { from: chosen.from, to: chosen.to }
+      : currentAiMonth();
   return (
     <AiSection
       active="usage"
@@ -47,14 +52,18 @@ export function AiUsagePage() {
                 desktopOpen={panelOpen}
               >
                 <AiPeriodFilter
-                  value={period}
+                  key={context.workspaceId}
+                  value={periodOf(context.workspaceId)}
                   onApply={(next) => {
-                    setChosen(next);
+                    setChosen({ ...next, workspaceId: context.workspaceId });
                     presentation.setOpen(false);
                   }}
                 />
               </FilterSurface>
-              <AiUsageView {...context} period={period} />
+              <AiUsageView
+                {...context}
+                period={periodOf(context.workspaceId)}
+              />
             </>
           ) : (
             <AiMonthlyLimit

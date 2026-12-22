@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiConfiguration } from "@telegram-system/shared";
 import { aiKeys } from "@/lib/features/operations/ai-query-keys";
+import { authKeys } from "@/lib/query-keys";
 import { aiCost, aiDisplayMoney, aiMoney, aiPermissions } from "./ai-format";
 import { AiMonthlyLimit } from "./ai-monthly-limit";
 import { AiPeriodFilter, currentAiMonth } from "./ai-period-filter";
@@ -107,6 +108,22 @@ describe("AI spending page", () => {
     expect(from).toBe(to);
   });
 
+  it("returns to the current month in another workspace", async () => {
+    const client = wrap(<AiUsagePage />);
+    await screen.findByText("$23.76");
+    fireEvent.click(screen.getByRole("button", { name: "common.filters" }));
+    fireEvent.click(screen.getByRole("button", { name: /\d{2}\.\d{2}\.\d{4}/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Today|Сегодня)$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(mocks.usage).toHaveBeenCalledTimes(2));
+    act(() => client.setQueryData(authKeys.me(), {
+      workspace: { id: "two", access: { isOwner: true, permissionKeys: [] } },
+    }));
+    await waitFor(() =>
+      expect(mocks.usage).toHaveBeenLastCalledWith({ ...currentAiMonth(), workspaceId: "two" }),
+    );
+  });
+
   it("does not offer a period older than the kept history", () => {
     const apply = vi.fn();
     wrap(<AiPeriodFilter value={{ from: "2020-01-01", to: "2020-01-31" }} onApply={apply} />);
@@ -161,7 +178,7 @@ describe("AI monthly limit", () => {
     fireEvent.change(input, { target: { value: "120,50" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
-    expect(mocks.updateWorkspace.mock.calls[0][0]).toEqual({ monthlyBudget: "120.50" });
+    expect(mocks.updateWorkspace).toHaveBeenCalledWith("one", { monthlyBudget: "120.50" });
     expect(input).toHaveValue("120.5");
     expect(client.getQueryData(aiKeys.configuration("one"))).toEqual(saved);
     expect(mocks.configuration).toHaveBeenCalledTimes(1);
@@ -183,7 +200,7 @@ describe("AI monthly limit", () => {
     expect(screen.getByText(/AI is off/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(mocks.updateWorkspace.mock.calls[0]?.[0]).toEqual({ monthlyBudget: "10", enabled: true }),
+      expect(mocks.updateWorkspace).toHaveBeenCalledWith("one", { monthlyBudget: "10", enabled: true }),
     );
   });
 

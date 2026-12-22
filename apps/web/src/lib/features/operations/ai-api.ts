@@ -47,11 +47,26 @@ export const aiSubscriptionApi = {
     (await api.delete<AiSubscriptionLogin>(`${subscriptionUrl}/login`, inWorkspace(workspaceId))).data,
 };
 
+// Another tab can switch the stored workspace, so the limit names its own.
+const inWorkspace = (workspaceId: string) => ({ "X-Workspace-Id": workspaceId });
+
 export const aiApi = {
-  configuration: async () =>
-    (await api.get<AiConfiguration>("/operations/ai/config")).data,
-  updateWorkspace: async (body: AiWorkspaceConfigurationPatch) =>
-    (await api.patch<AiConfiguration>("/operations/ai/config", body, silentFeedbackConfig)).data,
+  configuration: async (workspaceId: string) =>
+    (
+      await api.get<AiConfiguration>("/operations/ai/config", {
+        headers: inWorkspace(workspaceId),
+      })
+    ).data,
+  updateWorkspace: async (
+    workspaceId: string,
+    body: AiWorkspaceConfigurationPatch,
+  ) =>
+    (
+      await api.patch<AiConfiguration>("/operations/ai/config", body, {
+        ...silentFeedbackConfig,
+        headers: inWorkspace(workspaceId),
+      })
+    ).data,
   usage: async (params: AiUsageFilter) =>
     (await api.get<AiUsageDashboard>("/operations/ai/usage", { params })).data,
 };

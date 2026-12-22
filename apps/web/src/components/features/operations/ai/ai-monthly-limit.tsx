@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { AiWorkspaceConfigurationPatch } from "@telegram-system/shared";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Button, Card, FormField } from "@/components/ui/primitives";
 import { aiApi } from "@/lib/features/operations/ai-api";
@@ -23,12 +24,13 @@ export function AiMonthlyLimit({
   const [draft, setDraft] = useState<string | null>(null);
   const query = useQuery({
     queryKey: aiKeys.configuration(workspaceId),
-    queryFn: aiApi.configuration,
+    queryFn: () => aiApi.configuration(workspaceId),
     enabled: !!workspaceId,
     ...aiQueryPolicy,
   });
   const save = useMutation({
-    mutationFn: aiApi.updateWorkspace,
+    mutationFn: (body: AiWorkspaceConfigurationPatch) =>
+      aiApi.updateWorkspace(workspaceId, body),
     onSuccess: (data) => {
       client.setQueryData(aiKeys.configuration(workspaceId), data);
       setDraft(null);

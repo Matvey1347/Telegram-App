@@ -85,7 +85,8 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
       <div className="space-y-3">
         <DashboardMixChart
           title={t("AI spend by product", "Расходы AI по продуктам")}
-          format={(amount) => aiDisplayMoney(amount.toFixed(12))}
+          // Nine decimals hide the binary tail of a double, so cents round as in the exact totals.
+          format={(amount) => aiDisplayMoney(amount.toFixed(9))}
           percent={percent}
           segments={Object.entries(productLabels).map(([key, [label, Icon, color]]) => {
             const row = products.find(({ product }) => product === key);

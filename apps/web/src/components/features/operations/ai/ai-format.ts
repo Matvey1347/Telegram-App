@@ -30,9 +30,6 @@ export function aiCost(
 export function aiNumber(value: string | number) {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 }
-export function aiCategory(value: string) {
-  return value.toLowerCase().replaceAll("_", " ");
-}
 export function aiPermissions(access?: {
   isOwner: boolean;
   permissionKeys: readonly string[];
