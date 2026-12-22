@@ -300,9 +300,19 @@ publication already scheduled.
 
 ## Stock top-up rule and run report (task 152)
 
-- Target stock per channel with content slots: `AUTOPILOT_STOCK_CAP` = 150 ready drafts.
-- A run generates and schedules the whole missing amount at once (39 → 150 in
-  one run), so no per-day small increments.
+- Channels with content slots default to 150 ready drafts. To change one
+  channel's target, send `POST /api/telegram-channels/{channelId}/ai-posting/settings/import`
+  with `{"schemaVersion":2,"configuration":{"autopilotStockTarget":225}}`.
+  The accepted range is 150–250 whole drafts. Set the value to 150 to restore
+  the default. The Autopilot status endpoint returns it as `targetReadyDrafts`.
+- A run attempts the whole refill (39 → 150 with the default target), using the
+  existing batches of at most 10 drafts. At a target of 225, automatic generation
+  resumes below 150 ready drafts after accounting for slots to fill.
+- A full refill to 225 budgets up to 75 additional draft attempts for the
+  configured channel with the same starting stock and vacant slots. Each run
+  reads the target once with the existing lease lookup. A 100-channel workspace
+  incurs the extra generation only for channels whose targets are raised and
+  are due for a refill.
 - Restart threshold (hysteresis): generation starts again only when ready stock
   drops below `floor(target × 2/3)` (100 for a 150 target;
   `autopilotRestartThreshold`). Between 100 and 150 runs only place existing
@@ -315,4 +325,4 @@ publication already scheduled.
   planning. Money is rounded to cents; non-zero amounts below a cent show `<$0.01`.
 - A tick that processes several channels of one workspace sends one combined report (totals + one expandable quote with per-channel details).
 
-Прерванное пополнение (ошибка или остановка до цели 150) помечается `topUpPending` в последней сводке и продолжается следующим запуском даже выше порога перезапуска; завершённое пополнение снова запускается только ниже порога.
+Прерванное пополнение (ошибка или остановка до цели канала) помечается `topUpPending` в последней сводке и продолжается следующим запуском даже выше порога перезапуска; завершённое пополнение снова запускается только ниже порога.

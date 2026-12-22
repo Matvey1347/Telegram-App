@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TelegramPublishingCapabilities } from '@telegram-system/shared';
 import {
@@ -8,10 +12,7 @@ import {
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
-import {
-  TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
-  TelegramSourceAccessService,
-} from '@api/telegram/shared/imports/telegram-source-access.service';
+import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   TelegramChannelListQueryDto,
   TelegramChannelSelectQueryDto,
@@ -38,6 +39,10 @@ type TelegramChannelImportPolicyRow = {
   purchaseTransactionId: string | null;
 };
 import { TelegramChannelSchemaCompatibilityService } from './telegram-channel-schema-compatibility.service';
+import {
+  catalogChannelListInclude,
+  mapCatalogChannelListItem,
+} from './telegram-channel-catalog-list.mapper';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 
 @Injectable()
@@ -125,7 +130,9 @@ export class TelegramChannelCatalogService {
     const pagination = normalizePagination(query);
     const archivedAt = query.archived ? { not: null } : null;
     if (query.owned === false) {
-      throw new BadRequestException('The external channel catalog has been removed.');
+      throw new BadRequestException(
+        'The external channel catalog has been removed.',
+      );
     }
     const ownership = query.owned === true ? { some: {} } : undefined;
     const where = {
@@ -150,55 +157,7 @@ export class TelegramChannelCatalogService {
       Promise.all([
         this.prisma.telegramChannel.findMany({
           where,
-          include: {
-            ...channelSourceEvidenceSelect(workspaceId),
-            presentationIcon: true,
-            publicationScheduleAssignment: {
-              select: { id: true },
-            },
-            assignedMember: WorkspaceService.assignedMemberInclude,
-            createdByUser: WorkspaceService.createdByUserInclude,
-            adAnalyses: {
-              orderBy: { analyzedAt: 'desc' },
-              take: 1,
-              include: {
-                assignedMember: WorkspaceService.assignedMemberInclude,
-              },
-            },
-            _count: { select: { adAnalyses: true } },
-            adminLinks: {
-              select: {
-                id: true,
-                telegramUserAccountIntegrationId: true,
-              },
-            },
-            sourceAccesses: {
-              select: {
-                id: true,
-                sourceId: true,
-                sourceType: true,
-                canPostMessages: true,
-                lastCheckedAt: true,
-              },
-            },
-            audienceSnapshots: {
-              orderBy: { collectedAt: 'desc' },
-              take: 1,
-              select: {
-                collectedAt: true,
-                subscribersCount: true,
-                activeSubscribersEstimate: true,
-                viewRate: true,
-                avgViewsAdjusted: true,
-                avgReactionsAdjusted: true,
-                dataQuality: true,
-                dataQualityReason: true,
-                hasExternalTrafficAnomaly: true,
-                hasSubscriberBasePollution: true,
-                postsWindow: true,
-              },
-            },
-          },
+          include: catalogChannelListInclude(workspaceId),
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: pagination.skip,
           take: pagination.take,
@@ -218,8 +177,7 @@ export class TelegramChannelCatalogService {
     let activeCount;
     let archivedCount;
     try {
-      [channels, totalItems, activeCount, archivedCount] =
-        await loadChannels();
+      [channels, totalItems, activeCount, archivedCount] = await loadChannels();
     } catch (error) {
       if (
         !this.telegramChannelSchemaCompatibilityService.isMissingTelegramChannelSyncScopeColumn(
@@ -229,8 +187,7 @@ export class TelegramChannelCatalogService {
         throw error;
       this.telegramChannelSyncScopeColumnsAvailable = false;
       await this.telegramChannelSchemaCompatibilityService.ensureTelegramChannelSyncScopeColumnsAvailable();
-      [channels, totalItems, activeCount, archivedCount] =
-        await loadChannels();
+      [channels, totalItems, activeCount, archivedCount] = await loadChannels();
     }
 
     if (!channels.length) {
@@ -268,6 +225,7 @@ export class TelegramChannelCatalogService {
             observedPendingJoinRequests(channel),
           ]),
         ),
+        { includeAiPosting: true },
       ),
       this.telegramChannelAudienceTrendReadService.summariesForChannels(
         workspaceId,
@@ -295,153 +253,33 @@ export class TelegramChannelCatalogService {
         },
       );
 
-    const items = channels.map((channel) => {
-      const {
-        sourceAccesses,
-        audienceSnapshots,
-        adAnalyses,
-        _count,
-        presentationIcon,
-        publicationScheduleAssignment,
-        syncSourceStates,
-        statsSnapshots,
-        ...channelData
-      } = channel;
-      const audienceTrendPreview = audienceTrendByChannel.get(channel.id);
-      const snapshot = audienceSnapshots[0];
-      const systemBotAccess = sourceAccesses.find(
-        (source) =>
-          source.sourceType === 'BOT' &&
-          source.sourceId === TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
-      );
-      const reactionRate =
-        snapshot?.avgViewsAdjusted != null && snapshot.avgViewsAdjusted > 0
-          ? ((snapshot.avgReactionsAdjusted ?? 0) / snapshot.avgViewsAdjusted) *
-            100
-          : null;
-      const audience = {
-        subscribersCount:
-          snapshot?.subscribersCount ?? channel.currentSubscribersCount ?? null,
-        activeSubscribersEstimate: snapshot?.activeSubscribersEstimate ?? null,
-        paidActiveSubscribersEstimate:
-          snapshot?.activeSubscribersEstimate ?? null,
-        avgViewsAdjusted: snapshot?.avgViewsAdjusted ?? null,
-        viewRate: snapshot?.viewRate ?? null,
-        reactionRate,
-        dataQuality: snapshot?.dataQuality ?? null,
-        dataQualityReason: snapshot?.dataQualityReason ?? null,
-        dataQualityWarning: null,
-        rawViewRate: null,
-        subscriberBaseQuality: null,
-        hasExternalTrafficAnomaly: snapshot?.hasExternalTrafficAnomaly ?? false,
-        hasSubscriberBasePollution:
-          snapshot?.hasSubscriberBasePollution ?? false,
-        postsWindow: snapshot?.postsWindow ?? channel.activeSubscribersWindow,
-      };
-      const financialSummary = financialSummaryByChannel.get(channel.id) ?? {
-        acquisitionCost: 0,
-        totalSpend: 0,
-        totalAdSpend: 0,
-        campaignsCount: 0,
-        totalJoinedSubscribers: 0,
-        avgCpa: null,
-        activeSubscribersEstimate: audience.activeSubscribersEstimate,
-        paidActiveSubscribersEstimate:
-          audience.paidActiveSubscribersEstimate ?? 0,
-        activeCpa: null,
-        avgActiveRate: null,
-        avgRetention7d: null,
-        dataQuality: audience.dataQuality,
-        dataQualityReason: audience.dataQualityReason,
-        dataQualityWarning: null,
-        hasExternalTrafficAnomaly: audience.hasExternalTrafficAnomaly,
-        hasSubscriberBasePollution: audience.hasSubscriberBasePollution,
-        kpiStatus: 'unknown' as const,
-        kpiLabel: '-',
-      };
-      const trafficAttribution = trafficAttributionByChannel.get(channel.id);
-      const channelTrafficAttribution = trafficAttribution
-        ? {
-            ...trafficAttribution,
-            // The compact card and its source totals must describe the same
-            // rolling period. Do not substitute a lifetime first-observed
-            // comparison here: channels older than 30 days would otherwise
-            // show their entire history.
-            observedAudience: audienceTrendPreview?.trend ?? null,
-          }
-        : null;
-
-      return {
-        ...channelData,
-        sourceHealth: buildChannelSourceHealth({
-          ...channel,
-          syncSourceStates,
-          statsSnapshots,
-          audienceSnapshots,
-        }),
-        presentationIconPresentation: iconToResolvedEmoji(presentationIcon),
-        timePosts: timePostsByChannel.get(channel.id) ?? [],
-        preview: {
-          audience,
-          audienceTrend: audienceTrendPreview?.trend ?? null,
-          hasPublicationSchedule: Boolean(publicationScheduleAssignment),
-          sourcesCount: sourceAccesses.length || channel.adminLinks.length,
-          canPostMessages: sourceAccesses.some(
-            (source) => source.canPostMessages,
-          ),
-          systemBotConnection: {
-            connected: Boolean(systemBotAccess?.canPostMessages),
-            status: systemBotAccess
-              ? systemBotAccess.canPostMessages
-                ? ('CONNECTED' as const)
-                : ('NOT_CONNECTED' as const)
-              : ('UNVERIFIED' as const),
-            botUsername:
-              this.telegramSystemBotConfig.productionUsername?.replace(
-                /^@/,
-                '',
-              ) ?? null,
-            lastCheckedAt:
-              systemBotAccess?.lastCheckedAt?.toISOString() ?? null,
-            requiredPermission: 'POST_MESSAGES' as const,
-          },
-          adAnalysis: {
-            latest: adAnalyses[0] ?? null,
-            historyCount: _count.adAnalyses,
-            metrics: adAnalyses[0]
-              ? {
-                  avgViews: adAnalyses[0].avgViews,
-                  avgReactions: adAnalyses[0].avgReactions,
-                  avgForwards: adAnalyses[0].avgForwards,
-                  postsCount: adAnalyses[0].postsCount,
-                  cpm: adAnalyses[0].cpm,
-                }
-              : undefined,
-          },
-          financialSummary,
-          trafficAttribution: channelTrafficAttribution,
-          bookingSchedule: bookingSummaryByChannel.get(channel.id) ?? {
-            futureScheduledTotal: 0,
-            draftTotal: 0,
-            pendingJoinRequests: observedPendingJoinRequests(channel),
-            lastScheduledAt: null,
-            nextAvailableDate: null,
-            bookedThroughDate: null,
-          },
-        },
-      };
-    });
+    const items = channels.map((channel) =>
+      mapCatalogChannelListItem(channel, {
+        audienceTrend: audienceTrendByChannel.get(channel.id),
+        financialSummary: financialSummaryByChannel.get(channel.id),
+        trafficAttribution: trafficAttributionByChannel.get(channel.id),
+        bookingSummary: bookingSummaryByChannel.get(channel.id),
+        timePosts: timePostsByChannel.get(channel.id),
+        systemBotUsername: this.telegramSystemBotConfig.productionUsername,
+      }),
+    );
     const displayCards = query.displayCurrency
       ? await this.telegramChannelFinancialReadService.displayCards(
-          workspaceId, query.displayCurrency, channels.map((channel) => ({
-            assetEconomics: financialSummaryByChannel.get(channel.id)?.assetEconomics,
+          workspaceId,
+          query.displayCurrency,
+          channels.map((channel) => ({
+            assetEconomics: financialSummaryByChannel.get(channel.id)
+              ?.assetEconomics,
             adBaseCpm: channel.adBaseCpm,
             adBaseCurrency: channel.adBaseCurrency,
           })),
         )
       : undefined;
     const displayedItems = displayCards
-      ? items.map((item, index) => ({ ...item, preview: { ...item.preview, ...displayCards[index] } }))
+      ? items.map((item, index) => ({
+          ...item,
+          preview: { ...item.preview, ...displayCards[index] },
+        }))
       : items;
     return {
       ...createPaginatedResponse(displayedItems, totalItems, pagination),
@@ -515,7 +353,14 @@ export class TelegramChannelCatalogService {
           telegramChatId: channel.telegramChatId ?? undefined,
           photoUrl: channel.photoUrl ?? undefined,
           presentationIconPresentation: iconToResolvedEmoji(presentationIcon),
-          avatarPresentation: channel.photoUrl ? { type: 'image' as const, id: channel.id, url: channel.photoUrl, name: channel.title } : null,
+          avatarPresentation: channel.photoUrl
+            ? {
+                type: 'image' as const,
+                id: channel.id,
+                url: channel.photoUrl,
+                name: channel.title,
+              }
+            : null,
           currentSubscribersCount: channel.currentSubscribersCount ?? undefined,
           timePosts: timePostsByChannel.get(channel.id) ?? [],
           canPostMessages: Boolean(publishingCapabilities.source),

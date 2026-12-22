@@ -3,7 +3,7 @@ id: 9306
 title: CRM контракт: analytics types (STRUCT-07)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10370
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-07

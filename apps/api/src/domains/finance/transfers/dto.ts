@@ -5,6 +5,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Length,
   Matches,
   Min,
 } from 'class-validator';
@@ -18,6 +19,7 @@ export class CreateTransferDto {
   @Type(() => Number) @IsNumber() @Min(0) toAmount!: number;
   @IsDateString() date!: string;
   @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() @Length(8, 128) idempotencyKey?: string;
 }
 export class UpdateTransferDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;

@@ -12,6 +12,7 @@ import {
   TelegramSourceType,
   TelegramUserAccountStatus,
 } from '@prisma/client';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
@@ -93,6 +94,7 @@ export class TelegramUserAccountsService {
     ),
     private readonly runtimeNotifier: TelegramAccountRuntimeNotifier = new TelegramAccountRuntimeNotifier(),
     private readonly avatarEmojis?: ChannelAvatarEmojiProcessorService,
+    private readonly accessRefresh: ResponseCacheService = new ResponseCacheService(),
   ) {}
 
   private async updateLoginState(
@@ -191,6 +193,30 @@ export class TelegramUserAccountsService {
     });
     if (!account)
       throw new NotFoundException('Telegram user account not found');
+    if (account.isActive && account.status === TelegramUserAccountStatus.connected) {
+      // Coalesce modal opens and focus refetches, including during Telegram outages.
+      await this.accessRefresh.getOrSet(`mtproto-role-refresh:${workspaceId}:${id}`, 5 * 60_000, async () => {
+        const channels = await this.prisma.telegramChannel.findMany({
+          where: { workspaceId, isActive: true },
+          select: { id: true },
+        });
+        if (!channels.length) return;
+        try {
+          const result = await syncTelegramUserAccountDialogs(
+            {
+              prisma: this.prisma,
+              mtprotoClient: this.mtprotoClient,
+              encryptionService: this.encryptionService,
+              sourceAccessService: this.sourceAccessService,
+            },
+            workspaceId, id, undefined, channels.map((channel) => channel.id),
+          );
+          if (result.success) notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
+        } catch {
+          this.logger.warn('Telegram role refresh failed, retaining cached access');
+        }
+      });
+    }
     return this.sourceAccessService.channelsForSource(
       workspaceId,
       id,

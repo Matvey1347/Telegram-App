@@ -35,6 +35,20 @@ describe('TelegramMtprotoClient import resolution', () => {
       .mockResolvedValue(null as never);
   });
 
+  it('reads the acknowledged photo by exact ID and preserves raw entity flags', async () => {
+    const channel = { telegramChatId: '42' };
+    const peer = {};
+    jest.spyOn(client, 'resolveStoredChannel').mockResolvedValue({ entity: peer } as never);
+    const quote = new Api.MessageEntityBlockquote({ offset: 0, length: 5, collapsed: true });
+    fakeClient.getMessages.mockResolvedValue([
+      { id: 11, media: new Api.MessageMediaPhoto({}), message: 'Hello', entities: [quote] },
+    ]);
+    await expect(client.getPublishedPhotoCaption({
+      apiId: '1', apiHash: 'test', session: 'test', channel, messageId: '11',
+    })).resolves.toEqual({ text: 'Hello', entities: [quote] });
+    expect(fakeClient.getMessages.mock.calls).toEqual([[peer, { ids: [11] }]]);
+  });
+
   it('re-resolves the same channel after an explicit invalid peer rejection during deletion', async () => {
     const channel = { telegramChatId: '42', telegramAccessHash: '5' };
     const first = new Api.InputPeerChannel({ channelId: returnBigInt('42'), accessHash: returnBigInt('5') });

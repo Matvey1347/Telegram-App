@@ -1,3 +1,4 @@
+import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import {
   TelegramManagedPostRemoteStatus,
   type TelegramChannel,
@@ -19,6 +20,11 @@ import {
   includeReplyMarkupInBotDelivery,
   type TelegramBotDeliveryOperation,
 } from './telegram-managed-post-bot-delivery';
+import { sendBotPhotoWithEmoji } from './telegram-managed-post-bot-photo-emoji';
+import {
+  assertManagedPostDeliveryActive,
+  managedPostDeliveryContext,
+} from './telegram-managed-post-delivery-context';
 import { telegramBotMediaDelivery } from './telegram-managed-post-media-delivery';
 import { managedPostPublicationProjectionWhere } from './telegram-managed-post-native-replacement';
 import type { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
@@ -29,7 +35,10 @@ import type {
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 interface PublisherBotInput {
-  prisma: Pick<PrismaService, 'telegramManagedPost'>;
+  prisma: Pick<
+    PrismaService,
+    'telegramManagedPost' | 'channelAvatarEmojiAsset'
+  >;
   channelAccess: Pick<
     TelegramChannelAccessService,
     'botTokenForSource' | 'botChatId'
@@ -55,6 +64,7 @@ interface PublisherBotInput {
   >;
   hasAcknowledgedActor: boolean;
   isOperatorRequest: boolean;
+  repairOrganicPhotoEmoji?: boolean;
 }
 
 export async function publishManagedPostViaBot({
@@ -72,7 +82,8 @@ export async function publishManagedPostViaBot({
   render: { richHtml, captionHtml, followupHtmlParts, textHtmlParts },
   hasAcknowledgedActor,
   isOperatorRequest,
-}: PublisherBotInput): Promise<string[]> {
+  repairOrganicPhotoEmoji,
+}: PublisherBotInput) {
   const token = await channelAccess.botTokenForSource(
     workspaceId,
     source.sourceId,
@@ -173,7 +184,20 @@ export async function publishManagedPostViaBot({
       (count, operation) => count + operation.expectedMessageCount,
       0,
     );
-  return deliverTelegramManagedPostViaBot({
+  const trackPhotoEmoji = Boolean(
+    repairOrganicPhotoEmoji &&
+    operations[0]?.method === 'sendPhoto' &&
+    captionHtml.includes('<tg-emoji '),
+  );
+  // ACK reuse bypasses the transport callback. Recheck the exact photo after
+  // publication when this invocation did not observe the original response.
+  let needsEmojiRepair = true;
+  // Keep the accepted caption in the journal so normalization cannot
+  // invalidate operations that already have a durable identity.
+  const repairCaptionHtml = trackPhotoEmoji
+    ? await normalizeChannelAvatarEmojiAlt(prisma, captionHtml)
+    : captionHtml;
+  const messageIds = await deliverTelegramManagedPostViaBot({
     operations,
     executeOperation: (operation, ordinal) =>
       sendOperation(
@@ -182,7 +206,32 @@ export async function publishManagedPostViaBot({
           method: operation.method,
           body: { chat_id: chatId, ...operation.body },
         },
-        () => call(operation.method, operation.body),
+        async () => {
+          if (!trackPhotoEmoji || operation.method !== 'sendPhoto')
+            return call(operation.method, operation.body);
+
+          const caption = toBotFormattedText(repairCaptionHtml);
+          const signal = managedPostDeliveryContext.getStore()?.signal;
+          signal?.throwIfAborted();
+          const result = await sendBotPhotoWithEmoji(
+            {
+              ...operation.body,
+              caption: caption.text,
+              caption_entities: caption.entities,
+            },
+            (body) =>
+              botApi.call(
+                token,
+                'sendPhoto',
+                { chat_id: chatId, ...body },
+                'POST',
+                signal,
+              ),
+            () => assertManagedPostDeliveryActive(prisma, post.id),
+          );
+          needsEmojiRepair = result.needsEmojiRepair;
+          return result.ack;
+        },
         (result) => operation.messageIds(result),
       ),
     journaledMessageIds,
@@ -212,4 +261,10 @@ export async function publishManagedPostViaBot({
         }
       : {}),
   });
+  return {
+    messageIds,
+    needsEmojiRepair,
+    captionHtml: repairCaptionHtml,
+    verifyPhotoCaption: trackPhotoEmoji,
+  };
 }

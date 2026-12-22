@@ -1,4 +1,5 @@
 import { isUnletteredPostcard, matchesEmbeddedPostcardGreeting, postcardImageSize, postcardReviewInstruction, usesEmbeddedPostcardGreeting, type PostcardLettering } from './telegram-ai-posting-postcard';
+import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { BadGatewayException, HttpException, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
@@ -106,6 +107,7 @@ type ImageRequest = {
   watermarkY?: number;
   watermarkOpacityPercent?: number;
   watermarkGlass?: boolean;
+  watermarkLook?: string;
   mode?: 'MANUAL' | 'AUTOMATIC';
   aiPosting?: {
     channelId: string;
@@ -159,13 +161,14 @@ export class TelegramAiPostingImageService {
   ) {}
 
   async renderBotWatermark(url: string, avatarUrl: string | null | undefined, settings: {
-    size: number; opacity: number; x: number; y: number; glass?: boolean;
+    size: number; opacity: number; x: number; y: number; glass?: boolean; look?: string;
   }) {
     const avatar = await this.prepareChannelAvatar(avatarUrl);
     if (!avatar) throw new BadGatewayException('AI_POSTING_IMAGE_AVATAR_UNAVAILABLE');
     const original = await this.sources.downloadImage(url);
     const bytes = await addTelegramAiPostingAvatarWatermark(
       original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
+      normalizeTelegramAiPostingWatermarkLook(settings.look),
     );
     const [result] = await this.media.persistImageBytes([{ bytes }]);
     const imageUrl = normalizedPersistedImageUrl(result);
@@ -178,13 +181,14 @@ export class TelegramAiPostingImageService {
    * downscaled, so what the owner sees is what Telegram shows.
    */
   async renderWatermarkPreview(url: string, avatarUrl: string | null | undefined, settings: {
-    size: number; opacity: number; x: number; y: number; glass?: boolean;
+    size: number; opacity: number; x: number; y: number; glass?: boolean; look?: string;
   }) {
     const avatar = await this.prepareChannelAvatar(avatarUrl);
     if (!avatar) throw new BadGatewayException('AI_POSTING_IMAGE_AVATAR_UNAVAILABLE');
     const original = await this.sources.downloadImage(url);
     const full = await addTelegramAiPostingAvatarWatermark(
       original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
+      normalizeTelegramAiPostingWatermarkLook(settings.look),
     );
     const small = await sharp(full).resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
     return `data:image/jpeg;base64,${small.toString('base64')}`;

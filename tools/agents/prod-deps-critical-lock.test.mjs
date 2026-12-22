@@ -35,3 +35,17 @@ test('multer stays at or above the patched 2.2.0 in the lockfile', () => {
   assert.ok(versions.length > 0, 'multer missing from lockfile');
   for (const v of versions) assert.ok(gte(parse(v), parse('2.2.0')), `multer@${v} is below 2.2.0`);
 });
+
+// Task 353 (security-02, slice 1): dev-only critical GHSA. handlebars < 4.7.10 (GHSA-8r5x-fm3f-whwj,
+// GHSA-p8wg-vrv2-v86f, via ts-jest) and vite < 7.3.8 (GHSA-p4f5-76q4-ffq7, via vitest) are pinned
+// by root pnpm overrides. tinypool (GHSA-5gmw-xhrv-c9v3) needs vitest 4 and is a later slice.
+for (const [name, min] of [
+  ['handlebars', '4.7.10'],
+  ['vite', '7.3.8'],
+]) {
+  test(`${name} stays at or above the patched ${min} in the lockfile`, () => {
+    const versions = versionsOf(name);
+    assert.ok(versions.length > 0, `${name} missing from lockfile`);
+    for (const v of versions) assert.ok(gte(parse(v), parse(min)), `${name}@${v} is below ${min}`);
+  });
+}

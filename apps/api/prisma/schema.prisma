@@ -1713,6 +1713,8 @@ model Transfer {
   description          String?
   createdByUserId      String?
   assignedMemberId     String?
+  idempotencyKey       String?   @db.VarChar(128)
+  idempotencyHash      String?   @db.VarChar(64)
   deletedAt            DateTime?
 
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -1724,6 +1726,7 @@ model Transfer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, assignedMemberId])
   @@index([workspaceId, deletedAt])
 }
@@ -1732,6 +1735,7 @@ model TelegramChannel {
   id                           String                         @id @default(cuid())
   workspaceId                  String
   title                        String
+  organicBotPublicationNotificationsEnabled Boolean @default(false)
   username                     String?
   telegramChatId               String?
   telegramAccessHash           String?
@@ -1786,6 +1790,8 @@ model TelegramChannel {
   /// Last read by the daily invite-link discovery: the durable cursor that lets
   /// a pass continue in batches across restarts.
   inviteDiscoveryCheckedAt     DateTime?
+  /// Last additional reader considered during bounded owner discovery.
+  inviteOwnerProbeAfterId      String?
   purchaseTransactionId        String?                        @unique
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
@@ -1842,6 +1848,7 @@ model TelegramChannel {
   dataSources                   TelegramChannelDataSource[]
   posts                         TelegramPost[]
   managedPosts                  TelegramManagedPost[]
+  managedPostLegacyWithdrawals  TelegramManagedPostLegacyWithdrawal[]
   managedPostRevisions          TelegramManagedPostRevision[]
   postPlannerFormats            TelegramPostPlannerFormat[]
   postPlannerSlots              TelegramPostPlannerSlot[]
@@ -2762,7 +2769,6 @@ model TelegramAdInventoryDailySnapshot {
   @@unique([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_key")
   @@index([workspaceId, date], map: "tg_ad_inv_daily_ws_date_idx")
   @@index([telegramChannelId, date], map: "tg_ad_inv_daily_channel_date_idx")
-  @@index([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_idx")
   @@index([date, eligibleSlots], map: "tg_ad_inv_daily_date_eligible_idx")
   @@index([date, bookedSlots], map: "tg_ad_inv_daily_date_booked_idx")
 }
@@ -6406,7 +6412,14 @@ model TelegramManagedPost {
   status                       TelegramManagedPostStatus               @default(DRAFT)
   scheduledAt                  DateTime?
   scheduleMode                 String?
+  /// Requires Bot API for an explicitly bot-scheduled LOCAL publication.
+  botOnlySchedule              Boolean                                 @default(false)
+  /// Prepared Bot API target held under the native cancellation claim.
+  botApiConversionIntent      Json?
   publishedAt                  DateTime?
+  organicBotPublicationReportDueAt DateTime?
+  organicBotPublicationAcceptedSlot DateTime?
+  organicBotPublicationReportAttempts Int @default(0)
   deleteAfterHours             Int?
   deleteAt                     DateTime?
   telegramScheduledMessageIds  String[]                                @default([])
@@ -6424,6 +6437,8 @@ model TelegramManagedPost {
   sourceWasPremium             Boolean?
   captionLengthMaxUsed         Int?
   messageLengthMaxUsed         Int?
+  /// Links the prepared Rich photo to its original scheduling identity.
+  richSchedulePhotoIdentity    Json?
   publishMode                  String?
   deliveryClaimOwner           String?
   deliveryClaimExpiresAt       DateTime?
@@ -6471,6 +6486,7 @@ model TelegramManagedPost {
   plannerSlot             TelegramPostPlannerSlot?               @relation(fields: [plannerSlotId], references: [id], onDelete: SetNull)
   scheduleAdmission       TelegramManagedPostScheduleAdmission?
   nativeRecovery          TelegramManagedPostNativeRecovery?
+  legacyWithdrawal        TelegramManagedPostLegacyWithdrawal?
   sendOperations          TelegramManagedPostSendOperation[]
   revisions               TelegramManagedPostRevision[]
   adSalePlacements        TelegramAdSalePlacement[]              @relation("TelegramAdPlacementManagedPost")
@@ -6503,6 +6519,7 @@ model TelegramManagedPost {
   // for the same reason.
   @@index([status, scheduledAt])
   @@index([status, deliveryNextAttemptAt])
+  // The pending organic bot report partial index is defined in SQL.
   @@index([deliveryClaimExpiresAt])
   @@index([aiPostingReviewStatus, scheduledAt])
   @@index([status, deleteAt])
@@ -6539,6 +6556,19 @@ model TelegramManagedPostScheduleAdmission {
   post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Restrict)
 
   @@unique([workspaceId, channelId, scheduledAt, payloadHash], map: "TelegramManagedPostScheduleAdmission_identity_key")
+}
+
+model TelegramManagedPostLegacyWithdrawal {
+  postId        String  @id
+  managedPostId String? @unique
+  channelId     String
+  owner         String
+  evidence      Json
+
+  post    TelegramManagedPost? @relation(fields: [managedPostId], references: [id], onDelete: SetNull)
+  channel TelegramChannel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
 }
 
 model TelegramManagedPostNativeRecovery {
@@ -6579,6 +6609,7 @@ model TelegramManagedPostSendOperation {
   relayStartedAt    DateTime?
   relayPostRevision DateTime?
   confirmedAt       DateTime?
+  telegramPublishedAt DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
