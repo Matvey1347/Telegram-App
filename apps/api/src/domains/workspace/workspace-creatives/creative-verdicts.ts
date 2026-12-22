@@ -5,7 +5,7 @@ import {
   evaluateCreativeFromCampaigns,
   type CreativeVerdict,
 } from '../../growth/creative-performance';
-import { creativeBottleneck, type BottleneckResult } from '../../growth/campaign-bottleneck';
+import { creativeBottleneck, retentionShare, type BottleneckResult } from '../../growth/campaign-bottleneck';
 import { retainedAfterAdmission } from '../../growth/campaign-funnel';
 
 export type CreativePerformance = {
@@ -79,7 +79,7 @@ export async function creativeVerdicts(
       cost: Number(row.price),
       currency: row.currency,
       views: row.sourcePostViews ?? null,
-      retention7d: row.retention7d ?? null,
+      retention7d: retentionShare(row.retention7d),
       requests: counts.pending,
       subscribers: retainedAfterAdmission({ estimatedActive: null, joined }),
     });

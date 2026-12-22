@@ -23,6 +23,7 @@ it.each([false, true])('values detail amounts on the placement date (invite wind
       adCampaignInviteLinkWindow: {
         findMany: async () => windowed ? [{ inviteLinkId: 'invite', joinedCount: 6, pendingCount: 0 }] : [],
       },
+      telegramInviteLinkMember: { findMany: async () => [] },
       $queryRaw: queryRaw,
     } as never,
     { hasCampaignPromoStorage: async () => true } as never,
