@@ -705,6 +705,7 @@ export class TelegramMtprotoClient {
     expectedTelegramUserId?: string;
     cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
+    timeoutMs?: number;
   }): Promise<TelegramScheduledMessage[]> {
     return this.publicationTransport.getScheduledHistory(params);
   }
