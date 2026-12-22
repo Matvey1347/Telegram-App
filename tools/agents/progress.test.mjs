@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -134,17 +134,39 @@ test("the published site is refreshed at most once per hour", (t) => {
   utimesSync(stamp, ago, ago);
   // A separate process: the snapshot directory is resolved at import, so it must see this HOME.
   const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
-  const run = () => spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish"], { encoding: "utf8", env }).stderr;
+  const run = (...flags) => spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish", ...flags], { encoding: "utf8", env }).stderr;
   // The stored main SHA is missing, so main counts as moved: that no longer shortens the interval.
   assert.match(run(), /throttled/);
-  // A failed --force inside that hour is still retried after 15 minutes.
+  // --force skips the "unchanged" check only, never the hour or the retry gap.
+  assert.match(run("--force"), /throttled/);
+  // A failure is retried after 15 minutes, also inside the hour of the last success.
   writeFileSync(join(dir, "site-publication.json"), JSON.stringify({ pending: { reason: "deploy-failed" } }));
   const attempt = join(dir, "site-last-attempt");
   writeFileSync(attempt, "x");
-  assert.match(run(), /throttled/);
+  utimesSync(attempt, new Date(Date.now() - 10 * 60_000), new Date(Date.now() - 10 * 60_000));
+  assert.match(run("--force"), /throttled/);
   const earlier = new Date(Date.now() - 20 * 60_000);
   utimesSync(attempt, earlier, earlier);
   assert.match(run(), /site: published/);
+});
+
+test("concurrent publications deploy once, also over a stale lock", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-race-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const publisher = join(dir, "slow-host.mjs"), calls = join(dir, "calls");
+  writeFileSync(publisher, `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(calls)}, "1\\n");
+await new Promise((r) => setTimeout(r, 1500));
+`);
+  const lock = join(dir, "site-publish.lock");
+  writeFileSync(lock, "dead");
+  utimesSync(lock, new Date(0), new Date(0));
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), PROGRESS_PUBLISH_SCRIPT: publisher, PROGRESS_PUBLISH_SECRET: "fixture" };
+  const run = () => new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "publish"], { env }, (_error, _out, stderr) => done(stderr)));
+  const results = await Promise.all([run(), run(), run(), run()]);
+  assert.equal(results.filter((r) => /site: published/.test(r)).length, 1, results.join("---"));
+  assert.equal(readFileSync(calls, "utf8"), "1\n");
+  assert.equal(existsSync(lock), false);
 });
 
 test("origin defaults to owner and rejects unknown values", () => {

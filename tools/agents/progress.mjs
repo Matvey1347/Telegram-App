@@ -307,11 +307,28 @@ export function siteSignature({ tasks, spend, merges = [] }) {
   ]);
 }
 
+// Atomic single-flight lock ("wx" fails if the file exists). A lock older than 10
+// minutes is left by a dead process: the rename lets only one caller remove it.
+function acquireLock(lock) {
+  const create = () => {
+    try { writeFileSync(lock, String(process.pid), { flag: "wx" }); return true; }
+    catch (e) { if (e.code === "EEXIST") return false; throw e; }
+  };
+  if (create()) return true;
+  try {
+    if (Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return false;
+    const stale = `${lock}.${process.pid}`;
+    renameSync(lock, stale);
+    unlinkSync(stale);
+  } catch { return false; }
+  return create();
+}
+
 // Event-driven site refresh: fresh limits and spend, one snapshot, one deploy.
 // Called by delegate.mjs, the coordinator and the watcher. The published snapshot is
 // saved at most once per hour (owner decision, task 114); a failed publication retries
-// after 15 minutes, local builds keep a 15-minute gap, --force shortens to 5 minutes.
-// Single-flight, so bursts cost one deploy.
+// after 15 minutes, local builds keep a 15-minute gap. --force only skips the
+// "unchanged" check. Single-flight, so bursts cost one deploy.
 export function publishNow({ tasks = null, minGapMs, force = false, deploy = true, snapshot = null, sha = null } = {}) {
   if (deploy && !isPublisherCheckout(ROOT)) return "not-publisher";
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
@@ -321,15 +338,15 @@ export function publishNow({ tasks = null, minGapMs, force = false, deploy = tru
   const shaStamp = join(dir, "site-last-main-sha");
   sha ??= mainSha();
   const mainMoved = !!sha && (!existsSync(shaStamp) || readFileSync(shaStamp, "utf8") !== sha);
-  const previous = readPublication(dir);
-  const attempt = join(dir, "site-last-attempt");
-  const gapOf = (usual) => Math.min(minGapMs ?? usual * 60_000, force ? 5 * 60_000 : Infinity);
-  const recent = (file, gap) => gap > 0 && existsSync(file) && Date.now() - statSync(file).mtimeMs < gap;
-  // A pending failure is paced by its last attempt only, also inside the hour (--force).
-  if ((!(deploy && previous.pending) && recent(stamp, gapOf(deploy ? 60 : 15))) || (deploy && recent(attempt, gapOf(15)))) return "throttled";
-  if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
-  writeFileSync(lock, String(process.pid));
+  if (!acquireLock(lock)) return "busy";
   try {
+    // Read under the lock: a finished publication must not be seen as older than it is.
+    const previous = readPublication(dir);
+    const attempt = join(dir, "site-last-attempt");
+    const gapOf = (usual) => minGapMs ?? usual * 60_000;
+    const recent = (file, gap) => gap > 0 && existsSync(file) && Date.now() - statSync(file).mtimeMs < gap;
+    // A pending failure is paced by its last attempt only, also inside the hour.
+    if ((!(deploy && previous.pending) && recent(stamp, gapOf(deploy ? 60 : 15))) || (deploy && recent(attempt, gapOf(15)))) return "throttled";
     if (!snapshot) {
       tasks ??= loadMainTasks(sha || TASKS_REF());
       const state = collect({ tasks, config: readConfig() });
