@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AiAgentsPage, AiLimitsPage } from "./ai-section-pages";
+import { AiAgentsPage } from "./agents/ai-agents-page";
+import { AiLimitsPage } from "./ai-section-pages";
 import { AiUsagePage } from "./ai-usage-page";
 
 const replace = vi.fn();
@@ -32,9 +33,6 @@ vi.mock("@/lib/api", () => ({
     ),
   },
 }));
-vi.mock("./content-agent-panel", () => ({
-  ContentAgentPanel: () => <p>content-panel</p>,
-}));
 
 const wrap = (node: React.ReactNode) =>
   render(
@@ -60,9 +58,11 @@ describe("AI section", () => {
     expect(screen.getByRole("link", { name: "Spending" })).not.toHaveAttribute("aria-current");
   });
 
-  it("opens the agents tab with operations.manageAi alone", async () => {
+  it("has no plan or draft forms on the agents tab", async () => {
     wrap(<AiAgentsPage />);
-    expect(await screen.findByText("content-panel")).toBeTruthy();
+    expect(await screen.findByText("No agents yet.")).toBeVisible();
+    for (const role of ["textbox", "combobox", "checkbox", "button"])
+      expect(screen.queryByRole(role)).toBeNull();
   });
 
   it("sends a manage-only user from Spending to Limits", async () => {
