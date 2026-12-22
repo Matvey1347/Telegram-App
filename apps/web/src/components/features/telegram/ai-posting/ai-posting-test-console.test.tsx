@@ -126,7 +126,7 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     fireEvent.change(
-      screen.getByRole("spinbutton", { name: "Число публикаций" }),
+      screen.getByRole("textbox", { name: "Число публикаций" }),
       {
         target: { value: "2" },
       },
@@ -153,7 +153,7 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     fireEvent.change(
-      screen.getByRole("spinbutton", { name: "Число публикаций" }),
+      screen.getByRole("textbox", { name: "Число публикаций" }),
       { target: { value: "1" } },
     );
     first.unmount();
@@ -167,8 +167,8 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     expect(
-      screen.getByRole("spinbutton", { name: "Число публикаций" }),
-    ).toHaveValue(1);
+      screen.getByRole("textbox", { name: "Число публикаций" }),
+    ).toHaveValue("1");
     fireEvent.click(
       screen.getByRole("button", { name: "Сгенерировать" }),
     );
@@ -185,7 +185,7 @@ describe("AiPostingTestConsole", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [] });
     vi.mocked(api.post).mockResolvedValue({ data: { runId: "batch-of-ten" } });
     renderWithProviders(<AiPostingTestConsole channelId="channel-ten" channelTitle="Channel" settingsReady />);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Число публикаций" }), { target: { value: "10" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Число публикаций" }), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "Сгенерировать" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       "/telegram-channels/channel-ten/ai-posting/generate/background",
