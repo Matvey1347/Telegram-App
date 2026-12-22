@@ -1,6 +1,6 @@
 import { ConflictException, HttpException, HttpStatus } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { aiSpendLimit } from '../../../common/ai-spend-limit';
+import { aiSpendLimit } from '../../../config/ai-spend-limit';
 import { DAY_MS, utcDay } from './ai-usage-read.helpers';
 
 /**
@@ -27,7 +27,10 @@ export async function assertAiSpendGuard(
     byUser >= aiSpendLimit('AI_RATE_LIMIT_PER_MINUTE_USER', 60) ||
     byWorkspace >= aiSpendLimit('AI_RATE_LIMIT_PER_MINUTE_WORKSPACE', 120)
   )
-    throw new HttpException('AI_BUDGET_RATE_LIMITED', HttpStatus.TOO_MANY_REQUESTS);
+    throw new HttpException(
+      'AI_BUDGET_RATE_LIMITED',
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
 
   const budget = aiSpendLimit('AI_DAILY_BUDGET_USER_USD', 10);
   if (input.unlimitedPosting || budget === Infinity) return;
