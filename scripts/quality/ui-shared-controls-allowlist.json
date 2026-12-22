@@ -8,9 +8,6 @@
   "apps/web/src/components/features/growth/ad-sales/ad-campaign-tracking-page.tsx": {
     "select-without-icons": 1
   },
-  "apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx": {
-    "select-without-icons": 1
-  },
   "apps/web/src/components/features/growth/ad-sales/crm/crm-chat-window.tsx": {
     "hand-rolled-overlay": 1
   },
@@ -21,9 +18,6 @@
     "select-without-icons": 1
   },
   "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-settings.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/operations/ai/content-agent-panel.tsx": {
     "select-without-icons": 1
   },
   "apps/web/src/components/features/operations/notifications/notification-panel.tsx": {
@@ -52,16 +46,6 @@
   },
   "apps/web/src/components/features/telegram/telegram/managed-post-group-publication-modals.tsx": {
     "native-number-input": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-order.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx": {
-    "native-number-input": 1,
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-invite-link-maintenance-modal.tsx": {
-    "select-without-icons": 1
   },
   "apps/web/src/components/layout/app-shell.tsx": {
     "hand-rolled-overlay": 1
