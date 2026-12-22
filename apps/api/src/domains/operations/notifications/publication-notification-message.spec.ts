@@ -74,7 +74,7 @@ describe('autopilot run report', () => {
     expect(text).toContain('Сбой автопилота');
     expect(text).toContain('Общее планирование · уточняется');
     expect(text).toContain('Расходы · уточняется');
-    expect(text).toContain('Ошибок · 1');
+    expect(text).toContain('Ошибок · 1 · причина не уточнена');
     expect(text).toContain('Расходы на неудачные попытки · уточняется');
     expect(text.some((line) => line.startsWith('Запас'))).toBe(false);
   });
@@ -176,7 +176,7 @@ describe('autopilot report failures', () => {
     );
     // A generated text over the Telegram length limit is classified as PUBLICATION_FAILED too.
     const unknownOrigin = { ...business, schedulingErrorCount: undefined };
-    expect(texts(autopilotReportLines(channel, unknownOrigin))).toContain('Ошибок · 1');
+    expect(texts(autopilotReportLines(channel, unknownOrigin))).toContain('Ошибок · 1 · причина не уточнена');
     expect(texts(autopilotCombinedReportLines([
       { channel, metrics: mixed }, { channel, metrics: withFailed('0.05', 0) },
     ]))).toEqual(expect.arrayContaining([
@@ -200,13 +200,18 @@ describe('autopilot report failures', () => {
     expect(combined).toContain(`Сохранено черновиков · 0 · +0 в расписании · ${expected}`);
   });
 
+  it('names the text length limit as the reason', () => {
+    const tooLong = { ...withFailed('0', 0), errorCodes: ['TEXT_TOO_LONG'] };
+    expect(texts(autopilotReportLines(channel, tooLong))).toContain('Ошибок · 1 · текст длиннее лимита Telegram');
+  });
+
   it('never prints an unrecognized error value', () => {
     const raw = { ...withFailed('0', 0), errorCodes: ['400: https://t.me/+secret chat 42', 'constructor'] };
     for (const lines of [
       autopilotReportLines(channel, raw),
       autopilotCombinedReportLines([{ channel, metrics: raw }, { channel, metrics: raw }]),
     ]) {
-      expect(texts(lines)).toContain('Ошибок · 1');
+      expect(texts(lines)).toContain('Ошибок · 1 · причина не уточнена');
       expect(publicationNotificationHtml(lines)).not.toMatch(/secret|chat 42|constructor|function/);
     }
   });
