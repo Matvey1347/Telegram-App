@@ -1107,7 +1107,7 @@ describe('AI Posting Autopilot channel execution', () => {
     const tooLong = make();
     tooLong.generator.generate.mockReset().mockRejectedValue(new Error('AI_POSTING_TELEGRAM_LENGTH'));
     await expect(tooLong.service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
-      errors: ['PUBLICATION_FAILED'], errorCount: 1, schedulingErrorCount: 0,
+      errors: ['TEXT_TOO_LONG'], errorCount: 1, schedulingErrorCount: 0,
     });
   });
 

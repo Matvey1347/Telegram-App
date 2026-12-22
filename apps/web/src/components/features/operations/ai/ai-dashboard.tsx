@@ -1,6 +1,7 @@
 "use client";
 import { AiSpendingBreakdown } from "./ai-spending-breakdown";
 import { useAiText } from "./ai-copy";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { AiUsageDashboard } from "@telegram-system/shared";
 import {
   CartesianGrid,
@@ -23,6 +24,11 @@ import {
 export function AiDashboard({ data }: { data: AiUsageDashboard }) {
   const t = useAiText();
   const selected = data.summary.selected;
+  const ru = useOptionalI18n()?.locale === "ru";
+  const unconfirmedText = (requests: number, known: string, held: string) =>
+    ru
+      ? `Подтверждено ${known}. Ещё до ${held} по ${requests} запросам без подтверждённой цены: провайдер мог списать эти деньги.`
+      : `Confirmed ${known}. Up to ${held} more for ${requests} requests without a confirmed price: the provider may have charged it.`;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
@@ -79,6 +85,15 @@ export function AiDashboard({ data }: { data: AiUsageDashboard }) {
             </div>
           ))}
         </dl>
+        {data.unconfirmed && data.unconfirmed.requests > 0 ? (
+          <p role="status" className="mt-4 text-sm text-amber-200">
+            {unconfirmedText(
+              data.unconfirmed.requests,
+              aiDisplayMoney(selected.knownCost),
+              aiDisplayMoney(data.unconfirmed.reservedCost),
+            )}
+          </p>
+        ) : null}
         {selected.unpricedRequests || selected.unknownUsageRequests ? (
           <p role="status" className="mt-4 text-sm text-amber-200">
             Costs are incomplete: {selected.unpricedRequests} unpriced requests;{" "}

@@ -1,3 +1,4 @@
+import type { AiPostingMode } from '@telegram-system/shared';
 import { HttpException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { telegramAiPostingImageUrlKey } from './telegram-ai-posting-image-identity';
@@ -32,7 +33,7 @@ type ImageStorageOptions = {
   watermarkLook?: string;
   watermarkX?: number;
   watermarkY?: number;
-  aiPosting?: { postingMode: 'TEST' | 'AUTOMATIC' };
+  aiPosting?: { postingMode: AiPostingMode };
 };
 
 const storageFailureCodes: Record<string, string> = {
@@ -140,7 +141,7 @@ export async function persistTelegramAiPostingImage(
         failureCode: 'AI_POSTING_IMAGE_STORAGE_FAILED',
       };
     const previewUrl =
-      input.aiPosting?.postingMode === 'TEST' && !avatar
+      isReviewedPosting(input.aiPosting?.postingMode) && !avatar
         ? persistedUrl
         : await originalPreview(
             media,
@@ -165,13 +166,17 @@ export async function persistTelegramAiPostingImage(
   }
 }
 
+/** Drafts a person reviews keep an unwatermarked preview; autopilot posts do not need one. */
+const isReviewedPosting = (mode?: AiPostingMode) =>
+  mode === 'MANUAL' || mode === 'TEST';
+
 async function originalPreview(
   media: Pick<TelegramManagedPostMediaStorageService, 'persistImageBytes'>,
-  mode: string | undefined,
+  mode: AiPostingMode | undefined,
   avatar: Buffer | null,
   bytes: Buffer,
 ): Promise<string | null> {
-  if (mode !== 'TEST' || !avatar) return null;
+  if (!isReviewedPosting(mode) || !avatar) return null;
   try {
     const [url] = await media.persistImageBytes([{ bytes }]);
     return normalizedPersistedImageUrl(url);

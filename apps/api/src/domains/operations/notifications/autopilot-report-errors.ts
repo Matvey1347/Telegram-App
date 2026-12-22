@@ -16,6 +16,7 @@ const reasons = new Map([
   ['AI_AUTOMATIC_DISABLED', 'автоматический AI недоступен'],
   ['IMAGE_GENERATION_FAILED', 'изображение не создано'],
   ['GENERATION_FAILED', 'генерация не удалась'],
+  ['TEXT_TOO_LONG', 'текст длиннее лимита Telegram'],
   ['PUBLICATION_PLAN_REQUIRED', 'нет плана публикаций'],
 ]);
 
@@ -48,6 +49,6 @@ export function autopilotErrorText(row: AutopilotReportErrors) {
       ? []
       : (row.errorCodes ?? []).flatMap((code) => reasons.get(code) ?? [])),
   ];
-  const reason = row.errorCount ? [...new Set(known)].join(', ') : '';
-  return `${autopilotErrorCountText(row)}${reason ? ` · ${reason}` : ''}`;
+  const reason = [...new Set(known)].join(', ') || 'причина не уточнена';
+  return `${autopilotErrorCountText(row)}${row.errorCount ? ` · ${reason}` : ''}`;
 }
