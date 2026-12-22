@@ -121,6 +121,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
   const {
     entries,
     entriesRef,
+    clearPending,
     upsertEntry,
     scheduleDismiss,
     dismissOperation,
@@ -361,9 +362,10 @@ export function ToastProvider({ children }: PropsWithChildren) {
     window.addEventListener(API_MUTATION_EVENT, handleMutation);
     return () => {
       window.removeEventListener(API_MUTATION_EVENT, handleMutation);
+      clearPending();
       cancelHandlersRef.current.clear();
     };
-  }, [locale, startOperation, t]);
+  }, [clearPending, locale, startOperation, t]);
 
   const items = useMemo(() => mapOperationToastItems(entries), [entries]);
 

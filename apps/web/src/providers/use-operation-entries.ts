@@ -140,19 +140,18 @@ export function useOperationEntries(locale: string) {
     [clearDismissTimer, locale, scheduleDismiss, upsertEntry],
   );
 
-  useEffect(() => {
-    const timers = dismissTimersRef.current;
-    const stored = entriesRef.current;
-    return () => {
-      timers.forEach((timer) => window.clearTimeout(timer));
-      timers.clear();
-      stored.clear();
-    };
+  const clearPending = useCallback(() => {
+    dismissTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    dismissTimersRef.current.clear();
+    entriesRef.current.clear();
   }, []);
+
+  useEffect(() => clearPending, [clearPending]);
 
   return {
     entries,
     entriesRef,
+    clearPending,
     upsertEntry,
     scheduleDismiss,
     dismissOperation,

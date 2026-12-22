@@ -18,12 +18,16 @@ it("keeps progress across loading updates and dismisses after success", () => {
   expect(result.current.entries).toHaveLength(0);
 });
 
-it("clears pending timers on unmount and keeps them across locale change", () => {
+it("clears pending timers on unmount and on clearPending (as before the extraction)", () => {
   vi.useFakeTimers();
   const { result, rerender, unmount } = renderHook(({ l }) => useOperationEntries(l), {
     initialProps: { l: "en" },
   });
   act(() => result.current.transitionOperation("a", "error", { message: "Bad" }));
+  expect(vi.getTimerCount()).toBe(1);
+  act(() => result.current.clearPending());
+  expect(vi.getTimerCount()).toBe(0);
+  act(() => result.current.transitionOperation("b", "error", { message: "Bad" }));
   rerender({ l: "ru" });
   expect(vi.getTimerCount()).toBe(1);
   unmount();
