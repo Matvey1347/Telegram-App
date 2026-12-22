@@ -55,7 +55,7 @@ export function leadAlarms(data: LeadSnapshot): LeadAlarm[] {
   if (data.clients.waiting >= MIN_WAITING)
     alarms.push({
       key: 'clients-waiting',
-      text: `Клиенты ждут ответа больше суток: ${data.clients.waiting}`,
+      text: `Клиенты ждут ответа больше суток (писали за последние 28 дней): ${data.clients.waiting}`,
     });
   const { spent, budget, month } = data.ai;
   if (budget && spent >= budget * AI_LIMIT)

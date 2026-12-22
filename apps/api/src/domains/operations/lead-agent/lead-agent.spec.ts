@@ -133,9 +133,12 @@ describe('lead agent numbers', () => {
       [],
     );
     expect(unknownNumbers('Доход вырастет на 40% до 14 000', facts)).toEqual([
-      '40',
-      '14000',
+      40, 14000,
     ]);
+    // A small count is an ordinary word, a small percentage is a claim.
+    expect(unknownNumbers('5 каналов упали на 9 %', facts)).toEqual([9]);
+    expect(unknownNumbers('Выросло на 11%', facts)).toEqual([]);
+    expect(unknownNumbers('Цена выросла на 3,4%', facts)).toEqual([3.4]);
   });
 
   it('drops lines without facts or with invented numbers', () => {
@@ -160,6 +163,39 @@ describe('lead agent numbers', () => {
       'Расходы выше дохода',
     ]);
     expect(() => parseLeadAdvice({}, facts)).toThrow('AGENT_REPLY_INVALID');
+  });
+
+  it('checks numbers in every line the owner reads', () => {
+    const facts = leadFacts(snapshot());
+    const base = { why: 'Они ждут', basedOn: ['S3'] };
+    const theory = { theory: 'Т', how: 'Две недели, 14 дней', success: 'Рост' };
+    const parse = (alarms: { key: string; text: string }[] = []) =>
+      parseLeadAdvice(
+        {
+          summary: '',
+          conclusions: [{ text: 'Вывод', basedOn: ['M1'] }],
+          decisions: [
+            { ...base, what: 'Ответить клиентам' },
+            { ...base, what: 'Вернуть 7777 просмотров' },
+          ],
+          theories: [
+            { ...theory, basedOn: ['K1'] },
+            { ...theory, theory: 'Даст 500 заявок', basedOn: ['K1'] },
+            { ...theory, how: 'Потратить 900', basedOn: ['K1'] },
+            { ...theory, success: 'Рост на 8%', basedOn: ['K1'] },
+          ],
+        },
+        facts,
+        alarms,
+      );
+    expect(parse().decisions.map(({ what }) => what)).toEqual([
+      'Ответить клиентам',
+    ]);
+    expect(parse().theories).toHaveLength(1);
+    // Numbers of an alarm are counted by code too.
+    expect(
+      parse([{ key: 'a', text: 'Канал потерял 7777' }]).decisions,
+    ).toHaveLength(2);
   });
 
   it('gives names from outside to the model as data', () => {

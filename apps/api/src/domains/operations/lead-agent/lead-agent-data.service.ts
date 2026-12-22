@@ -167,7 +167,7 @@ export class LeadAgentDataService {
               ],
             },
           ],
-          lastInboundAt: { gte: ago(7), lt: ago(1) },
+          lastInboundAt: { gte: ago(LEAD_PERIOD_DAYS), lt: ago(1) },
         },
       }),
       contacts(ago(LEAD_PERIOD_DAYS), now),

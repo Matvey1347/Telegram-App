@@ -71,13 +71,14 @@ export class LeadAgentWorker implements AgentWorker {
         },
       };
     const facts = leadFacts(snapshot);
+    const shown = weekly ? alarms : fresh;
     const advice = await context.ask({
       ...leadPrompt({
         facts,
-        alarms: weekly ? alarms : fresh,
+        alarms: shown,
         earlier: earlierIdeas(reports.slice(0, 4).map(({ report }) => report)),
       }),
-      parse: (value) => parseLeadAdvice(value, facts),
+      parse: (value) => parseLeadAdvice(value, facts, shown),
     });
     await context.assertActive();
     return {

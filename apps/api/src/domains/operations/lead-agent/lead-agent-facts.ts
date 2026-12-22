@@ -102,7 +102,7 @@ export function leadFacts(data: LeadSnapshot): LeadFact[] {
       clients.newContacts,
       clients.previousNewContacts,
     ),
-    `Ждут ответа больше суток: ${clients.waiting}`,
+    `Ждут ответа больше суток (писали за последние 28 дней): ${clients.waiting}`,
     `Просроченных задач по клиентам: ${clients.overdueTasks}`,
     `Рекламных выходов на ближайшие 14 дней: ${clients.plannedPlacements}`,
   ]);
@@ -141,14 +141,28 @@ export function leadFacts(data: LeadSnapshot): LeadFact[] {
   return facts;
 }
 
-/** Numbers in a text that none of the sources contains. Small counts are ordinary words. */
-export function unknownNumbers(text: string, sources: string[]) {
+/**
+ * Numbers in a text that none of the sources contains. Small counts and days
+ * are ordinary words («2 канала», «14 дней»), a percentage never is.
+ */
+export function unknownNumbers(text: string, sources: string[], ordinary = 10) {
   const numbers = (value: string) => {
     const joined = value.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1');
-    return [...joined.matchAll(/\d+(?:[.,]\d+)?/g)].map(([item]) =>
-      String(Number(item.replace(',', '.'))),
+    return [...joined.matchAll(/(\d+(?:[.,]\d+)?)(\s*(?:%|процент))?/gi)].map(
+      ([, item, percent]) => ({
+        value: Number(item.replace(',', '.')),
+        percent: Boolean(percent),
+      }),
     );
   };
-  const known = new Set(sources.flatMap(numbers));
-  return numbers(text).filter((item) => Number(item) > 10 && !known.has(item));
+  const all = sources.flatMap(numbers);
+  const known = new Set(all.map(({ value }) => value));
+  const percents = new Set(
+    all.filter(({ percent }) => percent).map(({ value }) => value),
+  );
+  return numbers(text)
+    .filter(({ value, percent }) =>
+      percent ? !percents.has(value) : value > ordinary && !known.has(value),
+    )
+    .map(({ value }) => value);
 }
