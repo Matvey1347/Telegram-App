@@ -59,7 +59,12 @@ export function QuickInvestmentPicker({
           {investments.isLoading ? t.loadingInvestments : t.chooseInvestment}
         </option>
         {items.map((item) => (
-          <option key={item.id} value={item.id} data-option-meta={item.currency} data-icon-emoji={item.customTypeEmoji || "📈"}>
+          <option
+            key={item.id}
+            value={item.id}
+            data-option-meta={item.currency}
+            data-icon-emoji={item.customTypeEmoji || "📈"}
+          >
             {item.name}
           </option>
         ))}
@@ -103,7 +108,8 @@ export function useQuickInvestmentContribution(botId: string) {
     attempt.current = null;
     patchInvestmentMutation(client, botId, result);
     invalidateConsumerAssetDerivations(client, botId);
-    if (!result.transaction) throw new Error("Contribution transaction missing");
+    if (!result.transaction)
+      throw new Error("Contribution transaction missing");
     return result.transaction;
   };
 }
