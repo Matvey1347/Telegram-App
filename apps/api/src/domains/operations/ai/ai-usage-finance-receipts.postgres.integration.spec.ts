@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { AiUsageFilter } from '@telegram-system/shared';
@@ -412,6 +413,92 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
       await db.telegramChannel.deleteMany({
         where: { id: { in: [first.id, second.id, foreign.id] } },
       });
+    }
+  });
+
+  it('shows ordered drafts as manual, local receipts as local and holds unconfirmed money apart', async () => {
+    const tag = `modes-${randomUUID()}`;
+    const day = new Date('2026-11-03T00:00:00.000Z');
+    const base = {
+      workspaceId,
+      day,
+      category: 'TELEGRAM_POSTING_IMAGE',
+      provider: 'openai',
+      model: tag,
+      status: 'SUCCEEDED',
+      requests: 1,
+      pricedRequests: 1,
+    };
+    const operation = {
+      workspaceId,
+      actorUserId: 'actor',
+      category: 'TELEGRAM_POSTING_IMAGE',
+      provider: 'openai',
+      model: tag,
+      mode: 'MANUAL',
+      fingerprint: 'f',
+      status: 'UNKNOWN',
+      pricingStatus: 'UNKNOWN',
+      configurationSnapshot: {},
+      pricingSnapshot: {},
+      deadlineAt: new Date(),
+      expiresAt: new Date(Date.now() + 86_400_000),
+      createdAt: day,
+    };
+    try {
+      await db.aiUsageDaily.createMany({
+        data: [
+          { ...base, aiPostingMode: 'MANUAL', knownCost: '1' },
+          {
+            ...base,
+            aiPostingMode: 'TEST',
+            aiPostingPublicationKey: 'run:0',
+            knownCost: '2',
+          },
+          { ...base, aiPostingMode: 'TEST', knownCost: '4' },
+          {
+            ...base,
+            source: 'LOCAL_SYNCED',
+            aiPostingMode: 'TEST',
+            knownCost: '8',
+          },
+        ],
+      });
+      await db.aiOperation.createMany({
+        data: [
+          { ...operation, operationId: `${tag}-1`, reservedCost: '0.25' },
+          {
+            ...operation,
+            operationId: `${tag}-2`,
+            reservedCost: '0.5',
+            status: 'RUNNING',
+            deadlineAt: new Date(0),
+          },
+          {
+            ...operation,
+            operationId: `${tag}-3`,
+            reservedCost: '9',
+            status: 'SUCCEEDED',
+            pricingStatus: 'PRICED',
+          },
+        ],
+      });
+      const date = day.toISOString().slice(0, 10);
+      const result = await dashboard({ from: date, to: date });
+      const byMode = Object.fromEntries(
+        (result.byPostingMode ?? []).map(({ mode, knownCost }) => [
+          mode,
+          Number(knownCost),
+        ]),
+      );
+      expect(byMode).toMatchObject({ MANUAL: 3, TEST: 4, LOCAL: 8 });
+      expect(result.unconfirmed).toEqual({
+        requests: 2,
+        reservedCost: '0.750000000000',
+      });
+    } finally {
+      await db.aiUsageDaily.deleteMany({ where: { model: tag } });
+      await db.aiOperation.deleteMany({ where: { model: tag } });
     }
   });
 });

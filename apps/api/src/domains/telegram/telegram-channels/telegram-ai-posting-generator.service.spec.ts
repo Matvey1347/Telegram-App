@@ -4,6 +4,7 @@ import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } fro
 import { TelegramAiPostingRunStopped } from './telegram-ai-posting-progress';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
+import { TelegramAiPostingBackgroundRunService } from './telegram-ai-posting-background-run.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
 import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
 import { telegramAiPostingEditorialSelection } from './telegram-ai-posting-editorial-selection';
@@ -428,6 +429,11 @@ describe('TelegramAiPostingGeneratorService', () => {
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
       { require: jest.fn().mockResolvedValue({}) } as never,
+      new TelegramAiPostingBackgroundRunService(
+        prisma as never,
+        service,
+        {} as never,
+      ),
     );
 
     await expect(controller.generateInBackground({ sub: 'user-1' } as never, 'channel-1', { count: 1 }))
@@ -453,6 +459,11 @@ describe('TelegramAiPostingGeneratorService', () => {
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
       { require: jest.fn().mockResolvedValue({}) } as never,
+      new TelegramAiPostingBackgroundRunService(
+        prisma as never,
+        service,
+        {} as never,
+      ),
     );
 
     await expect(controller.generateInBackground({ sub: 'user-1' } as never, 'channel-1', { count: 1 }))
@@ -494,6 +505,11 @@ describe('TelegramAiPostingGeneratorService', () => {
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
       { require: jest.fn().mockResolvedValue({}) } as never,
+      new TelegramAiPostingBackgroundRunService(
+        prisma as never,
+        service,
+        {} as never,
+      ),
     );
     const settled = new Promise<unknown>((resolve) => {
       prisma.telegramAiPostingTestRun.update.mockImplementationOnce(async (args) => {
@@ -1112,7 +1128,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(gateway.execute.mock.calls[0][0].aiPosting).toMatchObject({
       channelId: 'channel-1',
       testRunId: 'run-1',
-      postingMode: 'TEST',
+      postingMode: 'MANUAL',
       dailyBudget: null,
     });
     expect(prisma.telegramAiPostingTestRun.update).toHaveBeenCalledWith(

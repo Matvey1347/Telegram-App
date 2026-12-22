@@ -1,3 +1,4 @@
+import type { AiPostingUsageMode } from "./ai-usage";
 export type TelegramChannelAiPostingSummary = {
   autopilot: 'OFF' | 'ON' | 'REVIEW';
   newAutopilotPostsRequireBot: boolean;
@@ -44,7 +45,7 @@ export type TelegramAiPostingAnalytics = {
     unpricedOperations: number;
   }>;
   byMode: Array<{
-    mode: 'TEST' | 'AUTOMATIC' | 'OTHER';
+    mode: AiPostingUsageMode;
     knownCost: string;
     operations: number;
     unpricedOperations: number;

@@ -10,10 +10,10 @@ type PostingUsage = NonNullable<AiUsageDashboard["byPostingMode"]>[number];
 
 function postingModeRows(rows: PostingUsage[]): PostingUsage[] {
   if (!rows.length) return [];
-  return (["TEST", "AUTOMATIC", "OTHER"] as const).flatMap((mode) => {
+  return (["AUTOMATIC", "MANUAL", "LOCAL", "TEST", "OTHER"] as const).flatMap((mode) => {
     const row = rows.find((item) => item.mode === mode);
     if (row) return [row];
-    return mode === "OTHER" ? [] : [{ mode, requests: 0, knownCost: "0", unpricedRequests: 0 }];
+    return mode !== "AUTOMATIC" && mode !== "MANUAL" ? [] : [{ mode, requests: 0, knownCost: "0", unpricedRequests: 0 }];
   });
 }
 
@@ -35,7 +35,9 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
     OTHER: [t("Other AI features", "Другие функции AI"), Sparkles, "#a78bfa"],
   } as const;
   const modes = {
-    TEST: t("Testing", "Тестирование"),
+    MANUAL: t("Manual generation", "Ручная генерация"),
+    LOCAL: t("Local generation", "Локальная генерация"),
+    TEST: t("Settings checks", "Проверки настроек"),
     AUTOMATIC: t("Autopilot", "Автопилот"),
     OTHER: t("Other / unclassified", "Прочее / без режима"),
   };

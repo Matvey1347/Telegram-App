@@ -30,6 +30,7 @@ const main = (g: string[]) =>
     any() as never,
     any() as never,
     auth(g) as never,
+    { start: jest.fn().mockResolvedValue({ runId: 'run-1' }) } as never,
   );
 
 type Call = (g: string[]) => Promise<unknown>;

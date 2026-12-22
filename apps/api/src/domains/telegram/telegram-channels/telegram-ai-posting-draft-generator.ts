@@ -681,7 +681,7 @@ export async function generateTelegramAiPostingDraft(
         : {}),
       publicationIndex: input.publicationIndex,
       attempt: 1,
-      postingMode: input.mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'TEST',
+      postingMode: input.mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL',
       dailyBudget: null,
       monthlyBudget: input.aiMonthlyBudget,
     },
