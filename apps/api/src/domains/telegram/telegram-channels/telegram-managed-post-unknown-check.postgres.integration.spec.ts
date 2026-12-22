@@ -194,6 +194,6 @@ integration('Uncertain publication check horizon with PostgreSQL', () => {
         workspaceId,
         telegramChannelId: channelId,
       }),
-    ).resolves.toBe(false);
+    ).rejects.toThrow('after 24 hours');
   });
 });

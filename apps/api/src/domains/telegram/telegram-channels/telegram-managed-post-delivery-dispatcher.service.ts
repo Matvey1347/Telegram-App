@@ -18,6 +18,8 @@ import {
 const MAX_SENDER_ATTEMPTS = 4;
 
 export class ManagedPostDeliveryBlockedError extends Error {}
+/** Uncertain checks are over: only a manual check can move this post now. */
+export class ManagedPostChecksStoppedError extends ManagedPostDeliveryBlockedError {}
 
 type Post = { id: string; workspaceId: string; telegramChannelId: string };
 const DEADLINE_MS = 30_000;
@@ -121,7 +123,10 @@ export class TelegramManagedPostDeliveryDispatcherService {
     // Admission has no remote side effects. A late database result must never
     // launch a send after the caller has moved on to other deadlines.
     admission.throwIfAborted();
-    if (claimed.count !== 1) return false;
+    if (claimed.count !== 1) {
+      if (checksStopped) await this.throwIfStopped(post);
+      return false;
+    }
     // The deadline fences future remote operations. An operation already sent
     // remains STARTED/UNKNOWN in the durable journal and is NEVER blindly retried.
     void this.run(post, owner).catch(() =>
@@ -130,6 +135,15 @@ export class TelegramManagedPostDeliveryDispatcherService {
       ),
     );
     return true;
+  }
+
+  private async throwIfStopped(post: Post) {
+    const current = await this.prisma.telegramManagedPost.findFirst({
+      where: { id: post.id, workspaceId: post.workspaceId },
+      select: { status: true, deliveryNextAttemptAt: true },
+    });
+    if (current?.status === 'FAILED' && !current.deliveryNextAttemptAt)
+      throw new ManagedPostChecksStoppedError(UNKNOWN_CHECKS_STOPPED_MESSAGE);
   }
 
   /** The 429 senders a reserve may replace for this post; empty means wait. */

@@ -81,7 +81,8 @@ Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up
 to 4 hours, then every 4 hours, with a last one at 24 hours (16 in total). The
 post then stays `FAILED` with no next attempt and a message asking for a manual
-check; the due task and VP re-admission do not restart it. The post's check button
+check; the due task and VP re-admission do not restart it. VP ends the logical
+publish work as `FAILED` once no other channel of it still waits. The post's check button
 still recovers it. Regressions: dispatcher spec and
 `telegram-managed-post-unknown-check.postgres.integration.spec.ts`.
 
