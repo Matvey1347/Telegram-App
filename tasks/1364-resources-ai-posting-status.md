@@ -3,7 +3,7 @@ id: 1364
 title: Статус AI Posting в карточке канала в Ресурсах
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 1364
 depends: [1354, 1356]
 links: https://github.com/Matvey1347/Telegram-App/issues/1364

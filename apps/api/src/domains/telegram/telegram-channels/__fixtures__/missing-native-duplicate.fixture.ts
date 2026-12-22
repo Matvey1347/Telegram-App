@@ -144,9 +144,14 @@ export async function missingDuplicateFixture(
   };
   // Reads only. Any send or delete reaches an undefined method on this Proxy
   // target, is recorded and fails.
+  // The history read hands back the queue of the same resolved channel.
+  const readQueue = jest.fn(async () => telegram.queue);
   const reads = {
-    getScheduledHistory: jest.fn(async () => telegram.queue),
-    getManagedPostMessages: jest.fn(async () => telegram.history),
+    readQueue,
+    getManagedPostMessages: jest.fn(async () => ({
+      ...telegram.history,
+      scheduledQueue: await readQueue(),
+    })),
     getPublishedIdentity: jest.fn(async () => telegram.live),
     searchPublishedMessages: jest.fn(
       async (_: { query: string }) => telegram.search,
