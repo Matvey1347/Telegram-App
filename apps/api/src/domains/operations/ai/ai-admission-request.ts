@@ -20,6 +20,8 @@ export type AiExecutionRequest = {
   revisionDraft?: boolean;
   postingDraft?: boolean;
   postingReview?: boolean;
+  /** Text classification or judgement: runs on the cheap model. */
+  simple?: boolean;
   postcardReview?: boolean;
   postingImageSearch?: { domain?: string };
   postingImageSize?: '1024x1024' | '1024x1536' | '1536x1024';

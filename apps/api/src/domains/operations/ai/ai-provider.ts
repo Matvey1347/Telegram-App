@@ -1,5 +1,6 @@
 import { postingImageSearchPayload, readPostingImageSearch } from './ai-posting-image-search';
 import { Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type {
   AiCategoryConfiguration,
   AiTokenUsage,
@@ -194,6 +195,11 @@ export class AiProvider {
           },
         },
         max_output_tokens: config.maxOutputTokens,
+        // Requests with the same constant prefix land on the same prompt cache.
+        prompt_cache_key: createHash('sha256')
+          .update(JSON.stringify([config.category, schema.id, instructions ?? null]))
+          .digest('hex')
+          .slice(0, 32),
       };
       const counted = await guardedPost(
         '/input_tokens',

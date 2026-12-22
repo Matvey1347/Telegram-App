@@ -42,6 +42,11 @@ describe('FinanceAiAnalyticsService', () => {
       text: 'Hello', history: [], facts: {},
       usageContext: { workspaceId: 'workspace', telegramBotUserId: 'user', runtimeInstanceId: 'runtime' },
     });
+    const sent = JSON.parse(jest.mocked(global.fetch).mock.calls[0][1]!.body as string) as {
+      input: Array<{ content: Array<{ text: string }> }>;
+    };
+    const prompt = sent.input[0].content[0].text;
+    expect(prompt.indexOf('Finance context')).toBeLessThan(prompt.indexOf('Conversation'));
     expect(prisma.aiUsageEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         workspaceId: 'workspace', botIntegrationId: 'bot', telegramBotUserId: 'user',

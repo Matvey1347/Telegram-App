@@ -312,7 +312,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     });
     sources.collect.mockResolvedValue({
       editorialProfile: { language: 'uk' }, sourceContexts: [],
-      existingPosts: [], history: [], imageCandidates: [], sourceRefs: [],
+      existingPosts: [{ title: 'Earlier subject' }], history: [], imageCandidates: [], sourceRefs: [],
     });
     planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
     gateway.execute.mockImplementation(({ category, postingDraft }) => ({
@@ -337,6 +337,10 @@ describe('TelegramAiPostingGeneratorService', () => {
     }));
     expect(result.generated[0].text).toContain('👍 — Спокійний ритм');
     expect(result.generated[0].text).toContain('💬 — Більше змін');
+    // Rules that repeat between posts lead the prompt so they can be served from cache.
+    const prompt = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_TEXT')![0].input as string;
+    expect(prompt.indexOf('Write imageSearchQuery')).toBeGreaterThan(-1);
+    expect(prompt.indexOf('Write imageSearchQuery')).toBeLessThan(prompt.indexOf('Avoid repeating these recent'));
     const review = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_REVIEW');
     expect(review?.[0].input).toContain('two-reaction');
     expect(result.generated[0].text.length).toBeGreaterThanOrEqual(100);

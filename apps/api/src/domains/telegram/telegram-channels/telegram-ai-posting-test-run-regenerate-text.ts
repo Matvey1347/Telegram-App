@@ -174,6 +174,7 @@ export async function regenerateTestRunText(
     userId,
     workspaceId,
     category: 'TELEGRAM_POSTING_REVIEW',
+    simple: true,
     operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
     mode: 'MANUAL',
     input: `Return only JSON {"approved":boolean,"reasons":string[]}. Review this text for Telegram length, duplication and configured editorial rules. Rules: ${JSON.stringify(config).slice(0, 5000)}. Text: ${item.text}`,
