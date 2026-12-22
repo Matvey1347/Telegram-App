@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { primaryEquivalent } from '../../../common/money-math';
 import type { FinanceAccountBalances } from '@telegram-system/shared';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import {
@@ -450,7 +451,8 @@ export class AccountsService {
             type: 'income',
             amount: dto.initialBalance,
             currency,
-            amountInPrimaryCurrency: new Prisma.Decimal(dto.initialBalance).mul(
+            amountInPrimaryCurrency: primaryEquivalent(
+              dto.initialBalance,
               resolvedExchangeRateToPrimary,
             ),
             exchangeRateToPrimary: resolvedExchangeRateToPrimary,
@@ -471,7 +473,8 @@ export class AccountsService {
             transactionId: transaction.id,
             amount: dto.initialBalance,
             currency,
-            amountInPrimaryCurrency: new Prisma.Decimal(dto.initialBalance).mul(
+            amountInPrimaryCurrency: primaryEquivalent(
+              dto.initialBalance,
               resolvedExchangeRateToPrimary,
             ),
             exchangeRateToPrimary: resolvedExchangeRateToPrimary,
@@ -643,7 +646,8 @@ export class AccountsService {
               type: 'income',
               amount: initialBalance,
               currency: finalCurrency,
-              amountInPrimaryCurrency: new Prisma.Decimal(initialBalance).mul(
+              amountInPrimaryCurrency: primaryEquivalent(
+                initialBalance,
                 resolvedExchangeRateToPrimary,
               ),
               exchangeRateToPrimary: resolvedExchangeRateToPrimary,
@@ -664,7 +668,8 @@ export class AccountsService {
               transactionId: transaction.id,
               amount: initialBalance,
               currency: finalCurrency,
-              amountInPrimaryCurrency: new Prisma.Decimal(initialBalance).mul(
+              amountInPrimaryCurrency: primaryEquivalent(
+                initialBalance,
                 resolvedExchangeRateToPrimary,
               ),
               exchangeRateToPrimary: resolvedExchangeRateToPrimary,

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { primaryEquivalent } from '../../../common/money-math';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   createPaginatedResponse,
@@ -115,7 +116,7 @@ export class InvestmentsService {
   }
 
   private resolveRate(
-    rate: number | undefined,
+    rate: Prisma.Decimal.Value | undefined,
     accountCurrency: string,
     primaryCurrency: string,
   ) {
@@ -156,7 +157,8 @@ export class InvestmentsService {
       account.currency,
       workspace.primaryCurrency,
     );
-    const amountInPrimaryCurrency = new Prisma.Decimal(dto.amount).mul(
+    const amountInPrimaryCurrency = primaryEquivalent(
+      dto.amount,
       exchangeRateToPrimary,
     );
 
@@ -266,13 +268,14 @@ export class InvestmentsService {
       throw new NotFoundException('Workspace member not found');
     if (!account) throw new NotFoundException('Account not found');
 
-    const amount = dto.amount ?? Number(existing.amount);
+    const amount = dto.amount ?? existing.amount;
     const exchangeRateToPrimary = this.resolveRate(
-      dto.exchangeRateToPrimary ?? Number(existing.exchangeRateToPrimary),
+      dto.exchangeRateToPrimary ?? existing.exchangeRateToPrimary,
       account.currency,
       workspace.primaryCurrency,
     );
-    const amountInPrimaryCurrency = new Prisma.Decimal(amount).mul(
+    const amountInPrimaryCurrency = primaryEquivalent(
+      amount,
       exchangeRateToPrimary,
     );
     const date = dto.date ? new Date(dto.date) : existing.date;

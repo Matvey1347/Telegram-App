@@ -13,6 +13,7 @@ import {
 import { WorkspaceService } from '../../../common/workspace.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueDatedMoney } from '../../../common/value-dated-money';
+import { primaryEquivalent } from '../../../common/money-math';
 import {
   CreateTransactionDto,
   TransactionQueryDto,
@@ -298,7 +299,8 @@ export class TransactionsService {
           type: dto.type,
           amount: dto.amount,
           exchangeRateToPrimary,
-          amountInPrimaryCurrency: new Prisma.Decimal(dto.amount).mul(
+          amountInPrimaryCurrency: primaryEquivalent(
+            dto.amount,
             exchangeRateToPrimary,
           ),
           date: new Date(dto.date),
@@ -535,7 +537,7 @@ export class TransactionsService {
             exchangeRateToPrimary: rate,
             amountInPrimaryCurrency: keepsEquivalent
               ? existing.amountInPrimaryCurrency
-              : new Prisma.Decimal(amount).mul(rate),
+              : primaryEquivalent(amount, rate),
             iconId: dto.iconId === undefined ? undefined : dto.iconId,
             assignedMemberId,
           },
