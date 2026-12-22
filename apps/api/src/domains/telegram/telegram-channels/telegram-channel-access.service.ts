@@ -1,5 +1,7 @@
-import { orderedMtprotoPublishingSources } from '@api/telegram/shared/imports/telegram-publishing-source-order';
-import { telegramAccountCredentials, type EncryptedTelegramAccountCredentials } from '@api/telegram/shared/mtproto/telegram-account-credentials';
+import {
+  telegramAccountCredentials,
+  type EncryptedTelegramAccountCredentials,
+} from '@api/telegram/shared/mtproto/telegram-account-credentials';
 import {
   BadRequestException,
   Injectable,
@@ -41,6 +43,7 @@ import {
 } from './telegram-channel-access.helpers';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { ChannelInlineAccessChecker } from './channel-inline-access-checker';
+import { recoveryPublisherIds } from './channel-recovery-publishers';
 import { ManagedPostSyncMessage } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 
@@ -305,11 +308,16 @@ export class TelegramChannelAccessService {
     return runtime ? runtime === 'PRODUCTION' : isProductionEnvironment();
   }
 
-  public channelRef(channel: { username: string | null; telegramChatId: string | null }) {
+  public channelRef(channel: {
+    username: string | null;
+    telegramChatId: string | null;
+  }) {
     return channelRef(channel);
   }
 
-  public mtprotoChannelReference(channel: Parameters<typeof mtprotoChannelReference>[0]) {
+  public mtprotoChannelReference(
+    channel: Parameters<typeof mtprotoChannelReference>[0],
+  ) {
     return mtprotoChannelReference(channel);
   }
 
@@ -355,14 +363,22 @@ export class TelegramChannelAccessService {
     expectedChatId?: string | null,
   ) {
     if (!info?.telegramChatId) return null;
-    if (expectedChatId &&
-      this.telegramChannelsSupportService.normalizeChatId(info.telegramChatId) !==
-      this.telegramChannelsSupportService.normalizeChatId(expectedChatId))
-      throw new BadRequestException('Resolved Telegram channel ID differs from the stored channel');
+    if (
+      expectedChatId &&
+      this.telegramChannelsSupportService.normalizeChatId(
+        info.telegramChatId,
+      ) !== this.telegramChannelsSupportService.normalizeChatId(expectedChatId)
+    )
+      throw new BadRequestException(
+        'Resolved Telegram channel ID differs from the stored channel',
+      );
 
     return this.prisma.telegramChannel.update({
       where: { id: channelId, workspaceId, telegramChatId: expectedChatId },
-      data: { ...this.channelIdentityPatch(info), ...(expectedChatId ? { telegramChatId: expectedChatId } : {}) },
+      data: {
+        ...this.channelIdentityPatch(info),
+        ...(expectedChatId ? { telegramChatId: expectedChatId } : {}),
+      },
     });
   }
 
@@ -442,7 +458,11 @@ export class TelegramChannelAccessService {
     messages: ManagedPostSyncMessage[],
     recentPublished: ManagedPostSyncMessage[],
   ) {
-    return appendFollowupTextMessageForImagesThenText(publishMode, messages, recentPublished);
+    return appendFollowupTextMessageForImagesThenText(
+      publishMode,
+      messages,
+      recentPublished,
+    );
   }
 
   public async connectedAccount(
@@ -450,9 +470,13 @@ export class TelegramChannelAccessService {
     channelId: string,
     requestedAccountId?: string,
   ) {
-    const accountId = requestedAccountId ?? await this.bestMtprotoAccountId(
-      workspaceId, channelId, TelegramChannelDataType.POSTS,
-    );
+    const accountId =
+      requestedAccountId ??
+      (await this.bestMtprotoAccountId(
+        workspaceId,
+        channelId,
+        TelegramChannelDataType.POSTS,
+      ));
     if (!accountId) {
       throw new BadRequestException(
         'No connected Telegram user account selected for MTProto sync',
@@ -467,11 +491,12 @@ export class TelegramChannelAccessService {
     return account;
   }
 
-  public async recoveryPublisherIds(workspaceId: string, channelId: string) {
-    const sources = await this.sourceAccessService.sourcesForChannel(workspaceId, channelId);
-    return orderedMtprotoPublishingSources(
-      sources.filter((source) => source.permissions.canDeleteMessages),
-    ).map((source) => source.sourceId);
+  public recoveryPublisherIds(workspaceId: string, channelId: string) {
+    return recoveryPublisherIds(
+      this.sourceAccessService,
+      workspaceId,
+      channelId,
+    );
   }
 
   public sourceDisplayName(account: Parameters<typeof sourceDisplayName>[0]) {
@@ -502,7 +527,11 @@ export class TelegramChannelAccessService {
     return best?.sourceId;
   }
 
-  private async nextInviteReaders(workspaceId: string, id: string, known: string[]) {
+  private async nextInviteReaders(
+    workspaceId: string,
+    id: string,
+    known: string[],
+  ) {
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { workspaceId, id, isActive: true },
       select: { inviteOwnerProbeAfterId: true },
@@ -514,9 +543,13 @@ export class TelegramChannelAccessService {
     const page = (cursor: string | null) =>
       this.prisma.telegramUserAccountIntegration.findMany({
         where: {
-          workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
-          mtprotoPublishingEnabled: false, sessionEncrypted: { not: null },
-          sessionIv: { not: null }, sessionAuthTag: { not: null },
+          workspaceId,
+          isActive: true,
+          status: TelegramUserAccountStatus.connected,
+          mtprotoPublishingEnabled: false,
+          sessionEncrypted: { not: null },
+          sessionIv: { not: null },
+          sessionAuthTag: { not: null },
           id: { notIn: known },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
@@ -540,85 +573,147 @@ export class TelegramChannelAccessService {
 
   async verifiedSyncAccount(
     workspaceId: string,
-    channel: { id: string; telegramChatId: string | null; username: string | null },
+    channel: {
+      id: string;
+      telegramChatId: string | null;
+      username: string | null;
+    },
     dataType: TelegramChannelDataType,
     requestedAccountId?: string,
     accessReads = new Map<string, Promise<ResolvedTelegramEntity>>(),
   ) {
-    const sources = (await this.sourceAccessService.sourcesForChannel(workspaceId, channel.id))
-      .filter((source) => source.sourceType === TelegramSourceType.MTPROTO);
-    const permission = dataType === TelegramChannelDataType.INVITE_LINKS ? 'canManageInviteLinks' :
-      dataType === TelegramChannelDataType.STATS ? 'canViewStats' : undefined;
+    const sources = (
+      await this.sourceAccessService.sourcesForChannel(workspaceId, channel.id)
+    ).filter((source) => source.sourceType === TelegramSourceType.MTPROTO);
+    const permission =
+      dataType === TelegramChannelDataType.INVITE_LINKS
+        ? 'canManageInviteLinks'
+        : dataType === TelegramChannelDataType.STATS
+          ? 'canViewStats'
+          : undefined;
     const score = (source: (typeof sources)[number]) =>
       this.sourceAccessService.scoreSource(source, dataType) +
       (permission && source.permissions[permission] ? 200 : 0);
-    const discoverInvites = !requestedAccountId && dataType === TelegramChannelDataType.INVITE_LINKS;
+    const discoverInvites =
+      !requestedAccountId && dataType === TelegramChannelDataType.INVITE_LINKS;
     const ranked = sources.sort((a, b) => score(b) - score(a));
     // Reserve room for an unrecorded transfer even with many stale rows.
     const known = discoverInvites
-      ? ranked.filter((source) => source.mtprotoPublishingEnabled === false).slice(0, 2)
+      ? ranked
+          .filter((source) => source.mtprotoPublishingEnabled === false)
+          .slice(0, 2)
       : ranked;
-    const candidates = requestedAccountId ? [requestedAccountId] : known.map((source) => source.sourceId);
+    const candidates = requestedAccountId
+      ? [requestedAccountId]
+      : known.map((source) => source.sourceId);
     // Cached source records can lag after a change of channel ownership.
     // A verified admin can still see only their own invites after a transfer.
-    let fallback: Awaited<ReturnType<TelegramChannelAccessService['connectedAccount']>> | undefined;
+    let fallback:
+      | Awaited<ReturnType<TelegramChannelAccessService['connectedAccount']>>
+      | undefined;
     let discovered = false;
-    for (let index = 0; index < candidates.length || (discoverInvites && !discovered); index += 1) {
+    for (
+      let index = 0;
+      index < candidates.length || (discoverInvites && !discovered);
+      index += 1
+    ) {
       if (index === candidates.length) {
         discovered = true;
-        const accounts = await this.nextInviteReaders(workspaceId, channel.id, candidates);
+        const accounts = await this.nextInviteReaders(
+          workspaceId,
+          channel.id,
+          candidates,
+        );
         candidates.push(...accounts.map(({ id }) => id));
         if (index === candidates.length) break;
       }
       const id = candidates[index];
       try {
-        const account = await this.connectedAccount(workspaceId, channel.id, id);
+        const account = await this.connectedAccount(
+          workspaceId,
+          channel.id,
+          id,
+        );
         // Recheck after selection, before a deadline can invalidate a shared publisher.
-        if (discoverInvites && account.mtprotoPublishingEnabled !== false) continue;
+        if (discoverInvites && account.mtprotoPublishingEnabled !== false)
+          continue;
         let observed = accessReads.get(id);
         const needsAccessWrite = !observed;
         if (!observed) {
           observed = this.mtprotoClient.getPublicChannelInfo({
-            ...this.accountCredentials(account), channel: this.mtprotoChannelReference(channel),
+            ...this.accountCredentials(account),
+            channel: this.mtprotoChannelReference(channel),
             accessOnly: true,
           });
           accessReads.set(id, observed);
         }
         const info = await observed;
-        if (info.kind !== 'channel' || (channel.telegramChatId &&
-          this.telegramChannelsSupportService.normalizeChatId(info.telegramChatId) !==
-          this.telegramChannelsSupportService.normalizeChatId(channel.telegramChatId))) continue;
+        if (
+          info.kind !== 'channel' ||
+          (channel.telegramChatId &&
+            this.telegramChannelsSupportService.normalizeChatId(
+              info.telegramChatId,
+            ) !==
+              this.telegramChannelsSupportService.normalizeChatId(
+                channel.telegramChatId,
+              ))
+        )
+          continue;
         const prior = sources.find((source) => source.sourceId === id);
         const rawPermissions = {
           isCreator: Boolean(info.isCreator),
           adminRights: info.adminRights ?? null,
-          canViewStats: info.canViewStats ?? Boolean(
-            info.isCreator || (info.adminRights && prior?.role === 'ADMIN' && prior.permissions.canViewStats),
-          ),
+          canViewStats:
+            info.canViewStats ??
+            Boolean(
+              info.isCreator ||
+              (info.adminRights &&
+                prior?.role === 'ADMIN' &&
+                prior.permissions.canViewStats),
+            ),
         };
-        const access = this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
-        if (needsAccessWrite && (prior?.role !== access.role ||
-          Object.entries(access.permissions).some(([key, value]) => prior.permissions[key] !== value))) {
+        const access =
+          this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
+        if (
+          needsAccessWrite &&
+          (prior?.role !== access.role ||
+            Object.entries(access.permissions).some(
+              ([key, value]) => prior.permissions[key] !== value,
+            ))
+        ) {
           await this.sourceAccessService.upsertAccess({
-            workspaceId, channelId: channel.id, sourceId: id, sourceType: TelegramSourceType.MTPROTO,
-            ...access, rawPermissions,
+            workspaceId,
+            channelId: channel.id,
+            sourceId: id,
+            sourceType: TelegramSourceType.MTPROTO,
+            ...access,
+            rawPermissions,
           });
         }
         if (dataType === TelegramChannelDataType.INVITE_LINKS) {
           if (!access.permissions.canManageInviteLinks) continue;
-          if (!requestedAccountId && access.role !== TelegramChannelSourceRole.OWNER) {
+          if (
+            !requestedAccountId &&
+            access.role !== TelegramChannelSourceRole.OWNER
+          ) {
             fallback ??= account;
             continue;
           }
         }
-        if (dataType === TelegramChannelDataType.STATS && info.canViewStats !== true) continue;
+        if (
+          dataType === TelegramChannelDataType.STATS &&
+          info.canViewStats !== true
+        )
+          continue;
         return account;
       } catch {
         // A failed lookup does not prove access was revoked.
       }
     }
     if (fallback) return fallback;
-    throw new BadRequestException(`No connected Telegram account verified for ${dataType}`);
+    throw new BadRequestException(
+      `No connected Telegram account verified for ${dataType}`,
+    );
   }
 
   public accountCredentials(account: EncryptedTelegramAccountCredentials) {

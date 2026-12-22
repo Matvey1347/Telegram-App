@@ -3,7 +3,7 @@ id: 9336
 title: Channel access: перенос recovery (STRUCT-10)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 12070
 depends: [9335]
 links: docs/audits/2026-12-20-structure.md STRUCT-10
