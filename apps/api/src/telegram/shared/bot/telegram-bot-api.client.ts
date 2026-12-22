@@ -37,24 +37,31 @@ export class TelegramBotApiClient {
   async getMe(token: string) {
     return this.profile.getMe(token);
   }
+
   async getMyName(token: string) {
     return this.profile.getMyName(token);
   }
+
   async getChat(token: string, chatId: string) {
     return this.profile.getChat(token, chatId);
   }
+
   async setMyName(token: string, name: string) {
     return this.profile.setMyName(token, name);
   }
+
   async setMyDescription(token: string, description: string) {
     return this.profile.setMyDescription(token, description);
   }
+
   async getUserProfilePhotos(token: string, userId: string) {
     return this.profile.getUserProfilePhotos(token, userId);
   }
+
   async setMyProfilePhoto(token: string, jpeg: Buffer) {
     return this.profile.setMyProfilePhoto(token, jpeg);
   }
+
   async downloadUsernameProfilePhoto(username: string) {
     return this.profile.downloadUsernameProfilePhoto(username);
   }
