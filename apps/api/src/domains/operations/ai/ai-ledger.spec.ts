@@ -694,7 +694,7 @@ describe('a repeat of a request that continued on the API', () => {
   ] as const)('returns the paid answer with %s without paying again', async (_name, category, result) => {
     const h = harness();
     Object.assign(h.config, h.registry.category(category), { enabled: true, dailyBudget: decimal('1'), monthlyBudget: decimal('1') });
-    h.workspace.dailyBudget = decimal('1');
+    h.workspace.monthlyBudget = decimal('1');
     const results = new Map<string, any>();
     h.prisma.aiOperationResult = { create: async ({ data }: any) => void results.set(data.operationDbId, data), findUnique: async ({ where }: any) => results.get(where.operationDbId) ?? null };
     h.prisma.aiOperation = { findFirst: async ({ where }: any) => h.operations.find((o) => where.operationId.in.includes(o.operationId)) ?? null };
