@@ -59,10 +59,16 @@ function keepsSourceFooter(url: string) {
 /** At most one "🔗 Джерело" line, only for a single cited source; in-text links and photo credits stay. */
 export function compactTelegramAiPostingSources(markup: string) {
   const link = /\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\)/giu;
-  const lines = markup.split('\n').map((line) => {
+  let listed = false; // inside a "Джерела:" heading followed by link-only lines
+  const lines = markup.split('\n').flatMap((line) => {
     const urls = [...line.matchAll(link)].map((match) => match[1]);
-    const footer = urls.length > 0 && /^[ \t]*(?:🔗(?:[ \t]*Джерел[оа][ \t]*:)?|Джерел[оа][ \t]*:)[ \t:·•.,;|–—-]*$/iu.test(line.replace(link, ''));
-    return { line, urls, footer };
+    if (/^[ \t]*(?:🔗[ \t]*)?Джерел[оа][ \t]*:?[ \t]*$/iu.test(line)) {
+      listed = true;
+      return [];
+    }
+    listed = listed && (!line.trim() || (urls.length > 0 && /^[ \t\d.)•·*🔗|,;:–—-]*$/u.test(line.replace(link, ''))));
+    const footer = urls.length > 0 && (listed || /^[ \t]*(?:🔗(?:[ \t]*Джерел[оа][ \t]*:)?|Джерел[оа][ \t]*:)[ \t:·•.,;|–—-]*$/iu.test(line.replace(link, '')));
+    return [{ line, urls, footer }];
   });
   if (!lines.some(({ footer }) => footer)) return markup;
   const citedUrls = new Set(lines.flatMap(({ line, urls }) => /^\s*📷/u.test(line) ? [] : urls));

@@ -76,7 +76,9 @@ function authoredPublicationText(text: string, vote: boolean) {
   return vote ? normalizeVoteOptions(withoutImageLinks) : withoutImageLinks;
 }
 
-function withLeadingEmoji(text: string, policy: unknown, topicEmoji?: string) {
+export function withLeadingEmoji(source: string, policy: unknown, topicEmoji?: string) {
+  // The 🔗 of a source line is not the post's emoji: the footer check needs it after the emoji rules.
+  const text = source.replace(/🔗(?=[ \t]*\[)/gu, '\uE010');
   const leading = text.trimStart().match(new RegExp(`^(?:${publicationEmoji.source})`, 'u'))?.[0];
   const emoji = leading ?? topicEmoji?.match(publicationEmoji)?.[0] ?? text.match(publicationEmoji)?.[0] ?? '💡';
   let body = leading ? text.trimStart().slice(leading.length).trimStart() : text.trimStart();
@@ -88,9 +90,10 @@ function withLeadingEmoji(text: string, policy: unknown, topicEmoji?: string) {
   if (policy === 'start') body = body.replace(publicationEmoji, '').replace(/ {2,}/g, ' ');
   if (policy === 'end') {
     const last = [...body.matchAll(new RegExp(publicationEmoji.source, 'gu'))].at(-1)?.[0] ?? emoji;
-    return `${body.replace(new RegExp(publicationEmoji.source, 'gu'), '').replace(/ {2,}/g, ' ').trimEnd()} ${last}`;
+    return `${body.replace(new RegExp(publicationEmoji.source, 'gu'), '').replace(/ {2,}/g, ' ').trimEnd()} ${last}`
+      .replace(/\uE010/gu, '🔗');
   }
-  return `${emoji} ${body}`;
+  return `${emoji} ${body}`.replace(/\uE010/gu, '🔗');
 }
 
 function lovedHeadline(profile: string, wish: string) {
@@ -209,7 +212,7 @@ export async function generateTelegramAiPostingDraft(
   const longPost = Number(assignedLength?.minCharacters) >= 700;
   const shortPost = typeof assignedLength?.maxCharacters === 'number' && assignedLength.maxCharacters < 300;
   const textLimit = longPost ? 4096 : TELEGRAM_AI_POSTING_CAPTION_LIMIT;
-  const { guidance, editorial, history, evidence, learning } = telegramAiPostingDraftContext(input.config, input.context);
+  const { guidance, editorial, history, evidence, learning } = telegramAiPostingDraftContext(input.config, input.context, input.topic);
   const lang = telegramAiPostingLanguageName(input.config.language || input.context.editorialProfile.language) || 'English';
   let draft: Draft | null = null;
   const configuredMediaPreferences = telegramAiPostingMediaPreferences(

@@ -6,9 +6,13 @@ export function preserveTelegramAiPostingReferences(text: string, original: stri
   const removeLinks = /(?:удал|убер|видал|прибери|remove).{0,50}(?:ссыл|посилан|link)/iu.test(feedback);
   const removeTags = /(?:удал|убер|видал|прибери|remove).{0,50}(?:хеш|хэштег|тег|hashtag)/iu.test(feedback);
   const ending = typeof config.ending === 'string' ? config.ending : '';
-  if (!removeLinks && config.singleSourceFooter !== true) {
+  if (!removeLinks) {
+    // With the occasional footer a dropped source line stays dropped; in-text links and photo credits come back.
+    const restorable = config.singleSourceFooter === true
+      ? original.replace(/^[ \t]*(?:🔗|Джерел[оа][ \t]*:).*$/gimu, '')
+      : original;
     const endingUrls = new Set([...ending.matchAll(/\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\)/giu)].map((match) => match[1]));
-    const links = [...original.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/giu)]
+    const links = [...restorable.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/giu)]
       .filter((match) => !endingUrls.has(match[2]) && !result.includes(match[2])).slice(0, 3);
     if (links.length) result += `\n\n${links.map((match) => `[${match[1]}](${match[2]})`).join(' ')}`;
   }

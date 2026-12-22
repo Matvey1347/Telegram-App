@@ -20,6 +20,11 @@ describe('Telegram AI posting renderer', () => {
       expect(kept.map((text) => renderTelegramAiPostingText(text, { singleSourceFooter: true }))).toEqual(kept);
     });
 
+    it('drops a headed list of sources', () => {
+      const headed = 'Факт.\n\nДжерела:\n[А](https://example.com/a)\n[Б](https://example.com/b)';
+      expect(renderTelegramAiPostingText(headed, { singleSourceFooter: true })).toBe('Факт.');
+    });
+
     it('never lists several sources and keeps in-text links, photo credit and the default behaviour', () => {
       const list = 'За [умовами](https://example.com/a) діє пільга.\n\n🔗 [А](https://example.com/a)\n🔗 [Б](https://example.com/b)';
       expect(renderTelegramAiPostingText(list, { singleSourceFooter: true }))
