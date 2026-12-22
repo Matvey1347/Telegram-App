@@ -4,7 +4,7 @@ title: Next-хосты: заголовки безопасности, CSP сна�
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 349
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-03
@@ -32,3 +32,5 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-22 UTC, версия 8eb9027e6fbb56a8940be3faacddb28f5e05caa7 (содержит коммит PR 63a264925, #1137), на проде www.nexeloq.com, /health и groshly.nexeloq.com отдают 200 с Content-Security-Policy-Report-Only (frame-ancestors с Telegram-источниками), X-Content-Type-Options: nosniff, Referrer-Policy: strict-origin-when-cross-origin; production:acceptance-preflight ok; тестовых данных не создавалось.

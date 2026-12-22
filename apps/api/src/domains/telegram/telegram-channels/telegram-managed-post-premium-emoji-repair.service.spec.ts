@@ -149,6 +149,82 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
     },
   );
 
+  it('repairs a caption where Telegram detected a hashtag on its own', async () => {
+    const { service, mtprotoClient } = setup();
+    const captionHtml = `${params.captionHtml} | #quotes`;
+    const [text, entities] = parseTelegramHtml(captionHtml);
+    const hashtag = new Api.MessageEntityHashtag({
+      offset: text.indexOf('#'),
+      length: '#quotes'.length,
+    });
+    mtprotoClient.getPublishedPhotoCaption
+      .mockResolvedValueOnce({
+        text,
+        entities: [
+          ...entities.filter(
+            (entity) => !(entity instanceof Api.MessageEntityCustomEmoji),
+          ),
+          hashtag,
+        ],
+      })
+      .mockResolvedValueOnce({ text, entities: [...entities, hashtag] });
+
+    await service.restoreCustomEmojiAfterBotDelivery({
+      ...params,
+      captionHtml,
+      verifyPhotoCaption: true,
+      sources: [
+        {
+          sourceId: 'premium-account',
+          sourceType: TelegramSourceType.MTPROTO,
+          isPremium: true,
+          permissions: { canEditMessages: true },
+        },
+      ],
+    });
+
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['✨ Offer', 1],
+    ['Operator changed the caption', 0],
+  ])(
+    'guards the caption before repairing a split post (%s)',
+    async (caption, edits) => {
+      const { service, mtprotoClient } = setup();
+      const [text, entities] = parseTelegramHtml(params.captionHtml);
+      mtprotoClient.getPublishedPhotoCaption
+        .mockResolvedValueOnce(
+          caption === text
+            ? { text, entities }
+            : { text: caption, entities: [] },
+        )
+        .mockResolvedValueOnce({ text, entities });
+      mtprotoClient.editPostText.mockResolvedValue({
+        updatedCount: 1,
+        unchangedCount: 1,
+      });
+
+      await service.restoreCustomEmojiAfterBotDelivery({
+        ...params,
+        messageIds: ['42', '43'],
+        followupHtmlParts: [params.captionHtml],
+        verifyPhotoCaption: true,
+        sources: [
+          {
+            sourceId: 'premium-account',
+            sourceType: TelegramSourceType.MTPROTO,
+            isPremium: true,
+            permissions: { canEditMessages: true },
+          },
+        ],
+      });
+
+      expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(edits);
+    },
+  );
+
   it('does not add an MTProto call for ordinary Unicode emoji', async () => {
     const { service, mtprotoClient } = setup();
 

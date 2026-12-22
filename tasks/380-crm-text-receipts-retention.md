@@ -4,7 +4,7 @@ title: БД: срок хранения TEXT-квитанций CRM без гра
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 380
 depends: []
 links: задача 378; аудит database 2026-12-20
@@ -28,3 +28,5 @@ estimate: 2
 ## Рамки
 
 Один PR до 300 рукописных строк, секреты не печатать.
+
+проверено: 2026-12-22 08:28 UTC, версия a3dade27b83d7db4b565617cb7eaedb8233ea1e1 (health api; содержит 26293a628, PR #1323). Локально: jest telegram-crm-chat-receipts на временной базе localhost:5433 — 10/10, включая реальный Postgres (старая CONFIRMED TEXT удалена, UNKNOWN и свежая остались); база удалена. Прод: health ok, сайт открывается; записей на проде не создавалось.
