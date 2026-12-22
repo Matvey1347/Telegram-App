@@ -261,7 +261,7 @@
 | 367 | Nexeloq | 1 | formattedHtml: серверная валидация поля (frontend-01, серверная часть) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01 | 366 |
 | 368 | Nexeloq | 1 | Автопилот: 90-дневная очистка независимо от запуска (database-08) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-08 | 367 |
 | 369 | Nexeloq | 1 | Зависимости: дерево транспорта Telegram и claims (security-01, отдельный срез) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-security.md security-01 | 368 |
-| 370 | Nexeloq | 1 | SSRF при скачивании медиа публикации (security-02) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-02 (high) | — |
+| 370 | Nexeloq | 1 | SSRF при скачивании медиа публикации (security-02) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-02 (high) | — |
 | 371 | Nexeloq | 1 | Ограничение попыток входа (security-03) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-03 (high) | — |
 | 372 | Nexeloq | 1 | Токен сессии в HttpOnly cookie вместо localStorage (security-05, срез после 350) | на проде, идёт проверка агентом | слова владельца 2026-12-19, GitHub #1255 и #1284, аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md | 350 |
 | 373 | Nexeloq | 1 | Проверка изображений по содержимому: promo (security-06, срез 1) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium) | — |
