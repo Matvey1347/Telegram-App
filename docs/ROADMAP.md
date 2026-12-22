@@ -408,7 +408,7 @@
 | 9280 | Nexeloq | 2 | SSE-парсер CRM в отдельный модуль (STRUCT-17) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-17 | — |
 | 9281 | Nexeloq | 2 | Cache patch сообщений CRM — шаг 1 (STRUCT-21) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-21 | — |
 | 9282 | Nexeloq | 2 | Cache patch контактов CRM — шаг 2 (STRUCT-21) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-21 | 9281 |
-| 9283 | Nexeloq | 2 | Icon picker: хук мутаций — шаг 1 (STRUCT-22) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-22 | — |
+| 9283 | Nexeloq | 2 | Icon picker: хук мутаций — шаг 1 (STRUCT-22) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-22 | — |
 | 9284 | Nexeloq | 2 | Icon picker: IconPickerResults — шаг 2 (STRUCT-22) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-22 | 9283 |
 | 9285 | Nexeloq | 2 | Query keys: workspace-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | — |
 | 9286 | Nexeloq | 2 | Query keys: telegram-группа (STRUCT-01) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-01 | 9285 |
