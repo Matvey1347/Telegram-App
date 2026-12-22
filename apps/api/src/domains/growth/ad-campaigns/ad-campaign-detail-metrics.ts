@@ -1,4 +1,4 @@
-import { buildCampaignFunnel, retainedAfterAdmission } from '../campaign-funnel';
+import { buildCampaignFunnel, retainedAfterAdmission, totalApplications } from '../campaign-funnel';
 import { detectFunnelBottleneck, retentionShare } from '../campaign-bottleneck';
 import { evaluateCreativePerformance } from '../creative-performance';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -27,7 +27,7 @@ export async function campaignDetailMetrics(prisma: PrismaService, campaign: any
       costPerNetSubscriber: null,
       funnel: buildCampaignFunnel(funnelInput),
       creativeVerdict: evaluateCreativePerformance(funnelInput),
-      bottleneck: detectFunnelBottleneck({ ...funnelInput, retention7d: retentionShare(campaign.retention7d) }),
+      bottleneck: detectFunnelBottleneck({ ...funnelInput, requests: totalApplications(requestedCount, funnelInput.subscribers), retention7d: retentionShare(campaign.retention7d) }),
       linkFunnels: await campaignLinkFunnels(prisma, campaign, links, windows),
       attributionSource: 'mtproto_invite_link_usage', periodCountsUnavailable: counts.joined == null || counts.pending == null },
   };

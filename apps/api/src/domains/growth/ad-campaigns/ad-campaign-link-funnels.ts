@@ -1,6 +1,6 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { detectFunnelBottleneck } from '../campaign-bottleneck';
-import { retainedAfterAdmission } from '../campaign-funnel';
+import { retainedAfterAdmission, totalApplications } from '../campaign-funnel';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 import {
   computeRetention,
@@ -49,6 +49,7 @@ export async function campaignLinkFunnels(
       estimatedActive: null,
       joined: counts.joined,
     });
+    const requests = totalApplications(counts.pending, subscribers);
     const retention7d =
       computeRetention(
         members.filter((m) => m.inviteLinkId === link.id),
@@ -57,14 +58,14 @@ export async function campaignLinkFunnels(
     return {
       inviteLinkId: link.id,
       name: link.name ?? '',
-      requests: counts.pending,
+      requests,
       subscribers,
       retention7d,
       bottleneck: detectFunnelBottleneck(
         {
           cost: null,
           views: null,
-          requests: counts.pending,
+          requests,
           subscribers,
           retention7d,
         },

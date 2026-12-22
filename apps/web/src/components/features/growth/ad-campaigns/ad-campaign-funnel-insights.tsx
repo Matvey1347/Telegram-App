@@ -17,7 +17,7 @@ export function AdCampaignFunnelInsights({ campaign }: { campaign: AdCampaign })
   return (
     <Card>
       <h3 className="mb-1 text-lg font-semibold">Funnel by invite link</h3>
-      <p className="mb-3 text-sm text-slate-400">Views are counted per post, so links start at join requests.</p>
+      <p className="mb-3 text-sm text-slate-400">Views are counted per post, so links start at join requests (approved and pending).</p>
       <div className="space-y-2">
         {links.map((link) => (
           <div key={link.inviteLinkId} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3 text-sm">

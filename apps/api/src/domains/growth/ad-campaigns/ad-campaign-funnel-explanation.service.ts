@@ -17,7 +17,7 @@ import { AdCampaignsService } from './ad-campaigns.service';
 const MAX_LINKS = 20;
 
 const INSTRUCTIONS =
-  'You explain a Telegram advertising funnel: views -> join requests -> subscribers -> retained after 7 days. ' +
+  'You explain a Telegram advertising funnel: views -> join requests (approved and pending) -> subscribers -> retained after 7 days. ' +
   'All numbers, rates (shares 0..1), targets and the losing step are already computed: never recalculate or invent numbers. ' +
   'In "explanation" say in at most 4 sentences where subscribers are lost, for the campaign and for notable links. ' +
   'In "hypotheses" give up to 4 short testable ideas to improve the losing step. ' +
@@ -58,7 +58,7 @@ export class AdCampaignFunnelExplanationService {
         'ad_funnel',
         JSON.stringify({
           campaign: {
-            funnel: analytics.funnel,
+            views: analytics.funnel.views,
             bottleneck: analytics.bottleneck,
           },
           links: analytics.linkFunnels.slice(0, MAX_LINKS),

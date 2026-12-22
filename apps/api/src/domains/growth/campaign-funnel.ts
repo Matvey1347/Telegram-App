@@ -21,6 +21,12 @@ export function retainedAfterAdmission(input: {
   return value == null ? null : Math.max(0, value);
 }
 
+/** Everyone who applied through the link: still pending plus already admitted.
+ * The pending counter alone drops as requests are approved. */
+export function totalApplications(pending: number | null, joined: number | null): number | null {
+  return valid(pending) && valid(joined) ? pending + joined : null;
+}
+
 export function buildCampaignFunnel(input: CampaignFunnelInput) {
   const { cost, views, requests, subscribers } = input;
   return {

@@ -32,7 +32,7 @@ describe('funnel by invite link', () => {
     const rows = await campaignLinkFunnels(
       { telegramInviteLinkMember: { findMany } } as never,
       campaign,
-      [link('a', 40, 40), link('b', 4, 100), link('c', 1, 2)],
+      [link('a', 40, 0), link('b', 4, 100), link('c', 1, 2)],
       [],
       NOW,
     );
@@ -48,8 +48,8 @@ describe('funnel by invite link', () => {
       ]),
     ).toEqual([
       ['a', 40, 40, 0.3, 'subscribers_to_retained', 'bottleneck'],
-      ['b', 100, 4, 1, 'requests_to_subscribers', 'bottleneck'],
-      ['c', 2, 1, null, null, 'insufficient_data'],
+      ['b', 104, 4, 1, 'requests_to_subscribers', 'bottleneck'],
+      ['c', 3, 1, null, null, 'insufficient_data'],
     ]);
     expect(rows[0].bottleneck.steps.map((s) => s.step)).toEqual([
       'requests_to_subscribers',
@@ -62,23 +62,33 @@ describe('funnel by invite link', () => {
   });
 });
 
-describe('campaign retention step', () => {
-  it('reads the stored retention7d as a percent, not a share', async () => {
+describe('campaign bottleneck', () => {
+  const metrics = async (patch: object) => {
     const prisma = {
       adCampaignInviteLinkWindow: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLinkMember: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn().mockResolvedValue([]),
     };
-    const { analytics } = await campaignDetailMetrics(prisma as never, {
+    return campaignDetailMetrics(prisma as never, {
       price: 10,
       currency: 'USD',
       inviteLinks: [],
       joinedCount: 200,
       requestedCount: 300,
       sourcePostViews: 10000,
-      retention7d: 30,
+      retention7d: 90,
+      ...patch,
     });
+  };
 
+  it('reads the stored retention7d as a percent, not a share', async () => {
+    const { analytics } = await metrics({ retention7d: 30 });
     expect(analytics.bottleneck.bottleneck).toBe('subscribers_to_retained');
+  });
+
+  it('still counts requests that were already approved', async () => {
+    const { analytics } = await metrics({ requestedCount: 0 });
+    expect(analytics.bottleneck.status).toBe('ok');
+    expect(analytics.bottleneck.steps[1].rate).toBe(1);
   });
 });

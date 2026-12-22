@@ -6,7 +6,7 @@ import {
   type CreativeVerdict,
 } from '../../growth/creative-performance';
 import { creativeBottleneck, retentionShare, type BottleneckResult } from '../../growth/campaign-bottleneck';
-import { retainedAfterAdmission } from '../../growth/campaign-funnel';
+import { retainedAfterAdmission, totalApplications } from '../../growth/campaign-funnel';
 
 export type CreativePerformance = {
   verdict: CreativeVerdict;
@@ -94,7 +94,9 @@ export async function creativeVerdicts(
     for (const c of list) byChannel.set(c.channelId, [...(byChannel.get(c.channelId) ?? []), c]);
     result.set(id, {
       verdict: evaluateCreativeFromCampaigns(list, benchmark),
-      bottleneck: creativeBottleneck(list),
+      bottleneck: creativeBottleneck(
+        list.map((c) => ({ ...c, requests: totalApplications(c.requests, c.subscribers) })),
+      ),
       channels: [...byChannel.entries()].map(([telegramChannelId, rows]) => {
         const cur = new Set(rows.map((c) => c.currency));
         return {
