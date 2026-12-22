@@ -53,7 +53,7 @@ describe("AI section", () => {
     wrap(<AiAgentsPage />);
     expect(await screen.findByRole("link", { name: "Spending" })).toHaveAttribute("href", "/ai/usage");
     expect(screen.getByRole("link", { name: "Limits" })).toHaveAttribute("href", "/ai/limits");
-    expect(screen.getByRole("link", { name: "Connections" })).toHaveAttribute("href", "/ai/connections");
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/ai/settings");
     const agents = screen.getByRole("link", { name: "Agents" });
     expect(agents).toHaveAttribute("href", "/ai/agents");
     expect(agents).toHaveAttribute("aria-current", "page");

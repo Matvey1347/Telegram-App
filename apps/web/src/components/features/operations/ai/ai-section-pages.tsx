@@ -12,9 +12,9 @@ const AiConnectionsPanel = dynamic(() =>
   import("./ai-connections").then((module) => module.AiConnectionsPanel),
 );
 
-export function AiConnectionsPage() {
+export function AiSettingsPage() {
   return (
-    <AiSection active="connections">
+    <AiSection active="settings">
       {({ workspaceId }) => (
         <AiConnectionsPanel key={workspaceId} workspaceId={workspaceId} />
       )}

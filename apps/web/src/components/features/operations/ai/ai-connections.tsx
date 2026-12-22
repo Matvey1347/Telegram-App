@@ -11,6 +11,7 @@ import { apiErrorMessage } from "@/lib/http/api-client";
 import { aiConnectionsApi } from "@/lib/features/operations/ai-api";
 import { aiKeys, aiQueryPolicy } from "@/lib/features/operations/ai-query-keys";
 import { useAiText } from "./ai-copy";
+import { AiSubscriptionCard } from "./ai-subscription-card";
 
 const STATUS = {
   CONNECTED: "Connected",
@@ -29,7 +30,7 @@ export function AiConnectionsPanel({ workspaceId }: { workspaceId: string }) {
   const t = useAiText();
   const query = useQuery({
     queryKey: aiKeys.connections(workspaceId),
-    queryFn: aiConnectionsApi.list,
+    queryFn: () => aiConnectionsApi.list(workspaceId),
     ...aiQueryPolicy,
   });
   if (query.isLoading) return <p role="status">{t("Loading connections…")}</p>;
@@ -43,9 +44,16 @@ export function AiConnectionsPanel({ workspaceId }: { workspaceId: string }) {
     );
   return (
     <div className="space-y-4">
+      {/* The keys start both cards anew for another workspace, so a pending change stays with its own. */}
+      <AiSubscriptionCard
+        key={workspaceId}
+        workspaceId={workspaceId}
+        subscription={query.data.subscription}
+        canManage={query.data.canManage}
+      />
       {query.data.connections.map((connection) => (
         <OpenAiKeyCard
-          key={connection.kind}
+          key={`${workspaceId}:${connection.kind}`}
           workspaceId={workspaceId}
           connection={connection}
           canManage={query.data.canManage}
@@ -76,10 +84,10 @@ function OpenAiKeyCard({
     gcTime: 0,
     mutationFn: async (action: "SAVE" | "TURN_ON" | "TURN_OFF" | "DELETE"): Promise<AiProviderConnections> => {
       try {
-        if (action === "DELETE") return await aiConnectionsApi.remove(kind);
+        if (action === "DELETE") return await aiConnectionsApi.remove(workspaceId, kind);
         if (action === "SAVE")
-          return await aiConnectionsApi.saveKey(kind, field.current?.value.trim() ?? "");
-        return await aiConnectionsApi.setEnabled(kind, action === "TURN_ON");
+          return await aiConnectionsApi.saveKey(workspaceId, kind, field.current?.value.trim() ?? "");
+        return await aiConnectionsApi.setEnabled(workspaceId, kind, action === "TURN_ON");
       } catch (error) {
         throw new Error(apiErrorMessage(error));
       }

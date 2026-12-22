@@ -8,6 +8,8 @@ import type {
   AiOperationView,
   AiProviderConnections,
   AiReconciliationInput,
+  AiSubscriptionLogin,
+  AiSubscriptionSettings,
   AiUsageDashboard,
   AiUsageFilter,
   AiWorkspaceConfigurationPatch,
@@ -47,19 +49,40 @@ export const contentAgentApi = {
     ).data,
 };
 
+/** The screen's own workspace: the one selected in the browser may change while a request waits,
+ * and the answer goes to a cache kept per workspace. */
+const inWorkspace = (workspaceId: string) => ({
+  ...silentFeedbackConfig,
+  headers: { "X-Workspace-Id": workspaceId },
+});
 const connectionsUrl = "/operations/ai/connections";
 export const aiConnectionsApi = {
-  list: async () => (await api.get<AiProviderConnections>(connectionsUrl)).data,
-  saveKey: async (kind: AiApiKeyKind, apiKey: string) =>
+  list: async (workspaceId: string) =>
+    (await api.get<AiProviderConnections>(connectionsUrl, inWorkspace(workspaceId))).data,
+  saveKey: async (workspaceId: string, kind: AiApiKeyKind, apiKey: string) =>
     (
-      await api.put<AiProviderConnections>(`${connectionsUrl}/${kind}/key`, { apiKey }, silentFeedbackConfig)
+      await api.put<AiProviderConnections>(`${connectionsUrl}/${kind}/key`, { apiKey }, inWorkspace(workspaceId))
     ).data,
-  setEnabled: async (kind: AiApiKeyKind, enabled: boolean) =>
+  setEnabled: async (workspaceId: string, kind: AiApiKeyKind, enabled: boolean) =>
     (
-      await api.patch<AiProviderConnections>(`${connectionsUrl}/${kind}`, { enabled }, silentFeedbackConfig)
+      await api.patch<AiProviderConnections>(`${connectionsUrl}/${kind}`, { enabled }, inWorkspace(workspaceId))
     ).data,
-  remove: async (kind: AiApiKeyKind) =>
-    (await api.delete<AiProviderConnections>(`${connectionsUrl}/${kind}`, silentFeedbackConfig)).data,
+  remove: async (workspaceId: string, kind: AiApiKeyKind) =>
+    (await api.delete<AiProviderConnections>(`${connectionsUrl}/${kind}`, inWorkspace(workspaceId))).data,
+};
+
+const subscriptionUrl = "/operations/ai/subscription";
+export const aiSubscriptionApi = {
+  update: async (workspaceId: string, settings: AiSubscriptionSettings) =>
+    (await api.patch<AiProviderConnections>(subscriptionUrl, settings, inWorkspace(workspaceId))).data,
+  remove: async (workspaceId: string) =>
+    (await api.delete<AiProviderConnections>(subscriptionUrl, inWorkspace(workspaceId))).data,
+  loginStatus: async (workspaceId: string) =>
+    (await api.get<AiSubscriptionLogin>(`${subscriptionUrl}/login`, inWorkspace(workspaceId))).data,
+  startLogin: async (workspaceId: string) =>
+    (await api.post<AiSubscriptionLogin>(`${subscriptionUrl}/login`, undefined, inWorkspace(workspaceId))).data,
+  cancelLogin: async (workspaceId: string) =>
+    (await api.delete<AiSubscriptionLogin>(`${subscriptionUrl}/login`, inWorkspace(workspaceId))).data,
 };
 
 export const aiApi = {

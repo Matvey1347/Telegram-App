@@ -1,5 +1,5 @@
 import type { TelegramAiPostingImageSearchRound } from "@telegram-system/shared";
-import { money, totalCost, type Publication } from "./ai-posting-test-console-model";
+import { money, subscriptionNote, totalCost, type Publication } from "./ai-posting-test-console-model";
 
 const stages = {
   planning: "Планирование",
@@ -38,7 +38,7 @@ export function AiPostingPublicationCosts({ post }: { post: Publication }) {
       <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm">
         <span>Модели и расходы</span>
         <strong className="text-neutral-200">
-          За эту публикацию: {total === null ? "стоимость не рассчитана" : money(total)}
+          За эту публикацию: {total === null ? "стоимость не рассчитана" : `${money(total)}${subscriptionNote(post.operations)}`}
         </strong>
       </summary>
       <div className="mt-3 space-y-3 text-xs text-neutral-300">
@@ -49,14 +49,14 @@ export function AiPostingPublicationCosts({ post }: { post: Publication }) {
             <section key={stage} aria-label={label} className="space-y-1 border-t border-neutral-800 pt-2">
               <h4 className="flex flex-wrap justify-between gap-2 font-semibold text-neutral-100">
                 <span>{label}{stage === "text" && attempts > 0 && ` · Попыток: ${attempts}`}</span>
-                <span>{money(post.costs[stage])}</span>
+                <span>{money(post.costs[stage])}{subscriptionNote(operations)}</span>
               </h4>
               {operations.map((operation, index) => (
                 <div key={index} className="space-y-1 break-words">
                   <p>
                     {operationLabel(operation, index + 1)}
                     {operation.attempt !== undefined && stage !== "planning" && ` · попытка ${operation.attempt}`}
-                    {" · "}{operation.model}{" · "}
+                    {" · "}{operation.model}{operation.provider === "chatgpt" && " · подписка"}{" · "}
                     {stage === "planning" ? "за всю пачку " : null}
                     {operation.pricingStatus === "NOT_SENT" && operation.actualCost === null
                       ? "$0 (не отправлен)"

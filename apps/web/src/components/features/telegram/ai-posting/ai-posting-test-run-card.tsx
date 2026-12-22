@@ -12,6 +12,7 @@ import { AiPostingRunProgress } from "./ai-posting-run-progress";
 import { AiPostingTestConsoleError } from "./ai-posting-test-console-error";
 import {
   money,
+  subscriptionNote,
   totalCost,
   type TestRun,
 } from "./ai-posting-test-console-model";
@@ -233,7 +234,7 @@ function RunCosts({ run }: { run: TestRun }) {
   return (
     <footer className="flex flex-wrap gap-x-4 gap-y-2 border-t border-neutral-800 pt-3 text-xs text-neutral-400">
       <strong className="text-neutral-200">
-        Итого за запуск{count ? ` (публикаций: ${count})` : ""}: {total === null ? "есть неподтверждённые расходы" : money(total)}
+        Итого за запуск{count ? ` (публикаций: ${count})` : ""}: {total === null ? "есть неподтверждённые расходы" : `${money(total)}${subscriptionNote(run.operations ?? (run.publications ?? []).flatMap(({ operations }) => operations))}`}
       </strong>
       <span>Планирование: {money(run.planningCost)}</span>
       <span>Текст: {money(run.textCost)}</span>
