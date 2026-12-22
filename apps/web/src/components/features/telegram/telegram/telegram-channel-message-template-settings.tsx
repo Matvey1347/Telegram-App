@@ -55,6 +55,7 @@ export function TelegramChannelMessageTemplateSettings({
   inviteLinkOverrides,
   sourceChannels,
   availableProductNames,
+  priceCurrency,
   viewProductNames,
   showTotalViews,
   viewsEmoji,
@@ -114,6 +115,7 @@ export function TelegramChannelMessageTemplateSettings({
   inviteLinkOverrides: TelegramChannelMessageTemplatePayload["inviteLinkOverrides"];
   sourceChannels?: SourceChannels;
   availableProductNames: string[];
+  priceCurrency?: string;
   viewProductNames: string[];
   showTotalViews: boolean;
   viewsEmoji: string;
@@ -488,6 +490,7 @@ export function TelegramChannelMessageTemplateSettings({
   return (
     <TelegramChannelMessageTemplatePriceOptions
       productNames={availableProductNames}
+      currency={priceCurrency}
       excludedProductNames={excludedProductNames}
       priceRounding={priceRounding}
       priceMode={priceMode}

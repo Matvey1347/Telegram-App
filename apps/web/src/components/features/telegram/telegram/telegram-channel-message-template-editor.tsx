@@ -485,6 +485,7 @@ export function TelegramChannelMessageTemplateEditor({
             inviteLinkOverrides={inviteLinkOverrides}
             sourceChannels={orderedSourceChannels}
             availableProductNames={availableProductNames}
+            priceCurrency={priceCurrency}
             viewProductNames={viewProductNames}
             showTotalViews={showTotalViews}
             viewsEmoji={viewsEmoji}
