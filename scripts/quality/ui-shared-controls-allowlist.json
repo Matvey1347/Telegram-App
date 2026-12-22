@@ -97,26 +97,11 @@
   "products/finance/web/components/assistant/finance-assistant-drawer.tsx": {
     "hand-rolled-overlay": 1
   },
-  "products/finance/web/components/investments/finance-investment-action-modal.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/ledger/finance-quick-investment.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/ledger/finance-quick-regular-payment.tsx": {
-    "select-without-icons": 1
-  },
   "products/finance/web/components/ledger/finance-shared-expense-participants.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/obligations/finance-debt-create-modal.tsx": {
     "select-without-icons": 1
   },
   "products/finance/web/components/obligations/finance-debt-settlement-modal.tsx": {
     "select-without-icons": 1
-  },
-  "products/finance/web/components/obligations/finance-regular-payment-editor.tsx": {
-    "native-number-input": 1
   },
   "products/finance/web/components/onboarding/finance-onboarding-tour.tsx": {
     "hand-rolled-overlay": 1

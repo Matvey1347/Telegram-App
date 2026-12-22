@@ -64,9 +64,10 @@ export function ChannelActionsMenu({
   currencySettings?: CurrencySettings | null;
   archived: boolean;
   canArchive: boolean;
-  onArchive: () => void;
-  onRestore: () => void;
-  onDelete: () => void;
+  /** Omitted handlers hide the action (member lacks the permission). */
+  onArchive?: () => void;
+  onRestore?: () => void;
+  onDelete?: () => void;
   children: ReactNode;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -82,6 +83,21 @@ export function ChannelActionsMenu({
     includeBot: canArchive,
   }).percent;
   const setupLabel = `Channel setup ${setupPercent}%. Open settings`;
+  const lifecycleAction = archived ? (
+    onRestore ? (
+      <ChannelMenuAction
+        label="Restore channel"
+        icon={<RotateCcw size={17} />}
+        onClick={onRestore}
+      />
+    ) : null
+  ) : canArchive && onArchive ? (
+    <ChannelMenuAction
+      label="Archive channel"
+      icon={<Archive size={17} />}
+      onClick={onArchive}
+    />
+  ) : null;
 
   return (
     <>
@@ -122,28 +138,18 @@ export function ChannelActionsMenu({
             onClick={() => setSettingsOpen(true)}
           />
           {menuChildren.slice(editEconomicsIndex)}
-          <div className="my-1 border-t border-neutral-800" />
-          {archived ? (
-            <ChannelMenuAction
-              label="Restore channel"
-              icon={<RotateCcw size={17} />}
-              onClick={onRestore}
-            />
-          ) : canArchive ? (
-            <>
-              <ChannelMenuAction
-                label="Archive channel"
-                icon={<Archive size={17} />}
-                onClick={onArchive}
-              />
-            </>
+          {lifecycleAction || onDelete ? (
+            <div className="my-1 border-t border-neutral-800" />
           ) : null}
-          <ChannelMenuAction
-            label="Delete channel"
-            icon={<Trash2 size={17} />}
-            onClick={onDelete}
-            danger
-          />
+          {lifecycleAction}
+          {onDelete ? (
+            <ChannelMenuAction
+              label="Delete channel"
+              icon={<Trash2 size={17} />}
+              onClick={onDelete}
+              danger
+            />
+          ) : null}
         </TelegramCardActionsMenu>
       </div>
       {settingsOpen ? (
