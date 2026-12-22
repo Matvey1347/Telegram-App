@@ -938,6 +938,46 @@ describe('TelegramAiPostingImageService', () => {
     ]);
   });
 
+  it.each([
+    ['a failed review', () => Promise.resolve(aiResponse('', 'FAILED'))],
+    ['an unreachable review', () => Promise.reject(new Error('AI_API_UNAVAILABLE'))],
+    ['a review with an unknown outcome', () => Promise.resolve(aiResponse('', 'UNKNOWN'))],
+  ])('buys no fallback image after %s in autopilot', async (_name, review) => {
+    sources.searchOpenImages.mockResolvedValue([
+      { url: 'https://example.org/unrelated.png', sourceId: 'openverse', sourceType: 'image-search' },
+    ]);
+    gateway.execute.mockImplementationOnce(review);
+
+    await expect(service.resolve({
+      ...request('hybrid'), mode: 'AUTOMATIC', fallbackToGeneration: true, publicationText: 'How to write a budget',
+    })).resolves.toMatchObject({
+      image: null, readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED',
+    });
+    expect(gateway.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('buys no fallback image after a failed paid web search in autopilot', async () => {
+    gateway.execute.mockResolvedValueOnce(aiResponse('', 'FAILED'));
+
+    await expect(service.resolve({
+      ...request('hybrid'), mode: 'AUTOMATIC', fallbackToGeneration: true,
+      imageSearchSources: ['https://www.pinterest.com'],
+    })).resolves.toMatchObject({ image: null, failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED' });
+    expect(gateway.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the generated fallback after a failed review in manual mode', async () => {
+    sources.searchOpenImages.mockResolvedValue([
+      { url: 'https://example.org/unrelated.png', sourceId: 'openverse', sourceType: 'image-search' },
+    ]);
+    gateway.execute.mockImplementation(({ category }) => Promise.resolve(category === 'TELEGRAM_POSTING_IMAGE'
+      ? aiResponse(imageBytes.toString('base64')) : aiResponse('', 'FAILED')));
+
+    await expect(service.resolve({
+      ...request('hybrid'), fallbackToGeneration: true, publicationText: 'How to write a budget',
+    })).resolves.toMatchObject({ readiness: 'READY', image: { sourceId: 'openai-image-generation' } });
+  });
+
   it('caps paid web search even when the configured catalogs return no results', async () => {
     gateway.execute.mockResolvedValueOnce({
       operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },

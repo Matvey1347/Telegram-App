@@ -321,6 +321,10 @@ publication already scheduled.
 - Every paid request of a run is admitted and sent only under the lease of the
   worker that started the run. Once another worker holds the lease, a delayed
   request of the previous worker is refused before it is recorded or sent.
+- Inside a batch, the first charge with an unknown outcome stops every request that
+  has not been sent yet. Requests already sent finish and are recorded.
+- A failed or unsettled image search or review buys no fallback image in an automatic
+  run. A search without a match still falls back to generation.
   Saved drafts stay in stock and the report shows a partial result.
 - `autopilotStockOnly: true` schedules existing drafts without paid calls.
 - The refill is due once per Kyiv day from 07:00 (`stockRefilledOn` in the run

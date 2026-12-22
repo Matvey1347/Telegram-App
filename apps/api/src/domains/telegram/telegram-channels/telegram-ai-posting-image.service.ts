@@ -303,15 +303,20 @@ export class TelegramAiPostingImageService {
         ...searchDetails,
       };
     }
+    // An automatic run buys no fallback image after a failed or unsettled request; a search without a match still may.
+    if (input.mode === 'AUTOMATIC' && (search.reviewUnavailable ||
+        searched?.operations.some(({ status }) => status !== 'SUCCEEDED')))
+      return {
+        image: null,
+        readiness: 'FAILED',
+        failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED',
+        ...searchDetails,
+      };
     if (hasSearch && !fallback)
       return {
         image: null,
         readiness: 'MISSING',
-        // An automatic refill must tell a failed provider request from a search without a match.
-        failureCode: input.mode === 'AUTOMATIC' && (search.reviewUnavailable ||
-          searched?.operations.some(({ status }) => status === 'FAILED'))
-          ? 'AI_POSTING_IMAGE_PROVIDER_FAILED'
-          : 'AI_POSTING_IMAGE_SEARCH_EXHAUSTED',
+        failureCode: 'AI_POSTING_IMAGE_SEARCH_EXHAUSTED',
         ...searchDetails,
       };
 
