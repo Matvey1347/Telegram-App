@@ -27,7 +27,7 @@ import {
   resolveTelegramAiPostingLanguage,
 } from './telegram-ai-posting-language';
 import { generateTelegramAiPostingDraft } from './telegram-ai-posting-draft-generator';
-import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor, telegramAiPostingPurchaseLatch } from './telegram-ai-posting-generation-invoke';
+import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
 import { telegramAiPostingMediaPreferences, createTelegramAiPostingMediaRunState } from './telegram-ai-posting-media-preferences';
 import { readTelegramAiPostingLearningBlock } from './telegram-ai-posting-learning-read';
 import { usesAutopilotStockOnly } from './telegram-ai-posting-autopilot-policy';
@@ -419,27 +419,18 @@ export class TelegramAiPostingGeneratorService {
       });
       if (!active || usesAutopilotStockOnly(active.configuration)) throw new TelegramAiPostingRunStopped();
     } : undefined;
-    const purchases = telegramAiPostingPurchaseLatch();
     const execute = telegramAiPostingBatchExecutor(async (request) => {
       if (!autopilot || !assertAutopilotCanGenerate) return this.gateway.execute(request);
-      purchases.assertOpen();
       await assertAutopilotCanGenerate();
       const { leaseOwner } = autopilot;
-      return purchases.watch(this.gateway.execute(
+      return this.gateway.execute(
         {
           ...request,
-          admissionGuard: (tx) => {
-            purchases.assertOpen();
-            return lockOrdinaryAutopilotLease(tx, workspaceId, channelId, leaseOwner);
-          },
+          admissionGuard: (tx) => lockOrdinaryAutopilotLease(tx, workspaceId, channelId, leaseOwner),
         },
         assertAutopilotCanGenerate,
-        (send) => dispatchOrdinaryAutopilotRequest(this.prisma, workspaceId, channelId, leaseOwner, () => {
-          // A sibling draft may have settled as unknown while this request waited.
-          purchases.assertOpen();
-          return send();
-        }),
-      ));
+        (send) => dispatchOrdinaryAutopilotRequest(this.prisma, workspaceId, channelId, leaseOwner, send),
+      );
     }, assertActive);
     const invocationContext = {
       userId, workspaceId, channelId, testRunId, autopilotRunId, mode,

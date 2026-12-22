@@ -259,9 +259,6 @@ describe('AI Posting Autopilot editorial reserve', () => {
     ['a rate-limited text provider', { failures: ['AI_POSTING_TEXT_PROVIDER_RATE_LIMITED'] }, 'AI_BUDGET_OR_QUOTA'],
     ['a lost review connection', { failures: ['AI_POSTING_REVIEW_PROVIDER_TRANSPORT'] }, 'AI_API_UNAVAILABLE'],
     ['a failed token count', { failures: ['AI_POSTING_TEXT_TOKEN_COUNT_UNAVAILABLE'] }, 'AI_API_UNAVAILABLE'],
-    ['an uncertain text settlement', { failures: ['AI_SETTLEMENT_UNCERTAIN'] }, 'AI_SETTLEMENT_UNCERTAIN'],
-    ['an uncertain image settlement', { unknownImageCost: true }, 'AI_SETTLEMENT_UNCERTAIN'],
-    ['an operation with an unknown outcome', { operations: [{ status: 'UNKNOWN' }] }, 'AI_SETTLEMENT_UNCERTAIN'],
   ])('keeps the saved drafts and buys nothing more after %s', async (_name, outcome, error) => {
     for (const setup of [{}, { ...postcards, slots: [night(22), morning(22)] }]) {
       const h = channel({ ready: [], ...setup, generate: () => ({ texts: texts(1), ...outcome }) });
@@ -274,31 +271,17 @@ describe('AI Posting Autopilot editorial reserve', () => {
     }
   });
 
-  it('stops when a whole batch ends with an uncertain settlement', async () => {
+  it.each<[string, Omit<Outcome, 'texts'>]>([
+    ['an uncertain text settlement', { failures: ['AI_SETTLEMENT_UNCERTAIN'] }],
+    ['an uncertain image settlement', { unknownImageCost: true }],
+    ['an operation with an unknown outcome', { operations: [{ status: 'UNKNOWN' }] }],
+  ])('keeps buying until the reserve is full after %s', async (_name, outcome) => {
     const h = channel({
-      ready: texts(100),
-      generate: () => { throw new ServiceUnavailableException('AI_SETTLEMENT_UNCERTAIN'); },
+      ready: texts(120),
+      generate: ({ count, call }) => call === 0 ? { texts: texts(count), ...outcome } : { texts: texts(count) },
     });
 
-    await expect(h.run()).resolves.toMatchObject({ errors: ['AI_SETTLEMENT_UNCERTAIN'], generated: 0 });
-
-    expect(h.batches).toHaveLength(1);
-  });
-
-  it('stops buying when a wholly rejected batch hides an unknown operation', async () => {
-    const h = channel({
-      ...postcards, ready: [], slots: [night(22), morning(23)],
-      generate: () => {
-        throw Object.assign(new BadGatewayException({
-          code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: [{ code: 'AI_POSTING_TEXT_PROVIDER_FAILED' }],
-        }), { postingOperations: [{ status: 'UNKNOWN' }] });
-      },
-    });
-
-    const result = await h.run();
-
-    expect(result.errors).toContain('AI_SETTLEMENT_UNCERTAIN');
-    expect(h.batches).toHaveLength(1);
+    await expect(h.run()).resolves.toMatchObject({ generated: 30, readyDrafts: 150, topUpPending: false });
   });
 
   describe('a batch whose plan is rejected', () => {
@@ -321,8 +304,6 @@ describe('AI Posting Autopilot editorial reserve', () => {
     });
 
     it.each<[string, object[] | undefined]>([
-      ['an unknown planning charge', [settled, { ...settled, status: 'UNKNOWN', pricingStatus: 'UNKNOWN', actualCost: null }]],
-      ['a planning charge without a cost', [{ ...settled, actualCost: null }]],
       ['a failed planning request', [{ ...settled, status: 'FAILED' }]],
       ['no recorded operations', undefined],
     ])('buys nothing more after %s', async (_name, operations) => {
@@ -377,15 +358,14 @@ describe('AI Posting Autopilot editorial reserve', () => {
       expect(h.batches.map(({ count }) => count)).toEqual([10, 10]);
     });
 
-    it('buys nothing after an unknown plan for ten drafts', async () => {
+    it('replaces a rejected plan whose charge has no confirmed cost', async () => {
       const h = channel({
-        ready: texts(100),
-        generate: () => rejectPlan([{ ...settled, status: 'UNKNOWN', actualCost: null }]),
+        ready: texts(140),
+        generate: ({ count, call }) => call === 0
+          ? rejectPlan([{ ...settled, status: 'UNKNOWN', actualCost: null }]) : { texts: texts(count) },
       });
 
-      await expect(h.run()).resolves.toMatchObject({ generated: 0, topUpPending: true });
-
-      expect(h.batches).toHaveLength(1);
+      await expect(h.run()).resolves.toMatchObject({ generated: 10, readyDrafts: 150, topUpPending: false });
     });
   });
 
@@ -508,37 +488,12 @@ describe('AI Posting Autopilot editorial reserve', () => {
     });
   });
 
-  it.each(['settled as UNKNOWN', 'left RUNNING by a crash'])(
-    'buys nothing until a charge %s is reconciled, and keeps scheduling',
-    async (cause) => {
-      const crashed = cause.includes('crash');
-      const h = channel({
-        ready: texts(100), slots: [morning(23)],
-        generate: ({ count, call }) => {
-          if (call > 0) return { texts: texts(count) };
-          h.operations.push({ status: crashed ? 'RUNNING' : 'UNKNOWN' });
-          if (crashed) h.settings.findFirst.mockResolvedValueOnce(null);
-          return { texts: texts(1), operations: h.operations };
-        },
-      });
-      const first = await h.runAt('2026-12-21T05:00:00Z', 'first');
-      expect(first.status).toBe(crashed ? 'STOPPED' : 'PARTIAL');
+  it.each(['UNKNOWN', 'RUNNING'])('refills although an earlier charge is still %s in the ledger', async (status) => {
+    const h = channel({ ready: texts(140), generate: ({ count }) => ({ texts: texts(count) }) });
+    h.operations.push({ status });
 
-      h.calendar.occurrencesByChannels.mockResolvedValue({
-        channel: [{ kind: 'CONTENT', state: 'AVAILABLE', slotId: 'slot', timezone: 'Europe/Kyiv', scheduledAt: morning(24) }],
-      });
-      for (const at of ['2026-12-21T11:00:00Z', '2026-12-22T05:00:00Z'])
-        await expect(h.runAt(at)).resolves.toMatchObject({
-          scheduled: 1, generated: 0, errors: ['AI_SETTLEMENT_UNCERTAIN'], nextCheckHours: 6,
-        });
-      expect(h.batches).toHaveLength(1);
-
-      h.operations[0].status = 'RECONCILED';
-      await expect(h.runAt('2026-12-22T11:00:00Z')).resolves.toMatchObject({
-        readyDrafts: 150, stockRefilledOn: '2026-12-22', errors: [],
-      });
-    },
-  );
+    await expect(h.run()).resolves.toMatchObject({ generated: 10, readyDrafts: 150, errors: [] });
+  });
 
   it('returns to a due refill soon after an owner batch', async () => {
     const h = channel({ ready: texts(140), generate: ({ count }) => ({ texts: texts(count) }) });

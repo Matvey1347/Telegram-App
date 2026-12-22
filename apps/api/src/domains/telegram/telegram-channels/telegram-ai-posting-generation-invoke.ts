@@ -1,4 +1,4 @@
-import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { AiCategory } from '@telegram-system/shared';
 import type { AiGateway } from '../../operations/ai/ai-gateway';
@@ -8,33 +8,6 @@ import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-
 
 const isCapacityError = (error: unknown) =>
   error instanceof Error && error.message === 'AI_CAPACITY_EXHAUSTED';
-
-const PURCHASES_HALTED = 'AI_API_PURCHASES_HALTED';
-const wasNeverSent = (error: unknown) =>
-  isCapacityError(error) || (error instanceof Error && error.message === PURCHASES_HALTED);
-
-/**
- * Latches for one automatic batch: once any of its charges has an unknown outcome, nothing else is bought.
- * `assertOpen` is in-memory, so it can run right before the provider request without another query.
- */
-export function telegramAiPostingPurchaseLatch() {
-  let halted = false;
-  return {
-    assertOpen() {
-      if (halted) throw new ServiceUnavailableException(PURCHASES_HALTED);
-    },
-    async watch(purchase: ReturnType<AiGateway['execute']>) {
-      try {
-        const result = await purchase;
-        if (result.operation.status === 'UNKNOWN') halted = true;
-        return result;
-      } catch (error) {
-        if (error instanceof Error && error.message === 'AI_SETTLEMENT_UNCERTAIN') halted = true;
-        throw error;
-      }
-    },
-  };
-}
 
 export function createTelegramAiPostingInvocation(input: {
   userId: string;
@@ -159,7 +132,7 @@ export function createTelegramAiPostingInvocation(input: {
         ...(failedOperation ?? {
           ...pendingOperation,
           status: 'FAILED',
-          pricingStatus: wasNeverSent(error) ? 'NOT_SENT' : pendingOperation.pricingStatus,
+          pricingStatus: isCapacityError(error) ? 'NOT_SENT' : pendingOperation.pricingStatus,
         }),
         ...(publicationIndex === undefined ? {} : { publicationIndex }),
       };

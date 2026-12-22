@@ -28,7 +28,7 @@ import {
   automaticPostingAiAvailable,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
-import { autopilotRefillDay, hasUnsettledAutopilotCharge } from './telegram-ai-posting-autopilot-refill-day';
+import { autopilotRefillDay } from './telegram-ai-posting-autopilot-refill-day';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
 import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 import {
@@ -41,16 +41,17 @@ const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
 /** A batch or stock deficit of N may spend up to this many generation attempts to end with N saved drafts. */
 const BATCH_ATTEMPT_FACTOR = 2;
-/** Failures after which another paid call could overspend or repeat work with an unknown outcome. */
-const PURCHASE_STOPPERS = new Set(['AI_BUDGET_OR_QUOTA', 'AI_API_UNAVAILABLE', 'AI_SETTLEMENT_UNCERTAIN']);
-const hasUnknownAiOutcome = (operations: { status: string }[] = []) =>
-  operations.some(({ status }) => status === 'UNKNOWN');
-/** A malformed plan buys no drafts. It may be replaced only when the ledger shows every charge of the batch settled. */
+/**
+ * Failures after which buying more is pointless for now. A charge without a confirmed cost is not one of them:
+ * the budget already counts its reservation as spent, and the owner wants the reserve filled regardless.
+ */
+const PURCHASE_STOPPERS = new Set(['AI_BUDGET_OR_QUOTA', 'AI_API_UNAVAILABLE']);
+/** A malformed plan buys no drafts. It is replaced once the provider answered every request of the batch. */
 const isSettledPlanRejection = (error: unknown, code: string) => {
   if (code !== 'AI_POSTING_PLAN_INVALID') return false;
   const { postingOperations: operations = [] } = error as { postingOperations?: TelegramAiPostingRunOperation[] };
   return operations.length > 0 &&
-    operations.every(({ status, actualCost }) => status === 'SUCCEEDED' && actualCost !== null);
+    operations.every(({ status }) => status === 'SUCCEEDED' || status === 'UNKNOWN');
 };
 
 @Injectable()
@@ -300,9 +301,6 @@ export class TelegramAiPostingAutopilotChannelService {
       if (!consumed.count) stopped = true;
       return consumed.count > 0;
     };
-    // An owner batch is a separate explicit request; the daily refill waits until prior charges are reconciled.
-    if (needsRefill && batchRequest === 0 && await hasUnsettledAutopilotCharge(this.prisma, scope))
-      summary.errors.push('AI_SETTLEMENT_UNCERTAIN');
     const canGenerate = needsRefill && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
@@ -353,14 +351,10 @@ export class TelegramAiPostingAutopilotChannelService {
         // Every draft was rejected; the caller decides whether attempts remain.
         const failures = telegramAiPostingGenerationFailures(error)
           .map(({ code }) => classifyAutopilotError(new Error(code)));
-        if (hasUnknownAiOutcome((error as { postingOperations?: { status: string }[] }).postingOperations))
-          failures.push('AI_SETTLEMENT_UNCERTAIN');
         summary.errors.push(...failures);
         return !failures.some((failure) => PURCHASE_STOPPERS.has(failure));
       }
       const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
-      if (batchRequest === 0 && (generated.unknownImageCost || hasUnknownAiOutcome(generated.operations)))
-        failures.push('AI_SETTLEMENT_UNCERTAIN');
       summary.errors.push(...failures);
       if (reviewOnly) reviewDrafts = {
         testRunId: generated.runId,

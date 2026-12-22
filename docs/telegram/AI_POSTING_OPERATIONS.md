@@ -1,6 +1,6 @@
 # AI Posting: setup and operations
 
-AI Posting uses the existing Operations AI Gateway, `AiOperation`, `AiUsage`, and `AiBudget` ledger. Per-channel and per-publication dimensions are attached to gateway operations; no parallel wallet or payment ledger is created. Provider-reported cost is used when available. Missing provider pricing remains `UNKNOWN/UNPRICED` and is not presented as zero. The ledger reserves budget for unpriced operations, preventing further paid work while the amount is unresolved.
+AI Posting uses the existing Operations AI Gateway, `AiOperation`, `AiUsage`, and `AiBudget` ledger. Per-channel and per-publication dimensions are attached to gateway operations; no parallel wallet or payment ledger is created. Provider-reported cost is used when available. Missing provider pricing remains `UNKNOWN/UNPRICED` and is not presented as zero. The ledger reserves budget for unpriced operations, so the unresolved amount counts against the budget limits.
 
 ## Environment
 
@@ -280,7 +280,7 @@ image generation is the recommended media setting for these channels.
 A definitive quality failure allows one new image, with a simpler composition.
 An unreadable or failed review can be repeated once on the same image while
 the gateway permits it. Budget, disabled-provider and uncertain-settlement
-states still stop the media path. A failed image slot can be repaired from
+states still stop the media path of that draft. A failed image slot can be repaired from
 the test run while its reviewed draft text stays available.
 
 The work runs inside the existing per-publication pipeline. It adds no idle
@@ -315,18 +315,16 @@ publication already scheduled.
 - Each provider call asks for at most 10 drafts. Rejected drafts are replaced
   within twice the deficit. A run stops buying after 10 attempts in a row without
   a saved draft, on a budget, quota, capacity or provider failure (also when part
-  of the batch succeeded), an unknown AI settlement, an unconfirmed save, a failed
+  of the batch succeeded), an unconfirmed save, a failed
   schedule request or a lost lease. Quality, duplicate and review rejections are
   replaced.
-- A malformed plan is replaced like a rejected batch when all its planning charges
-  are settled; otherwise buying stops until the 6-hour retry. It always counts
+- A malformed plan is replaced like a rejected batch once the provider answered all
+  its planning requests; otherwise buying stops until the 6-hour retry. It always counts
   against twice the deficit. The first one in a run is exempt from the limit of 10
   attempts without a saved draft; a later one for 10 drafts ends the run.
 - Every paid request of a run is admitted and sent only under the lease of the
   worker that started the run. Once another worker holds the lease, a delayed
   request of the previous worker is refused before it is recorded or sent.
-- Inside a batch, the first charge with an unknown outcome stops every request that
-  has not been sent yet. Requests already sent finish and are recorded.
 - A failed or unsettled image search or review buys no fallback image in an automatic
   run. A search without a match still falls back to generation.
   Saved drafts stay in stock and the report shows a partial result.
@@ -338,12 +336,11 @@ publication already scheduled.
   found in the database at the end of the run, so drafts withdrawn meanwhile keep
   it due. A confirmed partial refill resumes its deficit
   at the 6-hour retry. Enabling a channel starts its first refill at once.
-- Any automatic AI Posting charge of the channel left `UNKNOWN` or `RUNNING`
-  without a cost blocks new refills until it is reconciled in Operations → AI. This
-  includes charges from before issue #1512 and those whose run history is gone. Scheduling continues
-  and the report shows `AI_SETTLEMENT_UNCERTAIN`. An owner batch is not blocked.
-- Cost: no timer, polling or schema is added. A due refill adds one indexed
-  existence read, and each paid request one locked settings read at admission;
+- A charge with no confirmed cost never stops or delays a refill (owner decision,
+  2026-12-22). The budget already counts its reservation as spent; reconcile it in
+  Operations → AI to correct the amount.
+- Cost: no timer, polling or schema is added. Each paid request adds
+  one locked settings read at admission;
   paid volume follows the published volume of each channel.
 - REVIEW channels keep the restart threshold `floor(target × 2/3)`
   (`autopilotRestartThreshold`) because new drafts wait for a person.

@@ -1,4 +1,3 @@
-import type { PrismaService } from '../../../prisma/prisma.service';
 import { zonedDateTimeToUtc } from '../telegram-ad-sales/domain/timezone';
 import { publicationScheduleLocalDateFormatter } from './telegram-publication-schedule-times';
 
@@ -27,34 +26,4 @@ export function nextAutopilotRunAt(startedAt: Date, nextCheckHours: number, now 
   const daily = refillWindow(startedAt).next;
   const retry = new Date(+now + nextCheckHours * HOUR_MS);
   return nextCheckHours >= 24 || daily < retry ? daily : retry;
-}
-
-/**
- * Whether an automatic charge of this channel still has an unknown outcome. The ledger row is the evidence:
- * it outlives run history and covers charges made before daily refills existed. The lease is exclusive, so a
- * RUNNING row belongs to an interrupted run. RECONCILED, settled and never-sent rows release the refill.
- */
-export async function hasUnsettledAutopilotCharge(
-  prisma: PrismaService,
-  { workspaceId, telegramChannelId }: { workspaceId: string; telegramChannelId: string },
-) {
-  return Boolean(await prisma.aiOperation.findFirst({
-    where: {
-      workspaceId,
-      status: { in: ['RUNNING', 'UNKNOWN'] },
-      mode: 'AUTOMATIC',
-      actualCost: null,
-      pricingStatus: { notIn: ['NOT_SENT', 'MANUAL'] },
-      OR: [
-        { aiPostingChannelId: telegramChannelId },
-        // Rows written before the channel column existed.
-        {
-          aiPostingChannelId: null,
-          businessObjectId: telegramChannelId,
-          category: { startsWith: 'TELEGRAM_POSTING_' },
-        },
-      ],
-    },
-    select: { id: true },
-  }));
 }

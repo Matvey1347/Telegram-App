@@ -326,9 +326,9 @@ describe('TelegramAiPostingGeneratorService', () => {
       planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
     });
 
-    it.each([['UNKNOWN', 0], ['SUCCEEDED', 3]])(
-      'after planning settled as %s with valid topics sends paid draft work for %i drafts',
-      async (status, drafts) => {
+    it.each(['UNKNOWN', 'SUCCEEDED'])(
+      'after planning settled as %s with valid topics sends paid draft work for every draft',
+      async (status) => {
         const sent: string[] = [];
         gateway.execute.mockImplementation(async ({ category }, beforeDispatch, fence) => {
           await beforeDispatch();
@@ -339,20 +339,9 @@ describe('TelegramAiPostingGeneratorService', () => {
           });
         });
 
-        const error = await service.generate('user-1', 'channel-1', 3, 'AUTOMATIC', lease)
-          .catch((caught: unknown) => caught);
+        await service.generate('user-1', 'channel-1', 3, 'AUTOMATIC', lease).catch(() => undefined);
 
-        expect(sent.slice(1)).toEqual(Array(drafts).fill('TELEGRAM_POSTING_TEXT'));
-        expect(gateway.execute).toHaveBeenCalledTimes(1 + drafts);
-        expect(error).toMatchObject({
-          postingOperations: expect.arrayContaining([expect.objectContaining({ stage: 'planning', status })]),
-        });
-        if (!drafts) expect((error as BadGatewayException).getResponse()).toMatchObject({
-          failures: topics.map(() => expect.objectContaining({ code: 'AI_API_PURCHASES_HALTED' })),
-          operations: expect.arrayContaining([
-            expect.objectContaining({ stage: 'text', status: 'FAILED', pricingStatus: 'NOT_SENT' }),
-          ]),
-        });
+        expect(sent.slice(1)).toEqual(Array(3).fill('TELEGRAM_POSTING_TEXT'));
       },
     );
 
@@ -367,39 +356,6 @@ describe('TelegramAiPostingGeneratorService', () => {
         })),
       });
     });
-
-    it.each(['settles as UNKNOWN', 'cannot be settled'])(
-      'stops drafts still waiting to be sent when a concurrent request %s',
-      async (outcome) => {
-        const sent: string[] = [];
-        let arrivals = 0;
-        let settle!: () => void;
-        let release!: () => void;
-        const waiting = new Promise<void>((resolve) => { settle = resolve; });
-        const unsettled = new Promise<void>((resolve) => { release = resolve; });
-        gateway.execute.mockImplementation(async ({ category }, beforeDispatch, fence) => {
-          await beforeDispatch();
-          if (category === 'TELEGRAM_POSTING_PLAN') return fence(async () => reply(category));
-          const arrival = ++arrivals;
-          if (arrivals === topics.length) settle();
-          if (arrival > 1) {
-            // Admitted and checked already; only the last fence before the provider remains.
-            await unsettled;
-            return fence(async () => { sent.push(`draft ${arrival}`); return reply(category); });
-          }
-          await waiting;
-          await fence(async () => { sent.push('draft 1'); });
-          setTimeout(release, 5);
-          if (outcome === 'cannot be settled') throw new ServiceUnavailableException('AI_SETTLEMENT_UNCERTAIN');
-          return reply(category, 'UNKNOWN');
-        });
-
-        await service.generate('user-1', 'channel-1', 3, 'AUTOMATIC', lease).catch(() => undefined);
-
-        expect(sent).toEqual(['draft 1']);
-        expect(images.resolve).not.toHaveBeenCalled();
-      },
-    );
   });
 
   it.each([
