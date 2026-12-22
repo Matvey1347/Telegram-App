@@ -713,6 +713,59 @@ describe('AI gateway authorization and failure idempotency', () => {
       h.auth.require.mock.calls.map(([, permission]) => permission),
     ).toEqual(['operations.executeAi']);
   });
+  it('releases the reservation without dispatch when stock-only is enabled during admission', async () => {
+    const h = harness();
+    h.workspace.automaticEnabled = true;
+    h.workspace.dailyBudget = decimal('1');
+    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_TEXT'), {
+      enabled: true, automaticEnabled: true,
+      dailyBudget: decimal('1'), monthlyBudget: decimal('1'),
+    });
+    const provider = { execute: jest.fn() };
+    const pool = new AiLocalConcurrency();
+    const gateway = new AiGateway(h.auth, h.admission, pool, provider as never, h.settlement);
+    let admitted!: () => void;
+    let resume!: () => void;
+    const admissionPaused = new Promise<void>((resolve) => { admitted = resolve; });
+    const resumeAdmission = new Promise<void>((resolve) => { resume = resolve; });
+    const admit = h.admission.admit.bind(h.admission);
+    jest.spyOn(h.admission, 'admit').mockImplementation(async (request) => {
+      const result = await admit(request);
+      admitted();
+      await resumeAdmission;
+      return result;
+    });
+    let stockOnly = false;
+    const paused = new Error('stock-only enabled');
+    const beforeDispatch = jest.fn(async () => {
+      if (stockOnly) throw paused;
+    });
+    const request: AiExecutionRequest = {
+      ...h.request(),
+      category: 'TELEGRAM_POSTING_TEXT',
+      mode: 'AUTOMATIC',
+      businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', autopilotRunId: 'autopilot-run', postingMode: 'AUTOMATIC' },
+    };
+    const execution = expect(gateway.execute(request, beforeDispatch)).rejects.toBe(paused);
+    await admissionPaused;
+    const reservedDuringAdmission = [...h.buckets.values()].map((bucket) => bucket.reserved);
+    stockOnly = true;
+    resume();
+    await execution;
+
+    expect(reservedDuringAdmission.length).toBeGreaterThan(0);
+    expect(reservedDuringAdmission.every((reserved) => reserved.gt(0))).toBe(true);
+    expect(provider.execute).not.toHaveBeenCalled();
+    expect(h.operations).toEqual([expect.objectContaining({
+      status: 'FAILED', pricingStatus: 'NOT_SENT', errorCategory: 'PROVIDER_NOT_DISPATCHED',
+    })]);
+    expect([...h.buckets.values()].every((bucket) => bucket.reserved.eq(0) && bucket.spent.eq(0))).toBe(true);
+    await expect(gateway.execute(request, beforeDispatch)).resolves.toMatchObject({ replayed: true });
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+    expect(provider.execute).not.toHaveBeenCalled();
+  });
+
   it('never repeats provider work after settlement DB failure and returns metadata-only replay', async () => {
     const h = harness(),
       provider: any = {

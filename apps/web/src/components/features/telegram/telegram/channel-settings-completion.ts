@@ -30,13 +30,6 @@ export function getChannelSettingsCompletion(
   const sourcesCount = channel.preview?.sourcesCount ?? 0;
   return {
     appearance: [
-      Boolean(
-        draft?.presentationIconId ||
-        channel.presentationIconId ||
-        channel.presentationIconPresentation,
-      ),
-      Boolean((draft?.tgStatUrl ?? channel.tgStatUrl)?.trim()),
-      Boolean((draft?.description ?? channel.shortDescription)?.trim()),
       Boolean(draft?.defaultInviteLinkId ?? channel.defaultInviteLinkId),
       Boolean(draft?.publicInviteLinkId ?? channel.publicInviteLinkId),
       Boolean(draft?.botInviteLinkId ?? channel.botInviteLinkId),
@@ -45,11 +38,6 @@ export function getChannelSettingsCompletion(
         draft?.audienceTransferInviteLinkId ??
         channel.audienceTransferInviteLinkId,
       ),
-      (
-        draft?.folderDefaultInviteLinkIds ??
-        channel.folderDefaultInviteLinkIds ??
-        []
-      ).length > 0,
       (
         draft?.mutualPromotionInviteLinkIds ??
         channel.mutualPromotionInviteLinkIds ??

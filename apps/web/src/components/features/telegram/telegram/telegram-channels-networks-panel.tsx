@@ -190,6 +190,7 @@ export function NetworkFormModal({
           </p>
           {network?.isSystem ? (
             <MultiSelect
+              compactSelectedAfter={1}
               value={selectedIds}
               onChange={setSelectedIds}
               options={channels.map((channel) => ({

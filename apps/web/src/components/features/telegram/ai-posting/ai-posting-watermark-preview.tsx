@@ -10,7 +10,6 @@ export type AiPostingWatermarkPreviewSettings = {
   glass?: boolean;
   /** How the avatar sits in the glass (auto, badge, light, glass); rendered by the server. */
   look?: string;
-  legacySize?: number;
   x: number;
   y: number;
   onPositionChange: (x: number, y: number) => void;
@@ -22,13 +21,14 @@ export function AiPostingWatermarkPreview({
   imageUrl,
   avatarUrl,
   settings,
-  legacy,
+  storedImageOnly,
   renderedUrl,
   rendering,
 }: {
   imageUrl: string;
   avatarUrl?: string | null;
-  legacy?: boolean;
+  /** The stored photo is the only available source and may already contain the watermark. */
+  storedImageOnly?: boolean;
   /** The photo with the real watermark rendered by the API, exactly as Telegram shows it. */
   renderedUrl?: string | null;
   rendering?: boolean;
@@ -49,34 +49,14 @@ export function AiPostingWatermarkPreview({
     );
   };
 
-  const legacyPatch = legacy && settings.legacySize ? settings.legacySize + 8 : 0;
-
   return (
     <div className="relative w-full">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={renderedUrl || imageUrl} alt="" className="block w-full" />
+      <img src={renderedUrl || imageUrl} alt="" className="block h-auto w-full" />
       {rendering && renderedUrl && settings.enabled && (
         <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] text-white/90">Обновляю знак…</span>
       )}
-      {legacyPatch > 0 && !renderedUrl && (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden [container-type:size]">
-          {/* Approximate the covered area using the adjacent part of this same photo. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={imageUrl}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 size-full"
-            style={{
-              clipPath: `inset(calc(100% - ${legacyPatch * 2}cqmin) 0 ${legacyPatch}cqmin calc(100% - ${legacyPatch}cqmin))`,
-              maskImage: `linear-gradient(to right, transparent calc(100% - ${legacyPatch}cqmin), black calc(100% - ${legacyPatch - 2}cqmin)), linear-gradient(to bottom, transparent calc(100% - ${legacyPatch * 2}cqmin), black calc(100% - ${legacyPatch * 2 - 2}cqmin))`,
-              maskComposite: "intersect",
-              transform: `translateY(${legacyPatch}cqmin)`,
-            }}
-          />
-        </div>
-      )}
-      {settings.enabled && avatarUrl && (
+      {!storedImageOnly && settings.enabled && avatarUrl && (
         <div ref={area} className="pointer-events-none absolute inset-[2%] [container-type:size]">
           <button
             type="button"

@@ -1,27 +1,9 @@
-import type { CreativeSection } from "@telegram-system/shared";
-
 export const authKeys = {
   root: ["auth"] as const,
   me: () => ["auth", "me"] as const,
 };
 
-export const workspaceKeys = {
-  workspaces: () => ["workspaces"] as const,
-  members: () => ["workspace-members"] as const,
-  membersSelect: () => ["workspace-members", "select"] as const,
-  roles: () => ["workspace-roles"] as const,
-  role: (roleId: string) => ["workspace-roles", roleId] as const,
-  roleRegistry: () => ["workspace-roles", "registry"] as const,
-  telegramCustomEmojiPacks: () =>
-    ["workspace", "telegram-custom-emoji-packs"] as const,
-};
-
-export const workspaceCreativeKeys = {
-  list: (workspaceId: string, section: CreativeSection) =>
-    ["workspace-creatives", workspaceId, "list", section] as const,
-  detail: (workspaceId: string, id: string | null) =>
-    ["workspace-creatives", workspaceId, "detail", id] as const,
-};
+export { memberKeys, workspaceCreativeKeys, workspaceJobKeys, workspaceKeys } from "./query-keys/workspace";
 
 export const currencyKeys = {
   settings: () => ["currency-settings"] as const,
@@ -227,6 +209,7 @@ export const telegramPostKeys = {
       status?: string;
       search?: string;
       all?: boolean;
+      autopilotRunId?: string;
     },
   ) => [...telegramPostKeys.managedLists(channelId), params] as const,
   managedDetail: (channelId: string, postId: string) =>
@@ -412,8 +395,6 @@ export const telegramSystemBotKeys = {
     ["telegram-system-bot", "link-preview", token] as const,
 };
 
-export const memberKeys = workspaceKeys;
-
 export const botBillingKeys = {
   workspaceProviders: () => ["bot-billing", "workspace", "providers"] as const,
   root: (botId: string) => ["bot-billing", botId] as const,
@@ -440,12 +421,6 @@ export const botAdsKeys = {
     ["bot-ads", workspaceId, botId, environment, "promos"] as const,
   links: (workspaceId: string, botId: string, environment: string) =>
     ["bot-ads", workspaceId, botId, environment, "links"] as const,
-};
-
-export const workspaceJobKeys = {
-  all: ["workspace-jobs"] as const,
-  active: () => ["workspace-jobs", "active"] as const,
-  detail: (id: string) => ["workspace-jobs", "detail", id] as const,
 };
 
 export const publicationNotificationKeys = {

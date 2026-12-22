@@ -3,7 +3,7 @@ id: 9299
 title: web api.ts: telegram api-instance (STRUCT-03)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10300
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-03

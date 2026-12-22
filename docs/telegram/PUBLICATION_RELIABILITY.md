@@ -85,6 +85,94 @@ another reader cannot clear an unresolved claim. Channel reset takes explicit
 post IDs and reports each item separately. An empty selection performs zero
 remote mutations. This flow does not own advertising or VP posts.
 
+A pending explicit Bot API conversion can be recovered with a standalone
+`PATCH /api/telegram-channels/:id/managed-posts/:postId` containing
+`{"recoverNativeScheduleToBotApi":true}`. An earlier request must have received
+an explicit channel-wide `CHAT_ADMIN_REQUIRED` rejection from
+`DeleteScheduledMessages`. Conversion uses an isolated MTProto connection
+with one request attempt, so the rejection cannot follow a hidden client
+retry. If the sender's session cannot be obtained before the deadline, the
+request stops. The rejection stores a fingerprint of the original messages
+with the blocking claim. An in-flight request, a lost reply, an incomplete
+ACK and a legacy claim without this evidence retain their fence.
+
+The original MTProto sender must still see every scheduled ID at the same
+future time and with the same fingerprint. For plain messages and ordinary
+photos this includes photo identity, exact caption and Telegram entities,
+including link destinations. Recovery uses the saved bot and payload. After
+rotating the claim by compare-and-set and completing local checks, it reads
+and verifies the identity on the same connection immediately before deletion.
+Only an acknowledgement covering every original ID for the same channel without
+a publication mapping opens the Bot API deadline.
+
+Telegram accepts IDs but does not support a conditional delete by message version.
+A concurrent external edit can land between the last read and deletion. When the
+operation requires protection against external edits in that interval, leave the
+claim fenced unless exclusive editing of the original can be established.
+
+For an unconfirmed legacy claim with a visible native schedule, record the
+original sender, channel, IDs and deadline and let Telegram publish it in its
+existing slot. Verify the live message IDs from the original account after
+the deadline and attach that evidence to the incident for reconciliation.
+When an ID is missing, reopening Bot API delivery requires a durable Telegram
+cancellation receipt covering the exact original channel and IDs, or
+equivalent authoritative evidence that they were removed and never published.
+A different reader's queue, partial ID matches and absence from bounded history
+do not establish this. Keep the claim fenced until an audited reconciliation
+resolves the recorded outcome.
+
+For owner-approved withdrawal of an exact visible legacy original, use
+`GET /api/telegram-channels/:channelId/managed-posts/:postId/operator-legacy-withdrawal`
+to obtain the sender, Telegram payload, schedule, slot, revision and approval
+digest. Verify the original account's Telegram user ID independently of a
+current login if the integration was reauthorized. Add only the reviewed
+digest to the deployment's `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS` list.
+With the setting unset or blank, the operator endpoint admits zero withdrawals.
+A malformed entry, including an empty field in a comma-separated list,
+disables the whole list and logs a warning without exposing any entries. The
+publication workers start normally.
+
+The owner then sends a POST to the same route with `expectedClaim`,
+`expectedRevision`, `expectedTelegramUserId` and `approvedFingerprint`.
+A changed tuple requires a new review. The owner authorization and the
+approval digest cover only one ordinary first-party post. The transaction
+fences that exact claim and stores the approved Telegram snapshot, the Bot
+payload and a local revision. The isolated MTProto connection verifies the
+original administrator and rereads the full scheduled payload immediately
+before its one deletion request. Telegram's version limitation still applies.
+
+One deletion update for the exact channel and complete original ID set,
+without `sent_messages`, is required. Split updates, repeated updates and
+duplicate IDs provide no acknowledgement. The application records that ACK
+before reading the original queue for absence. A competing old DELETE can
+remove the same native IDs first. It cannot change the local claim or delete a
+later Bot API delivery. Both the exact ACK and absence are required before
+the application atomically opens Bot API at the original future deadline and
+slot. The audit survives projection.
+
+After a failed readback or interrupted projection, an owner can repeat the
+same approved POST for an `ACKED` journal. It verifies the original account
+and reads the queue. It never issues another DELETE. A `PREPARED` journal
+stays resumable under the operator claim, including during the final queue
+read. Repeating the approved POST revalidates the original sender, snapshot
+and future slot. An atomic transition to `DISPATCHING` fences every competing
+attempt immediately before DELETE. The original legacy claim stays retired.
+Only the live invocation that won the transition can return the journal to
+`PREPARED` if its final checkpoint stops it before calling Telegram. A crash
+or uncertain dispatch keeps `DISPATCHING` fenced. A definitive channel-wide
+rejection is recorded separately.
+
+Scheduled import checks the durable withdrawal journal after reading existing
+posts. Evidence blocks import only in the same workspace and channel for the
+same Telegram account, scheduled message ID and date, including when a stale
+queue snapshot arrives after Bot API projection cleared the local native IDs.
+The journal belongs to the channel and survives deletion of the converted post.
+
+Missing-schedule sync compares the native schedule, sender, revision, IDs and
+unclaimed state it observed before writing. Run the compatible sync and Bot
+API workers before enabling approvals. A stale worker using an unconditional
+missing write can still invalidate a claimed withdrawal until upgraded.
+
 Per-post claims and a dispatch context fence replace whole-batch waiting.
 A 30-second dispatch deadline aborts the transport and fences preparation that
 resumes later. Fencing is rechecked after the database ownership read and before
@@ -567,3 +655,33 @@ message per post and check the recorded slot, Telegram timestamp and sender.
 Disable the setting and verify that the next publication is silent. Confirm
 that advertising and both kinds of VP only produce their existing messages.
 
+
+## Rollback after Rich photo scheduling
+
+Rich photo scheduling is forward-fix once any of these schedules exist. Keep
+the additive `richSchedulePhotoIdentity` column. Production source
+`0b4d84022beb97d1bb940f3564777c1ea91e0346` can still read and deliver the
+prepared Rich payload, but its schedule admission compares the prepared URL
+and can accept another post with the original URL at the same deadline. Use
+a forward fix that retains admission compatibility. During a mixed-version
+rollout, route organic schedule creation for affected channels only to
+instances with the new admission code after the first Rich schedule is
+created. If reverting the app is unavoidable, pause new organic schedule
+creation for the affected channels until the Rich schedules finish or are
+removed through the application. Continue publication workers and keep ad
+and VP scheduling and delivery live.
+
+Older conversions may have only the prepared photo. A revision taken before
+conversion cannot establish the original URL when the conversion also
+replaced the photo. For an organic one-photo request, admission refuses a
+same-channel, same-second legacy Rich schedule with matching caption and
+buttons when the original photo cannot be verified. The existing schedule
+and its deadline are unaffected.
+
+Organic Rich photo admission checks both the original and prepared URLs
+for duplicate content in the same channel and second. Ads and VP retain
+their ordinary stored-URL comparison. An organic queued one-photo edit
+uses the same reservation through the save transaction. Rich edits
+validate the caption and prepare a replacement photo before saving.
+Queued and failed retryable Rich posts refuse payload edits once a send
+operation has been recorded.

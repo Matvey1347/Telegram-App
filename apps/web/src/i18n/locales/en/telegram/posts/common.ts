@@ -1,6 +1,8 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "telegram.posts.autopilotReport.title": "Posts from the Autopilot run",
+  "telegram.posts.autopilotReport.unavailable": "Posts from this run are unavailable.",
   "telegram.posts.title": "Telegram posts",
   "telegram.posts.subtitle":
     "Create drafts, publish now, or schedule directly in Telegram",
