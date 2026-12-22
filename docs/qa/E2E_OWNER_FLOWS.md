@@ -15,7 +15,10 @@ pnpm --filter api build
 NEXT_PUBLIC_API_URL=http://localhost:4000/api pnpm --filter web build
 pnpm --filter @telegram-system/finance-web build
 # Ports 3000/3001 busy? Set E2E_WEB_PORT / E2E_GROSHLY_PORT (default 3000 / 3001).
-# 3. Start API :4000 and web :3000 (Groshly :3001 for the refund), then run and stop
+# Port 4000 busy by another local API? Set E2E_API_PORT=<free port> for BOTH the web
+# build and the run (default 4000, as in CI):
+#   NEXT_PUBLIC_API_URL=http://localhost:$E2E_API_PORT/api pnpm --filter web build
+# 3. Start API (:4000 or E2E_API_PORT) and web :3000 (Groshly :3001 for the refund), then run and stop
 pnpm test:e2e            # all scenarios
 pnpm test:e2e vp         # only scenario files whose name contains "vp"
 pnpm test:e2e groshly-partial-refund
@@ -28,6 +31,15 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 
 - `scripts/qa/e2e/stack.mjs` starts the built API/web with throwaway secrets and
   no Telegram credentials, then runs `run.cjs`.
+- The harness never trusts a port by number alone: before any registration it
+  requires `E2E_API_PID` (set by `stack.mjs`) and that every listener on the API
+  port is that process (`lib/api-guard.cjs`, read from `lsof`, no HTTP request
+  sent). A foreign server on the port, a missing owner or a missing `lsof` fails
+  the run before any mutation. `stack.mjs` also requires the web build to embed
+  exactly `http://localhost:<E2E_API_PORT>/api` (another port, `127.0.0.1`, or no
+  baked URL is refused), and the scenario browser aborts any request to another
+  local origin and fails the scenario. Run scenarios only through `pnpm test:e2e`, not `run.cjs`
+  directly. Tests: `node --test scripts/qa/e2e/*.test.mjs` (part of `test:tooling`).
 - `run.cjs` runs each `scenarios/*.cjs` in its own synthetic workspace: unique
   marker `e2e-<slug>-<hex>`, offline channel fixtures (autosync off, dormant
   integration, no tokens), browser network limited to localhost (the API/web hosts are not sandboxed; startup rate-sync tasks may reach public rate APIs). After the scenario the
