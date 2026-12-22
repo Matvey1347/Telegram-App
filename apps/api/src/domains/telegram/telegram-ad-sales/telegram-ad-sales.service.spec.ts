@@ -1252,7 +1252,7 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramAdvertiser.findFirst.mockResolvedValue({
       id: 'advertiser-1',
       workspaceId: 'ws-1',
-      stage: TelegramCrmContactStage.CLIENT,
+      stage: TelegramCrmContactStage.CUSTOMER,
       totalRevenueInPrimaryCurrency: decimal('1500.25'),
       averageOrderValueInPrimaryCurrency: decimal('250.05'),
       createdAt: date,
