@@ -3,7 +3,7 @@ id: 9322
 title: Общий компонент SortableTableHeader (UI-2)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10480
 depends: []
 links: docs/audits/2026-12-20-structure.md
