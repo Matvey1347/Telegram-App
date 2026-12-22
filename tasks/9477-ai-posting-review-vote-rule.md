@@ -3,7 +3,7 @@ id: 9477
 title: AI Posting — проверка поста требует две реакции только в рубрике-голосовании
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9477
 depends: []
 links: правки рубрик «Прийом дня» 22.12
