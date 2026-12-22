@@ -13,6 +13,6 @@ export function ReplyQuote({ reply, telegram, onJump }: {
     {reply.author ? <span className="block truncate font-medium">{reply.author}</span> : null}
     <button type="button" aria-expanded={expanded}
       onClick={() => { if (onJump?.(reply.id) === false || !onJump) setExpanded(!expanded); }}
-      className={`${expanded ? "" : "line-clamp-3"} block w-full break-words text-left [overflow-wrap:anywhere]`}>{reply.text}</button>
+      className={`${expanded ? "block" : "line-clamp-3"} w-full break-words text-left [overflow-wrap:anywhere]`}>{reply.text}</button>
   </blockquote>;
 }
