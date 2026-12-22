@@ -436,7 +436,7 @@
 | 9306 | Nexeloq | 2 | CRM контракт: analytics types (STRUCT-07) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-07 | — |
 | 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
 | 9308 | Nexeloq | 2 | Ad campaigns типы: analytics (STRUCT-12) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-12 | — |
-| 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
+| 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
 | 9310 | Nexeloq | 2 | Telegram channels типы: import (STRUCT-16) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-16 | 9309 |
 | 9311 | Nexeloq | 2 | Locale en/common: navigation (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | — |
 | 9312 | Nexeloq | 2 | Locale en/common: actions (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9311 |
