@@ -42,4 +42,22 @@ describe("telegram channel sync types (public exports via telegram-channels)", (
       boolean | undefined
     >();
   });
+
+  it("accepts a full sync result fixture with nullable and omitted sub-results", () => {
+    const base = {} as SyncOperationResult;
+    const full: TelegramSyncResult = {
+      ...base,
+      publicInfo: { title: "x" },
+      historical: { imported: 1 },
+      postsMetricsSync: { updated: 2 },
+      olderPostsBackfill: { fetched: 3 },
+      channelStatsSync: { ok: true },
+      managedPostsSync: null,
+      audienceSnapshot: null,
+    };
+    const minimal: TelegramSyncResult = { ...base };
+    expect(full.managedPostsSync).toBeNull();
+    expect(full.audienceSnapshot).toBeNull();
+    expect(minimal.publicInfo).toBeUndefined();
+  });
 });
