@@ -4,7 +4,7 @@ title: Аудит интерфейса: нативные и самописные
 project: nexeloq
 stage: 1
 origin: owner
-status: accepting
+status: done
 order: 9442
 depends: []
 links: чат владельца 2026-12-21 («оплатили заявки» — стандартный дейтпикер, Select без иконок, поля финансов не наши)
@@ -35,3 +35,5 @@ estimate: 5
 проверка `scripts/quality/ui-shared-controls.mjs` встроена в `pnpm architecture:check`
 (список разрешённых мест `scripts/quality/ui-shared-controls-allowlist.json`, только сокращается).
 Срезы: 9450–9458.
+
+проверено: 2026-12-22 UTC, версия a1c881c458a03a7d7b4f47119128fc5208cc2d6d, health api и web отдают этот SHA (содержит 2950cd35f), preflight ok (2 тестовых канала); таблица аудита и срезы 9450-9458 в main; CI PR #1269 зелёный, включая architecture-checks; тест ui-shared-controls 7/7; ARCHITECTURE_STRICT проверка проходит и отклоняет пробный файл с нативными select и date (файл удалён). Изменений интерфейса в задаче нет, поэтому браузер не нужен; тестовые данные на проде не создавались.
