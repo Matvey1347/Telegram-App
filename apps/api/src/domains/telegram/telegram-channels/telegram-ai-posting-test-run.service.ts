@@ -514,7 +514,7 @@ export class TelegramAiPostingTestRunService {
               format: item.format,
               category: item.category,
               editorialMetadata: item.editorialMetadata ?? null,
-              ...(item.cardWish && item.imageUrl ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl } : {}),
+              ...(item.cardWish && item.imageUrl ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl, cardCaption: post.text } : {}),
             },
             planningCost: costs.planning,
             textCost: costs.text,

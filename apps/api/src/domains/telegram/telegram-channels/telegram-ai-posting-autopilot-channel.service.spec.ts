@@ -301,6 +301,46 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
+  it.each(postcardChannels)(
+    'schedules a generated card whose wish has no greeting by its rubric for %o',
+    async ({ title, date, offset }) => {
+      const { service, prisma, calendar, publication } = make();
+      const kyivAt = (hours: string) => new Date(`${date}T${hours}:10:00${offset}`).toISOString();
+      const wish = 'Нехай цей день дарує тепло, спокій і легкі добрі зустрічі';
+      const generated = (id: string, rubric: string, extra: object = {}) => ({
+        id, text: wish, imageUrls: [`${id}-image`],
+        aiPostingGeneration: { modelUsage: {
+          cardWish: wish, cardWishImageUrl: `${id}-image`, cardCaption: wish, editorialMetadata: { rubric: { name: rubric } },
+        } },
+        ...extra,
+      });
+      jest.useFakeTimers({ now: new Date(`${date}T00:00:00Z`) });
+      try {
+        prisma.telegramChannel.findFirst.mockResolvedValue({ title });
+        prisma.telegramManagedPost.findMany.mockResolvedValue([
+          { id: 'legacy', text: '', imageUrls: ['legacy-image'] },
+          generated('edited', 'Доброго дня', { aiPostingApprovedWithoutEdits: false }),
+          // Editing a saved post keeps the approval flag, so the caption itself is compared.
+          generated('recaptioned', 'Доброго дня', { text: 'Новий підпис від власника' }),
+          generated('replaced', 'Доброго дня', { imageUrls: ['other-image'] }),
+          generated('night', 'На добраніч'),
+          generated('day', 'Доброго дня'),
+        ]);
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: ['16', '20'].map((hour) => ({ ...slot(2), scheduledAt: kyivAt(hour) })),
+        });
+
+        await service.run('workspace', 'channel', 'run', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([['day', kyivAt('16')], ['night', kyivAt('20')]]);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it.each([
     { stock: 'full', readyDrafts: 275, expectedCount: 6 },
     { stock: 'no compatible night draft', readyDrafts: 275, expectedCount: 5 },
