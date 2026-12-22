@@ -25,7 +25,13 @@ const video = new Api.Message({
 function harness() {
   const releases: Array<() => void> = [];
   const running: Array<Promise<unknown>> = [];
-  const client = { getMessages: jest.fn().mockResolvedValue([video]) };
+  const uploads: Array<(reason: Error) => void> = [];
+  const client = {
+    getMessages: jest.fn().mockResolvedValue([video]),
+    uploadFile: jest.fn(
+      () => new Promise((_, reject) => void uploads.push(reject)),
+    ),
+  };
   const open = (accountId: string) =>
     new TelegramCrmChatActionTransport(
       client as unknown as TelegramClient,
@@ -50,7 +56,21 @@ function harness() {
     releases.splice(0).forEach((done) => done());
     await Promise.all(running.splice(0));
   };
-  return { open, input, hold, release };
+  const upload = (accountId: string) => {
+    const task = open(accountId).sendMedia({
+      ...peer,
+      kind: 'FILE',
+      data: Buffer.from('text'),
+      fileName: 'a.txt',
+      mimeType: 'text/plain',
+      randomId: 1n,
+    });
+    task.catch(() => undefined);
+    return task;
+  };
+  const failUploads = () =>
+    uploads.splice(0).forEach((reject) => reject(new Error('UPLOAD_FAILED')));
+  return { client, open, input, hold, release, upload, failUploads };
 }
 
 describe('Telegram CRM transfer limits', () => {
@@ -66,6 +86,20 @@ describe('Telegram CRM transfer limits', () => {
     await release();
     await expect(hold('account-a')).resolves.toBeUndefined();
     await release();
+  });
+
+  it('counts slow uploads per account and frees the slot after a failure', async () => {
+    const { client, upload, failUploads } = harness();
+    const first = upload('account-a');
+    void upload('account-a');
+    await expect(upload('account-a')).rejects.toThrow('CHAT_TRANSFER_BUSY');
+    void upload('account-b');
+    expect(client.uploadFile).toHaveBeenCalledTimes(3);
+    failUploads();
+    await expect(first).rejects.toThrow('UPLOAD_FAILED');
+    void upload('account-a');
+    expect(client.uploadFile).toHaveBeenCalledTimes(4);
+    failUploads();
   });
 
   it('keeps a higher ceiling for all accounts together', async () => {
