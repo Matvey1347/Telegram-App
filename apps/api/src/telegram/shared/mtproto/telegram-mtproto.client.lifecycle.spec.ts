@@ -87,8 +87,9 @@ describe('TelegramMtprotoClient lifecycle', () => {
     jest.resetAllMocks();
     timeline.length = 0;
     connect.mockResolvedValue(transport as never);
-    close.mockImplementation(async () => {
+    close.mockImplementation(() => {
       timeline.push('close');
+      return Promise.resolve();
     });
     remote.session.save.mockReturnValue('saved');
     remote.downloadProfilePhoto.mockResolvedValue(null);
@@ -243,10 +244,9 @@ describe('TelegramMtprotoClient lifecycle', () => {
       await expect(client.publishPost(publication)).resolves.toEqual(['123']);
       // Only credentials reach the session factory, never the post itself.
       expectConnected(credentials, expect.any(AbortSignal));
-      expect(remote.invoke.mock.calls).toEqual([
-        [expect.any(Api.messages.SendMessage)],
-      ]);
-      expect(remote.invoke.mock.calls[0]?.[0]).toMatchObject({
+      const sent = remote.invoke.mock.calls as unknown[][];
+      expect(sent).toEqual([[expect.any(Api.messages.SendMessage)]]);
+      expect(sent[0]?.[0]).toMatchObject({
         peer: {},
         message: 'Hello',
       });
@@ -279,10 +279,9 @@ describe('TelegramMtprotoClient lifecycle', () => {
         messageIds: ['123'],
       });
 
-      expect(remote.invoke.mock.calls).toEqual([
-        [expect.any(Api.channels.DeleteMessages)],
-      ]);
-      expect(remote.invoke.mock.calls[0]?.[0]).toMatchObject({ id: [123] });
+      const sent = remote.invoke.mock.calls as unknown[][];
+      expect(sent).toEqual([[expect.any(Api.channels.DeleteMessages)]]);
+      expect(sent[0]?.[0]).toMatchObject({ id: [123] });
       expectClosedOnce();
     });
   });
