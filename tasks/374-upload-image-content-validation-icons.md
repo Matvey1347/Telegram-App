@@ -4,7 +4,7 @@ title: Проверка изображений по содержимому: icon
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 374
 depends: [373]
 links: аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-06 (medium)
