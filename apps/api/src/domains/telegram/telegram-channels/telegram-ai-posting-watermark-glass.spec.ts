@@ -284,6 +284,31 @@ describe('AI Posting Liquid Glass watermark', () => {
       expect(own.g).toBeGreaterThan(150);
     });
 
+    it('shows the photo through the badge avatar', async () => {
+      const avatarBytes = await photo({ r: 40, g: 65, b: 45 });
+      const dark = await spotAt(avatarBytes, 'badge', 0, { r: 24, g: 24, b: 24 });
+      const light = await spotAt(avatarBytes, 'badge', 0, cream);
+      expect(light.mean - dark.mean).toBeGreaterThan(20);
+    });
+
+    it('keeps the badge rim and faint inner reflection without a bright outer crescent', async () => {
+      const background = await photo({ r: 24, g: 24, b: 24 });
+      const avatarBytes = await photo({ r: 40, g: 65, b: 45 });
+      const output = await addTelegramAiPostingAvatarWatermark(background, avatarBytes, 20, 100, 100, 100, true, 'badge');
+      const { data, info } = await region(output, bounds.left, bounds.top, bounds.ringSize);
+      const brightnessAt = (x: number, y: number) => {
+        const col = Math.round(x * info.width);
+        const row = Math.round(y * info.height);
+        return data[(row * info.width + col) * info.channels];
+      };
+
+      expect(brightnessAt(0.35, 0.12)).toBeLessThan(110);
+      const innerReflection = brightnessAt(0.35, 0.21);
+      expect(innerReflection).toBeGreaterThan(88);
+      expect(innerReflection).toBeLessThan(110);
+      expect(brightnessAt(0.5, 0.015)).toBeGreaterThan(150);
+    });
+
     it('badge look fills the disc with the whole avatar', async () => {
       const blue = { r: 190, g: 200, b: 215 };
       const filled = await spotAt(await envelope(), 'badge', 0.38, blue);

@@ -1,5 +1,7 @@
+import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import { BadGatewayException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
+import { TelegramAiPostingRunStopped } from './telegram-ai-posting-progress';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
@@ -17,9 +19,12 @@ describe('TelegramAiPostingGeneratorService', () => {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('ws-1'),
   };
   const prisma = {
+    $queryRaw: jest.fn(),
     $executeRaw: jest.fn().mockResolvedValue(0),
     telegramChannel: { findFirst: jest.fn() },
+    channelAvatarEmojiAsset: { findMany: jest.fn() },
     telegramPost: { findMany: jest.fn() },
+    telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
     telegramAiPostingSettings: {
       findFirst: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -185,6 +190,109 @@ describe('TelegramAiPostingGeneratorService', () => {
       searchQuery: expect.stringContaining('Jane Austen portrait'),
       searchDescription: 'Locate a real photograph of the named author',
     }));
+  });
+
+  it('plans automatic postcard recovery with the requested editorial rubric', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Улюблені листівки' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: {
+        language: 'uk', imageMode: 'ai',
+        rubrics: [{ id: 'day', name: 'Гарного дня' }, { id: 'night', name: 'Солодких снів' }],
+      },
+      configurationVersion: 1,
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'uk' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    gateway.execute.mockImplementation(({ category }) => ({
+      operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+      result: { reply: category === 'TELEGRAM_POSTING_PLAN'
+        ? '{"topics":["Солодких снів під тихим небом"]}'
+        : category === 'TELEGRAM_POSTING_REVIEW' ? '{"approved":true,"reasons":[]}'
+          : '{"title":"Солодких снів","text":"Солодких снів! Нехай ніч принесе спокій 🌙"}' },
+    }));
+    images.resolve.mockResolvedValue({ image: { url: 'https://media.example/card.jpg' }, readiness: 'READY' });
+
+    const result = await service.generate(
+      'user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot', undefined, undefined, undefined, undefined, ['night'],
+    );
+    expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
+  });
+
+  it.each(['during admission', 'at paid dispatch', 'after planning'])(
+    'blocks new provider requests when stock-only is enabled %s',
+    async (switchAt) => {
+      let stockOnly = false;
+      prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
+      prisma.telegramAiPostingSettings.findFirst.mockImplementation(async () => ({
+        configuration: { language: 'en', imageMode: 'ai', autopilotStockOnly: stockOnly },
+        configurationVersion: 1,
+      }));
+      sources.collect.mockResolvedValue({
+        editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+        sourceContexts: [], imageCandidates: [], sourceRefs: [],
+      });
+      planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+      prisma.$queryRaw.mockImplementation(async () => [{ configuration: { autopilotStockOnly: stockOnly } }]);
+      const dispatched: string[] = [];
+      gateway.execute.mockImplementation(async ({ category }, beforeDispatch, fencePaidDispatch) => {
+        if (switchAt === 'during admission') stockOnly = true;
+        await beforeDispatch?.();
+        if (switchAt === 'at paid dispatch') stockOnly = true;
+        return fencePaidDispatch(async () => {
+          dispatched.push(category);
+          stockOnly = true;
+          return {
+            operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+            result: { reply: '{"topics":["How authors find their voice"]}' },
+          };
+        });
+      });
+
+      await expect(service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot'))
+        .rejects.toThrow(TelegramAiPostingRunStopped);
+      expect(dispatched).toEqual(switchAt === 'after planning' ? ['TELEGRAM_POSTING_PLAN'] : []);
+    },
+  );
+
+  it.each([
+    [true, 'Choose a plan. The teams disagree.', '**Choose a plan**\n\nChoose a plan. The teams disagree.'],
+    [true, '**Choose a plan.** The teams disagree.', '**Choose a plan.** The teams disagree.'],
+    [false, 'Read [source](mailto:news@example.com).', '💡 Read [source](mailto:news@example.com).'],
+  ])('generates the configured article format (%s, %s)', async (boldHeading, opening, expected) => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { language: 'en', imageMode: 'ai', boldHeading },
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    const text = boldHeading
+      ? `${opening}\n\nChoices?\n \t\nA — License\n \t\nB — Subscribe.\n\nRead the [source](https://example.com/Research_(2026)).`
+      : opening;
+    gateway.execute.mockImplementation(({ category }) => ({
+      operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+      result: { reply: category === 'TELEGRAM_POSTING_PLAN'
+        ? '{"topics":["Licensing plans"]}'
+        : category === 'TELEGRAM_POSTING_REVIEW' ? '{"approved":true,"reasons":[]}'
+          : JSON.stringify({ title: 'Choose a plan', text, imagePrompt: 'Two folders' }) },
+    }));
+    images.resolve.mockResolvedValue({
+      image: { url: 'https://media.example/plans.jpg' }, readiness: 'READY',
+    });
+
+    const result = await service.generate('user-1', 'channel-1', 1);
+    expect(result.generated[0].text).toBe(boldHeading
+      ? `${expected}\n\nChoices?\nА — License\nБ — Subscribe.\n\nRead the [source](https://example.com/Research_%282026%29).`
+      : expected);
+    if (boldHeading) {
+      expect(telegramMarkupToHtml(result.generated[0].text))
+        .toContain('<a href="https://example.com/Research_%282026%29">source</a>');
+    }
   });
 
   it('repairs an overlong short vote without losing its reaction choices or media brief', async () => {
@@ -764,11 +872,14 @@ describe('TelegramAiPostingGeneratorService', () => {
   });
 
   it('persists successful previews in the test run without creating calendar drafts', async () => {
+    prisma.channelAvatarEmojiAsset.findMany.mockResolvedValue([
+      { customEmojiId: '5771763471125323514' },
+    ]);
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       configuration: {
         channelDescription: 'A technology channel',
         style: 'Warm and concise',
-        ending: 'Test ! ![👤](tg://emoji?id=6030537299408725010)',
+        ending: 'Test ! ![📢](tg://emoji?id=5771763471125323514)',
         emojiPolicy: 'contextual',
         hashtags: 'end',
         historyMode: 'none',
@@ -952,7 +1063,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]).toMatchObject({
       status: 'PENDING',
       title: 'A clear title',
-      text: '💡 **A useful** post\n\nTest ! ![👤](tg://emoji?id=6030537299408725010)',
+      text: '💡 **A useful** post\n\nTest ! ![📣](tg://emoji?id=5771763471125323514)',
       format: 'standard',
       category: 'general',
       imageUrl: 'https://media.example/ready.jpg',
@@ -970,7 +1081,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     );
     expect(gateway.execute.mock.calls[2][0].input).not.toContain('Test !');
     expect(result.generated[0].text).toContain(
-      'Test ! ![👤](tg://emoji?id=6030537299408725010)',
+      'Test ! ![📣](tg://emoji?id=5771763471125323514)',
     );
     expect(gateway.execute.mock.calls[2][0].input).not.toContain('<b>');
     for (const prompt of [

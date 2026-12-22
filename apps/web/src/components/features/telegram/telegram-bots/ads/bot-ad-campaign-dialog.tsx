@@ -362,6 +362,7 @@ export function BotAdCampaignDialog({
               <FormField label="Publishing channels" required>
                 <MultiSelect
                   ariaLabel="Publishing channels"
+                  compactSelectedAfter={1}
                   value={channelIds}
                   onChange={(channelIds) => patch({ channelIds })}
                   disabled={pending || loading}
@@ -370,6 +371,7 @@ export function BotAdCampaignDialog({
                     ({ id, title, avatarPresentation }) => ({
                       value: id,
                       label: title,
+                      iconFallback: title,
                       iconPresentation: avatarPresentation ?? undefined,
                     }),
                   )}

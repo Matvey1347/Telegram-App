@@ -130,6 +130,13 @@ import { TelegramRemoteScheduledPostImportService } from './telegram-remote-sche
 import { TelegramPostMediaBackfillService } from './telegram-post-media-backfill.service';
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import { TelegramSystemPostGroupsService } from './telegram-system-post-groups.service';
+import {
+  TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS,
+  telegramLegacyWithdrawalApprovals,
+} from '../../../config/telegram-legacy-withdrawal-config';
+import { TelegramLegacyWithdrawalController } from './telegram-legacy-withdrawal.controller';
+import { TelegramExpiredNativeDuplicateService } from './telegram-expired-native-duplicate.service';
+import { TelegramLegacyWithdrawalService } from './telegram-legacy-withdrawal.service';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
@@ -180,6 +187,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramContentHypothesesController,
     TelegramUnifiedImportController,
     TelegramManagedPostRecoveryController,
+    TelegramLegacyWithdrawalController,
     TelegramPostCalendarPlannerController,
     TelegramChannelBoundedReadsController,
     TelegramManagedPostMediaController,
@@ -282,6 +290,12 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostScheduledResetService,
     TelegramManagedPostReschedulerService,
     TelegramManagedPostRecoverySnapshotService,
+    TelegramLegacyWithdrawalService,
+    TelegramExpiredNativeDuplicateService,
+    {
+      provide: TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS,
+      useFactory: () => telegramLegacyWithdrawalApprovals(),
+    },
     TelegramManagedPostPublicationService,
     TelegramManagedPostPublisherService,
     TelegramManagedPostDeliveryDispatcherService,

@@ -305,6 +305,7 @@ export function ChannelPresentationSettingsModal({
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <ChannelInviteLinkSelectField
           label="Public channel link"
+          required
           value={values.publicInviteLinkId}
           links={links}
           placeholder="Select public link"
@@ -317,6 +318,7 @@ export function ChannelPresentationSettingsModal({
         />
         <ChannelInviteLinkSelectField
           label="Main invite link"
+          required
           value={selectedInviteLinkId}
           links={links}
           placeholder="Select link"
@@ -328,6 +330,7 @@ export function ChannelPresentationSettingsModal({
         />
         <ChannelInviteLinkSelectField
           label="Invite link for VP"
+          required
           value={values.mutualPromotionInviteLinkIds[0] || ""}
           links={links}
           placeholder="Select VP link"
@@ -374,6 +377,7 @@ export function ChannelPresentationSettingsModal({
         />
         <ChannelInviteLinkSelectField
           label="Invite link for bot"
+          required
           value={values.botInviteLinkId}
           links={links}
           placeholder="Select bot link"
@@ -386,6 +390,7 @@ export function ChannelPresentationSettingsModal({
         />
         <ChannelInviteLinkSelectField
           label="Invite link for newsletter"
+          required
           value={values.broadcastInviteLinkId}
           links={links}
           placeholder="Select newsletter link"
@@ -400,6 +405,7 @@ export function ChannelPresentationSettingsModal({
         />
         <ChannelInviteLinkSelectField
           label="Invite link for audience transfer"
+          required
           value={values.audienceTransferInviteLinkId}
           links={links}
           placeholder="Select audience transfer link"

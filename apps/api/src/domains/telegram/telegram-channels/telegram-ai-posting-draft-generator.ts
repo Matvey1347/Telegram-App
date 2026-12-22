@@ -6,6 +6,7 @@ import type { AiCategory, TelegramAiPostingOperationContext } from '@telegram-sy
 import { TelegramAiPostingImageService } from './telegram-ai-posting-image.service';
 import { TelegramAiPostingSourceService } from './telegram-ai-posting-source.service';
 import {
+  formatTelegramAiPostingArticle,
   renderTelegramAiPostingText,
   telegramAiPostingShortenPrompt,
   telegramAiPostingVisibleText,
@@ -96,7 +97,15 @@ function renderPublicationText(
   text: string,
   config: Record<string, unknown>,
   topicEmoji?: string,
+  articleTitle?: string,
 ) {
+  if (articleTitle) {
+    const article = formatTelegramAiPostingArticle(articleTitle, text);
+    const prepared = config.emojiPolicy === 'start'
+      ? withLeadingEmoji(article, 'start', topicEmoji).replace(/^([^\s]+) \*\*/u, '**$1 ')
+      : config.emojiPolicy === 'end' ? withLeadingEmoji(article, 'end', topicEmoji) : article;
+    return renderTelegramAiPostingText(prepared, { ...config, articleFormat: true });
+  }
   const prepared = withLeadingEmoji(text, config.emojiPolicy, topicEmoji);
   if (config.hashtags !== 'start' || config.emojiPolicy === 'end') return renderTelegramAiPostingText(prepared, config);
   const separator = prepared.indexOf(' ');
@@ -200,6 +209,7 @@ export async function generateTelegramAiPostingDraft(
     input.config,
   );
   const postcardProfile = telegramAiPostingPostcardProfile(input.channelTitle);
+  const boldHeading = input.config.boldHeading === true && !compactPost && !postcardProfile;
   const imageMode = input.imageMode ?? input.config.imageMode ?? 'found';
   const imagePreferences = (input.visualDirection ? [] : configuredMediaPreferences).filter(({ purpose }) =>
     imageMode === 'found' ? purpose !== 'GENERATION' :
@@ -248,6 +258,7 @@ export async function generateTelegramAiPostingDraft(
         assignedVote &&
           'These voting instructions override any conflicting formatting rules. This rubric requires a request to vote in the text. Put exactly two short, distinct answer labels in voteOptions. Write labels without emoji, bullets or dashes. End the body with the invitation to vote. The app will append both options with emojis.',
         `Topic: ${input.topic}`,
+        boldHeading && 'Return a short article headline in title. Start text directly with the body. If the style calls for an inline lead, start text with the exact title in bold, including its ending punctuation, then the opening sentence on the same line. Put A and B comparisons on separate lines. If citing supplied evidence, link a descriptive phrase to its supplied URL where the claim appears. Never invent a link or leave an empty source line.',
         input.occasionDate && `This greeting is for ${input.occasionDate}. Never print the date on the card unless it is part of the occasion's name.`,
         postcardProfile === 'loved' && 'The authored text is one original Ukrainian greeting caption of 40–110 characters: first a short greeting headline of 2–5 words that ends with "!" and names the time of day, weekday, season or occasion (for example "Доброго зимового ранку!", "Затишного вечора!", "На добраніч!", "Гарної неділі!"), then one warm, concrete wish sentence starting with Нехай, Хай or Бажаю, and exactly one fitting emoji at the very end. The headline is lettered on the card. Write it as something one person would actually send another person. Use no Markdown, hashtags, author names or quotations. Describe one concrete, original composition suitable for the occasion and vary scenes between posts. Include short search phrases for blank artwork if image search is enabled.',
         postcardProfile === 'daily' && 'The authored text is a short, original Ukrainian greeting of 12–85 characters, ready to appear on an image. Write it as something one person would actually send another person. Wish the recipient well instead of turning a window, cup or other prop into the recipient. Use no Markdown, emoji, hashtags, author names or quotations. Describe one concrete, original composition suitable for the occasion. Match the subject to this rubric and vary scenes between posts. Keep the greeting concise enough for phone-size lettering. Include short search phrases for blank artwork if image search is enabled.',
@@ -382,11 +393,13 @@ export async function generateTelegramAiPostingDraft(
       reviewReasons = ['Return a short Ukrainian greeting in Cyrillic, between 5 and 120 characters.'];
       continue;
     }
+    const title = authoredPublicationText(value.title, false) || input.topic;
+    const articleTitle = boldHeading ? title : undefined;
     draft = {
-      title: authoredPublicationText(value.title, false) || input.topic,
+      title,
       text: postcardProfile === 'loved'
         ? renderTelegramAiPostingText(lovedPostcardCaption(authoredText, sphere?.emoji), renderConfig)
-        : renderPublicationText(authoredText, renderConfig, sphere?.emoji),
+        : renderPublicationText(authoredText, renderConfig, sphere?.emoji, articleTitle),
       cardWish,
       imagePrompt: [
         typeof value.imagePrompt === 'string' && value.imagePrompt.trim()
@@ -450,7 +463,7 @@ export async function generateTelegramAiPostingDraft(
         authoredText = authoredPublicationText(shortenedValue.text, requiresEmojiVote) + voteSuffix;
         draft.text = postcardProfile === 'loved'
           ? renderTelegramAiPostingText(lovedPostcardCaption(authoredText, sphere?.emoji), renderConfig)
-          : renderPublicationText(authoredText, renderConfig, sphere?.emoji);
+          : renderPublicationText(authoredText, renderConfig, sphere?.emoji, articleTitle);
         if (postcardProfile) draft.cardWish = lovedHeadline(postcardProfile, postcardWish(telegramAiPostingVisibleText(authoredText)));
         captionValidation = validateTelegramAiPostingCaption(
           draft.text,
@@ -477,6 +490,7 @@ export async function generateTelegramAiPostingDraft(
     }
     const reviewText = renderTelegramAiPostingText(authoredText, {
       ...input.config,
+      articleFormat: Boolean(articleTitle),
       ending: '',
       hashtags: 'disabled',
     });

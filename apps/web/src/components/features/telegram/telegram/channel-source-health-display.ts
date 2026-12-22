@@ -29,6 +29,10 @@ export function sourceErrorReason(
     return ru
       ? "статистика Telegram недоступна"
       : "Telegram statistics are unavailable";
+  if (code === "INVITE_LINKS_PARTIAL")
+    return ru
+      ? "Telegram показал только часть ссылок"
+      : "Telegram returned only some invite links";
   if (code === "SYNC_UNAVAILABLE")
     return ru ? "источник недоступен" : "source is unavailable";
   if (code === "CHANNEL_STATS_FAILED")
@@ -82,6 +86,8 @@ export function sourceHealthDescription(
     case "disabled":
       return `${last} · ${ru ? "выключено" : "disabled"}`;
     case "error":
+      if (health.errorCode === "INVITE_LINKS_PARTIAL")
+        return `${last} · ${sourceErrorReason(health.errorCode, ru)}`;
       return `${last} · ${ru ? "ошибка" : "error"}: ${sourceErrorReason(health.errorCode, ru)}`;
     default:
       return `${last} · ${ru ? "состояние неизвестно" : "status unknown"}`;

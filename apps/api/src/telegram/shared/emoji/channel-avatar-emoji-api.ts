@@ -1,3 +1,4 @@
+import { CHANNEL_AVATAR_EMOJI_ALT } from './channel-avatar-emoji-alt';
 import { TelegramSystemBotConfigService } from '@api/domains/telegram/telegram-system-bot/telegram-system-bot-config.service';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -250,7 +251,11 @@ export class ChannelAvatarEmojiApi {
   }
 
   private inputSticker(fileId: string) {
-    return { sticker: fileId, format: 'static', emoji_list: ['📣'] };
+    return {
+      sticker: fileId,
+      format: 'static',
+      emoji_list: [CHANNEL_AVATAR_EMOJI_ALT],
+    };
   }
 
   async createPack(name: string, fileId: string): Promise<void> {
