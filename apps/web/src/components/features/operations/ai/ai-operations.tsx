@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import type { AiOperationView, AiUsageFilter, AiOperationsFilter } from "@telegram-system/shared";
 import { Button, FormField, Input, Table } from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { aiApi } from "@/lib/features/operations/ai-api";
 import { aiKeys, aiQueryPolicy } from "@/lib/features/operations/ai-query-keys";
 import { aiCategory, aiMoney } from "./ai-format";
@@ -204,7 +205,8 @@ export function AiOperations({
             )}
           </p>
           <FormField label={t("Verified cost (USD)")}>
-            <Input
+            <CurrencyAmountInput
+              currency="USD"
               aria-label={t("Verified cost (USD)")}
               inputMode="decimal"
               value={amount}

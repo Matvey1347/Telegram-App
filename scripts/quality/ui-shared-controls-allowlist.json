@@ -53,17 +53,8 @@
     "native-number-input": 2,
     "money-input-without-currency": 1
   },
-  "apps/web/src/components/features/operations/ai/ai-operations.tsx": {
-    "money-input-without-currency": 1
-  },
   "apps/web/src/components/features/operations/ai/content-agent-panel.tsx": {
     "select-without-icons": 1
-  },
-  "apps/web/src/components/features/operations/dashboard/dashboard-channel-break-even.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/operations/dashboard/dashboard-request-price-input.tsx": {
-    "money-input-without-currency": 1
   },
   "apps/web/src/components/features/operations/notifications/notification-panel.tsx": {
     "hand-rolled-overlay": 1
@@ -89,17 +80,11 @@
   "apps/web/src/components/features/telegram/telegram/channel-analytics/channel-analytics-posts-table.tsx": {
     "native-number-input": 2
   },
-  "apps/web/src/components/features/telegram/telegram/channel-economics-editor.tsx": {
-    "money-input-without-currency": 4
-  },
   "apps/web/src/components/features/telegram/telegram/channel-post-sync-limit-field.tsx": {
     "native-number-input": 1
   },
   "apps/web/src/components/features/telegram/telegram/managed-post-group-publication-modals.tsx": {
     "native-number-input": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-editor.tsx": {
-    "money-input-without-currency": 1
   },
   "apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-order.tsx": {
     "select-without-icons": 1
