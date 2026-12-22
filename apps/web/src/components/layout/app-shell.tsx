@@ -1,20 +1,15 @@
 "use client";
 
 import { useWorkspaceSwitch } from "./use-workspace-switch";
+import { useGlobalRefresh } from "./use-global-refresh";
 import Link from "next/link";
 import { publicWebEnvironment } from "@/config/public-env";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { logout } from "@/lib/features/identity/auth";
-import {
-  accountApi,
-  withFreshApiReads,
-} from "@/lib/api";
-import { runProgressSequence } from "@/lib/progress";
-import { clearRefreshableCache, reloadWorkspaceData } from "@/lib/refresh-app-data";
+import { accountApi } from "@/lib/api";
 import { clearPersistedQueryCache } from "@/providers/query-provider";
-import { useAppToast } from "@/providers/toast-provider";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { SystemBrandLogo } from "@/components/layout/system-brand-logo";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
@@ -60,7 +55,6 @@ export function AppShell({ children }: {
   const { locale, setLocale, t } = useI18n();
   const pathname = usePathname();
   const qc = useQueryClient();
-  const { pushToast, setProgress, clearProgress } = useAppToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const sidebarCollapsed = useSyncExternalStore(subscribeToSidebarPreference, readSidebarPreference, () => false);
   const [sidebarPeekBlocked, setSidebarPeekBlocked] = useState(true);
@@ -75,7 +69,7 @@ export function AppShell({ children }: {
     setSidebarPeekBlocked(next);
     window.dispatchEvent(new Event(sidebarPreferenceEvent));
   };
-  const [refreshing, setRefreshing] = useState(false);
+  const { refreshing, handleGlobalRefresh } = useGlobalRefresh();
   const { workspaces, selectedWorkspaceId, activeWorkspaceId, switchWorkspace } = useWorkspaceSwitch();
   const { data: currentAccount } = useQuery({
     queryKey: accountKeys.shell(),
@@ -105,46 +99,6 @@ export function AppShell({ children }: {
     void logout();
   };
 
-  const handleGlobalRefresh = async () => {
-    setRefreshing(true);
-    try {
-      // The dashboard shows block skeletons while it reloads; no progress alert.
-      if (pathname === "/") {
-        await withFreshApiReads(async () => {
-          await clearRefreshableCache(qc);
-          await reloadWorkspaceData(qc);
-        });
-        return;
-      }
-      await withFreshApiReads(async () =>
-        runProgressSequence({
-          api: { pushToast, setProgress, clearProgress },
-          id: `global-refresh:${Date.now()}`,
-          title: t("navigation.refreshingWorkspace"),
-          steps: [
-            {
-              message: t("navigation.clearCache"),
-              run: async () => clearRefreshableCache(qc),
-            },
-            {
-              message: t("navigation.refetch"),
-              run: () => reloadWorkspaceData(qc),
-            },
-            {
-              message: t("navigation.finalize"),
-              run: async () => {
-                await Promise.resolve();
-              },
-            },
-          ],
-        }),
-      );
-    } catch {
-      pushToast(t("navigation.refreshError"), "error");
-    } finally {
-      setRefreshing(false);
-    }
-  };
 
   useSystemBotWorkspaceSync(activeWorkspaceId);
   const activeWorkspace = (workspaces ?? []).find(
