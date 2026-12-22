@@ -48,18 +48,18 @@ it("shows product shares, unpriced requests and spend that has no channel", () =
 });
 
 it.each([
-  ["8200.005000000000", "$8200.01", "$8201.01"],
-  ["1.004999999999", "$1", "$2"],
+  ["8200.005000000000", "$8200.01", "$16400.01"],
+  ["8200.004999999999", "$8200", "$16400.01"],
 ])("shows %s in the product chart exactly like in the channel list", (knownCost, shown, total) => {
   render(<AiSpendingBreakdown data={{
     byProduct: [
       { product: "CHANNELS", requests: 1, knownCost, unpricedRequests: 0 },
-      { product: "OTHER", requests: 1, knownCost: "1.000000000000", unpricedRequests: 0 },
+      { product: "OTHER", requests: 1, knownCost: "8200.005000000000", unpricedRequests: 0 },
     ],
     byPostingChannel: [{ requests: 1, knownCost, unpricedRequests: 0, channelId: "c", title: "Channel", mode: "TEST" }],
   } as AiUsageDashboard} />);
   const chart = within(screen.getByRole("region", { name: "AI spend by product" }));
-  expect(chart.getByText("Channels").closest("div")).toHaveTextContent(shown);
+  expect(chart.getByText("Channels").closest("div")).toHaveTextContent(`${shown}50%`);
   expect(chart.getByText(total)).toBeVisible();
   expect(screen.getByText("Channel").closest("summary")).toHaveTextContent(new RegExp(`\\${shown}$`));
 });

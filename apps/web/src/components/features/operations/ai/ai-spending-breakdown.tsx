@@ -64,8 +64,6 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
   }
   const sortedChannels = [...channels.values()].sort(([a], [b]) => a.title.localeCompare(b.title));
   // The chart works with doubles; the text keeps the exact amounts behind them.
-  const exactCosts = new Map(products.map(({ knownCost }) => [Number(knownCost), aiDisplayMoney(knownCost)]));
-  exactCosts.set(0, aiDisplayMoney("0"));
   const productsTotal = unitsMoney(costUnits(products.map(({ knownCost }) => knownCost)));
   // Channel spend recorded before attribution existed must stay visible.
   const channelRows = data.byPostingChannel ?? [];
@@ -89,12 +87,13 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
       <div className="space-y-3">
         <DashboardMixChart
           title={t("AI spend by product", "Расходы AI по продуктам")}
-          format={(amount) => exactCosts.get(amount) ?? productsTotal}
+          format={() => productsTotal}
           percent={percent}
           segments={Object.entries(productLabels).map(([key, [label, Icon, color]]) => {
             const row = products.find(({ product }) => product === key);
             return {
               key, label, Icon, color, value: Number(row?.knownCost ?? 0),
+              amount: aiDisplayMoney(row?.knownCost ?? "0"),
               detail: row
                 ? <>{requestCount(row.requests)}{row.unpricedRequests > 0 && <> · {unpriced(row.unpricedRequests)}</>}</>
                 : t("No receipts", "Нет операций"),
