@@ -121,25 +121,39 @@ describe('source permission normalization', () => {
       'workspace-b',
     ].entries()) {
       expect(
-        prisma.telegramChannelSourceAccess.findMany.mock.calls[index * 2][0]
-          .where,
-      ).toEqual({ workspaceId, channelId: 'channel' });
+        prisma.telegramChannelSourceAccess.findMany,
+      ).toHaveBeenNthCalledWith(
+        index * 2 + 1,
+        expect.objectContaining({
+          where: { workspaceId, channelId: 'channel' },
+        }),
+      );
       expect(
-        prisma.telegramChannelSourceAccess.findMany.mock.calls[index * 2 + 1][0]
-          .where,
-      ).toEqual({
-        workspaceId,
-        sourceId: 'source',
-        sourceType: TelegramSourceType.BOT,
-      });
+        prisma.telegramChannelSourceAccess.findMany,
+      ).toHaveBeenNthCalledWith(
+        index * 2 + 2,
+        expect.objectContaining({
+          where: {
+            workspaceId,
+            sourceId: 'source',
+            sourceType: TelegramSourceType.BOT,
+          },
+        }),
+      );
+      expect(prisma.telegramBotIntegration.findMany).toHaveBeenNthCalledWith(
+        index + 1,
+        expect.objectContaining({
+          where: expect.objectContaining({ workspaceId }),
+        }),
+      );
       expect(
-        prisma.telegramBotIntegration.findMany.mock.calls[index][0].where
-          .workspaceId,
-      ).toBe(workspaceId);
-      expect(
-        prisma.telegramUserAccountIntegration.findMany.mock.calls[index][0]
-          .where.workspaceId,
-      ).toBe(workspaceId);
+        prisma.telegramUserAccountIntegration.findMany,
+      ).toHaveBeenNthCalledWith(
+        index + 1,
+        expect.objectContaining({
+          where: expect.objectContaining({ workspaceId }),
+        }),
+      );
     }
   });
 });
