@@ -42,8 +42,9 @@ export function AgentCard({
       : agent.enabled
         ? "on"
         : "off";
-  const cannotRun =
-    busy || stopped || !agent.enabled || agent.running || !agent.subjects.length;
+  // A preview changes nothing, so it also works while the agent is off.
+  const cannotPreview =
+    busy || stopped || agent.running || !agent.subjects.length;
   const run = (dryRun: boolean) =>
     act(() =>
       agentsApi.run(agent.key, { subjectKey: subject || undefined, dryRun }),
@@ -103,13 +104,16 @@ export function AgentCard({
                 </Select>
               </label>
             ) : null}
-            <Button disabled={cannotRun} onClick={() => run(false)}>
+            <Button
+              disabled={cannotPreview || !agent.enabled}
+              onClick={() => run(false)}
+            >
               <Play aria-hidden="true" />
               {t("run")}
             </Button>
             <Button
               variant="secondary"
-              disabled={cannotRun}
+              disabled={cannotPreview}
               onClick={() => run(true)}
             >
               <Eye aria-hidden="true" />

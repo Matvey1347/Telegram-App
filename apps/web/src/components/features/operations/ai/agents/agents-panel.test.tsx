@@ -108,9 +108,11 @@ describe("AgentsPanel", () => {
     expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
   });
 
-  it("asks for a preview without changes", async () => {
-    vi.mocked(agentsApi.run).mockResolvedValue(overview());
-    show(overview());
+  it("asks for a preview without changes even while the agent is off", async () => {
+    const off = overview();
+    off.agents[0].enabled = false;
+    vi.mocked(agentsApi.run).mockResolvedValue(off);
+    show(off);
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview without changes" }),
     );
@@ -120,6 +122,7 @@ describe("AgentsPanel", () => {
         dryRun: true,
       }),
     );
+    expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
   });
 
   it("stops all agents and blocks runs until they are resumed", async () => {

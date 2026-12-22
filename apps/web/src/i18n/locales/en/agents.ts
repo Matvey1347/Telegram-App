@@ -18,7 +18,7 @@ const agents = {
   "agents.refresh": "Refresh",
   "agents.runningNote": "The run takes a few minutes. The report will appear here.",
   "agents.noSubjects": "No channel has autopilot on, so there is nothing to run.",
-  "agents.enableFirst": "Turn the agent on to run it.",
+  "agents.enableFirst": "Turn the agent on to let it change things. A preview works without that.",
   "agents.changes": "What it changed",
   "agents.noChanges": "No changes yet.",
   "agents.revert": "Undo",
