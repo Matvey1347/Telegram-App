@@ -172,6 +172,6 @@ describe("TelegramInviteLinkCreateInline", () => {
     expect(timeSlider).toHaveAttribute("aria-valuenow", "2");
     expect(userSlider).toHaveAttribute("aria-valuenow", "3");
     expect(screen.getByText("Expiry date")).toBeVisible();
-    expect(screen.getByRole("textbox", { name: /number of users/i })).toHaveValue("100");
+    expect(screen.getByPlaceholderText("Telegram validates its current maximum")).toHaveValue("100");
   });
 });
