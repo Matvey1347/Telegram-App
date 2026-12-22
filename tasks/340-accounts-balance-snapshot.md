@@ -4,7 +4,7 @@ title: Счета: согласованный снимок баланса и о�
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 340
 depends: [334]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-08, backend-13
