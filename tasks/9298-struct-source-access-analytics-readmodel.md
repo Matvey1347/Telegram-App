@@ -3,7 +3,7 @@ id: 9298
 title: Source access: read-model analytics (STRUCT-15)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10290
 depends: [9297]
 links: docs/audits/2026-12-20-structure.md STRUCT-15
