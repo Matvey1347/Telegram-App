@@ -124,6 +124,11 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     if (workspaceId)
       await db.workspace.deleteMany({ where: { id: workspaceId } });
     if (userId) await db.user.deleteMany({ where: { id: userId } });
+    expect(await db.telegramManagedPost.count({ where: { id: postId } })).toBe(
+      0,
+    );
+    expect(await db.workspace.count({ where: { id: workspaceId } })).toBe(0);
+    expect(await db.user.count({ where: { id: userId } })).toBe(0);
   });
   afterAll(async () => {
     await Promise.all([db?.$disconnect(), secondDb?.$disconnect()]);
@@ -158,6 +163,48 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       ).toBe('SCHEDULED');
     },
   );
+
+  /** The real publisher and journal; only the Telegram boundary is stubbed. */
+  function publisherWith(
+    remote: jest.Mock,
+    resolveText: () => Promise<string>,
+  ) {
+    const source = {
+      sourceType: 'BOT',
+      sourceId: randomUUID(),
+      permissions: { canPostMessages: true },
+    };
+    return new TelegramManagedPostPublisherService(
+      db as never,
+      journal,
+      {} as never,
+      { sourcesForChannel: jest.fn().mockResolvedValue([source]) } as never,
+      { call: remote } as never,
+      {
+        botTokenForSource: () => Promise.resolve('test-only'),
+        botChatId: () => '-100123',
+        mtprotoChannelReference: () => ({ telegramChatId: '-100123' }),
+        isCapabilityStale: () => false,
+        telegramMessageUrlsForPost: () => [],
+      } as never,
+      {
+        resolveInternalPostLinksForPublish: resolveText,
+        renderManagedPostText: (text: string) => ({
+          textHtmlParts: [text],
+          publishMode: 'TEXT_ONLY',
+        }),
+      } as never,
+      { createManagedPostRevision: jest.fn() } as never,
+      { normalizePostGroupNumbering: jest.fn() } as never,
+      { persistImageUrls: () => Promise.resolve([]) } as never,
+      {
+        restoreCustomEmojiAfterBotDelivery: jest
+          .fn()
+          .mockResolvedValue(undefined),
+      } as never,
+      {} as never,
+    );
+  }
 
   it('confirms an overdue native post when its identical predecessor was cancelled before the slot', async () => {
     const slot = new Date(Date.now() - 3_600_000);
@@ -771,7 +818,68 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     ).toBe(2);
   });
 
+  it('keeps PUBLISHED when a parallel call for the same post fails late', async () => {
+    const marker = `ZZ-359-20261222-${randomUUID()}`;
+    console.log('R359 fixture', { marker, workspaceId, userId, postId });
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { text: marker },
+    });
+    await db.telegramChannel.update({
+      where: { id: channelId },
+      data: { telegramChatId: '-100123' },
+    });
+    const remote = jest.fn().mockResolvedValue({ message_id: 1004 });
+    let fail!: (error: Error) => void;
+    const gate = new Promise<string>((_, reject) => {
+      fail = reject;
+    });
+    // The second call reads the post before the first one publishes it.
+    const resolveLate = jest.fn(() => gate);
+    const late = publisherWith(remote, resolveLate).publishManagedPost(
+      workspaceId,
+      channelId,
+      postId,
+    );
+    const lateFailure = expect(late).rejects.toThrow('late failure');
+    await eventually(() => {
+      expect(resolveLate).toHaveBeenCalled();
+      return Promise.resolve();
+    });
+
+    await publisherWith(remote, () =>
+      Promise.resolve(marker),
+    ).publishManagedPost(workspaceId, channelId, postId);
+    fail(new Error('late failure'));
+    await lateFailure;
+
+    await expect(
+      db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } }),
+    ).resolves.toMatchObject({
+      status: 'PUBLISHED',
+      lastError: null,
+      telegramMessageIds: ['1004'],
+    });
+    expect(remote).toHaveBeenCalledTimes(1);
+  });
+
   it('fences two dispatcher instances so exactly one publishes a post', async () => {
+    const marker = `ZZ-359-20261222-${randomUUID()}`;
+    console.log('R359 fixture', {
+      marker,
+      workspaceId,
+      userId,
+      channelId,
+      postId,
+    });
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { text: marker },
+    });
+    await db.telegramChannel.update({
+      where: { id: channelId },
+      data: { telegramChatId: '-100123' },
+    });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -779,25 +887,21 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     let completed = false;
     const remote = jest.fn(async () => {
       await gate;
-      return ['1003'];
+      return { message_id: 1003 };
     });
+    const actualPublisher = publisherWith(remote, () =>
+      Promise.resolve(marker),
+    );
     const publisher = {
-      publishManagedPost: jest.fn(async () => {
-        const ids = await journal.runOperation(
-          input(),
-          remote,
-          (value) => value,
-        );
-        await db.telegramManagedPost.update({
-          where: { id: postId },
-          data: {
-            status: 'PUBLISHED',
-            telegramMessageIds: ids,
-            publishedAt: new Date(),
-          },
-        });
-        completed = true;
-      }),
+      publishManagedPost: jest.fn(
+        async (
+          ...args: Parameters<typeof actualPublisher.publishManagedPost>
+        ) => {
+          const result = await actualPublisher.publishManagedPost(...args);
+          completed = true;
+          return result;
+        },
+      ),
     };
     const moduleRef = {
       resolve: jest
@@ -2037,7 +2141,9 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     expect(remoteSend).toHaveBeenCalledTimes(1);
     expect(remoteSend).toHaveBeenCalledWith('test-only', 'sendRichMessage', {
       chat_id: telegramChatId,
-      rich_message: { html: `<img src="${photo}"/>\n<b>${plainCaption}</b>` },
+      rich_message: {
+        html: `<img src="${photo}"/>\n<p><b>${plainCaption}</b></p>`,
+      },
     });
     expect(
       await db.telegramManagedPostSendOperation.findMany({

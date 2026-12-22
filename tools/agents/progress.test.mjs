@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -29,11 +29,16 @@ test("accepts backlog tasks", () => {
   assert.equal(parseTask(task({ status: "backlog" })).status, "backlog");
 });
 
-test("repository tasks load and the roadmap table is in sync", () => {
-  const tasks = loadTasks();
-  assert.ok(tasks.some((t) => t.project === "groshly"));
-  const roadmap = readFileSync(new URL("../../docs/ROADMAP.md", import.meta.url), "utf8");
-  assert.equal(syncRoadmap(roadmap, tasks), roadmap);
+test("repository tasks load", () => {
+  assert.ok(loadTasks().some((t) => t.project === "groshly"));
+});
+
+test("the roadmap command never rewrites docs/ROADMAP.md, so status PRs cannot conflict on it", () => {
+  const file = new URL("../../docs/ROADMAP.md", import.meta.url);
+  const before = readFileSync(file, "utf8");
+  for (const flag of [[], ["--check"], ["--print"]])
+    execFileSync(process.execPath, [new URL("./progress.mjs", import.meta.url).pathname, "roadmap", ...flag], { stdio: "pipe" });
+  assert.equal(readFileSync(file, "utf8"), before);
 });
 
 test("digest counts per project and per stage", () => {

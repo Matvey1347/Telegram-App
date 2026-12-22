@@ -1,6 +1,7 @@
 "use client";
 
-import { CustomSelect, FormField, Input } from "@/components/ui/primitives";
+import { CustomSelect, FormField } from "@/components/ui/primitives";
+import { IntegerInput } from "@/components/ui/integer-input";
 
 export type AiPostingMode = "TEST" | "REVIEW" | "AUTOPILOT";
 
@@ -29,8 +30,7 @@ export function AiPostingModeFields({
         />
       </FormField>
       <FormField label="Срок годности черновика, дней">
-        <Input
-          type="number"
+        <IntegerInput
           min={1}
           max={365}
           value={draftExpirationDays}
