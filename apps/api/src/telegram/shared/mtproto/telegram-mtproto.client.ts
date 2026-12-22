@@ -691,6 +691,7 @@ export class TelegramMtprotoClient {
     scheduledMessageIds: string[];
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
+    scheduledQueueSender?: string;
   }): Promise<TelegramManagedPostHistory> {
     return this.publicationTransport.getManagedPostMessages(params);
   }
@@ -705,7 +706,6 @@ export class TelegramMtprotoClient {
     expectedTelegramUserId?: string;
     cancellationIdentityForIds?: readonly string[];
     requirePostingAccess?: boolean;
-    timeoutMs?: number;
   }): Promise<TelegramScheduledMessage[]> {
     return this.publicationTransport.getScheduledHistory(params);
   }

@@ -3,7 +3,7 @@ id: 9308
 title: Ad campaigns типы: analytics (STRUCT-12)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10390
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-12
@@ -28,3 +28,5 @@ estimate: 2
 в packages/shared второго варианта типов нет; web и API typecheck, web-тесты `ad-campaign`,
 jest `ad-campaign-analytics`, `pnpm architecture:check` прошли; источник 139 строк, новый файл 197.
 UI не менялся. Осталась дымовая проверка прода.
+
+проверено: 2026-12-22 UTC, версия 7e964053c7878f4373703d736227f8388eccc4eb (содержит 722d76c93), preflight пройден; прод API под Test Agent в workspace Test: создана реклама ZZ-9308-20261222 (cmxyq8azy001g0cldbbmnm7s9, цена 0), analytics-input, чтение campaign / analytics-summary / analytics / admission-view-analytics / retention / performance-summary — 200, nullable-поля null, денежные поля прежнего вида; реклама удалена (GET 404, список пуст). Ненулевые суммы и веб-UI на проде не проверялись: изменены только типы.
