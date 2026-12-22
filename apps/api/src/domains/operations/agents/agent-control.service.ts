@@ -128,11 +128,16 @@ export class AgentControlService {
       create: { workspaceId, agentKey: ALL_AGENTS, ...data },
       update: data,
     });
-    if (stopped) await this.cancelQueued(workspaceId);
+    // Touching every agent row waits for writes and requests that began before the stop.
     await this.prisma.agentState.updateMany({
-      where: { workspaceId, agentKey: { not: ALL_AGENTS }, enabled: true },
+      where: {
+        workspaceId,
+        agentKey: { not: ALL_AGENTS },
+        ...(stopped ? {} : { enabled: true }),
+      },
       data: { nextRunAt: stopped ? null : new Date() },
     });
+    if (stopped) await this.cancelQueued(workspaceId);
     notifyScheduledTaskDueWorkChanged(AGENT_TASK_KEY);
   }
 

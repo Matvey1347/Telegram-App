@@ -67,7 +67,11 @@ export class AgentReportDelivery {
     );
     for (const { text, runIds } of messages) {
       // Claimed before sending: a lost answer must not send the same report twice.
-      await mark(runIds, new Date());
+      const claimed = await this.prisma.agentRun.updateMany({
+        where: { id: { in: runIds }, reportedAt: null },
+        data: { reportedAt: new Date() },
+      });
+      if (claimed.count !== runIds.length) return;
       try {
         const result =
           destination === 'TELEGRAM_PRIVATE'

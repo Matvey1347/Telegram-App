@@ -61,12 +61,18 @@ export class AgentRunExecutor {
     await assertAgentEnabled(client, run, run.dryRun);
   }
 
-  async execute(definition: AgentDefinition, run: QueuedRun) {
-    const claimed = await this.prisma.agentRun.updateMany({
-      where: { id: run.id, status: 'QUEUED' },
-      data: { status: 'RUNNING', startedAt: new Date() },
-    });
-    if (!claimed.count) return;
+  async execute(
+    definition: AgentDefinition,
+    run: QueuedRun,
+    leaseOwner: string,
+  ) {
+    // Only the holder of the lease may start a run, even after a long pause.
+    const claimed = await this.prisma.$executeRaw`
+      UPDATE "AgentRun" SET status = 'RUNNING', "startedAt" = ${new Date()}
+      WHERE id = ${run.id} AND status = 'QUEUED' AND EXISTS (
+        SELECT 1 FROM "AgentState" WHERE "workspaceId" = ${run.workspaceId}
+          AND "agentKey" = ${run.agentKey} AND "leaseOwner" = ${leaseOwner} FOR SHARE)`;
+    if (!claimed) return;
     try {
       await this.assertActive(run);
       const userId = await this.ownerId(run.workspaceId);

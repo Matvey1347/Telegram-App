@@ -129,7 +129,7 @@ export class AgentRuntimeService {
           data: { leaseExpiresAt: leaseEnd() },
         });
         if (!renewed.count) return runs;
-        await this.executor.execute(definition, run);
+        await this.executor.execute(definition, run, owner);
         runs++;
       }
       await this.delivery.deliver(definition, state.workspaceId);

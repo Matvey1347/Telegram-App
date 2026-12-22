@@ -224,6 +224,25 @@ jest.setTimeout(30_000);
     expect(run.cost.toString()).toBe('0.01');
   });
 
+  it('starts a run only for the holder of the lease', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    await control.requestRun(workspaceId, key, {});
+    const [run] = await runs();
+    await executor.execute(registry.find(key)!, run, 'not the holder');
+    expect(await runs()).toMatchObject([{ status: 'QUEUED' }]);
+  });
+
+  it('leaves nothing queued when a request races with «stop»', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    await Promise.allSettled([
+      ...Array.from({ length: 5 }, () =>
+        control.requestRun(workspaceId, key, { dryRun: true }),
+      ),
+      control.setStopped(workspaceId, true, 'owner'),
+    ]);
+    expect((await runs()).filter((run) => run.status === 'QUEUED')).toEqual([]);
+  });
+
   it('keeps a wake-up requested while a pass was going', async () => {
     await control.setEnabled(workspaceId, key, true, 'owner');
     work = async () => {
