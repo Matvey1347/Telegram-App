@@ -2769,7 +2769,6 @@ model TelegramAdInventoryDailySnapshot {
   @@unique([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_key")
   @@index([workspaceId, date], map: "tg_ad_inv_daily_ws_date_idx")
   @@index([telegramChannelId, date], map: "tg_ad_inv_daily_channel_date_idx")
-  @@index([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_idx")
   @@index([date, eligibleSlots], map: "tg_ad_inv_daily_date_eligible_idx")
   @@index([date, bookedSlots], map: "tg_ad_inv_daily_date_booked_idx")
 }
