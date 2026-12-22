@@ -15,6 +15,8 @@ import {
   Input,
   Select,
 } from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { IntegerInput } from "@/components/ui/integer-input";
 import { aiApi } from "@/lib/features/operations/ai-api";
 import { aiKeys, aiQueryPolicy } from "@/lib/features/operations/ai-query-keys";
 import { aiCategory, aiMoney } from "./ai-format";
@@ -236,7 +238,8 @@ function ConfigForm({
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {amounts.map((key) => (
               <FormField key={key} label={t(labels[key])}>
-                <Input
+                <CurrencyAmountInput
+                  currency="USD"
                   aria-label={`${category?.category ?? "Workspace"} ${labels[key]}`}
                   name={key}
                   defaultValue={value[key] ?? ""}
@@ -269,10 +272,9 @@ function ConfigForm({
                   ] as const
                 ).map(([key, label, max]) => (
                   <FormField key={key} label={t(label)}>
-                    <Input
+                    <IntegerInput
                       aria-label={`${category.category} ${label}`}
                       name={key}
-                      type="number"
                       min={
                         key === "maxInputTokens"
                           ? 64
@@ -291,10 +293,9 @@ function ConfigForm({
               </>
             ) : (
               <FormField label={t("Budget warning (%)")}>
-                <Input
+                <IntegerInput
                   aria-label={t("Budget warning (%)")}
                   name="warningPercent"
-                  type="number"
                   min={1}
                   max={100}
                   required
