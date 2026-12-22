@@ -34,7 +34,7 @@ export function leadPrompt(input: {
     instructions: `${LEAD_ROLE}
 Return one JSON object inside the reply field and nothing else.
 Rules:
-- Facts are already counted. Take numbers only from the facts and copy them exactly; better write without numbers, code adds them from "basedOn". A line with a number or a percentage that is not in the facts is dropped, also in decisions and theories; only the length of a test in days is yours to choose. "success" names the number to watch and its direction, without a target of your own.
+- Facts are already counted. Take numbers only from the facts and copy them exactly; better write without numbers, code adds them from "basedOn". A line with a number or a percentage that is not in the facts is dropped, also in decisions and theories; so do not count channels or clients yourself; only the length of a test in days is yours to choose. "success" names the number to watch and its direction, without a target of your own.
 - "basedOn" lists the codes of facts a line rests on (for example K2, M1). A line without codes is dropped. Never invent codes.
 - Connect different parts of the business: money, channels, bought traffic, clients, AI cost. Do not retell the facts one by one.
 - Do not claim a cause that the facts do not prove. Say what is likely and how to check it.
@@ -65,13 +65,13 @@ export function parseLeadAdvice(
       .filter((text): text is string => Boolean(text))
       .slice(0, 3);
   // A number nobody counted is worse than no line at all.
-  const honest = (texts: string[], ordinary?: number) =>
-    !unknownNumbers(texts.join('\n'), sources, ordinary).length;
+  const honest = (...texts: string[]) =>
+    !unknownNumbers(texts.join('\n'), sources).length;
   const advice: LeadAdvice = {
     summary: cut(data.summary, 400),
     conclusions: rows(data.conclusions)
       .map((row) => ({ text: cut(row.text, 400), facts: based(row.basedOn) }))
-      .filter((row) => row.text && row.facts.length && honest([row.text]))
+      .filter((row) => row.text && row.facts.length && honest(row.text))
       .slice(0, 5),
     decisions: rows(data.decisions)
       .map((row) => ({
@@ -80,7 +80,7 @@ export function parseLeadAdvice(
         facts: based(row.basedOn),
       }))
       .filter(
-        (row) => row.what && row.facts.length && honest([row.what, row.why]),
+        (row) => row.what && row.facts.length && honest(row.what, row.why),
       )
       .slice(0, 4),
     theories: rows(data.theories)
@@ -95,12 +95,11 @@ export function parseLeadAdvice(
           row.theory &&
           row.how &&
           row.facts.length &&
-          // A test may last up to a month: these are plans, not results.
-          honest([row.theory, row.how, row.success], 31),
+          honest(row.theory, row.how, row.success),
       )
       .slice(0, 3),
   };
-  if (!honest([advice.summary])) advice.summary = '';
+  if (!honest(advice.summary)) advice.summary = '';
   if (!advice.conclusions.length || !advice.decisions.length)
     throw new Error('AGENT_REPLY_INVALID');
   return advice;

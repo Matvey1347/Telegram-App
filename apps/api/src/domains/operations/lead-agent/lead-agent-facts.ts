@@ -141,19 +141,27 @@ export function leadFacts(data: LeadSnapshot): LeadFact[] {
   return facts;
 }
 
+const NUMBER = /(\d+(?:[.,]\d+)?)(\s*(?:%|процент))?/gi;
+const LIST_MARK = /^\s*\d+[.)]\s/gm;
+/** «7 дней», «3–5 дней», «7-дневный»: how long a plan takes, not a result. */
+const DURATION =
+  /^\s*[-–—]?\s*(?:\d+\s*)?(?:дн|ден|сут|недел|месяц|час|минут)/i;
+const LONGEST = 31;
+
 /**
- * Numbers in a text that none of the sources contains. Small counts and days
- * are ordinary words («2 канала», «14 дней»), a percentage never is.
+ * Numbers in a text that none of the sources contains. Even «9 клиентов» is a
+ * claim about the business; only the length of a plan may be the model's own.
  */
-export function unknownNumbers(text: string, sources: string[], ordinary = 10) {
+export function unknownNumbers(text: string, sources: string[]) {
   const numbers = (value: string) => {
-    const joined = value.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1');
-    return [...joined.matchAll(/(\d+(?:[.,]\d+)?)(\s*(?:%|процент))?/gi)].map(
-      ([, item, percent]) => ({
-        value: Number(item.replace(',', '.')),
-        percent: Boolean(percent),
-      }),
-    );
+    const joined = value
+      .replace(LIST_MARK, '')
+      .replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1');
+    return [...joined.matchAll(NUMBER)].map((match) => ({
+      value: Number(match[1].replace(',', '.')),
+      percent: Boolean(match[2]),
+      duration: DURATION.test(joined.slice(match.index + match[0].length)),
+    }));
   };
   const all = sources.flatMap(numbers);
   const known = new Set(all.map(({ value }) => value));
@@ -161,8 +169,9 @@ export function unknownNumbers(text: string, sources: string[], ordinary = 10) {
     all.filter(({ percent }) => percent).map(({ value }) => value),
   );
   return numbers(text)
-    .filter(({ value, percent }) =>
-      percent ? !percents.has(value) : value > ordinary && !known.has(value),
-    )
+    .filter(({ value, percent, duration }) => {
+      if (percent) return !percents.has(value);
+      return !known.has(value) && !(duration && value <= LONGEST);
+    })
     .map(({ value }) => value);
 }

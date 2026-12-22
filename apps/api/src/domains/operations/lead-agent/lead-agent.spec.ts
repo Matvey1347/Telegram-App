@@ -127,16 +127,20 @@ describe('lead agent alarms', () => {
 });
 
 describe('lead agent numbers', () => {
-  it('finds numbers nobody has counted and ignores spaces and small counts', () => {
+  it('finds numbers nobody has counted and ignores spaces', () => {
     const facts = ['Доход: 10\u00a0036 (было 9 062, +11%)', 'цена 3,4'];
-    expect(unknownNumbers('Доход 10 036, цена 3,4, 5 каналов', facts)).toEqual(
-      [],
-    );
+    expect(unknownNumbers('Доход 10 036, цена 3,4', facts)).toEqual([]);
     expect(unknownNumbers('Доход вырастет на 40% до 14 000', facts)).toEqual([
       40, 14000,
     ]);
-    // A small count is an ordinary word, a small percentage is a claim.
-    expect(unknownNumbers('5 каналов упали на 9 %', facts)).toEqual([9]);
+    // Small counts are claims too; only the length of a plan is free.
+    expect(unknownNumbers('Ждут 9 клиентов, упало на 8 %', facts)).toEqual([
+      9, 8,
+    ]);
+    expect(
+      unknownNumbers('1. Проверка 3–5 дней\n2. Или 14 дней', facts),
+    ).toEqual([]);
+    expect(unknownNumbers('Проверка 90 дней', facts)).toEqual([90]);
     expect(unknownNumbers('Выросло на 11%', facts)).toEqual([]);
     expect(unknownNumbers('Цена выросла на 3,4%', facts)).toEqual([3.4]);
   });
@@ -181,6 +185,8 @@ describe('lead agent numbers', () => {
           theories: [
             { ...theory, basedOn: ['K1'] },
             { ...theory, theory: 'Даст 500 заявок', basedOn: ['K1'] },
+            { ...theory, theory: 'Ушли 25 клиентов', basedOn: ['K1'] },
+            { ...theory, success: 'Продаж станет 20', basedOn: ['K1'] },
             { ...theory, how: 'Потратить 900', basedOn: ['K1'] },
             { ...theory, success: 'Рост на 8%', basedOn: ['K1'] },
           ],
