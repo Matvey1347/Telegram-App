@@ -93,6 +93,8 @@ export function publishTelegramPost(
   const messageIds: string[] = [];
   // `started`: the first change on Telegram may have happened.
   const progress = { started: false, accepted: false };
+  // An accepted part without a message ID cannot be removed by cleanup.
+  let unmapped = false;
   return withTelegramPublicationDeadline({
     timeoutMs: 60_000,
     signal: params.signal,
@@ -274,10 +276,12 @@ export function publishTelegramPost(
           ) as Array<{ id?: number }>;
           for (const message of sentMessages)
             if (message?.id != null) messageIds.push(String(message.id));
+          unmapped = messageIds.length < files.length;
           for (const part of params.followupHtmlParts ?? []) {
             checkpoint();
             const message = await deps.sendText(client, entity, part, schedule);
             if (message?.id != null) messageIds.push(String(message.id));
+            else unmapped ||= message !== null;
           }
         } else {
           for (const part of params.textHtmlParts ?? [params.html]) {
@@ -287,6 +291,7 @@ export function publishTelegramPost(
             // null: an empty part, nothing was requested. An unmapped ID is still sent.
             progress.accepted ||= message !== null;
             if (message?.id != null) messageIds.push(String(message.id));
+            else unmapped ||= message !== null;
           }
         }
         return messageIds;
@@ -306,7 +311,7 @@ export function publishTelegramPost(
             );
             assertScheduledCancellationAck(deletion, peer, messageIds);
             messageIds.length = 0;
-            progress.accepted = false;
+            progress.accepted = unmapped;
           } catch (cleanupError) {
             throw new TelegramPartialScheduleError(
               messageIds,
