@@ -468,11 +468,6 @@ export class TelegramAiPostingAutopilotChannelService {
             summary.refillThrough !== null)
         ? 2
         : 24;
-    // "Stock only" may be turned off while this paused run is in progress; its release must not postpone the top-up.
-    if (stockOnly && summary.topUpPending) {
-      const current = await lease(true);
-      if (current && !usesAutopilotStockOnly(current.configuration)) summary.nextCheckHours = 0;
-    }
     summary.spheres = [...new Set(summary.spheres)];
     summary.rubrics = [...new Set(summary.rubrics)];
     return {

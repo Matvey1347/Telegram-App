@@ -27,7 +27,9 @@ describe('AI Posting Autopilot interrupted top-up', () => {
       (!where.autopilotLeaseOwner ||
         where.autopilotLeaseOwner === row.autopilotLeaseOwner) &&
       (where.autopilotEnabled === undefined ||
-        where.autopilotEnabled === row.autopilotEnabled);
+        where.autopilotEnabled === row.autopilotEnabled) &&
+      (!(where.autopilotNextRunAt instanceof Date) ||
+        +where.autopilotNextRunAt === +row.autopilotNextRunAt);
     /** The due selection of processDueBatch: a run time in the past and no live lease. */
     const due = () =>
       row.autopilotEnabled &&
@@ -187,9 +189,10 @@ describe('AI Posting Autopilot interrupted top-up', () => {
     await setStockOnly(true);
     row.autopilotLastSummary = { topUpPending: true };
     state.stock = 155;
-    prisma.telegramManagedPost.count.mockImplementationOnce(async () => {
+    // Costs are the last read of a channel run, so this lands between the run and its release.
+    prisma.$queryRaw.mockImplementationOnce(async () => {
       await setStockOnly(false);
-      return state.stock;
+      return [];
     });
     await service.processDueBatch();
     expect(state.stock).toBe(155);
