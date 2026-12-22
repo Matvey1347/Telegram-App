@@ -303,6 +303,14 @@ describe("AiPostingPage", () => {
 
   it("saves the Bot API scheduling choice from the Autopilot tab", async () => {
     window.history.replaceState(null, "", "/?aiPostingTab=autopilot");
+    let stored = settings;
+    mocks.get.mockImplementation(async (url?: string) => ({
+      data: url?.includes("/test-runs") ? [] : stored,
+    }));
+    mocks.put.mockImplementation(async (_url, body) => {
+      stored = { ...settings, configuration: body.configuration };
+      return { data: stored };
+    });
     renderPage();
     const toggle = await screen.findByRole("button", {
       name: /Schedule new Autopilot posts via Bot API/,
@@ -312,14 +320,24 @@ describe("AiPostingPage", () => {
     expect(save).toBeDisabled();
     fireEvent.click(toggle);
     fireEvent.click(save);
-    await waitFor(() =>
-      expect(mocks.put).toHaveBeenCalledWith(
-        "/telegram-channels/channel-1/ai-posting",
-        expect.objectContaining({
-          configuration: expect.objectContaining({ autopilotScheduleViaBot: true }),
-        }),
-      ),
-    );
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(stored.configuration).toHaveProperty("autopilotScheduleViaBot", true);
+  });
+
+  it("keeps the unsaved Bot API choice when saving fails", async () => {
+    window.history.replaceState(null, "", "/?aiPostingTab=autopilot");
+    mocks.put.mockRejectedValue(new Error("offline"));
+    renderPage();
+    const toggle = await screen.findByRole("button", {
+      name: /Schedule new Autopilot posts via Bot API/,
+    });
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    fireEvent.click(toggle);
+    fireEvent.click(save);
+    expect(await screen.findByText("Не удалось сохранить настройки.")).toBeVisible();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(save).toBeEnabled();
   });
 
   it("saves an edit from the writing section", async () => {
