@@ -3,7 +3,7 @@ id: 2176
 title: Повтор задачи 2175: окно импорта календаря недостижимо из интерфейса
 project: nexeloq
 stage: 2
-status: todo
+status: queued
 order: 2176
 depends: [2175]
 links: повтор задачи 2175
