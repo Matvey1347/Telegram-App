@@ -301,6 +301,27 @@ describe("AiPostingPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("saves the Bot API scheduling choice from the Autopilot tab", async () => {
+    window.history.replaceState(null, "", "/?aiPostingTab=autopilot");
+    renderPage();
+    const toggle = await screen.findByRole("button", {
+      name: /Schedule new Autopilot posts via Bot API/,
+    });
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(save).toBeDisabled();
+    fireEvent.click(toggle);
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(mocks.put).toHaveBeenCalledWith(
+        "/telegram-channels/channel-1/ai-posting",
+        expect.objectContaining({
+          configuration: expect.objectContaining({ autopilotScheduleViaBot: true }),
+        }),
+      ),
+    );
+  });
+
   it("saves an edit from the writing section", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("link", { name: "Идея канала" }));
