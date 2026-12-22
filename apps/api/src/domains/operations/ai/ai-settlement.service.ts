@@ -58,11 +58,13 @@ export class AiSettlementService {
           outputUnavailable = true;
         }
       }
-      const price = fresh.pricingSnapshot as unknown as AiPrice & { webSearchCallUsd?: string };
+      const price = fresh.pricingSnapshot as unknown as AiPrice & { webSearchCallUsd?: string; imageUsd?: string };
       const modelCompatible = outcome.providerModel === fresh.model;
       const tokenCost =
         outcome.usage && modelCompatible ? priceUsage(price, outcome.usage) : null;
-      const actualCost = price.webSearchCallUsd === undefined ? tokenCost
+      const subscription = fresh.provider === 'chatgpt';
+      const actualCost = price.imageUsd !== undefined ? tokenCost && !outcome.errorCategory ? tokenCost.plus(price.imageUsd) : tokenCost
+        : price.webSearchCallUsd === undefined ? tokenCost
         : outcome.webSearchCalls === undefined || !tokenCost ? null
           : tokenCost.plus(new Prisma.Decimal(price.webSearchCallUsd).mul(outcome.webSearchCalls));
       const knownNotSent = !outcome.generationStarted;
@@ -70,7 +72,7 @@ export class AiSettlementService {
         durableVersion && knownNotSent && !outcome.errorCategory,
       );
       const resolved =
-        !outputUnavailable && (actualCost !== null || knownNotSent);
+        !outputUnavailable && (actualCost !== null || knownNotSent || subscription);
       const status = resolved
         ? outcome.errorCategory || notSentWithoutError
           ? 'FAILED'
@@ -80,7 +82,7 @@ export class AiSettlementService {
         ? 'NOT_SENT'
         : actualCost !== null
           ? 'PRICED'
-          : outcome.usage
+          : outcome.usage || subscription
             ? 'UNPRICED'
             : 'UNKNOWN';
       if (durableOutput !== undefined)

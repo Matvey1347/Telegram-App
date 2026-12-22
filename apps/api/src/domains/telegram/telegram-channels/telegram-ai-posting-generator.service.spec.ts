@@ -651,6 +651,19 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(telegramAiPostingRunCosts(operations).planning?.toString() ?? null).toBe(cost);
   });
 
+  it('records the operation that did the work when the gateway moved on to the API', async () => {
+    const operations: TelegramAiPostingRunOperation[] = [];
+    const invocation = createTelegramAiPostingInvocation({
+      userId: 'user', workspaceId: 'workspace', channelId: 'channel', testRunId: 'run',
+      mode: 'MANUAL', monthlyBudget: null, operations,
+      progress: { emit: jest.fn() },
+      checkpoint: jest.fn().mockResolvedValue(undefined),
+      execute: jest.fn().mockResolvedValue({ operation: { operationId: 'api-operation', status: 'SUCCEEDED' }, result: { reply: 'plan' }, replayed: false }),
+    });
+    await expect(invocation.invoke('planning', 'TELEGRAM_POSTING_PLAN', 'prompt')).resolves.toBe('plan');
+    expect(operations).toMatchObject([{ operationId: 'api-operation' }]);
+  });
+
   it('loads the assigned main invite link for the generated channel ending', async () => {
     prisma.telegramChannel.findFirst.mockResolvedValue({
       language: 'en',

@@ -7001,6 +7001,14 @@ model AiProviderConnection {
   enabled Boolean @default(true)
   lastError String? @db.VarChar(64)
   lastCheckedAt DateTime?
+  /// ChatGPT subscription only: which posting work it does and what happens when it cannot.
+  useForText Boolean @default(true)
+  useForImages Boolean @default(true)
+  fallbackToApi Boolean @default(true)
+  limitedUntil DateTime?
+  /// One CLI run per account at a time; the holder alone may write the refreshed login back.
+  leaseToken String? @db.VarChar(36)
+  leaseUntil DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

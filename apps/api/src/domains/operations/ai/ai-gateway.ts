@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { AiOperation } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import type {
   AiOperationView,
   AiReconciliationInput,
@@ -15,9 +16,20 @@ import {
 } from './ai-admission.service';
 import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiProvider, type AiProviderDispatch } from './ai-provider';
+import {
+  ChatgptSubscriptionService,
+  type SubscriptionTurn,
+} from './chatgpt-subscription.service';
+import { subscriptionAdmission } from './chatgpt-subscription.models';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
+
+export type AiGatewayResult = {
+  operation: AiOperationView;
+  result?: unknown;
+  replayed: boolean;
+};
 
 /** Trusted server use cases only. No HTTP execution endpoint or business producer. */
 @Injectable()
@@ -29,6 +41,7 @@ export class AiGateway {
     private readonly provider: AiProvider,
     private readonly settlement: AiSettlementService,
     private readonly credentials: AiProviderCredentials,
+    private readonly subscription?: ChatgptSubscriptionService,
   ) {}
   private async authorize(request: AiExecutionRequest) {
     const context = await this.authorization.require(
@@ -63,17 +76,35 @@ export class AiGateway {
     request: AiExecutionRequest,
     beforeDispatch?: () => Promise<void>,
     fenceDispatch?: AiProviderDispatch,
-  ): Promise<{
-    operation: AiOperationView;
-    result?: unknown;
-    replayed: boolean;
-  }> {
+  ): Promise<AiGatewayResult> {
     await this.authorize(request);
+    const route = await this.subscription?.route(request);
+    if (!route) return this.run(request, beforeDispatch, fenceDispatch);
+    const outcome = await this.subscription!.withTurn(route, request, (turn) =>
+      this.run(request, beforeDispatch, fenceDispatch, turn),
+    );
+    if (outcome.result !== undefined || outcome.replayed || !route.fallbackToApi || request.signal?.aborted)
+      return outcome;
+    // The failed attempt stays in the ledger; the API request is an operation of its own.
+    return this.run(
+      { ...request, operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}` },
+      beforeDispatch,
+      fenceDispatch,
+    );
+  }
+  private async run(
+    request: AiExecutionRequest,
+    beforeDispatch?: () => Promise<void>,
+    fenceDispatch?: AiProviderDispatch,
+    turn?: SubscriptionTurn,
+  ): Promise<AiGatewayResult> {
     // A separate singleton enforces process-wide capacity across request-scoped callers.
     const release = this.pool.acquire();
     try {
-      const credential = await this.credentials.resolve(request.workspaceId);
-      const admitted = await this.admission.admit(request, Boolean(credential));
+      const credential = turn ? null : await this.credentials.resolve(request.workspaceId);
+      const admitted = turn
+        ? await this.admission.admit(request, true, subscriptionAdmission(request))
+        : await this.admission.admit(request, Boolean(credential));
       if (admitted.replayed) {
         const result = request.durableVersion
           ? await this.settlement.readDurableResult(
@@ -137,7 +168,8 @@ export class AiGateway {
         providerModel: null,
         providerRequestId: null,
         usage: null,
-      } : await send(credential?.connection ? this.provider.withKey(credential.key) : this.provider);
+      } : turn ? await this.subscription!.execute(turn, request, admitted.config, dispatchRequest)
+        : await send(credential?.connection ? this.provider.withKey(credential.key) : this.provider);
       if (credential?.connection && outcome.errorCategory?.endsWith('AUTHENTICATION_FAILED')) {
         await this.credentials.reject(credential).catch(() => undefined);
         // A refused key means nothing was generated or billed, so the same operation may use the server key.

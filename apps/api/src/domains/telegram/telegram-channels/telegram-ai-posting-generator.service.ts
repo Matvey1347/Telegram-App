@@ -412,7 +412,8 @@ export class TelegramAiPostingGeneratorService {
       if (!active || usesAutopilotStockOnly(active.configuration)) throw new TelegramAiPostingRunStopped();
     } : undefined;
     const execute = telegramAiPostingBatchExecutor(async (request) => {
-      if (!assertAutopilotCanGenerate) return this.gateway.execute(request);
+      if (!assertAutopilotCanGenerate)
+        return assertActive ? this.gateway.execute(request, assertActive) : this.gateway.execute(request);
       await assertAutopilotCanGenerate();
       return this.gateway.execute(
         request, assertAutopilotCanGenerate,

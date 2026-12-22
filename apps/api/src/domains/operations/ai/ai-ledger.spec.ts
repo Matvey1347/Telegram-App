@@ -10,6 +10,7 @@ import { AiModelRegistry } from './ai-model-registry';
 import { AiSettlementService } from './ai-settlement.service';
 import { AiGateway } from './ai-gateway';
 import { AiLocalConcurrency } from './ai-local-concurrency';
+import { subscriptionAdmission } from './chatgpt-subscription.models';
 
 const decimal = (n: string) => new Prisma.Decimal(n);
 function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED') {
@@ -677,6 +678,48 @@ describe('AI locked admission and settlement', () => {
         evidence: 'audit:valid',
       }),
     ).rejects.toThrow('AI_OPERATION_NOT_FOUND');
+  });
+});
+
+describe('ChatGPT subscription in the ledger', () => {
+  const admit = async (category: 'TELEGRAM_POSTING_TEXT' | 'TELEGRAM_POSTING_IMAGE') => {
+    const h = harness();
+    Object.assign(h.config, h.registry.category(category), { enabled: true, dailyBudget: decimal('0'), monthlyBudget: decimal('0') });
+    const request: AiExecutionRequest = {
+      ...h.request(), category, businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'MANUAL', dailyBudget: '0' },
+    };
+    const { operation, config } = await h.admission.admit(request, true, subscriptionAdmission(request));
+    return { h, operation, config };
+  };
+  const outcome = (providerModel: string) => ({
+    generationStarted: true, errorCategory: null, providerModel, providerRequestId: null, result: {},
+    usage: { inputTokens: 1000, cachedInputTokens: 200, cacheWriteTokens: 0, outputTokens: 100, reasoningTokens: 0, totalTokens: 1100 },
+  });
+  it('prices the run by API tariffs without touching money budgets', async () => {
+    const { h, operation, config } = await admit('TELEGRAM_POSTING_TEXT');
+    expect(operation).toMatchObject({ provider: 'chatgpt', model: 'gpt-6.1-terra' });
+    expect(operation.reservedCost.eq(0)).toBe(true);
+    expect(config.modelId).toBe('gpt-6.1-terra');
+    const settled = await h.settlement.settle(operation, outcome('gpt-6.1-terra'));
+    // 800 fresh x $1, 200 cached x $0.05 and 100 output x $5 per million.
+    expect(settled).toMatchObject({ status: 'SUCCEEDED', pricingStatus: 'PRICED' });
+    expect(settled.actualCost!.toFixed(5)).toBe('0.00131');
+    expect(h.buckets.size).toBe(0);
+  });
+  it('adds the estimated picture price only to a delivered picture', async () => {
+    const drawn = await admit('TELEGRAM_POSTING_IMAGE');
+    const settled = await drawn.h.settlement.settle(drawn.operation, outcome('gpt-image-2'));
+    expect(settled.actualCost!.toFixed(6)).toBe('0.015132');
+    const failed = await admit('TELEGRAM_POSTING_IMAGE');
+    const missing = await failed.h.settlement.settle(failed.operation, { ...outcome('gpt-image-2'), errorCategory: 'SUBSCRIPTION_OUTPUT_INVALID' });
+    expect(missing).toMatchObject({ status: 'FAILED', pricingStatus: 'PRICED' });
+    expect(missing.actualCost!.toFixed(6)).toBe('0.000132');
+  });
+  it('closes a timed-out run instead of leaving money unconfirmed', async () => {
+    const { h, operation } = await admit('TELEGRAM_POSTING_TEXT');
+    await expect(h.settlement.settle(operation, { ...outcome('gpt-6.1-terra'), usage: null, errorCategory: 'TIMEOUT' }))
+      .resolves.toMatchObject({ status: 'FAILED', pricingStatus: 'UNPRICED', actualCost: null });
   });
 });
 

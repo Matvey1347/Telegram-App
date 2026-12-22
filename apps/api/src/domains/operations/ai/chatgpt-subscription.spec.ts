@@ -1,0 +1,265 @@
+import { ConfigService } from '@nestjs/config';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
+import type { AiExecutionRequest } from './ai-admission-request';
+import { AiGateway } from './ai-gateway';
+import { AiLocalConcurrency } from './ai-local-concurrency';
+import { AiModelRegistry } from './ai-model-registry';
+import { ChatgptLoginService, chatgptAccountHint, readDeviceCode } from './chatgpt-login.service';
+import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
+import { FairQueue } from './fair-queue';
+
+const encryption = new TokenEncryptionService(
+  new ConfigService({ BOT_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') }),
+);
+const claims = { email: 'person@example.com', 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' } };
+const AUTH = JSON.stringify({
+  tokens: { refresh_token: 'refresh-secret', id_token: `a.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c` },
+});
+type Row = Record<string, any>;
+
+function database(row: Row | null) {
+  const matches = (where: any) =>
+    row &&
+    (where.leaseToken === undefined || row.leaseToken === where.leaseToken) &&
+    (!where.OR || !row.leaseUntil || row.leaseUntil < where.OR[1].leaseUntil.lt);
+  return {
+    row: () => row!,
+    aiProviderConnection: {
+      findUnique: jest.fn(() => Promise.resolve(row && { ...row })),
+      updateMany: jest.fn(({ where, data }: any) => {
+        const ok = matches(where);
+        if (ok) row = { ...row, ...data };
+        return Promise.resolve({ count: ok ? 1 : 0 });
+      }),
+      upsert: jest.fn(({ create }: any) => {
+        row = { id: 'connection', ...create };
+        return Promise.resolve(row);
+      }),
+    },
+  };
+}
+const connection = (extra: Row = {}): Row => {
+  const secret = encryption.encrypt(AUTH);
+  return {
+    id: 'connection', enabled: true, lastError: null, limitedUntil: null, leaseToken: null, leaseUntil: null,
+    useForText: true, useForImages: true, fallbackToApi: true,
+    secretEncrypted: secret.encrypted, secretIv: secret.iv, secretAuthTag: secret.authTag, ...extra,
+  };
+};
+const request = (extra: Partial<AiExecutionRequest> = {}): AiExecutionRequest => ({
+  userId: 'user', workspaceId: 'ws', category: 'TELEGRAM_POSTING_TEXT', operationId: 'first', mode: 'MANUAL',
+  input: 'PROMPT-TEXT', instructions: 'SERVER-RULES', ...extra,
+});
+
+describe('ChatGPT subscription for posting', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'codex-fake-'));
+  const binary = join(folder, 'codex');
+  const report = join(folder, 'report.json');
+  let cliPath = binary;
+  const deployment = { codexCli: () => ({ binary: cliPath, searchPath: process.env.PATH }) } as never;
+  /** Stands in for the CLI: records what it was given, then runs the scenario. */
+  const cli = (scenario: string) => {
+    writeFileSync(binary, `#!${process.execPath}
+const fs = require('fs'), path = require('path');
+const home = process.env.CODEX_HOME;
+const say = (event) => console.log(JSON.stringify(event));
+const input = process.argv.includes('exec') ? fs.readFileSync(0, 'utf8') : '';
+fs.writeFileSync(${JSON.stringify(report)}, JSON.stringify({ args: process.argv.slice(2), env: process.env, input, home, files: fs.readdirSync(home) }));
+const done = (text) => { say({ type: 'item.completed', item: { type: 'agent_message', text } }); say({ type: 'turn.completed', usage: { input_tokens: 1000, cached_input_tokens: 200, cache_write_input_tokens: 0, output_tokens: 100, reasoning_output_tokens: 0 } }); };
+${scenario}`);
+    chmodSync(binary, 0o755);
+  };
+  const seen = () => JSON.parse(readFileSync(report, 'utf8'));
+  const registry = new AiModelRegistry();
+  const run = async (row: Row, req: AiExecutionRequest) => {
+    const prisma = database(row);
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service.route(req))!;
+    const outcome = await service.withTurn(route, req, (turn) =>
+      service.execute(turn, req, { ...registry.category(req.category), modelId: 'model' }),
+    );
+    return { outcome, prisma, service, route };
+  };
+  beforeEach(() => {
+    cliPath = binary;
+    process.env.SOME_SERVER_SECRET = 'server-secret';
+    rmSync(report, { force: true });
+  });
+  afterAll(() => {
+    delete process.env.SOME_SERVER_SECRET;
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('answers in the ordered shape, keeps the refreshed login and leaves nothing behind', async () => {
+    cli(`fs.writeFileSync(path.join(home, 'auth.json'), '{"refreshed":true}'); done('{"reply":"ok"}');`);
+    const { outcome, prisma } = await run(connection(), request());
+    expect(outcome).toMatchObject({ result: { reply: 'ok' }, errorCategory: null, usage: { inputTokens: 1000, cachedInputTokens: 200, outputTokens: 100 } });
+    const row = prisma.row();
+    expect(encryption.decrypt({ encrypted: row.secretEncrypted, iv: row.secretIv, authTag: row.secretAuthTag })).toBe('{"refreshed":true}');
+    expect(row).toMatchObject({ leaseToken: null, leaseUntil: null });
+    const { args, env, input, home, files } = seen();
+    expect(input).toBe('PROMPT-TEXT');
+    expect(args.join(' ')).not.toMatch(/PROMPT-TEXT|SERVER-RULES|refresh-secret/);
+    expect(JSON.stringify(env)).not.toContain('server-secret');
+    for (const feature of ['shell_tool', 'unified_exec', 'apps', 'browser_use', 'view_image', 'image_generation'])
+      expect(args).toContain(feature);
+    expect(files).toEqual(expect.arrayContaining(['auth.json', 'instructions.md', 'schema.json']));
+    expect(existsSync(home)).toBe(false);
+  });
+
+  it('returns the drawn picture in the ordered size', async () => {
+    const png = await sharp({ create: { width: 125, height: 188, channels: 3, background: 'red' } }).png().toBuffer();
+    cli(`const dir = path.join(home, 'generated_images', 'thread'); fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base64')}', 'base64')); done('DONE');`);
+    const { outcome } = await run(connection(), request({ category: 'TELEGRAM_POSTING_IMAGE', postingImageSize: '1024x1536' }));
+    const image = outcome.result as { imageBase64: string };
+    await expect(sharp(Buffer.from(image.imageBase64, 'base64')).metadata()).resolves.toMatchObject({ format: 'jpeg', width: 1024, height: 1536 });
+    expect(seen().args).not.toContain('image_generation');
+  });
+
+  it('reports a finished run without a picture as a failure', async () => {
+    cli(`done('I cannot draw this');`);
+    const { outcome } = await run(connection(), request({ category: 'TELEGRAM_POSTING_IMAGE' }));
+    expect(outcome).toMatchObject({ errorCategory: 'SUBSCRIPTION_OUTPUT_INVALID', generationStarted: true });
+    expect(outcome.result).toBeUndefined();
+  });
+
+  it('pauses the subscription at the plan limit without starting it again', async () => {
+    cli(`say({ type: 'turn.failed', error: { message: "You've hit your usage limit. private details" } }); process.exit(1);`);
+    const { outcome, prisma, service, route } = await run(connection(), request());
+    expect(outcome).toMatchObject({ errorCategory: 'SUBSCRIPTION_LIMIT', generationStarted: false });
+    expect(JSON.stringify([outcome, prisma.row()])).not.toContain('private details');
+    rmSync(report);
+    const reason = await service.withTurn(route, request(), (turn) => Promise.resolve(turn));
+    expect(reason).toEqual({ ready: false, reason: 'SUBSCRIPTION_LIMIT' });
+    expect(existsSync(report)).toBe(false);
+  });
+
+  it('marks an ended login and a missing CLI', async () => {
+    cli(`say({ type: 'error', message: 'Your access token could not be refreshed. Please log out and sign in again.' }); process.exit(1);`);
+    const ended = await run(connection(), request());
+    expect(ended.outcome.errorCategory).toBe('SUBSCRIPTION_AUTH');
+    expect(ended.prisma.row().lastError).toBe('LOGIN_EXPIRED');
+    cliPath = join(folder, 'missing');
+    const missing = await run(connection(), request());
+    expect(missing.outcome).toMatchObject({ errorCategory: 'SUBSCRIPTION_UNAVAILABLE', generationStarted: false });
+    expect(missing.prisma.row().lastError).toBeNull();
+  });
+
+  it('stops the whole CLI when the caller gives up', async () => {
+    cli(`setInterval(() => undefined, 1000);`);
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 300);
+    const { outcome } = await run(connection(), request({ signal: abort.signal }));
+    expect(outcome).toMatchObject({ errorCategory: 'ABORTED', generationStarted: false });
+    expect(existsSync(seen().home)).toBe(false);
+  });
+
+  it('takes only the posting work it is allowed to', async () => {
+    const route = (row: Row | null, extra: Partial<AiExecutionRequest> = {}) =>
+      new ChatgptSubscriptionService(database(row) as never, encryption, deployment, registry).route(request(extra));
+    await expect(route(null)).resolves.toBeNull();
+    await expect(route(connection({ enabled: false }))).resolves.toBeNull();
+    await expect(route(connection({ useForText: false }))).resolves.toBeNull();
+    await expect(route(connection({ useForText: false }), { category: 'TELEGRAM_POSTING_IMAGE' })).resolves.not.toBeNull();
+    await expect(route(connection(), { category: 'LEAD_QUALIFICATION' })).resolves.toBeNull();
+    await expect(route(connection(), { category: 'TELEGRAM_POSTING_REVIEW', postingImageSearch: {} })).resolves.toBeNull();
+  });
+
+  describe('when the subscription cannot do the work', () => {
+    const gateway = (fallbackToApi: boolean) => {
+      const failed = { usage: null, generationStarted: false, errorCategory: 'SUBSCRIPTION_LIMIT', providerModel: null, providerRequestId: null };
+      const provider = { execute: jest.fn().mockResolvedValue({ ...failed, errorCategory: null, result: { reply: 'api' } }) };
+      const admit = jest.fn((req: AiExecutionRequest, _configured: boolean, subscription?: unknown) => Promise.resolve({
+        replayed: false, config: {},
+        operation: { id: req.operationId, operationId: req.operationId, provider: subscription ? 'chatgpt' : 'openai', status: 'FAILED', deadlineAt: new Date(), createdAt: new Date(), reservedCost: { toFixed: () => '0' } },
+      }));
+      const service = {
+        route: jest.fn().mockResolvedValue({ connectionId: 'connection', fallbackToApi }),
+        withTurn: (_route: unknown, _request: unknown, work: (turn: unknown) => unknown) => work({ ready: false }),
+        execute: jest.fn().mockResolvedValue(failed),
+      };
+      return {
+        admit, provider,
+        gateway: new AiGateway(
+          { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never,
+          { admit } as never, new AiLocalConcurrency(), provider as never,
+          { settle: (operation: unknown) => Promise.resolve(operation) } as never,
+          { resolve: jest.fn().mockResolvedValue({ key: 'server', connection: null }) } as never,
+          service as never,
+        ),
+      };
+    };
+    it('continues on the API as a separate operation', async () => {
+      const h = gateway(true);
+      const outcome = await h.gateway.execute(request());
+      expect(outcome).toMatchObject({ result: { reply: 'api' }, operation: { provider: 'openai' } });
+      expect(h.admit).toHaveBeenCalledTimes(2);
+      expect(outcome.operation.operationId).not.toBe('first');
+    });
+    it('stops without touching the API when the owner chose so', async () => {
+      const h = gateway(false);
+      await expect(h.gateway.execute(request())).resolves.toMatchObject({ operation: { provider: 'chatgpt', operationId: 'first' } });
+      expect(h.provider.execute).not.toHaveBeenCalled();
+    });
+    it('does not fall back when the generation itself was stopped', async () => {
+      const h = gateway(true);
+      const stopped = new Error('stopped');
+      await expect(h.gateway.execute(request(), () => Promise.reject(stopped))).rejects.toBe(stopped);
+      expect(h.provider.execute).not.toHaveBeenCalled();
+    });
+  });
+
+  it('signs in with a one-time code and shows only a masked account', async () => {
+    cli(`fs.writeFileSync(path.join(home, 'auth.json'), ${JSON.stringify(AUTH)});
+console.log('Open \\u001b[94mhttps://auth.openai.com/codex/device\\u001b[0m and enter \\u001b[94mABCD-12345\\u001b[0m'); setTimeout(() => process.exit(0), 200);`);
+    const prisma = database(null);
+    const login = new ChatgptLoginService(
+      prisma as never,
+      { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never,
+      encryption,
+      deployment,
+    );
+    await expect(login.start('user')).resolves.toMatchObject({ status: 'WAITING', url: 'https://auth.openai.com/codex/device', code: 'ABCD-12345' });
+    for (let i = 0; i < 50 && (await login.status('user')).status === 'WAITING'; i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(login.status('user')).resolves.toEqual({ status: 'CONNECTED', url: null, code: null, expiresAt: null });
+    expect(prisma.row()).toMatchObject({ kind: 'CHATGPT', hint: 'pe…@example.com · plus' });
+    expect(JSON.stringify(prisma.row())).not.toContain('refresh-secret');
+  });
+
+  it('ignores foreign addresses and files that are not a ChatGPT login', () => {
+    expect(readDeviceCode('https://evil.example/codex ABCD-12345')).toBeNull();
+    expect(chatgptAccountHint('{"OPENAI_API_KEY":"sk-x"}')).toBeNull();
+  });
+});
+
+describe('FairQueue', () => {
+  it('runs one job at a time and lets batches take turns', async () => {
+    const queue = new FairQueue();
+    const order: string[] = [];
+    let active = 0;
+    const job = async (group: string) => {
+      const release = (await queue.acquire(group, 1000))!;
+      expect(++active).toBe(1);
+      order.push(group);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active--;
+      release();
+    };
+    await Promise.all([job('a'), job('a'), job('a'), job('b'), job('b')]);
+    expect(order).toEqual(['a', 'b', 'a', 'b', 'a']);
+    expect(queue.idle).toBe(true);
+  });
+  it('gives up after the wait limit', async () => {
+    const queue = new FairQueue();
+    const release = (await queue.acquire('a', 1000))!;
+    await expect(queue.acquire('b', 5)).resolves.toBeNull();
+    release();
+    expect(queue.idle).toBe(true);
+  });
+});

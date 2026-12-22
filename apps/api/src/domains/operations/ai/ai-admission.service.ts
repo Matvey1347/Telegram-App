@@ -12,6 +12,7 @@ import type {
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
+import type { SubscriptionAdmission } from './chatgpt-subscription.models';
 import { AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { budgetPeriods, reservationCost } from './ai-pricing';
@@ -58,14 +59,14 @@ export class AiAdmissionService {
     return operation;
   }
   /** `configured`: a provider key exists for this workspace, its own or the server one. */
-  async admit(request: AiExecutionRequest, configured = this.deployment.configured) {
-    if (!request.aiPosting) return this.admitOperation(request, configured);
+  async admit(request: AiExecutionRequest, configured = this.deployment.configured, subscription?: SubscriptionAdmission) {
+    if (!request.aiPosting) return this.admitOperation(request, configured, subscription);
 
     // Queue before opening a transaction. Parallel slots otherwise spend their
     // transaction time waiting for the same workspace advisory lock.
     const previous = this.postingAdmissions.get(request.workspaceId) ??
       Promise.resolve();
-    const admission = previous.then(() => this.admitOperation(request, configured));
+    const admission = previous.then(() => this.admitOperation(request, configured, subscription));
     const tail = admission.then(() => undefined, () => undefined);
     this.postingAdmissions.set(request.workspaceId, tail);
     try {
@@ -81,7 +82,7 @@ export class AiAdmissionService {
     }
   }
 
-  private async admitOperation(request: AiExecutionRequest, configured: boolean) {
+  private async admitOperation(request: AiExecutionRequest, configured: boolean, subscription?: SubscriptionAdmission) {
     const now = new Date();
     if (request.category === 'SALES_TEXT_PROOFREADING' && (
       request.mode !== 'MANUAL' || request.durableVersion !== 'crm-proofread-v1'
@@ -234,7 +235,7 @@ export class AiAdmissionService {
       const configured = this.registry.resolve(request.category, persisted);
       if (!this.registry.supports(request.category, configured.modelId))
         throw new ConflictException('AI_MODEL_CATEGORY_UNSUPPORTED');
-      const config = request.postingImageSearch
+      const apiConfig = request.postingImageSearch
         ? { ...configured, modelId: AI_POSTING_SEARCH_MODEL, promptVersion: AI_POSTING_SEARCH_PROMPT_VERSION, maxOutputTokens: 512 }
         : request.image && request.category === 'LEAD_AD_CLASSIFICATION'
           ? {
@@ -263,6 +264,8 @@ export class AiAdmissionService {
                 : request.postingReview
                   ? { ...configured, schemaId: TELEGRAM_POSTING_REVIEW_SCHEMA_ID, promptVersion: 'telegram-posting-editorial-review-v1' }
                   : configured;
+      // The subscription changes the model and the time allowed, never the prompt or the schema.
+      const config = subscription ? { ...apiConfig, modelId: subscription.modelId } : apiConfig;
       if (
         !this.deployment.enabled ||
         !configured ||
@@ -279,8 +282,10 @@ export class AiAdmissionService {
           'TELEGRAM_POSTING_REVIEW',
           'TELEGRAM_POSTING_IMAGE',
         ].includes(request.category);
+      // A subscription run costs no API money, so money limits do not apply to it.
+      const withoutBudget = unlimitedPosting || subscription !== undefined;
       if (
-        !unlimitedPosting &&
+        !withoutBudget &&
         (!workspace.dailyBudget ||
           !workspace.monthlyBudget ||
           !workspace.maxRequestCost)
@@ -290,7 +295,7 @@ export class AiAdmissionService {
         request.mode === 'AUTOMATIC' &&
         (!workspace.automaticEnabled ||
           !config.automaticEnabled ||
-          (!unlimitedPosting && (!config.dailyBudget || !config.monthlyBudget)))
+          (!withoutBudget && (!config.dailyBudget || !config.monthlyBudget)))
       )
         throw new ConflictException('AI_AUTOMATIC_DISABLED');
       if (
@@ -304,9 +309,9 @@ export class AiAdmissionService {
         config.concurrencyLimit > 8
       )
         throw new ConflictException('AI_CONFIG_INVALID');
-      const price = this.registry.price(config.modelId);
+      const price = subscription?.price ?? this.registry.price(config.modelId);
       if (!price) throw new ConflictException('AI_MODEL_UNPRICED');
-      const reservedCost = reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
+      const reservedCost = subscription ? new Prisma.Decimal(0) : reservationCost(price, config.maxInputTokens, config.maxOutputTokens)
         .plus(request.postingImageSearch ? AI_POSTING_SEARCH_CALL_USD : 0);
       if (request.image && request.category === 'LEAD_AD_CLASSIFICATION') {
         // The existing workspace advisory lock also fences settlement and concurrent admissions.
@@ -334,7 +339,7 @@ export class AiAdmissionService {
           ? config.maxRequestCost
           : workspace.maxRequestCost;
       if (
-        !unlimitedPosting &&
+        !withoutBudget &&
         (reservedCost.gt(requestLimit!) ||
           (request.category !== 'TELEGRAM_POSTING_IMAGE' &&
             config.maxRequestCost &&
@@ -358,13 +363,13 @@ export class AiAdmissionService {
           },
         }),
       ]);
-      if (active >= 8 || categoryActive >= config.concurrencyLimit)
+      if (active >= 8 || (!subscription && categoryActive >= config.concurrencyLimit))
         throw new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED');
-      const budgetScopes: Array<{ scope: string; limit?: string | null }> = [
+      const budgetScopes: Array<{ scope: string; limit?: string | null }> = subscription ? [] : [
         { scope: 'WORKSPACE' },
         { scope: request.category },
       ];
-      if (request.aiPosting)
+      if (request.aiPosting && !subscription)
         budgetScopes.push({
           scope: `TELEGRAM_CHANNEL:${request.aiPosting.channelId}`,
           limit:
@@ -419,7 +424,7 @@ export class AiAdmissionService {
           operationId: request.operationId,
           actorUserId: request.userId,
           category: request.category,
-          provider: 'openai',
+          provider: subscription ? 'chatgpt' : 'openai',
           model: config.modelId,
           mode: request.mode,
           fingerprint,
@@ -437,7 +442,7 @@ export class AiAdmissionService {
           pricingSnapshot: request.postingImageSearch ? { ...price, webSearchCallUsd: AI_POSTING_SEARCH_CALL_USD } : price,
           pricingVersion: price.version,
           pricingEffectiveAt: new Date(price.effectiveAt),
-          deadlineAt: new Date(now.getTime() + config.timeoutMs),
+          deadlineAt: new Date(now.getTime() + (subscription?.timeoutMs ?? config.timeoutMs)),
           expiresAt: new Date(now.getTime() + 90 * 86400000),
           createdAt: now,
         },
