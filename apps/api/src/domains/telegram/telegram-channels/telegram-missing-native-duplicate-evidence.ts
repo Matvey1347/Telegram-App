@@ -27,14 +27,15 @@ function readFailureCode(error: { errorMessage?: string; name?: string }) {
 }
 
 /** Names the failed read. Only the Telegram code or error class is logged. */
-function readStep<T>(step: string, read: Promise<T>): Promise<T> {
-  return read.catch((error: { errorMessage?: string; name?: string }) => {
+function readStep<P extends Promise<unknown>>(step: string, read: P): P {
+  // Observes the failure without wrapping, so the read keeps its own type.
+  void read.catch((error: { errorMessage?: string; name?: string }) => {
     Logger.warn(
       `Missing duplicate evidence read failed: ${step} (${readFailureCode(error)})`,
       'TelegramMissingNativeDuplicate',
     );
-    throw error;
   });
+  return read;
 }
 
 export function storedContent(post: {
