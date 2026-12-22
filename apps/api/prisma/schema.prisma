@@ -1205,6 +1205,9 @@ model Workspace {
   aiBudgetPeriods AiBudgetPeriod[]
   agentAutonomies AgentAutonomy[]
   agentDecisions AgentDecision[]
+  agentStates AgentState[]
+  agentRuns AgentRun[]
+  agentChanges AgentChange[]
   aiUsageDays AiUsageDaily[]
 
   leadQualifications TelegramLeadQualification[]
@@ -7683,6 +7686,68 @@ model DashboardTheoryTest {
 }
 
 /// Autonomy level (L0 observe, L1 advise, L2 confirm, L3 act within budget) per agent.
+/// One row per workspace and agent; agentKey "*" with enabled=false stops every agent of the workspace.
+model AgentState {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  enabled Boolean @default(false)
+  nextRunAt DateTime?
+  leaseOwner String? @db.VarChar(64)
+  leaseExpiresAt DateTime?
+  updatedByUserId String?
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, agentKey])
+  @@index([nextRunAt])
+}
+model AgentRun {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  /// What the run is about, for example a channel id; empty for the whole workspace.
+  subjectKey String @default("") @db.VarChar(64)
+  trigger String @db.VarChar(16)
+  dryRun Boolean @default(false)
+  status String @db.VarChar(16)
+  errorCode String? @db.VarChar(120)
+  title String @default("") @db.VarChar(200)
+  report Json?
+  cost Decimal @default(0) @db.Decimal(24, 12)
+  createdAt DateTime @default(now())
+  startedAt DateTime?
+  completedAt DateTime?
+  reportedAt DateTime?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  changes AgentChange[]
+  @@index([workspaceId, agentKey, createdAt])
+  @@index([workspaceId, agentKey, subjectKey, createdAt])
+}
+/// A change an agent made by itself: what it was, what it became, why, and how the check ended.
+model AgentChange {
+  id String @id @default(cuid())
+  workspaceId String
+  runId String
+  agentKey String @db.VarChar(64)
+  subjectKey String @default("") @db.VarChar(64)
+  kind String @db.VarChar(40)
+  title String @db.VarChar(200)
+  reason String @db.VarChar(2000)
+  evidence Json?
+  before Json?
+  after Json?
+  /// TESTING, KEPT, REVERTED
+  status String @db.VarChar(16)
+  outcome String? @db.VarChar(1000)
+  settingsVersion Int?
+  createdAt DateTime @default(now())
+  decidedAt DateTime?
+  revertedByUserId String?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, subjectKey, createdAt])
+  @@index([runId])
+}
 model AgentAutonomy {
   id String @id @default(cuid())
   workspaceId String

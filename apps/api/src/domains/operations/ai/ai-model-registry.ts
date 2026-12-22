@@ -109,6 +109,8 @@ const SCHEMAS: Record<
   TELEGRAM_POSTING_TEXT: shape({ reply: text }),
   TELEGRAM_POSTING_REVIEW: shape({ reply: text }),
   TELEGRAM_POSTING_IMAGE: shape({ reply: text }),
+  AGENT_CONTENT: shape({ reply: text }),
+  AGENT_LEAD: shape({ reply: text }),
 };
 
 @Injectable()
@@ -197,27 +199,29 @@ export class AiModelRegistry {
   category(category: AiCategory): AiCategoryConfiguration {
     if (!AI_CATEGORIES.includes(category))
       throw new Error('AI_CATEGORY_INVALID');
+    // An agent has its own switch, so its spending category is on from the start.
+    const agent = category.startsWith('AGENT_');
     return {
       category,
       budgetCategory: category,
-      modelId: category.startsWith('LEAD_')
+      modelId: agent || category.startsWith('LEAD_')
         ? 'gpt-6-luna'
         : category === 'TELEGRAM_POSTING_IMAGE'
           ? 'gpt-image-2.5-flare'
           : 'gpt-5.4-mini-2026-03-17',
-      enabled: false,
-      automaticEnabled: false,
-      maxInputTokens: 8000,
+      enabled: agent,
+      automaticEnabled: agent,
+      maxInputTokens: agent ? 30000 : 8000,
       maxOutputTokens:
-        category === 'TELEGRAM_POSTING_IMAGE'
+        agent || category === 'TELEGRAM_POSTING_IMAGE'
           ? 8000
           : category.includes('ANALYSIS')
             ? 2000
             : 1000,
-      timeoutMs: 30000,
+      timeoutMs: agent ? 60000 : 30000,
       concurrencyLimit: 2,
-      dailyBudget: null,
-      monthlyBudget: null,
+      dailyBudget: agent ? '2' : null,
+      monthlyBudget: agent ? '10' : null,
       maxRequestCost: null,
       schemaId: this.schema(category).id,
       promptVersion: category.startsWith('TELEGRAM_POSTING_')

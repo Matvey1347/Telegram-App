@@ -12,6 +12,8 @@ export const AI_CATEGORIES = [
   "TELEGRAM_POSTING_TEXT",
   "TELEGRAM_POSTING_REVIEW",
   "TELEGRAM_POSTING_IMAGE",
+  "AGENT_CONTENT",
+  "AGENT_LEAD",
 ] as const;
 export type AiCategory = (typeof AI_CATEGORIES)[number];
 export type AiProvider = "openai";

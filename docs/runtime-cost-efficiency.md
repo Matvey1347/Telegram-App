@@ -99,6 +99,22 @@ The same read serves page entry, return to the tab and the refresh action.
 The journal reuses stored run and stage records. Opening it for one channel
 does the same amount of work whether the workspace has two channels or 100.
 
+### Workspace agents
+
+`agents.run_due` wakes only at the earliest `AgentState.nextRunAt`: a subject
+(for example a channel) is due a week after its last success, a failure is
+retried after six hours up to three times, and an enabled agent looks for new
+subjects once a day. Manual requests set `nextRunAt` to now. With no enabled
+agent there is no timer, query or write. A run lease (20 minutes) keeps one
+agent of one workspace in one process; after a crash the lease expires, the run
+is closed as `INTERRUPTED` and retried by the same rule. One pass does at most 20
+runs or ten minutes. For 100 channels that is about 100 runs a week, each with a
+few small reads and two or three paid calls; `AgentRun` and `AgentChange` grow by
+about 60 and at most 150 rows per channel a year and are kept, because they are
+the history the owner reverts from. The switch of the agent or «остановить всех»
+disables it at once: a run in progress checks both before every paid call and
+inside every write transaction.
+
 ## Database, logging and retention
 
 **Unchanged state means no write.** This applies to metrics, sync results,

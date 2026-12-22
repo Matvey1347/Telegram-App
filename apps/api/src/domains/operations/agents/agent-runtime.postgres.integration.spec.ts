@@ -1,0 +1,213 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import type { AgentRunContext } from './agent-registry';
+import { AgentControlService } from './agent-control.service';
+import { AgentRegistry } from './agent-registry';
+import { AgentReportDelivery } from './agent-report-delivery.service';
+import { AgentRunExecutor } from './agent-run-executor.service';
+import { AgentRuntimeService } from './agent-runtime.service';
+
+const url = process.env.AI_USAGE_TEST_DATABASE_URL;
+jest.setTimeout(30_000);
+
+(url ? describe : describe.skip)('agent runtime on PostgreSQL', () => {
+  const prisma = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: url ?? 'postgresql://unused' }),
+  });
+  const id = randomUUID();
+  const workspaceId = `agents-${id}`;
+  const key = `probe-${id}`;
+  const report = { summary: 'Готово', sections: [] };
+  let work: (context: AgentRunContext) => Promise<void>;
+  const gateway = { execute: jest.fn() };
+  const bot = {
+    sendToWorkspace: jest.fn(),
+    sendToWorkspaceAccount: jest.fn(),
+  };
+  const worker = {
+    subjects: () => Promise.resolve([{ key: 'channel', title: 'Канал' }]),
+    run: async (context: AgentRunContext) => {
+      await work(context);
+      return { title: 'Канал', report };
+    },
+  };
+  const modules = {
+    registerRequestByContextId: jest.fn(),
+    resolve: (type: { name: string }) =>
+      Promise.resolve(
+        type.name === 'AiGateway'
+          ? gateway
+          : type.name === 'TelegramSystemBotNotificationsService'
+            ? bot
+            : worker,
+      ),
+  };
+  class Worker {}
+  const registry = new AgentRegistry();
+  registry.register({
+    key,
+    name: 'Проба',
+    description: '',
+    category: 'AGENT_CONTENT',
+    intervalMs: 7 * 86_400_000,
+    worker: Worker as never,
+  });
+  const executor = new AgentRunExecutor(prisma as never, modules as never);
+  const runtime = new AgentRuntimeService(
+    prisma as never,
+    registry,
+    executor,
+    new AgentReportDelivery(prisma as never, modules as never),
+  );
+  const control = new AgentControlService(prisma as never, registry, executor);
+  const runs = () =>
+    prisma.agentRun.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: 'asc' },
+    });
+  const makeDue = () =>
+    prisma.agentState.updateMany({
+      where: { workspaceId, agentKey: key },
+      data: { nextRunAt: new Date(0) },
+    });
+
+  beforeAll(async () => {
+    const user = await prisma.user.create({
+      data: { email: `${id}@agents.test`, passwordHash: 'x', name: 'Owner' },
+    });
+    await prisma.workspace.create({
+      data: { id: workspaceId, name: 'Agents' },
+    });
+    await prisma.workspaceMember.create({
+      data: { workspaceId, userId: user.id, role: 'owner' },
+    });
+  });
+  beforeEach(async () => {
+    await prisma.agentRun.deleteMany({ where: { workspaceId } });
+    await prisma.agentState.deleteMany({ where: { workspaceId } });
+    jest.clearAllMocks();
+    bot.sendToWorkspace.mockResolvedValue({ status: 'SENT' });
+    gateway.execute.mockResolvedValue({
+      operation: { status: 'SUCCEEDED', actualCost: '0.01' },
+      result: { reply: '{"ok":true}' },
+    });
+    work = () => Promise.resolve();
+  });
+  afterAll(async () => {
+    await prisma.workspace.deleteMany({ where: { id: workspaceId } });
+    await prisma.user.deleteMany({ where: { email: `${id}@agents.test` } });
+    await prisma.$disconnect();
+  });
+
+  it('runs an enabled agent once, reports it and waits a week', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    work = async ({ ask }) => {
+      await ask({ instructions: '', input: '', parse: (value) => value });
+    };
+    await runtime.processDue();
+    await makeDue();
+    await runtime.processDue();
+    const done = await runs();
+    expect(done).toHaveLength(1);
+    expect(done[0]).toMatchObject({ status: 'SUCCEEDED', trigger: 'SCHEDULE' });
+    expect(done[0].cost.equals(new Prisma.Decimal('0.01'))).toBe(true);
+    expect(bot.sendToWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('never runs an agent that is off, except for a preview without changes', async () => {
+    await expect(control.requestRun(workspaceId, key, {})).rejects.toThrow(
+      'AGENT_DISABLED',
+    );
+    await control.requestRun(workspaceId, key, { dryRun: true });
+    await runtime.processDue();
+    expect(await runs()).toMatchObject([
+      { status: 'SUCCEEDED', dryRun: true, trigger: 'MANUAL' },
+    ]);
+    // A preview stays on the page.
+    expect(bot.sendToWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('stops every agent: no schedule, no request, and a run in progress writes nothing', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    const write = jest.fn();
+    work = async ({ assertActive }) => {
+      await control.setStopped(workspaceId, true, 'owner');
+      await assertActive();
+      write();
+    };
+    await runtime.processDue();
+    expect(write).not.toHaveBeenCalled();
+    expect(await runs()).toMatchObject([{ status: 'STOPPED' }]);
+    await makeDue();
+    await runtime.processDue();
+    expect(await runs()).toHaveLength(1);
+    await expect(
+      control.requestRun(workspaceId, key, { dryRun: true }),
+    ).rejects.toThrow('AGENTS_STOPPED');
+
+    work = () => Promise.resolve();
+    await control.setStopped(workspaceId, false, 'owner');
+    await runtime.processDue();
+    expect((await runs()).at(-1)).toMatchObject({ status: 'SUCCEEDED' });
+  });
+
+  it('does not run twice when two processes wake together or a run is requested twice', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    await control.requestRun(workspaceId, key, {});
+    await control.requestRun(workspaceId, key, {});
+    work = () => new Promise((resolve) => setTimeout(resolve, 200));
+    await Promise.all([runtime.processDue(), runtime.processDue()]);
+    expect(await runs()).toHaveLength(1);
+  });
+
+  it('retries a failure after six hours and tells the owner once, after the last retry', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    work = () => Promise.reject(new Error('raw text with details'));
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await makeDue();
+      await runtime.processDue();
+      expect(await runs()).toHaveLength(attempt);
+      // Not due yet.
+      await makeDue();
+      await runtime.processDue();
+      expect(await runs()).toHaveLength(attempt);
+      expect(bot.sendToWorkspace).toHaveBeenCalledTimes(attempt === 3 ? 1 : 0);
+      await prisma.$executeRaw`UPDATE "AgentRun" SET "createdAt" = "createdAt" - interval '7 hours' WHERE "workspaceId" = ${workspaceId}`;
+    }
+    expect((await runs())[0].errorCode).toBe('AGENT_RUN_FAILED');
+    await makeDue();
+    await runtime.processDue();
+    expect(await runs()).toHaveLength(3);
+  });
+
+  it('closes a run whose process died and frees the agent', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    await prisma.agentRun.create({
+      data: {
+        workspaceId,
+        agentKey: key,
+        subjectKey: 'channel',
+        trigger: 'SCHEDULE',
+        status: 'RUNNING',
+      },
+    });
+    await prisma.agentState.updateMany({
+      where: { workspaceId, agentKey: key },
+      data: { leaseOwner: 'dead', leaseExpiresAt: new Date(0) },
+    });
+    await runtime.processDue();
+    expect(await runs()).toMatchObject([
+      { status: 'FAILED', errorCode: 'INTERRUPTED' },
+    ]);
+  });
+
+  it('sends the report again only when Telegram refused it', async () => {
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    bot.sendToWorkspace.mockRejectedValueOnce(new Error('socket hang up'));
+    await runtime.processDue();
+    await makeDue();
+    await runtime.processDue();
+    expect(bot.sendToWorkspace).toHaveBeenCalledTimes(1);
+  });
+});

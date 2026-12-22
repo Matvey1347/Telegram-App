@@ -1,0 +1,193 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ContextIdFactory, ModuleRef } from '@nestjs/core';
+import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { AiGateway } from '../ai/ai-gateway';
+import {
+  AgentStoppedError,
+  type AgentAsk,
+  type AgentDefinition,
+  type AgentWorker,
+} from './agent-registry';
+import { parseAgentReply } from './agent-reply';
+import {
+  AGENT_MAX_FAILURES,
+  ALL_AGENTS,
+  failuresInRow,
+} from './agent-schedule';
+
+type QueuedRun = {
+  id: string;
+  workspaceId: string;
+  agentKey: string;
+  subjectKey: string;
+  trigger: string;
+  dryRun: boolean;
+};
+
+/** Runs one queued run from start to finish and always leaves it in a final state. */
+@Injectable()
+export class AgentRunExecutor {
+  private readonly logger = new Logger(AgentRunExecutor.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly moduleRef: ModuleRef,
+  ) {}
+
+  /** Domain services read the workspace from the request, so a background run brings its own. */
+  async worker(definition: AgentDefinition, workspaceId: string) {
+    const contextId = this.context(workspaceId);
+    return this.moduleRef.resolve<AgentWorker>(definition.worker, contextId, {
+      strict: false,
+    });
+  }
+
+  async assertActive(
+    run: Pick<QueuedRun, 'workspaceId' | 'agentKey' | 'dryRun'>,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const states = await client.agentState.findMany({
+      where: {
+        workspaceId: run.workspaceId,
+        agentKey: { in: [ALL_AGENTS, run.agentKey] },
+      },
+      select: { agentKey: true, enabled: true },
+    });
+    const enabled = (key: string) =>
+      states.find((state) => state.agentKey === key)?.enabled;
+    if (enabled(ALL_AGENTS) === false) throw new AgentStoppedError();
+    // A run without changes is a preview, so it also works for an agent that is off.
+    if (!run.dryRun && !enabled(run.agentKey)) throw new AgentStoppedError();
+  }
+
+  async execute(definition: AgentDefinition, run: QueuedRun) {
+    const claimed = await this.prisma.agentRun.updateMany({
+      where: { id: run.id, status: 'QUEUED' },
+      data: { status: 'RUNNING', startedAt: new Date() },
+    });
+    if (!claimed.count) return;
+    let cost = new Prisma.Decimal(0);
+    try {
+      await this.assertActive(run);
+      const userId = await this.ownerId(run.workspaceId);
+      const contextId = this.context(run.workspaceId);
+      const [worker, gateway] = await Promise.all([
+        this.moduleRef.resolve<AgentWorker>(definition.worker, contextId, {
+          strict: false,
+        }),
+        this.moduleRef.resolve(AiGateway, contextId, { strict: false }),
+      ]);
+      const ask: AgentAsk = async ({ instructions, input, parse }) => {
+        for (let attempt = 1; ; attempt++) {
+          await this.assertActive(run);
+          const response = await gateway.execute({
+            userId,
+            workspaceId: run.workspaceId,
+            category: definition.category,
+            operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
+            mode: run.trigger === 'MANUAL' ? 'MANUAL' : 'AUTOMATIC',
+            input,
+            instructions,
+            businessObjectId: run.subjectKey || run.id,
+          });
+          cost = cost.add(response.operation.actualCost ?? 0);
+          try {
+            if (response.operation.status !== 'SUCCEEDED')
+              throw new Error('AGENT_AI_FAILED');
+            return parse(parseAgentReply(response.result));
+          } catch (error) {
+            if (attempt >= 2) throw error;
+          }
+        }
+      };
+      const result = await worker.run({
+        workspaceId: run.workspaceId,
+        userId,
+        runId: run.id,
+        subjectKey: run.subjectKey,
+        dryRun: run.dryRun,
+        now: new Date(),
+        ask,
+        assertActive: (tx) => this.assertActive(run, tx),
+      });
+      await this.finish(run.id, cost, {
+        status: 'SUCCEEDED',
+        title: result.title.slice(0, 200),
+        report: result.report,
+        // A preview is only shown on the page.
+        ...(run.dryRun ? { reportedAt: new Date() } : {}),
+      });
+    } catch (error) {
+      const stopped = error instanceof AgentStoppedError;
+      const errorCode = agentErrorCode(error);
+      if (!stopped)
+        this.logger.warn(`Agent ${run.agentKey} run ${run.id}: ${errorCode}`);
+      await this.finish(run.id, cost, {
+        status: stopped ? 'STOPPED' : 'FAILED',
+        errorCode,
+        // The owner hears about a failure once, when the retries are over.
+        ...(stopped || run.dryRun || !(await this.lastRetryFailed(run))
+          ? { reportedAt: new Date() }
+          : {}),
+      });
+    }
+  }
+
+  private context(workspaceId: string) {
+    const contextId = ContextIdFactory.create();
+    this.moduleRef.registerRequestByContextId(
+      { headers: { 'x-workspace-id': workspaceId } },
+      contextId,
+    );
+    return contextId;
+  }
+
+  private finish(
+    id: string,
+    cost: Prisma.Decimal,
+    data: Prisma.AgentRunUpdateInput,
+  ) {
+    return this.prisma.agentRun.update({
+      where: { id },
+      data: { ...data, cost, completedAt: new Date() },
+    });
+  }
+
+  private async lastRetryFailed(run: QueuedRun) {
+    const previous = await this.prisma.agentRun.findMany({
+      where: {
+        workspaceId: run.workspaceId,
+        agentKey: run.agentKey,
+        subjectKey: run.subjectKey,
+        dryRun: false,
+        id: { not: run.id },
+        completedAt: { not: null },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: AGENT_MAX_FAILURES,
+      select: { subjectKey: true, status: true, createdAt: true },
+    });
+    return failuresInRow(previous) === AGENT_MAX_FAILURES - 1;
+  }
+
+  private async ownerId(workspaceId: string) {
+    const owner = await this.prisma.workspaceMember.findFirst({
+      where: {
+        workspaceId,
+        OR: [{ role: 'owner' }, { roleDefinition: { systemKey: 'OWNER' } }],
+      },
+      orderBy: { id: 'asc' },
+      select: { userId: true },
+    });
+    if (!owner) throw new Error('AGENT_WORKSPACE_OWNER_REQUIRED');
+    return owner.userId;
+  }
+}
+
+/** Codes go to the page and the log; raw messages may carry private data. */
+export function agentErrorCode(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  return /^[A-Z][A-Z0-9_]{2,119}$/.test(message) ? message : 'AGENT_RUN_FAILED';
+}

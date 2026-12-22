@@ -1,3 +1,4 @@
+import { AgentsModule } from './domains/operations/agents/agents.module';
 import { AiModule } from './domains/operations/ai/ai.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
@@ -93,6 +94,7 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     TelegramCrmModule,
     OperationsNotificationsModule,
     AiModule,
+    AgentsModule,
     MemberFinanceModule,
     ScheduledTasksModule,
     TelegramSystemBotModule,
