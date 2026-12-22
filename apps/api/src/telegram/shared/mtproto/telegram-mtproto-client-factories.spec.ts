@@ -1,4 +1,7 @@
-import { createTelegramMtprotoAccounts } from './telegram-mtproto-client-factories';
+import {
+  createTelegramMtprotoAccounts,
+  createTelegramMtprotoInviteLinks,
+} from './telegram-mtproto-client-factories';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
 
 describe('createTelegramMtprotoAccounts', () => {
@@ -44,5 +47,52 @@ describe('createTelegramMtprotoAccounts', () => {
       .mockReturnValue('overridden' as never);
 
     expect(context.toJsonSafe({})).toBe('overridden');
+  });
+});
+
+describe('createTelegramMtprotoInviteLinks', () => {
+  it('resolves client methods at call time and keeps private members', () => {
+    const client = new TelegramMtprotoClient();
+    const maxInviteLinkPages = 3;
+    const inviteLinks = createTelegramMtprotoInviteLinks(client, {
+      maxInviteLinkPages,
+    } as unknown as Parameters<typeof createTelegramMtprotoInviteLinks>[1]);
+    const { context } = inviteLinks as unknown as {
+      context: {
+        maxInviteLinkPages: number;
+        toBigInt: (value: unknown) => bigint | null;
+      };
+    };
+    jest.spyOn(client, 'toBigInt').mockReturnValue(BigInt(9));
+
+    expect(context.toBigInt('1')).toBe(BigInt(9));
+    expect(context.maxInviteLinkPages).toBe(maxInviteLinkPages);
+  });
+});
+
+describe('invite links wiring', () => {
+  it('keeps client overrides made after construction', async () => {
+    const client = new TelegramMtprotoClient();
+    const { context } = (
+      client as unknown as {
+        inviteLinks: {
+          context: {
+            toFiniteNumber: (value: unknown) => number | null;
+            getInviteCreatorWithDetails: (
+              ...args: unknown[]
+            ) => Promise<unknown>;
+          };
+        };
+      }
+    ).inviteLinks;
+    jest.spyOn(client, 'toFiniteNumber').mockReturnValue(42);
+    jest
+      .spyOn(client as never, 'getInviteCreatorWithDetails' as never)
+      .mockResolvedValue('overridden' as never);
+
+    expect(context.toFiniteNumber('1')).toBe(42);
+    await expect(context.getInviteCreatorWithDetails({}, {})).resolves.toBe(
+      'overridden',
+    );
   });
 });
