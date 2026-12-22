@@ -52,6 +52,14 @@ export class CrmRuntimeQueue {
     return batch;
   }
 
+  /** Removes and returns everything (recovery takes over the whole backlog). */
+  drain(): TelegramCrmMtprotoUpdate[] {
+    const all = this.items;
+    this.items = [];
+    this.counter.total -= all.length;
+    return all;
+  }
+
   /** Puts a failed batch back at the head, keeping its original order. */
   restore(updates: TelegramCrmMtprotoUpdate[]) {
     this.items.unshift(...updates);

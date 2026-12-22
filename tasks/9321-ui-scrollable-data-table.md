@@ -3,7 +3,7 @@ id: 9321
 title: Общий компонент ScrollableDataTable (UI-1)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10470
 depends: []
 links: docs/audits/2026-12-20-structure.md
