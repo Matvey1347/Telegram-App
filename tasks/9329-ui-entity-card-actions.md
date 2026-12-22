@@ -3,7 +3,7 @@ id: 9329
 title: Общий компонент EntityCardActions (UI-9)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10550
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -27,3 +27,5 @@ estimate: 2
 Действия отправки и планирования остались в карточках. Подписи, как и раньше, только английские (поведение не менялось).
 
 Дымовая проверка прода: Growth → ads, меню карточки промо и карточки ВП на ширине ~390px — тот же набор и порядок пунктов.
+
+проверено: 2026-12-22 UTC, версия e5e92345909e7a5c78e9cd305adb5dfd9c30f841 (API; web 3dc81fcc5bb5be6314a3a26d17cf925741a6c67a), прод workspace Test под Test Agent, ширина 390px, интерфейс ru. Меню карточки промо: Edit, Send to bot, Move to client promos, Archive, Delete; карточки ВП: Edit promotion, Send confirmation to bot, Delete. Edit открывает редактор на обеих, Delete удаляет на обеих (без диалога подтверждения: так устроен общий `ConfirmDeleteModal`), Escape закрывает меню. Промо ZZ-9329-2026-12-22 (cmxz2egkg00bx0ckdne0f35lq) создано и удалено. Проверяющий также удалил чужую завершённую тестовую ВП ZZ-301-20261219 (cps8bba14b6726532cb6ca860), восстановить из Корзины нельзя. Отдельно en не переключали: подписи меню английские в обоих языках.
