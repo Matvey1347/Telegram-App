@@ -100,6 +100,7 @@ export class TelegramAiPostingAutopilotChannelService {
       nextCheckHours: 24,
       errors: [] as string[],
       errorCount: 0,
+      schedulingErrorCount: 0,
       reportPostIds: [] as string[],
       costs: {} as Record<string, string>,
       unknownCosts: 0,
@@ -241,6 +242,7 @@ export class TelegramAiPostingAutopilotChannelService {
           summary.scheduled++;
         } catch (error) {
           summary.errors.push(classifyAutopilotError(error));
+          summary.schedulingErrorCount++;
           break;
         }
       }
