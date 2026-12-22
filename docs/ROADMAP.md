@@ -306,7 +306,7 @@
 | 9441 | Nexeloq | 1 | AI: отдельный раздел «AI» с подвкладками «Расходы» и «Агенты», фильтры AI Usage свёрнуты, «Агент контента» сверяется с AI Posting | на проде, идёт проверка агентом | чат владельца 2026-12-21 (скриншоты settings/ai-usage) | — |
 | 9442 | Nexeloq | 1 | Аудит интерфейса: нативные и самописные контролы вместо общих компонентов сервиса, срезы переделки | на проде, идёт проверка агентом | чат владельца 2026-12-21 («оплатили заявки» — стандартный дейтпикер, Select без иконок, поля финансов не наши) | — |
 | 9443 | Nexeloq | 1 | Везде, где выводится юань (CNY), показывать гривны (UAH) | проверено на проде | чат владельца 2026-12-21; слова владельца 2026-12-19 | — |
-| 9450 | Nexeloq | 1 | Импорт лидов и транзакции финансов: общее время и общий хелпер иконок опций счёта | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
+| 9450 | Nexeloq | 1 | Импорт лидов и транзакции финансов: общее время и общий хелпер иконок опций счёта | на проде, идёт проверка агентом | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9451 | Nexeloq | 1 | Финансовые суммы с type=number: общее поле суммы (перевод, участники, расходы взаимопиара) | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9452 | Nexeloq | 1 | Поля type=number в AI, анализе каналов, пригласительных ссылках и задачах: сумма или целое | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9453 | Nexeloq | 1 | Продажи рекламы: суммы с видимой валютой (ad-sale, цены, детали сделки) | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
@@ -425,14 +425,14 @@
 | 9297 | Nexeloq | 2 | Source access: чистые нормализаторы разрешений (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | — |
 | 9298 | Nexeloq | 2 | Source access: read-model analytics (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | 9297 |
 | 9299 | Nexeloq | 2 | web api.ts: telegram api-instance (STRUCT-03) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-03 | — |
-| 9300 | Nexeloq | 2 | web api.ts: growth api-instance (STRUCT-03) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-03 | 9299 |
+| 9300 | Nexeloq | 2 | web api.ts: growth api-instance (STRUCT-03) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-03 | 9299 |
 | 9301 | Nexeloq | 2 | Ad-sales контракт: pricing/quote (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | — |
 | 9302 | Nexeloq | 2 | Ad-sales контракт: advertisers/контакты (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9301 |
 | 9303 | Nexeloq | 2 | Ad-sales контракт: availability/slots (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9302 |
 | 9304 | Nexeloq | 2 | Ad-sales сервис: CatalogFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | — |
 | 9305 | Nexeloq | 2 | Ad-sales сервис: AnalyticsFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | 9304 |
 | 9306 | Nexeloq | 2 | CRM контракт: analytics types (STRUCT-07) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-07 | — |
-| 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
+| 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | в работе | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
 | 9308 | Nexeloq | 2 | Ad campaigns типы: analytics (STRUCT-12) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-12 | — |
 | 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
 | 9310 | Nexeloq | 2 | Telegram channels типы: import (STRUCT-16) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-16 | 9309 |
