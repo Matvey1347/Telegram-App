@@ -133,7 +133,7 @@ describe("CRM reply summary across several cached lists", () => {
       telegramCrmKeys.contactList({ page: 1, pageSize: 50 } as never),
     ];
     for (const key of keys) {
-      client.setQueryData<CrmContactsListResult>(key, { items: [row("c1"), row("c2")] } as CrmContactsListResult);
+      client.setQueryData<CrmContactsListResult>(key, { items: [row("c1"), row("c2")] } as unknown as CrmContactsListResult);
     }
     applyCrmReplyMessage(client, "c1", "INBOUND");
     for (const key of keys) {
