@@ -4,7 +4,7 @@ title: AI Posting: Liquid Glass, аватар канала прозрачный 
 project: nexeloq
 stage: 2
 origin: owner
-status: accepting
+status: done
 order: 9435
 depends: [9433]
 links: чат владельца 2026-12-21
@@ -42,3 +42,5 @@ API `telegram-ai-posting-watermark-glass.spec.ts`: светлая подложк
 ## Рамки
 
 Один PR поверх #1218, без схемы БД.
+
+проверено: 2026-12-22 UTC, версия 6099752d86e9462d6798096c0c1d976b1fdaa139, PR #1238 (486a62e77) входит в деплой (api и web health), preflight --required-channels 2 ok, регрессионный spec telegram-ai-posting-watermark-glass 22/22 зелёный; визуальная генерация поста на проде не делалась (сценарий приёмки локальный), тестовых данных не создавалось

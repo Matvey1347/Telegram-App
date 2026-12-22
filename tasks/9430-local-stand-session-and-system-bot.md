@@ -4,7 +4,7 @@ title: Локальный стенд AI Posting: вход не слетает п
 project: nexeloq
 stage: 1
 origin: owner
-status: accepting
+status: done
 order: 9430
 depends: []
 links: чат владельца 2026-12-21
@@ -36,3 +36,5 @@ JWT-секрет сохраняется в файле (600). Если в `.env` 
 
 - Исключение для dev-бота: только `sendMessage/sendPhoto/sendVideo/sendAnimation/sendMediaGroup` в личный чат (положительный id); вебхук, меню, правки, удаления, каналы и скачивание файлов закрыты. Рантайм системного бота при закрытом транспорте не инициализируется.
 - Картинки локального хранилища (`http://localhost:…/local-object-storage/…`) недоступны Telegram по URL: превью отправляет их байтами (`sendPhotoFile`).
+
+проверено: 2026-12-21 UTC, версия 90f497df74ab2caad5d451f029e11c261d1f666a (содержит 3f8de0b00, api и web health совпадают), прод-поведение не меняется; регрессии на коммите с кодом зелёные: dev-ai-posting-config.test.mjs 13/13, telegram-transport-guard.spec.ts и post-preview.sender.spec.ts 10/10 (jest --maxWorkers=2). Реальный рестарт стенда и отправка в dev-бота не прогонялись (нужен токен LOCAL-бота владельца), тестовых данных не создавалось.
