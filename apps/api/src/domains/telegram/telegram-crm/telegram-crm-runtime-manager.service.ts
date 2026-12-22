@@ -4,6 +4,7 @@ import { crmRuntimeEnabled } from '../../../config/deployment-config';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
 import { withCrmAccountHandle } from './telegram-crm-runtime-operations';
 import { TelegramLeadTransportEvents } from '@api/telegram/shared/mtproto/telegram-lead-transport-events';
+import { TelegramOperatorSessionHandoff } from '@api/telegram/shared/mtproto/telegram-mtproto-session-pool';
 import {
   notifyCrmReauthentication,
   reconcileCrmRevokedNotifications,
@@ -369,6 +370,7 @@ export class TelegramCrmRuntimeManager
       const detachPrivate = handle.onUpdate(
         (update) => this.enqueue(managed, update),
         (error) => void this.connectionFailed(managed, error),
+        () => !managed.connecting && !managed.recovering && !managed.flushing,
       );
       const identity = {
         workspaceId: managed.account.workspaceId,
@@ -627,6 +629,17 @@ export class TelegramCrmRuntimeManager
   }
 
   private async connectionFailed(managed: ManagedAccount, error: unknown) {
+    if (error instanceof TelegramOperatorSessionHandoff) {
+      const { generation } = managed;
+      await closeCrmTransport(managed).catch(() => undefined);
+      await error.finished;
+      if (
+        this.accounts.get(managed.account.id) === managed &&
+        managed.generation === generation
+      )
+        this.scheduleRetry(managed);
+      return;
+    }
     if (isRevokedTelegramSessionError(error)) {
       const telegramErrorCode =
         telegramRevokedSessionErrorCode(error) ?? 'SESSION_REVOKED';
