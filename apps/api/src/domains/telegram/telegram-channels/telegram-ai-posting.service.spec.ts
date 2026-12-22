@@ -12,6 +12,7 @@ describe('TelegramAiPostingService', () => {
     telegramAiPostingSettings: {
       findFirst: jest.fn(),
       upsert: jest.fn(),
+      updateMany: jest.fn(),
     },
     icon: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn(),
