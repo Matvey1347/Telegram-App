@@ -24,6 +24,10 @@ import { subscriptionAdmission } from './chatgpt-subscription.models';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
+import { AI_RATE_LIMITED } from './ai-spend-guard';
+
+const RATE_LIMIT_RETRY_MS = 5_000;
+const RATE_LIMIT_MAX_WAIT_MS = 5 * 60_000;
 
 const today = () => new Date().toISOString().slice(0, 10);
 const nextDay = (day: string) =>
@@ -118,7 +122,26 @@ export class AiGateway {
     const existing = await this.admission.existingId(request.workspaceId, [operationId, onDay(nextDay(day))]);
     return existing ?? (arrivedToday ? onDay(today()) : operationId);
   }
-  private async run(
+  /** Background posting waits out the rate limit: refusing would leave its slot without a post.
+   * The refusal comes from admission, so nothing was reserved or sent yet. */
+  private async run(...args: Parameters<AiGateway['attempt']>): Promise<AiGatewayResult> {
+    const [request, beforeDispatch] = args;
+    for (let waited = 0; ; waited += RATE_LIMIT_RETRY_MS) {
+      try {
+        return await this.attempt(...args);
+      } catch (error) {
+        if (
+          !(error instanceof Error && error.message === AI_RATE_LIMITED) ||
+          !request.aiPosting || request.mode !== 'AUTOMATIC' ||
+          request.signal?.aborted || waited >= RATE_LIMIT_MAX_WAIT_MS
+        )
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_RETRY_MS));
+        await beforeDispatch?.();
+      }
+    }
+  }
+  private async attempt(
     request: AiExecutionRequest,
     beforeDispatch?: () => Promise<void>,
     fenceDispatch?: AiProviderDispatch,

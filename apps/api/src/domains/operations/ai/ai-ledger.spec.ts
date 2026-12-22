@@ -85,7 +85,6 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
               (!where.createdAt || o.createdAt > where.createdAt.gt),
           ).length,
       ),
-      aggregate: jest.fn(async () => ({ _sum: {} })),
       create: jest.fn(async ({ data }) => {
         const row = {
           id: randomUUID(),

@@ -151,7 +151,6 @@ function defaultErrorMessage(error: unknown) {
 
 const AI_LIMIT_MESSAGES: Record<string, string> = {
   AI_BUDGET_RATE_LIMITED: "Too many AI requests in a minute. Wait a minute and try again.",
-  AI_BUDGET_USER_EXHAUSTED: "You reached your daily AI spending limit. It resets at 00:00 UTC.",
   AI_BUDGET_EXHAUSTED: "The workspace AI budget is used up. Raise it in AI settings or wait for the next period.",
 };
 

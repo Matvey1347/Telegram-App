@@ -379,8 +379,6 @@ export class AiAdmissionService {
         workspaceId: request.workspaceId,
         userId: request.userId,
         now,
-        reservedCost,
-        withoutBudget,
       });
       const budgetScopes: Array<{ scope: string; limit?: string | null }> = subscription ? [] : [
         { scope: 'WORKSPACE' },
