@@ -384,7 +384,7 @@
 | 1348 | Nexeloq | 2 | AI Posting: светлая стеклянная кромка на дневных открытках | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1348 | 9439 |
 | 1350 | Nexeloq | 2 | AI Posting: целевой запас черновиков на канал | в работе | https://github.com/Matvey1347/Telegram-App/issues/1350 | 152 |
 | 1351 | Nexeloq | 2 | AI Posting: транспорт в отчёте о планировании | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1351 | 152 |
-| 1354 | Nexeloq | 2 | Перевод собственного запланированного Telegram-поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1354 | 90 |
+| 1354 | Nexeloq | 2 | Перевод собственного запланированного Telegram-поста на Bot API | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1354 | 90 |
 | 1356 | Nexeloq | 2 | Планирование новых органических постов автопилота через Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1356 | 90 |
 | 1358 | Nexeloq | 2 | Отчёт в группу о подтверждённой органической публикации через бота | в работе | https://github.com/Matvey1347/Telegram-App/issues/1358 | 90 |
 | 1364 | Nexeloq | 2 | Статус AI Posting в карточке канала в Ресурсах | в работе | https://github.com/Matvey1347/Telegram-App/issues/1364 | 1354, 1356 |
