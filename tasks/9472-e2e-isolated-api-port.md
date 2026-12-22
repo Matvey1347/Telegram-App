@@ -3,7 +3,7 @@ id: 9472
 title: E2E не должен отправлять регистрации на чужой localhost API
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9472
 depends: []
 origin: coordinator
