@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
 import { TelegramBotProfileApi } from './telegram-bot-profile-api';
+import { TelegramBotWebhookApi } from './telegram-bot-webhook-api';
 
 import {
   TelegramBotApiError,
@@ -32,6 +33,9 @@ export class TelegramBotApiClient {
   private readonly profile = new TelegramBotProfileApi({
     call: (...args) => this.call(...args),
     callForm: (...args) => this.callForm(...args),
+  });
+  private readonly webhook = new TelegramBotWebhookApi({
+    call: (...args) => this.call(...args),
   });
 
   async getMe(token: string) {
@@ -79,18 +83,11 @@ export class TelegramBotApiClient {
     secretToken: string,
     allowedUpdates?: readonly string[],
   ) {
-    return this.call<boolean>(token, 'setWebhook', {
-      url,
-      secret_token: secretToken,
-      drop_pending_updates: false,
-      ...(allowedUpdates && { allowed_updates: allowedUpdates }),
-    });
+    return this.webhook.setWebhook(token, url, secretToken, allowedUpdates);
   }
 
   async deleteWebhook(token: string) {
-    return this.call<boolean>(token, 'deleteWebhook', {
-      drop_pending_updates: false,
-    });
+    return this.webhook.deleteWebhook(token);
   }
 
   async setMyCommands(
@@ -131,12 +128,7 @@ export class TelegramBotApiClient {
   }
 
   async getWebhookInfo(token: string) {
-    return this.call<Record<string, unknown>>(
-      token,
-      'getWebhookInfo',
-      {},
-      'GET',
-    );
+    return this.webhook.getWebhookInfo(token);
   }
 
   async getChatMenuButton(token: string, chatId?: string) {
@@ -161,13 +153,9 @@ export class TelegramBotApiClient {
 
   async getUpdates<TUpdate>(
     token: string,
-    payload: {
-      offset?: number;
-      timeout?: number;
-      allowed_updates?: string[];
-    },
+    payload: Parameters<TelegramBotWebhookApi['getUpdates']>[1],
   ) {
-    return this.call<TUpdate[]>(token, 'getUpdates', payload);
+    return this.webhook.getUpdates<TUpdate>(token, payload);
   }
 
   async sendMessage(

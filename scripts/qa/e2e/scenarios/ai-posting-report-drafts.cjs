@@ -25,19 +25,31 @@ module.exports = {
     const [report, earlierReport] = await Promise.all([createRun([draft.id, scheduled.id]), createRun([olderDraft.id])]);
     const url = (runId, channelId = channel.id) =>
       ORIGIN + '/telegram-posts/' + channelId + '/ai-posting?autopilotRunId=' + runId;
-    const draftLink = page.getByRole('link', { name: draft.title, exact: true });
+    // The report shows one post at a time; its editor link ends with the post title.
+    const editorLink = (title) => page.getByRole('link', { name: new RegExp(title + '$') });
+    const next = page.getByRole('button', { name: 'Next post', exact: true });
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(url(report.id));
-      await draftLink.waitFor();
-      assert.equal(await draftLink.getAttribute('href'), '/telegram-posts/' + channel.id + '/editor?postId=' + draft.id);
-      assert.equal(await page.getByText(olderDraft.title, { exact: true }).count(), 0);
-      await page.getByRole('link', { name: scheduled.title, exact: true }).waitFor();
+      await page.getByText('Post 1 of 2', { exact: true }).waitFor();
+      const seen = [];
+      for (const position of [1, 2]) {
+        await page.getByText('Post ' + position + ' of 2', { exact: true }).waitFor();
+        assert.equal(await editorLink(olderDraft.title).count(), 0);
+        const post = (await editorLink(draft.title).count()) ? draft : scheduled;
+        assert.equal(
+          await editorLink(post.title).getAttribute('href'),
+          '/telegram-posts/' + channel.id + '/editor?postId=' + post.id,
+        );
+        seen.push(post.id);
+        if (position === 1) await next.click();
+      }
+      assert.deepEqual(seen.sort(), [draft.id, scheduled.id].sort());
     }
     await page.goto(url(earlierReport.id));
-    await page.getByRole('link', { name: olderDraft.title, exact: true }).waitFor();
-    assert.equal(await draftLink.count(), 0);
+    await editorLink(olderDraft.title).waitFor();
+    assert.equal(await editorLink(draft.title).count(), 0);
 
     const unavailable = page.getByText('Posts from this run are unavailable.', { exact: true });
     await page.goto(url(report.id, otherChannel.id));

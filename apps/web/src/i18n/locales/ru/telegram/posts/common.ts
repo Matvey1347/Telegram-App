@@ -1,6 +1,9 @@
 import type en from "@/i18n/locales/en/telegram/posts/common";
 
 const messages = {
+  "telegram.posts.autopilotReport.previous": "Предыдущая публикация",
+  "telegram.posts.autopilotReport.next": "Следующая публикация",
+  "telegram.posts.autopilotReport.position": "Публикация {index} из {count}",
   "telegram.posts.autopilotReport.title": "Публикации из запуска автопилота",
   "telegram.posts.autopilotReport.unavailable": "Публикации из этого запуска недоступны.",
   "telegram.posts.title": "Публикации Telegram",

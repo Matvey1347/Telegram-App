@@ -8,21 +8,6 @@
   "apps/web/src/components/features/operations/notifications/notification-panel.tsx": {
     "hand-rolled-overlay": 1
   },
-  "apps/web/src/components/features/telegram/ai-posting/ai-posting-generation-controls.tsx": {
-    "native-number-input": 1
-  },
-  "apps/web/src/components/features/telegram/ai-posting/ai-posting-images-section.tsx": {
-    "native-number-input": 1
-  },
-  "apps/web/src/components/features/telegram/ai-posting/ai-posting-length-editor.tsx": {
-    "native-number-input": 2
-  },
-  "apps/web/src/components/features/telegram/ai-posting/ai-posting-mode-fields.tsx": {
-    "native-number-input": 1
-  },
-  "apps/web/src/components/features/telegram/ai-posting/ai-posting-sphere-weights.tsx": {
-    "native-number-input": 1
-  },
   "apps/web/src/components/features/telegram/telegram/channel-analytics/channel-analytics-posts-table.tsx": {
     "native-number-input": 2
   },
