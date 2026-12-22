@@ -33,11 +33,12 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
     render(
       <TelegramChannelMessageTemplatePriceOptions
         productNames={["1/24", "3/72"]}
+        productCurrencies={{ "1/24": "UAH" }}
         excludedProductNames={[]}
         priceRounding="NONE"
         priceMode="PUBLIC"
         productNameOverrides={{ "No auto-delete": "Без видалення" }}
-        bundleOfferEnabled={false}
+        bundleOfferEnabled={true}
         bundleDiscountPercent={10}
         bundleBasePriceOverrides={{}}
         bundleOfferTemplate="{{bundle_rows}}"
@@ -54,6 +55,13 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
 
     expect(screen.getByRole("checkbox", { name: "1/24" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "3/72" })).toBeChecked();
+    expect(screen.getByText("UAH")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Package total for 1/24"), {
+      target: { value: "495.50" },
+    });
+    expect(onBundleBasePriceOverridesChange).toHaveBeenCalledWith({
+      "1/24": "495.50",
+    });
     await user.click(screen.getByRole("checkbox", { name: "3/72" }));
     expect(onExcludedProductNamesChange).toHaveBeenCalledWith(["3/72"]);
 
@@ -82,7 +90,12 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
     await user.click(
       screen.getByRole("checkbox", { name: "Add package offer" }),
     );
-    expect(onBundleOfferEnabledChange).toHaveBeenCalledWith(true);
+    expect(onBundleOfferEnabledChange).toHaveBeenCalledWith(false);
+
+    fireEvent.change(screen.getByLabelText("Package discount, %"), {
+      target: { value: "150" },
+    });
+    expect(onBundleDiscountPercentChange).toHaveBeenCalledWith(100);
 
     fireEvent.change(screen.getByLabelText("Package offer text editor"), {
       target: { value: "💰 {{price}}" },

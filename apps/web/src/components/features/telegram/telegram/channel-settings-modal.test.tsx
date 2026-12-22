@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   analyticsSources: vi.fn(),
   updateQuiet: vi.fn(),
   getChannel: vi.fn(),
+  setPublishers: vi.fn(),
   getScheduleAssignment: vi.fn(),
   assignSchedule: vi.fn(),
   pushToast: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       analyticsSources: mocks.analyticsSources,
       updateQuiet: mocks.updateQuiet,
       get: mocks.getChannel,
+      setPublishers: mocks.setPublishers,
     },
     telegramPublicationSchedulesApi: {
       ...actual.telegramPublicationSchedulesApi,
@@ -30,6 +32,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
     },
   };
 });
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({
+    workspace: { access: { isOwner: true, permissionKeys: [] } },
+  }),
+}));
 vi.mock("./channel-presentation-settings-modal", () => ({
   ChannelPresentationSettingsModal: ({
     draft,
@@ -190,6 +197,53 @@ describe("ChannelSettingsModal", () => {
     expect(mocks.updateQuiet.mock.calls[0][1]).toMatchObject({
       organicBotPublicationNotificationsEnabled: true,
     });
+  });
+  it("saves publisher edits after switching tabs using the modal Save", async () => {
+    mocks.analyticsSources.mockResolvedValue({
+      sources: [
+        {
+          sourceId: "primary",
+          sourceType: "BOT",
+          displayName: "primary",
+          publishingOrder: 1,
+          permissions: { canPostMessages: true },
+        },
+        {
+          sourceId: "free",
+          sourceType: "BOT",
+          displayName: "free",
+          publishingOrder: null,
+          permissions: { canPostMessages: true },
+        },
+      ],
+    });
+    mocks.updateQuiet.mockResolvedValue({});
+    mocks.setPublishers.mockResolvedValue([]);
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={{ id: "channel-1", title: "Test" } as never}
+          initialTab="sources"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Assign free" }),
+    );
+    await userEvent.click(screen.getByRole("tab", { name: /Appearance/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.setPublishers).toHaveBeenCalledWith("channel-1", [
+        "primary",
+        "free",
+      ]),
+    );
   });
   it("uses authoritative source flags when the initial channel summary lacks them", async () => {
     mocks.analyticsSources.mockResolvedValue({

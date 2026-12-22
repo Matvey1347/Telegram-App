@@ -94,6 +94,7 @@ export function ChannelSettingsModal({
   onClose: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [publisherDraft, setPublisherDraft] = useState<string[] | null>(null);
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
   const channelDraftBaseline = createChannelSettingsDraft(channel);
   const [syncChanges, setSyncChanges] = useState<
@@ -167,6 +168,9 @@ export function ChannelSettingsModal({
         const settled = await Promise.allSettled([
           channelUpdate,
           scheduleUpdate,
+          publisherDraft === null
+            ? Promise.resolve(null)
+            : telegramChannelsApi.setPublishers(channel.id, publisherDraft),
         ]);
         const failed = settled.find(
           (item): item is PromiseRejectedResult => item.status === "rejected",
@@ -183,6 +187,13 @@ export function ChannelSettingsModal({
           queryClient.invalidateQueries({
             queryKey: telegramChannelKeys.detail(channel.id),
           }),
+          ...(publisherDraft === null
+            ? []
+            : [
+                queryClient.invalidateQueries({
+                  queryKey: telegramChannelKeys.analyticsSources(channel.id),
+                }),
+              ]),
           queryClient.invalidateQueries({
             queryKey: telegramChannelKeys.trafficAttribution(channel.id),
           }),
@@ -342,6 +353,8 @@ export function ChannelSettingsModal({
       {activeTab === "sources" ? (
         <ChannelSourcesSettings
           channel={channel}
+          publisherDraft={publisherDraft}
+          onPublisherDraftChange={setPublisherDraft}
           autoSyncEnabled={autoSyncChange}
           syncChanges={syncChanges}
           onSyncChange={(key, value, baseline) =>

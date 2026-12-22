@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Plus, Search, Upload } from "lucide-react";
 import { iconsApi, type Icon, type ResolvedEmoji } from "@/lib/api";
 import { iconToResolvedEmoji } from "@/lib/resolved-emoji";
-import { emojiIcons, type EmojiCategory, type EmojiIcon } from "@/lib/emoji-icons";
+import type { EmojiIcon } from "@/lib/emoji-icons";
 import { Button, Input } from "@/components/ui/primitives";
 import { IconAvatar } from "./icon-avatar";
 import { useIconPickerMutations } from "./use-icon-picker-mutations";
@@ -21,17 +21,12 @@ import { uiCopy, type UiLocale } from "@/lib/ui-i18n";
 import {
   RECENT_KEY,
   RECENT_LIMIT,
-  isStandardRecent,
   loadRecentIcons,
-  matchesRecentSaved,
-  matchesRecentStandard,
-  matchesSearch,
   selectableSavedIcon,
 } from "./icon-picker-utils";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { IconPickerResults } from "./icon-picker-results";
 import {
-  IconPickerBrowser,
-  type IconSection,
   type RecentIcon,
   type RecentSavedIcon,
   type RecentStandardIcon,
@@ -101,17 +96,12 @@ export function IconPicker({
   const [recentIcons, setRecentIcons] = useState<RecentIcon[]>(() =>
     loadRecentIcons(),
   );
-  const [activeSection, setActiveSection] = useState<IconSection>("recent");
   const [standardIconsReady, setStandardIconsReady] = useState(false);
   const [optimisticIcon, setOptimisticIcon] = useState<Icon | null>(null);
   const previousIconIdRef = useRef(iconId);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
-  const sectionRefs = useRef<
-    Partial<Record<IconSection, HTMLDivElement | null>>
-  >({});
 
   const { data: selectedIcon } = useQuery({
     queryKey: ["icon", iconId],
@@ -137,35 +127,6 @@ export function IconPicker({
     onChange, onPendingChange, setOptimisticIcon, setRecentIcons, setOpen,
     setSearch, setUpload, setUploadName, setSaveReusableOpen, setTab,
   });
-
-  const filteredStandardIcons = useMemo(() => {
-    const value = search.trim().toLowerCase();
-    return emojiIcons.filter((item) =>
-      matchesSearch(item, value, effectiveUiLocale),
-    );
-  }, [effectiveUiLocale, search]);
-
-  const normalizedSearch = search.trim().toLowerCase();
-  const isSearching = normalizedSearch.length > 0;
-
-  const emojiByCategory = useMemo(() => {
-    const value = search.trim().toLowerCase();
-    const grouped: Record<EmojiCategory, EmojiIcon[]> = {
-      people: [],
-      nature: [],
-      food: [],
-      activity: [],
-      travel: [],
-      objects: [],
-      symbols: [],
-      flags: [],
-    };
-    for (const icon of emojiIcons) {
-      if (!matchesSearch(icon, value, effectiveUiLocale)) continue;
-      grouped[icon.category].push(icon);
-    }
-    return grouped;
-  }, [effectiveUiLocale, search]);
 
   const currentIcon =
     iconToResolvedEmoji(optimisticIcon) ??
@@ -237,26 +198,6 @@ export function IconPicker({
     isUploading ||
     createCustomMutation.isPending ||
     createTemporaryImageMutation.isPending;
-
-  const standardRecent = useMemo(
-    () =>
-      recentIcons
-        .filter(isStandardRecent)
-        .filter((item) =>
-          matchesRecentStandard(item, normalizedSearch, effectiveUiLocale),
-        ),
-    [effectiveUiLocale, normalizedSearch, recentIcons],
-  );
-  const savedRecent = useMemo(
-    () =>
-      recentIcons
-        .filter((icon): icon is RecentSavedIcon => icon.kind === "saved")
-        .filter((item) => selectableSavedIcon(item.icon, allowImages))
-        .filter((item) => matchesRecentSaved(item, normalizedSearch)),
-    [allowImages, normalizedSearch, recentIcons],
-  );
-  const hasRecentItems = standardRecent.length > 0 || savedRecent.length > 0;
-  const totalSearchResults = filteredStandardIcons.length + customIcons.length;
 
   const selectEmoji = (item: RecentStandardIcon | EmojiIcon) => {
     setOpen(false);
@@ -331,49 +272,6 @@ export function IconPicker({
     setOpen(false);
   };
 
-  const scrollToSection = (section: IconSection) => {
-    setActiveSection(section);
-    sectionRefs.current[section]?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-  };
-
-  useEffect(() => {
-    if (!open || tab !== "icons") return;
-
-    const root = scrollAreaRef.current;
-    if (!root) return;
-
-    const updateActiveSection = () => {
-      const entries = (
-        Object.entries(sectionRefs.current) as Array<
-          [IconSection, HTMLDivElement | null]
-        >
-      )
-        .filter(([, node]) => Boolean(node))
-        .map(([section, node]) => ({
-          section,
-          top: Math.abs((node?.offsetTop ?? 0) - root.scrollTop - 12),
-        }))
-        .sort((a, b) => a.top - b.top);
-
-      if (entries[0]) setActiveSection(entries[0].section);
-    };
-
-    updateActiveSection();
-    root.addEventListener("scroll", updateActiveSection, { passive: true });
-    return () => root.removeEventListener("scroll", updateActiveSection);
-  }, [
-    customIcons.length,
-    filteredStandardIcons.length,
-    open,
-    savedRecent.length,
-    standardIconsReady,
-    standardRecent.length,
-    tab,
-  ]);
-
   const closePicker = () => {
     setOpen(false);
     setTab("icons");
@@ -381,7 +279,6 @@ export function IconPicker({
     setUpload(null);
     setUploadName("");
     setSaveReusableOpen(false);
-    setActiveSection("recent");
   };
 
   return (
@@ -537,33 +434,22 @@ export function IconPicker({
                 </div>
 
                 {tab === "icons" ? (
-                  <IconPickerBrowser
-                    scrollAreaRef={scrollAreaRef}
-                    setSectionRef={(section, node) => {
-                      sectionRefs.current[section] = node;
-                    }}
+                  <IconPickerResults
                     ui={ui}
-                    activeSection={activeSection}
+                    locale={effectiveUiLocale}
+                    search={search}
                     allowImages={allowImages}
                     customIcons={customIcons}
-                    emojiByCategory={emojiByCategory}
-                    filteredStandardIcons={filteredStandardIcons}
-                    hasRecentItems={hasRecentItems}
-                    isSearching={isSearching}
                     loadingCustomIcons={iconsQuery.isLoading}
-                    savedRecent={savedRecent}
-                    scrollToSection={scrollToSection}
-                    selectCustomIcon={selectCustomIcon}
-                    selectRecentSaved={selectRecentSaved}
-                    selectRecentStandard={selectEmoji}
-                    selectStandardIcon={selectEmoji}
+                    recentIcons={recentIcons}
                     standardIconsReady={standardIconsReady}
-                    standardRecent={standardRecent}
-                    totalSearchResults={totalSearchResults}
+                    selectEmoji={selectEmoji}
+                    selectRecentSaved={selectRecentSaved}
+                    selectCustomIcon={selectCustomIcon}
                   />
                 ) : null}
 
-                {tab === "extra" && extraTab?.render(normalizedSearch, closePicker)}
+                {tab === "extra" && extraTab?.render(search.trim().toLowerCase(), closePicker)}
                 {tab === "upload" ? (
                   <IconImageUploadPanel
                     copy={ui}

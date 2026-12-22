@@ -283,9 +283,9 @@ describe("AiPostingPage", () => {
       name: "Добавлять аватар канала на медиа",
     });
     fireEvent.click(avatarToggle);
-    const x = screen.getByRole("spinbutton", { name: "X" });
+    const x = screen.getByRole("textbox", { name: "X" });
     fireEvent.change(x, { target: { value: "92.5" } });
-    expect(x).toHaveValue(92.5);
+    expect(x).toHaveValue("92.5");
     fireEvent.change(x, { target: { value: "100" } });
     const opacity = await screen.findByRole("slider", {
       name: "Непрозрачность водяного знака",

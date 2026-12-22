@@ -1,4 +1,5 @@
 import { scheduledCancellationSnapshot } from './telegram-scheduled-cancellation-identity';
+import { hasTelegramMessageMedia } from './telegram-message-media';
 import {
   assertScheduledCancellationAck,
   assertOperatorScheduledWithdrawalAck,
@@ -95,6 +96,7 @@ export class TelegramMtprotoPublicationTransport {
     messageId: string | number,
     html: string,
     scheduleAt?: Date | null,
+    photoUrl?: string,
   ) {
     const { text, entities } = this.parseMtprotoHtml(html);
     try {
@@ -104,6 +106,9 @@ export class TelegramMtprotoPublicationTransport {
           id: Number(messageId),
           message: text,
           entities,
+          media: photoUrl
+            ? new Api.InputMediaPhotoExternal({ url: photoUrl })
+            : undefined,
           scheduleDate: scheduleAt
             ? Math.floor(scheduleAt.getTime() / 1000)
             : undefined,
@@ -149,6 +154,7 @@ export class TelegramMtprotoPublicationTransport {
     followupHtmlParts?: string[];
     textHtmlParts?: string[];
     scheduleAt?: Date | null;
+    replacementPhotoUrl?: string;
   }) {
     const client = await this.context.createClient(params);
     let updatedCount = 0;
@@ -175,6 +181,7 @@ export class TelegramMtprotoPublicationTransport {
           mediaMessageIds[0],
           params.captionHtml ?? '',
           params.scheduleAt,
+          params.replacementPhotoUrl,
         );
         if (captionUpdated) updatedCount += 1;
         else unchangedCount += 1;
@@ -533,6 +540,8 @@ export class TelegramMtprotoPublicationTransport {
     scheduledMessageIds: string[];
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
+    /** Also reads the whole queue of this sender, without resolving the channel again. */
+    scheduledQueueSender?: string;
   }): Promise<TelegramManagedPostHistory> {
     return withTelegramReadDeadline({
       timeoutMs: 60_000,
@@ -540,9 +549,12 @@ export class TelegramMtprotoPublicationTransport {
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
+        const sender = params.scheduledQueueSender;
+        if (sender) await this.assertSender(client, sender);
         const resolved = params.channel
-          ? await this.context.resolveStoredChannel(client, params.channel)
+          ? await this.context.resolveStoredChannel(client, params.channel, Boolean(sender))
           : null;
+        if (sender) this.assertPostingRights(resolved);
         const entity = resolved
           ? resolved.entity
           : await this.context.withTimeout(
@@ -623,6 +635,9 @@ export class TelegramMtprotoPublicationTransport {
           scheduled: (scheduled as any[])
             .filter((message) => message?.id && message?.date)
             .map((message) => serialize(message, true)),
+          ...(sender && {
+            scheduledQueue: await this.readScheduledHistory(client, peer),
+          }),
         };
       },
     });
@@ -645,20 +660,12 @@ export class TelegramMtprotoPublicationTransport {
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
-        if (params.expectedTelegramUserId) {
-          const user = await client.getMe();
-          if (!(user instanceof Api.User) || user.id.toString() !== params.expectedTelegramUserId)
-            throw new Error('The original Telegram account could not be verified.');
-        }
+        if (params.expectedTelegramUserId)
+          await this.assertSender(client, params.expectedTelegramUserId);
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
-        if (
-          params.requirePostingAccess &&
-          !resolved?.channel.isCreator &&
-          !resolved?.channel.adminRights?.postMessages
-        )
-          throw new BadRequestException('The selected Telegram account no longer has posting rights.');
+        if (params.requirePostingAccess) this.assertPostingRights(resolved);
         if (
           params.requireDeletionAccess &&
           !resolved?.channel.isCreator &&
@@ -677,6 +684,19 @@ export class TelegramMtprotoPublicationTransport {
         );
       },
     });
+  }
+
+  private async assertSender(client: TelegramClient, telegramUserId: string) {
+    const user = await client.getMe();
+    if (!(user instanceof Api.User) || user.id.toString() !== telegramUserId)
+      throw new Error('The original Telegram account could not be verified.');
+  }
+
+  private assertPostingRights(
+    resolved: Awaited<ReturnType<Dependencies['resolveStoredChannel']>> | null,
+  ) {
+    if (!resolved?.channel.isCreator && !resolved?.channel.adminRights?.postMessages)
+      throw new BadRequestException('The selected Telegram account no longer has posting rights.');
   }
 
   private async readScheduledHistory(
@@ -768,7 +788,7 @@ export class TelegramMtprotoPublicationTransport {
       ),
       date: this.context.toTelegramDate(message.date)?.toISOString() ?? null,
       isScheduled,
-      hasMedia: Boolean(message.media),
+      hasMedia: hasTelegramMessageMedia(message.media),
       mediaKind: message.media?.className
         ? String(message.media.className)
         : null,

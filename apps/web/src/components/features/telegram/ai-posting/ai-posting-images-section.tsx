@@ -8,10 +8,10 @@ import {
   CustomSelect,
   FormField,
   IconButton,
-  Input,
   ToggleRow,
   Textarea,
 } from "@/components/ui/primitives";
+import { DecimalInput } from "@/components/ui/decimal-input";
 import * as Slider from "@radix-ui/react-slider";
 import { Blend, Images, WandSparkles } from "lucide-react";
 import { AiPostingMediaPreferenceEditor } from "./ai-posting-media-preference-editor";
@@ -171,22 +171,17 @@ export function AiPostingImagesSection({
           {(["X", "Y"] as const).map((axis) => (
             <label key={axis} className="space-y-1 text-sm">
               <span>{axis} (%)</span>
-              <Input
-                type="number"
+              <DecimalInput
                 min={0}
                 max={100}
-                step={0.1}
                 aria-label={axis}
                 value={axis === "X" ? watermarkX : watermarkY}
-                onChange={(event) => {
-                  const value = event.currentTarget.valueAsNumber;
-                  if (!Number.isFinite(value)) return;
-                  const position = Math.max(0, Math.min(100, value));
+                onValueChange={(position) =>
                   onWatermarkPosition?.(
                     axis === "X" ? position : watermarkX,
                     axis === "Y" ? position : watermarkY,
-                  );
-                }}
+                  )
+                }
               />
             </label>
           ))}

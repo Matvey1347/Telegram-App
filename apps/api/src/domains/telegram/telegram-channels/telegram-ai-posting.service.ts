@@ -10,6 +10,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { telegramAiPostingImageSourceUrl, telegramAiPostingImageSourceUrls, DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT, TELEGRAM_AI_POSTING_MAX_MEDIA_GUIDANCE_LENGTH, TELEGRAM_AI_POSTING_MAX_MEDIA_PREFERENCES, TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { WorkspaceService } from '../../../common/workspace.service';
 import {
   detectTelegramAiPostingLanguage,
@@ -329,7 +330,7 @@ export class TelegramAiPostingService {
       expectedConfigurationVersion: current.configurationVersion,
     });
     const sections = [
-      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget'] },
+      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly'] },
       { id: 'idea', label: 'Идея канала', keys: ['audience', 'topic', 'language'] },
       { id: 'writing', label: 'Как писать', keys: ['historyMode', 'historyFrom', 'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'style'] },
       { id: 'media', label: 'Медиа', keys: ['imageMode', 'hybridSearchPercent', 'imageSearchSources', 'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia', 'visualStyle', 'visualVariety'] },
@@ -512,9 +513,17 @@ export class TelegramAiPostingService {
         select: { configuration: true, configurationVersion: true, mode: true, draftExpirationDays: true, updatedAt: true },
       });
       await this.contentModel.replace(tx, workspaceId, channelId, configurationToSave);
-      return result;
+      // A paused run waits a day; leaving "stock only" must let the autopilot continue now.
+      const resumed = current?.autopilotStockOnly === true && savedStockOnly === false;
+      if (resumed)
+        await tx.telegramAiPostingSettings.updateMany({
+          where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true },
+          data: { autopilotNextRunAt: new Date() },
+        });
+      return { result, resumed };
     });
-    return saved;
+    if (saved.resumed) notifyScheduledTaskDueWorkChanged('telegram.ai_posting.autopilot');
+    return saved.result;
   }
 }
 

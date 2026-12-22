@@ -4,7 +4,7 @@ title: Показывать аватарки в мультиселектах к�
 project: nexeloq
 stage: 1
 origin: owner
-status: accepting
+status: done
 order: 9461
 depends: []
 links: чат владельца 2026-12-21

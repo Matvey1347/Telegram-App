@@ -1,4 +1,5 @@
 "use client";
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { useLeadText } from "./lead-copy";
 import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -66,7 +67,12 @@ export function LeadChannelPicker({
           >
             <option value="">{t("Select a live account")}</option>
             {accounts.data?.map((v) => (
-              <option key={v.id} value={v.id} disabled={!v.live}>
+              <option
+                key={v.id}
+                value={v.id}
+                disabled={!v.live}
+                {...presentationOptionIcon(v.label)}
+              >
                 {v.label}
                 {v.live ? "" : " · not live"}
               </option>

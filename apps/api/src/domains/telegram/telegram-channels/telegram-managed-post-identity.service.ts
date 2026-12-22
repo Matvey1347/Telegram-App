@@ -1,8 +1,9 @@
 import { TelegramManagedPostIdentityReconcileService } from './telegram-managed-post-identity-reconcile.service';
+import { normalizeTelegramPlainText } from './telegram-managed-post-identity-text';
 import {
-  normalizeManagedPostMarkup,
-  normalizeTelegramPlainText,
-} from './telegram-managed-post-identity-text';
+  normalizedPlainText,
+  primaryMessageId,
+} from './managed-post-identity-normalize';
 import { Injectable } from '@nestjs/common';
 import {
   TelegramManagedPostIdVerificationStatus,
@@ -72,7 +73,7 @@ export class TelegramManagedPostIdentityService {
   constructor(private readonly prisma?: PrismaService) {}
 
   normalizedPlainText(value: string) {
-    return normalizeManagedPostMarkup(value);
+    return normalizedPlainText(value);
   }
 
   findPublishedIdentity(
@@ -90,11 +91,7 @@ export class TelegramManagedPostIdentityService {
   }
 
   primaryMessageId(messageIds: string[], imageCount: number) {
-    if (!messageIds.length) return null;
-    if (imageCount > 1) {
-      return messageIds[Math.min(imageCount - 1, messageIds.length - 1)];
-    }
-    return messageIds[0];
+    return primaryMessageId(messageIds, imageCount);
   }
 
   findLegacyPublishedIdentity(
