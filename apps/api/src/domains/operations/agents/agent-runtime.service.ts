@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AgentRegistry, type AgentDefinition } from './agent-registry';
@@ -21,6 +21,8 @@ export class AgentRuntimeService {
     private readonly prisma: PrismaService,
     private readonly registry: AgentRegistry,
     private readonly executor: AgentRunExecutor,
+    // The bot module reaches the scheduler, and the scheduler imports this file.
+    @Inject(forwardRef(() => AgentReportDelivery))
     private readonly delivery: AgentReportDelivery,
   ) {}
 
