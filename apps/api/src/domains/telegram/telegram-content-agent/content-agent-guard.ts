@@ -85,6 +85,8 @@ export function admitProposals(input: {
   lengthIds: string[];
   /** Rubrics with a test that has not ended yet. */
   testing: ReadonlySet<string>;
+  /** Rubrics people have worked on after the agent: it never edits them again. */
+  handsOff?: ReadonlySet<string>;
   /** Names of rubrics the agent has already tried and removed. */
   failedNames: string[];
 }) {
@@ -129,6 +131,8 @@ export function admitProposals(input: {
         return 'рубрики нет';
       if (input.testing.has(proposal.rubricId!))
         return 'рубрика уже на проверке';
+      if (input.handsOff?.has(proposal.rubricId!))
+        return 'эту рубрику вы изменили сами';
       if (accepted.some(({ kind }) => kind === 'EDIT_RUBRIC'))
         return 'за раз правится только одна рубрика';
       return null;
@@ -211,6 +215,25 @@ export function changedSince(
     [...(rubric.lengthIds ?? [])].sort(),
   ];
   return Boolean(today && !isDeepStrictEqual(fields(today), fields(after)));
+}
+
+/** Rubrics that people have changed after the agent's latest change of them. */
+export function editedByPeople(
+  configuration: Configuration,
+  /** Newest first. */
+  changes: { status: string; after: unknown }[],
+) {
+  const latest = new Map<string, AgentRubric>();
+  for (const { status, after } of changes) {
+    const rubric = after as AgentRubric;
+    if (status !== 'REVERTED' && !latest.has(rubric.id))
+      latest.set(rubric.id, rubric);
+  }
+  return new Set(
+    [...latest.values()]
+      .filter((after) => changedSince(configuration, after))
+      .map(({ id }) => id),
+  );
 }
 
 /** Undoes one change on today's settings, so everything the owner did later stays. */

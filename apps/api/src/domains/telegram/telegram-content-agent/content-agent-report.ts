@@ -3,7 +3,12 @@ import type { AudienceFlow } from './content-agent-data.service';
 import type { PeriodStats, TestVerdict } from './content-agent-metrics';
 import type { CommentTheme, Decision } from './content-agent-prompts';
 
-export type FinishedTest = { title: string; verdict: TestVerdict };
+export type FinishedTest = {
+  title: string;
+  verdict: TestVerdict;
+  /** People changed the rubric meanwhile, so it stays whatever the numbers say. */
+  edited?: boolean;
+};
 export type ReportInput = {
   current: PeriodStats;
   previous: PeriodStats;
@@ -38,8 +43,10 @@ export function trend(current: number | null, previous: number | null) {
   return current / previous - 1;
 }
 
-export function testLine({ title, verdict }: FinishedTest) {
+export function testLine({ title, verdict, edited }: FinishedTest) {
   const result = `${verdict.posts} пост., оценка ${score(verdict.score)} (обычный пост = 1)`;
+  if (edited && verdict.decision === 'REVERT')
+    return `${title}: не сработала (${verdict.posts} пост.), но вы изменили рубрику сами, поэтому оставляю её как есть`;
   if (verdict.decision === 'KEEP') return `${title}: оставляю, ${result}`;
   if (verdict.decision === 'EXTEND')
     return `${title}: продолжаю проверку, ${result}`;

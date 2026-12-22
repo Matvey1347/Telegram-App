@@ -16,6 +16,7 @@ import {
 import {
   admitProposals,
   changedSince,
+  editedByPeople,
   MAX_CHANGES_PER_CYCLE,
   type RubricChange,
   type RubricProposal,
@@ -85,7 +86,7 @@ export class ContentAgentWorker implements AgentWorker {
       this.data.channel(workspaceId, channelId),
     ]);
     const { current, previous } = splitPeriods(posts, now);
-    const tests = this.judgeTests(context, posts, before);
+    const tests = this.judgeTests(context, posts, before, saved.configuration);
     // Planned on what will be left after the tests: a removed rubric must not come back.
     const { channel, history } = afterTests(saved, before, tests);
     const read = await this.comments.read(workspaceId, channelId, posts, now);
@@ -167,6 +168,7 @@ export class ContentAgentWorker implements AgentWorker {
     context: AgentRunContext,
     posts: AgentPost[],
     history: AgentChange[],
+    configuration: Record<string, unknown>,
   ) {
     const from = context.now.getTime() - (TEST_MAX_DAYS + 2) * DAY;
     const scored = scorePosts(
@@ -177,18 +179,23 @@ export class ContentAgentWorker implements AgentWorker {
     );
     const finished: (FinishedTest & { id: string })[] = [];
     for (const change of history.filter(({ status }) => status === 'TESTING')) {
-      const { id } = change.after as unknown as AgentRubric;
+      const after = change.after as unknown as AgentRubric;
       const verdict = testVerdict(
         scored.filter(
           (post) =>
-            post.rubricId === id &&
+            post.rubricId === after.id &&
             post.draftedAt !== null &&
             post.draftedAt >= change.createdAt,
         ),
         change.createdAt,
         context.now,
       );
-      finished.push({ id: change.id, title: change.title, verdict });
+      finished.push({
+        id: change.id,
+        title: change.title,
+        verdict,
+        edited: changedSince(configuration, after),
+      });
     }
     return finished;
   }
@@ -246,6 +253,7 @@ export class ContentAgentWorker implements AgentWorker {
       sphereIds: channel.spheres.map(({ id }) => id),
       lengthIds: channel.lengths.map(({ id }) => id),
       testing: input.testing,
+      handsOff: editedByPeople(channel.configuration, input.history),
       failedNames: input.history
         .filter(
           ({ status, kind }) => status === 'REVERTED' && kind === 'ADD_RUBRIC',
@@ -283,9 +291,7 @@ function afterTests(
     const test = tests.find(({ id }) => id === change.id);
     if (!test || test.verdict.decision === 'EXTEND') return change;
     const rubric = change as unknown as RubricChange;
-    const undo =
-      test.verdict.decision === 'REVERT' &&
-      !changedSince(configuration, rubric.after);
+    const undo = test.verdict.decision === 'REVERT' && !test.edited;
     if (undo) configuration = undoChange(configuration, rubric);
     return {
       ...change,

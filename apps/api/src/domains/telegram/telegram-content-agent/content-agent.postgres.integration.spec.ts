@@ -324,9 +324,9 @@ jest.setTimeout(30_000);
     ).toBe('KEPT');
   });
 
-  it('leaves a rubric the owner has edited since', async () => {
+  it('leaves a rubric the owner has edited since and says so', async () => {
     await worker.run(context());
-    await publishTested(300);
+    const change = await publishTested(300);
     const { configuration: current } = await settings();
     const mine = structuredClone(current) as typeof configuration;
     mine.rubrics[3].description = 'Мій текст';
@@ -334,8 +334,25 @@ jest.setTimeout(30_000);
       where: { telegramChannelId: channelId },
       data: { configuration: mine },
     });
-    await worker.run(context());
-    expect(await names()).toEqual(tested);
+    const { id: rubricId } = change.after as unknown as AgentRubric;
+    // The model wants to rewrite the very rubric the owner has just written.
+    const edit = {
+      ...replies,
+      proposals: [{ ...replies.proposals[0], kind: 'EDIT_RUBRIC', rubricId }],
+    };
+    const again = () =>
+      worker.run(context({ ask: ({ parse }) => Promise.resolve(parse(edit)) }));
+    const { report } = await again();
+    expect(JSON.stringify(report)).toContain('оставляю её как есть');
+    expect(JSON.stringify(report)).not.toContain('убираю');
+    expect(JSON.stringify(report)).toContain('эту рубрику вы изменили сами');
+    // The week after that it is still the owner's.
+    await prisma.agentRun.update({
+      where: { id: runId },
+      data: { status: 'RUNNING' },
+    });
+    await again();
+    expect((await settings()).configuration).toEqual(mine);
   });
 
   const editRubric = async (index: number, patch: Record<string, unknown>) => {
