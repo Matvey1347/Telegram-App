@@ -115,4 +115,45 @@ describe('analytics sources read model', () => {
       }),
     );
   });
+
+  it('reports failed stats of a small channel as skipped with the reason', async () => {
+    const prisma = {
+      telegramChannel: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ id: 'channel', currentSubscribersCount: 20 }),
+      },
+      telegramChannelSourceAccess: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      telegramBotIntegration: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramUserAccountIntegration: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      telegramChannelDataSource: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            sourceId: 'bot',
+            sourceType: TelegramSourceType.BOT,
+            dataType: TelegramChannelDataType.STATS,
+            status: TelegramDataSourceStatus.FAILED,
+            syncedAt: new Date('2026-12-20T12:00:00Z'),
+            errorMessage: 'raw',
+          },
+        ]),
+      },
+    };
+    const service = new TelegramSourceAccessService(prisma as never);
+    const result = await service.analyticsSources('workspace', 'channel');
+
+    expect(result.dataAttribution).toContainEqual(
+      expect.objectContaining({
+        dataType: TelegramChannelDataType.STATS,
+        status: TelegramDataSourceStatus.SKIPPED,
+        errorMessage: expect.stringContaining(
+          'Current subscribers: 20.',
+        ) as unknown,
+      }),
+    );
+  });
 });
