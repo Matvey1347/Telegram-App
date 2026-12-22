@@ -77,11 +77,14 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
           operations.filter(
             (o) =>
               o.workspaceId === where.workspaceId &&
+              (!where.actorUserId || where.actorUserId === o.actorUserId) &&
               (!where.category || where.category === o.category) &&
-              o.status === where.status &&
-              o.deadlineAt > where.deadlineAt.gt,
+              (!where.status || o.status === where.status) &&
+              (!where.deadlineAt || o.deadlineAt > where.deadlineAt.gt) &&
+              (!where.createdAt || o.createdAt > where.createdAt.gt),
           ).length,
       ),
+      aggregate: jest.fn(async () => ({ _sum: {} })),
       create: jest.fn(async ({ data }) => {
         const row = {
           id: randomUUID(),

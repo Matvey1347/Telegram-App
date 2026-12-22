@@ -15,6 +15,7 @@ import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisor
 import { AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { budgetPeriods, reservationCost } from './ai-pricing';
+import { assertAiSpendGuard } from './ai-spend-guard';
 
 import { operationFingerprint, type AiExecutionRequest } from './ai-admission-request';
 export { operationFingerprint, type AiExecutionRequest } from './ai-admission-request';
@@ -359,6 +360,13 @@ export class AiAdmissionService {
       ]);
       if (active >= 8 || categoryActive >= config.concurrencyLimit)
         throw new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED');
+      await assertAiSpendGuard(tx, {
+        workspaceId: request.workspaceId,
+        userId: request.userId,
+        now,
+        reservedCost,
+        unlimitedPosting,
+      });
       const budgetScopes: Array<{ scope: string; limit?: string | null }> = [
         { scope: 'WORKSPACE' },
         { scope: request.category },
