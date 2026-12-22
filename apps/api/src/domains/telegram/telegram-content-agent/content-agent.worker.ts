@@ -1,0 +1,300 @@
+import { Injectable } from '@nestjs/common';
+import type { AgentChange } from '@prisma/client';
+import type {
+  AgentRevertInput,
+  AgentRunContext,
+  AgentWorker,
+} from '../../operations/agents/agent-registry';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { ContentAgentCommentsService } from './content-agent-comments.service';
+import {
+  configurationLanguage,
+  type ContentAgentChannel,
+  ContentAgentDataService,
+} from './content-agent-data.service';
+import {
+  admitProposals,
+  MAX_CHANGES_PER_CYCLE,
+  type RubricProposal,
+  testLimit,
+} from './content-agent-guard';
+import {
+  type AgentPost,
+  type AgentRubric,
+  DAY,
+  MATURE_MS,
+  periodStats,
+  rubricStats,
+  type ScoredPost,
+  scorePosts,
+  splitPeriods,
+  TEST_MAX_DAYS,
+  testVerdict,
+} from './content-agent-metrics';
+import {
+  type CommentTheme,
+  commentsPrompt,
+  type Decision,
+  decisionPrompt,
+  framePrompt,
+  parseDecision,
+  parseThemes,
+  parseVerdicts,
+} from './content-agent-prompts';
+import {
+  contentAgentReport,
+  type FinishedTest,
+  testLine,
+} from './content-agent-report';
+import {
+  CONTENT_AGENT,
+  ContentAgentSettingsService,
+} from './content-agent-settings.service';
+
+/** Below this a week says nothing, so the agent only reports numbers. */
+const MIN_POSTS = 8;
+
+/** One channel, one week: results, comments, ends of old tests, new small tests, report. */
+@Injectable()
+export class ContentAgentWorker implements AgentWorker {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly data: ContentAgentDataService,
+    private readonly comments: ContentAgentCommentsService,
+    private readonly settings: ContentAgentSettingsService,
+  ) {}
+
+  subjects(workspaceId: string) {
+    return this.data.channels(workspaceId);
+  }
+
+  revert({ workspaceId, changeId, userId }: AgentRevertInput) {
+    return this.settings.revert(workspaceId, changeId, userId);
+  }
+
+  async run(context: AgentRunContext) {
+    const { workspaceId, subjectKey: channelId, now } = context;
+    const [posts, audience, before] = await Promise.all([
+      this.data.posts(workspaceId, channelId, now),
+      this.data.audience(workspaceId, channelId, now),
+      this.history(workspaceId, channelId),
+    ]);
+    const { current, previous } = splitPeriods(posts, now);
+    const tests = await this.finishTests(context, posts, before);
+    // Read after the tests: what has just been removed must not come back.
+    const [channel, history] = await Promise.all([
+      this.data.channel(workspaceId, channelId),
+      this.history(workspaceId, channelId),
+    ]);
+    const read = await this.comments.read(workspaceId, channelId, posts, now);
+    const themes = read.posts?.length
+      ? await context.ask({
+          ...commentsPrompt(read.posts),
+          parse: (value) => parseThemes(value, read.count),
+        })
+      : [];
+    const testing = new Set(
+      history
+        .filter(({ status }) => status === 'TESTING')
+        .map((change) => (change.after as unknown as AgentRubric).id),
+    );
+    const plan =
+      current.length >= MIN_POSTS
+        ? await this.plan(context, channel, {
+            scored: scorePosts(current),
+            themes,
+            history,
+            testing,
+          })
+        : { observations: [], accepted: [], rejected: [] };
+    const changes: { title: string; reason: string; evidence: string[] }[] = [];
+    for (const proposal of plan.accepted) {
+      const title =
+        proposal.kind === 'ADD_RUBRIC'
+          ? `Новая рубрика «${proposal.name}»`
+          : `Правка рубрики «${channel.rubrics.find(({ id }) => id === proposal.rubricId)?.name ?? proposal.name}»`;
+      if (!context.dryRun) await this.settings.apply(context, proposal, title);
+      changes.push({
+        title,
+        reason: proposal.hypothesis,
+        evidence: proposal.evidence,
+      });
+    }
+    return {
+      title: channel.title,
+      report: contentAgentReport({
+        current: periodStats(current),
+        previous: periodStats(previous),
+        audience,
+        comments: { count: read.count, failed: read.posts === null, themes },
+        observations: plan.observations,
+        tests,
+        changes,
+        rejected: plan.rejected,
+        dryRun: context.dryRun,
+      }),
+    };
+  }
+
+  private history(workspaceId: string, channelId: string) {
+    return this.prisma.agentChange.findMany({
+      where: { workspaceId, agentKey: CONTENT_AGENT, subjectKey: channelId },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+  }
+
+  private async finishTests(
+    context: AgentRunContext,
+    posts: AgentPost[],
+    history: AgentChange[],
+  ) {
+    const from = context.now.getTime() - (TEST_MAX_DAYS + 2) * DAY;
+    const scored = scorePosts(
+      posts.filter(({ postDate }) => {
+        const time = postDate.getTime();
+        return time > from && time <= context.now.getTime() - MATURE_MS;
+      }),
+    );
+    const finished: (FinishedTest & { id: string })[] = [];
+    for (const change of history.filter(({ status }) => status === 'TESTING')) {
+      const { id } = change.after as unknown as AgentRubric;
+      const verdict = testVerdict(
+        scored.filter(
+          (post) =>
+            post.rubricId === id &&
+            post.draftedAt !== null &&
+            post.draftedAt >= change.createdAt,
+        ),
+        change.createdAt,
+        context.now,
+      );
+      const test = { id: change.id, title: change.title, verdict };
+      if (verdict.decision !== 'EXTEND' && !context.dryRun)
+        await this.settings.finish(
+          context,
+          change.id,
+          verdict.decision,
+          testLine(test),
+        );
+      finished.push(test);
+    }
+    return finished;
+  }
+
+  private async plan(
+    context: AgentRunContext,
+    channel: ContentAgentChannel,
+    input: {
+      scored: ScoredPost[];
+      themes: CommentTheme[];
+      history: AgentChange[];
+      testing: Set<string>;
+    },
+  ) {
+    const byScore = [...input.scored].sort((a, b) => b.score - a.score);
+    const size = Math.min(6, Math.floor(byScore.length / 2));
+    const best = byScore.slice(0, size);
+    const worst = byScore.slice(-size).reverse();
+    const stats = rubricStats(input.scored);
+    const slots = Math.min(
+      MAX_CHANGES_PER_CYCLE,
+      testLimit(channel.rubrics.length) - input.testing.size,
+    );
+    const decision = await context.ask({
+      ...decisionPrompt({
+        channel,
+        stats,
+        best,
+        worst,
+        themes: input.themes,
+        past: input.history.map(({ title, status, outcome }) => ({
+          title,
+          status,
+          outcome: outcome ?? '',
+        })),
+        testing: [...input.testing],
+        slots: Math.max(0, slots),
+      }),
+      parse: (value) => parseDecision(value, channel),
+    });
+    const { accepted, rejected } = admitProposals({
+      proposals: decision.proposals.map((proposal) => ({
+        ...proposal,
+        evidence: evidence(proposal.basedOn, {
+          best,
+          worst,
+          stats,
+          rubrics: channel.rubrics,
+          themes: input.themes,
+        }),
+      })),
+      rubrics: channel.rubrics,
+      formats: decision.formats,
+      language: configurationLanguage(channel.configuration),
+      sphereIds: channel.spheres.map(({ id }) => id),
+      lengthIds: channel.lengths.map(({ id }) => id),
+      testing: input.testing,
+      failedNames: input.history
+        .filter(
+          ({ status, kind }) => status === 'REVERTED' && kind === 'ADD_RUBRIC',
+        )
+        .map((change) => (change.after as unknown as AgentRubric).name),
+    });
+    if (!accepted.length)
+      return { observations: decision.observations, accepted, rejected };
+    const verdicts = await context.ask({
+      ...framePrompt(channel, accepted),
+      parse: parseVerdicts,
+    });
+    const fits: RubricProposal[] = [];
+    accepted.forEach((proposal, index) => {
+      const verdict = verdicts.get(index);
+      if (verdict?.fits) fits.push(proposal);
+      else
+        rejected.push({
+          name: proposal.name,
+          reason: verdict?.reason || 'не подходит идее канала',
+        });
+    });
+    return { observations: decision.observations, accepted: fits, rejected };
+  }
+}
+
+/** The model names the data it used; the numbers come from the database. */
+export function evidence(
+  codes: Decision['proposals'][number]['basedOn'],
+  data: {
+    best: ScoredPost[];
+    worst: ScoredPost[];
+    stats: ReadonlyMap<string, { posts: number; score: number | null }>;
+    rubrics: AgentRubric[];
+    themes: CommentTheme[];
+  },
+) {
+  const score = (value: number) => value.toFixed(2).replace('.', ',');
+  const post = (item: ScoredPost | undefined, label: string) =>
+    item &&
+    `${label} «${item.text.replace(/\s+/g, ' ').trim().slice(0, 60) || 'картинка без текста'}»: ${item.views} просм., ${item.reactions} реакц., ${item.forwards} перес., оценка ${score(item.score)}`;
+  const lines = [...new Set(codes)].flatMap((code) => {
+    const index = Number(code.slice(1)) - 1;
+    if (/^B\d+$/.test(code))
+      return post(data.best[index], 'сильный пост') ?? [];
+    if (/^W\d+$/.test(code))
+      return post(data.worst[index], 'слабый пост') ?? [];
+    if (/^C\d+$/.test(code)) {
+      const theme = data.themes[index];
+      return theme
+        ? `комментарии: ${theme.theme} (упоминаний: ${theme.mentions})`
+        : [];
+    }
+    const id = code.replace(/^R:/, '');
+    const rubric = data.rubrics.find((item) => item.id === id);
+    if (!rubric) return [];
+    const result = data.stats.get(id);
+    return result?.score != null
+      ? `рубрика «${rubric.name}»: ${result.posts} пост., оценка ${score(result.score)}`
+      : [];
+  });
+  return [...new Set(lines)].slice(0, 3);
+}
