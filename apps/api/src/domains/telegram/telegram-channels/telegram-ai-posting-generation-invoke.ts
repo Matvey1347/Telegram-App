@@ -207,12 +207,13 @@ export function createTelegramAiPostingInvocation(input: {
   };
 }
 
-/** Capacity errors occur before admission. Re-attempt only when a sibling releases capacity. */
+const postingAttemptsByWorkspace = new Map<string, Map<Promise<boolean>, AiCategory>>();
+
+/** Re-attempt pre-admission rejections after another operation in the workspace completes. */
 export function telegramAiPostingBatchExecutor(
   execute: AiGateway['execute'],
   assertActive?: () => Promise<void>,
 ): AiGateway['execute'] {
-  const running = new Map<Promise<boolean>, AiCategory>();
   const waitForRelease = (attempts: Array<Promise<boolean>>) => Promise.any(
     attempts.map(async (attempt) => {
       if (!await attempt) throw new Error('AI_CAPACITY_NOT_ACQUIRED');
@@ -220,6 +221,11 @@ export function telegramAiPostingBatchExecutor(
   );
   return async (request) => {
     for (;;) {
+      const { workspaceId } = request;
+      const running = postingAttemptsByWorkspace.get(workspaceId) ?? new Map<Promise<boolean>, AiCategory>();
+      postingAttemptsByWorkspace.set(workspaceId, running);
+      // An active operation may settle between the admission check and its rejection.
+      const activeAtDispatch = [...running];
       const attempt = Promise.resolve().then(() => execute(request));
       const settled = attempt.then(
         () => true,
@@ -229,9 +235,9 @@ export function telegramAiPostingBatchExecutor(
       try {
         return await attempt;
       } catch (error) {
-        running.delete(settled);
-        if (!isCapacityError(error) || !running.size) throw error;
-        const siblings = [...running];
+        if (!isCapacityError(error)) throw error;
+        const siblings = [...new Map([...activeAtDispatch, ...running])].filter(([work]) => work !== settled);
+        if (!siblings.length) throw error;
         const sameCategory = siblings.filter(([, category]) => category === request.category);
         try {
           await waitForRelease(sameCategory.map(([work]) => work))
@@ -242,6 +248,7 @@ export function telegramAiPostingBatchExecutor(
         await assertActive?.();
       } finally {
         running.delete(settled);
+        if (!running.size) postingAttemptsByWorkspace.delete(workspaceId);
       }
     }
   };

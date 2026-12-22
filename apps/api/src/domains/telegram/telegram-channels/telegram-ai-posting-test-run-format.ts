@@ -1,11 +1,12 @@
 import { telegramHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegram-markup';
+import { compactTelegramAiPostingSources } from './telegram-ai-posting-render';
 
 export function preserveTelegramAiPostingReferences(text: string, original: string, config: Record<string, unknown>, feedback = '') {
   let result = text.trim();
   const removeLinks = /(?:удал|убер|видал|прибери|remove).{0,50}(?:ссыл|посилан|link)/iu.test(feedback);
   const removeTags = /(?:удал|убер|видал|прибери|remove).{0,50}(?:хеш|хэштег|тег|hashtag)/iu.test(feedback);
   const ending = typeof config.ending === 'string' ? config.ending : '';
-  if (!removeLinks) {
+  if (!removeLinks && config.singleSourceFooter !== true) {
     const endingUrls = new Set([...ending.matchAll(/\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\)/giu)].map((match) => match[1]));
     const links = [...original.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/giu)]
       .filter((match) => !endingUrls.has(match[2]) && !result.includes(match[2])).slice(0, 3);
@@ -23,7 +24,8 @@ export function applyTelegramAiPostingTestRunFormatting(
   text: string,
   config: Record<string, any>,
 ) {
-  const managedText = telegramHtmlToManagedMarkup(text);
+  const markup = telegramHtmlToManagedMarkup(text);
+  const managedText = config.singleSourceFooter === true ? compactTelegramAiPostingSources(markup) : markup;
   const tags = [...new Set(managedText.match(/#[\p{L}\p{N}_]+/gu) ?? [])];
   let clean = managedText
     .replace(/#[\p{L}\p{N}_]+/gu, '')

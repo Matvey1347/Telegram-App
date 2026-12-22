@@ -10,6 +10,7 @@ type RenderOptions = {
   articleFormat?: boolean;
   ending?: string;
   hashtags?: string;
+  singleSourceFooter?: boolean;
 };
 
 function escapeHtml(value: string) {
@@ -45,6 +46,33 @@ function replaceGeneratedLinks(
     opening.lastIndex = cursor;
   }
   return output + text.slice(cursor);
+}
+
+/** The source footer is occasional: about one source in three keeps it. Stable per URL, so re-rendering a draft never toggles it. */
+function keepsSourceFooter(url: string) {
+  const stable = normalizeReplacementLink(url) ?? url;
+  let sum = 0;
+  for (const char of stable) sum = (sum + (char.codePointAt(0) ?? 0)) % 997;
+  return sum % 3 === 0;
+}
+
+/** At most one "🔗 Джерело" line, only for a single cited source; in-text links and photo credits stay. */
+export function compactTelegramAiPostingSources(markup: string) {
+  const link = /\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\)/giu;
+  const lines = markup.split('\n').map((line) => {
+    const urls = [...line.matchAll(link)].map((match) => match[1]);
+    const footer = urls.length > 0 && /^[ \t]*(?:🔗(?:[ \t]*Джерел[оа][ \t]*:)?|Джерел[оа][ \t]*:)[ \t:·•.,;|–—-]*$/iu.test(line.replace(link, ''));
+    return { line, urls, footer };
+  });
+  if (!lines.some(({ footer }) => footer)) return markup;
+  const citedUrls = new Set(lines.flatMap(({ line, urls }) => /^\s*📷/u.test(line) ? [] : urls));
+  let renderFooter = citedUrls.size === 1 && keepsSourceFooter([...citedUrls][0]);
+  return lines.flatMap(({ line, urls, footer }) => {
+    if (!footer) return [line];
+    if (!renderFooter) return [];
+    renderFooter = false;
+    return [`🔗 [Джерело](${urls[0]})`];
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function renderInline(source: string, articleFormat = false, tokens: string[] = []): string {
@@ -208,6 +236,7 @@ export function renderTelegramAiPostingText(
     const duplicateStart = visibleSuffixStart(markup, endingVisible);
     if (duplicateStart >= 0) markup = markup.slice(0, duplicateStart).trimEnd();
   }
+  if (options.singleSourceFooter) markup = compactTelegramAiPostingSources(markup);
   const extracted = extractHashtags(markup);
   const hashtags = extracted.hashtags;
   markup = extracted.text

@@ -66,6 +66,7 @@ type Config = {
   emojiPolicy: "start" | "end" | "contextual";
   ending: string;
   hashtags: string;
+  singleSourceFooter?: boolean;
   imageMode: string;
   hybridSearchPercent?: number;
   imageSearchSources?: string[];
@@ -125,6 +126,7 @@ function comparableConfig(value?: Config): Config {
     emojiPolicy: config.emojiPolicy ?? "contextual",
     ending: config.ending ?? "",
     hashtags: config.hashtags ?? "disabled",
+    singleSourceFooter: config.singleSourceFooter ?? false,
     imageMode: config.imageMode ?? "hybrid",
     imageSearchSources: telegramAiPostingImageSourceUrls(config.imageSearchSources),
     hybridSearchPercent: config.hybridSearchPercent ?? DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT,
