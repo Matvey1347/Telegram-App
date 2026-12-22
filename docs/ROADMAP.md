@@ -41,7 +41,7 @@
 | 9158 | Nexeloq | 1 | Черновики сделок: проверять права ролей и описать личное автосохранение | проверено на проде | R157; apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-drafts.service.ts | — |
 | 9159 | Nexeloq | 1 | Проверять разрешения роли при планировании постов | проверено на проде | R157; apps/api/src/domains/telegram/telegram-channels/telegram-channels.controller.ts; apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-publication.service.ts | — |
 | 9160 | Nexeloq | 1 | Проверять права роли при постановке ВП на публикацию | проверено на проде | R157; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.controller.ts; apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-schedule-admission.service.ts | — |
-| 9356 | Nexeloq | 1 | Sources — реальное состояние сбора данных канала | на проде, идёт проверка агентом | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
+| 9356 | Nexeloq | 1 | Sources — реальное состояние сбора данных канала | проверено на проде | слова владельца 2026-12-19, уточнение 2026-12-20 | — |
 | 114 | Nexeloq | 1 | Сайт прогресса показывает устаревшие статусы при исчерпании лимита деплоев | заблокировано: 2 раунда ревью без мержа или блокер | Issue #152, PR #153, PR #207; обновление сайта ждёт решения по приватному хранилищу | — |
 | 144 | Nexeloq | 1 | Хотфикс: сменить валюту сделки (UAH → USD) из блока Finance transaction | проверено на проде | PR #464 (API, влит d9f80b62); PR #469 (web) | — |
 | 256 | Nexeloq | 1 | Вернуть автоматическое подтверждение бота при планировании сделки и ВП | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/802 | — |
