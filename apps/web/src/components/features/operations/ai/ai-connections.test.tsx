@@ -18,6 +18,15 @@ const view = (
 ): AiProviderConnections => ({
   workspaceId: "ws",
   canManage,
+  subscription: {
+    status: "NOT_CONNECTED",
+    hint: null,
+    lastCheckedAt: null,
+    limitedUntil: null,
+    useForText: true,
+    useForImages: true,
+    fallbackToApi: true,
+  },
   connections: [
     {
       kind: "OPENAI_API",

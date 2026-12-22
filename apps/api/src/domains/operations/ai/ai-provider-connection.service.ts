@@ -8,12 +8,19 @@ import {
 import {
   AI_API_KEY_KINDS,
   type AiApiKeyKind,
+  type AiConnectionStatus,
   type AiProviderConnections,
+  type AiSubscriptionSettings,
 } from '@telegram-system/shared';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
+
+const connectionStatus = (
+  row?: { enabled: boolean; lastError: string | null },
+): AiConnectionStatus =>
+  !row ? 'NOT_CONNECTED' : !row.enabled ? 'DISABLED' : row.lastError ? 'ERROR' : 'CONNECTED';
 
 /** Workspace AI accounts for people with AI management rights. Secrets go in and never come out. */
 @Injectable()
@@ -34,29 +41,38 @@ export class AiProviderConnectionService {
     if (!canView && !canManage)
       throw new ForbiddenException('Missing AI usage permission');
     const rows = await this.prisma.aiProviderConnection.findMany({
-      where: { workspaceId, kind: { in: [...AI_API_KEY_KINDS] } },
+      where: { workspaceId, kind: { in: [...AI_API_KEY_KINDS, 'CHATGPT'] } },
       select: {
         kind: true,
         hint: true,
         enabled: true,
         lastError: true,
         lastCheckedAt: true,
+        limitedUntil: true,
+        useForText: true,
+        useForImages: true,
+        fallbackToApi: true,
       },
     });
+    const subscription = rows.find((item) => item.kind === 'CHATGPT');
+    const limitedUntil = subscription?.limitedUntil;
     return {
       workspaceId,
       canManage,
+      subscription: {
+        status: connectionStatus(subscription),
+        hint: subscription?.hint ?? null,
+        lastCheckedAt: subscription?.lastCheckedAt?.toISOString() ?? null,
+        limitedUntil: limitedUntil && limitedUntil > new Date() ? limitedUntil.toISOString() : null,
+        useForText: subscription?.useForText ?? true,
+        useForImages: subscription?.useForImages ?? true,
+        fallbackToApi: subscription?.fallbackToApi ?? true,
+      },
       connections: AI_API_KEY_KINDS.map((kind) => {
         const row = rows.find((item) => item.kind === kind);
         return {
           kind,
-          status: !row
-            ? 'NOT_CONNECTED'
-            : !row.enabled
-              ? 'DISABLED'
-              : row.lastError
-                ? 'ERROR'
-                : 'CONNECTED',
+          status: connectionStatus(row),
           hint: row?.hint ?? null,
           lastCheckedAt: row?.lastCheckedAt?.toISOString() ?? null,
           lastError: row?.lastError ?? null,
@@ -88,17 +104,25 @@ export class AiProviderConnectionService {
     return this.list(userId);
   }
 
+  async updateSubscription(userId: string, settings: AiSubscriptionSettings) {
+    return this.change(userId, 'CHATGPT', settings);
+  }
+
   async setEnabled(userId: string, kind: AiApiKeyKind, enabled: boolean) {
+    return this.change(userId, kind, { enabled });
+  }
+
+  private async change(userId: string, kind: AiApiKeyKind | 'CHATGPT', data: AiSubscriptionSettings) {
     const workspaceId = await this.manage(userId);
     const { count } = await this.prisma.aiProviderConnection.updateMany({
       where: { workspaceId, kind },
-      data: { enabled },
+      data,
     });
     if (!count) throw new NotFoundException('AI_CONNECTION_NOT_FOUND');
     return this.list(userId);
   }
 
-  async remove(userId: string, kind: AiApiKeyKind) {
+  async remove(userId: string, kind: AiApiKeyKind | 'CHATGPT') {
     const workspaceId = await this.manage(userId);
     await this.prisma.aiProviderConnection.deleteMany({
       where: { workspaceId, kind },

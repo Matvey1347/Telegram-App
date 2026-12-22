@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { AiOperation } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import type {
   AiOperationView,
   AiReconciliationInput,
@@ -15,9 +16,28 @@ import {
 } from './ai-admission.service';
 import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiProvider, type AiProviderDispatch } from './ai-provider';
+import {
+  ChatgptSubscriptionService,
+  type SubscriptionTurn,
+} from './chatgpt-subscription.service';
+import { subscriptionAdmission } from './chatgpt-subscription.models';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
+
+const today = () => new Date().toISOString().slice(0, 10);
+const nextDay = (day: string) =>
+  new Date(Date.parse(day) + 24 * 60 * 60_000).toISOString().slice(0, 10);
+export const fallbackOperationId = (operationId: string) => {
+  const hex = createHash('sha256').update(`api-fallback:${operationId.slice(11)}`).digest('hex');
+  return `${operationId.slice(0, 11)}${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+export type AiGatewayResult = {
+  operation: AiOperationView;
+  result?: unknown;
+  replayed: boolean;
+};
 
 /** Trusted server use cases only. No HTTP execution endpoint or business producer. */
 @Injectable()
@@ -29,6 +49,7 @@ export class AiGateway {
     private readonly provider: AiProvider,
     private readonly settlement: AiSettlementService,
     private readonly credentials: AiProviderCredentials,
+    private readonly subscription?: ChatgptSubscriptionService,
   ) {}
   private async authorize(request: AiExecutionRequest) {
     const context = await this.authorization.require(
@@ -63,24 +84,65 @@ export class AiGateway {
     request: AiExecutionRequest,
     beforeDispatch?: () => Promise<void>,
     fenceDispatch?: AiProviderDispatch,
-  ): Promise<{
-    operation: AiOperationView;
-    result?: unknown;
-    replayed: boolean;
-  }> {
+  ): Promise<AiGatewayResult> {
     await this.authorize(request);
+    const arrivedToday = request.operationId.startsWith(today());
+    const route = await this.subscription?.route(request);
+    if (!route) return this.run(request, beforeDispatch, fenceDispatch);
+    // The run can be stopped at any moment of a long wait, so it is asked again right before each send.
+    const stillWanted = async () => {
+      await beforeDispatch?.();
+      await request.heartbeat?.();
+    };
+    const outcome = await this.subscription!.withTurn(route, request, async (turn) =>
+      this.run({ ...request, operationId: await this.settledId(request, request.operationId, arrivedToday) }, stillWanted, fenceDispatch, { turn }),
+    );
+    const failed = outcome.replayed
+      ? outcome.operation.status === 'FAILED'
+      : outcome.result === undefined && outcome.operation.errorCategory !== 'ABORTED';
+    if (!failed || !route.fallbackToApi || request.signal?.aborted) return outcome;
+    // The failed attempt stays in the ledger. The API operation has an id derived from it,
+    // so a repeated request finds the same API operation instead of paying again.
+    return this.run(
+      { ...request, operationId: await this.settledId(request, fallbackOperationId(request.operationId), arrivedToday) },
+      stillWanted,
+      fenceDispatch,
+      {},
+    );
+  }
+  /** A wait for the turn may cross midnight, and admission accepts only today's new ids. An id that
+   * already has an operation, under its own date or the next, stays: a repeat must find it. */
+  private async settledId(request: AiExecutionRequest, operationId: string, arrivedToday: boolean) {
+    const day = operationId.slice(0, 10);
+    const onDay = (date: string) => `${date}${operationId.slice(10)}`;
+    const existing = await this.admission.existingId(request.workspaceId, [operationId, onDay(nextDay(day))]);
+    return existing ?? (arrivedToday ? onDay(today()) : operationId);
+  }
+  private async run(
+    request: AiExecutionRequest,
+    beforeDispatch?: () => Promise<void>,
+    fenceDispatch?: AiProviderDispatch,
+    /** Present when the subscription route took the request; without a turn it goes to the API.
+     * Such an answer is kept, so a repeat after a crash gets it instead of an empty success. */
+    routed?: { turn?: SubscriptionTurn },
+  ): Promise<AiGatewayResult> {
+    const turn = routed?.turn;
     // A separate singleton enforces process-wide capacity across request-scoped callers.
     const release = this.pool.acquire();
     try {
-      const credential = await this.credentials.resolve(request.workspaceId);
-      const admitted = await this.admission.admit(request, Boolean(credential));
+      const credential = turn ? null : await this.credentials.resolve(request.workspaceId);
+      const admitted = turn
+        ? await this.admission.admit(request, true, subscriptionAdmission(request))
+        : await this.admission.admit(request, Boolean(credential));
       if (admitted.replayed) {
         const result = request.durableVersion
           ? await this.settlement.readDurableResult(
               admitted.operation,
               request.durableVersion,
             )
-          : undefined;
+          : routed
+            ? await this.settlement.readKeptResult(admitted.operation)
+            : undefined;
         return {
           operation: mapAiOperationView(admitted.operation),
           ...(result !== undefined ? { result } : {}),
@@ -137,7 +199,8 @@ export class AiGateway {
         providerModel: null,
         providerRequestId: null,
         usage: null,
-      } : await send(credential?.connection ? this.provider.withKey(credential.key) : this.provider);
+      } : turn ? await this.subscription!.execute(turn, request, admitted.config, dispatchRequest)
+        : await send(credential?.connection ? this.provider.withKey(credential.key) : this.provider);
       if (credential?.connection && outcome.errorCategory?.endsWith('AUTHENTICATION_FAILED')) {
         await this.credentials.reject(credential).catch(() => undefined);
         // A refused key means nothing was generated or billed, so the same operation may use the server key.
@@ -151,7 +214,9 @@ export class AiGateway {
               outcome,
               request.durableVersion,
             )
-          : await this.settlement.settle(admitted.operation, outcome);
+          : routed
+            ? await this.settlement.settle(admitted.operation, outcome, undefined, true)
+            : await this.settlement.settle(admitted.operation, outcome);
       } catch {
         // Never re-run a provider after an uncertain database commit. Reservation stays held.
         throw new ServiceUnavailableException('AI_SETTLEMENT_UNCERTAIN');

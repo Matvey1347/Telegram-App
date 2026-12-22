@@ -12,8 +12,32 @@ export type AiProviderConnectionView = {
   /** Requests still work without this connection, on the server key. */
   serverKeyAvailable: boolean;
 };
+/** The workspace's ChatGPT subscription for posting. ERROR: the login no longer works. */
+export type AiSubscriptionView = {
+  status: AiConnectionStatus;
+  /** Masked account name and plan. */
+  hint: string | null;
+  lastCheckedAt: string | null;
+  /** Set while OpenAI reports the plan's usage limit. */
+  limitedUntil: string | null;
+  useForText: boolean;
+  useForImages: boolean;
+  /** What a request does when the subscription cannot do it: use the API key, or stop. */
+  fallbackToApi: boolean;
+};
+export type AiSubscriptionSettings = Partial<
+  Pick<AiSubscriptionView, "useForText" | "useForImages" | "fallbackToApi"> & { enabled: boolean }
+>;
+export type AiSubscriptionLogin = {
+  status: "NONE" | "WAITING" | "CONNECTED" | "FAILED" | "EXPIRED";
+  /** OpenAI page and one-time code, only while waiting. */
+  url: string | null;
+  code: string | null;
+  expiresAt: string | null;
+};
 export type AiProviderConnections = {
   workspaceId: string;
   canManage: boolean;
   connections: AiProviderConnectionView[];
+  subscription: AiSubscriptionView;
 };
