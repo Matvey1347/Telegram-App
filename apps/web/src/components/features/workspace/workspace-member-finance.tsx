@@ -18,10 +18,10 @@ import {
   CustomSelect,
   EmptyState,
   FormField,
-  Input,
   Modal,
   Skeleton,
 } from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import {
   accountKeys,
   dashboardKeys,
@@ -308,9 +308,10 @@ export function WorkspaceMemberFinance({
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <FormField label={`Amount, ${inputCurrency}`}>
-            <Input
+            <CurrencyAmountInput
               type="number"
               aria-label={`Amount, ${inputCurrency}`}
+              currency={inputCurrency}
               min="0.01"
               step="0.01"
               value={amountText}
