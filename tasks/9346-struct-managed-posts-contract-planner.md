@@ -3,7 +3,7 @@ id: 9346
 title: Managed posts контракт: post planner (STRUCT-24)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 12170
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-24
