@@ -14,13 +14,15 @@ export const AUTOPILOT_REFILL_DAYS = 10;
 export const AUTOPILOT_COVERAGE_DAYS = 20;
 export const AUTOPILOT_STOCK_DAYS = 50;
 export const DEFAULT_AUTOPILOT_STOCK_TARGET = 150;
+/** Owner 23.12: a channel may keep a smaller reserve than the default, e.g. 100. */
+export const MIN_AUTOPILOT_STOCK_TARGET = 100;
 export const MAX_AUTOPILOT_STOCK_TARGET = 250;
 
 export function isAutopilotStockTarget(value: unknown): value is number {
   return (
     typeof value === 'number' &&
     Number.isInteger(value) &&
-    value >= DEFAULT_AUTOPILOT_STOCK_TARGET &&
+    value >= MIN_AUTOPILOT_STOCK_TARGET &&
     value <= MAX_AUTOPILOT_STOCK_TARGET
   );
 }
