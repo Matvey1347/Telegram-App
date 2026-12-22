@@ -446,7 +446,7 @@
 | 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
 | 9310 | Nexeloq | 2 | Telegram channels типы: import (STRUCT-16) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-16 | 9309 |
 | 9311 | Nexeloq | 2 | Locale en/common: navigation (STRUCT-18) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-18 | — |
-| 9312 | Nexeloq | 2 | Locale en/common: actions (STRUCT-18) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-18 | 9311 |
+| 9312 | Nexeloq | 2 | Locale en/common: actions (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9311 |
 | 9313 | Nexeloq | 2 | Locale en/common: feedback (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9312 |
 | 9314 | Nexeloq | 2 | CRM runtime: чистая CrmRuntimeQueue (STRUCT-27) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-27 | — |
 | 9315 | Nexeloq | 2 | CRM runtime: подключить очередь в manager (STRUCT-27) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-27 | 9314 |
