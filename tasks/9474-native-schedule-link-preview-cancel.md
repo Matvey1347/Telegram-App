@@ -3,7 +3,7 @@ id: 9474
 title: "Отложенный пост со ссылкой нельзя отменить и удалить (превью считается медиа)"
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 9474
 depends: []
 links: найдено при проверке задачи 296; docs/telegram/PUBLICATION_RELIABILITY.md
