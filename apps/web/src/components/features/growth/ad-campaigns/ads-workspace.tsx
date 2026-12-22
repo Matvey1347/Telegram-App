@@ -8,7 +8,7 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
 import { CampaignsTableSkeleton } from "@/components/features/growth/ad-campaigns/campaigns-table-skeleton";
 import { AdsFiltersPanel } from "@/components/features/growth/ad-campaigns/ads-filters-panel";
-import { AdsFilterSurface, useAdsFilterPresentation } from "@/components/features/growth/ad-campaigns/ads-filter-presentation";
+import { FilterSurface, useFilterPresentation } from "@/components/ui/filter-presentation";
 import { useAdsChannelScopeState } from "@/components/features/growth/ad-campaigns/ads-channel-scope-filter";
 import { PromoPreviewModal } from "@/components/features/growth/ad-campaigns/promo-preview-modal";
 import { PromoFormModal } from "@/components/features/growth/ad-campaigns/promo-form-modal";
@@ -48,7 +48,7 @@ export function AdCampaignsPage({
 }: {
   sectionTabs: ReactNode;
   topSection: "campaigns" | "hypotheses" | "promo";
-  filtersOpen: boolean; filterPresentation: ReturnType<typeof useAdsFilterPresentation>;
+  filtersOpen: boolean; filterPresentation: ReturnType<typeof useFilterPresentation>;
 }) {
   const { t } = useI18n();
   const displayCurrency = useFinanceValuationCurrency();
@@ -274,7 +274,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         }
       />
       {sectionTabs}
-      <AdsFilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>
+      <FilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>
           <AdsFiltersPanel
             viewMode={viewMode}
             networks={channelNetworks ?? []}
@@ -295,7 +295,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             sort={sort}
             setSort={setSort}
           />
-      </AdsFilterSurface>
+      </FilterSurface>
 
       {showCampaignsInitialLoading ? <CampaignsTableSkeleton /> : null}
       {viewMode === "campaigns" && error ? (

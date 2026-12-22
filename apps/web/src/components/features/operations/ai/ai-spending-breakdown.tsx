@@ -17,14 +17,17 @@ function postingModeRows(rows: PostingUsage[]): PostingUsage[] {
   });
 }
 
-function sumChannelCosts(costs: string[]) {
-  const scale = BigInt(1_000_000_000_000);
-  const sum = costs.reduce((total, cost) => {
+const SCALE = BigInt(1_000_000_000_000);
+function costUnits(costs: string[]) {
+  return costs.reduce((total, cost) => {
     const [whole, fraction = ""] = cost.split(".");
-    return total + BigInt(whole) * scale + BigInt(fraction.padEnd(12, "0"));
+    return total + BigInt(whole) * SCALE + BigInt(fraction.padEnd(12, "0"));
   }, BigInt(0));
-  return `${sum / scale}.${String(sum % scale).padStart(12, "0")}`;
 }
+const unitsMoney = (units: bigint) =>
+  aiDisplayMoney(`${units / SCALE}.${String(units % SCALE).padStart(12, "0")}`);
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+const shortDay = (value: string) => value.slice(0, 10).split("-").reverse().join(".");
 
 export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
   const ru = useOptionalI18n()?.locale === "ru";
@@ -41,7 +44,6 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
     AUTOMATIC: t("Autopilot", "Автопилот"),
     OTHER: t("Other / unclassified", "Прочее / без режима"),
   };
-  const summaryModes = postingModeRows(data.byPostingMode ?? []);
   const requestCount = (requests: number) => t(`${requests} requests`, `${requests} запр.`);
   const unpriced = (count: number) => t(`${count} unpriced`, `${count} без цены`);
   const modeRow = (row: PostingUsage) => (
@@ -61,10 +63,25 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
     else channels.set(row.channelId, [row]);
   }
   const sortedChannels = [...channels.values()].sort(([a], [b]) => a.title.localeCompare(b.title));
+  // Channel spend recorded before attribution existed must stay visible.
+  const channelRows = data.byPostingChannel ?? [];
+  const channelsTotal = products.find(({ product }) => product === "CHANNELS");
+  const costGap = costUnits([channelsTotal?.knownCost ?? "0"]) - costUnits(channelRows.map((row) => row.knownCost));
+  const unassigned = {
+    requests: (channelsTotal?.requests ?? 0) - sum(channelRows.map((row) => row.requests)),
+    unpriced: (channelsTotal?.unpricedRequests ?? 0) - sum(channelRows.map((row) => row.unpricedRequests)),
+    cost: costGap > BigInt(0) ? costGap : BigInt(0),
+  };
   const percent = (value: number | null) => value == null ? "—" : `${new Intl.NumberFormat(ru ? "ru" : "en", { maximumFractionDigits: 1 }).format(value)}%`;
 
   return (
-    <Card className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+    <Card>
+      {data.from && data.to ? (
+        <p className="mb-3 text-sm text-neutral-400">
+          {t("Period", "Период")}: {shortDay(data.from)} – {shortDay(data.to)}
+        </p>
+      ) : null}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
       <div className="space-y-3">
         <DashboardMixChart
           title={t("AI spend by product", "Расходы AI по продуктам")}
@@ -80,9 +97,6 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
             };
           })}
         />
-        <p className="text-xs text-neutral-400">
-          {t("Finance bot costs are estimated from recorded usage and included in the totals above. Workspace AI spending limits do not apply to them.", "Стоимость запросов финансового бота оценивается по записям использования и входит в итоги выше. Лимиты AI рабочего пространства на неё не действуют.")}
-        </p>
         {data.byProvider?.some(({ provider }) => provider === "chatgpt") && (
           <section aria-label={t("Paid by", "Чем оплачено")} className="rounded-lg border border-neutral-800 px-3">
             <h4 className="pt-2 text-sm font-medium">{t("Paid by", "Чем оплачено")}</h4>
@@ -96,7 +110,7 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
                       <span className="text-xs text-neutral-400">· {requestCount(row?.requests ?? 0)}</span>
                     </dt>
                     <dd className="font-medium tabular-nums">
-                      {aiDisplayMoney(row?.knownCost ?? "0").replace(/\.00$/, "")}
+                      {aiDisplayMoney(row?.knownCost ?? "0")}
                       {/* A subscription request without a price took no money, so only the key can hide a charge. */}
                       {provider === "openai" && row && row.unpricedRequests > 0 && (
                         <span className="ml-2 text-xs text-amber-300">{unpriced(row.unpricedRequests)}</span>
@@ -108,41 +122,25 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
             </dl>
             <p className="pb-2 text-xs text-neutral-400">
               {t(
-                "Subscription requests are priced by API tariffs for comparison and are not charged. A picture is an estimate. The totals above include them.",
-                "Запросы подписки посчитаны по тарифам API для сравнения, деньги за них не списываются. Картинка считается по оценке. Они входят в итоги выше.",
+                "The subscription is priced by API tariffs for comparison and is not charged.",
+                "Подписка посчитана по тарифам API для сравнения, деньги не списываются.",
               )}
             </p>
           </section>
         )}
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-400">
-          {data.byExecution?.map((row) => (
-            <span key={row.source}>
-              {row.source === "LOCAL" ? t("Local", "Локально") : t("Production", "Продакшен")} · {aiDisplayMoney(row.knownCost)} · {row.requests}
-            </span>
-          ))}
-        </div>
       </div>
       <div className="min-w-0">
         <h3 className="font-semibold">{t("Channel AI spend", "Расходы AI по каналам")}</h3>
-        <p className="mt-1 text-xs text-neutral-400">
-          {t(
-            "One draft can use several paid requests for planning, text, review and images, even if it is never published.",
-            "Подготовка черновика может включать несколько платных запросов на план, текст, проверку и изображение, даже если пост не опубликован.",
-          )}
-        </p>
-        {summaryModes.length > 0 && <section aria-label={t("All channels by mode", "Все каналы по режимам")} className="mt-3 rounded-lg border border-neutral-800 px-3">
-          <h4 className="pt-2 text-sm font-medium">{t("All channels by mode", "Все каналы по режимам")}</h4>
-          <dl className="divide-y divide-neutral-800 text-sm">{summaryModes.map(modeRow)}</dl>
-        </section>}
-        {sortedChannels.length ? <div className="mt-2 space-y-2">
+        {sortedChannels.length || unassigned.requests > 0 ? <div className="mt-2 space-y-2">
           {sortedChannels.map((rows) => {
             const [channel] = rows;
-            const total = sumChannelCosts(rows.map((row) => row.knownCost));
+            const missing = sum(rows.map((row) => row.unpricedRequests));
             return <details key={channel.channelId} className="group rounded-lg border border-neutral-800">
               <summary className="flex cursor-pointer list-none items-center gap-2.5 px-3 py-2 text-sm marker:hidden">
                 <IconAvatar icon={channel.iconPresentation} label={channel.title} decorative size="sm" />
                 <span className="min-w-0 grow truncate font-medium">{channel.title}</span>
-                <span className="shrink-0 font-semibold tabular-nums">{aiDisplayMoney(total)}</span>
+                {missing > 0 && <span className="shrink-0 text-xs text-amber-300">{unpriced(missing)}</span>}
+                <span className="shrink-0 font-semibold tabular-nums">{unitsMoney(costUnits(rows.map((row) => row.knownCost)))}</span>
                 <ChevronDown size={15} aria-hidden="true" className="shrink-0 text-neutral-400 group-open:rotate-180" />
               </summary>
               <dl className="divide-y divide-neutral-800 border-t border-neutral-800 px-3 text-sm">
@@ -150,7 +148,17 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
               </dl>
             </details>;
           })}
+          {unassigned.requests > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg border border-neutral-800 px-3 py-2 text-sm">
+              <span>{t("Without a channel", "Без привязки к каналу")} <span className="text-xs text-neutral-400">· {requestCount(unassigned.requests)}</span></span>
+              <span className="font-semibold tabular-nums">
+                {unassigned.unpriced > 0 && <span className="mr-2 text-xs font-normal text-amber-300">{unpriced(unassigned.unpriced)}</span>}
+                {unitsMoney(unassigned.cost)}
+              </span>
+            </div>
+          )}
         </div> : <p className="mt-2 text-sm text-neutral-400">{t("No channel usage in this period.", "За этот период операций по каналам нет.")}</p>}
+      </div>
       </div>
     </Card>
   );
