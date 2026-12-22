@@ -1,37 +1,11 @@
 {
-  "apps/web/src/components/features/finance/internal/finance-overview-modals.tsx": {
-    "native-number-input": 1
-  },
-  "apps/web/src/components/features/finance/internal/transaction-modal.tsx": {
-    "select-without-icons": 2
-  },
   "apps/web/src/components/features/growth/ad-campaigns/campaign-multi-value-select.tsx": {
     "hand-rolled-overlay": 1
   },
-  "apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-bulk-expense-controls.tsx": {
-    "native-number-input": 1
-  },
-  "apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-folder-detail-modal.tsx": {
-    "native-number-input": 1
-  },
   "apps/web/src/components/features/growth/ad-campaigns/mutual-promotion/mutual-promotion-participants-editor.tsx": {
-    "native-number-input": 1,
     "select-without-icons": 1
   },
   "apps/web/src/components/features/growth/ad-sales/ad-campaign-tracking-page.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-modal.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-network-pricing.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-sale-placement-card.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx": {
-    "money-input-without-currency": 1,
     "select-without-icons": 1
   },
   "apps/web/src/components/features/growth/ad-sales/crm/crm-chat-window.tsx": {
@@ -40,42 +14,14 @@
   "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-channel-picker.tsx": {
     "select-without-icons": 1
   },
-  "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-material-import.tsx": {
-    "native-date-input": 1
-  },
   "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-form.tsx": {
     "select-without-icons": 1
   },
   "apps/web/src/components/features/growth/ad-sales/crm/leads/lead-source-settings.tsx": {
     "select-without-icons": 1
   },
-  "apps/web/src/components/features/growth/ad-sales/deal-pricing.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/growth/ad-sales/pay-leads-modal.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/operations/ai/ai-configuration.tsx": {
-    "native-number-input": 2,
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/operations/ai/ai-operations.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/operations/ai/content-agent-panel.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/operations/dashboard/dashboard-channel-break-even.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/operations/dashboard/dashboard-request-price-input.tsx": {
-    "money-input-without-currency": 1
-  },
   "apps/web/src/components/features/operations/notifications/notification-panel.tsx": {
     "hand-rolled-overlay": 1
-  },
-  "apps/web/src/components/features/operations/scheduled-tasks/scheduled-task-modals.tsx": {
-    "native-number-input": 1
   },
   "apps/web/src/components/features/telegram/ai-posting/ai-posting-generation-controls.tsx": {
     "native-number-input": 1
@@ -95,35 +41,10 @@
   "apps/web/src/components/features/telegram/telegram/channel-analytics/channel-analytics-posts-table.tsx": {
     "native-number-input": 2
   },
-  "apps/web/src/components/features/telegram/telegram/channel-economics-editor.tsx": {
-    "money-input-without-currency": 4
-  },
   "apps/web/src/components/features/telegram/telegram/channel-post-sync-limit-field.tsx": {
     "native-number-input": 1
   },
   "apps/web/src/components/features/telegram/telegram/managed-post-group-publication-modals.tsx": {
-    "native-number-input": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-editor.tsx": {
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-order.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-channel-message-template-price-options.tsx": {
-    "native-number-input": 1,
-    "money-input-without-currency": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-channels-analysis-modal.tsx": {
-    "native-number-input": 1
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-invite-link-create-inline.tsx": {
-    "native-number-input": 2
-  },
-  "apps/web/src/components/features/telegram/telegram/telegram-invite-link-maintenance-modal.tsx": {
-    "select-without-icons": 1
-  },
-  "apps/web/src/components/features/workspace/workspace-member-finance.tsx": {
     "native-number-input": 1
   },
   "apps/web/src/components/layout/app-shell.tsx": {
@@ -135,26 +56,11 @@
   "products/finance/web/components/assistant/finance-assistant-drawer.tsx": {
     "hand-rolled-overlay": 1
   },
-  "products/finance/web/components/investments/finance-investment-action-modal.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/ledger/finance-quick-investment.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/ledger/finance-quick-regular-payment.tsx": {
-    "select-without-icons": 1
-  },
   "products/finance/web/components/ledger/finance-shared-expense-participants.tsx": {
-    "select-without-icons": 1
-  },
-  "products/finance/web/components/obligations/finance-debt-create-modal.tsx": {
     "select-without-icons": 1
   },
   "products/finance/web/components/obligations/finance-debt-settlement-modal.tsx": {
     "select-without-icons": 1
-  },
-  "products/finance/web/components/obligations/finance-regular-payment-editor.tsx": {
-    "native-number-input": 1
   },
   "products/finance/web/components/onboarding/finance-onboarding-tour.tsx": {
     "hand-rolled-overlay": 1

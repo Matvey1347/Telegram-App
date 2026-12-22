@@ -9,6 +9,8 @@ import {
   botRequestShare,
   readBotRequestConversion,
   resetBotRequestConversionCache,
+  TODAY_CACHE_LIMIT,
+  todayCacheSize,
 } from './dashboard-bot-request-conversion';
 
 const NOW = new Date('2026-12-18T12:00:00.000Z');
@@ -233,6 +235,39 @@ describe('readBotRequestConversion', () => {
     expect(activities).toHaveBeenCalledTimes(1);
     await read('2026-12-18', '2026-12-18', new Date(NOW.getTime() + 61_000));
     expect(activities).toHaveBeenCalledTimes(2);
+  });
+
+  it('recomputes at midnight inside the TTL and keeps one entry per workspace', async () => {
+    const { read, activities } = setup(() => [row('BOT', 3), row('OTHER', 7)]);
+    const beforeMidnight = new Date('2026-12-18T23:59:40.000Z');
+    await read('2026-12-18', '2026-12-18', beforeMidnight);
+    await read('2026-12-19', '2026-12-19', new Date(+beforeMidnight + 30_000));
+    expect(activities).toHaveBeenCalledTimes(2);
+    expect(todayCacheSize()).toBe(1);
+  });
+
+  it('evicts the oldest workspace entry once the limit is exceeded', async () => {
+    const { prisma, activities } = setup(() => [
+      row('BOT', 3),
+      row('OTHER', 7),
+    ]);
+    const readFor = (workspaceId: string) =>
+      readBotRequestConversion(prisma as never, {
+        workspaceId,
+        range: {
+          from: new Date('2026-12-18T00:00:00Z'),
+          to: new Date('2026-12-18T23:59:59.999Z'),
+        },
+        timezone: 'UTC',
+        now: NOW,
+      });
+    for (let i = 0; i < TODAY_CACHE_LIMIT + 1; i++) await readFor(`w${i}`);
+    expect(todayCacheSize()).toBe(TODAY_CACHE_LIMIT);
+    const calls = activities.mock.calls.length;
+    await readFor(`w${TODAY_CACHE_LIMIT}`);
+    expect(activities).toHaveBeenCalledTimes(calls);
+    await readFor('w0');
+    expect(activities).toHaveBeenCalledTimes(calls + 1);
   });
 
   it('reports the date the data starts when the period begins earlier', async () => {

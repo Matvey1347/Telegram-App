@@ -14,8 +14,17 @@ import { telegramPostsBadRequest } from './telegram-posts.errors';
 import type { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import {
   editorialDraftWhere,
+  exactBotScheduleDraftWhere,
   organicManagedPostWhere,
 } from './telegram-managed-draft-editorial';
+
+import { claimContentPublicationSlot } from './telegram-managed-post-publication-slot';
+
+export type AutopilotBotSchedule = {
+  publicationSlotId?: string;
+  expectedUpdatedAt?: Date;
+  exactSlot?: boolean;
+};
 
 const contentFields = {
   text: true,
@@ -300,19 +309,72 @@ export async function releaseManagedPostSchedule(
   });
 }
 
+async function claimOrdinaryContentSlot(
+  tx: Prisma.TransactionClient,
+  post: Schedule,
+  scheduledAt: Date,
+  explicitContentSlotId?: string,
+) {
+  // Bulk moves and repair callers can carry a historical slot assignment.
+  if (!explicitContentSlotId) return;
+  const { id, workspaceId, telegramChannelId } = post;
+  const organic = await tx.telegramManagedPost.findUnique({
+    where: organicScheduleAdmissionWhere(post),
+    select: { id: true },
+  });
+  if (organic) {
+    await claimContentPublicationSlot(tx, {
+      workspaceId,
+      channelId: telegramChannelId,
+      postId: id,
+      publicationSlotId: explicitContentSlotId,
+      scheduledAt,
+    });
+  }
+}
+
+export async function admitNativeManagedPostSchedule(
+  tx: Prisma.TransactionClient,
+  post: Schedule,
+  scheduledAt: Date,
+  explicitContentSlotId?: string,
+) {
+  await claimOrdinaryContentSlot(tx, post, scheduledAt, explicitContentSlotId);
+  await admitManagedPostSchedule(tx, post, scheduledAt);
+}
+
 export async function persistLocalManagedPostSchedule(
   prisma: PrismaService,
   post: Schedule &
     Pick<TelegramManagedPost, 'scheduleMode' | 'botOnlySchedule'>,
   scheduleAt: Date,
   source: { sourceId: string; sourceType: TelegramSourceType },
-  autopilotBotSchedule?: { publicationSlotId?: string },
+  autopilotBotSchedule?: AutopilotBotSchedule,
   richPhoto?: Awaited<
     ReturnType<TelegramManagedPostMediaStorageService['prepareRichPhoto']>
   >,
+  recordRevision?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  explicitContentSlotId?: string,
 ) {
   return prisma
     .$transaction(async (tx) => {
+      if (autopilotBotSchedule?.publicationSlotId) {
+        await claimContentPublicationSlot(tx, {
+          workspaceId: post.workspaceId,
+          channelId: post.telegramChannelId,
+          postId: post.id,
+          scheduledAt: scheduleAt,
+          publicationSlotId: autopilotBotSchedule.publicationSlotId,
+          exactSlot: autopilotBotSchedule.exactSlot,
+        });
+      } else if (!autopilotBotSchedule) {
+        await claimOrdinaryContentSlot(
+          tx,
+          post,
+          scheduleAt,
+          explicitContentSlotId,
+        );
+      }
       await admitManagedPostSchedule(
         tx,
         post,
@@ -335,7 +397,8 @@ export async function persistLocalManagedPostSchedule(
               telegramChannelId: post.telegramChannelId,
             }),
             ...(richPhoto && { botAdLink: { is: null } }),
-            updatedAt: post.updatedAt,
+            ...(autopilotBotSchedule.exactSlot && exactBotScheduleDraftWhere()),
+            updatedAt: autopilotBotSchedule.expectedUpdatedAt ?? post.updatedAt,
             deliveryClaimOwner: null,
           }),
           id: post.id,
@@ -365,6 +428,7 @@ export async function persistLocalManagedPostSchedule(
         },
         include: managedPostPublisherInclude,
       });
+      await recordRevision?.(tx);
       await releaseManagedPostSchedule(tx, post.id);
       return updated;
     })

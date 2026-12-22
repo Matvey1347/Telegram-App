@@ -8,6 +8,7 @@ export function TelegramChannelsHeaderActions({
   tab,
   hasChannels,
   canConnectAccount,
+  canCreateChannels,
   onCreateNetwork,
   onConnectAccount,
   onSyncAll,
@@ -17,6 +18,8 @@ export function TelegramChannelsHeaderActions({
   tab: TelegramChannelsTab;
   hasChannels: boolean;
   canConnectAccount: boolean;
+  /** `channels.create`: import a channel or create a network. */
+  canCreateChannels: boolean;
   onCreateNetwork: () => void;
   onConnectAccount: () => void;
   onSyncAll: () => void;
@@ -24,7 +27,7 @@ export function TelegramChannelsHeaderActions({
   onImport: () => void;
 }) {
   if (tab === "networks") {
-    return <Button onClick={onCreateNetwork}>Create network</Button>;
+    return canCreateChannels ? <Button onClick={onCreateNetwork}>Create network</Button> : null;
   }
   if (tab === "accounts") {
     return (
@@ -52,7 +55,7 @@ export function TelegramChannelsHeaderActions({
         <Download size={16} />
         Export
       </Button>
-      <Button onClick={onImport}>Import</Button>
+      {canCreateChannels ? <Button onClick={onImport}>Import</Button> : null}
     </div>
   );
 }

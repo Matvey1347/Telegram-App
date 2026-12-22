@@ -333,5 +333,9 @@ describe("SalesTab", () => {
     expect(flagged).toHaveLength(1);
     expect(within(flagged[0] as HTMLElement).getByText("Lena")).toBeTruthy();
     expect(within(flagged[0] as HTMLElement).getByText("Not paid")).toBeTruthy();
+    // Контейнер скролла для узких экранов (~390px) сохраняется.
+    const table = container.querySelector("table") as HTMLElement;
+    expect(table.parentElement?.className).toContain("table-scroll");
+    expect(table.className).toContain("min-w-[900px]");
   });
 });

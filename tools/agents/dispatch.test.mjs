@@ -193,3 +193,12 @@ test("stage 2 builds use free slots when few stage 1 builds are ready, and wait 
   const ids = plan({ tasks: many, threads: [], load: 1 }).launch.map((l) => l.task.id);
   assert.ok(!ids.includes(2), "stage 2 waits while a stage 1 backlog fills the slots");
 });
+
+test("build and finish attempts do not park a task that reached accepting", () => {
+  const now = Date.parse("2026-12-22T07:00:00Z");
+  const tasks = [{ id: 1, status: "accepting", title: "t" }];
+  const state = { "build:1": now - 60_000, "n:build:1": 2, "finish:1": now - 60_000, "n:finish:1": 2 };
+  const lanes = (s) => plan({ tasks, threads: [], now, state: s }).launch.map((o) => o.lane);
+  assert.deepEqual(lanes(state), ["verify"]);
+  assert.deepEqual(lanes({ ...state, "verify:1": now - 60_000, "n:verify:1": LIMITS.maxAttempts }), []);
+});

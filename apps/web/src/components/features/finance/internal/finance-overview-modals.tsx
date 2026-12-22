@@ -8,20 +8,13 @@ import { accountDisplayName } from "@/lib/features/finance/account-display";
 import type { Account, ResolvedEmoji, TransactionCategory, TransactionType, Transfer } from "@/lib/api";
 import { CurrencySelect, DateInput, FormField, Input, Modal, Select } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { entityOptionIcon } from "@/components/ui/option-icon";
 import { ModalActions } from "./finance-modal-actions";
 
 const localDate = (value?: string) => {
   const date = value ? new Date(value) : new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
-
-export function financeOptionIcon(item: { name: string; iconPresentation?: ResolvedEmoji | null }) {
-  return {
-    "data-icon-url": item.iconPresentation?.type === "image" ? item.iconPresentation.url : undefined,
-    "data-icon-emoji": item.iconPresentation?.type === "unicode" ? item.iconPresentation.value : undefined,
-    "data-icon-fallback": item.name,
-  };
-}
 
 export type AccountFormValues = { name: string; currency: string; initialBalance: number; iconId?: string | null; assignedMemberId?: string | null };
 
@@ -36,10 +29,11 @@ export function AccountModal({ open, initial, currencies, onClose, onSubmit, sav
     <FormField label="Member"><MemberSelect value={watch("assignedMemberId")} onChange={(value) => setValue("assignedMemberId", value || null)} defaultToCurrent={!initial} /></FormField>
     <FormField label="Currency"><CurrencySelect value={watch("currency")} currencies={currencies} onChange={(value) => setValue("currency", value)} /></FormField>
     <FormField label={initial ? "Add opening investment" : "Opening investment"}>
-      <Input
+      <CurrencyAmountInput
         type="number"
         min="0"
         step="0.01"
+        currency={watch("currency")}
         {...register("initialBalance", { valueAsNumber: true })}
       />
     </FormField>
@@ -72,8 +66,8 @@ export function TransferModal({ open, initial, accounts, onClose, onSubmit, savi
   const { register, handleSubmit, reset, watch, setValue } = useForm<TransferFormValues>({ defaultValues: defaults });
   useEffect(() => { if (open) reset(defaults); }, [open, initial, accounts]); // eslint-disable-line react-hooks/exhaustive-deps
   return <Modal open={open} onClose={onClose} title={initial ? "Edit transfer" : "Create transfer"} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} />}><form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]" data-testid="transfer-from-row"><FormField label="From" required><Select {...register("fromAccountId", { required: true })} value={watch("fromAccountId")} onChange={(event) => setValue("fromAccountId", event.target.value, { shouldDirty: true, shouldValidate: true })}><option value="">Select</option>{accountOptions.map((account) => <option key={account.id} value={account.id} {...financeOptionIcon(account)}>{accountDisplayName(account)}</option>)}</Select></FormField><FormField label="From amount"><CurrencyAmountInput type="number" step="0.01" currency={accountOptions.find((account) => account.id === watch("fromAccountId"))?.currency} {...register("fromAmount", { valueAsNumber: true })} /></FormField></div>
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]" data-testid="transfer-to-row"><FormField label="To" required><Select {...register("toAccountId", { required: true })} value={watch("toAccountId")} onChange={(event) => setValue("toAccountId", event.target.value, { shouldDirty: true, shouldValidate: true })}><option value="">Select</option>{accountOptions.map((account) => <option key={account.id} value={account.id} {...financeOptionIcon(account)}>{accountDisplayName(account)}</option>)}</Select></FormField><FormField label="To amount"><CurrencyAmountInput type="number" step="0.01" currency={accountOptions.find((account) => account.id === watch("toAccountId"))?.currency} {...register("toAmount", { valueAsNumber: true })} /></FormField></div>
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]" data-testid="transfer-from-row"><FormField label="From" required><Select {...register("fromAccountId", { required: true })} value={watch("fromAccountId")} onChange={(event) => setValue("fromAccountId", event.target.value, { shouldDirty: true, shouldValidate: true })}><option value="">Select</option>{accountOptions.map((account) => <option key={account.id} value={account.id} {...entityOptionIcon(account)}>{accountDisplayName(account)}</option>)}</Select></FormField><FormField label="From amount"><CurrencyAmountInput type="number" step="0.01" currency={accountOptions.find((account) => account.id === watch("fromAccountId"))?.currency} {...register("fromAmount", { valueAsNumber: true })} /></FormField></div>
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]" data-testid="transfer-to-row"><FormField label="To" required><Select {...register("toAccountId", { required: true })} value={watch("toAccountId")} onChange={(event) => setValue("toAccountId", event.target.value, { shouldDirty: true, shouldValidate: true })}><option value="">Select</option>{accountOptions.map((account) => <option key={account.id} value={account.id} {...entityOptionIcon(account)}>{accountDisplayName(account)}</option>)}</Select></FormField><FormField label="To amount"><CurrencyAmountInput type="number" step="0.01" currency={accountOptions.find((account) => account.id === watch("toAccountId"))?.currency} {...register("toAmount", { valueAsNumber: true })} /></FormField></div>
     <FormField label="Date"><DateInput {...register("date", { required: true })} value={watch("date")} /></FormField><FormField label="Description"><Input {...register("description")} /></FormField>
   </form></Modal>;
 }

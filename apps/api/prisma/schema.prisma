@@ -1713,6 +1713,8 @@ model Transfer {
   description          String?
   createdByUserId      String?
   assignedMemberId     String?
+  idempotencyKey       String?   @db.VarChar(128)
+  idempotencyHash      String?   @db.VarChar(64)
   deletedAt            DateTime?
 
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -1724,6 +1726,7 @@ model Transfer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, assignedMemberId])
   @@index([workspaceId, deletedAt])
 }
@@ -2766,7 +2769,6 @@ model TelegramAdInventoryDailySnapshot {
   @@unique([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_key")
   @@index([workspaceId, date], map: "tg_ad_inv_daily_ws_date_idx")
   @@index([telegramChannelId, date], map: "tg_ad_inv_daily_channel_date_idx")
-  @@index([workspaceId, telegramChannelId, date], map: "tg_ad_inv_daily_ws_channel_date_idx")
   @@index([date, eligibleSlots], map: "tg_ad_inv_daily_date_eligible_idx")
   @@index([date, bookedSlots], map: "tg_ad_inv_daily_date_booked_idx")
 }

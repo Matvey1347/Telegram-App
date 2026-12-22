@@ -1,4 +1,5 @@
 "use client";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
 import { useCallback, useRef, useState } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
@@ -204,7 +205,8 @@ export function PayLeadsModal({ onClose }: { onClose: () => void }) {
               />
             </FormField>
             <FormField label={`${t("adSale.pricePerLead")}${currency ? `, ${currency}` : ""}`} required>
-              <Input
+              <CurrencyAmountInput
+                currency={currency}
                 inputMode="decimal"
                 aria-label={t("adSale.pricePerLead")}
                 value={unitPrice}

@@ -1,8 +1,10 @@
+import { CrmRuntimeQueue, type CrmRuntimeQueueCounter } from './telegram-crm-runtime-queue';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { crmRuntimeEnabled } from '../../../config/deployment-config';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
 import { withCrmAccountHandle } from './telegram-crm-runtime-operations';
 import { TelegramLeadTransportEvents } from '@api/telegram/shared/mtproto/telegram-lead-transport-events';
+import { TelegramOperatorSessionHandoff } from '@api/telegram/shared/mtproto/telegram-mtproto-session-pool';
 import {
   notifyCrmReauthentication,
   reconcileCrmRevokedNotifications,
@@ -59,7 +61,7 @@ export class TelegramCrmRuntimeManager
   private startupLeaseDenied = false;
   private startupLeaseRetry?: NodeJS.Timeout;
   private shuttingDown = false;
-  private totalQueued = 0;
+  private readonly queuedCounter: CrmRuntimeQueueCounter = { total: 0 };
 
   constructor(
     private readonly prisma: PrismaService,
@@ -294,7 +296,14 @@ export class TelegramCrmRuntimeManager
       account,
       generation: 1,
       abort: new AbortController(),
-      queue: [],
+      queue: new CrmRuntimeQueue(
+        {
+          accountLimit: CRM_RUNTIME_POLICY.updateQueueLimit,
+          globalLimit: CRM_RUNTIME_POLICY.globalQueueLimit,
+          batchLimit: CRM_RUNTIME_POLICY.updateBatchLimit,
+        },
+        this.queuedCounter,
+      ),
       retryAttempt: 0,
       flushing: false,
       recovering: false,
@@ -361,6 +370,7 @@ export class TelegramCrmRuntimeManager
       const detachPrivate = handle.onUpdate(
         (update) => this.enqueue(managed, update),
         (error) => void this.connectionFailed(managed, error),
+        () => !managed.connecting && !managed.recovering && !managed.flushing,
       );
       const identity = {
         workspaceId: managed.account.workspaceId,
@@ -494,17 +504,13 @@ export class TelegramCrmRuntimeManager
       }
       return;
     }
-    if (
-      managed.queue.length >= CRM_RUNTIME_POLICY.updateQueueLimit ||
-      this.totalQueued >= CRM_RUNTIME_POLICY.globalQueueLimit
-    ) {
+    const queued = managed.queue.enqueue(update);
+    if (queued === 'overflow') {
       void this.overflow(managed);
       return;
     }
-    managed.queue.push(update);
-    this.totalQueued += 1;
     if (managed.recovering) return;
-    if (managed.queue.length >= CRM_RUNTIME_POLICY.updateBatchLimit) {
+    if (queued === 'queued-full-batch') {
       void this.flush(managed);
     } else if (!managed.flushTimer) {
       managed.flushTimer = setTimeout(
@@ -519,11 +525,7 @@ export class TelegramCrmRuntimeManager
     if (managed.flushing || managed.recovering || !managed.handle) return;
     if (managed.flushTimer) clearTimeout(managed.flushTimer);
     managed.flushTimer = undefined;
-    const updates = managed.queue.splice(
-      0,
-      CRM_RUNTIME_POLICY.updateBatchLimit,
-    );
-    this.totalQueued -= updates.length;
+    const updates = managed.queue.flush();
     if (!updates.length) return;
     managed.flushing = true;
     let recoveryNeeded = false;
@@ -552,8 +554,7 @@ export class TelegramCrmRuntimeManager
       }
       recoveryNeeded = result.needsRecovery;
     } catch (error) {
-      managed.queue.unshift(...updates);
-      this.totalQueued += updates.length;
+      managed.queue.restore(updates);
       await this.connectionFailed(managed, error);
     } finally {
       managed.flushing = false;
@@ -591,9 +592,7 @@ export class TelegramCrmRuntimeManager
         captureQueue: () => {
           if (managed.flushTimer) clearTimeout(managed.flushTimer);
           managed.flushTimer = undefined;
-          const captured = managed.queue.splice(0);
-          this.totalQueued -= captured.length;
-          return captured;
+          return managed.queue.drain();
         },
         isCurrent: () =>
           managed.generation === generation &&
@@ -630,6 +629,17 @@ export class TelegramCrmRuntimeManager
   }
 
   private async connectionFailed(managed: ManagedAccount, error: unknown) {
+    if (error instanceof TelegramOperatorSessionHandoff) {
+      const { generation } = managed;
+      await closeCrmTransport(managed).catch(() => undefined);
+      await error.finished;
+      if (
+        this.accounts.get(managed.account.id) === managed &&
+        managed.generation === generation
+      )
+        this.scheduleRetry(managed);
+      return;
+    }
     if (isRevokedTelegramSessionError(error)) {
       const telegramErrorCode =
         telegramRevokedSessionErrorCode(error) ?? 'SESSION_REVOKED';
@@ -719,8 +729,7 @@ export class TelegramCrmRuntimeManager
     managed.abort.abort();
     if (managed.flushTimer) clearTimeout(managed.flushTimer);
     if (managed.retryTimer) clearTimeout(managed.retryTimer);
-    this.totalQueued -= managed.queue.length;
-    managed.queue.length = 0;
+    managed.queue.clear();
     await closeCrmTransport(managed);
   }
 }

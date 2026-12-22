@@ -59,6 +59,7 @@ const debt: ConsumerFinanceDebt = {
   direction: "I_OWE",
   status: "OPEN",
   name: "Alex",
+  iconPresentation: { type: "unicode", value: "🤝" },
   amount: "42",
   currency: "USD",
   accountId: "cash",
@@ -141,7 +142,10 @@ describe("consumer finance obligation editors", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Choose a debt" }),
     );
-    fireEvent.click(await screen.findByRole("option", { name: /Alex/ }));
+    const debtOption = await screen.findByRole("option", { name: /Alex/ });
+    expect(debtOption).toHaveTextContent("🤝");
+    expect(debtOption).toHaveTextContent("42 USD");
+    fireEvent.click(debtOption);
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create transaction" }),
     );
@@ -289,6 +293,14 @@ describe("consumer finance obligation editors", () => {
     const inputs = dialog.querySelectorAll("input:not([type='hidden'])");
     fireEvent.change(inputs[0]!, { target: { value: "Rent" } });
     fireEvent.change(inputs[1]!, { target: { value: "100" } });
+    expect(inputs[2]).toHaveAttribute("inputmode", "numeric");
+    expect(inputs[2]).not.toHaveAttribute("type", "number");
+    fireEvent.change(inputs[2]!, { target: { value: "" } });
+    expect(inputs[2]).toHaveValue("");
+    for (const invalid of ["abc", "0x10"]) {
+      fireEvent.change(inputs[2]!, { target: { value: invalid } });
+      expect(inputs[2]).toHaveValue("");
+    }
     fireEvent.change(inputs[2]!, { target: { value: "2" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "month(s)" }));
     fireEvent.click(await screen.findByRole("option", { name: "week(s)" }));
@@ -296,6 +308,16 @@ describe("consumer finance obligation editors", () => {
       within(dialog).getByRole("button", { name: "Select date" }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Today" }));
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    for (const invalid of ["", "0", "3651"]) {
+      fireEvent.change(inputs[2]!, { target: { value: invalid } });
+      expect(save).toBeDisabled();
+    }
+    for (const valid of ["1", "3650"]) {
+      fireEvent.change(inputs[2]!, { target: { value: valid } });
+      expect(save).toBeEnabled();
+    }
+    fireEvent.change(inputs[2]!, { target: { value: "2" } });
     fireEvent.change(dialog.querySelector("textarea")!, {
       target: { value: "Flat" },
     });

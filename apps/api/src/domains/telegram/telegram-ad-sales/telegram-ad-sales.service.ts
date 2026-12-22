@@ -37,7 +37,6 @@ import {
   TelegramAdRevenueScenarioDto,
   CancelPlacementDto,
   CompletePermanentPlacementDto,
-  CreateTelegramAdProductDto,
   CreateTelegramAdQuoteDto,
   CreateTelegramAdvertiserActivityDto,
   CreateTelegramAdvertiserContactDto,
@@ -46,25 +45,18 @@ import {
   CreateTelegramAdSalePlacementDto,
   CreatePlacementManagedPostDto,
   PublishPlacementDto,
-  RecommendTelegramAdPolicyDto,
   ReserveTelegramAdSaleDto,
   ReschedulePlacementDto,
   RetryPlacementDeletionDto,
   SchedulePlacementDto,
   ScheduleSaleDto,
   TelegramAdAvailabilityQueryDto,
-  TelegramAdPriceHistoryQueryDto,
-  TelegramAdProductsQueryDto,
   TelegramAdSalesQueryDto,
   TelegramAdvertiserActivitiesQueryDto,
   TelegramAdvertiserSearchDto,
   TelegramAdvertisersQueryDto,
-  UpdateTelegramAdChannelPricingDto,
-  UpdateTelegramAdSalesMemberPreferencesDto,
   UpdateTelegramAdvertiserContactDto,
   UpdateTelegramAdvertiserDto,
-  UpdateTelegramAdPolicyDto,
-  UpdateTelegramAdProductDto,
   UpdateTelegramAdSaleDto,
   UpdateTelegramAdSalePlacementDto,
 } from './dto';
@@ -85,12 +77,12 @@ import * as performanceAnalytics from './telegram-ad-sales-performance-analytics
 import * as advertiserManagement from './telegram-ad-sales-advertiser-management';
 import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
-import { TelegramAdSalesPaymentsService } from './telegram-ad-sales-payments.service';
+import { TelegramAdSalesCatalogFacade } from './telegram-ad-sales-catalog.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
 @Injectable()
-export class TelegramAdSalesService extends TelegramAdSalesPaymentsService {
+export class TelegramAdSalesService extends TelegramAdSalesCatalogFacade {
   protected readonly operations: TelegramAdSalesOperations;
   private readonly pricingReader: TelegramAdSalesPricingReader;
   private readonly availabilityReader: TelegramAdSalesAvailabilityReader;
@@ -258,15 +250,6 @@ export class TelegramAdSalesService extends TelegramAdSalesPaymentsService {
   private resolvePolicy(workspaceId: string, channelId: string, timezone = 'UTC') {
     return catalogAndPolicy.resolvePolicy(this.operations, workspaceId, channelId, timezone);
   }
-  getChannelBaseline(userId: string, channelId: string) {
-    return catalogAndPolicy.getChannelBaseline(this.operations, userId, channelId);
-  }
-  getChannelSetup(userId: string, channelId: string) {
-    return catalogAndPolicy.getChannelSetup(this.operations, userId, channelId);
-  }
-  updateChannelPricing(userId: string, channelId: string, dto: UpdateTelegramAdChannelPricingDto) {
-    return catalogAndPolicy.updateChannelPricing(this.operations, userId, channelId, dto);
-  }
   private async ensurePlacementBelongsToSale(
     workspaceId: string,
     saleId: string,
@@ -432,44 +415,8 @@ export class TelegramAdSalesService extends TelegramAdSalesPaymentsService {
   private aggregateInventorySnapshots(items: Array<any>) {
     return inventorySnapshots.aggregateInventorySnapshots(this.operations, items);
   }
-  listProducts(userId: string, query: TelegramAdProductsQueryDto) {
-    return catalogAndPolicy.listProducts(this.operations, userId, query);
-  }
-  listChannelProducts(userId: string, channelId: string) {
-    return catalogAndPolicy.listChannelProducts(this.operations, userId, channelId);
-  }
-  listProductsByChannels(userId: string, requestedChannelIds: string[]) {
-    return catalogAndPolicy.listProductsByChannels(this.operations, userId, requestedChannelIds);
-  }
-  createProduct(userId: string, channelId: string, dto: CreateTelegramAdProductDto) {
-    return catalogAndPolicy.createProduct(this.operations, userId, channelId, dto);
-  }
-  updateProduct(userId: string, id: string, dto: UpdateTelegramAdProductDto) {
-    return catalogAndPolicy.updateProduct(this.operations, userId, id, dto);
-  }
-  deactivateProduct(userId: string, id: string) {
-    return catalogAndPolicy.deactivateProduct(this.operations, userId, id);
-  }
-  getAdSalesMemberPreferences(userId: string) {
-    return catalogAndPolicy.getAdSalesMemberPreferences(this.operations, userId);
-  }
-  updateAdSalesMemberPreferences(userId: string, dto: UpdateTelegramAdSalesMemberPreferencesDto) {
-    return catalogAndPolicy.updateAdSalesMemberPreferences(this.operations, userId, dto);
-  }
-  getPolicy(userId: string, channelId: string) {
-    return catalogAndPolicy.getPolicy(this.operations, userId, channelId);
-  }
-  upsertPolicy(userId: string, channelId: string, dto: UpdateTelegramAdPolicyDto) {
-    return catalogAndPolicy.upsertPolicy(this.operations, userId, channelId, dto);
-  }
-  recommendPolicy(userId: string, channelId: string, dto: RecommendTelegramAdPolicyDto) {
-    return catalogAndPolicy.recommendPolicy(this.operations, userId, channelId, dto);
-  }
   createQuote(userId: string, dto: CreateTelegramAdQuoteDto) {
     return quotingAndAvailability.createQuote(this.operations, userId, dto);
-  }
-  priceHistory(userId: string, channelId: string, query: TelegramAdPriceHistoryQueryDto) {
-    return quotingAndAvailability.priceHistory(this.operations, userId, channelId, query);
   }
   availability(userId: string, dto: TelegramAdAvailabilityQueryDto) {
     return quotingAndAvailability.availability(this.operations, userId, dto);

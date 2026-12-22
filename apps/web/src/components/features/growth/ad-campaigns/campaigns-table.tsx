@@ -9,6 +9,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { inviteLinkCreatorFallback } from "@/lib/features/telegram/telegram-invite-link-creator";
 import { TelegramInviteLinkCreatorAvatar as SharedInviteLinkCreatorAvatar } from "@/components/features/telegram/telegram/telegram-invite-link-creator-avatar";
 import type { AdCampaign, AdCampaignInviteLinkRefreshProgress, Promo, TelegramChannel, TelegramInviteLink } from "@/lib/api";
+import { Table } from "@/components/ui/primitives";
 import { AdCampaignRowActions } from "./ad-campaign-row-actions";
 import { effectiveCampaignKpiStatus, campaignMetrics } from "./campaign-performance-metrics";
 import { KpiTooltip, PerformanceCell } from "./campaign-performance-cell";
@@ -496,8 +497,10 @@ export function AdCampaignsTable({
 
   return (
     <>
-      <div className="table-scroll mb-5 w-full rounded-lg border border-neutral-800">
-        <table className="w-full min-w-[1120px] table-fixed text-left text-sm">
+      <Table
+        className="mb-5 rounded-lg border border-neutral-800"
+        tableClassName="w-full min-w-[1120px] table-fixed text-left text-sm"
+      >
           <colgroup>
             <col className="w-[350px]" />
             <col className="w-[450px]" />
@@ -644,8 +647,7 @@ export function AdCampaignsTable({
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+      </Table>
       {kpiTooltip ? (
         <KpiTooltip
           channel={kpiTooltip.channel}

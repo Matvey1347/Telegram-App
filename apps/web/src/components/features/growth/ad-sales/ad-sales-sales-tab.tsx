@@ -16,6 +16,7 @@ import {
   Button,
   ConfirmDeleteModal,
   Input,
+  Table,
   TableLoadingState,
 } from "@/components/ui/primitives";
 import {
@@ -176,8 +177,7 @@ export function SalesTab(props: {
       {props.error ? <ErrorState text="Could not load ad sales." /> : null}
       {!props.loading && !props.error ? (
         <div className={`${panelClass} overflow-hidden`}>
-          <div className="table-scroll w-full">
-            <table className="min-w-[900px] w-full text-left text-sm">
+          <Table tableClassName="min-w-[900px] w-full text-left text-sm">
               <thead className="border-b border-neutral-800 bg-neutral-950/60 text-xs uppercase text-neutral-500">
                 <tr>
                   <th className="px-4 py-3">Client</th>
@@ -384,8 +384,7 @@ export function SalesTab(props: {
                   );
                 })}
               </tbody>
-            </table>
-          </div>
+          </Table>
           {!props.sales.length ? (
             <div className="p-5">
               <EmptyState text="No deals found." />
