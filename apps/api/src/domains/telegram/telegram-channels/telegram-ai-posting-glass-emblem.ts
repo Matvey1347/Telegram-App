@@ -9,6 +9,26 @@ const smoothstep = (from: number, to: number, value: number) => {
 const luma = (r: number, g: number, b: number) =>
   0.2126 * r + 0.7152 * g + 0.0722 * b;
 
+/**
+ * How the channel avatar sits in the glass badge:
+ * - auto: a photo or an already round badge fills the disc, other artwork is etched in and recoloured for the photo;
+ * - badge: the avatar always fills the whole disc;
+ * - light: the artwork is always etched in light ink (it adapts to any background), never darkened;
+ * - glass: the artwork is always etched in, with its own colours, like a real glass bubble.
+ */
+export const TELEGRAM_AI_POSTING_WATERMARK_LOOKS = [
+  'auto',
+  'badge',
+  'light',
+  'glass',
+] as const;
+export type TelegramAiPostingWatermarkLook =
+  (typeof TELEGRAM_AI_POSTING_WATERMARK_LOOKS)[number];
+export const normalizeTelegramAiPostingWatermarkLook = (
+  value: unknown,
+): TelegramAiPostingWatermarkLook =>
+  TELEGRAM_AI_POSTING_WATERMARK_LOOKS.find((look) => look === value) ?? 'auto';
+
 export type TelegramAiPostingGlassEmblem = { png: Buffer; fill: boolean };
 
 export const telegramAiPostingCircleSvg = (diameter: number, opacity = 1) =>
@@ -126,6 +146,7 @@ export async function telegramAiPostingGlassEmblem(
   avatarBytes: Buffer,
   glassSize: number,
   backdropLuma: number,
+  look: TelegramAiPostingWatermarkLook = 'auto',
 ): Promise<TelegramAiPostingGlassEmblem> {
   const side = Math.min(1024, Math.max(2, glassSize * 2));
   const { data, info } = await sharp(avatarBytes, {
@@ -175,7 +196,14 @@ export async function telegramAiPostingGlassEmblem(
       width;
     return distance >= 0.38 && distance <= 0.46;
   });
-  if (ring.count > 20 && !hasTransparency && ring.spread < 26) {
+  // (A glass look cuts by distance from the flat corner colour instead: pale fills inside the frame go clear.)
+  const cutByCorners = look === 'glass' && flatCorners;
+  if (
+    ring.count > 20 &&
+    !hasTransparency &&
+    !cutByCorners &&
+    ring.spread < 26
+  ) {
     backdrop = ring.mean;
     flatBackdrop = true;
   }
@@ -194,7 +222,9 @@ export async function telegramAiPostingGlassEmblem(
           data[at + 2] - backdrop[2],
         );
         // The cut-off sits above the JPEG fringe, which still carries the backdrop colour.
-        value = smoothstep(30, 104, distance);
+        value = cutByCorners
+          ? smoothstep(55, 140, distance)
+          : smoothstep(30, 104, distance);
       }
       mask[y * width + x] = value;
       if (Math.hypot(x - middle, y - middle) <= width * 0.42) {
@@ -222,7 +252,7 @@ export async function telegramAiPostingGlassEmblem(
     marked / inside > 0.62;
   const framed =
     photoLike || !flatCorners ? null : roundFrame(data, width, corners);
-  if (photoLike || framed) {
+  if (look === 'badge' || (look === 'auto' && (photoLike || framed))) {
     // A framed avatar is cropped to its own circle, a photo is used whole.
     const zoomed = framed
       ? Math.min(width, Math.round(framed.diameter * 1.01))
@@ -233,20 +263,36 @@ export async function telegramAiPostingGlassEmblem(
     const offsetY = framed
       ? clamp(Math.round(framed.centreY - zoomed / 2), 0, height - zoomed)
       : 0;
+    // Leave room between the face and the rim, then extend the photo to cover the disc.
+    const discSize = look === 'badge' ? Math.max(1, Math.round(glassSize * 0.84)) : glassSize;
     let disc = sharp(data, { raw: { width, height, channels: 4 } })
       .extract({ left: offsetX, top: offsetY, width: zoomed, height: zoomed })
-      .resize(glassSize, glassSize, { kernel: 'lanczos3' });
-    // A photo avatar would look washed out under the glass: lift its colours a little.
-    if (photoLike)
+      .resize(discSize, discSize, { kernel: 'lanczos3' });
+    if (discSize < glassSize) {
+      const remaining = glassSize - discSize;
+      const left = Math.floor(remaining / 2);
+      const top = Math.round(remaining / 2);
+      disc = disc.extend({
+        left,
+        right: remaining - left,
+        top,
+        bottom: remaining - top,
+        extendWith: 'copy',
+      });
+    }
+    // A photo avatar would look washed out under the glass: lift its colours a little in auto mode.
+    if (photoLike && look !== 'badge')
       disc = disc
         .modulate({ brightness: 1.06, saturation: 1.12 })
         .linear(1.06, -6);
     const png = await disc.png().toBuffer();
+    // Let the lens show through the full-disc avatar without fading the glass rim.
+    const discOpacity = look === 'badge' ? 0.57 : photoLike ? 0.95 : 1;
     return {
       png: await sharp(png)
         .composite([
           {
-            input: telegramAiPostingCircleSvg(glassSize, photoLike ? 0.95 : 1),
+            input: telegramAiPostingCircleSvg(glassSize, discOpacity),
             blend: 'dest-in',
           },
         ])
@@ -255,7 +301,9 @@ export async function telegramAiPostingGlassEmblem(
       fill: true,
     };
   }
-  const lightPhoto = backdropLuma >= 128;
+  // Light ink ignores the photo: the glass behind it is tinted instead.
+  const lightPhoto = look === 'light' ? false : backdropLuma >= 128;
+  const keepColours = look === 'glass';
   // Soften the mask once: JPEG noise would leave a dotted edge.
   const soft = new Float32Array(width * height);
   for (let y = 0; y < height; y++) {
@@ -284,9 +332,16 @@ export async function telegramAiPostingGlassEmblem(
     let r = data[at];
     let g = data[at + 1];
     let b = data[at + 2];
-    const alpha = Math.min(1, soft[index] * 1.1) * (lightPhoto ? 0.88 : 1);
+    const alpha =
+      Math.min(1, soft[index] * 1.1) * (lightPhoto && !keepColours ? 0.88 : 1);
     const level = luma(r, g, b);
-    if (lightPhoto) {
+    if (keepColours) {
+      // Its own colours; only a little lift on a dark photo so dark parts do not vanish.
+      const lift = lightPhoto ? 0 : clamp((205 - level) / 205) * 0.3;
+      r += (255 - r) * lift;
+      g += (255 - g) * lift;
+      b += (255 - b) * lift;
+    } else if (lightPhoto) {
       const scale = level > 120 ? 120 / level : 1;
       r *= scale;
       g *= scale;

@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { telegramAiPostingImageUrlKey } from './telegram-ai-posting-image-identity';
 import { addTelegramAiPostingAvatarWatermark } from './telegram-ai-posting-image-reference';
+import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import {
   letterTelegramAiPostingPostcard,
   type PostcardLettering,
@@ -28,6 +29,7 @@ type ImageStorageOptions = {
   watermarkSizePercent?: number;
   watermarkOpacityPercent?: number;
   watermarkGlass?: boolean;
+  watermarkLook?: string;
   watermarkX?: number;
   watermarkY?: number;
   aiPosting?: { postingMode: 'TEST' | 'AUTOMATIC' };
@@ -117,6 +119,7 @@ export async function persistTelegramAiPostingImage(
           input.watermarkX,
           input.watermarkY,
           input.watermarkGlass,
+          normalizeTelegramAiPostingWatermarkLook(input.watermarkLook),
         )
       : bytes;
     const [url] = await media.persistImageBytes([

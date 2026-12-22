@@ -75,6 +75,7 @@ export function CrossPromotionOwnTargets({
       )}
       <FormField label="Channels being promoted" required>
         <MultiSelect
+          compactSelectedAfter={1}
           value={targetIds}
           onChange={onTargetIdsChange}
           options={available.map((channel) => ({

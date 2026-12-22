@@ -1,8 +1,46 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
 import { parseTelegramCustomEmojiTokens } from '@api/telegram/shared/markup/telegram-custom-emoji-markup';
+import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
+import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
+
+function captionSnapshot(
+  text: string,
+  entities: Array<{ className: string; getBytes(): Buffer }>,
+) {
+  return {
+    text,
+    entities: entities.map((entity) => ({
+      custom: entity.className === 'MessageEntityCustomEmoji',
+      value: entity.getBytes().toString('hex'),
+    })),
+  };
+}
+
+function photoCaptionMatches(
+  actual: ReturnType<typeof captionSnapshot>,
+  expected: ReturnType<typeof captionSnapshot>,
+  allowMissingEmoji: boolean,
+) {
+  if (actual.text !== expected.text) return false;
+  const target = expected.entities.map(({ value }) => value);
+  for (const { value } of actual.entities) {
+    const index = target.indexOf(value);
+    if (index < 0) return false;
+    target.splice(index, 1);
+  }
+  return (
+    target.length === 0 ||
+    (allowMissingEmoji &&
+      target.every((value) =>
+        expected.entities.some(
+          (entity) => entity.custom && entity.value === value,
+        ),
+      ))
+  );
+}
 
 @Injectable()
 export class TelegramManagedPostPremiumEmojiRepairService {
@@ -37,6 +75,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
     imageCount: number;
     publishMode: string;
     captionHtml: string;
+    verifyPhotoCaption?: boolean;
     followupHtmlParts: string[];
     textHtmlParts: string[];
   }) {
@@ -63,11 +102,38 @@ export class TelegramManagedPostPremiumEmojiRepairService {
             params.channelId,
             premiumEditor.sourceId,
           );
-        const result = await this.mtprotoClient.editPostText({
+        const access = {
           ...this.telegramChannelAccessService.accountCredentials(account),
           channel: this.telegramChannelAccessService.mtprotoChannelReference(
             params.channel,
           ),
+        };
+        const expected = params.verifyPhotoCaption
+          ? captionSnapshot(
+              ...parseTelegramHtml(
+                telegramHtmlToMtprotoHtml(params.captionHtml),
+              ),
+            )
+          : null;
+        const readCaption = async () => {
+          const photo = await this.mtprotoClient.getPublishedPhotoCaption({
+            ...access,
+            messageId: params.messageIds[0],
+          });
+          return photo ? captionSnapshot(photo.text, photo.entities) : null;
+        };
+        if (expected) {
+          const current = await readCaption();
+          if (!current)
+            throw new Error('Telegram did not return the acknowledged photo.');
+          if (
+            !photoCaptionMatches(current, expected, true) ||
+            photoCaptionMatches(current, expected, false)
+          )
+            return;
+        }
+        const result = await this.mtprotoClient.editPostText({
+          ...access,
           messageIds: params.messageIds,
           imageCount: params.imageCount,
           publishMode: params.publishMode,
@@ -78,8 +144,12 @@ export class TelegramManagedPostPremiumEmojiRepairService {
         if (
           result.updatedCount + result.unchangedCount ===
           params.messageIds.length
-        )
-          return;
+        ) {
+          if (!expected) return;
+          const corrected = await readCaption();
+          if (corrected && photoCaptionMatches(corrected, expected, false))
+            return;
+        }
         lastError = new Error(
           'Telegram did not confirm every premium emoji repair.',
         );

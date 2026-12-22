@@ -25,6 +25,7 @@ import { TelegramChannelRemindersController } from './telegram-channel-reminders
 import { TelegramChannelRemindersService } from './telegram-channel-reminders.service';
 import { TelegramChannelRemindersDueService } from './telegram-channel-reminders-due.service';
 import { TelegramOverduePostAlertService } from './telegram-overdue-post-alert.service';
+import { TelegramOrganicBotPublicationReportService } from './telegram-organic-bot-publication-report.service';
 import { TelegramPublisherRightsPrecheckService } from './telegram-publisher-rights-precheck.service';
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
@@ -129,6 +130,13 @@ import { TelegramRemoteScheduledPostImportService } from './telegram-remote-sche
 import { TelegramPostMediaBackfillService } from './telegram-post-media-backfill.service';
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import { TelegramSystemPostGroupsService } from './telegram-system-post-groups.service';
+import {
+  TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS,
+  telegramLegacyWithdrawalApprovals,
+} from '../../../config/telegram-legacy-withdrawal-config';
+import { TelegramLegacyWithdrawalController } from './telegram-legacy-withdrawal.controller';
+import { TelegramExpiredNativeDuplicateService } from './telegram-expired-native-duplicate.service';
+import { TelegramLegacyWithdrawalService } from './telegram-legacy-withdrawal.service';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
@@ -179,6 +187,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramContentHypothesesController,
     TelegramUnifiedImportController,
     TelegramManagedPostRecoveryController,
+    TelegramLegacyWithdrawalController,
     TelegramPostCalendarPlannerController,
     TelegramChannelBoundedReadsController,
     TelegramManagedPostMediaController,
@@ -217,6 +226,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelRemindersService,
     TelegramChannelRemindersDueService,
     TelegramOverduePostAlertService,
+    TelegramOrganicBotPublicationReportService,
     TelegramPublisherRightsPrecheckService,
     TelegramChannelPublicationCheckDueService,
     TelegramPublicationSchedulesService,
@@ -280,6 +290,12 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostScheduledResetService,
     TelegramManagedPostReschedulerService,
     TelegramManagedPostRecoverySnapshotService,
+    TelegramLegacyWithdrawalService,
+    TelegramExpiredNativeDuplicateService,
+    {
+      provide: TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS,
+      useFactory: () => telegramLegacyWithdrawalApprovals(),
+    },
     TelegramManagedPostPublicationService,
     TelegramManagedPostPublisherService,
     TelegramManagedPostDeliveryDispatcherService,

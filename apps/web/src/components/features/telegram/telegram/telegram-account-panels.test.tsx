@@ -127,6 +127,21 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     expect(await screen.findByText("0 channels")).toBeInTheDocument();
   });
 
+  it("distinguishes confirmed lack of admin rights from an unknown role", async () => {
+    listSourceChannels.mockResolvedValue([true, false].map((confirmed) => ({
+      channelId: String(confirmed), title: String(confirmed), sourceType: "MTPROTO",
+      role: "UNKNOWN", permissions: {}, rawPermissions: confirmed ? { noAdminAccess: true } : {},
+    })));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Channel access.*View channels/u }));
+    expect(await screen.findByText("No admin access")).toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+  });
+
   it("offers QR login while the account is waiting for a phone code", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

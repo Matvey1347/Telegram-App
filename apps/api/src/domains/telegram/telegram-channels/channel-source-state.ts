@@ -84,6 +84,9 @@ export function outcomesFromSyncSteps(steps: SyncStepResult[]): SourceResult[] {
     if (step.status === 'success')
       return [{ source, status: 'success' as const, errorCode: null }];
     let fallback = step.errorCode ?? 'SYNC_UNAVAILABLE';
+    if (step.step === 'invite_links' && step.status === 'partial' &&
+        step.metadata?.inviteLinksScope === 'PARTIAL_ADMINS')
+      fallback = 'INVITE_LINKS_PARTIAL';
     if (disabledBackfill) fallback = 'OLDER_POSTS_DISABLED';
     if (step.step === 'audience_snapshot')
       fallback = 'AUDIENCE_SNAPSHOT_UNAVAILABLE';

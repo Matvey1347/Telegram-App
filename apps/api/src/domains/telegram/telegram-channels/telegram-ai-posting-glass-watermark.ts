@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import {
   telegramAiPostingCircleSvg,
   telegramAiPostingGlassEmblem,
+  type TelegramAiPostingWatermarkLook,
 } from './telegram-ai-posting-glass-emblem';
 
 export type TelegramAiPostingWatermarkBox = {
@@ -61,6 +62,7 @@ export async function addTelegramAiPostingGlassWatermark(
   avatarBytes: Buffer,
   box: TelegramAiPostingWatermarkBox,
   opacityPercent: number,
+  look: TelegramAiPostingWatermarkLook = 'auto',
 ) {
   const metadata = await sharp(imageBytes).metadata();
   const width = metadata.width ?? 1024;
@@ -76,43 +78,51 @@ export async function addTelegramAiPostingGlassWatermark(
     glassSize,
   );
   // With a white backing the etched artwork sits on a light ground whatever the photo is. A full-disc avatar covers it all.
-  const wantedBacking = telegramAiPostingBackingStrength(stats.spread);
+  // The always-light style uses the same clear glass on light and dark photos.
+  const wantedBacking =
+    look === 'light' ? 0 : telegramAiPostingBackingStrength(stats.spread);
   const emblem = await telegramAiPostingGlassEmblem(
     avatarBytes,
     glassSize,
     stats.luma * (1 - wantedBacking) + 245 * wantedBacking,
+    look,
   );
   const backing = emblem.fill ? 0 : wantedBacking;
   const backdropLuma = stats.luma * (1 - backing) + 245 * backing;
   // 0 on a dark photo ... 1 on a light one.
-  const light = smoothstep(70, 190, backdropLuma);
+  const light = look === 'light' ? 0 : smoothstep(70, 190, backdropLuma);
   // An avatar that already is a round badge keeps its own frame: the glass only adds a faint edge, not a second rim.
-  const rimK = emblem.fill ? 0.3 : 1;
+  const isBadge = look === 'badge';
+  const rimK = isBadge ? 0.92 : emblem.fill ? 0.3 : 1;
   // Lens: the central 80% of the area under the badge stretched over the whole disc.
   const lensSide = Math.max(1, Math.round(glassSize * 0.8));
   const lensOffset = Math.floor((glassSize - lensSide) / 2);
-  const lens = await sharp(
-    await sharp(imageBytes)
-      .extract({
-        left: left + lensOffset,
-        top: top + lensOffset,
-        width: lensSide,
-        height: lensSide,
-      })
-      .resize(glassSize, glassSize, { kernel: 'cubic' })
-      .modulate({ brightness: 1.05, saturation: 1.25 })
-      .png()
-      .toBuffer(),
-  )
+  const lensImage = sharp(imageBytes)
+    .extract({
+      left: left + lensOffset,
+      top: top + lensOffset,
+      width: lensSide,
+      height: lensSide,
+    })
+    .resize(glassSize, glassSize, { kernel: 'cubic' })
+    .modulate({ brightness: 1.05, saturation: 1.25 });
+  if (isBadge) lensImage.blur(Math.max(0.3, glassSize * 0.006));
+  const lens = await sharp(await lensImage.png().toBuffer())
     .composite([
       { input: telegramAiPostingCircleSvg(glassSize), blend: 'dest-in' },
     ])
     .png()
     .toBuffer();
-  const frost = 0.2 * (1 - light);
-  const smoke = 0.2 * light;
+  const frost = (isBadge ? 0.18 : 0.2) * (1 - light);
+  const smoke = (isBadge ? 0.15 : 0.2) * light;
   const rimWidth = Math.max(2, glassSize / 36);
   const outline = Math.max(1, glassSize / 70);
+  const tint = `<circle cx="${radius}" cy="${radius}" r="${radius}" fill="white" fill-opacity="${frost}"/>
+      <circle cx="${radius}" cy="${radius}" r="${radius}" fill="black" fill-opacity="${smoke}"/>`;
+  // Light ink must stay bright: its glass tint goes under the artwork, not over it.
+  const tintUnder = Buffer.from(
+    `<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg">${look === 'light' ? tint : ''}</svg>`,
+  );
   const overlay = Buffer.from(
     `<svg width="${glassSize}" height="${glassSize}" xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -127,14 +137,17 @@ export async function addTelegramAiPostingGlassWatermark(
           <stop offset="0" stop-color="white" stop-opacity="${0.3 * (1 - 0.6 * light)}"/><stop offset="1" stop-color="white" stop-opacity="0"/>
         </radialGradient>
       </defs>
-      <circle cx="${radius}" cy="${radius}" r="${radius}" fill="white" fill-opacity="${frost}"/>
-      <circle cx="${radius}" cy="${radius}" r="${radius}" fill="black" fill-opacity="${smoke}"/>
+      ${look === 'light' ? '' : tint}
       <circle cx="${radius}" cy="${radius}" r="${radius}" fill="url(#edge)"/>
       <circle cx="${radius}" cy="${radius}" r="${radius}" fill="url(#glow)"/>
       <circle cx="${radius}" cy="${radius}" r="${radius - 1}" fill="none" stroke="url(#rim)" stroke-width="${rimWidth}"/>
       <circle cx="${radius}" cy="${radius}" r="${radius - rimWidth - 0.5}" fill="none" stroke="black" stroke-opacity="${0.28 * light * rimK}" stroke-width="${outline}"/>
       <circle cx="${radius}" cy="${radius}" r="${radius - 0.5}" fill="none" stroke="black" stroke-opacity="${0.4 * light * rimK}" stroke-width="${outline}"/>
       <circle cx="${radius}" cy="${radius}" r="${radius - Math.max(3, glassSize / 18)}" fill="none" stroke="white" stroke-opacity="${0.14 + 0.12 * (1 - light)}" stroke-width="1"/>
+      ${isBadge ? `
+        <g transform="scale(${glassSize / 100})" fill="none" stroke="white" stroke-linecap="round">
+          <path d="M 22 32 A 33 33 0 0 1 55 17.4" stroke-width="1.6" stroke-opacity="0.22"/>
+        </g>` : ''}
     </svg>`,
   );
   const backingDisc = Buffer.from(
@@ -143,6 +156,7 @@ export async function addTelegramAiPostingGlassWatermark(
   const glass = await sharp(lens)
     .composite([
       { input: backingDisc },
+      { input: tintUnder },
       { input: emblem.png },
       { input: overlay },
       {

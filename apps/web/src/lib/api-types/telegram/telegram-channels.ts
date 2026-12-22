@@ -12,6 +12,7 @@ import type {
 } from "./telegram-channel-analytics";
 import type {
   TelegramChannelAudienceTrend,
+  TelegramChannelAiPostingSummary,
   TelegramChannelTrafficAttributionPreview,
   TelegramChannelSystemBotConnection,
   TelegramPublishingCapabilities,
@@ -82,6 +83,7 @@ export type TelegramChannelTimePost = {
 export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState & {
   id: string;
   title: string;
+  organicBotPublicationNotificationsEnabled?: boolean;
   username?: string;
   telegramChatId?: string;
   telegramAccessHash?: string | null;
@@ -180,6 +182,7 @@ export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState
     bookingSchedule?: {
       futureScheduledTotal: number;
       draftTotal: number;
+      aiPosting?: TelegramChannelAiPostingSummary;
       pendingJoinRequests: TelegramPendingJoinRequestsCount;
       lastScheduledAt: string | null;
       nextAvailableDate?: string | null;

@@ -3,7 +3,11 @@ import {
   addTelegramAiPostingAvatarWatermark,
   telegramAiPostingWatermarkBounds,
 } from './telegram-ai-posting-image-reference';
-import { telegramAiPostingGlassEmblem } from './telegram-ai-posting-glass-emblem';
+import {
+  normalizeTelegramAiPostingWatermarkLook,
+  telegramAiPostingGlassEmblem,
+  type TelegramAiPostingWatermarkLook,
+} from './telegram-ai-posting-glass-emblem';
 
 describe('AI Posting Liquid Glass watermark', () => {
   const checkerboard = async (width: number, height: number) => {
@@ -227,6 +231,91 @@ describe('AI Posting Liquid Glass watermark', () => {
       expect(reach).toBeLessThan(size * 0.47);
       // Not shrunk to a speck either.
       expect(maxX - minX).toBeGreaterThan(size * 0.5);
+    });
+  });
+
+  describe('watermark look', () => {
+    const photo = (background: { r: number; g: number; b: number }) =>
+      sharp({ create: { width: 400, height: 400, channels: 3, background } }).jpeg({ quality: 95 }).toBuffer();
+    const bounds = telegramAiPostingWatermarkBounds(400, 400, 20, 100, 100);
+    const spotAt = async (avatarBytes: Buffer, look: TelegramAiPostingWatermarkLook, fraction: number, background: { r: number; g: number; b: number }) => {
+      const output = await addTelegramAiPostingAvatarWatermark(await photo(background), avatarBytes, 20, 100, 100, 100, true, look);
+      // fraction: horizontal distance from the badge centre as a share of the badge size.
+      const left = bounds.left + Math.round(bounds.ringSize / 2 + fraction * bounds.ringSize) - 2;
+      const spot = await sharp(output).extract({ left, top: bounds.top + Math.round(bounds.ringSize / 2) - 2, width: 4, height: 4 }).raw().toBuffer();
+      return { r: spot[0], g: spot[1], b: spot[2], mean: Array.from(spot).reduce((sum, value) => sum + value, 0) / spot.length };
+    };
+    const badge = () => sharp(Buffer.from(
+      '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#ffffff"/><circle cx="50" cy="50" r="46" fill="#e4f0e0" stroke="#2f7a2a" stroke-width="3"/><circle cx="50" cy="50" r="14" fill="#5cc84a"/></svg>',
+    )).png().toBuffer();
+    const envelope = () => sharp(Buffer.from(
+      '<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#f06050"/><rect x="20" y="30" width="60" height="40" fill="#333344"/></svg>',
+    )).png().toBuffer();
+    const cream = { r: 240, g: 236, b: 226 };
+
+    it('normalizes unknown looks to auto', () => {
+      expect(normalizeTelegramAiPostingWatermarkLook('light')).toBe('light');
+      expect(normalizeTelegramAiPostingWatermarkLook('nonsense')).toBe('auto');
+      expect(normalizeTelegramAiPostingWatermarkLook(undefined)).toBe('auto');
+    });
+
+    it('light look keeps the artwork light even on a light photo, where auto darkens it', async () => {
+      const auto = await spotAt(await envelope(), 'auto', 0, cream);
+      const light = await spotAt(await envelope(), 'light', 0, cream);
+      expect(light.mean).toBeGreaterThan(auto.mean + 30);
+    });
+
+    it('keeps the glass around light artwork bright on a light photo', async () => {
+      const spot = await spotAt(await envelope(), 'light', 0.38, cream);
+      expect(spot.mean).toBeGreaterThan(225);
+    });
+
+    it('glass look etches a round badge avatar into the glass instead of filling the disc', async () => {
+      const blue = { r: 190, g: 200, b: 215 };
+      expect((await spotAt(await badge(), 'auto', 0.3, blue)).g).toBeGreaterThan((await spotAt(await badge(), 'auto', 0.3, blue)).b);
+      const glass = await spotAt(await badge(), 'glass', 0.3, blue);
+      expect(glass.b).toBeGreaterThan(glass.g);
+    });
+
+    it('glass look keeps the avatar colours on a light photo instead of darkening them', async () => {
+      const own = await spotAt(await badge(), 'glass', 0, cream);
+      // the centre dot is a bright green (#5cc84a): its hue and its brightness both survive; the darkening path would give ~120
+      expect(own.g).toBeGreaterThan(own.r + 60);
+      expect(own.g).toBeGreaterThan(150);
+    });
+
+    it('shows the photo through the badge avatar', async () => {
+      const avatarBytes = await photo({ r: 40, g: 65, b: 45 });
+      const dark = await spotAt(avatarBytes, 'badge', 0, { r: 24, g: 24, b: 24 });
+      const light = await spotAt(avatarBytes, 'badge', 0, cream);
+      expect(light.mean - dark.mean).toBeGreaterThan(20);
+    });
+
+    it('keeps the badge rim and faint inner reflection without a bright outer crescent', async () => {
+      const background = await photo({ r: 24, g: 24, b: 24 });
+      const avatarBytes = await photo({ r: 40, g: 65, b: 45 });
+      const output = await addTelegramAiPostingAvatarWatermark(background, avatarBytes, 20, 100, 100, 100, true, 'badge');
+      const { data, info } = await region(output, bounds.left, bounds.top, bounds.ringSize);
+      const brightnessAt = (x: number, y: number) => {
+        const col = Math.round(x * info.width);
+        const row = Math.round(y * info.height);
+        return data[(row * info.width + col) * info.channels];
+      };
+
+      expect(brightnessAt(0.35, 0.12)).toBeLessThan(110);
+      const innerReflection = brightnessAt(0.35, 0.21);
+      expect(innerReflection).toBeGreaterThan(88);
+      expect(innerReflection).toBeLessThan(110);
+      expect(brightnessAt(0.5, 0.015)).toBeGreaterThan(150);
+    });
+
+    it('badge look fills the disc with the whole avatar', async () => {
+      const blue = { r: 190, g: 200, b: 215 };
+      const filled = await spotAt(await envelope(), 'badge', 0.38, blue);
+      // the avatar backdrop is red and the photo bluish: auto sees through to the photo, badge shows the avatar
+      const auto = await spotAt(await envelope(), 'auto', 0.38, blue);
+      expect(filled.r).toBeGreaterThan(filled.b + 40);
+      expect(auto.r).toBeLessThan(filled.r - 40);
     });
   });
 });

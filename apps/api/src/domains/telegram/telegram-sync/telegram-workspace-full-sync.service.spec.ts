@@ -9,6 +9,9 @@ jest.mock('../telegram-channels/telegram-invite-tracked-promotions', () => ({
 import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
 import { loadDueCampaignInviteWindows } from '../../growth/ad-campaigns/ad-campaign-invite-window-sync';
 import { AdCampaignInviteWindowsService } from '../../growth/ad-campaigns/ad-campaign-invite-windows.service';
+import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
+import { InviteLinkDiscoveryBudget } from './invite-link-discovery-budget';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
 
 function channel(
@@ -65,6 +68,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     const service = new TelegramWorkspaceFullSyncService(
       prisma as never,
       moduleRef as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
 
     const result = await service.syncWorkspace({
@@ -133,6 +137,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
           ),
         ),
       } as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
     await service.syncWorkspace({
       workspaceId: 'workspace',
@@ -177,6 +182,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
         registerRequestByContextId: jest.fn(),
         resolve: jest.fn().mockResolvedValue({ syncNow }),
       } as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
     await service.syncWorkspace({
       workspaceId: 'workspace',
@@ -205,6 +211,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     const service = new TelegramWorkspaceFullSyncService(
       prisma as never,
       moduleRef as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
     await service.syncWorkspace({
       workspaceId: 'workspace-1',
@@ -251,6 +258,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     const service = new TelegramWorkspaceFullSyncService(
       prisma as never,
       moduleRef as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
     const selection = {
       syncIncludePublicInfo: false,
@@ -287,6 +295,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     const service = new TelegramWorkspaceFullSyncService(
       {} as never,
       {} as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
     await expect(
       service.syncWorkspace({
@@ -317,6 +326,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     const service = new TelegramWorkspaceFullSyncService(
       prisma as never,
       {} as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
 
     await expect(
@@ -362,6 +372,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     const service = new TelegramWorkspaceFullSyncService(
       prisma as never,
       moduleRef as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
 
     const result = await service.syncWorkspace({
@@ -415,6 +426,7 @@ describe('TelegramWorkspaceFullSyncService', () => {
     const service = new TelegramWorkspaceFullSyncService(
       prisma as never,
       moduleRef as never,
+      { recover: jest.fn().mockResolvedValue(undefined) } as never,
     );
     const onProgress = jest.fn();
 
@@ -462,4 +474,49 @@ describe('TelegramWorkspaceFullSyncService', () => {
       1,
     );
   });
+});
+
+it('recovers a channel without any source before scheduled selection, without opening the account UI', async () => {
+  let linked = false;
+  const syncNow = jest.fn().mockResolvedValue({ status: 'success' });
+  const account = { id: 'owner', sessionEncrypted: 'x', sessionIv: 'x', sessionAuthTag: 'x' };
+  const prisma = {
+    workspace: { findUniqueOrThrow: async () => ({ name: 'Test' }) },
+    workspaceMember: { findFirst: async () => ({ userId: 'actor' }) },
+    telegramUserAccountIntegration: {
+      count: async () => 2,
+      findMany: jest.fn().mockResolvedValue([{ id: 'deferred' }, { id: 'owner' }]),
+      findFirst: jest.fn().mockResolvedValue(account),
+    },
+    telegramChannel: {
+      count: async () => 1,
+      findMany: jest.fn(async ({ where }) => {
+        if (where.adminLinks?.some) return linked ? [channel('lost', 'Lost')] : [];
+        return [{ id: 'lost', telegramChatId: '524' }];
+      }),
+    },
+    telegramChannelAdminLink: { createMany: jest.fn(() => { linked = true; }) },
+    telegramChannelSourceAccess: { updateMany: jest.fn() },
+    $transaction: jest.fn(async (run) => run(prisma)),
+  };
+  const catalog = new TelegramSourceAccessService(prisma as never);
+  const write = jest.spyOn(catalog, 'upsertAccess').mockResolvedValue({} as never);
+  const scan = jest.fn().mockResolvedValue({ complete: true, channels: [{ id: '-100524', isCreator: true }] });
+  const budget = new InviteLinkDiscoveryBudget();
+  budget.recordFloodWait('deferred', new Error('FLOOD_WAIT_60'));
+  const recovery = new TelegramChannelRoleRecovery(prisma as never, { decrypt: () => 'fixture' } as never,
+    { getAdminChannelsWithProfile: scan } as never, catalog, budget);
+  const service = new TelegramWorkspaceFullSyncService(prisma as never, {
+    registerRequestByContextId: jest.fn(), resolve: async () => ({ syncNow }),
+  } as never, recovery);
+  await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK' } });
+  await recovery.recover('w');
+  expect(scan).toHaveBeenCalledTimes(1);
+  expect(prisma.telegramUserAccountIntegration.findFirst).toHaveBeenCalledWith({
+    where: expect.objectContaining({ workspaceId: 'w', id: 'owner', mtprotoPublishingEnabled: false }),
+  });
+  expect(write).toHaveBeenCalledWith(expect.objectContaining({
+    workspaceId: 'w', channelId: 'lost', sourceId: 'owner', role: 'OWNER',
+  }), prisma, expect.any(Date));
+  expect(syncNow).toHaveBeenCalledWith('actor', 'lost', { saveSelection: false });
 });

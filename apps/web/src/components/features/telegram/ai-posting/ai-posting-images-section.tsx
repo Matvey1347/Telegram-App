@@ -34,6 +34,8 @@ export function AiPostingImagesSection({
   watermarkY = 100,
   watermarkGlass = true,
   onWatermarkGlass,
+  watermarkLook = "auto",
+  onWatermarkLook,
   onWatermarkPosition,
   onMode,
   onPreferences,
@@ -58,6 +60,8 @@ export function AiPostingImagesSection({
   watermarkY?: number;
   watermarkGlass?: boolean;
   onWatermarkGlass?: (value: boolean) => void;
+  watermarkLook?: string;
+  onWatermarkLook?: (value: string) => void;
   onWatermarkPosition?: (x: number, y: number) => void;
   onMode: (value: string) => void;
   onPreferences: (value: AiPostingMediaPreference[]) => void;
@@ -150,6 +154,20 @@ export function AiPostingImagesSection({
             description="Прозрачное стеклянное оформление знака, как кнопки в iOS"
             className="col-span-2 min-h-12 min-w-0 px-3 py-1.5 text-sm"
           />
+          {watermarkGlass ? (
+            <div className="col-span-2"><FormField label="Вид знака в стекле">
+              <CustomSelect
+                value={watermarkLook}
+                onChange={(value) => onWatermarkLook?.(value)}
+                options={[
+                  { value: "auto", label: "Авто: подстраивается под фото" },
+                  { value: "light", label: "Всегда светлый знак (для аватара, который сливается с фоном)" },
+                  { value: "glass", label: "Стеклянный шар: рисунок внутри прозрачного стекла, свои цвета" },
+                  { value: "badge", label: "Аватар на весь круг, стекло сверху" },
+                ]}
+              />
+            </FormField></div>
+          ) : null}
           {(["X", "Y"] as const).map((axis) => (
             <label key={axis} className="space-y-1 text-sm">
               <span>{axis} (%)</span>

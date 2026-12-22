@@ -80,6 +80,25 @@ export class AccountsService {
       balances.map(({ balance }, index) => ({ amount: String(balance), currency: accounts[index].currency })),
     ) : undefined;
 
+    // One rate graph per page, loaded on the first real (cross-currency) conversion.
+    let rateSource:
+      | ReturnType<CurrencyConversionService['prepareRateSource']>
+      | undefined;
+    const convertWithPageRates = async (
+      amount: number,
+      from: string,
+      to: string,
+    ) => {
+      if (amount === 0 || from.toUpperCase() === to.toUpperCase())
+        return amount;
+      rateSource ??= this.conversionService.prepareRateSource(
+        workspaceId,
+        undefined,
+        { refreshMissing: false },
+      );
+      return (await rateSource).convertCurrency(amount, from, to);
+    };
+
     return Promise.all(
       accounts.map(async (account, index) => {
         const { balance, transactionStats } = balances[index];
@@ -89,13 +108,14 @@ export class AccountsService {
             ? workspace.primaryCurrency
             : workspace.secondaryCurrency;
         const convertedBalance = displayBalance
-          ? displayBalance.rateUnavailable ? null : Number(displayBalance.amount)
-          : await this.conversionService.convertCurrency(
-          balance,
-          account.currency,
-          convertedCurrency,
-          workspaceId,
-        );
+          ? displayBalance.rateUnavailable
+            ? null
+            : Number(displayBalance.amount)
+          : await convertWithPageRates(
+              balance,
+              account.currency,
+              convertedCurrency,
+            );
 
         return {
           ...account,
@@ -120,38 +140,42 @@ export class AccountsService {
   }
 
   private async readLedger(workspaceId: string, accountIds: string[]) {
+    // One RepeatableRead snapshot: a transfer committed between the three reads
+    // must not show up in only one of them.
     const [transactions, outgoingTransfers, incomingTransfers] =
-      await Promise.all([
-        this.prisma.transaction.groupBy({
-          by: ['accountId', 'type'],
-          where: {
-            workspaceId,
-            deletedAt: null,
-            accountId: { in: accountIds },
-          },
-          _sum: { amount: true },
-          _count: { _all: true },
-        }),
-        this.prisma.transfer.groupBy({
-          by: ['fromAccountId'],
-          where: {
-            workspaceId,
-            deletedAt: null,
-            fromAccountId: { in: accountIds },
-          },
-          _sum: { fromAmount: true },
-        }),
-        this.prisma.transfer.groupBy({
-          by: ['toAccountId'],
-          where: {
-            workspaceId,
-            deletedAt: null,
-            toAccountId: { in: accountIds },
-          },
-          _sum: { toAmount: true },
-        }),
-      ]);
-
+      await this.prisma.$transaction(
+        async (tx) => [
+          await tx.transaction.groupBy({
+            by: ['accountId', 'type'],
+            where: {
+              workspaceId,
+              deletedAt: null,
+              accountId: { in: accountIds },
+            },
+            _sum: { amount: true },
+            _count: { _all: true },
+          }),
+          await tx.transfer.groupBy({
+            by: ['fromAccountId'],
+            where: {
+              workspaceId,
+              deletedAt: null,
+              fromAccountId: { in: accountIds },
+            },
+            _sum: { fromAmount: true },
+          }),
+          await tx.transfer.groupBy({
+            by: ['toAccountId'],
+            where: {
+              workspaceId,
+              deletedAt: null,
+              toAccountId: { in: accountIds },
+            },
+            _sum: { toAmount: true },
+          }),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
 
     const byType = new Map(transactions.map((row) => [`${row.accountId}:${row.type}`, row]));
     const outgoing = new Map(outgoingTransfers.map((row) => [row.fromAccountId, dec(row._sum.fromAmount)]));
@@ -470,10 +494,40 @@ export class AccountsService {
       );
     }
     const resolvedExchangeRateToPrimary = exchangeRateToPrimary ?? 1;
-    const currencyChanged = finalCurrency !== account.currency;
     const checksCurrency = dto.currency !== undefined || initialBalance > 0;
     const updated = await this.prisma.$transaction(
       async (tx) => {
+        if (dto.currency !== undefined) {
+          // Row lock: concurrent postings take FOR SHARE on this row, so they
+          // either land before this check or wait and then see the new currency.
+          const [locked] = await tx.$queryRaw<
+            { currency: string; initialBalance: Prisma.Decimal | null }[]
+          >`SELECT "currency", "initialBalance" FROM "Account" WHERE "id" = ${id} FOR UPDATE`;
+          // Compare with the locked row, not the pre-transaction read.
+          const hasHistory =
+            locked?.currency !== finalCurrency &&
+            (Number(locked?.initialBalance ?? 0) !== 0 ||
+            (await tx.transaction.findFirst({
+              where: { workspaceId, accountId: id },
+              select: { id: true },
+            })) ||
+            (await tx.transfer.findFirst({
+              where: {
+                workspaceId,
+                OR: [{ fromAccountId: id }, { toAccountId: id }],
+              },
+              select: { id: true },
+            })) ||
+            (await tx.telegramAdSalePayment.findFirst({
+              where: { workspaceId, accountId: id },
+              select: { id: true },
+            })));
+          if (hasHistory) {
+            throw new BadRequestException(
+              'Cannot change the currency of an account with movement history',
+            );
+          }
+        }
         if (checksCurrency) {
           const current = await tx.account.findFirst({
             where: { id, workspaceId, deletedAt: null },
@@ -490,17 +544,6 @@ export class AccountsService {
               'Account changed before financial update; reload and retry',
             );
           }
-        }
-        if (
-          currencyChanged &&
-          (await tx.telegramAdSalePayment.findFirst({
-            where: { workspaceId, accountId: id },
-            select: { id: true },
-          }))
-        ) {
-          throw new BadRequestException(
-            'Cannot change the currency of an account with advertising payment history',
-          );
         }
         const next = await tx.account.update({
           where: { id },
@@ -564,7 +607,9 @@ export class AccountsService {
         }
         return next;
       },
-      checksCurrency
+      // A currency change runs READ COMMITTED: the row lock above must be
+      // followed by statements that see postings committed while it waited.
+      checksCurrency && dto.currency === undefined
         ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
         : undefined,
     );

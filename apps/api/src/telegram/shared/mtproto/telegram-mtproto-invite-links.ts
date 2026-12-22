@@ -100,6 +100,7 @@ export class TelegramMtprotoInviteLinks {
     onProgress?: InviteLinksProgressCallback,
     onInviteLinkLoaded?: InviteLinkLoadedCallback,
     createdFrom?: Date | null,
+    isCreator?: boolean,
   ): Promise<TelegramInviteLinksResult> {
     const warnings: string[] = [];
     const channelTelegramId =
@@ -460,8 +461,9 @@ export class TelegramMtprotoInviteLinks {
 
     const limitedToAdmin =
       entity instanceof Api.Channel &&
-      !entity.creator &&
-      Boolean(entity.adminRights);
+      (isCreator === undefined
+        ? !entity.creator && Boolean(entity.adminRights)
+        : !isCreator);
     return {
       pendingJoinRequestsCount: await livePending(
         client,
@@ -512,6 +514,7 @@ export class TelegramMtprotoInviteLinks {
         params.onProgress,
         undefined,
         params.createdFrom ?? null,
+        resolved?.channel.isCreator,
       );
     } finally {
       await this.context.closeClient(client);

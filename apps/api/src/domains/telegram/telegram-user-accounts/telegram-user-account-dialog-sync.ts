@@ -1,3 +1,4 @@
+import { waitTelegramOperationWithTimeout } from '@api/telegram/shared/mtproto/telegram-publication-deadline';
 import { runBounded } from '@api/common/run-bounded';
 import { NotFoundException } from '@nestjs/common';
 import { TelegramSourceType, TelegramUserAccountStatus } from '@prisma/client';
@@ -21,6 +22,7 @@ type AccountDialogSyncDependencies = {
   encryptionService: TokenEncryptionService;
   sourceAccessService: TelegramSourceAccessService;
   avatarEmojis?: ChannelAvatarEmojiProcessorService;
+  recoveryOnly?: boolean;
 };
 
 async function notifyProgress(
@@ -42,7 +44,17 @@ export async function syncTelegramUserAccountDialogs(
 ) {
   const account =
     await dependencies.prisma.telegramUserAccountIntegration.findFirst({
-      where: { id, workspaceId, isActive: true },
+      where: {
+        id,
+        workspaceId,
+        isActive: true,
+        ...(dependencies.recoveryOnly
+          ? {
+              status: TelegramUserAccountStatus.connected,
+              mtprotoPublishingEnabled: false,
+            }
+          : {}),
+      },
     });
   if (!account) throw new NotFoundException('Telegram user account not found');
   if (
@@ -60,16 +72,26 @@ export async function syncTelegramUserAccountDialogs(
     'Loading admin channels from Telegram',
   );
   const observedAt = new Date();
-  const { channels, profile, complete } =
-    await dependencies.mtprotoClient.getAdminChannelsWithProfile(
-      decryptTelegramMtprotoCredentials(dependencies.encryptionService, {
-        ...account,
-        sessionEncrypted: account.sessionEncrypted,
-        sessionIv: account.sessionIv,
-        sessionAuthTag: account.sessionAuthTag,
-      }),
-      { includeChannelPhotos: !managedChannelIds },
-    );
+  const read = dependencies.mtprotoClient.getAdminChannelsWithProfile(
+    decryptTelegramMtprotoCredentials(dependencies.encryptionService, {
+      ...account,
+      sessionEncrypted: account.sessionEncrypted,
+      sessionIv: account.sessionIv,
+      sessionAuthTag: account.sessionAuthTag,
+    }),
+    managedChannelIds
+      ? { includeChannelPhotos: false, includeProfile: false }
+      : { includeChannelPhotos: true },
+  );
+
+  // Stop waiting before any writes. Never abort a shared transport for discovery.
+  const { channels, profile, complete } = dependencies.recoveryOnly
+    ? await waitTelegramOperationWithTimeout(
+        read,
+        30_000,
+        'Channel role recovery',
+      )
+    : await read;
 
   await notifyProgress(
     onProgress,
@@ -83,8 +105,24 @@ export async function syncTelegramUserAccountDialogs(
       isActive: true,
       ...(managedChannelIds ? { id: { in: [...managedChannelIds] } } : {}),
     },
-    select: { id: true, username: true, telegramChatId: true },
+    select: {
+      id: true,
+      username: true,
+      telegramChatId: true,
+      sourceAccesses: {
+        where: {
+          workspaceId,
+          sourceId: account.id,
+          sourceType: TelegramSourceType.MTPROTO,
+        },
+        select: { role: true, canViewStats: true },
+      },
+    },
   });
+  // Dialogs contain admin rights, but only ChannelFull confirms stats visibility.
+  const priorById = new Map(
+    workspaceChannels.map((row) => [row.id, row.sourceAccesses?.[0]]),
+  );
   const channelByUsername = new Map(
     workspaceChannels
       .filter(
@@ -143,7 +181,7 @@ export async function syncTelegramUserAccountDialogs(
 
   await notifyProgress(onProgress, 3, 3, 'Saving channel access links');
   await dependencies.prisma.$transaction(async (tx) => {
-    if (!managedChannelIds)
+    if (!managedChannelIds && profile)
       await tx.telegramUserAccountIntegration.update({
         where: { id: account.id },
         data: {
@@ -166,7 +204,7 @@ export async function syncTelegramUserAccountDialogs(
         },
       });
     const matchedIds = matchedChannels.map(({ id }) => id);
-    if (complete) {
+    if (complete && !dependencies.recoveryOnly) {
       await tx.telegramChannelAdminLink.deleteMany({
         where: {
           workspaceId,
@@ -177,17 +215,35 @@ export async function syncTelegramUserAccountDialogs(
           },
         },
       });
-      await tx.telegramChannelSourceAccess.deleteMany({
-        where: {
-          workspaceId,
-          sourceId: account.id,
-          sourceType: TelegramSourceType.MTPROTO,
-          channelId: {
-            notIn: matchedIds,
-            ...(managedChannelIds ? { in: [...managedChannelIds] } : {}),
-          },
+      const where = {
+        workspaceId,
+        sourceId: account.id,
+        sourceType: TelegramSourceType.MTPROTO,
+        channelId: {
+          notIn: matchedIds,
+          ...(managedChannelIds ? { in: [...managedChannelIds] } : {}),
         },
-      });
+      };
+      if (managedChannelIds) {
+        // A complete admin scan says nothing about ordinary membership.
+        await tx.telegramChannelSourceAccess.updateMany({
+          where: {
+            ...where,
+            OR: [
+              { lastCheckedAt: null },
+              { lastCheckedAt: { lt: observedAt } },
+            ],
+          },
+          data: {
+            role: 'UNKNOWN',
+            rawPermissions: { noAdminAccess: true },
+            ...dependencies.sourceAccessService.emptyPermissions(),
+            lastCheckedAt: observedAt,
+          },
+        });
+      } else {
+        await tx.telegramChannelSourceAccess.deleteMany({ where });
+      }
     }
     if (matchedIds.length) {
       await tx.telegramChannelAdminLink.createMany({
@@ -205,6 +261,13 @@ export async function syncTelegramUserAccountDialogs(
         dependencies.sourceAccessService,
         channel,
       );
+      const prior = priorById.get(channelId);
+      if (managedChannelIds) {
+        normalized.permissions.canViewStats =
+          prior?.role === normalized.role
+            ? prior.canViewStats
+            : Boolean(channel.isCreator);
+      }
       await dependencies.sourceAccessService.upsertAccess(
         {
           workspaceId,

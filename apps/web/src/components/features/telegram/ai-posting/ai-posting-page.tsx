@@ -77,8 +77,12 @@ type Config = {
   channelAvatarWatermarkSize: number;
   channelAvatarWatermarkOpacity: number;
   channelAvatarWatermarkGlass?: boolean;
+  channelAvatarWatermarkLook?: string;
   channelAvatarWatermarkX?: number;
   channelAvatarWatermarkY?: number;
+  autopilotStockTarget?: number;
+  autopilotStockOnly?: boolean;
+  autopilotCoverageDays?: number;
 };
 const initial: Config = {
   language: "",
@@ -101,6 +105,7 @@ const initial: Config = {
   channelAvatarWatermarkSize: 12,
   channelAvatarWatermarkOpacity: 100,
   channelAvatarWatermarkGlass: true,
+  channelAvatarWatermarkLook: "auto",
 };
 function comparableConfig(value?: Config): Config {
   const config = value ?? initial;
@@ -130,6 +135,7 @@ function comparableConfig(value?: Config): Config {
     channelAvatarWatermarkSize: config.channelAvatarWatermarkSize ?? 12,
     channelAvatarWatermarkOpacity: config.channelAvatarWatermarkOpacity ?? 100,
     channelAvatarWatermarkGlass: config.channelAvatarWatermarkGlass !== false,
+    channelAvatarWatermarkLook: config.channelAvatarWatermarkLook ?? "auto",
     channelAvatarWatermarkX: config.channelAvatarWatermarkX ?? 100,
     channelAvatarWatermarkY: config.channelAvatarWatermarkY ?? 100,
   };
@@ -143,7 +149,7 @@ export function isAiPostingConfigDirty(current?: Config, saved?: Config) {
 const key = telegramAiPostingKeys.settings;
 type SettingsResponse = {
   mediaPreferenceIcons?: Record<string, ResolvedEmoji>;
-  channel?: ChannelEndingSignatureSource & { photoUrl?: string | null };
+  channel?: ChannelEndingSignatureSource & { id: string; photoUrl?: string | null };
   configuration: Config;
   mode: "TEST" | "REVIEW";
   draftExpirationDays: number;
@@ -155,7 +161,7 @@ type SettingsResponse = {
 export function AiPostingPage({
   viewNavigation,
   channelId,
-  channelTitle,
+  channelTitle: selectedChannelTitle,
   captionLengthMax,
   messageLengthMax,
 }: {
@@ -208,6 +214,10 @@ export function AiPostingPage({
       (await api.get<SettingsResponse>(`/telegram-channels/${channelId}/ai-posting`)).data,
     enabled: Boolean(channelId),
   });
+  const settingsChannel = settings.data?.channel;
+  const channelTitle = settingsChannel?.id === channelId && typeof settingsChannel.title === "string"
+    ? settingsChannel.title.trim() || selectedChannelTitle
+    : selectedChannelTitle;
   const cachedChannelPhotoUrl =
     client
       .getQueryData<TelegramChannelSelectOption[]>(
@@ -219,8 +229,8 @@ export function AiPostingPage({
       ?.find((channel) => channel.id === channelId)?.photoUrl ?? null;
   const config = configs[channelId] ?? settings.data?.configuration ?? initial;
   const baseEnding = appendChannelEndingSignature("", {
+    ...settingsChannel,
     title: channelTitle,
-    ...settings.data?.channel,
   });
   const effectiveEnding = config.ending.trim() || baseEnding;
   const endingPreview =
@@ -336,11 +346,9 @@ export function AiPostingPage({
                   size: config.channelAvatarWatermarkSize ?? 12,
                   opacity: config.channelAvatarWatermarkOpacity ?? 100,
                   glass: config.channelAvatarWatermarkGlass !== false,
+                  look: config.channelAvatarWatermarkLook ?? "auto",
                   x: config.channelAvatarWatermarkX ?? 100,
                   y: config.channelAvatarWatermarkY ?? 100,
-                  legacySize: settings.data?.configuration.useChannelAvatarInMedia
-                    ? settings.data.configuration.channelAvatarWatermarkSize ?? 12
-                    : undefined,
                   onPositionChange: (x, y) => patch({
                     channelAvatarWatermarkX: x,
                     channelAvatarWatermarkY: y,
@@ -583,6 +591,8 @@ export function AiPostingPage({
                   watermarkSize={config.channelAvatarWatermarkSize ?? 12}
                   watermarkOpacity={config.channelAvatarWatermarkOpacity ?? 100}
                   watermarkGlass={config.channelAvatarWatermarkGlass !== false}
+                  watermarkLook={config.channelAvatarWatermarkLook ?? "auto"}
+                  onWatermarkLook={(channelAvatarWatermarkLook) => patch({ channelAvatarWatermarkLook })}
                   watermarkX={config.channelAvatarWatermarkX ?? 100}
                   watermarkY={config.channelAvatarWatermarkY ?? 100}
                   onWatermarkPosition={(x, y) => patch({

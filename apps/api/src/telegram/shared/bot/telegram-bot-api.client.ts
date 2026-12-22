@@ -503,13 +503,16 @@ export class TelegramBotApiClient {
       : undefined;
     const retry = payload.parameters?.retry_after;
     const rejection: TelegramBotApiRejection = {
-      explicitRejected: payload.ok === false && errorCode !== undefined,
+      explicitRejected:
+        payload.ok === false && status >= 400 && status < 500 && errorCode === status,
       errorCode,
       retryAfterSeconds:
         typeof retry === 'number' && Number.isFinite(retry) && retry >= 0
           ? retry
           : undefined,
     };
+    if (status >= 500)
+      return new TelegramBotApiError(description, 'TRANSIENT', rejection);
     const lower = description.toLowerCase();
     if (
       lower.includes('bot was blocked') ||
@@ -520,7 +523,6 @@ export class TelegramBotApiClient {
       return new TelegramBotApiError(description, 'BLOCKED', rejection);
     }
     if (
-      status >= 500 ||
       errorCode === 429 ||
       lower.includes('too many requests')
     ) {
@@ -529,7 +531,6 @@ export class TelegramBotApiClient {
     if (lower.includes('invalid') || lower.includes('unauthorized')) {
       return new TelegramBotApiError(description, 'PERMANENT', rejection);
     }
-    if (status >= 500) return new BadGatewayException(description);
     return new TelegramBotApiError(description, 'PERMANENT', rejection);
   }
 }
