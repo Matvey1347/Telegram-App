@@ -3,7 +3,7 @@ id: 9304
 title: Ad-sales сервис: CatalogFacade (STRUCT-06)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10350
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-06
