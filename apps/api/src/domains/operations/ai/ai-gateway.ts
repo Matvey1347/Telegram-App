@@ -89,8 +89,13 @@ export class AiGateway {
     const arrivedToday = request.operationId.startsWith(today());
     const route = await this.subscription?.route(request);
     if (!route) return this.run(request, beforeDispatch, fenceDispatch);
+    // The run can be stopped at any moment of a long wait, so it is asked again right before each send.
+    const stillWanted = async () => {
+      await beforeDispatch?.();
+      await request.heartbeat?.();
+    };
     const outcome = await this.subscription!.withTurn(route, request, async (turn) =>
-      this.run({ ...request, operationId: await this.settledId(request, request.operationId, arrivedToday) }, beforeDispatch, fenceDispatch, turn),
+      this.run({ ...request, operationId: await this.settledId(request, request.operationId, arrivedToday) }, stillWanted, fenceDispatch, { turn }),
     );
     const failed = outcome.replayed
       ? outcome.operation.status === 'FAILED'
@@ -100,8 +105,9 @@ export class AiGateway {
     // so a repeated request finds the same API operation instead of paying again.
     return this.run(
       { ...request, operationId: await this.settledId(request, fallbackOperationId(request.operationId), arrivedToday) },
-      beforeDispatch,
+      stillWanted,
       fenceDispatch,
+      {},
     );
   }
   /** A wait for the turn may cross midnight, and admission accepts only today's new ids. An id that
@@ -116,8 +122,11 @@ export class AiGateway {
     request: AiExecutionRequest,
     beforeDispatch?: () => Promise<void>,
     fenceDispatch?: AiProviderDispatch,
-    turn?: SubscriptionTurn,
+    /** Present when the subscription route took the request; without a turn it goes to the API.
+     * Such an answer is kept, so a repeat after a crash gets it instead of an empty success. */
+    routed?: { turn?: SubscriptionTurn },
   ): Promise<AiGatewayResult> {
+    const turn = routed?.turn;
     // A separate singleton enforces process-wide capacity across request-scoped callers.
     const release = this.pool.acquire();
     try {
@@ -131,7 +140,9 @@ export class AiGateway {
               admitted.operation,
               request.durableVersion,
             )
-          : undefined;
+          : routed
+            ? await this.settlement.readKeptResult(admitted.operation)
+            : undefined;
         return {
           operation: mapAiOperationView(admitted.operation),
           ...(result !== undefined ? { result } : {}),
@@ -203,7 +214,9 @@ export class AiGateway {
               outcome,
               request.durableVersion,
             )
-          : await this.settlement.settle(admitted.operation, outcome);
+          : routed
+            ? await this.settlement.settle(admitted.operation, outcome, undefined, true)
+            : await this.settlement.settle(admitted.operation, outcome);
       } catch {
         // Never re-run a provider after an uncertain database commit. Reservation stays held.
         throw new ServiceUnavailableException('AI_SETTLEMENT_UNCERTAIN');

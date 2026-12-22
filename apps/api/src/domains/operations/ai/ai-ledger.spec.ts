@@ -723,6 +723,56 @@ describe('ChatGPT subscription in the ledger', () => {
   });
 });
 
+describe('a repeat of a request that continued on the API', () => {
+  it.each([
+    ['text', 'TELEGRAM_POSTING_TEXT', { reply: 'paid text' }],
+    ['a picture', 'TELEGRAM_POSTING_IMAGE', { imageBase64: 'A'.repeat(200_000), contentType: 'image/jpeg' }],
+  ] as const)('returns the paid answer with %s without paying again', async (_name, category, result) => {
+    const h = harness();
+    Object.assign(h.config, h.registry.category(category), { enabled: true, dailyBudget: decimal('1'), monthlyBudget: decimal('1') });
+    h.workspace.dailyBudget = decimal('1');
+    const results = new Map<string, any>();
+    h.prisma.aiOperationResult = { create: async ({ data }: any) => void results.set(data.operationDbId, data), findUnique: async ({ where }: any) => results.get(where.operationDbId) ?? null };
+    h.prisma.aiOperation = { findFirst: async ({ where }: any) => h.operations.find((o) => where.operationId.in.includes(o.operationId)) ?? null };
+    const provider = {
+      execute: jest.fn(async (_input: string, config: { modelId: string }) => ({
+        generationStarted: true, errorCategory: null, providerModel: config.modelId, providerRequestId: null, result,
+        usage: { inputTokens: 100, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 10, reasoningTokens: 0, totalTokens: 110 },
+      })),
+    };
+    const subscription = {
+      route: async () => ({ connectionId: 'connection', account: 'account', fallbackToApi: true }),
+      withTurn: (_route: unknown, _request: unknown, work: (turn: unknown) => unknown) => work({ ready: false, reason: 'SUBSCRIPTION_LIMIT' }),
+      execute: jest.fn(async () => ({ usage: null, generationStarted: false, errorCategory: 'SUBSCRIPTION_LIMIT', providerModel: null, providerRequestId: null })),
+    };
+    const gateway = new AiGateway(
+      h.auth, h.admission, new AiLocalConcurrency(), provider as never, h.settlement,
+      { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never, subscription as never,
+    );
+    const request: AiExecutionRequest = {
+      ...h.request(), category, businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'MANUAL' },
+    };
+    const first = await gateway.execute(request);
+    expect(first).toMatchObject({ result, replayed: false, operation: { status: 'SUCCEEDED', provider: 'openai' } });
+    // The process died before the caller used the answer; the same request comes again.
+    const repeat = await gateway.execute(request);
+    expect(repeat).toMatchObject({ result, replayed: true, operation: { operationId: first.operation.operationId } });
+    expect(provider.execute).toHaveBeenCalledTimes(1);
+    expect(subscription.execute).toHaveBeenCalledTimes(1);
+  });
+  it.each([['an unsupported character', 'a\u0000b', 0], ['a failed write', 'text', 1]])('settles normally after %s', async (_name, reply, writes) => {
+    const h = harness();
+    h.prisma.aiOperationResult = { create: jest.fn().mockRejectedValue(new Error('storage')) };
+    const { operation } = await h.admission.admit(h.request());
+    await expect(h.settlement.settle(operation, {
+      generationStarted: true, errorCategory: null, providerModel: operation.model, providerRequestId: null, result: { reply },
+      usage: { inputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0, totalTokens: 2 },
+    }, undefined, true)).resolves.toMatchObject({ status: 'SUCCEEDED' });
+    expect(h.prisma.aiOperationResult.create).toHaveBeenCalledTimes(writes);
+  });
+});
+
 describe('AI gateway authorization and failure idempotency', () => {
   it('enforces workspace and sales permissions before admission, with Support isolated', async () => {
     const h = harness(),

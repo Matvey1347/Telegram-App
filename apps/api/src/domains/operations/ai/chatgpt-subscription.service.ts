@@ -21,7 +21,7 @@ import {
   subscriptionCliModel,
   subscriptionSupports,
 } from './chatgpt-subscription.models';
-import { runCodex, type CodexOutcome } from './codex-cli';
+import { codexHost, runCodex, type CodexOutcome } from './codex-cli';
 import { FairQueue } from './fair-queue';
 
 /** Longer than any run, so only a dead process loses its lease. */
@@ -52,6 +52,7 @@ export type SubscriptionTurn =
   | { ready: false; reason: SubscriptionReason };
 export type SubscriptionReason =
   | 'SUBSCRIPTION_LIMIT' | 'SUBSCRIPTION_AUTH' | 'SUBSCRIPTION_BUSY'
+  | 'SUBSCRIPTION_NOT_ISOLATED' | 'ABORTED'
   | 'SUBSCRIPTION_UNAVAILABLE' | 'SUBSCRIPTION_FAILED' | 'SUBSCRIPTION_OUTPUT_INVALID';
 
 /** Runs posting requests on the workspace's ChatGPT subscription, one at a time per account. */
@@ -83,24 +84,28 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
     return { connectionId: row.id, account: row.accountKey ?? row.id, fallbackToApi: row.fallbackToApi };
   }
 
-  /** Waits for the account's turn. A subscription that cannot work now is told apart without waiting. */
+  /** Waits for the account's turn. A subscription that cannot work now is told apart without waiting.
+   * Rejects with the heartbeat's own error when the generation run was stopped meanwhile. */
   async withTurn<T>(
     route: SubscriptionRoute,
     request: AiExecutionRequest,
     work: (turn: SubscriptionTurn) => Promise<T>,
   ): Promise<T> {
-    const known = await this.unusable(route.connectionId);
+    const known = codexHost.isolated() ? await this.unusable(route.connectionId) : 'SUBSCRIPTION_NOT_ISOLATED';
     if (known) return work({ ready: false, reason: known });
     const until = Date.now() + MAX_WAIT_MS;
     const gone = new AbortController();
     const signal = AbortSignal.any([gone.signal, this.shutdown.signal, ...(request.signal ? [request.signal] : [])]);
     // A long queue must not look like a dead generation run, and a stopped run must leave the queue.
     const beat = request.heartbeat
-      ? setInterval(() => void request.heartbeat!().catch(() => gone.abort()), HEARTBEAT_MS)
+      ? setInterval(() => void request.heartbeat!().catch((error: unknown) => gone.abort(error)), HEARTBEAT_MS)
       : undefined;
     try {
       for (let account = route.account; ;) {
-        const done = await this.takeTurn({ ...route, account }, request, until, signal, work);
+        const done = await this.takeTurn({ ...route, account }, request, until, signal, (turn) => {
+          if (!turn.ready && gone.signal.aborted) throw gone.signal.reason;
+          return work(!turn.ready && signal.aborted ? { ready: false, reason: 'ABORTED' } : turn);
+        });
         if (!(done instanceof AccountChanged)) return done;
         account = done.account;
       }

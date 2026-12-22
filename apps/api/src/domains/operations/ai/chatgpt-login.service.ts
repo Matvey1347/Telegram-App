@@ -11,7 +11,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { aiRecord } from './ai-pricing';
-import { CODEX_LOGIN_STORE, readCodexAuth, spawnCodex, withCodexHome } from './codex-cli';
+import { CODEX_LOGIN_STORE, codexHost, readCodexAuth, spawnCodex, withCodexHome } from './codex-cli';
 
 const LOGIN_MS = 15 * 60_000;
 const CODE_WAIT_MS = 20_000;
@@ -54,6 +54,7 @@ export class ChatgptLoginService implements OnModuleDestroy {
 
   async start(userId: string): Promise<AiSubscriptionLogin> {
     const workspaceId = await this.workspace(userId);
+    if (!codexHost.isolated()) throw new ServiceUnavailableException('AI_SUBSCRIPTION_ISOLATION_UNAVAILABLE');
     const current = this.logins.get(workspaceId);
     if (current?.status === 'WAITING' && current.code) return publicLogin(current);
     current?.cancel();

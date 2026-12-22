@@ -11,7 +11,6 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { aiRecord } from './ai-pricing';
 import type { AiProviderDispatch } from './ai-provider';
@@ -55,23 +54,25 @@ export type CodexOutcome = {
   picture: Buffer | null;
 };
 
-const asRoot = () => process.getuid?.() === 0;
-const homesRoot = () =>
-  asRoot() ? '/var/lib/nexeloq-codex' : join(homedir(), '.cache', 'nexeloq-codex');
+/** What isolation needs from the machine. Only root can give every run its own user. */
+export const codexHost = {
+  homes: '/var/lib/nexeloq-codex',
+  isolated: () => process.getuid?.() === 0,
+  chown,
+};
 
-/** A private folder for one CLI run. It holds the login, so it is always removed afterwards. */
+/** A private folder and user for one CLI run. It holds the login, so it is always removed afterwards.
+ * Without a separate user another workspace's run could read that login, so nothing starts. */
 export async function withCodexHome<T>(work: (home: string) => Promise<T>): Promise<T> {
-  const root = homesRoot();
+  if (!codexHost.isolated()) throw new Error('CODEX_ISOLATION_UNAVAILABLE');
+  const root = codexHost.homes;
   await mkdir(root, { recursive: true, mode: 0o711 });
   await sweep(root);
   const { home, uid } = await reserveHome(root);
   try {
     await chmod(home, 0o700);
-    // Only root can switch users: a developer's machine runs the CLI as the developer.
-    if (asRoot()) {
-      homeUids.set(home, uid);
-      await chown(home, uid, uid);
-    }
+    await codexHost.chown(home, uid, uid);
+    homeUids.set(home, uid);
     return await work(home);
   } finally {
     homeUids.delete(home);
@@ -107,16 +108,21 @@ async function sweep(root: string) {
 export async function writeCodexFile(home: string, name: string, data: string | Buffer) {
   const path = join(home, name);
   await writeFile(path, data, { mode: 0o600 });
-  const uid = homeUids.get(home);
-  if (uid !== undefined) await chown(path, uid, uid);
+  const uid = runUid(home);
+  await codexHost.chown(path, uid, uid);
   return path;
+}
+function runUid(home: string) {
+  const uid = homeUids.get(home);
+  if (uid === undefined) throw new Error('CODEX_ISOLATION_UNAVAILABLE');
+  return uid;
 }
 export const readCodexAuth = (home: string) =>
   readFile(join(home, 'auth.json'), 'utf8').catch(() => null);
 
 /** Starts the CLI at once, as an unprivileged user with an empty environment: no server secret reaches it. */
 export function spawnCodex(cli: CodexBinary, home: string, args: string[]) {
-  const uid = homeUids.get(home);
+  const uid = runUid(home);
   const child = spawn(cli.binary, args, {
     cwd: home,
     detached: true,
@@ -128,7 +134,8 @@ export function spawnCodex(cli: CodexBinary, home: string, args: string[]) {
       TMPDIR: home,
       LANG: 'C.UTF-8',
     } as unknown as NodeJS.ProcessEnv,
-    ...(uid !== undefined ? { uid, gid: uid } : {}),
+    uid,
+    gid: uid,
   });
   child.stdin.on('error', () => undefined);
   return {

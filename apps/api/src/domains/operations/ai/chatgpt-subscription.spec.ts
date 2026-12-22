@@ -12,6 +12,7 @@ import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiModelRegistry } from './ai-model-registry';
 import { ChatgptLoginService, chatgptAccountHint, chatgptAccountKey, readDeviceCode } from './chatgpt-login.service';
 import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
+import { codexHost, withCodexHome } from './codex-cli';
 import { FairQueue } from './fair-queue';
 
 const encryption = new TokenEncryptionService(
@@ -26,7 +27,11 @@ type Row = Record<string, any>;
 const ID = '2026-01-01:0f8fad5b-d9cb-469f-a165-70867728950e';
 jest.mock('node:child_process', () => {
   const actual = jest.requireActual('node:child_process');
-  return { ...actual, spawn: jest.fn(actual.spawn) };
+  // Switching users needs root, so the ordered user is only recorded here.
+  return {
+    ...actual,
+    spawn: jest.fn((command, args, { uid: _uid, gid: _gid, ...options }) => actual.spawn(command, args, options)),
+  };
 });
 
 function database(row: Row | null) {
@@ -108,12 +113,17 @@ ${scenario}`);
     );
     return { outcome, prisma, service, route };
   };
+  const host = { ...codexHost };
+  const chown = jest.fn().mockResolvedValue(undefined);
   beforeEach(() => {
+    Object.assign(codexHost, { homes: join(folder, 'homes'), isolated: () => true, chown });
+    chown.mockClear();
     cliPath = binary;
     process.env.SOME_SERVER_SECRET = 'server-secret';
     rmSync(report, { force: true });
   });
   afterAll(() => {
+    Object.assign(codexHost, host);
     delete process.env.SOME_SERVER_SECRET;
     rmSync(folder, { recursive: true, force: true });
   });
@@ -133,6 +143,50 @@ ${scenario}`);
       expect(args).toContain(feature);
     expect(files).toEqual(expect.arrayContaining(['auth.json', 'instructions.md', 'schema.json']));
     expect(existsSync(home)).toBe(false);
+  });
+
+  it('gives the run and its login a user of their own', async () => {
+    cli(`done('{"reply":"ok"}');`);
+    const spawned = jest.mocked(spawn).mockClear();
+    await run(connection(), request());
+    const { home } = seen();
+    const uid = Number(home.split('run-').pop());
+    expect(uid).toBeGreaterThanOrEqual(20_000);
+    expect(spawned.mock.calls[0][2]).toMatchObject({ uid, gid: uid });
+    expect(chown).toHaveBeenCalledWith(home, uid, uid);
+    expect(chown).toHaveBeenCalledWith(join(home, 'auth.json'), uid, uid);
+  });
+
+  it('refuses to run or sign in when the server cannot separate users', async () => {
+    cli(`done('{"reply":"ok"}');`);
+    codexHost.isolated = () => false;
+    const spawned = jest.mocked(spawn).mockClear();
+    const { outcome, prisma } = await run(connection(), request());
+    expect(outcome).toMatchObject({ errorCategory: 'SUBSCRIPTION_NOT_ISOLATED', generationStarted: false });
+    expect(prisma.taken).toEqual([]);
+    const work = jest.fn();
+    await expect(withCodexHome(work)).rejects.toThrow('CODEX_ISOLATION_UNAVAILABLE');
+    const login = new ChatgptLoginService(
+      prisma as never, { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never, encryption, deployment,
+    );
+    await expect(login.start('user')).rejects.toThrow('AI_SUBSCRIPTION_ISOLATION_UNAVAILABLE');
+    expect(work).not.toHaveBeenCalled();
+    expect(spawned).not.toHaveBeenCalled();
+  });
+
+  it('refuses to run when the user could not be switched', async () => {
+    cli(`done('{"reply":"ok"}');`);
+    chown.mockRejectedValueOnce(new Error('EPERM'));
+    const spawned = jest.mocked(spawn).mockClear();
+    const { outcome } = await run(connection(), request());
+    expect(outcome).toMatchObject({ errorCategory: 'SUBSCRIPTION_UNAVAILABLE', generationStarted: false });
+    expect(spawned).not.toHaveBeenCalled();
+  });
+
+  it('requires root on a real server', () => {
+    const getuid = jest.spyOn(process, 'getuid');
+    expect([0, 1000].map((uid) => { getuid.mockReturnValue(uid); return host.isolated(); })).toEqual([true, false]);
+    getuid.mockRestore();
   });
 
   it('returns the drawn picture in the ordered size', async () => {
@@ -271,13 +325,34 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     await new Promise((resolve) => setTimeout(resolve, 20));
     jest.useFakeTimers();
     const heartbeat = jest.fn().mockRejectedValue(new Error('stopped'));
-    const second = service.withTurn({ ...route, connectionId: 'other' }, request({ heartbeat }), (turn) => Promise.resolve(turn));
+    const work = jest.fn();
+    const second = expect(service.withTurn({ ...route, connectionId: 'other' }, request({ heartbeat }), work)).rejects.toThrow('stopped');
     await jest.advanceTimersByTimeAsync(60_000);
-    await expect(second).resolves.toEqual({ ready: false, reason: 'SUBSCRIPTION_BUSY' });
+    await second;
+    expect(work).not.toHaveBeenCalled();
     jest.useRealTimers();
     finish();
     await first;
     expect(heartbeat).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a request that waits for an account held by another process, and says so on shutdown', async () => {
+    const prisma = database(connection());
+    prisma.held.set('account', 'other-process');
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service.route(request()))!;
+    jest.useFakeTimers();
+    const work = jest.fn();
+    const stopped = expect(service.withTurn(route, request({ heartbeat: () => Promise.reject(new Error('stopped')) }), work)).rejects.toThrow('stopped');
+    await jest.advanceTimersByTimeAsync(63_000);
+    await stopped;
+    expect(work).not.toHaveBeenCalled();
+    // ABORTED is the one failure that never continues on the paid API.
+    const closing = expect(service.withTurn(route, request(), (turn) => Promise.resolve(turn))).resolves.toEqual({ ready: false, reason: 'ABORTED' });
+    service.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(3_000);
+    await closing;
+    jest.useRealTimers();
   });
 
   it('takes only the posting work it is allowed to', async () => {
@@ -311,7 +386,7 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
         gateway: new AiGateway(
           { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never,
           { admit, existingId: (_ws: string, ids: string[]) => Promise.resolve(ids.find((id) => stored.includes(id)) ?? null) } as never, new AiLocalConcurrency(), provider as never,
-          { settle: (operation: unknown) => Promise.resolve(operation) } as never,
+          { settle: (operation: unknown) => Promise.resolve(operation), readKeptResult: () => Promise.resolve(undefined) } as never,
           { resolve: jest.fn().mockResolvedValue({ key: 'server', connection: null }) } as never,
           service as never,
         ),
@@ -350,6 +425,14 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
       } finally {
         jest.useRealTimers();
       }
+    });
+    it('sends nothing to the API when the run was stopped during the failed attempt', async () => {
+      const h = gateway(true);
+      const stopped = new Error('stopped');
+      const heartbeat = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValue(stopped);
+      await expect(h.gateway.execute(request({ operationId: TODAY, heartbeat }))).rejects.toBe(stopped);
+      expect(h.service.execute).toHaveBeenCalledTimes(1);
+      expect(h.provider.execute).not.toHaveBeenCalled();
     });
     it('does not fall back when the generation itself was stopped', async () => {
       const h = gateway(true);
