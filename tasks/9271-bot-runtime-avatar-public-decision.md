@@ -3,7 +3,7 @@ id: 9271
 title: Доступ к аватару бота только для участников его workspace
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 6
 depends: []
 links: аудит 2026-12-20: docs/audits/2026-12-20-tenant-isolation-tenant-bots.md; PR #1205
@@ -24,3 +24,5 @@ PR #1205 влит в main (9dc4b3dee). На изолированной PostgreSQ
 ## Проверка после деплоя
 
 В Nexeloq Test проверить отображение аватара бота в приложении и отказ по прямой ссылке без авторизации. Проверить заголовок Cache-Control в авторизованном ответе.
+
+проверено: 2026-12-22 07:55 UTC, версия a3dade27b83d7db4b565617cb7eaedb8233ea1e1 (API), 8cdd58e348c612703552b1d34eb882f52fbe9fbd (web). Workspace Test, Test Agent: временно подключён dev-бот (ZZ-9271-2026-12-22, среда LOCAL, без webhook). Прямая ссылка на аватар без авторизации и с неверным токеном — 401, с чужим workspace в заголовке — 403, участнику Test — 200 (JPEG) с Cache-Control private, no-store. В приложении на /telegram-bots аватар отобразился. Интеграция cmxyeraxk00450cp328ww7d97 (runtime cmxyerb8100460cp3optj8y39) удалена, аватар отвечает 404, ботов в Test нет. Отказ 404 для аватара из другого реального workspace на проде не проверялся (покрыт локальной приёмкой).
