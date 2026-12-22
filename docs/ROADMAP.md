@@ -433,7 +433,7 @@
 | 9304 | Nexeloq | 2 | Ad-sales сервис: CatalogFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | — |
 | 9305 | Nexeloq | 2 | Ad-sales сервис: AnalyticsFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | 9304 |
 | 9306 | Nexeloq | 2 | CRM контракт: analytics types (STRUCT-07) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-07 | — |
-| 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
+| 9307 | Nexeloq | 2 | CRM контракт: message types (STRUCT-07) | в работе | docs/audits/2026-12-20-structure.md STRUCT-07 | 9306 |
 | 9308 | Nexeloq | 2 | Ad campaigns типы: analytics (STRUCT-12) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-12 | — |
 | 9309 | Nexeloq | 2 | Telegram channels типы: sync (STRUCT-16) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-16 | — |
 | 9310 | Nexeloq | 2 | Telegram channels типы: import (STRUCT-16) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-16 | 9309 |
