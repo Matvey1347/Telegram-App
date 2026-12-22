@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 import type { ConsumerFinanceDebt } from "@telegram-system/shared";
-import { Button, ErrorState, FormField, LoadingState, Modal, Select } from "@consumer-finance/web/components/ui";
+import {
+  Button,
+  ErrorState,
+  FormField,
+  LoadingState,
+  Modal,
+  Select,
+} from "@consumer-finance/web/components/ui";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeDebtsCopy } from "@consumer-finance/web/components/i18n/debts";
 
@@ -53,12 +60,21 @@ export function FinanceDebtCreateModal({
       title={t.addDebt}
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="cancel" disabled={retryingSettlement} onClick={onClose}>
+          <Button
+            variant="cancel"
+            disabled={retryingSettlement}
+            onClick={onClose}
+          >
             {t.cancel}
           </Button>
           <Button
             loading={retryingSettlement}
-            disabled={retryingSettlement || (mode === "SETTLE" && !pendingSettlement && (!selectedDebt || loadError))}
+            disabled={
+              retryingSettlement ||
+              (mode === "SETTLE" &&
+                !pendingSettlement &&
+                (!selectedDebt || loadError))
+            }
             onClick={() => {
               if (pendingSettlement) onRetrySettlement();
               else if (mode === "NEW") onCreateNew();
@@ -66,8 +82,12 @@ export function FinanceDebtCreateModal({
             }}
           >
             {pendingSettlement
-              ? retryingSettlement ? t.saving : t.retrySettlement
-              : mode === "NEW" ? t.continueToDebt : t.createTransaction}
+              ? retryingSettlement
+                ? t.saving
+                : t.retrySettlement
+              : mode === "NEW"
+                ? t.continueToDebt
+                : t.createTransaction}
           </Button>
         </div>
       }
@@ -100,7 +120,15 @@ export function FinanceDebtCreateModal({
               >
                 <option value="">{t.chooseDebt}</option>
                 {debts.map((debt) => (
-                  <option key={debt.id} value={debt.id} data-icon-emoji={debt.iconPresentation?.type === "unicode" ? debt.iconPresentation.value : "🤝"}>
+                  <option
+                    key={debt.id}
+                    value={debt.id}
+                    data-icon-emoji={
+                      debt.iconPresentation?.type === "unicode"
+                        ? debt.iconPresentation.value
+                        : "🤝"
+                    }
+                  >
                     {debt.name} · {debt.amount} {debt.currency}
                   </option>
                 ))}
@@ -110,7 +138,8 @@ export function FinanceDebtCreateModal({
               <>
                 <ErrorState text={t.pendingSettlement} />
                 <p className="text-sm text-neutral-300">
-                  {pendingSettlement.amount} · {pendingSettlement.settlementDate}
+                  {pendingSettlement.amount} ·{" "}
+                  {pendingSettlement.settlementDate}
                 </p>
               </>
             ) : loading ? (
@@ -124,7 +153,11 @@ export function FinanceDebtCreateModal({
               <p className="text-sm text-neutral-400">{t.noOpenDebts}</p>
             ) : null}
             {onLoadMore && !pendingSettlement ? (
-              <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
+              <Button
+                variant="secondary"
+                disabled={loadingMore}
+                onClick={onLoadMore}
+              >
                 {loadingMore ? t.loading : t.loadMore}
               </Button>
             ) : null}
