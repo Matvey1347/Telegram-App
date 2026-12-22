@@ -239,6 +239,14 @@ integration('Transfers with real PostgreSQL', () => {
       expect(await count()).toBe(1);
     });
 
+    it('a used key with a different body is 409 even if its account is gone', async () => {
+      const idempotencyKey = `key-${randomUUID()}`;
+      await create(body({ idempotencyKey }));
+      await expect(
+        create(body({ idempotencyKey, fromAccountId: 'missing' })),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
     it('identical transfers with different keys are both created', async () => {
       await create(body({ idempotencyKey: `key-${randomUUID()}` }));
       await create(body({ idempotencyKey: `key-${randomUUID()}` }));

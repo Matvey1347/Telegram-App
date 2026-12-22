@@ -281,15 +281,6 @@ export class TransfersService {
         userId,
         dto.assignedMemberId,
       );
-    const [from, to] = await Promise.all([
-      this.prisma.account.findFirst({
-        where: { id: dto.fromAccountId, workspaceId },
-      }),
-      this.prisma.account.findFirst({
-        where: { id: dto.toAccountId, workspaceId },
-      }),
-    ]);
-    if (!from || !to) throw new NotFoundException('Account not found');
     const transferDate = new Date(dto.date);
     const key = dto.idempotencyKey;
     const hash = this.requestHash(dto, transferDate, assignedMemberId);
@@ -311,6 +302,15 @@ export class TransfersService {
       const existing = await replay();
       if (existing) return existing;
     }
+    const [from, to] = await Promise.all([
+      this.prisma.account.findFirst({
+        where: { id: dto.fromAccountId, workspaceId },
+      }),
+      this.prisma.account.findFirst({
+        where: { id: dto.toAccountId, workspaceId },
+      }),
+    ]);
+    if (!from || !to) throw new NotFoundException('Account not found');
     const bestRates = await this.bestTransferRates(workspaceId);
     const calc = this.calc(
       dto.fromAmount,
