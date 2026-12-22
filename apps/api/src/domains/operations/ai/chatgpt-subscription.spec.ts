@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,16 +32,27 @@ jest.mock('node:child_process', () => {
 function database(row: Row | null) {
   const matches = (where: any) =>
     row &&
-    (where.leaseToken === undefined || row.leaseToken === where.leaseToken) &&
     (where.secretIv === undefined || row.secretIv === where.secretIv);
-  const db = {
+  /** Accounts held right now, and every account ever taken. */
+  const held = new Map<string, string>();
+  const taken: string[] = [];
+  return {
     row: () => row!,
     set: (data: Row) => (row = { ...row, ...data }),
-    $executeRaw: jest.fn(),
-    $queryRaw: jest.fn(),
-    $transaction: jest.fn((work: any): Promise<unknown> => work(db)),
+    held, taken,
+    $executeRaw: jest.fn((_sql: unknown, account: string, token: string) => {
+      if (held.has(account)) return Promise.resolve(0);
+      held.set(account, token);
+      taken.push(account);
+      return Promise.resolve(1);
+    }),
+    aiSubscriptionLease: {
+      deleteMany: jest.fn(({ where }: any) => {
+        for (const [account, token] of held) if (token === where.token) held.delete(account);
+        return Promise.resolve({});
+      }),
+    },
     aiProviderConnection: {
-      count: jest.fn(({ where }: any) => Promise.resolve(row?.leaseUntil > where.leaseUntil.gt ? 1 : 0)),
       findUnique: jest.fn(() => Promise.resolve(row && { ...row })),
       updateMany: jest.fn(({ where, data }: any) => {
         const ok = matches(where);
@@ -53,12 +65,11 @@ function database(row: Row | null) {
       }),
     },
   };
-  return db;
 }
 const connection = (extra: Row = {}): Row => {
   const secret = encryption.encrypt(AUTH);
   return {
-    id: 'connection', enabled: true, lastError: null, limitedUntil: null, leaseToken: null, leaseUntil: null,
+    id: 'connection', enabled: true, lastError: null, limitedUntil: null, accountKey: 'account',
     useForText: true, useForImages: true, fallbackToApi: true,
     secretEncrypted: secret.encrypted, secretIv: secret.iv, secretAuthTag: secret.authTag, ...extra,
   };
@@ -113,7 +124,7 @@ ${scenario}`);
     expect(outcome).toMatchObject({ result: { reply: 'ok' }, errorCategory: null, usage: { inputTokens: 1000, cachedInputTokens: 200, outputTokens: 100 } });
     const row = prisma.row();
     expect(encryption.decrypt({ encrypted: row.secretEncrypted, iv: row.secretIv, authTag: row.secretAuthTag })).toBe('{"refreshed":true}');
-    expect(row).toMatchObject({ leaseToken: null, leaseUntil: null });
+    expect(prisma.held.size).toBe(0);
     const { args, env, input, home, files } = seen();
     expect(input).toBe('PROMPT-TEXT');
     expect(args.join(' ')).not.toMatch(/PROMPT-TEXT|SERVER-RULES|refresh-secret/);
@@ -181,7 +192,54 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
       prisma.set({ secretIv: 'new-login', secretEncrypted: 'new' });
       return service.execute(turn, request(), { ...registry.category('TELEGRAM_POSTING_TEXT'), modelId: 'model' });
     });
-    expect(prisma.row()).toMatchObject({ secretIv: 'new-login', secretEncrypted: 'new', leaseUntil: null });
+    expect(prisma.row()).toMatchObject({ secretIv: 'new-login', secretEncrypted: 'new' });
+    expect(prisma.held.size).toBe(0);
+  });
+
+  it('keeps the used account held while its workspace signs in to another one', async () => {
+    const prisma = database(connection());
+    const service = () => new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service().route(request()))!;
+    await service().withTurn(route, request(), async () => {
+      prisma.set({ accountKey: 'account-2', secretIv: 'new-login' });
+      expect([...prisma.held.keys()]).toEqual(['account']);
+      // Another API process still cannot start a second run on the first account.
+      await expect(prisma.$executeRaw(null, 'account', 'other-token')).resolves.toBe(0);
+    });
+    expect(prisma.held.size).toBe(0);
+  });
+
+  it('takes the new account when the sign-in changed while the request waited', async () => {
+    const prisma = database(connection());
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service.route(request()))!;
+    prisma.set({ accountKey: 'account-2' });
+    const during = await service.withTurn(route, request(), (turn) =>
+      Promise.resolve({ ready: turn.ready, held: [...prisma.held.keys()] }));
+    expect(during).toEqual({ ready: true, held: ['account-2'] });
+    expect(prisma.taken).toEqual(['account', 'account-2']);
+    expect(prisma.held.size).toBe(0);
+  });
+
+  it('never shares a run folder and its user between two API processes', async () => {
+    const homes = await new Promise<string[]>((resolve) => {
+      const open: string[] = [];
+      let release!: () => void;
+      const both = new Promise<void>((done) => { release = done; });
+      const other = jest.requireActual<typeof import('./codex-cli')>('./codex-cli');
+      jest.spyOn(crypto, 'randomInt')
+        .mockReturnValueOnce(20_001 as never)
+        .mockReturnValueOnce(20_001 as never)
+        .mockReturnValueOnce(20_002 as never);
+      const hold = (home: string) => {
+        open.push(home);
+        if (open.length === 2) release();
+        return both;
+      };
+      void Promise.all([other.withCodexHome(hold), other.withCodexHome(hold)]).then(() => resolve(open));
+    });
+    expect(homes.map((home) => home.split('/').pop()).sort()).toEqual(['run-20001', 'run-20002']);
+    expect(homes.some((home) => existsSync(home))).toBe(false);
   });
 
   it('starts the CLI inside the dispatch fence and not at all when the fence refuses', async () => {
@@ -234,7 +292,9 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
   });
 
   describe('when the subscription cannot do the work', () => {
-    const gateway = (fallbackToApi: boolean) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const TODAY = `${today}${ID.slice(10)}`;
+    const gateway = (fallbackToApi: boolean, stored: string[] = []) => {
       const failed = { usage: null, generationStarted: false, errorCategory: 'SUBSCRIPTION_LIMIT', providerModel: null, providerRequestId: null };
       const provider = { execute: jest.fn().mockResolvedValue({ ...failed, errorCategory: null, result: { reply: 'api' } }) };
       const admit = jest.fn((req: AiExecutionRequest, _configured: boolean, subscription?: unknown) => Promise.resolve({
@@ -247,10 +307,10 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
         execute: jest.fn().mockResolvedValue(failed),
       };
       return {
-        admit, provider,
+        admit, provider, service,
         gateway: new AiGateway(
           { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never,
-          { admit } as never, new AiLocalConcurrency(), provider as never,
+          { admit, existingId: (_ws: string, ids: string[]) => Promise.resolve(ids.find((id) => stored.includes(id)) ?? null) } as never, new AiLocalConcurrency(), provider as never,
           { settle: (operation: unknown) => Promise.resolve(operation) } as never,
           { resolve: jest.fn().mockResolvedValue({ key: 'server', connection: null }) } as never,
           service as never,
@@ -259,7 +319,7 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     };
     it('continues on the API as a separate operation', async () => {
       const h = gateway(true);
-      const outcome = await h.gateway.execute(request());
+      const outcome = await h.gateway.execute(request({ operationId: TODAY }));
       expect(outcome).toMatchObject({ result: { reply: 'api' }, operation: { provider: 'openai' } });
       expect(h.admit).toHaveBeenCalledTimes(2);
       expect(outcome.operation.operationId.slice(11)).toBe(fallbackOperationId(ID).slice(11));
@@ -267,8 +327,29 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     });
     it('stops without touching the API when the owner chose so', async () => {
       const h = gateway(false);
-      await expect(h.gateway.execute(request())).resolves.toMatchObject({ operation: { provider: 'chatgpt', operationId: `${new Date().toISOString().slice(0, 10)}${ID.slice(10)}` } });
+      await expect(h.gateway.execute(request())).resolves.toMatchObject({ operation: { provider: 'chatgpt', operationId: ID } });
       expect(h.provider.execute).not.toHaveBeenCalled();
+    });
+    it('finds the operations of a request repeated after midnight instead of running it again', async () => {
+      const nextDay = (id: string) => `2026-01-02${id.slice(10)}`;
+      // The attempt ended before midnight, its API operation started after it.
+      const h = gateway(true, [ID, nextDay(fallbackOperationId(ID))]);
+      await h.gateway.execute(request());
+      expect(h.admit.mock.calls.map(([{ operationId }]) => operationId)).toEqual([ID, nextDay(fallbackOperationId(ID))]);
+    });
+    it('gives today\'s id to a request that waited past midnight', async () => {
+      jest.useFakeTimers({ now: new Date('2026-01-01T23:59:50Z'), doNotFake: ['setImmediate', 'nextTick'] });
+      try {
+        const h = gateway(false);
+        h.service.withTurn = (_route, _request, work) => {
+          jest.setSystemTime(new Date('2026-01-02T00:05:00Z'));
+          return work({ ready: false });
+        };
+        await h.gateway.execute(request());
+        expect(h.admit.mock.calls[0][0].operationId).toBe(`2026-01-02${ID.slice(10)}`);
+      } finally {
+        jest.useRealTimers();
+      }
     });
     it('does not fall back when the generation itself was stopped', async () => {
       const h = gateway(true);

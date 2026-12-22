@@ -25,9 +25,9 @@ import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
 
-/** A request may have waited for its turn past midnight; admission accepts only today's ids. */
-const dated = (operationId: string) =>
-  `${new Date().toISOString().slice(0, 10)}${operationId.slice(10)}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const nextDay = (day: string) =>
+  new Date(Date.parse(day) + 24 * 60 * 60_000).toISOString().slice(0, 10);
 export const fallbackOperationId = (operationId: string) => {
   const hex = createHash('sha256').update(`api-fallback:${operationId.slice(11)}`).digest('hex');
   return `${operationId.slice(0, 11)}${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -86,10 +86,11 @@ export class AiGateway {
     fenceDispatch?: AiProviderDispatch,
   ): Promise<AiGatewayResult> {
     await this.authorize(request);
+    const arrivedToday = request.operationId.startsWith(today());
     const route = await this.subscription?.route(request);
     if (!route) return this.run(request, beforeDispatch, fenceDispatch);
-    const outcome = await this.subscription!.withTurn(route, request, (turn) =>
-      this.run({ ...request, operationId: dated(request.operationId) }, beforeDispatch, fenceDispatch, turn),
+    const outcome = await this.subscription!.withTurn(route, request, async (turn) =>
+      this.run({ ...request, operationId: await this.settledId(request, request.operationId, arrivedToday) }, beforeDispatch, fenceDispatch, turn),
     );
     const failed = outcome.replayed
       ? outcome.operation.status === 'FAILED'
@@ -98,10 +99,18 @@ export class AiGateway {
     // The failed attempt stays in the ledger. The API operation has an id derived from it,
     // so a repeated request finds the same API operation instead of paying again.
     return this.run(
-      { ...request, operationId: dated(fallbackOperationId(request.operationId)) },
+      { ...request, operationId: await this.settledId(request, fallbackOperationId(request.operationId), arrivedToday) },
       beforeDispatch,
       fenceDispatch,
     );
+  }
+  /** A wait for the turn may cross midnight, and admission accepts only today's new ids. An id that
+   * already has an operation, under its own date or the next, stays: a repeat must find it. */
+  private async settledId(request: AiExecutionRequest, operationId: string, arrivedToday: boolean) {
+    const day = operationId.slice(0, 10);
+    const onDay = (date: string) => `${date}${operationId.slice(10)}`;
+    const existing = await this.admission.existingId(request.workspaceId, [operationId, onDay(nextDay(day))]);
+    return existing ?? (arrivedToday ? onDay(today()) : operationId);
   }
   private async run(
     request: AiExecutionRequest,

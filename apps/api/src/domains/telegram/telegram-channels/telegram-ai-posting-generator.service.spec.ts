@@ -222,6 +222,27 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
+  it('stops a queued autopilot request when its own run was stopped', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { language: 'en', imageMode: 'ai' }, configurationVersion: 1,
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    let beat: Promise<unknown> | undefined;
+    gateway.execute.mockImplementation(async ({ heartbeat }) => {
+      prisma.telegramAiPostingTestRun.updateMany.mockResolvedValueOnce({ count: 0 });
+      beat = heartbeat().catch((error: unknown) => error);
+      await beat;
+      throw new TelegramAiPostingRunStopped();
+    });
+    await service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot').catch(() => undefined);
+    await expect(beat).resolves.toBeInstanceOf(TelegramAiPostingRunStopped);
+  });
+
   it.each(['during admission', 'at paid dispatch', 'after planning'])(
     'blocks new provider requests when stock-only is enabled %s',
     async (switchAt) => {

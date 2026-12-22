@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import {
   chmod,
   chown,
   lstat,
   mkdir,
-  mkdtemp,
   readdir,
   readFile,
   rm,
@@ -16,9 +16,9 @@ import { join } from 'node:path';
 import { aiRecord } from './ai-pricing';
 import type { AiProviderDispatch } from './ai-provider';
 
-/** Runs get their own numeric user, so one workspace's process cannot reach another's folder. */
-const FIRST_RUN_UID = 200_000;
-let runs = 0;
+/** Runs get their own numeric user, so one workspace's process cannot reach another's folder.
+ * Free of system users and inside the 16-bit range that containers always map. */
+const RUN_UIDS = [20_000, 60_000] as const;
 const homeUids = new Map<string, number>();
 const MAX_OUTPUT = 2 * 1024 * 1024;
 const MAX_IMAGE = 25 * 1024 * 1024;
@@ -64,11 +64,11 @@ export async function withCodexHome<T>(work: (home: string) => Promise<T>): Prom
   const root = homesRoot();
   await mkdir(root, { recursive: true, mode: 0o711 });
   await sweep(root);
-  const home = await mkdtemp(join(root, 'run-'));
+  const { home, uid } = await reserveHome(root);
   try {
     await chmod(home, 0o700);
+    // Only root can switch users: a developer's machine runs the CLI as the developer.
     if (asRoot()) {
-      const uid = FIRST_RUN_UID + (runs++ % 100_000);
       homeUids.set(home, uid);
       await chown(home, uid, uid);
     }
@@ -77,6 +77,21 @@ export async function withCodexHome<T>(work: (home: string) => Promise<T>): Prom
     homeUids.delete(home);
     await rm(home, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
   }
+}
+
+/** The folder name is the user id, so the file system itself keeps two API processes from sharing one. */
+async function reserveHome(root: string) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const uid = randomInt(...RUN_UIDS);
+    const home = join(root, `run-${uid}`);
+    try {
+      await mkdir(home, { mode: 0o700 });
+      return { home, uid };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  throw new Error('CODEX_HOME_UNAVAILABLE');
 }
 
 /** Folders left by a killed process. */

@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import sharp from 'sharp';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
-import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { AiExecutionRequest } from './ai-admission-request';
 import {
@@ -44,8 +43,12 @@ export type SubscriptionRoute = {
   account: string;
   fallbackToApi: boolean;
 };
+/** The workspace signed in to another account while this request waited. */
+class AccountChanged {
+  constructor(readonly account: string) {}
+}
 export type SubscriptionTurn =
-  | { ready: true; auth: string; loginId: string; leaseToken: string; connectionId: string }
+  | { ready: true; auth: string; loginId: string; connectionId: string }
   | { ready: false; reason: SubscriptionReason };
 export type SubscriptionReason =
   | 'SUBSCRIPTION_LIMIT' | 'SUBSCRIPTION_AUTH' | 'SUBSCRIPTION_BUSY'
@@ -88,8 +91,6 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
   ): Promise<T> {
     const known = await this.unusable(route.connectionId);
     if (known) return work({ ready: false, reason: known });
-    const queue = this.queues.get(route.account) ?? new FairQueue();
-    this.queues.set(route.account, queue);
     const until = Date.now() + MAX_WAIT_MS;
     const gone = new AbortController();
     const signal = AbortSignal.any([gone.signal, this.shutdown.signal, ...(request.signal ? [request.signal] : [])]);
@@ -98,40 +99,43 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
       ? setInterval(() => void request.heartbeat!().catch(() => gone.abort()), HEARTBEAT_MS)
       : undefined;
     try {
-      return await this.takeTurn(route, request, queue, until, signal, work);
+      for (let account = route.account; ;) {
+        const done = await this.takeTurn({ ...route, account }, request, until, signal, work);
+        if (!(done instanceof AccountChanged)) return done;
+        account = done.account;
+      }
     } finally {
       clearInterval(beat);
-      if (queue.idle) this.queues.delete(route.account);
     }
   }
 
   private async takeTurn<T>(
     route: SubscriptionRoute,
     request: AiExecutionRequest,
-    queue: FairQueue,
     until: number,
     signal: AbortSignal,
     work: (turn: SubscriptionTurn) => Promise<T>,
-  ): Promise<T> {
+  ): Promise<T | AccountChanged> {
+    const queue = this.queues.get(route.account) ?? new FairQueue();
+    this.queues.set(route.account, queue);
     const release = await queue.acquire(
       request.aiPosting?.testRunId ?? request.aiPosting?.autopilotRunId ?? request.operationId,
-      MAX_WAIT_MS,
+      Math.max(1, until - Date.now()),
       signal,
     );
-    if (!release) return work({ ready: false, reason: 'SUBSCRIPTION_BUSY' });
+    if (!release) {
+      if (queue.idle) this.queues.delete(route.account);
+      return work({ ready: false, reason: 'SUBSCRIPTION_BUSY' });
+    }
+    const token = randomUUID();
     try {
-      const turn = await this.lease(route, until, signal);
-      try {
-        return await work(turn);
-      } finally {
-        if (turn.ready)
-          await this.prisma.aiProviderConnection.updateMany({
-            where: { id: turn.connectionId, leaseToken: turn.leaseToken },
-            data: { leaseToken: null, leaseUntil: null },
-          }).catch(() => undefined);
-      }
+      const reason = await this.lease(route, token, until, signal);
+      const turn = reason ? { ready: false as const, reason } : await this.login(route);
+      return turn instanceof AccountChanged ? turn : await work(turn);
     } finally {
+      await this.prisma.aiSubscriptionLease.deleteMany({ where: { token } }).catch(() => undefined);
       release();
+      if (queue.idle) this.queues.delete(route.account);
     }
   }
 
@@ -213,43 +217,46 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
   private async unusable(id: string): Promise<SubscriptionReason | null> {
     const row = await this.prisma.aiProviderConnection.findUnique({
       where: { id },
-      select: { lastError: true, limitedUntil: true },
+      select: { enabled: true, lastError: true, limitedUntil: true },
     });
     if (!row || row.lastError) return 'SUBSCRIPTION_AUTH';
+    if (!row.enabled) return 'SUBSCRIPTION_UNAVAILABLE';
     return row.limitedUntil && row.limitedUntil > new Date() ? 'SUBSCRIPTION_LIMIT' : null;
   }
 
-  /** The database lease covers a second API process, for example during a deploy. */
-  private async lease({ connectionId: id, account }: SubscriptionRoute, until: number, signal: AbortSignal): Promise<SubscriptionTurn> {
-    const leaseToken = randomUUID();
+  /** Null once the account is held. The lease belongs to the account, not to the connection, so it
+   * covers other workspaces, a second API process and a sign-in replaced during the run. */
+  private async lease(
+    { connectionId, account }: SubscriptionRoute,
+    token: string,
+    until: number,
+    signal: AbortSignal,
+  ): Promise<SubscriptionReason | null> {
     for (;;) {
-      const reason = await this.unusable(id);
-      if (reason) return { ready: false, reason };
-      const taken = await this.prisma.$transaction(async (tx) => {
-        await acquirePostgresTransactionLock(tx, `chatgpt-account:${account}`);
-        const now = new Date();
-        const busy = await tx.aiProviderConnection.count({
-          where: { OR: [{ id }, { accountKey: account }], leaseUntil: { gt: now } },
-        });
-        if (busy) return false;
-        const { count } = await tx.aiProviderConnection.updateMany({
-          where: { id },
-          data: { leaseToken, leaseUntil: new Date(now.getTime() + LEASE_MS) },
-        });
-        return count > 0;
-      });
-      if (taken) break;
-      if (Date.now() > until || signal.aborted)
-        return { ready: false, reason: 'SUBSCRIPTION_BUSY' };
+      const reason = await this.unusable(connectionId);
+      if (reason) return reason;
+      const now = new Date();
+      const taken = await this.prisma.$executeRaw`
+        INSERT INTO "AiSubscriptionLease" ("account", "token", "until")
+        VALUES (${account}, ${token}, ${new Date(now.getTime() + LEASE_MS)})
+        ON CONFLICT ("account") DO UPDATE SET "token" = EXCLUDED."token", "until" = EXCLUDED."until"
+        WHERE "AiSubscriptionLease"."until" <= ${now}`;
+      if (taken) return null;
+      if (Date.now() > until || signal.aborted) return 'SUBSCRIPTION_BUSY';
       await sleep(LEASE_RETRY_MS);
     }
+  }
+
+  /** Read under the lease: the login must belong to the account that is held. */
+  private async login({ connectionId: id, account }: SubscriptionRoute): Promise<SubscriptionTurn | AccountChanged> {
     const row = await this.prisma.aiProviderConnection.findUnique({ where: { id } });
+    if (!row) return { ready: false, reason: 'SUBSCRIPTION_AUTH' };
+    const current = row.accountKey ?? row.id;
+    if (current !== account) return new AccountChanged(current);
     try {
-      if (!row) throw new Error('CONNECTION_GONE');
       return {
         ready: true,
         connectionId: id,
-        leaseToken,
         loginId: row.secretIv,
         auth: this.encryption.decrypt({
           encrypted: row.secretEncrypted,
@@ -259,8 +266,8 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
       };
     } catch {
       await this.prisma.aiProviderConnection.updateMany({
-        where: { id, leaseToken },
-        data: { leaseToken: null, leaseUntil: null, lastError: 'SECRET_UNREADABLE' },
+        where: { id, secretIv: row.secretIv },
+        data: { lastError: 'SECRET_UNREADABLE' },
       });
       return { ready: false, reason: 'SUBSCRIPTION_AUTH' };
     }

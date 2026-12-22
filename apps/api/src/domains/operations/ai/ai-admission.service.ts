@@ -58,6 +58,15 @@ export class AiAdmissionService {
       throw new ConflictException('AI_REPLAY_UNAVAILABLE');
     return operation;
   }
+  /** The one of these ids that already has an operation. */
+  async existingId(workspaceId: string, operationIds: string[]) {
+    const found = await this.prisma.aiOperation.findFirst({
+      where: { workspaceId, operationId: { in: operationIds } },
+      orderBy: { createdAt: 'desc' },
+      select: { operationId: true },
+    });
+    return found?.operationId ?? null;
+  }
   /** `configured`: a provider key exists for this workspace, its own or the server one. */
   async admit(request: AiExecutionRequest, configured = this.deployment.configured, subscription?: SubscriptionAdmission) {
     if (!request.aiPosting) return this.admitOperation(request, configured, subscription);
