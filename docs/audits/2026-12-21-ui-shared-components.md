@@ -44,13 +44,8 @@ confirms each field.
 <!-- audit-table:start -->
 | File | What is wrong | Lines | Shared replacement | Priority |
 | --- | --- | --- | --- | --- |
-| `apps/web/src/components/features/operations/ai/ai-configuration.tsx` | native number input ×2 | 272, 294 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
-| `apps/web/src/components/features/telegram/telegram/telegram-channels-analysis-modal.tsx` | native number input ×1 | 100 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
-| `apps/web/src/components/features/telegram/telegram/telegram-invite-link-create-inline.tsx` | native number input ×2 | 284, 349 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | high |
 | `apps/web/src/components/features/growth/ad-sales/ad-sales-sale-detail-editors.tsx` | entity Select without option icons ×1 | 435 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `apps/web/src/components/features/operations/ai/ai-configuration.tsx` | money field without visible currency ×1 | 239 | `CurrencyAmountInput` (currency always visible) | medium |
 | `apps/web/src/components/features/operations/ai/content-agent-panel.tsx` | entity Select without option icons ×1 | 109 | `Select` options with `data-icon-emoji|url|fallback` (entity icon helper) | medium |
-| `apps/web/src/components/features/operations/scheduled-tasks/scheduled-task-modals.tsx` | native number input ×1 | 154 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/ai-posting/ai-posting-generation-controls.tsx` | native number input ×1 | 36 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/ai-posting/ai-posting-images-section.tsx` | native number input ×1 | 174 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
 | `apps/web/src/components/features/telegram/ai-posting/ai-posting-length-editor.tsx` | native number input ×2 | 136, 144 | `CurrencyAmountInput` for money; a masked integer `Input` for counts | medium |
