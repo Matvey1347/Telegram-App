@@ -90,6 +90,7 @@ jest.setTimeout(30_000);
     userId: 'owner',
     runId,
     subjectKey: channelId,
+    trigger: 'SCHEDULE',
     dryRun: false,
     now: new Date(),
     ask: ({ instructions, input, parse }) => {

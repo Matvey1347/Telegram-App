@@ -19,6 +19,7 @@ jest.setTimeout(30_000);
   const workspaceId = `agents-${id}`;
   const key = `probe-${id}`;
   const report = { summary: 'Готово', sections: [] };
+  let quiet = false;
   let work: (context: AgentRunContext) => Promise<void>;
   const gateway = { execute: jest.fn() };
   const bot = {
@@ -29,7 +30,7 @@ jest.setTimeout(30_000);
     subjects: () => Promise.resolve([{ key: 'channel', title: 'Канал' }]),
     run: async (context: AgentRunContext) => {
       await work(context);
-      return { title: 'Канал', report };
+      return { title: 'Канал', report, quiet };
     },
   };
   const modules = {
@@ -92,6 +93,7 @@ jest.setTimeout(30_000);
       operation: { status: 'SUCCEEDED', actualCost: '0.01' },
       result: { reply: '{"ok":true}' },
     });
+    quiet = false;
     work = () => Promise.resolve();
   });
   afterAll(async () => {
@@ -303,5 +305,42 @@ jest.setTimeout(30_000);
     await makeDue();
     await runtime.processDue();
     expect(bot.sendToWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a quiet run on the page without a message', async () => {
+    quiet = true;
+    await control.setEnabled(workspaceId, key, true, 'owner');
+    await runtime.processDue();
+    expect(await runs()).toMatchObject([{ status: 'SUCCEEDED' }]);
+    expect(bot.sendToWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('shows an agent with money in its reports only to the owner, and never writes to a group', async () => {
+    const secret = `secret-${id}`;
+    const definition = {
+      ...registry.find(key)!,
+      key: secret,
+      ownerOnly: true,
+    };
+    registry.register(definition);
+    const seen = async (isOwner: boolean) =>
+      (
+        await control.overview(workspaceId, { canManage: true, isOwner })
+      ).agents.map((agent) => agent.key);
+    expect(await seen(true)).toContain(secret);
+    expect(await seen(false)).toEqual([key]);
+    expect(() =>
+      control.assertVisible(secret, { canManage: true, isOwner: false }),
+    ).toThrow('AGENT_NOT_FOUND');
+
+    await prisma.workspace.update({
+      where: { id: workspaceId },
+      data: { autopilotNotificationDestination: 'TELEGRAM_GROUP' },
+    });
+    bot.sendToWorkspaceAccount.mockResolvedValue({ status: 'SENT' });
+    await control.setEnabled(workspaceId, secret, true, 'owner');
+    await runtime.processDue();
+    expect(bot.sendToWorkspace).not.toHaveBeenCalled();
+    expect(bot.sendToWorkspaceAccount).toHaveBeenCalledTimes(1);
   });
 });

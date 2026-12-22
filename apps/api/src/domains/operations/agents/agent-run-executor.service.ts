@@ -9,6 +9,7 @@ import {
   type AgentAsk,
   type AgentDefinition,
   type AgentRunResult,
+  type AgentRunTrigger,
   type AgentWorker,
 } from './agent-registry';
 import { parseAgentReply } from './agent-reply';
@@ -116,6 +117,7 @@ export class AgentRunExecutor {
         userId,
         runId: run.id,
         subjectKey: run.subjectKey,
+        trigger: run.trigger as AgentRunTrigger,
         dryRun: run.dryRun,
         now: new Date(),
         ask,
@@ -194,12 +196,12 @@ export class AgentRunExecutor {
   }
 }
 
-const success = (run: QueuedRun, { title, report }: AgentRunResult) => ({
+const success = (run: QueuedRun, { title, report, quiet }: AgentRunResult) => ({
   status: 'SUCCEEDED',
   title: title.slice(0, 200),
   report,
   // A preview is only shown on the page.
-  ...(run.dryRun ? { reportedAt: new Date() } : {}),
+  ...(run.dryRun || quiet ? { reportedAt: new Date() } : {}),
 });
 
 /** Codes go to the page and the log; raw messages may carry private data. */
