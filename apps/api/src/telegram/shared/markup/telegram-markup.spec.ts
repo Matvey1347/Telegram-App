@@ -32,6 +32,9 @@ describe('telegramMarkupToRichHtml line breaks', () => {
     expect(telegramMarkupToRichHtml('**a\n\nb**')).toBe(
       '<p><b>a<br><br>b</b></p>',
     );
+    expect(
+      telegramMarkupToRichHtml(Array(500).fill('a').join('\n\n')).match(/<p>/g),
+    ).toHaveLength(1);
   });
 });
 

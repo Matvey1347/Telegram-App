@@ -35,6 +35,16 @@ export function richPhotoCaptionRepair(input: {
   )
     return undefined;
   return async () => {
+    // An edit saved since delivery owns the message now; never overwrite it
+    // with the publication snapshot.
+    const unchanged = await input.prisma.telegramManagedPost.count({
+      where: {
+        id: input.postId,
+        publishMode: 'RICH_MESSAGE',
+        text: input.text,
+      },
+    });
+    if (!unchanged) return;
     await input.repair.restoreCustomEmojiAfterBotDelivery({
       ...input.target,
       text: input.text,

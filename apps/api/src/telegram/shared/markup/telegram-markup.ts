@@ -343,7 +343,10 @@ function toRichParagraphs(html: string) {
 function paragraphs(text: string) {
   const result: string[] = [];
   let open = 0;
-  for (const chunk of text.split(/\n{2,}/)) {
+  const chunks = text.split(/\n{2,}/);
+  // Telegram caps a Rich Message at 500 blocks; `<br>` adds none.
+  if (chunks.length > 100) return [text];
+  for (const chunk of chunks) {
     if (open > 0) result[result.length - 1] += `\n\n${chunk}`;
     else result.push(chunk);
     for (const [, closing] of chunk.matchAll(/<(\/?)[a-z][^<>]*>/gi))

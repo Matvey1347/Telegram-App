@@ -4,8 +4,9 @@ const emoji = '![📣](tg://emoji?id=123)';
 const setup = (text: string, hasButtons = false) => {
   const restore = jest.fn().mockResolvedValue(undefined);
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  const count = jest.fn().mockResolvedValue(1);
   const run = richPhotoCaptionRepair({
-    prisma: { telegramManagedPost: { updateMany } } as never,
+    prisma: { telegramManagedPost: { updateMany, count } } as never,
     repair: { restoreCustomEmojiAfterBotDelivery: restore } as never,
     postId: 'post',
     text,
@@ -20,7 +21,7 @@ const setup = (text: string, hasButtons = false) => {
       messageIds: ['7'],
     },
   });
-  return { run, restore, updateMany };
+  return { run, restore, updateMany, count };
 };
 
 describe('richPhotoCaptionRepair', () => {
@@ -47,6 +48,13 @@ describe('richPhotoCaptionRepair', () => {
     restore.mockRejectedValue(new Error('no premium'));
     await expect(run!()).rejects.toThrow('no premium');
     expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite a post edited since delivery', async () => {
+    const { run, restore, count } = setup(emoji);
+    count.mockResolvedValue(0);
+    await run!();
+    expect(restore).not.toHaveBeenCalled();
   });
 
   it('leaves buttons, rich layouts and plain posts as Rich Messages', () => {
