@@ -70,7 +70,7 @@ describe("AI connections", () => {
     fireEvent.change(field, { target: { value: " sk-secret " } });
     fireEvent.click(screen.getByRole("button", { name: "Check and save" }));
     expect(await screen.findByText("Connected · …WXYZ")).toBeTruthy();
-    expect(api.saveKey).toHaveBeenCalledWith("OPENAI_API", "sk-secret");
+    expect(api.saveKey).toHaveBeenCalledWith("ws", "OPENAI_API", "sk-secret");
     expect(field).toHaveValue("");
   });
 
@@ -103,7 +103,7 @@ describe("AI connections", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     await screen.findByRole("button", { name: "Turn on" });
-    expect(api.setEnabled).toHaveBeenCalledWith("OPENAI_API", false);
+    expect(api.setEnabled).toHaveBeenCalledWith("ws", "OPENAI_API", false);
     fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Delete key" })).toBeNull(),
@@ -165,6 +165,29 @@ describe("AI connections", () => {
     expect(chat.loginStatus).not.toHaveBeenCalled();
   });
 
+  it("keeps a sign-in with its own workspace when the screen moves to another one", async () => {
+    api.list.mockImplementation(async (workspaceId: string) => ({ ...view("CONNECTED"), workspaceId }));
+    let answer!: (value: unknown) => void;
+    chat.startLogin.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const client = new QueryClient();
+    const panel = (workspaceId: string) => (
+      <QueryClientProvider client={client}><AiConnectionsPanel workspaceId={workspaceId} /></QueryClientProvider>
+    );
+    const { rerender } = render(panel("ws"));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect ChatGPT" }));
+    await waitFor(() => expect(chat.startLogin).toHaveBeenCalledWith("ws"));
+    // The selected workspace changes while OpenAI is still preparing the code.
+    chat.loginStatus.mockClear().mockImplementation(async (workspaceId: string) => (workspaceId === "ws" ? codeShown : noLogin));
+    rerender(panel("other"));
+    await waitFor(() => expect(chat.loginStatus).toHaveBeenCalledWith("other"));
+    answer(codeShown);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(await screen.findByRole("button", { name: "Connect ChatGPT" })).toBeEnabled();
+    expect(screen.queryByText("ABCD-12345")).toBeNull();
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ["operations", "ai", "other"] }))).not.toContain("ABCD-12345");
+    expect(chat.loginStatus).not.toHaveBeenCalledWith("ws");
+  });
+
   it("saves what the subscription does and what happens at the limit", async () => {
     const connected = view("CONNECTED");
     connected.subscription = { ...connected.subscription, status: "CONNECTED", limitedUntil: "2026-12-22T20:00:00.000Z" };
@@ -173,9 +196,9 @@ describe("AI connections", () => {
     show();
     expect(await screen.findByText(/The plan limit is reached/)).toBeVisible();
     fireEvent.click(screen.getByRole("checkbox", { name: "Texts, plans and checks" }));
-    await waitFor(() => expect(chat.update).toHaveBeenCalledWith({ useForText: false }));
+    await waitFor(() => expect(chat.update).toHaveBeenCalledWith("ws", { useForText: false }));
     await waitFor(() => expect(screen.getByRole("radio", { name: "Stop and show the error" })).toBeEnabled());
     fireEvent.click(screen.getByRole("radio", { name: "Stop and show the error" }));
-    await waitFor(() => expect(chat.update).toHaveBeenCalledWith({ fallbackToApi: false }));
+    await waitFor(() => expect(chat.update).toHaveBeenCalledWith("ws", { fallbackToApi: false }));
   });
 });

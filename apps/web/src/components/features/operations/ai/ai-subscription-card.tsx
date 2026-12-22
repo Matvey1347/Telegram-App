@@ -37,7 +37,7 @@ export function AiSubscriptionCard({
   const saved = status !== "NOT_CONNECTED";
   const login = useQuery({
     queryKey: loginKey,
-    queryFn: aiSubscriptionApi.loginStatus,
+    queryFn: () => aiSubscriptionApi.loginStatus(workspaceId),
     enabled: canManage,
     // The one-time code leaves memory with the screen.
     gcTime: 0,
@@ -51,13 +51,13 @@ export function AiSubscriptionCard({
   const signIn = useMutation({
     // The code is never kept here: only a screen that is still open reads it from the login query.
     mutationFn: async (action: "START" | "CANCEL") => {
-      await (action === "START" ? aiSubscriptionApi.startLogin() : aiSubscriptionApi.cancelLogin());
+      await (action === "START" ? aiSubscriptionApi.startLogin(workspaceId) : aiSubscriptionApi.cancelLogin(workspaceId));
     },
     onSuccess: () => client.refetchQueries({ queryKey: loginKey, type: "active" }),
   });
   const change = useMutation({
     mutationFn: (settings: AiSubscriptionSettings | "DELETE"): Promise<AiProviderConnections> =>
-      settings === "DELETE" ? aiSubscriptionApi.remove() : aiSubscriptionApi.update(settings),
+      settings === "DELETE" ? aiSubscriptionApi.remove(workspaceId) : aiSubscriptionApi.update(workspaceId, settings),
     onSuccess: (data) => client.setQueryData(listKey, data),
   });
   const busy = change.isPending || signIn.isPending;
