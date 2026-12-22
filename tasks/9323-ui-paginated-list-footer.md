@@ -3,7 +3,7 @@ id: 9323
 title: Общий компонент PaginatedListFooter (UI-3)
 project: nexeloq
 stage: 2
-status: done
+status: accepting
 order: 10490
 depends: []
 links: docs/audits/2026-12-20-structure.md
