@@ -1,5 +1,6 @@
 "use client";
 
+import { presentationOptionIcon } from "@/components/ui/option-icon";
 import type { MutualPromotionInviteLinkOption } from "@telegram-system/shared";
 import { inviteLinkCreatorFallback } from "@/lib/features/telegram/telegram-invite-link-creator";
 import {
@@ -180,8 +181,24 @@ export function MutualPromotionParticipantsEditor({
                         })
                       }
                     >
-                      <option value="PUBLISHER">📣 Publisher</option>
-                      <option value="PAID">💳 Paid</option>
+                      <option
+                        value="PUBLISHER"
+                        {...presentationOptionIcon("Publisher", {
+                          type: "unicode",
+                          value: "📣",
+                        })}
+                      >
+                        Publisher
+                      </option>
+                      <option
+                        value="PAID"
+                        {...presentationOptionIcon("Paid", {
+                          type: "unicode",
+                          value: "💳",
+                        })}
+                      >
+                        Paid
+                      </option>
                     </Select>
                   </FormField>
                   <FormField label="Invite link" required>

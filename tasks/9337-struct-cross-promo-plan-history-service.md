@@ -3,7 +3,7 @@ id: 9337
 title: Cross-promotion plans: CrossPromotionPlanHistoryService (STRUCT-13)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 12080
 depends: [9296]
 links: docs/audits/2026-12-20-structure.md STRUCT-13
@@ -28,3 +28,5 @@ estimate: 3
 - PUBLICATION_RELIABILITY до и после переноса зелёный; CI 7/7; ревью Codex без жёстких нарушений.
 - Локально на одноразовой PostgreSQL: два плана ZZ-9337-20261222 объединились в один, чужой workspace получил отказ, БД удалена.
 - Осталось: дымовая проверка прода после деплоя, затем `done`.
+
+проверено: 2026-12-22 UTC, версия a2a6013dd2cc913b05c4bc491a445fa202f2ecde, на проде в workspace Test (Test Agent) два прошедших черновика ZZ-9337-20261222 объединены в один COMPLETED (дата ранней, обе публикации), объединение с собой — 400, с неизвестным ID — 404; планы удалены (cmxz4hspw001i0cphhnhd7l4h, cmxz4hulq001k0cphnwqrd9ba), в списке их нет. Чужой workspace на проде не проверялся (проверен локально в PR #1631).

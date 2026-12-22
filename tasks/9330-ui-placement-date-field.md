@@ -3,7 +3,7 @@ id: 9330
 title: Общий компонент PlacementDateField (UI-10)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 12010
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -38,3 +38,5 @@ estimate: 2
 Клавиатура, popover и состояния уже общие внутри `DateInput`. Код и публикационная линия не менялись, поэтому PUBLICATION_RELIABILITY-регрессии и мобильная проверка не нужны.
 
 Замечено по коду, вне этой карточки (не воспроизводилось): в mutual-promotion очищенная дата оставляет кнопку «Add post(s)» активной, а `zonedDateTimeToUtc(...).toISOString()` бросает `RangeError` вне `try` — пользователь не видит ошибки.
+
+проверено: 2026-12-22 (UTC), версия e5e92345909e7a5c78e9cd305adb5dfd9c30f841 (API; web 3dc81fcc, код `apps/web` и `packages` между ними не различается). Кода по задаче нет: в `apps` и `packages` нет `PlacementDateField`, таблица различий сверена с кодом обоих мест. `production:acceptance-preflight` (2 тестовых канала) прошёл. UI на проде и мобильная вёрстка не открывались: поведение не менялось. Тестовые данные не создавались.

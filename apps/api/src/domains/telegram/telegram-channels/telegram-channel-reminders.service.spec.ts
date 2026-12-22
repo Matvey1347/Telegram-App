@@ -149,10 +149,10 @@ describe('publication notification settings', () => {
       }),
     );
     expect(preview.autopilotError.map(({ text }) => text)).toEqual([
-      'One', 'Расходы · $0.22', 'Черновики · +24', 'В расписании · +12', 'Запас · 75 · 18 дн.',
-      'Ошибки · $0.05 · 6', 'Общее планирование · $0.01',
+      'One', 'Расходы · $0.22', 'Сохранено черновиков · 24', 'В расписании · +12', 'Запас · 75 · 18 дн.',
+      'Ошибок · 6', 'Расходы на неудачные попытки · $0.05', 'Общее планирование · $0.01',
     ]);
-    expect(preview.autopilotError.slice(-4).every(({ quote }) => quote)).toBe(true);
+    expect(preview.autopilotError.slice(-5).every(({ quote }) => quote)).toBe(true);
     expect(preview.coverage[1].text).toBe('One');
     for (const confirmation of [preview.scheduledConfirmation, preview.publishedConfirmation]) {
       expect(confirmation).toContainEqual(expect.objectContaining({

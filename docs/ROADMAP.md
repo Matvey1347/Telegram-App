@@ -286,6 +286,7 @@
 | 1420 | Nexeloq | 1 | Передать MTProto-сессию от CRM для операторской отмены расписания | в работе | https://github.com/Matvey1347/Telegram-App/issues/1420 | 1414 |
 | 1426 | Nexeloq | 1 | Preserve the Technique two-reaction rubric without a voting invitation | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1426 | — |
 | 1427 | Nexeloq | 1 | Schedule a reviewed AI Posting draft in an exact Bot API slot | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1427 | — |
+| 1514 | Nexeloq | 1 | AI Posting: в отчёте ошибки отделены от черновиков и расходов | в работе | https://github.com/Matvey1347/Telegram-App/issues/1514 | 1351 |
 | 1520 | Nexeloq | 1 | Освободить будущий слот подтверждённо отсутствующего нативного дубля | в работе | https://github.com/Matvey1347/Telegram-App/issues/1520 | 1418 |
 | 9164 | Nexeloq | 1 | ВП: убрать «Move publication time» и «Refresh invite-link data» из меню карточки | проверено на проде | R255; запрос владельца 2026-12-17 | 1 |
 | 9165 | Nexeloq | 1 | CRM All deals: время в колонке Placement в часовом поясе сделки | проверено на проде | R264; запрос владельца 2026-12-17 | 1 |
@@ -501,6 +502,7 @@
 | 9431 | Nexeloq | 3 | Пакет черновиков автопилота догоняет до N: отбракованные заменяются (до 2N попыток) | на проде, идёт проверка агентом | чат владельца 2026-12-21; прод-прогон пакета 10: создано 4 (6 отбраковано IMAGE_GENERATION_FAILED) | 9421 |
 | 9432 | Nexeloq | 3 | Отчёт автопилота в группе: «Канал — Посты» со ссылкой на посты в браузере | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
 | 9465 | Nexeloq | 3 | AI Posting: «Посты» открывают публикации конкретного отчёта автопилота | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1368 | 9432 |
+| 9471 | Nexeloq | 3 | Просмотр сохранённых публикаций из отчёта автопилота | в работе | https://github.com/Matvey1347/Telegram-App/issues/1539 | 9465 |
 <!-- tasks:table:end -->
 
 Когда задача переходит в `in_progress`, в поле `links` её файла в `tasks/`
