@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueDatedMoney } from '../../../common/value-dated-money';
@@ -47,29 +48,25 @@ export class TransfersService {
     createdByUser: WorkspaceService.createdByUserInclude,
   } as const;
 
-  private sameCreateRequest(
-    row: {
-      fromAccountId: string;
-      toAccountId: string;
-      fromAmount: Prisma.Decimal;
-      toAmount: Prisma.Decimal;
-      date: Date;
-      description: string | null;
-      assignedMemberId: string | null;
-    },
+  /** Fingerprint of the original request, immune to later edits of the row. */
+  private requestHash(
     dto: CreateTransferDto,
     date: Date,
     assignedMemberId: string | null,
   ) {
-    return (
-      row.fromAccountId === dto.fromAccountId &&
-      row.toAccountId === dto.toAccountId &&
-      row.fromAmount.equals(dto.fromAmount) &&
-      row.toAmount.equals(dto.toAmount) &&
-      row.date.getTime() === date.getTime() &&
-      (row.description ?? null) === (dto.description ?? null) &&
-      row.assignedMemberId === assignedMemberId
-    );
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          dto.fromAccountId,
+          dto.toAccountId,
+          Number(dto.fromAmount),
+          Number(dto.toAmount),
+          date.toISOString(),
+          dto.description ?? null,
+          assignedMemberId,
+        ]),
+      )
+      .digest('hex');
   }
 
   private rateKey(fromCurrency: string, toCurrency: string) {
@@ -295,6 +292,7 @@ export class TransfersService {
     if (!from || !to) throw new NotFoundException('Account not found');
     const transferDate = new Date(dto.date);
     const key = dto.idempotencyKey;
+    const hash = this.requestHash(dto, transferDate, assignedMemberId);
     const replay = async () => {
       const existing = await this.prisma.transfer.findUnique({
         where: {
@@ -303,9 +301,7 @@ export class TransfersService {
         include: this.transferInclude,
       });
       if (!existing) return null;
-      if (
-        !this.sameCreateRequest(existing, dto, transferDate, assignedMemberId)
-      )
+      if (existing.idempotencyHash !== hash)
         throw new ConflictException(
           'Idempotency key was already used for a different transfer',
         );
@@ -336,6 +332,7 @@ export class TransfersService {
             transferLossCurrency: to.currency,
             ...calc,
             assignedMemberId,
+            idempotencyHash: key ? hash : null,
             createdByUserId: userId,
           },
           include: this.transferInclude,

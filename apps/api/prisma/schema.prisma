@@ -1714,6 +1714,7 @@ model Transfer {
   createdByUserId      String?
   assignedMemberId     String?
   idempotencyKey       String?   @db.VarChar(128)
+  idempotencyHash      String?   @db.VarChar(64)
   deletedAt            DateTime?
 
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

@@ -225,6 +225,20 @@ integration('Transfers with real PostgreSQL', () => {
       expect(await count()).toBe(1);
     });
 
+    it('retry after the transfer was edited still returns it, other bodies stay 409', async () => {
+      const idempotencyKey = `key-${randomUUID()}`;
+      const first = await create(body({ idempotencyKey }));
+      await admin.transfer.update({
+        where: { id: first.id },
+        data: { fromAmount: 55, toAmount: 14 },
+      });
+      expect((await create(body({ idempotencyKey }))).id).toBe(first.id);
+      await expect(
+        create(body({ idempotencyKey, fromAmount: 55, toAmount: 14 })),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(await count()).toBe(1);
+    });
+
     it('identical transfers with different keys are both created', async () => {
       await create(body({ idempotencyKey: `key-${randomUUID()}` }));
       await create(body({ idempotencyKey: `key-${randomUUID()}` }));
