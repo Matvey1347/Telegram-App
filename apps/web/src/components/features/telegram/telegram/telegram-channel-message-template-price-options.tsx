@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { TelegramMessageTemplatePriceRounding } from "@telegram-system/shared";
 import { CustomSelect, FormField, Input } from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import type { TelegramChannelMessageTemplatePriceMode } from "./telegram-channel-message-template-format";
 import { TelegramTextEditor } from "./telegram-text-editor";
 
@@ -25,6 +26,7 @@ const priceModeOptions: Array<{
 
 export function TelegramChannelMessageTemplatePriceOptions({
   productNames,
+  productCurrencies,
   excludedProductNames,
   priceRounding,
   priceMode,
@@ -43,6 +45,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
   onBundleOfferTemplateChange,
 }: {
   productNames: string[];
+  productCurrencies: Record<string, string>;
   excludedProductNames: string[];
   priceRounding: TelegramMessageTemplatePriceRounding;
   priceMode: TelegramChannelMessageTemplatePriceMode;
@@ -146,8 +149,9 @@ export function TelegramChannelMessageTemplatePriceOptions({
                       )
                     }
                   />
-                  <Input
+                  <CurrencyAmountInput
                     aria-label={`Package total for ${name}`}
+                    currency={productCurrencies[name]}
                     inputMode="decimal"
                     value={bundleBasePriceOverrides[name] || ""}
                     placeholder="Auto total"
@@ -230,9 +234,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
             </label>
             <FormField label="Package discount, %">
               <Input
-                type="number"
-                min={0}
-                max={100}
+                aria-label="Package discount, %"
                 disabled={!bundleOfferEnabled}
                 value={bundleDiscountPercent}
                 onChange={(event) =>
