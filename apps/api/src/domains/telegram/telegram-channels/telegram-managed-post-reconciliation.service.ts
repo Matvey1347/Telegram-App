@@ -354,15 +354,16 @@ export class TelegramManagedPostReconciliationService {
       preserveUnresolved,
     });
     // A check before deletion must not change scheduling state.
-    if (!preserveUnresolved)
-      await releaseUnconfirmedScheduleAdmission({
-        prisma: this.prisma,
-        mtproto: this.mtprotoClient,
-        access: this.telegramChannelAccessService,
-        workspaceId,
-        channelId,
-        postId,
-      });
+    const scheduleAdmissionReleased = preserveUnresolved
+      ? undefined
+      : await releaseUnconfirmedScheduleAdmission({
+          prisma: this.prisma,
+          mtproto: this.mtprotoClient,
+          access: this.telegramChannelAccessService,
+          workspaceId,
+          channelId,
+          postId,
+        });
     this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(
       userId,
       workspaceId,
@@ -376,7 +377,7 @@ export class TelegramManagedPostReconciliationService {
       await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
         [updated],
       );
-    return hydrated;
+    return { ...hydrated, scheduleAdmissionReleased };
   }
 
   async verifyManagedPostTelegramIds(userId: string, channelId: string) {

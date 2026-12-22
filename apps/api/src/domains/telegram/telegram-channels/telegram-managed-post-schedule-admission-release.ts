@@ -67,19 +67,18 @@ export async function releaseUnconfirmedScheduleAdmission(input: {
       'Scheduling may still be running. Check the post again in two minutes.',
     );
 
-  // Each account has its own queue: only the sender's can prove absence.
-  const senders = admission.sourceId
-    ? [admission.sourceId]
-    : await access.recoveryPublisherIds(workspaceId, channelId);
-  if (!senders.length)
-    throw stillHeld('No connected account can read the scheduled queue.');
-  for (const senderId of senders)
-    await assertNothingAtScheduledTime({
-      ...input,
-      senderId,
-      channel: post.telegramChannel,
-      at: admission.scheduledAt.getTime(),
-    });
+  // Each account has its own queue: only the sender's can prove absence, and
+  // the accounts that may have sent an unrecorded attempt cannot be listed.
+  if (!admission.sourceId)
+    throw stillHeld(
+      'This scheduling attempt did not record its sender account, so Telegram cannot be checked safely.',
+    );
+  await assertNothingAtScheduledTime({
+    ...input,
+    senderId: admission.sourceId,
+    channel: post.telegramChannel,
+    at: admission.scheduledAt.getTime(),
+  });
   await prisma.$transaction(async (tx) => {
     // Locks the post row until commit, so no claim can start in between.
     const unclaimed = await tx.telegramManagedPost.updateMany({
@@ -100,6 +99,7 @@ export async function releaseUnconfirmedScheduleAdmission(input: {
       where: { postId, createdAt: admission.createdAt },
     });
   });
+  return true;
 }
 
 async function assertNothingAtScheduledTime({

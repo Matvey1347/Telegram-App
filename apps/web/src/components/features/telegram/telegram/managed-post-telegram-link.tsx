@@ -218,7 +218,7 @@ export function ManagedPostTelegramLink({
     );
     if (result.status !== "success") return;
     const updated = result.value;
-    if (checksQueue && updated.status !== "PUBLISHED") {
+    if (updated.scheduleAdmissionReleased) {
       pushToast(t("telegram.posts.telegramLink.queueChecked"), "info", 7000);
       return;
     }

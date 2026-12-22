@@ -210,7 +210,6 @@ describe('owner check of a held schedule admission', () => {
       } as never,
       access: {
         connectedAccount,
-        recoveryPublisherIds: () => Promise.resolve(['first', 'second']),
         accountCredentials: () => ({}),
         mtprotoChannelReference: () => ({}),
       } as never,
@@ -242,14 +241,17 @@ describe('owner check of a held schedule admission', () => {
     expect(h.deleteMany).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['its own sender', 'sender-of-the-attempt', ['sender-of-the-attempt']],
-    ['every publisher when unrecorded', null, ['first', 'second']],
-  ])('reads the queue of %s', async (_, sender, expected) => {
-    const h = check({ sender });
-    await h.run;
+  it('reads the queue of the recorded sender', async () => {
+    const h = check({});
+    await expect(h.run).resolves.toBe(true);
     const read = h.connectedAccount.mock.calls as unknown[][];
-    expect(read.map((call) => call[2])).toEqual(expected);
+    expect(read.map((call) => call[2])).toEqual(['sender-of-the-attempt']);
+  });
+
+  it('keeps an admission whose sender was never recorded', async () => {
+    const h = check({ sender: null });
+    await expect(h.run).rejects.toThrow('sender');
+    expect(h.deleteMany).not.toHaveBeenCalled();
   });
 });
 

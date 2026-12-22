@@ -87,9 +87,12 @@ describe("ManagedPostTelegramLink save UX", () => {
     expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 
-  it("lets a failed post without a link check the Telegram queue", async () => {
+  it.each([
+    [true, /can be scheduled again/],
+    [undefined, /not verified|Telegram ID/i],
+  ])("lets a failed post check the queue and reports a release: %s", async (released, message) => {
     const failed = { ...post, status: "FAILED" } as TelegramManagedPost;
-    mocks.verify.mockResolvedValue(failed);
+    mocks.verify.mockResolvedValue({ ...failed, scheduleAdmissionReleased: released });
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ManagedPostTelegramLink channelId="c1" post={failed} canManage />
@@ -100,6 +103,8 @@ describe("ManagedPostTelegramLink save UX", () => {
 
     await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledTimes(1));
     expect(mocks.verify).toHaveBeenCalledWith("c1", "p1");
-    expect(mocks.pushToast.mock.calls[0][0]).toMatch(/can be scheduled again/);
+    expect(mocks.pushToast.mock.calls[0][0]).toMatch(message);
+    if (!released)
+      expect(mocks.pushToast.mock.calls[0][0]).not.toMatch(/scheduled again/);
   });
 });
