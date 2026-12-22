@@ -21,22 +21,29 @@ const publicLogin = ({ status, url, code, expiresAt }: AiSubscriptionLogin): AiS
     ? { status, url, code, expiresAt }
     : { status, url: null, code: null, expiresAt: null };
 
+/** Waiting sign-ins of the whole process. Authorization makes ChatgptLoginService a new object for every
+ * HTTP request, so the state must live outside it: the code is given by one request and read by the next. */
+@Injectable()
+export class ChatgptLoginSessions extends Map<string, Login> implements OnModuleDestroy {
+  constructor() {
+    super();
+  }
+  onModuleDestroy() {
+    for (const login of this.values()) login.cancel();
+  }
+}
+
 /** Signs a workspace in to ChatGPT with a one-time code entered on OpenAI's own page. Nexeloq never
  * sees the password. The waiting state lives in memory: a restart only means starting again. */
 @Injectable()
-export class ChatgptLoginService implements OnModuleDestroy {
-  private readonly logins = new Map<string, Login>();
-
+export class ChatgptLoginService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly encryption: TokenEncryptionService,
     private readonly deployment: AiDeploymentConfig,
+    private readonly logins: ChatgptLoginSessions,
   ) {}
-
-  onModuleDestroy() {
-    for (const login of this.logins.values()) login.cancel();
-  }
 
   async status(userId: string): Promise<AiSubscriptionLogin> {
     const login = this.logins.get(await this.workspace(userId));

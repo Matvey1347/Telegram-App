@@ -1,4 +1,7 @@
+import { Scope } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ContextIdFactory } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -6,11 +9,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import type { AiExecutionRequest } from './ai-admission-request';
+import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { AiGateway, fallbackOperationId } from './ai-gateway';
 import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiModelRegistry } from './ai-model-registry';
-import { ChatgptLoginService, chatgptAccountHint, chatgptAccountKey, readDeviceCode } from './chatgpt-login.service';
+import { ChatgptLoginService, ChatgptLoginSessions, chatgptAccountHint, chatgptAccountKey, readDeviceCode } from './chatgpt-login.service';
 import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
 import { codexHost, withCodexHome } from './codex-cli';
 import { FairQueue } from './fair-queue';
@@ -167,7 +173,7 @@ ${scenario}`);
     const work = jest.fn();
     await expect(withCodexHome(work)).rejects.toThrow('CODEX_ISOLATION_UNAVAILABLE');
     const login = new ChatgptLoginService(
-      prisma as never, { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never, encryption, deployment,
+      prisma as never, { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never, encryption, deployment, new ChatgptLoginSessions(),
     );
     await expect(login.start('user')).rejects.toThrow('AI_SUBSCRIPTION_ISOLATION_UNAVAILABLE');
     expect(work).not.toHaveBeenCalled();
@@ -451,6 +457,7 @@ console.log('Open \\u001b[94mhttps://auth.openai.com/codex/device\\u001b[0m and 
       { require: jest.fn().mockResolvedValue({ workspaceId: 'ws' }) } as never,
       encryption,
       deployment,
+      new ChatgptLoginSessions(),
     );
     await expect(login.start('user')).resolves.toMatchObject({ status: 'WAITING', url: 'https://auth.openai.com/codex/device', code: 'ABCD-12345' });
     for (let i = 0; i < 50 && (await login.status('user')).status === 'WAITING'; i++)
@@ -458,6 +465,41 @@ console.log('Open \\u001b[94mhttps://auth.openai.com/codex/device\\u001b[0m and 
     await expect(login.status('user')).resolves.toEqual({ status: 'CONNECTED', url: null, code: null, expiresAt: null });
     expect(prisma.row()).toMatchObject({ kind: 'CHATGPT', accountKey: chatgptAccountKey(AUTH), hint: 'pe…@example.com · plus' });
     expect(JSON.stringify(prisma.row())).not.toContain('refresh-secret');
+  });
+
+  it('remembers the shown code in the next HTTP request, cancels it there and on shutdown', async () => {
+    cli(`console.log('https://auth.openai.com/codex/device ABCD-12345'); setInterval(() => undefined, 1000);`);
+    const module = await Test.createTestingModule({
+      providers: [
+        ChatgptLoginSessions, ChatgptLoginService, ChatgptSubscriptionService,
+        { provide: PrismaService, useValue: database(null) },
+        { provide: TokenEncryptionService, useValue: encryption },
+        { provide: AiDeploymentConfig, useValue: deployment },
+        { provide: AiModelRegistry, useValue: registry },
+        // Request scoped as in the application: it makes the sign-in service a new object for every request.
+        { provide: WorkspaceAuthorizationService, scope: Scope.REQUEST, useFactory: () => ({ require: () => Promise.resolve({ workspaceId: 'ws' }) }) },
+      ],
+    }).compile();
+    const httpRequest = () => module.resolve(ChatgptLoginService, ContextIdFactory.create());
+    expect(await httpRequest()).not.toBe(await httpRequest());
+    // The queue of an account lives in this service, so it must stay one for the process.
+    expect(module.get(ChatgptSubscriptionService)).toBe(module.get(ChatgptSubscriptionService));
+
+    await expect((await httpRequest()).start('user')).resolves.toMatchObject({ status: 'WAITING', code: 'ABCD-12345' });
+    await expect((await httpRequest()).status('user')).resolves.toMatchObject({ status: 'WAITING', code: 'ABCD-12345' });
+    const spawned = jest.mocked(spawn).mock.calls.length;
+    await expect((await httpRequest()).start('user')).resolves.toMatchObject({ code: 'ABCD-12345' });
+    expect(spawn).toHaveBeenCalledTimes(spawned);
+    const { home } = seen();
+    await expect((await httpRequest()).cancel('user')).resolves.toMatchObject({ status: 'NONE' });
+    for (let i = 0; i < 50 && existsSync(home); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(existsSync(home)).toBe(false);
+
+    await (await httpRequest()).start('user');
+    const second = seen().home;
+    await module.close();
+    for (let i = 0; i < 50 && existsSync(second); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(existsSync(second)).toBe(false);
   });
 
   it('ignores foreign addresses and files that are not a ChatGPT login', () => {
