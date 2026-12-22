@@ -9,10 +9,10 @@ import {
 import { TelegramInviteLinkOptionLabel } from "@/components/features/telegram/telegram/telegram-invite-link-option-label";
 import { TelegramInviteLinkCreatorAvatar } from "@/components/features/telegram/telegram/telegram-invite-link-creator-avatar";
 import type { Account, TelegramChannel } from "@/lib/api";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import {
   CustomSelect,
   FormField,
-  Input,
   MultiSelect,
   Select,
 } from "@/components/ui/primitives";
@@ -265,8 +265,13 @@ export function MutualPromotionParticipantsEditor({
                       />
                     </FormField>
                     <FormField label="Participation expense">
-                      <Input
+                      <CurrencyAmountInput
                         type="number"
+                        currency={
+                          accounts.find(
+                            (account) => account.id === participant.accountId,
+                          )?.currency
+                        }
                         min="0"
                         step="0.01"
                         value={participant.amount}

@@ -18,6 +18,7 @@ import {
   Select,
   Textarea,
 } from "@/components/ui/primitives";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { formatLocalDate } from "./telegram-channels-workspace-utils";
 
 export type AdAnalysisFormValues = {
@@ -97,11 +98,12 @@ export function AdAnalysisModal({
       >
         <div className="grid gap-3 sm:grid-cols-3">
           <FormField label="Price">
-            <Input
-              type="number"
-              min="0"
-              step="0.01"
-              {...register("price", { valueAsNumber: true })}
+            <CurrencyAmountInput
+              currency={watch("currency")?.toUpperCase()}
+              inputMode="decimal"
+              {...register("price", {
+                setValueAs: (v) => (v === "" || v == null ? Number.NaN : Number(String(v).replace(",", "."))),
+              })}
             />
           </FormField>
           <FormField label="Currency">

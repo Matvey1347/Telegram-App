@@ -7,6 +7,7 @@ import { CirclePlus } from "lucide-react";
 import type { TelegramInviteLink, TelegramInviteLinkOption } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { IntegerInput } from "@/components/ui/integer-input";
 import { useModalAction } from "@/hooks/use-modal-action";
 import {
   Button,
@@ -281,11 +282,8 @@ export function TelegramInviteLinkCreateInline({
       />
       {monthlyFeeEnabled ? (
         <FormField label="Monthly fee (Telegram Stars)" required>
-          <Input
-            type="number"
-            min="1"
-            step="1"
-            inputMode="numeric"
+          <IntegerInput
+            min={1}
             value={monthlyFeeStars}
             onChange={(event) => setMonthlyFeeStars(event.target.value)}
             disabled={pending}
@@ -346,11 +344,8 @@ export function TelegramInviteLinkCreateInline({
         />
         {userLimitPreset < 4 ? (
           <FormField label="Number of users" required>
-            <Input
-              type="number"
-              min="1"
-              step="1"
-              inputMode="numeric"
+            <IntegerInput
+              min={1}
               value={usageLimit}
               onChange={(event) => setUsageLimit(event.target.value)}
               disabled={pending}

@@ -3,7 +3,7 @@ id: 9315
 title: CRM runtime: подключить очередь в manager (STRUCT-27)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10460
 depends: [9314]
 links: docs/audits/2026-12-20-structure.md STRUCT-27
