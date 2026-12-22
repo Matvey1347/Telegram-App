@@ -1,9 +1,16 @@
-import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { AdFunnelExplanation } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { AiGateway } from '../../operations/ai/ai-gateway';
-import { UNTRUSTED_DATA_RULE, wrapUntrusted } from '../../operations/ai/untrusted-content';
+import {
+  UNTRUSTED_DATA_RULE,
+  wrapUntrusted,
+} from '../../operations/ai/untrusted-content';
 import { AdCampaignsService } from './ad-campaigns.service';
 
 /** Keeps the prompt inside the category input limit. */
@@ -26,10 +33,16 @@ export class AdCampaignFunnelExplanationService {
     private readonly gateway: AiGateway,
   ) {}
 
-  async explain(userId: string, campaignId: string): Promise<AdFunnelExplanation> {
+  async explain(
+    userId: string,
+    campaignId: string,
+  ): Promise<AdFunnelExplanation> {
     const workspaceId = await this.workspaces.resolveWorkspaceIdForUser(userId);
     const { analytics } = await this.campaigns.findOne(userId, campaignId);
-    const judged = [analytics.bottleneck, ...analytics.linkFunnels.map((l) => l.bottleneck)];
+    const judged = [
+      analytics.bottleneck,
+      ...analytics.linkFunnels.map((l) => l.bottleneck),
+    ];
     if (judged.every((b) => b.status === 'insufficient_data'))
       throw new BadRequestException('AD_FUNNEL_INSUFFICIENT_DATA');
     const response = await this.gateway.execute({
@@ -41,10 +54,16 @@ export class AdCampaignFunnelExplanationService {
       businessObjectId: campaignId,
       instructions: INSTRUCTIONS,
       // Link names come from Telegram, so the whole payload is quoted data.
-      input: wrapUntrusted('ad_funnel', JSON.stringify({
-        campaign: { funnel: analytics.funnel, bottleneck: analytics.bottleneck },
-        links: analytics.linkFunnels.slice(0, MAX_LINKS),
-      })),
+      input: wrapUntrusted(
+        'ad_funnel',
+        JSON.stringify({
+          campaign: {
+            funnel: analytics.funnel,
+            bottleneck: analytics.bottleneck,
+          },
+          links: analytics.linkFunnels.slice(0, MAX_LINKS),
+        }),
+      ),
     });
     if (response.operation.status !== 'SUCCEEDED' || !response.result)
       throw new BadGatewayException('AD_FUNNEL_EXPLANATION_FAILED');
