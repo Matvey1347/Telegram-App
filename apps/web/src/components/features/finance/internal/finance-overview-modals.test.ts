@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account, Transfer } from "@/lib/api";
-import { financeOptionIcon, mergeTransferAccounts } from "./finance-overview-modals";
+import { mergeTransferAccounts } from "./finance-overview-modals";
 
 const account = (id: string, name: string): Account => ({
   id, name, currency: "UAH", initialBalance: 0, isSystem: false, isActive: true,
@@ -26,24 +26,5 @@ describe("mergeTransferAccounts", () => {
     const second = account("second", "Second");
     const transfer = { fromAccount: first, toAccount: second } as Transfer;
     expect(mergeTransferAccounts([first, second], transfer)).toHaveLength(2);
-  });
-});
-
-describe("financeOptionIcon", () => {
-  it("passes unicode emoji metadata to the shared select", () => {
-    expect(financeOptionIcon({
-      name: "Ukraine Card",
-      iconPresentation: { type: "unicode", value: "🇺🇦", name: "Ukraine" },
-    })).toMatchObject({
-      "data-icon-emoji": "🇺🇦",
-      "data-icon-fallback": "Ukraine Card",
-    });
-  });
-
-  it("passes image metadata to the shared select", () => {
-    expect(financeOptionIcon({
-      name: "Account",
-      iconPresentation: { type: "image", id: "icon", url: "https://cdn.example/icon.jpg" },
-    })["data-icon-url"]).toBe("https://cdn.example/icon.jpg");
   });
 });
