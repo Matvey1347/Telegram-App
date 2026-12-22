@@ -31,8 +31,7 @@ estimate: 4
 
 ## Прогресс
 
-- В этом PR: database-10 — CI проверяет создание индексов для новых миграций и готовность индексов PostgreSQL.
-- Закрыто: database-10 (PR #1370: CI-проверка блокирующего CREATE INDEX и indisvalid/indisready), backend-15 (одна запись «сегодня» на workspace и зону, лимит 500 записей), database-07 (PR #1141: пакетная очистка журналов до 500 строк за проход, индексы `(status, createdAt)` CONCURRENTLY). Остальные пункты открыты, сводка остаётся `queued`.
+- Закрыто: database-13 (PR #1470: indisvalid и indisready у индекса remoteImportKey в reconcile и CI), database-10 (PR #1370: CI-проверка блокирующего CREATE INDEX и indisvalid/indisready), backend-15 (одна запись «сегодня» на workspace и зону, лимит 500 записей), database-07 (PR #1141: пакетная очистка журналов до 500 строк за проход, индексы `(status, createdAt)` CONCURRENTLY). Остальные пункты открыты, сводка остаётся `queued`.
 
 ## Регрессионный тест
 
