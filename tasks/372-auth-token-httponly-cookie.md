@@ -4,7 +4,7 @@ title: Токен сессии в HttpOnly cookie вместо localStorage (sec
 project: nexeloq
 stage: 1
 origin: owner
-status: accepting
+status: done
 order: 372
 depends: [350]
 links: слова владельца 2026-12-19, GitHub #1255 и #1284, аудит 2026-12-20: docs/audits/2026-12-20-security-controls.md SECURITY-05 (medium); срез 2 из tasks/350-session-revoke-logout.md
@@ -32,3 +32,5 @@ estimate: 5
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+проверено: 2026-12-21, версия f224a6abc2adaade5eab318313d9435ea3aab35d, на проде (Test Agent, записей не создавалось): вход выдаёт cookie session HttpOnly; Secure; SameSite=Lax, /auth/me проходит по cookie и по Bearer, без обоих 401; logout с чужим Origin и без Origin 403, с доверенным 201 и очищает cookie, после него /auth/me по cookie 401; web открывается 200.

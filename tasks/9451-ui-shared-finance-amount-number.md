@@ -4,7 +4,7 @@ title: Финансовые суммы с type=number: общее поле су�
 project: nexeloq
 stage: 1
 origin: owner
-status: queued
+status: accepting
 order: 9451
 depends: [9442]
 links: чат владельца 2026-12-21; срез аудита 9442
