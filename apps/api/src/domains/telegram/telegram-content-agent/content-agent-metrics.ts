@@ -13,6 +13,8 @@ export type AgentPost = {
   reactions: number;
   forwards: number;
   comments: number;
+  /** All comments by today: which posts to read, never a part of the score. */
+  commentsNow: number;
   rubricId: string | null;
   /** When the draft was written; a post tests only the rubric text it was written from. */
   draftedAt: Date | null;

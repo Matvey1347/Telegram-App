@@ -34,10 +34,10 @@ export class ContentAgentCommentsService {
   ): Promise<ReadComments> {
     const commented = posts
       .filter(
-        ({ comments, postDate }) =>
-          comments > 0 && now.getTime() - postDate.getTime() < 30 * DAY,
+        ({ commentsNow, postDate }) =>
+          commentsNow > 0 && now.getTime() - postDate.getTime() < 30 * DAY,
       )
-      .sort((a, b) => b.comments - a.comments)
+      .sort((a, b) => b.commentsNow - a.commentsNow)
       .slice(0, POSTS);
     if (!commented.length) return { posts: [], count: 0 };
     try {

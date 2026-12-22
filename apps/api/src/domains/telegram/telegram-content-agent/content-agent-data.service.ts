@@ -35,7 +35,7 @@ const OWN_POSTS = Prisma.sql`NOT p."excludeFromAnalytics"
  * weeks, so today's counters would always make the last month look like a fall.
  */
 const AT_TWO_DAYS = Prisma.sql`LATERAL (
-  SELECT s."viewsCount", s."reactionsCount", s."forwardsCount"
+  SELECT s."viewsCount", s."reactionsCount", s."forwardsCount", s."commentsCount"
   FROM "TelegramPostMetricSnapshot" s
   WHERE s."telegramPostId" = p.id AND s."viewsCount" IS NOT NULL
     AND s."collectedAt" >= p."postDate" + interval '44 hours'
@@ -125,6 +125,7 @@ export class ContentAgentDataService {
         reactions: number | null;
         forwards: number | null;
         comments: number | null;
+        commentsNow: number | null;
         rubricId: string | null;
         draftedAt: Date | null;
       }[]
@@ -132,7 +133,8 @@ export class ContentAgentDataService {
       SELECT p."telegramMessageId" AS "messageId", left(p.text, 600) AS text, p."postDate",
         e."viewsCount" - p."manualOwnViews" AS views,
         e."reactionsCount" - p."manualOwnReactions" AS reactions,
-        e."forwardsCount" AS forwards, p."commentsCount" AS comments,
+        e."forwardsCount" AS forwards, e."commentsCount" AS comments,
+        p."commentsCount" AS "commentsNow",
         m."aiPostingRubricId" AS "rubricId", m."createdAt" AS "draftedAt"
       FROM "TelegramPost" p
       LEFT JOIN "TelegramPostPerformance" f ON f."telegramPostId" = p.id
@@ -152,6 +154,7 @@ export class ContentAgentDataService {
       reactions: Math.max(0, row.reactions ?? 0),
       forwards: row.forwards ?? 0,
       comments: row.comments ?? 0,
+      commentsNow: row.commentsNow ?? 0,
       rubricId: row.rubricId && localPostingLengthId(channelId, row.rubricId),
       draftedAt: row.draftedAt,
     }));

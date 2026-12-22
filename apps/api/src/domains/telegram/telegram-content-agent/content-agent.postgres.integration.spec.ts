@@ -526,4 +526,23 @@ jest.setTimeout(30_000);
     expect(trend).toMatchObject({ id: channelId, posts: 20, autopilot: true });
     expect(trend.views).toBeCloseTo(trend.previousViews!, -2);
   });
+
+  it('scores comments of the same two days and reads the posts discussed later', async () => {
+    const data = new ContentAgentDataService(prisma as never);
+    const post = async () =>
+      (await data.posts(workspaceId, channelId, new Date())).find(
+        ({ messageId }) => messageId === 1,
+      );
+    const where = { workspaceId, telegramMessageId: '1' };
+    await prisma.telegramPost.updateMany({
+      where,
+      data: { commentsCount: 40 },
+    });
+    expect(await post()).toMatchObject({ comments: 0, commentsNow: 40 });
+    await prisma.telegramPostMetricSnapshot.updateMany({
+      where: { telegramPost: where },
+      data: { commentsCount: 3 },
+    });
+    expect(await post()).toMatchObject({ comments: 3, commentsNow: 40 });
+  });
 });

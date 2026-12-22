@@ -31,6 +31,7 @@ const post = (over: Partial<AgentPost> = {}): AgentPost => ({
   reactions: 5,
   forwards: 1,
   comments: 0,
+  commentsNow: 0,
   rubricId: null,
   draftedAt: null,
   ...over,
