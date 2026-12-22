@@ -52,8 +52,12 @@ describe("MutualPromotionParticipantsEditor", () => {
         onChange={onChange}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "📣 Publisher" }));
-    fireEvent.click(screen.getByRole("option", { name: "💳 Paid" }));
+    const role = screen.getByRole("button", { name: /Publisher$/ });
+    expect(role.textContent).toContain("📣");
+    fireEvent.click(role);
+    const paid = screen.getByRole("option", { name: /Paid$/ });
+    expect(paid.textContent).toContain("💳");
+    fireEvent.click(paid);
     expect(onChange).toHaveBeenLastCalledWith({
       participants: [
         expect.objectContaining({ channelId: "channel-1", role: "PAID" }),
