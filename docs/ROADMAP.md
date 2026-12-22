@@ -232,7 +232,7 @@
 | 338 | Nexeloq | 1 | Реклама: линейный пересчёт рекламодателя вместо квадратичного (backend-11) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-11 | — |
 | 339 | Nexeloq | 1 | Реклама: платёж и пересчёт выручки в одной транзакции, в том числе сторно (backend-10) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-10 | 338 |
 | 340 | Nexeloq | 1 | Счета: согласованный снимок баланса и один запрос курсов на страницу (backend-08, backend-13) | на проде, идёт проверка агентом | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-08, backend-13 | 334 |
-| 341 | Nexeloq | 1 | Финансы: расчёт эквивалентов и сальдо в Decimal (backend-18) | в очереди | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-18 | 331, 340 |
+| 341 | Nexeloq | 1 | Финансы: расчёт эквивалентов и сальдо в Decimal (backend-18) | в работе | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-18 | 331, 340 |
 | 342 | Nexeloq | 1 | Реклама: минимальная доля 0,01 в распределении цены (backend-12) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-12 | — |
 | 343 | Nexeloq | 1 | Дашборд: часовой пояс в ключах дневных итогов и кешей (backend-16) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-16 | — |
 | 344 | Nexeloq | 1 | System Bot: удалять истёкшие ссылки привязки с идентификаторами Telegram (database-04) | проверено на проде | аудит 2026-12-20: docs/audits/2026-12-20-database.md database-04 | — |
@@ -306,7 +306,7 @@
 | 9441 | Nexeloq | 1 | AI: отдельный раздел «AI» с подвкладками «Расходы» и «Агенты», фильтры AI Usage свёрнуты, «Агент контента» сверяется с AI Posting | на проде, идёт проверка агентом | чат владельца 2026-12-21 (скриншоты settings/ai-usage) | — |
 | 9442 | Nexeloq | 1 | Аудит интерфейса: нативные и самописные контролы вместо общих компонентов сервиса, срезы переделки | на проде, идёт проверка агентом | чат владельца 2026-12-21 («оплатили заявки» — стандартный дейтпикер, Select без иконок, поля финансов не наши) | — |
 | 9443 | Nexeloq | 1 | Везде, где выводится юань (CNY), показывать гривны (UAH) | проверено на проде | чат владельца 2026-12-21; слова владельца 2026-12-19 | — |
-| 9450 | Nexeloq | 1 | Импорт лидов и транзакции финансов: общее время и общий хелпер иконок опций счёта | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
+| 9450 | Nexeloq | 1 | Импорт лидов и транзакции финансов: общее время и общий хелпер иконок опций счёта | на проде, идёт проверка агентом | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9451 | Nexeloq | 1 | Финансовые суммы с type=number: общее поле суммы (перевод, участники, расходы взаимопиара) | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9452 | Nexeloq | 1 | Поля type=number в AI, анализе каналов, пригласительных ссылках и задачах: сумма или целое | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9453 | Nexeloq | 1 | Продажи рекламы: суммы с видимой валютой (ad-sale, цены, детали сделки) | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
@@ -425,7 +425,7 @@
 | 9297 | Nexeloq | 2 | Source access: чистые нормализаторы разрешений (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | — |
 | 9298 | Nexeloq | 2 | Source access: read-model analytics (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | 9297 |
 | 9299 | Nexeloq | 2 | web api.ts: telegram api-instance (STRUCT-03) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-03 | — |
-| 9300 | Nexeloq | 2 | web api.ts: growth api-instance (STRUCT-03) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-03 | 9299 |
+| 9300 | Nexeloq | 2 | web api.ts: growth api-instance (STRUCT-03) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-03 | 9299 |
 | 9301 | Nexeloq | 2 | Ad-sales контракт: pricing/quote (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | — |
 | 9302 | Nexeloq | 2 | Ad-sales контракт: advertisers/контакты (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9301 |
 | 9303 | Nexeloq | 2 | Ad-sales контракт: availability/slots (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9302 |
@@ -441,7 +441,7 @@
 | 9313 | Nexeloq | 2 | Locale en/common: feedback (STRUCT-18) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-18 | 9312 |
 | 9314 | Nexeloq | 2 | CRM runtime: чистая CrmRuntimeQueue (STRUCT-27) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-27 | — |
 | 9315 | Nexeloq | 2 | CRM runtime: подключить очередь в manager (STRUCT-27) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-27 | 9314 |
-| 9321 | Nexeloq | 2 | Общий компонент ScrollableDataTable (UI-1) | в очереди | docs/audits/2026-12-20-structure.md | — |
+| 9321 | Nexeloq | 2 | Общий компонент ScrollableDataTable (UI-1) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md | — |
 | 9322 | Nexeloq | 2 | Общий компонент SortableTableHeader (UI-2) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9323 | Nexeloq | 2 | Общий компонент PaginatedListFooter (UI-3) | в очереди | docs/audits/2026-12-20-structure.md | — |
 | 9324 | Nexeloq | 2 | Общий компонент CursorPaginationAdapter (UI-4) | в очереди | docs/audits/2026-12-20-structure.md | — |
