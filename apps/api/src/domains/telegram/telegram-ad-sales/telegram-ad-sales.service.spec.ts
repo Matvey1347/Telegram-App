@@ -23,6 +23,7 @@ import {
   TelegramAdAnalyticsSeriesQueryDto,
 } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
+import { TelegramAdSalesAnalyticsController } from './telegram-ad-sales-analytics.controller';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 
 const decimal = (value: number | string) => new Prisma.Decimal(value);
@@ -3403,7 +3404,8 @@ describe('TelegramAdSalesService', () => {
       },
       { channelId: 'channel-1', state: 'PAST', existingPlacement: null },
     ]);
-    const result = await service.analyticsSummary('user-1', {
+    const controller = new TelegramAdSalesAnalyticsController(service);
+    const result = await controller.analyticsSummary({ sub: 'user-1' } as never, {
       dateFrom: '2026-08-01',
       dateTo: '2026-08-31',
       networkId: 'network-1',
@@ -3413,6 +3415,12 @@ describe('TelegramAdSalesService', () => {
     expect(result.currency).toBe('USD');
     expect(result.accountsReceivable).toBe('50');
     expect(result.revenuePreviousMonth).toBe('75');
+    expect(JSON.parse(JSON.stringify(result))).toMatchObject({
+      paidRevenue: '100',
+      accountsReceivable: '50',
+      revenuePreviousMonth: '75',
+      currency: 'USD',
+    });
     expect(result.monthOverMonthChangePercent).toBe(100);
     expect(result.bestChannelByRevenue?.channelId).toBe('channel-1');
     expect(result.paymentOverdueCount).toBe(1);

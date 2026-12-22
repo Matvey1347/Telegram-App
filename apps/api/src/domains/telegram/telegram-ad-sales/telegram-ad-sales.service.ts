@@ -26,15 +26,7 @@ import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   AttachPlacementManagedPostDto,
-  TelegramAdAlertsQueryDto,
   TelegramAdAnalyticsQueryDto,
-  TelegramAdChannelAnalyticsQueryDto,
-  TelegramAdAnalyticsSeriesQueryDto,
-  TelegramAdInventoryDetailsQueryDto,
-  TelegramAdInventoryRebuildDto,
-  TelegramAdNetworkAnalyticsQueryDto,
-  TelegramAdPriceFillCorrelationQueryDto,
-  TelegramAdRevenueScenarioDto,
   CancelPlacementDto,
   CompletePermanentPlacementDto,
   CreateTelegramAdQuoteDto,
@@ -77,12 +69,12 @@ import * as performanceAnalytics from './telegram-ad-sales-performance-analytics
 import * as advertiserManagement from './telegram-ad-sales-advertiser-management';
 import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
-import { TelegramAdSalesCatalogFacade } from './telegram-ad-sales-catalog.facade';
+import { TelegramAdSalesAnalyticsFacade } from './telegram-ad-sales-analytics.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
 @Injectable()
-export class TelegramAdSalesService extends TelegramAdSalesCatalogFacade {
+export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   protected readonly operations: TelegramAdSalesOperations;
   private readonly pricingReader: TelegramAdSalesPricingReader;
   private readonly availabilityReader: TelegramAdSalesAvailabilityReader;
@@ -94,7 +86,7 @@ export class TelegramAdSalesService extends TelegramAdSalesCatalogFacade {
     private readonly workspaceService: WorkspaceService,
     private readonly logger: ApplicationLoggerService,
     private readonly responseCache: ResponseCacheService,
-    private readonly currencyConversionService: CurrencyConversionService,
+    protected readonly currencyConversionService: CurrencyConversionService,
     private readonly financeCategoriesService: FinanceCategoriesService,
     private readonly telegramManagedPostCommandService: TelegramManagedPostCommandService,
     private readonly telegramPostGroupsService: TelegramPostGroupsService,
@@ -421,30 +413,6 @@ export class TelegramAdSalesService extends TelegramAdSalesCatalogFacade {
   availability(userId: string, dto: TelegramAdAvailabilityQueryDto) {
     return quotingAndAvailability.availability(this.operations, userId, dto);
   }
-  analyticsSummary(userId: string, query: TelegramAdAnalyticsQueryDto) {
-    return performanceAnalytics.analyticsSummary(this.operations, userId, query);
-  }
-  channelAnalytics(userId: string, channelId: string, query: TelegramAdChannelAnalyticsQueryDto) {
-    return performanceAnalytics.channelAnalytics(this.operations, userId, channelId, query, this.currencyConversionService);
-  }
-  analyticsOverview(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
-    return performanceAnalytics.analyticsOverview(this.operations, userId, query);
-  }
-  networkAnalytics(userId: string, networkId: string, query: TelegramAdNetworkAnalyticsQueryDto) {
-    return performanceAnalytics.networkAnalytics(this.operations, userId, networkId, query);
-  }
-  revenueSeries(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
-    return performanceAnalytics.revenueSeries(this.operations, userId, query);
-  }
-  pricingSeries(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
-    return performanceAnalytics.pricingSeries(this.operations, userId, query);
-  }
-  inventoryAnalytics(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
-    return performanceAnalytics.inventoryAnalytics(this.operations, userId, query);
-  }
-  analyticsAlerts(userId: string, query: TelegramAdAlertsQueryDto) {
-    return performanceAnalytics.analyticsAlerts(this.operations, userId, query);
-  }
   listAdvertisers(userId: string, query: TelegramAdvertisersQueryDto) {
     return advertiserManagement.listAdvertisers(this.operations, userId, query);
   }
@@ -486,18 +454,6 @@ export class TelegramAdSalesService extends TelegramAdSalesCatalogFacade {
   }
   createAdvertiserNote(userId: string, advertiserId: string, dto: CreateTelegramAdvertiserActivityDto) {
     return advertiserManagement.createAdvertiserNote(this.operations, userId, advertiserId, dto);
-  }
-  rebuildInventorySnapshots(userId: string, dto: TelegramAdInventoryRebuildDto) {
-    return inventorySnapshots.rebuildInventorySnapshots(this.operations, userId, dto);
-  }
-  priceFillCorrelation(userId: string, query: TelegramAdPriceFillCorrelationQueryDto) {
-    return inventorySnapshots.priceFillCorrelation(this.operations, userId, query);
-  }
-  revenueScenario(userId: string, dto: TelegramAdRevenueScenarioDto) {
-    return performanceAnalytics.revenueScenario(this.operations, userId, dto);
-  }
-  inventoryDetails(userId: string, query: TelegramAdInventoryDetailsQueryDto) {
-    return performanceAnalytics.inventoryDetails(this.operations, userId, query);
   }
   listSales(userId: string, query: TelegramAdSalesQueryDto) {
     return saleRecords.listSales(this.operations, userId, query);
