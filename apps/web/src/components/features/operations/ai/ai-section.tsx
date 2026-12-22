@@ -9,10 +9,11 @@ import { authKeys } from "@/lib/query-keys";
 import { useAiText } from "./ai-copy";
 import { aiPermissions } from "./ai-format";
 
-export type AiSectionTab = "usage" | "limits" | "agents";
+export type AiSectionTab = "usage" | "connections" | "limits" | "agents";
 
 const TABS: readonly { id: AiSectionTab; href: string; label: string }[] = [
   { id: "usage", href: "/ai/usage", label: "Spending" },
+  { id: "connections", href: "/ai/connections", label: "Connections" },
   { id: "limits", href: "/ai/limits", label: "Limits" },
   { id: "agents", href: "/ai/agents", label: "Agents" },
 ];
@@ -38,7 +39,7 @@ export function AiSection({
   });
   const permissions = aiPermissions(me.data?.workspace.access);
   const subtitle =
-    active === "agents"
+    active === "agents" || active === "connections"
       ? undefined
       : t(
           "Workspace costs, token usage and execution limits. USD · UTC · 90-day history.",

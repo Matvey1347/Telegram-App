@@ -57,14 +57,15 @@ export class AiAdmissionService {
       throw new ConflictException('AI_REPLAY_UNAVAILABLE');
     return operation;
   }
-  async admit(request: AiExecutionRequest) {
-    if (!request.aiPosting) return this.admitOperation(request);
+  /** `configured`: a provider key exists for this workspace, its own or the server one. */
+  async admit(request: AiExecutionRequest, configured = this.deployment.configured) {
+    if (!request.aiPosting) return this.admitOperation(request, configured);
 
     // Queue before opening a transaction. Parallel slots otherwise spend their
     // transaction time waiting for the same workspace advisory lock.
     const previous = this.postingAdmissions.get(request.workspaceId) ??
       Promise.resolve();
-    const admission = previous.then(() => this.admitOperation(request));
+    const admission = previous.then(() => this.admitOperation(request, configured));
     const tail = admission.then(() => undefined, () => undefined);
     this.postingAdmissions.set(request.workspaceId, tail);
     try {
@@ -80,7 +81,7 @@ export class AiAdmissionService {
     }
   }
 
-  private async admitOperation(request: AiExecutionRequest) {
+  private async admitOperation(request: AiExecutionRequest, configured: boolean) {
     const now = new Date();
     if (request.category === 'SALES_TEXT_PROOFREADING' && (
       request.mode !== 'MANUAL' || request.durableVersion !== 'crm-proofread-v1'
@@ -264,7 +265,7 @@ export class AiAdmissionService {
                   : configured;
       if (
         !this.deployment.enabled ||
-        !this.deployment.configured ||
+        !configured ||
         !workspace?.enabled ||
         !config.enabled
       )

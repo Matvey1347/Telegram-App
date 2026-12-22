@@ -1,16 +1,19 @@
 import type {
+  AiApiKeyKind,
   AiCategory,
   AiCategoryConfigurationPatch,
   AiConfiguration,
   AiOperationsPage,
   AiOperationsFilter,
   AiOperationView,
+  AiProviderConnections,
   AiReconciliationInput,
   AiUsageDashboard,
   AiUsageFilter,
   AiWorkspaceConfigurationPatch,
 } from "@telegram-system/shared";
 import { api } from "@/lib/api";
+import { silentFeedbackConfig } from "@/lib/http/api-client";
 
 export interface ContentAgentPlan {
   telegramChannelId: string;
@@ -42,6 +45,21 @@ export const contentAgentApi = {
         body,
       )
     ).data,
+};
+
+const connectionsUrl = "/operations/ai/connections";
+export const aiConnectionsApi = {
+  list: async () => (await api.get<AiProviderConnections>(connectionsUrl)).data,
+  saveKey: async (kind: AiApiKeyKind, apiKey: string) =>
+    (
+      await api.put<AiProviderConnections>(`${connectionsUrl}/${kind}/key`, { apiKey }, silentFeedbackConfig)
+    ).data,
+  setEnabled: async (kind: AiApiKeyKind, enabled: boolean) =>
+    (
+      await api.patch<AiProviderConnections>(`${connectionsUrl}/${kind}`, { enabled }, silentFeedbackConfig)
+    ).data,
+  remove: async (kind: AiApiKeyKind) =>
+    (await api.delete<AiProviderConnections>(`${connectionsUrl}/${kind}`, silentFeedbackConfig)).data,
 };
 
 export const aiApi = {

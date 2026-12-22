@@ -196,6 +196,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         new AiLocalConcurrency(),
         provider as unknown as AiProvider,
         settlement,
+        { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never,
       );
       let crash = true;
       const requests: AiExecutionRequest[] = [];
