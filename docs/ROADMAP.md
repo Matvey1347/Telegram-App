@@ -276,7 +276,7 @@
 | 117 | Nexeloq | 1 | Стабилизировать тест импорта общего рекламного поста | проверено на проде | issue #185 | — |
 | 1375 | Nexeloq | 1 | AI Posting: сохранённый водяной знак в предпросмотре без оригинала | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1375 | 9437 |
 | 1381 | Nexeloq | 1 | Восстановление перевода органического поста на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1381 | 1354 |
-| 1382 | Nexeloq | 1 | Длинная подпись к одному фото при переводе расписания на Bot API | в работе | https://github.com/Matvey1347/Telegram-App/issues/1382 | 1354 |
+| 1382 | Nexeloq | 1 | Длинная подпись к одному фото при переводе расписания на Bot API | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1382 | 1354 |
 | 1396 | Nexeloq | 1 | AI Posting — Business Patterns article formatting | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1396 | — |
 | 1397 | Nexeloq | 1 | Use a single Rich Message for long one-photo AI Posting Bot schedules | на проде, идёт проверка агентом | https://github.com/Matvey1347/Telegram-App/issues/1397 | 1382 |
 | 1398 | Nexeloq | 1 | AI Posting settings save can time out for large rubric profiles | проверено на проде | https://github.com/Matvey1347/Telegram-App/issues/1398 | — |
@@ -317,9 +317,9 @@
 | 9455 | Nexeloq | 1 | Select с иконками для счетов, каналов и участников: CRM-лиды, трекинг рекламы, взаимопиар | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9456 | Nexeloq | 1 | Select с иконками: детали сделки, AI-агент контента, шаблоны каналов, обслуживание ссылок, поля шаблонов | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9457 | Nexeloq | 1 | Целочисленные поля AI Posting и аналитики каналов: одно общее поле вместо type=number | в очереди | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
-| 9458 | Nexeloq | 1 | Finance (Groshly): Select счёта с иконками и поля type=number в продуктовых компонентах | на проде, идёт проверка агентом | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
+| 9458 | Nexeloq | 1 | Finance (Groshly): Select счёта с иконками и поля type=number в продуктовых компонентах | проверено на проде | чат владельца 2026-12-21; срез аудита 9442 | 9442 |
 | 9459 | Nexeloq | 1 | Настройки канала — ссылка для папок необязательна | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
-| 9460 | Nexeloq | 1 | Права MTProto и видимость ссылок после смены владельца | в работе | issue #1361 | — |
+| 9460 | Nexeloq | 1 | Права MTProto и видимость ссылок после смены владельца | на проде, идёт проверка агентом | issue #1361 | — |
 | 9461 | Nexeloq | 1 | Показывать аватарки в мультиселектах каналов | на проде, идёт проверка агентом | чат владельца 2026-12-21 | — |
 | 9466 | Nexeloq | 1 | Сценарий E2E свежести статистики канала на мобильном | на проде, идёт проверка агентом | issue #1416 | 9358 |
 | 9470 | Nexeloq | 1 | Premium emoji in organic Bot API publication reports | на проде, идёт проверка агентом | issue #1402 | — |
@@ -430,11 +430,11 @@
 | 9294 | Nexeloq | 2 | App shell: useWorkspaceSwitch — шаг 1 (STRUCT-19) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-19 | — |
 | 9295 | Nexeloq | 2 | App shell: useGlobalRefresh — шаг 2 (STRUCT-19) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-19 | 9294 |
 | 9296 | Nexeloq | 2 | Cross-promotion plans: baseline и чистые преобразования (STRUCT-13) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-13 | — |
-| 9297 | Nexeloq | 2 | Source access: чистые нормализаторы разрешений (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | — |
+| 9297 | Nexeloq | 2 | Source access: чистые нормализаторы разрешений (STRUCT-15) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-15 | — |
 | 9298 | Nexeloq | 2 | Source access: read-model analytics (STRUCT-15) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-15 | 9297 |
 | 9299 | Nexeloq | 2 | web api.ts: telegram api-instance (STRUCT-03) | проверено на проде | docs/audits/2026-12-20-structure.md STRUCT-03 | — |
 | 9300 | Nexeloq | 2 | web api.ts: growth api-instance (STRUCT-03) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-03 | 9299 |
-| 9301 | Nexeloq | 2 | Ad-sales контракт: pricing/quote (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | — |
+| 9301 | Nexeloq | 2 | Ad-sales контракт: pricing/quote (STRUCT-05) | на проде, идёт проверка агентом | docs/audits/2026-12-20-structure.md STRUCT-05 | — |
 | 9302 | Nexeloq | 2 | Ad-sales контракт: advertisers/контакты (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9301 |
 | 9303 | Nexeloq | 2 | Ad-sales контракт: availability/slots (STRUCT-05) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-05 | 9302 |
 | 9304 | Nexeloq | 2 | Ad-sales сервис: CatalogFacade (STRUCT-06) | в очереди | docs/audits/2026-12-20-structure.md STRUCT-06 | — |
