@@ -3,7 +3,7 @@ id: 9323
 title: Общий компонент PaginatedListFooter (UI-3)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10490
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -34,3 +34,5 @@ loading`); клавиатура, aria (`nav`, `aria-current`, `aria-live`), мо
 спредом ~8 строк без новой семантики; расширение `Pagination` объектом
 `pagination` затронуло бы публичные пропсы 13 потребителей ради ~16 строк.
 Семантика (в т.ч. cursor) не меняется; код не правился, PR не нужен.
+
+Дымовая проверка прода (2026-12-22, 13:22 UTC): health api `ae7fd591a`, web и groshly `7e964053c` — оба содержат cd83ba0a9 (#1542); www и groshly отвечают 200. Обе панели ad-sales используют `Pagination`. Данные на проде не создавались.
