@@ -3,7 +3,7 @@ id: 9478
 title: Длинный пост с фото выходит без переносов строк и без премиум-эмодзи
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9478
 depends: []
 links: «Прийом дня», сообщение 11417, 22.12
