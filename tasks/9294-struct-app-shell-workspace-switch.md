@@ -3,7 +3,7 @@ id: 9294
 title: App shell: useWorkspaceSwitch — шаг 1 (STRUCT-19)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10250
 depends: []
 links: docs/audits/2026-12-20-structure.md STRUCT-19
@@ -19,3 +19,5 @@ estimate: 2
 Один PR ≤300 handwritten строк, поведение не меняется, тест до и после, регрессионный тест; сначала characterization test, потом перенос (tdd).
 
 Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
+
+проверено: 2026-12-22 (UTC), API 0f97a7b44, web b8966faf2, прод, workspace `Test`, Test Agent. Код #1492 в обеих версиях. Локально `app-shell-workspace.test.tsx` (переключение, очистка) и `architecture:check` зелёные; дымовая: вход и данные workspace загружаются, ошибок страницы нет. Само переключение на проде не проверялось: у Test Agent один workspace.
