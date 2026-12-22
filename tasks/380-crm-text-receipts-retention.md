@@ -4,7 +4,7 @@ title: БД: срок хранения TEXT-квитанций CRM без гра
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 380
 depends: []
 links: задача 378; аудит database 2026-12-20

@@ -1,6 +1,7 @@
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
+import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 
 const mtprotoSource = {
@@ -38,6 +39,7 @@ function setup(overrides: Record<string, unknown> = {}) {
       findFirst: jest.fn().mockResolvedValue({ id: 'channel' }),
     },
     telegramManagedPostScheduleAdmission: {
+      findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(),
       deleteMany: jest.fn(),
     },
@@ -47,6 +49,10 @@ function setup(overrides: Record<string, unknown> = {}) {
     .fn()
     .mockResolvedValue([mtprotoSource, botSource]);
   const botTokenForSource = jest.fn().mockResolvedValue('test-token');
+  const prepareRichPhoto = jest.fn();
+  const presentation = new TelegramManagedPostPresentationService({
+    resolveInternalLinks: ({ text }: { text: string }) => Promise.resolve(text),
+  } as never);
   const sendJournal = { forPost: jest.fn() };
   const publisher = new TelegramManagedPostPublisherService(
     prisma as never,
@@ -60,10 +66,10 @@ function setup(overrides: Record<string, unknown> = {}) {
       mtprotoChannelReference: () => ({ telegramChatId: '-100123' }),
       refreshSystemBotPublishingAccess: jest.fn(),
     } as never,
-    {} as never,
+    presentation,
     { createManagedPostRevision: jest.fn() } as never,
     {} as never,
-    {} as never,
+    { prepareRichPhoto } as never,
     {} as never,
     {} as never,
   );
@@ -94,6 +100,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     publisher.publishManagedPost('workspace', 'channel', post.id);
   return {
     schedule,
+    post,
     deliver,
     publication,
     prisma,
@@ -101,6 +108,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     postTable,
     sourcesForChannel,
     botTokenForSource,
+    prepareRichPhoto,
     sendJournal,
   };
 }
@@ -140,7 +148,10 @@ describe('Autopilot Bot API scheduling', () => {
     h.prisma.telegramChannel.findFirst.mockResolvedValue({
       id: 'channel', title: 'Техніка',
     } as never);
-    h.postTable.findFirst.mockResolvedValueOnce(null);
+    h.postTable.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(h.post)
+      .mockResolvedValueOnce(null);
     h.postTable.findMany.mockResolvedValueOnce([{ id: 'post' }]);
     const prisma = Object.assign(h.prisma, {
       telegramManagedPost: Object.assign(h.postTable, { count: jest.fn().mockResolvedValue(1) }),
@@ -163,7 +174,9 @@ describe('Autopilot Bot API scheduling', () => {
       },
       telegramAiPostingAutopilotRun: { update: jest.fn() },
       telegramAiPostingAutopilotStage: { create: jest.fn() },
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $queryRaw: jest.fn((sql: TemplateStringsArray) =>
+        Promise.resolve(sql.join('').includes('pg_try_advisory_xact_lock') ? [{ locked: true }] : []),
+      ),
     });
     const service = new TelegramAiPostingAutopilotChannelService(
       prisma as never,
@@ -186,6 +199,46 @@ describe('Autopilot Bot API scheduling', () => {
       }),
     }));
     expect(generator.generate).not.toHaveBeenCalled();
+    expect(h.sendJournal.forPost).not.toHaveBeenCalled();
+  });
+
+  it('rejects a one-photo caption beyond the Rich limit before scheduling', async () => {
+    const h = setup({
+      text: 'a'.repeat(32_769),
+      imageUrls: ['https://example.com/photo.jpg'],
+    });
+    await expect(h.schedule()).rejects.toThrow(
+      'Rich Message formatting limits',
+    );
+    expect(h.prepareRichPhoto).not.toHaveBeenCalled();
+    expect(h.postTable.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps a long-caption photo album on the ordinary Bot API path', async () => {
+    const h = setup({
+      text: 'a'.repeat(1500),
+      imageUrls: [
+        'https://example.com/first.jpg',
+        'https://example.com/second.jpg',
+      ],
+    });
+    await expect(h.schedule()).resolves.toMatchObject({ status: 'SCHEDULED' });
+    expect(h.prepareRichPhoto).not.toHaveBeenCalled();
+    expect(h.postTable.update.mock.calls[0][0].data).not.toHaveProperty(
+      'publishMode',
+    );
+  });
+
+  it('keeps an existing draft eligible for a retry when photo preparation fails', async () => {
+    const h = setup({
+      text: 'a'.repeat(1500),
+      imageUrls: ['https://example.com/photo.jpg'],
+    });
+    h.prepareRichPhoto.mockRejectedValue(
+      new Error('Photo could not be prepared'),
+    );
+    await expect(h.schedule()).rejects.toThrow('Photo could not be prepared');
+    expect(h.postTable.update).not.toHaveBeenCalled();
     expect(h.sendJournal.forPost).not.toHaveBeenCalled();
   });
 
