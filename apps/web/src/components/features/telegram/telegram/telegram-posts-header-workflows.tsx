@@ -39,10 +39,10 @@ export function TelegramPostsHeaderWorkflows({
         subtitle={t("telegram.posts.subtitle")}
         action={
           channels.length > 0 ? (
-            <div className="flex w-full flex-wrap justify-end gap-2 sm:min-w-[min(100%,28rem)]">
+            <div className="flex w-full flex-wrap justify-end gap-2 sm:min-w-[min(100%,28rem)] sm:flex-nowrap">
               {activeChannel ? (
                 <>
-                  <div className="min-w-[260px] flex-1 [&>div>button]:h-[42px] [&>div>button]:min-h-0">
+                  <div className="min-w-[260px] flex-1 sm:min-w-[160px] [&>div>button]:h-[42px] [&>div>button]:min-h-0">
                     <CustomSelect
                       uiLocale={locale}
                       value={activeChannel.id}
