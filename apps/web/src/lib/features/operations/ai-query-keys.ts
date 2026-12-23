@@ -10,8 +10,6 @@ export const aiKeys = {
     [...aiKeys.analytics(workspaceId), "usage"] as const,
   usage: (workspaceId: string, filter: AiUsageFilter) =>
     [...aiKeys.usageRoot(workspaceId), filter] as const,
-  operations: (workspaceId: string, filter: AiUsageFilter) =>
-    [...aiKeys.analytics(workspaceId), "operations", filter] as const,
 };
 export const aiQueryPolicy = {
   staleTime: 60_000,

@@ -15,15 +15,15 @@ function mobileSnapshot() {
   return window.matchMedia?.(MOBILE_QUERY).matches ?? false;
 }
 
-export function useAdsFilterPresentation() {
+export function useFilterPresentation() {
   const isMobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, () => false);
   const [open, setOpen] = useState(false);
   return { isMobile, open, setOpen };
 }
 
-type Presentation = ReturnType<typeof useAdsFilterPresentation>;
+type Presentation = ReturnType<typeof useFilterPresentation>;
 
-export function AdsFilterButton({ presentation, desktopOpen, toggleDesktop }: {
+export function FilterButton({ presentation, desktopOpen, toggleDesktop }: {
   presentation: Presentation;
   desktopOpen: boolean;
   toggleDesktop: () => void;
@@ -33,16 +33,16 @@ export function AdsFilterButton({ presentation, desktopOpen, toggleDesktop }: {
     <div className="w-full sm:w-auto">
       <Button type="button" variant="secondary" className="w-full sm:w-auto"
         aria-expanded={presentation.isMobile ? presentation.open : desktopOpen}
-        aria-controls={presentation.isMobile ? undefined : "ads-filter-panel"}
+        aria-controls={presentation.isMobile ? undefined : "filter-panel"}
         aria-haspopup={presentation.isMobile ? "dialog" : undefined}
         onClick={() => presentation.isMobile ? presentation.setOpen(true) : toggleDesktop()}>
-        <Filter size={16} /> {presentation.isMobile || !desktopOpen ? t("ads.filters") : t("ads.hide_filters")}
+        <Filter size={16} /> {presentation.isMobile || !desktopOpen ? t("common.filters") : t("common.hide_filters")}
       </Button>
     </div>
   );
 }
 
-export function AdsFilterSurface({ presentation, desktopOpen, children }: {
+export function FilterSurface({ presentation, desktopOpen, children }: {
   presentation: Presentation;
   desktopOpen: boolean;
   children: ReactNode;
@@ -50,11 +50,11 @@ export function AdsFilterSurface({ presentation, desktopOpen, children }: {
   const { t } = useI18n();
   if (presentation.isMobile) {
     return (
-      <Modal open={presentation.open} onClose={() => presentation.setOpen(false)} title={t("ads.filters")}>
+      <Modal open={presentation.open} onClose={() => presentation.setOpen(false)} title={t("common.filters")}>
         {children}
         <Button className="w-full" onClick={() => presentation.setOpen(false)}>{t("common.close")}</Button>
       </Modal>
     );
   }
-  return desktopOpen ? <div id="ads-filter-panel">{children}</div> : null;
+  return desktopOpen ? <div id="filter-panel">{children}</div> : null;
 }
