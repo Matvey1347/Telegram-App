@@ -13,11 +13,11 @@ type Option = ComponentProps<"option"> & Partial<Record<`data-${string}`, string
 
 export function Select({ ref, ...props }: SelectProps & { ref?: React.Ref<HTMLButtonElement> }) {
   const locale = useOptionalI18n()?.locale, ui = uiCopy(props.uiLocale ?? locale);
-  const options = Children.toArray(props.children).filter(isValidElement<Option>).map(({ props: p }) => {
+  const options = Children.toArray(props.children).filter(isValidElement<Option>).map(({ props: p }, index) => {
     const label = Children.toArray(p.children).join("");
     const meta = p["data-option-meta"];
     const icon = <OptionIcon iconEmoji={p["data-icon-emoji"]} iconUrl={p["data-icon-url"]} fallback={p["data-icon-fallback"]} />;
-    return { label, meta, icon, value: String(p.value ?? label), disabled: p.disabled, hidden: p.hidden };
+    return { index, label, meta, icon, value: String(p.value ?? label), disabled: p.disabled, hidden: p.hidden };
   });
   const [value, setValue] = useState(String(props.defaultValue ?? options[0]?.value ?? ""));
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
@@ -69,10 +69,10 @@ export function Select({ ref, ...props }: SelectProps & { ref?: React.Ref<HTMLBu
           placeholder={props.searchPlaceholder ?? ui.search} value={query} onChange={e => setQuery(e.target.value)}
           onPaste={async e => { if (await props.onSearchPaste?.(e.clipboardData.getData("text").trim())) close(); }} />}
         <div role="listbox" aria-label={name} id={id}>
-          {matches.map(o => <button type="button" className="nx-option" key={o.value} role="option"
-            data-initial-focus={(!search || edge) && o === focus ? true : undefined} aria-selected={o.value === current}
+          {matches.map(o => <button type="button" className="nx-option" key={`${o.value}-${o.index}`} role="option"
+            data-initial-focus={(!search || edge) && o === focus ? true : undefined} aria-selected={o === selected}
             disabled={o.disabled} onClick={() => pick(o.value)}>
-            {o.icon}<span>{o.label}{o.meta && <small>{o.meta}</small>}</span>{o.value === current && <Check size={18} />}
+            {o.icon}<span>{o.label}{o.meta && <small>{o.meta}</small>}</span>{o === selected && <Check size={18} />}
           </button>)}
           {!matches.length && <p role="status">{ui.noOptions}</p>}
         </div>

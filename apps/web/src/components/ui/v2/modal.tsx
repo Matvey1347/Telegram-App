@@ -7,11 +7,14 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useModalViewportHeight } from "../use-modal-viewport-height";
 import { floatingMenuStyle } from "../select-shared";
 
-type Props = ComponentProps<typeof import("../modal").Modal> & { anchor?: HTMLElement };
+type Props = Omit<ComponentProps<typeof import("../modal").Modal>, "size" | "allowOverflow" | "compactTitle">
+  & { anchor?: HTMLElement };
 
 export function Modal({ open, onClose, title, closeLabel, headerAction, leadingHeaderAction, titleIcon,
   children, footer, loading, allowCloseWhileLoading, readOnlyReason, stableHeight, anchor }: Props) {
   const ref = useRef<HTMLDialogElement>(null), id = useId();
+  const backdropPress = useRef(false);
+  const locked = loading || !!readOnlyReason;
   const i18n = useOptionalI18n();
   const close = () => { if (!loading || allowCloseWhileLoading) onClose(); };
   useModalViewportHeight(ref, open);
@@ -42,25 +45,44 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
   }, [open, anchor]);
   if (!open) return null;
   return <dialog ref={ref} className="nx-layer" aria-labelledby={id} data-menu={anchor ? true : undefined}
-    onCancel={e => { e.preventDefault(); close(); }}
+    onCancel={e => {
+      if (e.target !== e.currentTarget) return;
+      e.preventDefault();
+      close();
+    }}
+    onClose={e => {
+      const dialog = e.currentTarget;
+      if (e.target !== dialog || dialog.open || !dialog.isConnected) return;
+      // Keep the controlled dialog present if the owner vetoes dismissal or asks about a draft.
+      dialog.showModal();
+      close();
+    }}
     onKeyDown={e => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.stopPropagation();
       e.preventDefault();
       close();
     }}
-    onClick={e => { if (e.target === e.currentTarget) close(); }}>
+    onPointerDown={e => { backdropPress.current = e.target === e.currentTarget; }}
+    onPointerUp={e => { if (e.target !== e.currentTarget) backdropPress.current = false; }}
+    onPointerCancel={() => { backdropPress.current = false; }}
+    onClick={e => {
+      if (backdropPress.current && e.target === e.currentTarget) close();
+      backdropPress.current = false;
+    }}>
     <section className="nx-sheet" data-tall={stableHeight} aria-busy={loading}>
       <header className="nx-head">
-        {leadingHeaderAction}
+        {leadingHeaderAction && <fieldset className="contents" disabled={locked}>{leadingHeaderAction}</fieldset>}
         <button type="button" disabled={loading && !allowCloseWhileLoading} onClick={close}>
           {closeLabel ?? i18n?.t("common.cancel") ?? "Cancel"}
         </button>
-        <h2 id={id}>{titleIcon}{title}</h2>{headerAction}
+        <h2 id={id}>{titleIcon}{title}</h2>
+        {headerAction && <fieldset className="contents" disabled={locked}>{headerAction}</fieldset>}
       </header>
-      <div className="nx-body" inert={loading}>{readOnlyReason}{children}</div>
+      {readOnlyReason && <p role="alert" className="mb-2 text-sm text-amber-300">{readOnlyReason}</p>}
+      <div className="nx-body" inert={locked}>{children}</div>
       {loading && <LoaderCircle aria-hidden className="absolute self-center top-1/2 animate-spin" />}
-      {footer && <fieldset className="nx-footer" disabled={loading}>{footer}</fieldset>}
+      {footer && <fieldset className="nx-footer" disabled={locked}>{footer}</fieldset>}
     </section>
   </dialog>;
 }

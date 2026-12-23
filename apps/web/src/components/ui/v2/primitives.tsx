@@ -69,13 +69,13 @@ export function StatusPill({ value, tone = "muted" }: { value: string; tone?: ke
   return <span className={`inline-block rounded-full px-2 py-1 text-[13px] font-medium ${tones[tone]}`}>{value}</span>;
 }
 
-export function UndoBar({ message, label, onUndo, onClose }:
-  { message: string; label: string; onUndo: () => void; onClose: () => void }) {
+export function UndoBar({ id, message, label, onUndo, onClose }:
+  { id: string | number; message: string; label: string; onUndo: () => void; onClose: () => void }) {
   const expire = useEffectEvent(onClose);
   useEffect(() => {
     const timer = window.setTimeout(() => expire(), 7000);
     return () => clearTimeout(timer);
-  }, [message]);
+  }, [id, message]);
   return <div role="status" className="nx-undo">{message}
     <button type="button" onClick={() => { onClose(); onUndo(); }}>{label}</button>
   </div>;
