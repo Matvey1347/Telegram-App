@@ -76,6 +76,10 @@ other definite 4xx responses become actionable BLOCKED failures. Network failure
 5xx, lost responses and failed acknowledgement persistence are UNKNOWN and enter
 remote identity reconciliation, never blind resend. Authenticated manual retry
 can reset only definite rejected operations in its workspace/channel.
+Manual scheduling resets them, and stores the publication slot, only in the
+transaction of a successful schedule: a refused request changes neither. The
+slot is claimed in the same admission; a content slot never refuses a protected
+advertising or VP post.
 
 Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up
