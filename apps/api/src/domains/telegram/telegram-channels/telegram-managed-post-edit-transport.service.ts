@@ -18,6 +18,10 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import {
+  isBotEditRefusal,
+  senderEditRefusal,
+} from './telegram-managed-post-edit-refusal';
+import {
   BotMessageEntity,
   TELEGRAM_CAPTION_LIMIT,
   TELEGRAM_TEXT_MESSAGE_LIMIT,
@@ -25,6 +29,17 @@ import {
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
+
+type TelegramEditPatch = {
+  sourceId: string;
+  sourceType: TelegramSourceType;
+  telegramMessageIds?: string[];
+  telegramScheduledMessageIds?: string[];
+  telegramMessageUrls?: string[];
+  publishMode: string;
+  lastTelegramSyncedAt: Date;
+  lastTelegramSyncNote: string | null;
+};
 
 @Injectable()
 export class TelegramManagedPostEditTransportService {
@@ -38,37 +53,40 @@ export class TelegramManagedPostEditTransportService {
     private readonly telegramManagedPostPremiumEmojiRepairService: TelegramManagedPostPremiumEmojiRepairService,
   ) {}
 
-  public async editManagedPostTextInTelegram(params: {
-    workspaceId: string;
-    channelId: string;
-    post: {
-      id: string;
-      status: TelegramManagedPostStatus;
-      text: string | null;
-      imageUrls: string[];
-      mediaItems?: Prisma.JsonValue;
-      publishMode: string | null;
-      sourceId: string | null;
-      sourceType: TelegramSourceType | null;
-      scheduledAt: Date | null;
-      telegramScheduledMessageIds: string[];
-      telegramMessageIds: string[];
-      telegramMessageUrls: string[];
-      buttonRows?: Prisma.JsonValue | null;
-    };
-    channel: {
-      id: string;
+  public async editManagedPostTextInTelegram(
+    params: {
       workspaceId: string;
-      username: string | null;
-      telegramChatId: string | null;
-      inviteLink?: string | null;
-      telegramAccessHash?: string | null;
-    };
-    nextText: string;
-    buttonRows: unknown;
-    nextMediaItems?: ReturnType<typeof normalizeTelegramPostMediaItems>;
-    inPlaceOnly?: boolean;
-  }) {
+      channelId: string;
+      post: {
+        id: string;
+        status: TelegramManagedPostStatus;
+        text: string | null;
+        imageUrls: string[];
+        mediaItems?: Prisma.JsonValue;
+        publishMode: string | null;
+        sourceId: string | null;
+        sourceType: TelegramSourceType | null;
+        scheduledAt: Date | null;
+        telegramScheduledMessageIds: string[];
+        telegramMessageIds: string[];
+        telegramMessageUrls: string[];
+        buttonRows?: Prisma.JsonValue | null;
+      };
+      channel: {
+        id: string;
+        workspaceId: string;
+        username: string | null;
+        telegramChatId: string | null;
+        inviteLink?: string | null;
+        telegramAccessHash?: string | null;
+      };
+      nextText: string;
+      buttonRows: unknown;
+      nextMediaItems?: ReturnType<typeof normalizeTelegramPostMediaItems>;
+      inPlaceOnly?: boolean;
+    },
+    rightsRechecked = false,
+  ): Promise<TelegramEditPatch | null> {
     const { workspaceId, channelId, post, channel, nextText } = params;
     const buttonRows = normalizeTelegramPostButtonRows(params.buttonRows);
     if (
@@ -522,6 +540,22 @@ export class TelegramManagedPostEditTransportService {
           });
         }
       }
+      if (!otherBot && !(useStoredRichMessage && rendered.richHtml)) {
+        try {
+          await this.botApiClient.editMessageReplyMarkup(
+            token,
+            markupBody(buttonRows),
+          );
+        } catch (error) {
+          const description = error instanceof Error ? error.message : '';
+          if (
+            !this.telegramChannelsSupportService.isBotMessageNotModified(
+              description,
+            )
+          )
+            throw error;
+        }
+      }
     } catch (error) {
       if (otherBot) {
         try {
@@ -541,14 +575,22 @@ export class TelegramManagedPostEditTransportService {
           )
             throw this.otherBotRefusal(description, true);
         }
+      } else if (isBotEditRefusal(error)) {
+        // The stored rights may be stale: ask Telegram, then let the source
+        // choice run once more so another bot can take the edit.
+        if (!rightsRechecked)
+          await this.telegramChannelAccessService.refreshBotSenderRights(
+            workspaceId,
+            source.sourceId,
+            channel,
+          );
+        if (updatedCount > 0) throw senderEditRefusal(error, true);
+        if (!rightsRechecked)
+          return this.editManagedPostTextInTelegram(params, true);
+        throw senderEditRefusal(error, false);
       }
       throw error;
     }
-    if (!otherBot && !(useStoredRichMessage && rendered.richHtml))
-      await this.botApiClient.editMessageReplyMarkup(
-        token,
-        markupBody(buttonRows),
-      );
     // The Bot API can accept the fallback character yet drop its custom-emoji
     // document entity while editing a bot-owned message.  Restore entities via
     // an eligible Premium editor after the keyboard update, just as delivery

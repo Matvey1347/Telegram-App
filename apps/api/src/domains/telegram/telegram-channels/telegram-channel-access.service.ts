@@ -244,6 +244,22 @@ export class TelegramChannelAccessService {
     );
   }
 
+  public refreshBotSenderRights(
+    workspaceId: string,
+    sourceId: string,
+    channel: {
+      id: string;
+      username: string | null;
+      telegramChatId: string | null;
+    },
+  ) {
+    return this.inlineAccessChecker.refreshBotSenderRights(
+      workspaceId,
+      sourceId,
+      channel,
+    );
+  }
+
   public checkBotPublishingAccess(
     workspaceId: string,
     sourceId: string,
