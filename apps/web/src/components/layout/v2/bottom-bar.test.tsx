@@ -36,6 +36,21 @@ describe("＋ actions", () => {
     expect(createActionsFor(undefined)).toEqual([]);
   });
 
+  // Each key is the one the API requires to create that record.
+  it.each([
+    ["adSales.sales.create", ["sale"]],
+    ["advertising.create", ["purchase", "mutual-promotion"]],
+    ["posts.create", ["post"]],
+    ["finance.create", ["expense", "income", "transfer"]],
+  ])("%s alone opens only its own actions", (permission, expected) => {
+    expect(kinds(false, permission)).toEqual(expected);
+  });
+
+  it("offers nothing to a member who may manage or edit but not create", () => {
+    expect(kinds(false, "adSales.sales.manage")).toEqual([]);
+    expect(kinds(false, "adSales.sales.editAny", "advertising.editAny", "posts.manage", "posts.editAny", "posts.schedule", "finance.editAny", "finance.executeTransactions")).toEqual([]);
+  });
+
   it("links to the page that owns the window and closes on Escape", () => {
     const onClose = vi.fn();
     render(<CreateSheet open actions={createActionsFor({ isOwner: true, permissionKeys: [] })} onClose={onClose} />);
