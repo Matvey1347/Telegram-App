@@ -1,6 +1,6 @@
 /**
- * Pages of the Nexeloq web app that are compared. `{channel}` is replaced with a
- * fixture channel id; `route` is the app folder of a dynamic page. A new page.tsx
+ * Pages of the Nexeloq web app that are compared. `{name}` is replaced with a
+ * fixture record id; `route` is the app folder of a dynamic page. A new page.tsx
  * must be added here or to SKIPPED_ROUTES (design-compare.test.mjs).
  */
 export const WIDTHS = [1440, 390];
@@ -24,19 +24,22 @@ const channelPages = [
   })),
 ];
 
-export const PAGES = [...signedOut, ...sections, ...channelPages];
+/** Detail pages; the placeholders are ids of the records lib/fixtures.cjs creates. */
+const recordPages = [
+  ['/telegram-channel-networks/{network}', '/telegram-channel-networks/[id]'],
+  ['/telegram-bots/{bot}/finance', '/telegram-bots/[botId]/finance'],
+  ['/telegram-bots/{bot}/finance/users', '/telegram-bots/[botId]/finance/[section]'],
+  ['/ad-campaigns/{campaign}', '/ad-campaigns/[id]'],
+  ['/ad-sales/campaigns/{sale}', '/ad-sales/campaigns/[saleId]'],
+  ['/ad-sales/clients/{contact}', '/ad-sales/clients/[contactId]'],
+  ['/ad-sales/clients/{contact}/conversations/{conversation}', '/ad-sales/clients/[contactId]/conversations/[conversationId]'],
+  ['/ad-sales/contacts/{contact}', '/ad-sales/contacts/[contactId]'],
+  ['/ad-sales/contacts/{contact}/conversations/{conversation}', '/ad-sales/contacts/[contactId]/conversations/[conversationId]'],
+].map(([path, route]) => ({ path, route }));
 
-const NEEDS_RECORD = 'detail page of a record the fixtures do not create';
+export const PAGES = [...signedOut, ...sections, ...channelPages, ...recordPages];
+
 export const SKIPPED_ROUTES = {
   '/finance/[botId]': 'Groshly mini app, not part of the redesign',
   '/health': 'deployment probe',
-  '/telegram-channel-networks/[id]': NEEDS_RECORD,
-  '/telegram-bots/[botId]/finance': NEEDS_RECORD,
-  '/telegram-bots/[botId]/finance/[section]': NEEDS_RECORD,
-  '/ad-campaigns/[id]': NEEDS_RECORD,
-  '/ad-sales/campaigns/[saleId]': NEEDS_RECORD,
-  '/ad-sales/clients/[contactId]': NEEDS_RECORD,
-  '/ad-sales/clients/[contactId]/conversations/[conversationId]': NEEDS_RECORD,
-  '/ad-sales/contacts/[contactId]': NEEDS_RECORD,
-  '/ad-sales/contacts/[contactId]/conversations/[conversationId]': NEEDS_RECORD,
 };

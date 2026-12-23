@@ -15,8 +15,9 @@ E2E_DATABASE_URL="postgresql://<user>@127.0.0.1:5432/e2e_design_compare" pnpm qa
 - One API of **this branch** serves both web builds (ports 3000 and 3001, API 4000
   or `E2E_API_PORT`), so it compares the web app; API response changes are not
   compared. The browser clock is frozen to the same moment on both sides.
-- Every section at 1440 and 390 px (`scripts/qa/design-compare/lib/pages.mjs`).
-  A page is shot once it stops changing; a mismatch is shot again up to twice.
+- Every section and detail page at 1440 and 390 px (`scripts/qa/design-compare/lib/pages.mjs`).
+  A page is shot once it stops changing (never stopping is a failure, as is a
+  missing v2 picture); a mismatch is shot again up to twice.
 - Prints `different pixels / width / path` and exits 1 naming the pages. Also
   writes `diff/` (both pictures of each mismatch) and `v2-light/`, `v2-dark/`
   (the new design) to `--out`, which must be outside the repository (default: the

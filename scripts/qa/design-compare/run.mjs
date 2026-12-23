@@ -136,7 +136,7 @@ async function shoot(fixtures, origins) {
       const tab = await context.newPage();
       // Both sides see the same "now", so dates and relative times cannot differ.
       await tab.clock.setFixedTime(now);
-      const path = page.path.replace('{channel}', fixtures.channels[0].id);
+      const path = page.path.replace(/\{(\w+)\}/g, (_, record) => fixtures.ids[record]);
       const idle = trackRequests(tab);
       await tab.goto(origin + path, { waitUntil: 'load' });
       await idle();
@@ -163,18 +163,22 @@ async function shoot(fixtures, origins) {
     },
   });
 
+  const missed = [];
   if (!options['no-v2']) {
     for (const theme of ['light', 'dark']) {
       for (const page of pages) {
         for (const width of WIDTHS) {
           try { save('v2-' + theme, page, width, '', await capture('branch', page, width, 'v2.' + theme)); }
-          catch (error) { log('v2 ' + theme + ' ' + page.path + ' ' + width + ': ' + error.message.split('\n')[0]); }
+          catch (error) {
+            missed.push('v2.' + theme + ' ' + page.path + ' @' + width);
+            log('ERROR v2.' + theme + ' ' + width + ' ' + page.path + ': ' + error.message.split('\n')[0]);
+          }
         }
       }
     }
   }
   await browser.close();
-  return results;
+  return { results, missed };
 }
 
 /** The app may scroll inside a panel: make the window tall enough to hold it. */
@@ -188,13 +192,14 @@ async function fitContent(tab) {
 }
 
 try {
-  const results = await main();
+  const { results, missed } = await main();
   const failed = results.filter((result) => result.diffPixels !== 0);
   log('Screenshots: ' + out);
   log(failed.length
     ? 'FAIL: classic differs from ' + options.base + ' on ' + failed.map((r) => r.path + ' @' + r.width).join(', ')
     : 'PASS: ' + results.length + ' page shots, 0 different pixels');
-  process.exit(failed.length ? 1 : 0);
+  if (missed.length) log('FAIL: no v2 screenshot for ' + missed.join(', '));
+  process.exit(failed.length || missed.length ? 1 : 0);
 } catch (error) {
   console.error(String(error.message));
   process.exit(1);

@@ -76,6 +76,7 @@ test('no section of the site is left out', () => {
   walk(app, []);
   const covered = new Set([...PAGES.map((page) => page.route ?? page.path), ...Object.keys(SKIPPED_ROUTES)]);
   assert.deepEqual(routes.filter((route) => !covered.has(route)), []);
+  assert.deepEqual(Object.keys(SKIPPED_ROUTES), ['/finance/[botId]', '/health'], 'every Nexeloq page is compared');
 });
 
 test('idle wait ignores the live event stream but not ordinary requests', async () => {
@@ -92,4 +93,9 @@ test('idle wait ignores the live event stream but not ordinary requests', async 
   assert.equal(done, false);
   handlers.requestfinished(slow);
   await waiting;
+});
+
+test('a page that never stops changing is an error, not a picture to compare', async () => {
+  let taken = 0;
+  await assert.rejects(settle(async () => png(2, 2, [[taken++ % 2, 0]]), { delayMs: 0, attempts: 4 }), /did not stop changing/);
 });

@@ -1,6 +1,6 @@
 import { countDiffPixels } from './pixels.mjs';
 
-/** Shoots until two pictures in a row are identical; a page that never rests returns its last one. */
+/** Shoots until two pictures in a row are identical; a page that never rests is an error. */
 export async function settle(shoot, { delayMs = 500, attempts = 20 } = {}) {
   let previous = await shoot();
   for (let attempt = 1; attempt < attempts; attempt++) {
@@ -9,7 +9,7 @@ export async function settle(shoot, { delayMs = 500, attempts = 20 } = {}) {
     if (countDiffPixels(previous, next) === 0) return next;
     previous = next;
   }
-  return previous;
+  throw new Error('page did not stop changing after ' + attempts + ' shots');
 }
 
 /**
