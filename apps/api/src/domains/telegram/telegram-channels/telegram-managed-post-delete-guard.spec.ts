@@ -1,9 +1,16 @@
 import { ConflictException } from '@nestjs/common';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 
-function serviceWith(post: Record<string, unknown>, cancellation?: unknown) {
+function serviceWith(
+  post: Record<string, unknown>,
+  cancellation?: unknown,
+  admission: unknown = null,
+) {
   const prisma = {
     telegramManagedPost: { findFirst: jest.fn().mockResolvedValue(post) },
+    telegramManagedPostScheduleAdmission: {
+      findUnique: jest.fn().mockResolvedValue(admission),
+    },
     $transaction: jest.fn(),
   };
   const support = { workspace: jest.fn().mockResolvedValue('ws-1') };
@@ -41,8 +48,45 @@ describe('deleteManagedPost onlyUnpublished', () => {
 it('returns a conflict and keeps the post when Telegram cancellation is unconfirmed', async () => {
   const { service, prisma } = serviceWith(
     { id: 'p1', status: 'SCHEDULED', telegramMessageIds: [] },
-    { cancelScheduledManagedPost: jest.fn().mockRejectedValue(new Error('unverified')) },
+    {
+      cancelScheduledManagedPost: jest
+        .fn()
+        .mockRejectedValue(new Error('unverified')),
+    },
   );
-  await expect(service.deleteManagedPost('u1', 'c1', 'p1')).rejects.toBeInstanceOf(ConflictException);
+  await expect(
+    service.deleteManagedPost('u1', 'c1', 'p1'),
+  ).rejects.toBeInstanceOf(ConflictException);
   expect(prisma.$transaction).not.toHaveBeenCalled();
+});
+
+describe('deleteManagedPost with a held schedule admission', () => {
+  it('returns a 409 with the verify action and keeps the post and admission', async () => {
+    const cancelScheduledManagedPost = jest.fn();
+    const { service, prisma } = serviceWith(
+      {
+        id: 'p1',
+        status: 'FAILED',
+        telegramRemoteStatus: 'UNKNOWN',
+        telegramMessageIds: [],
+      },
+      { cancelScheduledManagedPost },
+      { postId: 'p1' },
+    );
+    const error = await service
+      .deleteManagedPost('u1', 'c1', 'p1')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).message).toContain(
+      'verify-telegram-id',
+    );
+    expect(cancelScheduledManagedPost).not.toHaveBeenCalled();
+    expect(
+      prisma.telegramManagedPostScheduleAdmission.findUnique,
+    ).toHaveBeenCalledWith({
+      where: { postId: 'p1' },
+      select: { postId: true },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });
