@@ -4,7 +4,7 @@ title: formattedHtml: серверная валидация поля (frontend-0
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 367
 depends: [366]
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01
