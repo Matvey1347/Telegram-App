@@ -3,7 +3,7 @@ id: 9576
 title: Потерянный после отправки ботом премиум-эмодзи восстанавливается и виден в логах
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 1
 depends: []
 links: владелец 23.12.2026, «Улюблені листівки», сообщение 1767
