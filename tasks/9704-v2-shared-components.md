@@ -3,7 +3,7 @@ id: 9704
 title: "Новый дизайн: кнопки, строки, статусы, вкладки, окна"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 5
 depends: [9700]
 links: "#1961"
