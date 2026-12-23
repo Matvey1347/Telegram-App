@@ -46,7 +46,11 @@ describe("existing deal pricing", () => {
     fireEvent.change(screen.getByLabelText("Цена за заявку"), { target: { value: "12,50" } });
     fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "6" } });
     expect(screen.getByText("75.00 UAH")).toBeTruthy();
-    expect(screen.getByText(/Сумма платежа изменится/)).toBeTruthy();
+    // 100 UAH already received, the deal becomes 75: the payment is never rewritten.
+    expect(screen.getByTestId("lead-balance")).toHaveTextContent("меньше уже полученного");
+    fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "10" } });
+    expect(screen.getByTestId("lead-balance")).toHaveTextContent("Получено 100.00 UAH, не оплачено 25.00 UAH");
+    fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "6" } });
     fireEvent.click(submit);
     await waitFor(() => expect(close).toHaveBeenCalledWith(null));
     expect(workflow).not.toHaveBeenCalled();
@@ -60,7 +64,7 @@ describe("existing deal pricing", () => {
     const { save, workflow, close, invalidate } = open("en", { dealKind: "LEADS", leadUnitPrice: "12.5", leadCount: 8 });
     expect(screen.getByLabelText("Price per lead")).toHaveValue("12.5");
     expect(screen.getByLabelText("Lead count")).toHaveValue("8");
-    expect(screen.queryByText(/Payment amount will change/)).toBeNull();
+    expect(screen.queryByTestId("lead-balance")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Placement" }));
     expect(screen.queryByLabelText("Lead count")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));

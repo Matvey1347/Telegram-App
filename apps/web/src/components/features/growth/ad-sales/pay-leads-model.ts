@@ -44,9 +44,10 @@ export function buildPayLeadsPayload(input: {
   };
 }
 
-/** A leads deal nobody has paid for yet; the sales list highlights it. */
-export function isUnpaidLeadsDeal(sale: { dealKind?: string | null; status?: string | null; totalPaidAmount?: string | null }) {
-  return sale.dealKind === "LEADS" && sale.status !== "CANCELLED" && !(Number(sale.totalPaidAmount || 0) > 0);
+/** A leads deal that is still owed money (nothing or only part of it received). */
+export function isUnpaidLeadsDeal(sale: { dealKind?: string | null; status?: string | null; totalPaidAmount?: string | null; outstandingAmount?: string | null }) {
+  return sale.dealKind === "LEADS" && sale.status !== "CANCELLED" &&
+    (!(Number(sale.totalPaidAmount || 0) > 0) || Number(sale.outstandingAmount || 0) > 0);
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
