@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- focused Prisma read double and Jest matcher assertions */
+import { TelegramChannelCatalogListService } from './telegram-channel-catalog-list.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 
-describe('TelegramChannelCatalogService.selectOptions', () => {
+describe('TelegramChannelCatalogListService.selectOptions', () => {
   it('returns every active channel in one compact owned-channel query', async () => {
     const prisma = {
       telegramChannel: {
@@ -36,7 +37,7 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
     const schemaCompatibility = {
       timePostsByChannelIds: jest.fn().mockResolvedValue(new Map()),
     };
-    const service = new TelegramChannelCatalogService(
+    const service = new TelegramChannelCatalogListService(
       prisma as never,
       sourceAccess as never,
       { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
@@ -83,7 +84,7 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
     const prisma = {
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
     };
-    const service = new TelegramChannelCatalogService(
+    const service = new TelegramChannelCatalogListService(
       prisma as never,
       {
         publishingCapabilitiesForChannels: jest
@@ -105,13 +106,16 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
     await service.selectOptions('user-1', {});
 
     for (const [{ where }] of prisma.telegramChannel.findMany.mock.calls) {
-      expect(where).toMatchObject({ workspaceId: 'workspace-1', archivedAt: null });
+      expect(where).toMatchObject({
+        workspaceId: 'workspace-1',
+        archivedAt: null,
+      });
       expect(where).not.toHaveProperty('isTest');
     }
   });
 });
 
-describe('TelegramChannelCatalogService.findAll', () => {
+describe('TelegramChannelCatalogListService.findAll', () => {
   it.each([
     [false, null],
     [true, 0],
@@ -150,7 +154,7 @@ describe('TelegramChannelCatalogService.findAll', () => {
         count: jest.fn().mockResolvedValue(1),
       },
     };
-    const service = new TelegramChannelCatalogService(
+    const service = new TelegramChannelCatalogListService(
       prisma as never,
       {} as never,
       { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
@@ -220,7 +224,7 @@ describe('TelegramChannelCatalogService.findAll', () => {
         count: jest.fn().mockResolvedValue(2),
       },
     };
-    const service = new TelegramChannelCatalogService(
+    const service = new TelegramChannelCatalogListService(
       prisma as never,
       {} as never,
       { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
@@ -279,18 +283,12 @@ it('returns source health on the existing settings source response', async () =>
     { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
     {} as never,
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
   );
-  service.findOne = jest
-    .fn()
-    .mockResolvedValue({
-      id: 'channel-1',
-      autoSyncEnabled: true,
-      syncIncludeChannelStats: true,
-    });
+  service.findOne = jest.fn().mockResolvedValue({
+    id: 'channel-1',
+    autoSyncEnabled: true,
+    syncIncludeChannelStats: true,
+  });
   const result = await service.analyticsSources('user-1', 'channel-1');
   expect(result).toMatchObject({
     sources: [],

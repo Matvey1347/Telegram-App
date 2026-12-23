@@ -132,7 +132,7 @@ function analyticsMetrics(campaign: AdCampaign) {
   return rows.filter((row) => hasMetricValue(row.value));
 }
 
-const BOTTLENECK_LABELS = {
+export const BOTTLENECK_LABELS = {
   views_to_requests: "Views → requests",
   requests_to_subscribers: "Requests → subscribers",
   subscribers_to_retained: "Subscribers → retained 7d",

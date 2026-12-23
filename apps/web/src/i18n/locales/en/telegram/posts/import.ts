@@ -205,6 +205,8 @@ const messages = {
   "telegram.posts.aiPostingAutopilot.loading": "Loading status…",
   "telegram.posts.aiPostingAutopilot.loadError": "Could not load Autopilot.",
   "telegram.posts.aiPostingAutopilot.slots": "Weekly content slots",
+  "telegram.posts.aiPostingAutopilot.viaBot": "Schedule new Autopilot posts via Bot API",
+  "telegram.posts.aiPostingAutopilot.viaBotDescription": "New Autopilot posts are delivered by the channel bot at the saved time, without the Telegram native queue. Posts already scheduled keep their delivery.",
   "telegram.posts.aiPostingAutopilot.stock": "Ready drafts / target",
   "telegram.posts.aiPostingAutopilot.updateError": "Could not change the Autopilot status.",
   "telegram.posts.aiPostingAutopilot.profileRequired": "Save the channel idea and audience first.",

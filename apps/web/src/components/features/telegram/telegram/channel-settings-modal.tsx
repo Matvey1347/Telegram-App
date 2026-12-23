@@ -101,6 +101,7 @@ export function ChannelSettingsModal({
     Partial<TelegramChannelSyncSelection>
   >({});
   const [autoSyncChange, setAutoSyncChange] = useState<boolean>();
+  const [organicReportChange, setOrganicReportChange] = useState<boolean>();
   const [registerPending, setRegisterPending] = useState(false);
   const [botCheckPending, setBotCheckPending] = useState(false);
   const [botFooterEl, setBotFooterEl] = useState<HTMLDivElement | null>(null);
@@ -112,6 +113,17 @@ export function ChannelSettingsModal({
     queryKey: telegramPublicationScheduleKeys.assignment(channel.id),
     queryFn: () => telegramPublicationSchedulesApi.getAssignment(channel.id),
   });
+  const channelDetail = useQuery({
+    queryKey: telegramChannelKeys.detail(channel.id),
+    queryFn: () => telegramChannelsApi.get(channel.id),
+    enabled:
+      activeTab === "schedule" &&
+      channel.organicBotPublicationNotificationsEnabled === undefined,
+  });
+  const organicReportEnabled =
+    organicReportChange ??
+    channel.organicBotPublicationNotificationsEnabled ??
+    channelDetail.data?.organicBotPublicationNotificationsEnabled;
   const visibleTabs = tabs.filter((tab) => tab.id !== "bot" || canManageBot);
   const completion = getChannelSettingsCompletion(channel, draft);
   const completionFor = (
@@ -140,6 +152,11 @@ export function ChannelSettingsModal({
           ...settings,
           ...syncChanges,
           ...(autoSyncChange === undefined ? {} : { autoSyncEnabled }),
+          ...(organicReportChange === undefined
+            ? {}
+            : {
+                organicBotPublicationNotificationsEnabled: organicReportChange,
+              }),
         });
         const scheduleUpdate = publicationScheduleDraft?.scheduleId
           ? telegramPublicationSchedulesApi.assignQuiet(channel.id, {
@@ -366,11 +383,35 @@ export function ChannelSettingsModal({
         />
       ) : null}
       {activeTab === "schedule" ? (
-        <ChannelPublicationScheduleSettings
-          channelId={channel.id}
-          value={publicationScheduleDraft}
-          onChange={setPublicationScheduleDraft}
-        />
+        <>
+          <ChannelPublicationScheduleSettings
+            channelId={channel.id}
+            value={publicationScheduleDraft}
+            onChange={setPublicationScheduleDraft}
+          />
+          <label className="mt-4 flex items-start gap-2 text-sm text-neutral-200">
+            <input
+              type="checkbox"
+              checked={organicReportEnabled ?? false}
+              disabled={organicReportEnabled === undefined}
+              onChange={(event) => setOrganicReportChange(event.target.checked)}
+            />
+            <span>
+              Organic publication reports
+              <br />
+              <span className="text-neutral-400">
+                Send confirmed bot publications to the workspace notification
+                group. Ads and mutual promotions use their existing
+                notifications.
+              </span>
+            </span>
+          </label>
+          {channelDetail.isError && organicReportEnabled === undefined ? (
+            <p className="text-sm text-rose-300">
+              Could not load the report setting.
+            </p>
+          ) : null}
+        </>
       ) : null}
     </Modal>
   );

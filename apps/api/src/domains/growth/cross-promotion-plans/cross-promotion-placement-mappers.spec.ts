@@ -69,6 +69,7 @@ describe('cross-promotion placement mapping', () => {
     ).resolves.toMatchObject({
       remotePostIds: ['a', 'c'],
       inFlightPostIds: ['b'],
+      cancelledPostIds: ['a'],
     });
   });
 
