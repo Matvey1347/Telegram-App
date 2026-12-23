@@ -268,7 +268,10 @@ export function leadPrices(
 }
 
 export async function convertDeal(
-  operations: Parameters<typeof updatePayment>[0],
+  operations: Pick<
+    TelegramAdSalesOperations,
+    'prisma' | 'recalculateAdvertiserStats' | 'workspace'
+  >,
   userId: string,
   saleId: string,
   dto: ConvertDealDto,
@@ -301,11 +304,7 @@ export async function convertDeal(
           const active = placements
             .filter((p) => p.status !== 'CANCELLED' && p.status !== 'MISSED')
             .sort((a, b) => a.id.localeCompare(b.id));
-          const { cents, allocations } = leadPrices(
-            active,
-            dto.unitPrice!,
-            dto.count!,
-          );
+          const { cents } = leadPrices(active, dto.unitPrice!, dto.count!);
           const amount = cents / 100;
           if (!total.eq(amount)) {
             if (
@@ -318,44 +317,42 @@ export async function convertDeal(
               throw new BadRequestException(
                 'Resolve inactive or mixed currency placements before repricing',
               );
-            const paid = exactSum(current.payments.map((p) => p.amount));
-            const funded = current.payments.length === 1 && paid.eq(total);
-            if (
-              !funded &&
-              (paid.gt(amount) ||
-                (paid.eq(total) && current.payments.length > 1))
-            )
+            // Repricing changes only what is owed: receipts are money already
+            // received and are never rewritten; a higher amount stays unpaid.
+            if (exactSum(current.payments.map((p) => p.amount)).gt(amount))
               throw new BadRequestException(
                 'Adjust individual receipts before repricing',
               );
-            for (const p of active) {
-              const price =
-                allocations.find((a) => a.placementId === p.id)?.amount ?? 0;
-              if (!funded)
-                await assertPlacementFinancialEdit(
-                  tx,
-                  workspaceId,
-                  saleId,
-                  p.id,
-                  p.currency,
-                  p.currency,
-                  decimal(price),
-                  true,
-                );
+            const received = active.map((p) =>
+              exactSum(
+                p.paymentAllocations
+                  .filter((a) => a.payment.status === 'ACTIVE')
+                  .map((a) => a.amount),
+              ),
+            );
+            const rest = decimal(amount).minus(exactSum(received));
+            const shares = rest.isZero()
+              ? []
+              : leadPrices(active, rest.toNumber(), 1).allocations;
+            for (const [index, p] of active.entries()) {
+              const price = received[index].plus(
+                shares.find((a) => a.placementId === p.id)?.amount ?? 0,
+              );
+              await assertPlacementFinancialEdit(
+                tx,
+                workspaceId,
+                saleId,
+                p.id,
+                p.currency,
+                p.currency,
+                price,
+                true,
+              );
               await tx.telegramAdSalePlacement.update({
                 where: { id: p.id, workspaceId },
                 data: { agreedPrice: price },
               });
             }
-            if (funded)
-              await updatePayment(
-                operations,
-                userId,
-                saleId,
-                current.payments[0].id,
-                { amount, allocations },
-                tx,
-              );
           }
         }
         return tx.telegramAdSale.update({
@@ -421,27 +418,10 @@ export async function updatePayment(
   saleId: string,
   paymentId: string,
   dto: UpdateTelegramAdSalePaymentDto,
-  conversionTx?: Prisma.TransactionClient,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const db = conversionTx ?? operations.prisma;
-  const sale = conversionTx
-    ? await conversionTx.telegramAdSale.findFirstOrThrow({
-        where: { id: saleId, workspaceId },
-        select: {
-          id: true,
-          financeSkipped: true,
-          assignedMemberId: true,
-          advertiserId: true,
-          settlementCurrency: true,
-          placements: {
-            where: { workspaceId },
-            include: { paymentAllocations: { include: { payment: true } } },
-          },
-        },
-      })
-    : await operations.getSaleDetails(workspaceId, saleId);
-  const payment = await db.telegramAdSalePayment.findFirst({
+  const sale = await operations.getSaleDetails(workspaceId, saleId);
+  const payment = await operations.prisma.telegramAdSalePayment.findFirst({
     where: {
       id: paymentId,
       workspaceId,
@@ -506,7 +486,7 @@ export async function updatePayment(
   }
   assertConsistentCashPayment(payment, workspaceId);
   const accountId = dto.accountId ?? payment.accountId;
-  const account = await db.account.findFirst({
+  const account = await operations.prisma.account.findFirst({
     where: { id: accountId, workspaceId, isActive: true },
   });
   if (!account) throw new NotFoundException('Account not found');
@@ -643,14 +623,12 @@ export async function updatePayment(
       include: paymentInclude,
     });
   };
-  const updated = conversionTx
-    ? await write(conversionTx)
-    : await operations.prisma
-        .$transaction(write, {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        })
-        .catch(rethrowPaymentWriteConflict);
-  if (!conversionTx && sale.advertiserId) {
+  const updated = await operations.prisma
+    .$transaction(write, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    })
+    .catch(rethrowPaymentWriteConflict);
+  if (sale.advertiserId) {
     await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);
   }
   return operations.mapPayment(updated);

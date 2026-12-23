@@ -10,6 +10,18 @@ export class ScheduledTaskRegistryService {
   definitions(): ScheduledTaskDefinition[] {
     return [
       {
+        key: 'agents.run_due',
+        name: 'AI agents',
+        description: 'Runs enabled workspace agents when they are due or requested.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: { frequency: 'INTERVAL', intervalMinutes: 60, timezone: 'Europe/Warsaw' },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        dueDriven: true,
+        execute: this.executor.executors['agents.run_due'],
+      },
+      {
         key: 'telegram.ai_posting.autopilot',
         name: 'AI Posting Autopilot',
         description: 'Replenishes verified editorial drafts and fills channel calendar slots.',

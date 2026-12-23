@@ -150,6 +150,7 @@ export class TelegramAiPostingAutopilotChannelService {
     const draftWhere = autopilotReadyDraftWhere(
       scope,
       new Date(+now - settings.draftExpirationDays * DAY_MS),
+      settings.configuration,
     );
     const previous = settings.autopilotLastSummary;
     const pendingThrough =

@@ -1,3 +1,4 @@
+import { AgentRuntimeService } from '../agents/agent-runtime.service';
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { Injectable } from '@nestjs/common';
 import { TelegramOverduePostAlertService } from '../../telegram/telegram-channels/telegram-overdue-post-alert.service';
@@ -14,6 +15,8 @@ export class ScheduledTaskDomainDueResolverService {
   constructor(private readonly moduleRef: ModuleRef) {}
 
   async nextDueAt(taskKey: string): Promise<Date | null | undefined> {
+    if (taskKey === 'agents.run_due')
+      return this.moduleRef.get(AgentRuntimeService, { strict: false }).nextDueAt();
     if (taskKey === 'telegram.ai_posting.autopilot') {
       const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
       return autopilot.nextDueAt();

@@ -1,10 +1,13 @@
 import en from "@/i18n/locales/en/common";
+import agents from "./agents";
 
 const common = {
+  ...agents,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
-  "adSale.receiptChanges": "Сумма платежа изменится при сохранении.",
+  "adSale.belowReceived": "Сумма меньше уже полученного — сначала измените поступление.",
+  "adSale.unpaidBalance": "Получено {received}, не оплачено {outstanding}",
   "adSale.dealKind": "Тип сделки",
   "adSale.placement": "Размещение",
   "adSale.leadCount": "Количество заявок",
@@ -19,7 +22,7 @@ const common = {
   "adSale.paidDate": "Дата оплаты",
   "adSale.paidDateDefault": "По умолчанию — сейчас",
   "adSale.paidBefore": "Оплачена ранее",
-  "adSale.topUpHint": "Введённые заявки добавляются к сделке, прежние поступления не меняются.",
+  "adSale.topUpHint": "У оплаченной сделки введённые заявки добавляются, у неоплаченной заменяют плановое количество. Прежние поступления не меняются.",
   "adSale.paidTime": "Время",
   "adSale.paidTimeInvalid": "Время в формате ЧЧ:ММ",
   "adSale.pricePerLead": "Цена за заявку",
@@ -29,6 +32,9 @@ const common = {
   "adSale.paymentHint": "Для каждой выбранной сделки будет создано отдельное поступление.",
   "adSale.leads": "Заявки",
   "adSale.notPaid": "Не оплачено",
+  "adSale.statsLeads": "Заявки",
+  "adSale.statsLeadDeals": "Сделок на заявки",
+  "adSale.statsAdPlacements": "Рекламных размещений",
   "adSale.uncertain": "Сделка могла быть создана — проверьте список сделок.",
   "adSale.viewSales": "Открыть список сделок",
   "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",

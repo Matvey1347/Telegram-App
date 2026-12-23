@@ -186,6 +186,10 @@ export function CrossPromotionPlanCard({
             {plan.lastError || "Continue it from any device, or delete the draft when it is no longer needed."}
           </p>
         </div>
+      ) : plan.lastError ? (
+        <p role="alert" className="pointer-events-none relative mx-4 mt-3 break-words rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-200">
+          {plan.lastError}
+        </p>
       ) : null}
 
       {plan.targetResults.length ? (

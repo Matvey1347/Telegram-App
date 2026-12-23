@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   ServiceUnavailableException,
@@ -20,7 +21,7 @@ import {
   ChatgptSubscriptionService,
   type SubscriptionTurn,
 } from './chatgpt-subscription.service';
-import { subscriptionAdmission } from './chatgpt-subscription.models';
+import { subscriptionAdmission, subscriptionSupports } from './chatgpt-subscription.models';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
@@ -102,11 +103,14 @@ export class AiGateway {
   ): Promise<AiGatewayResult> {
     const route = await this.subscription?.route(request);
     if (!route) {
-      // A retry may come after midnight: the refused id then moves to the new day.
-      const operationId = arrivedToday && !request.operationId.startsWith(today())
+      // A retry may come after midnight: the refused id then moves to the new day. A repeat from an
+      // earlier day may belong to a subscription attempt made before the setting was turned off.
+      const moved = arrivedToday && !request.operationId.startsWith(today());
+      const repeated = this.subscription && !arrivedToday && subscriptionSupports(request);
+      const operationId = moved || repeated
         ? await this.settledId(request, request.operationId, arrivedToday)
         : request.operationId;
-      return this.attempt({ ...request, operationId }, beforeDispatch, fenceDispatch);
+      return this.finishedOnApi(request, await this.attempt({ ...request, operationId }, beforeDispatch, fenceDispatch));
     }
     // The run can be stopped at any moment of a long wait, so it is asked again right before each send.
     const stillWanted = async () => {
@@ -119,7 +123,8 @@ export class AiGateway {
     const failed = outcome.replayed
       ? outcome.operation.status === 'FAILED'
       : outcome.result === undefined && outcome.operation.errorCategory !== 'ABORTED';
-    if (!failed || !route.fallbackToApi || request.signal?.aborted) return outcome;
+    if (!failed || request.signal?.aborted) return outcome;
+    if (!route.fallbackToApi) return this.finishedOnApi(request, outcome);
     // The failed attempt stays in the ledger. The API operation has an id derived from it,
     // so a repeated request finds the same API operation instead of paying again.
     return this.attempt(
@@ -129,13 +134,25 @@ export class AiGateway {
       {},
     );
   }
+  /** A repeat of a failed subscription attempt whose API operation already exists gets that operation,
+   * whatever the settings are now. It never starts a new one. */
+  private async finishedOnApi(request: AiExecutionRequest, outcome: AiGatewayResult): Promise<AiGatewayResult> {
+    const { provider, status } = outcome.operation;
+    if (!outcome.replayed || provider !== 'chatgpt' || status !== 'FAILED') return outcome;
+    const operationId = await this.existingId(request, fallbackOperationId(request.operationId));
+    return operationId ? this.attempt({ ...request, operationId }, undefined, undefined, {}) : outcome;
+  }
+  private existingId(request: AiExecutionRequest, operationId: string) {
+    return this.admission.existingId(request.workspaceId, [
+      operationId,
+      `${nextDay(operationId.slice(0, 10))}${operationId.slice(10)}`,
+    ]);
+  }
   /** A wait for the turn may cross midnight, and admission accepts only today's new ids. An id that
    * already has an operation, under its own date or the next, stays: a repeat must find it. */
   private async settledId(request: AiExecutionRequest, operationId: string, arrivedToday: boolean) {
-    const day = operationId.slice(0, 10);
-    const onDay = (date: string) => `${date}${operationId.slice(10)}`;
-    const existing = await this.admission.existingId(request.workspaceId, [operationId, onDay(nextDay(day))]);
-    return existing ?? (arrivedToday ? onDay(today()) : operationId);
+    return await this.existingId(request, operationId) ??
+      (arrivedToday ? `${today()}${operationId.slice(10)}` : operationId);
   }
   /** Retries what admission refused: nothing was reserved or sent yet.
    * - Midnight passed between building today's id and admission: once, under the new day's id.
@@ -193,9 +210,13 @@ export class AiGateway {
               admitted.operation,
               request.durableVersion,
             )
-          : routed
+          : routed || admitted.operation.provider === 'chatgpt'
             ? await this.settlement.readKeptResult(admitted.operation)
             : undefined;
+        // An answer that could not be stored, or is older than a day, must not look like an empty success.
+        if (result === undefined && !request.durableVersion && admitted.operation.status === 'SUCCEEDED' &&
+          (routed || admitted.operation.provider === 'chatgpt'))
+          throw new ConflictException('AI_RESULT_UNAVAILABLE');
         return {
           operation: mapAiOperationView(admitted.operation),
           ...(result !== undefined ? { result } : {}),
@@ -212,14 +233,17 @@ export class AiGateway {
           return false;
         }
       } : undefined;
-      const dispatchRequest: AiProviderDispatch | undefined = fenceDispatch
+      // Asked before every send: the API counts tokens first, and the run may stop during that call.
+      const dispatchRequest: AiProviderDispatch | undefined = fenceDispatch || beforeDispatch
         ? async (send) => {
             let started = false;
+            const start = () => {
+              started = true;
+              return send();
+            };
             try {
-              return await fenceDispatch(() => {
-                started = true;
-                return send();
-              });
+              await beforeDispatch?.();
+              return await (fenceDispatch ? fenceDispatch(start) : start());
             } catch (error) {
               if (started) throw error;
               blocked = { error };
