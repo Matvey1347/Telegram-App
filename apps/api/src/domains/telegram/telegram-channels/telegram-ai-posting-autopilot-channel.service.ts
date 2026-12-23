@@ -13,6 +13,8 @@ import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { assignDraftsToSlots, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
+import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
 import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
 import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
 import {
@@ -209,23 +211,56 @@ export class TelegramAiPostingAutopilotChannelService {
     const freshIds: string[] = [];
     const slots = vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
     const attemptedSlots = new Set<string>();
+    const localDay = (scheduledAt: string, timezone: string) => {
+      const { year, month, day } = publicationScheduleLocalDateParts(
+        new Date(scheduledAt),
+        publicationScheduleLocalDateFormatter(timezone),
+      );
+      return `${year}-${month}-${day}`;
+    };
+    // One vote per local day across the whole run, counting votes already scheduled there.
+    const voteDays = new Set<string>();
+    const channelTimezone = content[0]?.timezone;
+    // Postcard channels pick slots by daypart and never schedule reaction votes.
+    if (channelTimezone && !postcardAutopilot) {
+      // A slot's whole local day counts: earlier today (already published) through the end of the last day.
+      const scheduledPosts = await this.prisma.telegramManagedPost.findMany({
+        where: {
+          workspaceId: scope.workspaceId,
+          telegramChannelId: scope.telegramChannelId,
+          status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+          scheduledAt: { gte: new Date(+now - DAY_MS), lt: new Date(through + DAY_MS) },
+          aiPostingGeneration: { isNot: null },
+        },
+        select: { scheduledAt: true, aiPostingGeneration: { select: { modelUsage: true } } },
+      });
+      for (const post of scheduledPosts)
+        if (post.scheduledAt && draftIsEmojiVote(post.aiPostingGeneration?.modelUsage))
+          voteDays.add(localDay(post.scheduledAt.toISOString(), channelTimezone));
+    }
     const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
       const stockAssignments = async () => {
         const fresh = freshIds.slice(0, limit);
-        const existing = fresh.length < limit
-          ? await this.prisma.telegramManagedPost.findMany({
-              where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
-              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-              select: { id: true },
-              take: limit - fresh.length,
-            })
+        const select = { id: true, aiPostingGeneration: { select: { modelUsage: true } } } as const;
+        const freshRows = fresh.length
+          ? await this.prisma.telegramManagedPost.findMany({ where: { id: { in: fresh } }, select })
           : [];
-        return [...fresh, ...existing.map(({ id }) => id)].map((draft, index) => ({
-          draft, slot: availableSlots[index],
+        // Every stock draft is read: a vote skipped for its day must not leave a slot empty.
+        const stock = await this.prisma.telegramManagedPost.findMany({
+          where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select,
+        });
+        const modelUsageById = new Map(
+          [...freshRows, ...stock].map((row) => [row.id, row.aiPostingGeneration?.modelUsage]),
+        );
+        const queue = [...fresh, ...stock.map(({ id }) => id)].map((id) => ({
+          id, vote: draftIsEmojiVote(modelUsageById.get(id)),
         }));
+        return assignDraftsToSlots(queue, availableSlots, (slot) => localDay(slot.scheduledAt, slot.timezone), voteDays);
       };
       const assignments = postcardAutopilot
         ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)
