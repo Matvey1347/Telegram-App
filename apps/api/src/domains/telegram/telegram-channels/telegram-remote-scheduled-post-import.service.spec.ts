@@ -49,7 +49,7 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
   } as never);
   const deleteScheduledPost = jest
     .spyOn(mtproto, 'deleteScheduledPost')
-    .mockResolvedValue(undefined as never);
+    .mockResolvedValue(undefined);
 
   const create = jest.fn(({ data }: { data: object }) =>
     Promise.resolve({ id: 'post', ...data }),
