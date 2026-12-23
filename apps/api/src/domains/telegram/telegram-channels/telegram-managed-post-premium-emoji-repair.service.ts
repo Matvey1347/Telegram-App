@@ -182,7 +182,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           }
           if (!photoCaptionMatches(current, expected, true)) {
             Logger.warn(
-              `Premium emoji repair skipped: the caption of message ${params.messageIds[0]} no longer matches what was sent`,
+              `Premium emoji repair skipped on post ${params.postId}: the caption of message ${params.messageIds[0]} no longer matches what was sent`,
               TelegramManagedPostPremiumEmojiRepairService.name,
             );
             return;
@@ -203,6 +203,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           params.messageIds.length
         ) {
           if (!expected) return;
+          await this.waitBeforeConfirmation();
           const corrected = await readCaption();
           if (corrected && photoCaptionMatches(corrected, expected, false)) {
             Logger.log(

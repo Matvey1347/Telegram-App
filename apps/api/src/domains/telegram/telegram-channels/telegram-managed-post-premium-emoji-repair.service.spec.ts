@@ -41,14 +41,12 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
       }),
       mtprotoChannelReference: jest.fn().mockReturnValue(channel),
     };
-    return {
-      service: new TelegramManagedPostPremiumEmojiRepairService(
-        mtprotoClient as never,
-        access as never,
-      ),
-      mtprotoClient,
-      access,
-    };
+    const service = new TelegramManagedPostPremiumEmojiRepairService(
+      mtprotoClient as never,
+      access as never,
+    );
+    skipConfirmationDelay(service);
+    return { service, mtprotoClient, access };
   }
 
   const params = {
