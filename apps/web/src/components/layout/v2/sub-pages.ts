@@ -11,6 +11,10 @@ export type SubPage = {
 
 /** Pages inside a menu section, keyed by the section route. Addresses are the ones the pages already use. */
 const SUB_PAGES: Record<string, readonly SubPage[]> = {
+  "/": [
+    { id: "today", label: "navigation.sub.today", href: "/" },
+    { id: "analytics", label: "navigation.sub.analytics", href: "/analytics" },
+  ],
   "/telegram-channels": [
     { id: "channels", label: "navigation.sub.channels", href: "/telegram-channels?tab=channels" },
     { id: "networks", label: "navigation.sub.networks", href: "/telegram-channels?tab=networks" },
@@ -55,6 +59,7 @@ export function activeSubPage(
   params: Pick<URLSearchParams, "get">,
   rememberedAds: string,
 ): string | null {
+  if (section === "/") return pathname === "/analytics" ? "analytics" : "today";
   if (section === "/telegram-channels") return pathname === section ? params.get("tab") ?? "channels" : null;
   if (section === "/ad-campaigns") {
     const ads = ADS_SECTION_IDS.find((id) => id === params.get("section")) ?? rememberedAds;
