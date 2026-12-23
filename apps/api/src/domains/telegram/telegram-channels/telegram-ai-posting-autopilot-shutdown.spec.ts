@@ -1,6 +1,6 @@
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
-import { releaseAutopilotLeases } from './telegram-ai-posting-autopilot-leases';
+import { autopilotLeases, releaseAutopilotLeases } from './telegram-ai-posting-autopilot-leases';
 import { OperationsShutdownService } from '../../operations/operations-shutdown.service';
 
 const row = {
@@ -8,8 +8,8 @@ const row = {
   configurationVersion: 3, autopilotNextRunAt: new Date(), autopilotRetryOfRunId: null,
 };
 
-/** A batch whose only channel run is still working, as during a redeploy. */
-async function startRun() {
+/** A batch with one due channel; its run stays working until finished. */
+function setup() {
   const prisma = {
     telegramAiPostingSettings: {
       findMany: jest.fn().mockResolvedValue([row]),
@@ -44,14 +44,79 @@ async function startRun() {
   const service = new TelegramAiPostingAutopilotService(
     prisma as never, moduleRef as never, {} as never, notifications as never,
   );
-  const batch = service.processDueBatch();
-  await running;
-  const owner = prisma.telegramAiPostingSettings.updateMany.mock.calls[0][0].data.autopilotLeaseOwner as string;
-  return { prisma, notifications, batch, owner, finish, fail };
+  return {
+    prisma, notifications, channel, service, running,
+    finish: (result: unknown) => finish(result),
+    fail: (error: Error) => fail(error),
+  };
+}
+
+/** A run that is still working, as during a redeploy. */
+async function startRun() {
+  const context = setup();
+  const batch = context.service.processDueBatch();
+  await context.running;
+  const owner = context.prisma.telegramAiPostingSettings.updateMany.mock.calls[0][0].data.autopilotLeaseOwner as string;
+  return { ...context, batch, owner };
+}
+
+/** A database write that stays in flight until the test lets it land. */
+function inFlight<T>(value: T) {
+  let land!: () => void;
+  let called!: () => void;
+  const reached = new Promise<void>((resolve) => (called = resolve));
+  const call = () => {
+    called();
+    return new Promise<T>((resolve) => (land = () => resolve(value)));
+  };
+  return { call, reached, land: () => land() };
 }
 
 describe('Autopilot lease on process shutdown', () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => autopilotLeases.reset());
+
+  it('gives back a lease whose claim lands only after the shutdown', async () => {
+    const { prisma, channel, service } = setup();
+    const claim = inFlight({ count: 1 });
+    prisma.telegramAiPostingSettings.updateMany.mockImplementationOnce(claim.call);
+    const batch = service.processDueBatch();
+    await claim.reached;
+
+    await releaseAutopilotLeases(prisma as never);
+    claim.land();
+    await batch;
+
+    const calls = prisma.telegramAiPostingSettings.updateMany.mock.calls;
+    expect(calls.at(-1)![0].data.autopilotLeaseOwner).toBeNull();
+    expect(calls.at(-1)![0].where.autopilotLeaseOwner).toBe(calls[0][0].data.autopilotLeaseOwner);
+    expect(prisma.telegramAiPostingAutopilotRun.create).not.toHaveBeenCalled();
+    expect(channel.run).not.toHaveBeenCalled();
+  });
+
+  it('stops a run whose history row lands only after the shutdown', async () => {
+    const { prisma, channel, service } = setup();
+    const create = inFlight({ id: 'run' });
+    prisma.telegramAiPostingAutopilotRun.create.mockImplementationOnce(create.call);
+    const batch = service.processDueBatch();
+    await create.reached;
+
+    await releaseAutopilotLeases(prisma as never);
+    create.land();
+    await batch;
+
+    expect(prisma.telegramAiPostingAutopilotRun.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'run', status: 'RUNNING' } }),
+    );
+    expect(channel.run).not.toHaveBeenCalled();
+  });
+
+  it('claims nothing once the process is stopping', async () => {
+    const { prisma, service } = setup();
+    await releaseAutopilotLeases(prisma as never);
+
+    await expect(service.processDueBatch()).resolves.toMatchObject({ processed: 0 });
+    expect(prisma.telegramAiPostingSettings.updateMany).not.toHaveBeenCalled();
+  });
 
   it('gives the lease of a working run back after the old process is surely gone', async () => {
     const { prisma, batch, owner, finish } = await startRun();

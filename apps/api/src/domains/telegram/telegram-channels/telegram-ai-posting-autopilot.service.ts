@@ -140,6 +140,8 @@ export class TelegramAiPostingAutopilotService {
     }
     const processRow = async (row: (typeof due)[number], owner: string) => {
       let claim: { count: number };
+      if (autopilotLeases.stopping()) return;
+      autopilotLeases.hold(owner, row.id);
       try {
         claim = await this.prisma.telegramAiPostingSettings.updateMany({
           where: {
@@ -162,7 +164,7 @@ export class TelegramAiPostingAutopilotService {
         return;
       }
       if (!claim.count) return;
-      autopilotLeases.hold(owner, row.id);
+      if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
       totals.processed++;
       let run: { id: string } | null = null;
       try {
@@ -200,6 +202,7 @@ export class TelegramAiPostingAutopilotService {
         return;
       }
       autopilotLeases.run(owner, run.id);
+      if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
       try {
         const result = await this.processChannel(
           row.workspaceId,

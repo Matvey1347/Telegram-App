@@ -9,10 +9,13 @@ type HeldLease = { settingsId: string; runId?: string; interrupted?: boolean };
 
 /** Per process, not per service instance: the autopilot service is resolved anew for every wake. */
 const held = new Map<string, HeldLease>();
+let stopping = false;
 
 export const autopilotLeases = {
+  stopping: () => stopping,
+  /** Registered before the claim is sent, so a shutdown cannot miss it in flight. */
   hold(owner: string, settingsId: string) {
-    held.set(owner, { settingsId });
+    held.set(owner, { settingsId, interrupted: stopping });
   },
   run(owner: string, runId: string) {
     const lease = held.get(owner);
@@ -21,11 +24,16 @@ export const autopilotLeases = {
   drop(owner: string) {
     held.delete(owner);
   },
+  reset() {
+    held.clear();
+    stopping = false;
+  },
   /** True when shutdown took this lease away: the run is stopped, not failed. */
   async settleInterrupted(prisma: PrismaService, owner: string) {
     const lease = held.get(owner);
     if (!lease?.interrupted) return false;
-    await stopRun(prisma, lease.runId);
+    // Again: the claim or the run row may have landed after the shutdown wrote.
+    await giveBack(prisma, owner, lease);
     return true;
   },
 };
@@ -35,21 +43,26 @@ export const autopilotLeases = {
  * instead of an hour later, and the runs stop at their next lease check.
  */
 export async function releaseAutopilotLeases(prisma: PrismaService) {
+  stopping = true;
   await Promise.all(
-    [...held].map(async ([owner, lease]) => {
+    [...held].map(([owner, lease]) => {
       lease.interrupted = true;
-      await logFailures([
-        prisma.telegramAiPostingSettings.updateMany({
-          where: { id: lease.settingsId, autopilotLeaseOwner: owner },
-          data: {
-            autopilotLeaseOwner: null,
-            autopilotLeaseExpiresAt: new Date(Date.now() + INTERRUPTED_RETRY_MS),
-          },
-        }),
-      ]);
-      await stopRun(prisma, lease.runId);
+      return giveBack(prisma, owner, lease);
     }),
   );
+}
+
+async function giveBack(prisma: PrismaService, owner: string, lease: HeldLease) {
+  await logFailures([
+    prisma.telegramAiPostingSettings.updateMany({
+      where: { id: lease.settingsId, autopilotLeaseOwner: owner },
+      data: {
+        autopilotLeaseOwner: null,
+        autopilotLeaseExpiresAt: new Date(Date.now() + INTERRUPTED_RETRY_MS),
+      },
+    }),
+  ]);
+  await stopRun(prisma, lease.runId);
 }
 
 async function stopRun(prisma: PrismaService, runId?: string) {
