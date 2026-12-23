@@ -1,0 +1,103 @@
+import "./dialog-test";
+import { useState } from "react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, it, vi } from "vitest";
+import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
+import { Input } from "./primitives";
+import { StepWindow, type StepProblem } from "./step-window";
+
+function Sale({ submit }: { submit: () => Promise<void | StepProblem> }) {
+  const [open, setOpen] = useState(true);
+  const [name, setName] = useState("");
+  const drafts = useWorkspaceModalDrafts({
+    namespace: "step-window-test", workspaceId: "test", schemaVersion: 1,
+    open, enabled: true, value: name, createInitialValue: () => "",
+    onRestore: setName, isMeaningful: Boolean, preview: { title: name },
+  });
+  return <>
+    <button onClick={() => setOpen(true)}>Open</button>
+    <StepWindow open={open} title="New sale" drafts={drafts} onClose={() => setOpen(false)}
+      submitLabel="Create sale" onSubmit={submit} steps={[
+        { id: "client", question: "Who?", summary: name, validate: () => name ? null : "Enter a client",
+          content: <Input aria-label="Client" value={name} onChange={e => setName(e.target.value)} /> },
+        { id: "when", question: "When?", content: "Tomorrow", summary: "Tomorrow" },
+      ]} />
+  </>;
+}
+
+beforeEach(() => localStorage.clear());
+const button = (name: string) => screen.getByRole("button", { name });
+const client = () => screen.getByLabelText("Client");
+
+it("shows validation on its question, keeps answers on Back and returns from Edit to review", async () => {
+  const user = userEvent.setup();
+  render(<Sale submit={vi.fn()} />);
+  await user.click(button("Next"));
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a client");
+  await user.type(client(), "A");
+  await user.click(button("Next"));
+  await user.click(button("Back"));
+  expect(client()).toHaveValue("A");
+  await user.click(button("Next"));
+  await user.click(button("Next"));
+  await user.click(button("Edit Who?"));
+  await user.type(client(), "B");
+  await user.click(button("Next"));
+  expect(screen.getByText("AB")).toBeVisible();
+  expect(button("Create sale")).toBeEnabled();
+});
+
+it("locks submission, routes a server error to the answer and clears only after success", async () => {
+  const user = userEvent.setup();
+  const first = Promise.withResolvers<StepProblem>();
+  const submit = vi.fn<() => Promise<void | StepProblem>>().mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
+  render(<Sale submit={submit} />);
+  await user.type(client(), "A");
+  await user.click(button("Next"));
+  await user.click(button("Next"));
+  await user.dblClick(button("Create sale"));
+  expect(submit).toHaveBeenCalledOnce();
+  expect(button("Create sale")).toBeDisabled();
+  await user.keyboard("{Escape}");
+  first.resolve({ stepId: "client", message: "Client already exists" });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Client already exists");
+  await user.type(client(), "B");
+  await user.click(button("Next"));
+  await user.click(button("Create sale"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(button("Open"));
+  expect(client()).toHaveValue("");
+});
+
+it("can continue editing, restore a saved workspace draft and discard it", async () => {
+  const user = userEvent.setup();
+  render(<Sale submit={vi.fn()} />);
+  await user.type(client(), "Sample");
+  await user.click(button("Next"));
+  await user.keyboard("{Escape}");
+  await user.click(button("Continue editing"));
+  expect(screen.getByText("When?")).toBeVisible();
+  await user.click(button("Cancel"));
+  await user.click(button("Save draft"));
+  await user.click(button("Open"));
+  await user.click(button("Continue draft Sample"));
+  expect(client()).toHaveValue("Sample");
+  await user.click(button("Cancel"));
+  await user.click(button("Delete draft"));
+  await user.click(button("Open"));
+  expect(client()).toHaveValue("");
+});
+
+it("keeps answers available after a rejected request", async () => {
+  const user = userEvent.setup();
+  render(<Sale submit={vi.fn().mockRejectedValue(new Error("offline"))} />);
+  await user.type(client(), "Retry");
+  await user.click(button("Next"));
+  await user.click(button("Next"));
+  await user.click(button("Create sale"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
+  expect(button("Create sale")).toBeEnabled();
+  await user.click(button("Edit Who?"));
+  expect(client()).toHaveValue("Retry");
+});

@@ -6,7 +6,7 @@ stage: 2
 status: in_progress
 order: 8
 depends: [9704]
-links:
+links: "#1962"
 origin: owner
 estimate: 4
 ---
