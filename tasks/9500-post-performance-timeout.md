@@ -3,7 +3,7 @@ id: 9500
 title: "Оценки постов не сохраняются на проде: AI-постинг и агенты не знают, что работает"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9500
 depends: []
 links:

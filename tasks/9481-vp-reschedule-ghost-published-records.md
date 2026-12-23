@@ -3,7 +3,7 @@ id: 9481
 title: "Перенос ВП оставляет отменённые отложенные посты со статусом PUBLISHED"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 9481
 depends: []
 links: найдено при приёмке 157
