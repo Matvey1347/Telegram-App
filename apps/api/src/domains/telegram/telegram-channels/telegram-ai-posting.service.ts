@@ -22,12 +22,13 @@ import { TelegramAiPostingContentModelService } from './telegram-ai-posting-cont
 import {
   DEFAULT_AUTOPILOT_STOCK_TARGET,
   MAX_AUTOPILOT_STOCK_TARGET,
+  MIN_AUTOPILOT_STOCK_TARGET,
   isAutopilotStockTarget,
   readAutopilotStockTarget,
   readAutopilotCoverageDays,
 } from './telegram-ai-posting-autopilot-policy';
 
-const autopilotStockTargetGuide = `Целевой запас готовых черновиков для канала: целое число от ${DEFAULT_AUTOPILOT_STOCK_TARGET} до ${MAX_AUTOPILOT_STOCK_TARGET}.`;
+const autopilotStockTargetGuide = `Целевой запас готовых черновиков для канала: целое число от ${MIN_AUTOPILOT_STOCK_TARGET} до ${MAX_AUTOPILOT_STOCK_TARGET}.`;
 
 const defaults = {
   language: '',

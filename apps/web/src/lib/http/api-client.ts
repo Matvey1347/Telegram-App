@@ -149,10 +149,16 @@ function defaultErrorMessage(error: unknown) {
   return message;
 }
 
+const AI_LIMIT_MESSAGES: Record<string, string> = {
+  AI_BUDGET_RATE_LIMITED: "Too many AI requests in a minute. Wait a minute and try again.",
+  AI_BUDGET_EXHAUSTED: "The workspace AI budget is used up. Raise it in AI settings or wait for the next period.",
+};
+
 function errorFeedback(error: unknown, fallback?: string) {
   const structured = extractStructuredApiError(error);
+  const raw = structured?.message?.trim();
   const message =
-    structured?.message?.trim() || fallback || defaultErrorMessage(error);
+    (raw && (AI_LIMIT_MESSAGES[raw] ?? raw)) || fallback || defaultErrorMessage(error);
   const details =
     typeof structured?.details === "string" ? structured.details : undefined;
   const code =

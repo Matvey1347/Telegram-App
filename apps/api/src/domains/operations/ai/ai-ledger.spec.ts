@@ -79,9 +79,11 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
           operations.filter(
             (o) =>
               o.workspaceId === where.workspaceId &&
+              (!where.actorUserId || where.actorUserId === o.actorUserId) &&
               (!where.category || where.category === o.category) &&
-              o.status === where.status &&
-              o.deadlineAt > where.deadlineAt.gt,
+              (!where.status || o.status === where.status) &&
+              (!where.deadlineAt || o.deadlineAt > where.deadlineAt.gt) &&
+              (!where.createdAt || o.createdAt > where.createdAt.gt),
           ).length,
       ),
       create: jest.fn(async ({ data }) => {
@@ -222,7 +224,7 @@ describe('AI locked admission and settlement', () => {
     const review = { ...h.request(), category: 'TELEGRAM_POSTING_REVIEW' as const, businessObjectId: 'channel', postingReview: true,
       aiPosting: { channelId: 'channel', postingMode: 'TEST' as const } };
     Object.assign(h.config, { modelId: 'gpt-5.4-mini-2026-03-17' });
-    Object.assign(h.workspace, { dailyBudget: decimal('1') });
+    Object.assign(h.workspace, { monthlyBudget: decimal('1') });
     expect((await h.admission.admit(review)).config.modelId).toBe('gpt-6-luna');
     const plan = { ...review, operationId: h.request().operationId, category: 'TELEGRAM_POSTING_PLAN' as const, postingReview: false };
     expect((await h.admission.admit(plan)).config.modelId).toBe('gpt-5.4-mini-2026-03-17');
@@ -751,6 +753,34 @@ describe('a repeat of a request that continued on the API', () => {
 });
 
 describe('AI gateway authorization and failure idempotency', () => {
+  it('repeats once under a new id when midnight passes between the date check and admission', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-23T23:59:59Z'), doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const h = harness();
+      h.workspace.monthlyBudget = decimal('1');
+      h.prisma.aiOperation = { findFirst: async () => null };
+      const provider = { execute: jest.fn(async () => ({
+        generationStarted: true, errorCategory: null, providerModel: h.config.modelId, providerRequestId: null, result: { reply: 'ok' },
+        usage: { inputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0, totalTokens: 2 },
+      })) };
+      const gateway = new AiGateway(h.auth, h.admission, new AiLocalConcurrency(), provider as never, h.settlement, {
+        resolve: async () => {
+          jest.setSystemTime(new Date('2026-12-24T00:00:01Z'));
+          return { key: 'server', connection: null };
+        },
+      } as never);
+      const request = h.request();
+      const outcome = await gateway.execute(request);
+      expect(outcome.operation.operationId).toBe(`2026-12-24${request.operationId.slice(10)}`);
+      expect(h.operations).toHaveLength(1);
+      expect(provider.execute).toHaveBeenCalledTimes(1);
+      // An id the caller kept from yesterday is still refused.
+      await expect(gateway.execute({ ...h.request(), operationId: request.operationId }))
+        .rejects.toThrow('AI_OPERATION_DATE_INVALID');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
   it('enforces workspace and sales permissions before admission, with Support isolated', async () => {
     const h = harness(),
       provider: any = { execute: jest.fn() };
