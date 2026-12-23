@@ -15,6 +15,7 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
+import { autopilotLeases } from './telegram-ai-posting-autopilot-leases';
 import {
   AutopilotReportOutbox,
   REPORT_STAGE,
@@ -137,8 +138,7 @@ export class TelegramAiPostingAutopilotService {
         // Retention cleanup must not block active channel runs.
       }
     }
-    const processRow = async (row: (typeof due)[number]) => {
-      const owner = randomUUID();
+    const processRow = async (row: (typeof due)[number], owner: string) => {
       let claim: { count: number };
       try {
         claim = await this.prisma.telegramAiPostingSettings.updateMany({
@@ -162,6 +162,7 @@ export class TelegramAiPostingAutopilotService {
         return;
       }
       if (!claim.count) return;
+      autopilotLeases.hold(owner, row.id);
       totals.processed++;
       let run: { id: string } | null = null;
       try {
@@ -198,6 +199,7 @@ export class TelegramAiPostingAutopilotService {
           .catch(() => undefined);
         return;
       }
+      autopilotLeases.run(owner, run.id);
       try {
         const result = await this.processChannel(
           row.workspaceId,
@@ -207,6 +209,7 @@ export class TelegramAiPostingAutopilotService {
         );
         totals.scheduled += result.scheduled;
         totals.generated += result.generated;
+        if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
         if (result.status === 'STOPPED') {
           await this.prisma.telegramAiPostingSettings.updateMany({
             where: { id: row.id, autopilotLeaseOwner: owner },
@@ -300,6 +303,7 @@ export class TelegramAiPostingAutopilotService {
           throw new ConflictException('AI_POSTING_AUTOPILOT_LEASE_LOST');
         }
       } catch (error) {
+        if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
         totals.failed++;
         const errorType = classifyAutopilotError(error);
         await Promise.allSettled([
@@ -360,7 +364,12 @@ export class TelegramAiPostingAutopilotService {
     try {
       await Promise.all(
         due.map(async (row) => {
-          await processRow(row);
+          const owner = randomUUID();
+          try {
+            await processRow(row, owner);
+          } finally {
+            autopilotLeases.drop(owner);
+          }
           await flushReports();
         }),
       );
