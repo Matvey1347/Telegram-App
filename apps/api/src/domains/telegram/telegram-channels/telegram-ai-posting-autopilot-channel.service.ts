@@ -223,12 +223,13 @@ export class TelegramAiPostingAutopilotChannelService {
     const channelTimezone = content[0]?.timezone;
     // Postcard channels pick slots by daypart and never schedule reaction votes.
     if (channelTimezone && !postcardAutopilot) {
+      // A slot's whole local day counts: earlier today (already published) through the end of the last day.
       const scheduledPosts = await this.prisma.telegramManagedPost.findMany({
         where: {
           workspaceId: scope.workspaceId,
           telegramChannelId: scope.telegramChannelId,
-          status: 'SCHEDULED',
-          scheduledAt: { gte: now, lt: new Date(through) },
+          status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+          scheduledAt: { gte: new Date(+now - DAY_MS), lt: new Date(through + DAY_MS) },
           aiPostingGeneration: { isNot: null },
         },
         select: { scheduledAt: true, aiPostingGeneration: { select: { modelUsage: true } } },
