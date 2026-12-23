@@ -124,7 +124,7 @@ export type DashboardPublication = {
   channelId: string;
   title: string;
   kind: "AD" | "CONTENT" | "VP";
-  status: "SCHEDULED" | "PUBLISHED";
+  status: "SCHEDULED" | "PUBLISHING" | "PUBLISHED";
   at: string;
 };
 
@@ -145,7 +145,7 @@ export type DashboardAdPlacement = {
   projectedTopMinutes: number | null;
   /** Null means the format cannot yet be verified. */
   violation: boolean | null;
-  reason: "TOP_SHORT" | "FEED_SHORT" | "UNSYNCED" | "NO_NEXT_POST" | "NO_FORMAT" | null;
+  reason: "TOP_SHORT" | "FEED_SHORT" | "UNSYNCED" | "UNPUBLISHED" | "NO_NEXT_POST" | "NO_FORMAT" | null;
 };
 
 export type TelegramDashboardCalendar = {

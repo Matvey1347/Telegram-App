@@ -620,13 +620,20 @@ export class TelegramPublicationSchedulesService {
   async dashboardCalendar(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
+    canReadSales: boolean,
   ) {
     const { workspaceId, result } = await this.readOccurrences(
       userId,
       query,
       'dashboard',
     );
-    return readDashboardCalendar(this.prisma, workspaceId, result, query);
+    return readDashboardCalendar(
+      this.prisma,
+      workspaceId,
+      result,
+      query,
+      canReadSales,
+    );
   }
 
   async calendar(

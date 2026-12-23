@@ -1,108 +1,409 @@
+import { ForbiddenException } from '@nestjs/common';
+import { TelegramPublicationSchedulesController } from './telegram-publication-schedules.controller';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
 const start = new Date('2026-03-29T23:45:00+02:00');
-const query = { channelIds: 'a,b', from: '2026-03-29T00:00:00+01:00', to: '2026-03-30T00:00:00+02:00' };
+const query = {
+  channelIds: 'a,b',
+  from: '2026-03-29T00:00:00+01:00',
+  to: '2026-03-30T00:00:00+02:00',
+};
 const ad = {
-  id: 'ad', telegramChannelId: 'a', telegramAdSaleId: 'sale', sale: { title: 'Sale' },
-  scheduledAt: start, publishedAt: start, topDurationMinutesSnapshot: 60,
-  feedDurationHoursSnapshot: 24, deleteAfterHoursSnapshot: 24, isPermanentSnapshot: false,
+  id: 'ad',
+  telegramChannelId: 'a',
+  telegramAdSaleId: 'sale',
+  sale: { title: 'Sale' },
+  scheduledAt: start,
+  publishedAt: start,
+  topDurationMinutesSnapshot: 60,
+  feedDurationHoursSnapshot: 24,
+  deleteAfterHoursSnapshot: 24,
+  isPermanentSnapshot: false,
 };
 const next = new Date('2026-03-30T00:15:00+02:00');
-beforeEach(() => { jest.useFakeTimers({ now: +start + 3 * 3600000 }); });
-afterEach(() => { jest.useRealTimers(); });
-const channels = ['a', 'b'].map(id => ({
-  id, autoSyncEnabled: true, syncIncludePostMetrics: true,
-  syncSourceStates: [{ source: 'syncIncludePostMetrics', status: 'success', lastSuccessAt: new Date(+start + 3 * 3600000) }],
+const range = { ...query, to: '2026-03-30T01:00:00+02:00' };
+const after = (minutes: number) => new Date(+start + minutes * 60000);
+const scheduledPost = {
+  id: 'post',
+  telegramChannelId: 'a',
+  scheduledAt: next,
+  telegramMessageIds: [],
+};
+const cover = {
+  id: 'cover',
+  telegramChannelId: 'a',
+  telegramMessageId: '2',
+  postDate: next,
+};
+beforeEach(() => {
+  jest.useFakeTimers({ now: +start + 3 * 3600000 });
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+const channels = ['a', 'b'].map((id) => ({
+  id,
+  autoSyncEnabled: true,
+  syncIncludePostMetrics: true,
+  syncSourceStates: [
+    {
+      source: 'syncIncludePostMetrics',
+      status: 'success',
+      lastSuccessAt: after(180),
+    },
+  ],
 }));
-function read({ posts = [] as object[], history = [] as object[], ads = [ad] as object[], scope = channels, range = query } = {}) {
-  const rows = (items: object[]) => ({ findMany: () => Promise.resolve(items) });
+function read({
+  posts = [] as object[],
+  history = [] as object[],
+  ads = [ad] as object[],
+  scope = channels,
+  range = query,
+  permissions = ['dashboard.view', 'adSales.sales.view'],
+} = {}) {
+  const rows = (items: object[]) => ({
+    findMany: () => Promise.resolve(items),
+  });
   const db = {
-    workspace: { findUnique: () => Promise.resolve({ timezone: 'Europe/Warsaw' }) },
+    workspace: {
+      findUnique: () => Promise.resolve({ timezone: 'Europe/Warsaw' }),
+    },
     telegramChannel: rows(scope),
-    telegramChannelPublicationScheduleAssignment: rows([{
-      channelId: 'a', selectionMode: 'FULL', selectedSlots: [],
-      schedule: { slots: ['AD', 'CONTENT'].map(kind => ({ id: kind, kind, isActive: true, time: '23:45' })) },
-    }]),
-    telegramManagedPost: rows(posts), telegramAdSalePlacement: rows(ads), $queryRaw: () => Promise.resolve(history),
+    telegramChannelPublicationScheduleAssignment: rows([
+      {
+        channelId: 'a',
+        selectionMode: 'FULL',
+        selectedSlots: [],
+        schedule: {
+          slots: ['AD', 'CONTENT'].map((kind) => ({
+            id: kind,
+            kind,
+            isActive: true,
+            time: '23:45',
+          })),
+        },
+      },
+    ]),
+    telegramManagedPost: rows(posts),
+    telegramAdSalePlacement: rows(ads),
+    $queryRaw: () => Promise.resolve(history),
   };
-  return new TelegramPublicationSchedulesService(db as never, {
-    resolveWorkspaceIdForUser: () => Promise.resolve('workspace'),
-  } as never, {} as never).dashboardCalendar('user', range);
+  const service = new TelegramPublicationSchedulesService(
+    db as never,
+    {
+      resolveWorkspaceIdForUser: () => Promise.resolve('workspace'),
+    } as never,
+    {} as never,
+  );
+  const controller = new TelegramPublicationSchedulesController(service, {
+    require: (_user: string, key: string) =>
+      permissions.includes(key)
+        ? Promise.resolve({
+            permissionKeys: permissions,
+            featureIds: ['dashboard', 'adSales.sales'],
+            isOwner: false,
+          })
+        : Promise.reject(new ForbiddenException()),
+  } as never);
+  return controller.dashboardCalendar(
+    { sub: 'user', email: 'user@example.test' },
+    range,
+  );
 }
 
 it('checks 1/24 against the next Telegram post across local midnight on a DST day', async () => {
-  const result = await read({ history: [
-    { id: 'other', telegramChannelId: 'b', postDate: new Date(+start + 5000), telegramMessageId: '1' },
-    { id: 'cover', telegramChannelId: 'a', postDate: next, telegramMessageId: '1' },
-  ] });
-  expect(result.adSlotsByChannel.a).toMatchObject([{ scheduledAt: start.toISOString(), state: 'OCCUPIED' }]);
-  expect(result.placements).toMatchObject([{
-    topMinutes: 60, feedHours: 24, actualTopMinutes: 30, violation: true, reason: 'TOP_SHORT',
-    plannedDeleteAt: '2026-03-30T21:45:00.000Z',
-  }]);
-  expect(result.publications.map(p => p.id)).not.toContain('cover');
+  const result = await read({
+    history: [
+      {
+        id: 'other',
+        telegramChannelId: 'b',
+        postDate: new Date(+start + 5000),
+        telegramMessageId: '1',
+      },
+      cover,
+    ],
+  });
+  expect(result.adSlotsByChannel.a).toMatchObject([
+    { scheduledAt: start.toISOString(), state: 'OCCUPIED' },
+  ]);
+  expect(result.placements).toMatchObject([
+    {
+      topMinutes: 60,
+      feedHours: 24,
+      actualTopMinutes: 30,
+      violation: true,
+      reason: 'TOP_SHORT',
+      plannedDeleteAt: '2026-03-30T21:45:00.000Z',
+    },
+  ]);
+  expect(result.publications.map((p) => p.id)).not.toContain('cover');
 });
 
 it('distinguishes no successor from disabled history sync', async () => {
   expect((await read()).placements[0]).toMatchObject({
-    actualTopMinutes: null, violation: null, reason: 'NO_NEXT_POST',
+    actualTopMinutes: null,
+    violation: null,
+    reason: 'NO_NEXT_POST',
   });
-  const result = await read({ scope: channels.map(c => ({ ...c, autoSyncEnabled: false })),
-    history: [{ id: 'later', telegramChannelId: 'a', postDate: new Date(+start + 7200000) }] });
-  expect(result.placements[0]).toMatchObject({ actualTopMinutes: null, violation: null, reason: 'UNSYNCED' });
+  const result = await read({
+    scope: channels.map((c) => ({ ...c, autoSyncEnabled: false })),
+    history: [{ ...cover, postDate: after(120) }],
+  });
+  expect(result.placements[0]).toMatchObject({
+    actualTopMinutes: null,
+    violation: null,
+    reason: 'UNSYNCED',
+  });
 });
 
-it('counts albums once, excludes the ad mirror and deleted posts, and forecasts VP separately', async () => {
+it('counts albums once, excludes the ad mirror and forecasts VP separately', async () => {
   jest.setSystemTime(start);
-  const post = { telegramChannelId: 'a', status: 'PUBLISHED', publishedAt: start, telegramMessageIds: ['1'] };
+  const post = {
+    telegramChannelId: 'a',
+    status: 'PUBLISHED',
+    publishedAt: start,
+    telegramMessageIds: ['1'],
+  };
   const msg = { telegramChannelId: 'a', postDate: start, album: 'album' };
   const result = await read({
     ads: [{ ...ad, managedPostId: 'managed' }],
     posts: [
       { ...post, id: 'managed' },
-      { ...post, id: 'deleted', telegramMessageIds: ['3'], telegramRemoteStatus: 'AUTO_DELETED', publishedAt: new Date(+start + 5000) },
-      { ...post, id: 'vp', status: 'SCHEDULED', publishedAt: null, scheduledAt: next,
-        telegramMessageIds: [], group: { systemKey: 'MUTUAL_PROMOTION' } },
+      {
+        ...post,
+        id: 'vp',
+        status: 'SCHEDULED',
+        publishedAt: null,
+        scheduledAt: next,
+        telegramMessageIds: [],
+        group: { systemKey: 'MUTUAL_PROMOTION' },
+      },
     ],
     history: [
       { ...msg, id: 'm1', telegramMessageId: '1' },
-      { ...msg, id: 'm2', telegramMessageId: '2', postDate: new Date(+start + 1000) },
-      { ...msg, id: 'm3', telegramMessageId: '3', album: null, postDate: new Date(+start + 5000) },
+      {
+        ...msg,
+        id: 'm2',
+        telegramMessageId: '2',
+        postDate: new Date(+start + 1000),
+      },
     ],
-    range: { ...query, to: '2026-03-30T01:00:00+02:00' },
+    range,
   });
-  expect(result.publications.map(p => p.kind)).toEqual(['AD', 'VP']);
+  expect(result.publications.map((p) => p.kind)).toEqual(['AD', 'VP']);
   expect(result.placements[0]).toMatchObject({
-    actualTopMinutes: null, projectedTopMinutes: 30, violation: true, reason: 'TOP_SHORT',
+    actualTopMinutes: null,
+    projectedTopMinutes: 30,
+    violation: true,
+    reason: 'TOP_SHORT',
   });
 });
 
 it('flags early deletion in the feed even after exactly one hour on top', async () => {
-  const hour = new Date(+start + 3600000);
+  const hour = after(60);
   const history = [{ id: 'later', telegramChannelId: 'a', postDate: hour }];
-  expect((await read({ history })).placements[0]).toMatchObject({ violation: false, actualTopMinutes: 60 });
-  expect((await read({ history, ads: [{ ...ad, deletedAt: hour }] })).placements[0])
-    .toMatchObject({ violation: true, reason: 'FEED_SHORT' });
+  expect((await read({ history })).placements[0]).toMatchObject({
+    violation: false,
+    actualTopMinutes: 60,
+  });
+  expect(
+    (await read({ history, ads: [{ ...ad, deletedAt: hour }] })).placements[0],
+  ).toMatchObject({ violation: true, reason: 'FEED_SHORT' });
 });
 
 it('rejects inaccessible channels and overflow instead of returning partial evidence', async () => {
   await expect(read({ scope: [] })).rejects.toMatchObject({ status: 404 });
-  await expect(read({ history: Array(5001).fill({}) })).rejects.toMatchObject({ status: 400 });
+  await expect(read({ history: Array(5001).fill({}) })).rejects.toMatchObject({
+    status: 400,
+  });
 });
 
 it('uses actual delivery over stale schedules and never accepts coverage beyond the last sync', async () => {
-  const history = [{ id: 'later', telegramChannelId: 'a', postDate: new Date(+start + 7200000) }];
-  const posts = [{ id: 'stale', telegramChannelId: 'a', telegramMessageIds: [], scheduledAt: next }];
-  const scope = channels.map(c => ({ ...c, syncSourceStates: [{ ...c.syncSourceStates[0], lastSuccessAt: start }] }));
-  expect((await read({ history, posts })).placements[0].actualTopMinutes).toBe(120);
+  const history = [{ ...cover, postDate: after(120) }];
+  const posts = [scheduledPost];
+  const scope = channels.map((c) => ({
+    ...c,
+    syncSourceStates: [{ ...c.syncSourceStates[0], lastSuccessAt: start }],
+  }));
+  expect((await read({ history, posts })).placements[0].actualTopMinutes).toBe(
+    120,
+  );
   expect((await read({ history, scope })).placements[0].violation).toBeNull();
 });
 
 it('projects a scheduled ad from its managed deletion time and does not count it twice', async () => {
   jest.setSystemTime(+start - 60000);
-  const scheduled = { ...ad, status: 'SCHEDULED', publishedAt: null, managedPostId: 'draft', deleteAfterHoursSnapshot: null };
-  const draft = { id: 'draft', telegramChannelId: 'a', telegramMessageIds: [], scheduledAt: start, deleteAt: next };
+  const scheduled = {
+    ...ad,
+    status: 'SCHEDULED',
+    publishedAt: null,
+    managedPostId: 'draft',
+    deleteAfterHoursSnapshot: null,
+  };
+  const draft = {
+    ...scheduledPost,
+    id: 'draft',
+    scheduledAt: start,
+    deleteAt: next,
+  };
   const result = await read({ ads: [scheduled], posts: [draft] });
-  expect(result.publications).toMatchObject([{ kind: 'AD', status: 'SCHEDULED' }]);
-  expect(result.placements[0]).toMatchObject({ plannedDeleteAt: next.toISOString(), reason: 'FEED_SHORT', violation: true });
+  expect(result.publications).toMatchObject([
+    { kind: 'AD', status: 'SCHEDULED' },
+  ]);
+  expect(result.placements[0]).toMatchObject({
+    plannedDeleteAt: next.toISOString(),
+    reason: 'FEED_SHORT',
+    violation: true,
+  });
+});
+
+it.each(['AUTO_DELETED', 'MISSING'])(
+  'retains published ads and content after %s',
+  async (telegramRemoteStatus) => {
+    const post = {
+      telegramChannelId: 'a',
+      telegramMessageIds: [],
+      telegramRemoteStatus,
+    };
+    const later = after(240);
+    const result = await read({
+      ads: [
+        { ...ad, managedPostId: 'first', deletedAt: later },
+        {
+          ...ad,
+          id: 'second',
+          status: 'COMPLETED',
+          managedPostId: 'secondPost',
+          scheduledAt: next,
+          publishedAt: next,
+          deletedAt: later,
+        },
+      ],
+      posts: [
+        { ...post, id: 'first', publishedAt: start },
+        { ...post, id: 'secondPost', publishedAt: next },
+        { ...post, id: 'content', publishedAt: new Date(+next + 1800000) },
+        {
+          ...post,
+          id: 'missingSchedule',
+          scheduledAt: new Date(+start + 5000),
+        },
+      ],
+      range,
+    });
+    expect(result.publications.map((p) => p.id)).toEqual([
+      'ad',
+      'second',
+      'content',
+    ]);
+    expect(result.placements.map((p) => p.actualTopMinutes)).toEqual([30, 30]);
+  },
+);
+
+it('requires sync through the elapsed promise, even with a later scheduled cover', async () => {
+  const posts = [{ ...scheduledPost, scheduledAt: after(300) }];
+  const check = async (minutes: number) => {
+    const scope = channels.map((c) => ({
+      ...c,
+      syncSourceStates: [
+        { ...c.syncSourceStates[0], lastSuccessAt: after(minutes) },
+      ],
+    }));
+    return (await read({ posts, scope })).placements[0];
+  };
+  expect(await check(45)).toMatchObject({
+    violation: null,
+    reason: 'UNSYNCED',
+  });
+  expect((await check(60)).violation).toBe(false);
+  jest.setSystemTime(after(45));
+  expect((await check(45)).violation).toBe(false);
+});
+
+it.each(['RESERVED', 'SCHEDULED'])(
+  'does not verify an overdue %s ad without delivery',
+  async (status) => {
+    const result = await read({
+      ads: [{ ...ad, status, publishedAt: null }],
+      history: [cover],
+    });
+    expect(result.placements[0]).toMatchObject({
+      violation: null,
+      reason: 'UNPUBLISHED',
+      actualTopMinutes: null,
+      projectedTopMinutes: null,
+    });
+  },
+);
+
+it('reports a proven short top and early deletion before the next daily sync', async () => {
+  const scope = channels.map((c) => ({ ...c, syncSourceStates: [] }));
+  const posts = [{ ...scheduledPost, publishedAt: next }];
+  expect((await read({ scope, posts })).placements[0]).toMatchObject({
+    actualTopMinutes: 30,
+    violation: true,
+    reason: 'TOP_SHORT',
+  });
+  const ads = [{ ...ad, deletedAt: after(120) }];
+  const result = await read({ scope, ads });
+  expect(result.placements[0]).toMatchObject({
+    violation: true,
+    reason: 'FEED_SHORT',
+  });
+});
+
+it.each([
+  [30, false],
+  [31, true],
+] as const)(
+  'compares both promises with %i seconds lost to delivery',
+  async (seconds, violation) => {
+    const postDate = new Date(+start + 3600000 - seconds * 1000);
+    const history = [{ id: 'cover', telegramChannelId: 'a', postDate }];
+    expect((await read({ history })).placements[0].violation).toBe(violation);
+    const deletedAt = new Date(+start + 86400000 - seconds * 1000);
+    const ads = [{ ...ad, deletedAt }];
+    const feed = await read({
+      history: [{ ...cover, postDate: after(60) }],
+      ads,
+    });
+    expect(feed.placements[0].violation).toBe(violation);
+  },
+);
+
+it('requires dashboard access and protects sale names on every surface', async () => {
+  await expect(
+    read({ permissions: ['adSales.sales.view'] }),
+  ).rejects.toMatchObject({ status: 403 });
+  const ads = [
+    { ...ad, sale: { title: null, advertiserName: 'Private advertiser' } },
+  ];
+  expect((await read({ ads })).placements[0].title).toBe('Private advertiser');
+  for (const rows of [[ad], ads]) {
+    const result = await read({ ads: rows, permissions: ['dashboard.view'] });
+    expect(result.placements[0].title).toBe('');
+    expect(result.publications[0].title).toBe('');
+    expect(result.adSlotsByChannel.a[0].postTitle).toBe('');
+  }
+});
+
+it('includes an in-flight post without presenting it as confirmed delivery', async () => {
+  const posts = [{ ...scheduledPost, status: 'PUBLISHING' }];
+  const result = await read({ posts, range });
+  expect(result.publications[1].status).toBe('PUBLISHING');
+  expect(result.placements[0].actualTopMinutes).toBeNull();
+});
+
+it('uses linked Telegram history when a missing managed post has no publication timestamp', async () => {
+  const posts = [
+    {
+      ...scheduledPost,
+      telegramRemoteStatus: 'MISSING',
+      telegramMessageIds: ['2'],
+    },
+  ];
+  const history = [cover];
+  expect((await read({ posts, history })).placements[0].actualTopMinutes).toBe(
+    30,
+  );
 });
