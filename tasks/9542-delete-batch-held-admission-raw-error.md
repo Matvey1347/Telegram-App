@@ -3,7 +3,7 @@ id: 9542
 title: "Пакетное удаление поста с удержанным допуском отдаёт сырую ошибку FK"
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9542
 depends: []
 links: "повтор задачи 9507; прод-проверка 23.12.2026"
@@ -30,3 +30,5 @@ estimate: 1
 
 Остаток из ревью (P2, не блокер): допуск, созданный между выборкой и удалением в том же пакете,
 всё ещё даёт ошибку FK; то же окно есть у одиночного удаления.
+
+проверено: 2026-12-23, версия f75f8fbfdffcec32061dfbc1f66ef12bdbfa3902, прод, workspace Test, Test Agent: `delete-batch` и `delete-batch-stream` для `cmxuyqgsy003h0coni82203y4` («Test 2») дали `SKIPPED` (successCount 0, failedCount 0) с причиной verify-telegram-id без текста Prisma; пост остался `FAILED` с прежним `updatedAt`, повторный вызов снова пропущен по удержанному допуску. Новых данных не создано.
