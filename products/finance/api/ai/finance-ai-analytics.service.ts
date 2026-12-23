@@ -224,7 +224,7 @@ export class FinanceAiAnalyticsService {
         content: [
           {
             type: 'input_text',
-            text: `Conversation: ${JSON.stringify(input.history)}\nQuoted message: ${JSON.stringify(input.replyTo ?? null)}\nCurrent message: ${input.text}\nFinance context: ${JSON.stringify(input.facts)}`,
+            text: `Finance context: ${JSON.stringify(input.facts)}\nConversation: ${JSON.stringify(input.history)}\nQuoted message: ${JSON.stringify(input.replyTo ?? null)}\nCurrent message: ${input.text}`,
           },
         ],
         schema: assistantRouteSchema,

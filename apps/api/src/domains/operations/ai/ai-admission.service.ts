@@ -13,7 +13,13 @@ import type {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import type { SubscriptionAdmission } from './chatgpt-subscription.models';
-import { AiModelRegistry, TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID, TELEGRAM_POSTING_DRAFT_SCHEMA_ID, TELEGRAM_POSTING_REVIEW_SCHEMA_ID } from './ai-model-registry';
+import {
+  AI_SIMPLE_MODEL,
+  AiModelRegistry,
+  TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID,
+  TELEGRAM_POSTING_DRAFT_SCHEMA_ID,
+  TELEGRAM_POSTING_REVIEW_SCHEMA_ID,
+} from './ai-model-registry';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { budgetPeriods, reservationCost } from './ai-pricing';
 
@@ -241,7 +247,10 @@ export class AiAdmissionService {
           },
         }),
       ]);
-      const configured = this.registry.resolve(request.category, persisted);
+      const resolved = this.registry.resolve(request.category, persisted);
+      const simple = (request.simple || request.postingReview) &&
+        !request.image && !request.postingImageSearch;
+      const configured = simple ? { ...resolved, modelId: AI_SIMPLE_MODEL } : resolved;
       if (!this.registry.supports(request.category, configured.modelId))
         throw new ConflictException('AI_MODEL_CATEGORY_UNSUPPORTED');
       const apiConfig = request.postingImageSearch
