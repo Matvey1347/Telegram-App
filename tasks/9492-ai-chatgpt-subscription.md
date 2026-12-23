@@ -3,7 +3,7 @@ id: 9492
 title: "Генерация постов через подписку ChatGPT: запуск Codex, вход по коду, учёт"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9492
 depends: [9491]
 links: ""

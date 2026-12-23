@@ -3,7 +3,7 @@ id: 9493
 title: "Экран подписки ChatGPT и раздельный учёт «подписка» и «API»"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9493
 depends: [9492]
 links: ""
