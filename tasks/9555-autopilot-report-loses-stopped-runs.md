@@ -3,9 +3,10 @@ id: 9555
 title: Общий отчёт автопилота не считает прерванные прогоны
 project: nexeloq
 stage: 1
-status: in_progress
+status: blocked
 order: 2
 depends: []
+blocked_reason: ревью r2 (PR #1933): прерывание процесса до возврата run не сохраняет итог — нужна контрольная точка прогресса во время прогона (дизайн)
 links: повтор задачи 9552 (крайний случай), прод-проверка 23.12.2026
 origin: agent
 estimate: 1

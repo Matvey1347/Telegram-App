@@ -209,7 +209,7 @@ export class TelegramAiPostingAutopilotService {
             where: { id: row.id, autopilotLeaseOwner: owner },
             data: { autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },
           });
-          await this.holdStoppedReport(run.id);
+          // The summary lands first: a report may attach this run only once it is stored.
           await this.prisma.telegramAiPostingAutopilotRun.update({
             where: { id: run.id },
             data: {
@@ -219,6 +219,7 @@ export class TelegramAiPostingAutopilotService {
               summary: result,
             },
           });
+          await this.holdStoppedReport(run.id);
           return;
         }
         const releaseWhere = {
