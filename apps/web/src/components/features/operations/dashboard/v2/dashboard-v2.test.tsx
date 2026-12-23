@@ -19,6 +19,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
 vi.mock("./use-day-calendar", () => ({
   useDayCalendar: () => ({ now: new Date(), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [] }),
 }));
+vi.mock("./day-board", () => ({ DayBoard: () => null }));
 vi.mock("../dashboard-theories", () => ({ DashboardTheories: () => <p>Tests block</p> }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
