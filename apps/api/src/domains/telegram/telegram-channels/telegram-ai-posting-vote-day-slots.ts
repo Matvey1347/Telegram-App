@@ -25,15 +25,16 @@ export function draftIsEmojiVote(modelUsage: unknown) {
 /**
  * Assigns drafts to slots in queue order. At most one vote draft lands on each
  * local day; a skipped vote stays in stock for a later slot, and a slot with no
- * eligible draft stays vacant for the next run.
+ * eligible draft stays vacant for the next run. `votedDays` is shared across
+ * every fill of one run and seeded with days that already hold a scheduled vote.
  */
 export function assignDraftsToSlots<Slot>(
   drafts: { id: string; vote: boolean }[],
   slots: Slot[],
   dayOf: (slot: Slot) => string,
+  votedDays = new Set<string>(),
 ): { draft: string; slot: Slot }[] {
   const pending = [...drafts];
-  const votedDays = new Set<string>();
   const assignments: { draft: string; slot: Slot }[] = [];
   for (const slot of slots) {
     const day = dayOf(slot);

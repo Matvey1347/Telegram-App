@@ -188,7 +188,7 @@ describe('AI Posting Autopilot channel execution', () => {
       prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }) =>
         Promise.resolve(
           matching(where)
-            .filter(({ id }) => !where.id.notIn.includes(id))
+            .filter(({ id }) => !where.id?.notIn?.includes(id))
             .slice(0, take),
         ),
       );
@@ -525,7 +525,7 @@ describe('AI Posting Autopilot channel execution', () => {
         });
         const stock: { id: string; text: string; imageUrls: string[]; aiPostingGeneration: object }[] = [];
         prisma.telegramManagedPost.findMany.mockImplementation(async ({ where }) =>
-          stock.filter((draft) => !where.id.notIn.includes(draft.id)),
+          stock.filter((draft) => !where.id?.notIn?.includes(draft.id)),
         );
         const outputs = [
           { id: 'wrong', wish: 'Гарного дня!', rubric: rubrics[0] },
@@ -856,7 +856,7 @@ describe('AI Posting Autopilot channel execution', () => {
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2), slot(4)] });
     prisma.telegramManagedPost.count.mockResolvedValue(2);
     prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }: { where: { id: { notIn: string[] } }; take: number }) =>
-      Promise.resolve(['ready-1', 'ready-2'].filter((id) => !where.id.notIn.includes(id)).slice(0, take).map((id) => ({ id }))));
+      Promise.resolve(['ready-1', 'ready-2'].filter((id) => !where.id?.notIn?.includes(id)).slice(0, take).map((id) => ({ id }))));
     Object.assign(prisma, { aiBudgetPeriod: { findUnique: jest.fn().mockResolvedValue({
       spent: new Prisma.Decimal(spent ? '99.5' : '98'), reserved: new Prisma.Decimal('0.5'),
     }) }, aiProviderConnection: { findUnique: jest.fn().mockResolvedValue(null) } });
@@ -880,7 +880,7 @@ describe('AI Posting Autopilot channel execution', () => {
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2), slot(4)] });
     prisma.telegramManagedPost.count.mockResolvedValue(2);
     prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }: { where: { id: { notIn: string[] } }; take: number }) =>
-      Promise.resolve(['ready-1', 'ready-2'].filter((id) => !where.id.notIn.includes(id)).slice(0, take).map((id) => ({ id }))));
+      Promise.resolve(['ready-1', 'ready-2'].filter((id) => !where.id?.notIn?.includes(id)).slice(0, take).map((id) => ({ id }))));
     let scheduledBeforeGeneration = -1;
     generator.generate.mockReset().mockImplementation(() => {
       if (scheduledBeforeGeneration < 0) scheduledBeforeGeneration = publication.scheduleManagedPost.mock.calls.length;
@@ -1343,5 +1343,89 @@ describe('AI Posting Autopilot channel execution', () => {
     });
     expect(generator.generate).not.toHaveBeenCalled();
     expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+  });
+
+  describe('one vote post per channel day', () => {
+    const at = (days: number, hour: number) => {
+      const date = new Date(Date.now() + days * 86_400_000);
+      date.setUTCHours(hour, 0, 0, 0);
+      return date.toISOString();
+    };
+    const daySlot = (scheduledAt: string) => ({
+      kind: 'CONTENT',
+      state: 'AVAILABLE',
+      slotId: `plan-${scheduledAt}`,
+      scheduledAt,
+      timezone: 'Europe/Kyiv',
+    });
+    const vote = { editorialMetadata: { rubric: { name: 'Обираєте наступну тему' } } };
+    const plain = { editorialMetadata: { rubric: { name: 'Порада дня' } } };
+    const draftRow = (id: string, modelUsage: unknown) => ({
+      id, createdAt: new Date('2026-12-01T00:00:00.000Z'), aiPostingGeneration: { modelUsage },
+    });
+
+    // Stock is served in queue order, honouring the `notIn` filter like the database.
+    const primeStock = (
+      prisma: ReturnType<typeof make>['prisma'],
+      stock: ReturnType<typeof draftRow>[],
+      scheduledPosts: unknown[] = [],
+    ) => {
+      prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }) => {
+        if (where.status === 'SCHEDULED') return Promise.resolve(scheduledPosts);
+        return Promise.resolve(
+          stock.filter(({ id }) => !where.id?.notIn?.includes(id)).slice(0, take),
+        );
+      });
+    };
+    const scheduledIds = (publication: ReturnType<typeof make>['publication']) =>
+      publication.scheduleManagedPost.mock.calls.map((call) => call[2]);
+
+    it('schedules one vote and then a plain post on the same day', async () => {
+      const { service, prisma, publication, calendar, generator } = make();
+      primeStock(prisma, [
+        draftRow('vote-1', vote),
+        draftRow('vote-2', vote),
+        draftRow('plain', plain),
+      ]);
+      generator.generate.mockReset().mockResolvedValue({ generated: [], failures: [], runId: 'empty', version: 1 });
+      calendar.occurrencesByChannels.mockResolvedValue({
+        channel: [daySlot(at(1, 9)), daySlot(at(1, 18))],
+      });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(scheduledIds(publication)).toEqual(['vote-1', 'plain']);
+    });
+
+    it('reads past a long run of same-day votes to reach a plain post', async () => {
+      const { service, prisma, publication, calendar, generator } = make();
+      const votes = Array.from({ length: 10 }, (_, index) => draftRow(`vote-${index}`, vote));
+      primeStock(prisma, [...votes, draftRow('plain', plain)]);
+      generator.generate.mockReset().mockResolvedValue({ generated: [], failures: [], runId: 'empty', version: 1 });
+      calendar.occurrencesByChannels.mockResolvedValue({
+        channel: [daySlot(at(1, 9)), daySlot(at(1, 18))],
+      });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(scheduledIds(publication)).toEqual(['vote-0', 'plain']);
+    });
+
+    it('counts a vote already scheduled on that day in an earlier run', async () => {
+      const { service, prisma, publication, calendar, generator } = make();
+      primeStock(
+        prisma,
+        [draftRow('vote-1', vote), draftRow('plain', plain)],
+        [{ scheduledAt: new Date(at(1, 12)), aiPostingGeneration: { modelUsage: vote } }],
+      );
+      generator.generate.mockReset().mockResolvedValue({ generated: [], failures: [], runId: 'empty', version: 1 });
+      calendar.occurrencesByChannels.mockResolvedValue({
+        channel: [daySlot(at(1, 9))],
+      });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(scheduledIds(publication)).toEqual(['plain']);
+    });
   });
 });
