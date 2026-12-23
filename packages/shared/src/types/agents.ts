@@ -4,6 +4,10 @@ export type AgentReport = {
   /** One or two sentences: what happened and what the agent did about it. */
   summary: string;
   sections: AgentReportSection[];
+  /** Set by the lead agent: a weekly report, an alarm, or a check that found nothing new. */
+  kind?: "WEEKLY" | "ALARM" | "QUIET";
+  /** Alarms already told about, so the next check does not repeat them. */
+  signals?: string[];
 };
 export type AgentRunStatus =
   | "QUEUED"

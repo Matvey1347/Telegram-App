@@ -13,6 +13,8 @@ export class AgentStoppedError extends Error {
   }
 }
 
+export type AgentRunTrigger = 'SCHEDULE' | 'MANUAL' | 'ALARM';
+
 export type AgentAsk = <T>(input: {
   instructions: string;
   input: string;
@@ -25,6 +27,7 @@ export type AgentRunContext = {
   userId: string;
   runId: string;
   subjectKey: string;
+  trigger: AgentRunTrigger;
   /** Everything is read and decided, nothing is written. */
   dryRun: boolean;
   now: Date;
@@ -42,7 +45,12 @@ export type AgentRunContext = {
   ) => Promise<void>;
 };
 
-export type AgentRunResult = { title: string; report: AgentReport };
+export type AgentRunResult = {
+  title: string;
+  report: AgentReport;
+  /** Nothing worth a message: the report stays on the page. */
+  quiet?: boolean;
+};
 
 export type AgentRevertInput = {
   workspaceId: string;
@@ -64,6 +72,8 @@ export type AgentDefinition = {
   category: AiCategory;
   intervalMs: number;
   worker: Type<AgentWorker>;
+  /** Reports hold money and clients: only the workspace owner sees them. */
+  ownerOnly?: boolean;
 };
 
 /** Agents live in their own domains and add themselves here when the application starts. */

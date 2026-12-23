@@ -41,7 +41,10 @@ export class AgentReportDelivery {
       where: { id: workspaceId },
       select: { autopilotNotificationDestination: true },
     });
-    const destination = workspace.autopilotNotificationDestination;
+    const chosen = workspace.autopilotNotificationDestination;
+    // Money and clients never go to a group, whoever is in it.
+    const destination =
+      definition.ownerOnly && chosen !== 'IN_APP' ? 'TELEGRAM_PRIVATE' : chosen;
     if (destination === 'IN_APP') {
       await mark(
         runs.map(({ id }) => id),

@@ -40,11 +40,10 @@ export class AgentsController {
       userId,
       'operations.manageAi',
     );
-    return access.workspaceId;
-  }
-
-  private async managedOverview(workspaceId: string) {
-    return this.agents.overview(workspaceId, true);
+    return {
+      workspaceId: access.workspaceId,
+      viewer: { canManage: true, isOwner: access.isOwner },
+    };
   }
 
   @Get() async overview(@CurrentUser() user: JwtUser) {
@@ -57,25 +56,28 @@ export class AgentsController {
       user.sub,
       canManage ? 'operations.manageAi' : 'operations.viewAiUsage',
     );
-    return this.agents.overview(access.workspaceId, canManage);
+    return this.agents.overview(access.workspaceId, {
+      canManage,
+      isOwner: access.isOwner,
+    });
   }
 
   @Post('stop') @HttpCode(200) async stop(
     @CurrentUser() user: JwtUser,
     @Body() input: AgentStopDto,
   ) {
-    const workspaceId = await this.manage(user.sub);
+    const { workspaceId, viewer } = await this.manage(user.sub);
     await this.agents.setStopped(workspaceId, input.stopped, user.sub);
-    return this.managedOverview(workspaceId);
+    return this.agents.overview(workspaceId, viewer);
   }
 
   @Post('changes/:id/revert') @HttpCode(200) async revert(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
   ) {
-    const workspaceId = await this.manage(user.sub);
-    await this.agents.revert(workspaceId, id, user.sub);
-    return this.managedOverview(workspaceId);
+    const { workspaceId, viewer } = await this.manage(user.sub);
+    await this.agents.revert(workspaceId, id, user.sub, viewer);
+    return this.agents.overview(workspaceId, viewer);
   }
 
   @Post(':key/enabled') @HttpCode(200) async enabled(
@@ -83,9 +85,10 @@ export class AgentsController {
     @Param('key') key: string,
     @Body() input: AgentSwitchDto,
   ) {
-    const workspaceId = await this.manage(user.sub);
+    const { workspaceId, viewer } = await this.manage(user.sub);
+    this.agents.assertVisible(key, viewer);
     await this.agents.setEnabled(workspaceId, key, input.enabled, user.sub);
-    return this.managedOverview(workspaceId);
+    return this.agents.overview(workspaceId, viewer);
   }
 
   @Post(':key/run') @HttpCode(200) async run(
@@ -93,8 +96,9 @@ export class AgentsController {
     @Param('key') key: string,
     @Body() input: AgentRunDto,
   ) {
-    const workspaceId = await this.manage(user.sub);
+    const { workspaceId, viewer } = await this.manage(user.sub);
+    this.agents.assertVisible(key, viewer);
     await this.agents.requestRun(workspaceId, key, input);
-    return this.managedOverview(workspaceId);
+    return this.agents.overview(workspaceId, viewer);
   }
 }

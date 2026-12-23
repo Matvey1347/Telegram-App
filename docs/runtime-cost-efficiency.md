@@ -122,6 +122,11 @@ most 30 seconds, for up to 12 posts and 60 comments each, and only when no post 
 the workspace is due within two minutes; otherwise the report says that comments
 were not read. Raw comments are not stored.
 
+The lead agent (`lead-agent`) looks once a day: two dashboard summaries, one query
+over all channels and a few counts. Thresholds in code decide whether something is
+wrong. The model is called once a week for the full report and on a new alarm, about
+$0.001 each time; a calm day costs nothing and sends nothing.
+
 ## Database, logging and retention
 
 **Unchanged state means no write.** This applies to metrics, sync results,

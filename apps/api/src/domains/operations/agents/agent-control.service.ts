@@ -13,9 +13,17 @@ import type {
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { enqueueAgentRuns } from './agent-queue';
-import { AgentRegistry, AgentStoppedError } from './agent-registry';
+import {
+  type AgentDefinition,
+  AgentRegistry,
+  AgentStoppedError,
+} from './agent-registry';
 import { AgentRunExecutor } from './agent-run-executor.service';
 import { AGENT_TASK_KEY, ALL_AGENTS } from './agent-schedule';
+
+export type AgentViewer = { canManage: boolean; isOwner: boolean };
+const visible = ({ ownerOnly }: AgentDefinition, { isOwner }: AgentViewer) =>
+  isOwner || !ownerOnly;
 
 /** What people and the lead agent may do with agents. Callers check the permission. */
 @Injectable()
@@ -28,7 +36,7 @@ export class AgentControlService {
 
   async overview(
     workspaceId: string,
-    canManage: boolean,
+    viewer: AgentViewer,
   ): Promise<AgentsOverview> {
     const now = new Date();
     const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()));
@@ -36,67 +44,74 @@ export class AgentControlService {
       where: { workspaceId },
     });
     const agents = await Promise.all(
-      this.registry.all().map(async (definition) => {
-        const scope = { workspaceId, agentKey: definition.key };
-        const [worker, runs, changes, cost] = await Promise.all([
-          this.executor.worker(definition, workspaceId),
-          this.prisma.agentRun.findMany({
-            where: scope,
-            orderBy: { createdAt: 'desc' },
-            take: 20,
-          }),
-          this.prisma.agentChange.findMany({
-            where: scope,
-            orderBy: { createdAt: 'desc' },
-            take: 50,
-          }),
-          this.prisma.agentRun.aggregate({
-            where: { ...scope, createdAt: { gte: month } },
-            _sum: { cost: true },
-          }),
-        ]);
-        const subjects = await worker.subjects(workspaceId);
-        const titles = new Map(subjects.map(({ key, title }) => [key, title]));
-        const state = states.find((row) => row.agentKey === definition.key);
-        return {
-          key: definition.key,
-          name: definition.name,
-          description: definition.description,
-          enabled: state?.enabled ?? false,
-          running: runs.some(
-            ({ status }) => status === 'RUNNING' || status === 'QUEUED',
-          ),
-          nextRunAt: state?.enabled
-            ? (state.nextRunAt?.toISOString() ?? null)
-            : null,
-          monthCost: cost._sum.cost?.toString() ?? '0',
-          subjects,
-          runs: runs.map(runView),
-          changes: changes.map(
-            (row): AgentChangeView => ({
-              id: row.id,
-              runId: row.runId,
-              agentKey: row.agentKey,
-              subjectKey: row.subjectKey,
-              subjectTitle: titles.get(row.subjectKey) ?? '',
-              kind: row.kind,
-              title: row.title,
-              reason: row.reason,
-              evidence: Array.isArray(row.evidence)
-                ? row.evidence.filter((v): v is string => typeof v === 'string')
-                : [],
-              before: row.before as AgentChangeView['before'],
-              after: row.after as AgentChangeView['after'],
-              status: row.status as AgentChangeView['status'],
-              outcome: row.outcome,
-              createdAt: row.createdAt.toISOString(),
-              decidedAt: row.decidedAt?.toISOString() ?? null,
+      this.registry
+        .all()
+        .filter((definition) => visible(definition, viewer))
+        .map(async (definition) => {
+          const scope = { workspaceId, agentKey: definition.key };
+          const [worker, runs, changes, cost] = await Promise.all([
+            this.executor.worker(definition, workspaceId),
+            this.prisma.agentRun.findMany({
+              where: scope,
+              orderBy: { createdAt: 'desc' },
+              take: 20,
             }),
-          ),
-        };
-      }),
+            this.prisma.agentChange.findMany({
+              where: scope,
+              orderBy: { createdAt: 'desc' },
+              take: 50,
+            }),
+            this.prisma.agentRun.aggregate({
+              where: { ...scope, createdAt: { gte: month } },
+              _sum: { cost: true },
+            }),
+          ]);
+          const subjects = await worker.subjects(workspaceId);
+          const titles = new Map(
+            subjects.map(({ key, title }) => [key, title]),
+          );
+          const state = states.find((row) => row.agentKey === definition.key);
+          return {
+            key: definition.key,
+            name: definition.name,
+            description: definition.description,
+            enabled: state?.enabled ?? false,
+            running: runs.some(
+              ({ status }) => status === 'RUNNING' || status === 'QUEUED',
+            ),
+            nextRunAt: state?.enabled
+              ? (state.nextRunAt?.toISOString() ?? null)
+              : null,
+            monthCost: cost._sum.cost?.toString() ?? '0',
+            subjects,
+            runs: runs.map(runView),
+            changes: changes.map(
+              (row): AgentChangeView => ({
+                id: row.id,
+                runId: row.runId,
+                agentKey: row.agentKey,
+                subjectKey: row.subjectKey,
+                subjectTitle: titles.get(row.subjectKey) ?? '',
+                kind: row.kind,
+                title: row.title,
+                reason: row.reason,
+                evidence: Array.isArray(row.evidence)
+                  ? row.evidence.filter(
+                      (v): v is string => typeof v === 'string',
+                    )
+                  : [],
+                before: row.before as AgentChangeView['before'],
+                after: row.after as AgentChangeView['after'],
+                status: row.status as AgentChangeView['status'],
+                outcome: row.outcome,
+                createdAt: row.createdAt.toISOString(),
+                decidedAt: row.decidedAt?.toISOString() ?? null,
+              }),
+            ),
+          };
+        }),
     );
-    return { canManage, stopped: isStopped(states), agents };
+    return { canManage: viewer.canManage, stopped: isStopped(states), agents };
   }
 
   async setEnabled(
@@ -144,7 +159,11 @@ export class AgentControlService {
   async requestRun(
     workspaceId: string,
     agentKey: string,
-    input: { subjectKey?: string; dryRun?: boolean },
+    input: {
+      subjectKey?: string;
+      dryRun?: boolean;
+      trigger?: 'MANUAL' | 'ALARM';
+    },
   ) {
     const definition = this.definition(agentKey);
     const dryRun = input.dryRun ?? false;
@@ -159,7 +178,7 @@ export class AgentControlService {
       this.prisma,
       scope,
       subjects.map(({ key }) => key),
-      { trigger: 'MANUAL', dryRun },
+      { trigger: input.trigger ?? 'MANUAL', dryRun },
     ).catch((error: unknown) => {
       if (error instanceof AgentStoppedError)
         throw new ConflictException(
@@ -175,12 +194,18 @@ export class AgentControlService {
     return { queued };
   }
 
-  async revert(workspaceId: string, changeId: string, userId: string) {
+  async revert(
+    workspaceId: string,
+    changeId: string,
+    userId: string,
+    viewer: AgentViewer,
+  ) {
     const change = await this.prisma.agentChange.findFirst({
       where: { id: changeId, workspaceId },
       select: { agentKey: true, status: true },
     });
     if (!change) throw new NotFoundException('AGENT_CHANGE_NOT_FOUND');
+    this.assertVisible(change.agentKey, viewer);
     if (change.status === 'REVERTED')
       throw new ConflictException('AGENT_CHANGE_ALREADY_REVERTED');
     const worker = await this.executor.worker(
@@ -190,6 +215,12 @@ export class AgentControlService {
     if (!worker.revert)
       throw new ConflictException('AGENT_CHANGE_NOT_REVERTIBLE');
     await worker.revert({ workspaceId, changeId, userId });
+  }
+
+  /** An agent the person may not see does not exist for them. */
+  assertVisible(agentKey: string, viewer: AgentViewer) {
+    if (!visible(this.definition(agentKey), viewer))
+      throw new NotFoundException('AGENT_NOT_FOUND');
   }
 
   private definition(key: string) {
