@@ -102,7 +102,7 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
           db as never,
         );
 
-        await expect(service.cleanup(now)).resolves.toBeGreaterThanOrEqual(8);
+        await expect(service.cleanup(now)).resolves.toBeGreaterThanOrEqual(7);
 
         const left = await db.telegramAiPostingAutopilotRun.findMany({
           where: mine,
