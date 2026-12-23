@@ -4,7 +4,7 @@ title: Публикация: проверка дублей учитывает FA
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 364
 depends: [363]
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-10
@@ -36,3 +36,9 @@ estimate: 1
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Результат (2026-12-22)
+
+- Проверка дублей учитывает `FAILED` с `deliveryNextAttemptAt`; линия доставки admission не вызывает.
+- Локально на одноразовой БД `localhost:5433` через `persistLocalManagedPostSchedule` (без UI, отправки нет): с повтором `TELEGRAM_POST_SCHEDULE_DUPLICATE`, без повтора `SCHEDULED`; записи `ZZ-364-2026-12-22` и БД удалены.
+- Осталось: дымовая проверка прода.
