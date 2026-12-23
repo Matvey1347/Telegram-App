@@ -17,13 +17,24 @@ function setup(opts: {
   uncertainOps: number;
   verified?: Record<string, unknown> | Error;
   refreshed?: Record<string, unknown> | null;
+  admissionPostIds?: string[];
+  findPost?: Record<string, unknown>;
 }) {
   const tx = {
     telegramManagedPost: { delete: jest.fn().mockResolvedValue({}) },
   };
-  const findMany = jest.fn().mockResolvedValue([post()]);
+  const findMany = jest
+    .fn()
+    .mockResolvedValue([post(opts.findPost ?? {})]);
   const prisma = {
     crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramManagedPostScheduleAdmission: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue(
+          (opts.admissionPostIds ?? []).map((postId) => ({ postId })),
+        ),
+    },
     telegramManagedPost: {
       findMany,
       findFirst: jest.fn().mockResolvedValue(opts.refreshed ?? null),
@@ -54,6 +65,31 @@ function setup(opts: {
   );
   return { service, prisma, tx, reconciliation };
 }
+
+describe('TelegramManagedPostDeletionService held schedule admission', () => {
+  it('skips a FAILED post with an admission and unclear outcome, keeping the post and admission', async () => {
+    const { service, tx, reconciliation, prisma } = setup({
+      uncertainOps: 0,
+      admissionPostIds: ['p1'],
+      findPost: { status: 'FAILED', telegramRemoteStatus: 'UNKNOWN' },
+    });
+    const result = await service.deleteManagedPostsBatch('u1', 'c1', {
+      postIds: ['p1'],
+    });
+    expect(result.results[0]).toMatchObject({
+      action: 'SKIPPED',
+      success: false,
+      skipped: true,
+      postId: 'p1',
+    });
+    expect(result.results[0].errorParams?.reason).toContain(
+      'verify-telegram-id',
+    );
+    expect(reconciliation.verifyManagedPostTelegramId).not.toHaveBeenCalled();
+    expect(tx.telegramManagedPost.delete).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
 
 describe('TelegramManagedPostDeletionService uncertain send outcome', () => {
   it('deletes a post without uncertain sends without asking Telegram', async () => {
