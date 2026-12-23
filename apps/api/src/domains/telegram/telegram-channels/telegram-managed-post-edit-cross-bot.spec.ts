@@ -203,6 +203,34 @@ describe('editing a message sent by another bot', () => {
     });
   });
 
+  it.each([
+    ['fails', 'fetch failed', 'TELEGRAM_POST_OTHER_BOT_EDIT_PARTIAL'],
+    [
+      'finds the previous buttons already in place',
+      'Bad Request: message is not modified',
+      'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
+    ],
+  ])(
+    'reports the real outcome when putting the previous buttons back %s',
+    async (_case, rollbackError, code) => {
+      const t = setup([
+        lostSender,
+        bot('other', { canEditMessages: true, canPostMessages: true }, 1),
+      ]);
+      t.botCall.mockRejectedValue(
+        new Error("Bad Request: message can't be edited"),
+      );
+      t.editReplyMarkup
+        .mockResolvedValueOnce({ ok: true })
+        .mockRejectedValueOnce(new Error(rollbackError));
+
+      await expect(t.edit()).rejects.toMatchObject({
+        response: expect.objectContaining({ code }),
+      });
+      expect(t.editReplyMarkup).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('says so when only some parts of a multi-message post were updated', async () => {
     const t = setup(
       [

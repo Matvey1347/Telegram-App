@@ -523,13 +523,25 @@ export class TelegramManagedPostEditTransportService {
         }
       }
     } catch (error) {
-      if (otherBot)
-        await this.botApiClient
-          .editMessageReplyMarkup(
+      if (otherBot) {
+        try {
+          await this.botApiClient.editMessageReplyMarkup(
             token,
             markupBody(normalizeTelegramPostButtonRows(post.buttonRows)),
+          );
+        } catch (rollbackError) {
+          const description =
+            rollbackError instanceof Error ? rollbackError.message : '';
+          // The new buttons may still be on the message, so the post must not
+          // be reported as unchanged.
+          if (
+            !this.telegramChannelsSupportService.isBotMessageNotModified(
+              description,
+            )
           )
-          .catch(() => undefined);
+            throw this.otherBotRefusal(description, true);
+        }
+      }
       throw error;
     }
     if (!otherBot && !(useStoredRichMessage && rendered.richHtml))
@@ -576,13 +588,13 @@ export class TelegramManagedPostEditTransportService {
     };
   }
 
-  /** Some text parts may already be changed when a later part is refused. */
+  /** Text parts or buttons may already be changed when a later call fails. */
   private otherBotRefusal(description: string, partlyChanged: boolean) {
     const detail = description.slice(0, 200);
     return partlyChanged
       ? telegramPostsBadRequest(
           'TELEGRAM_POST_OTHER_BOT_EDIT_PARTIAL',
-          `Telegram updated part of this post through another bot but refused the rest (${detail}). The post in Telegram now differs from this app; restore the sending bot's rights or republish the post.`,
+          `Telegram updated part of this post through another bot, but the edit was not completed (${detail}). The text or buttons in Telegram may now differ from this app; restore the sending bot's rights or republish the post.`,
         )
       : telegramPostsBadRequest(
           'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
