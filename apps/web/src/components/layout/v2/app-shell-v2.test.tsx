@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Appearance } from "@/lib/appearance";
 import { AppShell } from "../app-shell";
 
-const mocks = vi.hoisted(() => ({ appearance: { design: "v2", theme: "light" } as { design: string; theme: string } }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/settings", useSearchParams: () => new URLSearchParams() }));
+const mocks = vi.hoisted(() => ({ appearance: { design: "v2", theme: "light" } as { design: string; theme: string }, pathname: "/settings", search: "" }));
+vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useSearchParams: () => new URLSearchParams(mocks.search) }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: mocks.appearance as Appearance }) }));
 vi.mock("@/providers/i18n-provider", () => {
   const i18n = { locale: "en", setLocale: vi.fn(), t: (key: string) => key };
@@ -52,5 +52,18 @@ describe("AppShell designs", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.body.style.overflow).toBe("");
     expect(trigger).toHaveFocus();
+  });
+
+  it("opens the same page with its parameters in the old design", () => {
+    mocks.pathname = "/ad-campaigns";
+    mocks.search = "section=promo&promoId=1";
+    const { unmount } = mount("v2");
+    const oldDesign = () => screen.getByText("navigation.oldDesign").closest("a");
+    expect(oldDesign()).toHaveAttribute("href", "/old/ad-campaigns?section=promo&promoId=1");
+    unmount();
+    mocks.pathname = "/";
+    mocks.search = "";
+    mount("v2");
+    expect(oldDesign()).toHaveAttribute("href", "/old");
   });
 });
