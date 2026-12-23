@@ -2,7 +2,7 @@
 
 ### Bot publisher rights pre-check (task 9163)
 
-`TelegramPublisherRightsPrecheckService` rides the maintenance lane `telegram.managed_posts.overdue_alert` (never a publication lane) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in process memory (a restart only repeats a deduplicated check). The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
+`TelegramPublisherRightsPrecheckService` runs as its own maintenance task `telegram.managed_posts.rights_precheck` (never a publication lane, never sharing the overdue report's deadline: task 9551) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in a singleton in process memory, apart from the request-scoped service (a restart only repeats a deduplicated check). The task's extra cost is one `ScheduledTaskConfig` row and one run record per wake. The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
 
 ### Workspace notification linking
 
@@ -728,8 +728,10 @@ per submission. Existing snapshot retention is unchanged.
 poll. Its next wake is `min(scheduledAt + 10 min)` over unreported, unpublished
 posts of non-test channels with a linked owner group (partial use of the
 `(status, scheduledAt)` index), or the retry time of a refused report. With no
-such post it does not wake and issues no query. It is rearmed after each
-`publish_due` / `reconcile_due` run. One wake per post that missed its time (a
+such post it does not wake and issues no query. A post under a live delivery
+claim is due when the claim ends; a parked post (claim without end) is not due
+at all (task 9551). The deadline costs three bounded reads (the claimed-post read returns only posts being delivered). It is rearmed after
+each `publish_due` / `reconcile_due` run. One wake per post that missed its time (a
 normal post wakes it once, finds nothing, and the next due is recomputed). It
 reads stored states only: no Telegram call, no write to posts. Writes happen
 only when a report is sent (one row per post, reserved before the send and
