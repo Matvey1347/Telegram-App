@@ -17,6 +17,7 @@ import { TelegramAdPlacementLifecycleService } from '../../telegram/telegram-ad-
 import { TelegramCrmInitialSyncService } from '../../telegram/telegram-crm/telegram-crm-initial-sync.service';
 import { MutualPromotionLifecycleService } from '../../growth/mutual-promotion-folders/mutual-promotion-lifecycle.service';
 import { CrossPromotionPlanLifecycleService } from '../../growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service';
+import { TelegramPublisherRightsPrecheckService } from '../../telegram/telegram-channels/telegram-publisher-rights-precheck.service';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
 import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 
@@ -386,4 +387,30 @@ describe('scheduled task registry executors', () => {
       scheduleEditable: false,
     });
   });
+
+  it('runs the bot-rights pre-check apart from the overdue report', async () => {
+    const alerts = {
+      processOverdue: jest
+        .fn()
+        .mockRejectedValue(new Error('report is stuck')),
+    };
+    const precheck = {
+      processUpcoming: jest.fn().mockResolvedValue({ checked: 1, warned: 1 }),
+    };
+    const executor = new ScheduledTaskExecutorService({
+      resolve: (token: unknown) =>
+        Promise.resolve(
+          token === TelegramPublisherRightsPrecheckService ? precheck : alerts,
+        ),
+    } as never);
+    await expect(
+      executor.executors['telegram.managed_posts.rights_precheck'](),
+    ).resolves.toMatchObject({ skipped: false });
+    expect(alerts.processOverdue).not.toHaveBeenCalled();
+    await expect(
+      executor.executors['telegram.managed_posts.overdue_alert'](),
+    ).rejects.toThrow('report is stuck');
+    expect(precheck.processUpcoming).toHaveBeenCalledTimes(1);
+  });
 });
+

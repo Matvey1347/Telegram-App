@@ -27,6 +27,7 @@ function matches(row: Row, where: Row, alerts: Map<string, Row>): boolean {
     if ('isEmpty' in cond) return (value.length === 0) === cond.isEmpty;
     if ('not' in cond) return cond.not === null ? value != null : value !== cond.not;
     return (
+      (!('gt' in cond) || (value != null && value > cond.gt)) &&
       (!('gte' in cond) || (value != null && value >= cond.gte)) &&
       (!('lte' in cond) || (value != null && value <= cond.lte))
     );
@@ -244,5 +245,17 @@ describe('TelegramOverduePostAlertService', () => {
     posts[0].status = 'PUBLISHED';
     posts[0].telegramMessageIds = ['7'];
     expect(await service.nextDueAt(now)).toBeNull();
+  });
+
+  // A parked (withdrawn) post keeps a claim forever and is never reported, so
+  // it must not leave the lane permanently overdue.
+  it('nextDueAt ignores a parked post and waits for a short live claim to end', async () => {
+    const parked = setup([
+      post({ deliveryClaimExpiresAt: new Date('9999-12-31T00:00:00Z') }),
+    ]);
+    expect(await parked.service.nextDueAt(now)).toBeNull();
+    const claimEnds = new Date(now.getTime() + 60_000);
+    const busy = setup([post({ deliveryClaimExpiresAt: claimEnds })]);
+    expect(await busy.service.nextDueAt(now)).toEqual(claimEnds);
   });
 });

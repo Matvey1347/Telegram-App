@@ -1,4 +1,14 @@
-import { TelegramBotApiError } from '../../../telegram/shared/bot/telegram-bot-api.client';
+import { Scope } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  TelegramBotApiClient,
+  TelegramBotApiError,
+} from '../../../telegram/shared/bot/telegram-bot-api.client';
+import { TelegramSourceAccessService } from '../../../telegram/shared/imports/telegram-source-access.service';
+import { TelegramChannelAccessService } from './telegram-channel-access.service';
+import { TelegramManagedPostDeliveryAlertsService } from './telegram-managed-post-delivery-alerts.service';
+import { TelegramPublisherRightsPrecheckState } from './telegram-publisher-rights-precheck.state';
 import {
   RIGHTS_PRECHECK_HORIZON_MS,
   RIGHTS_PRECHECK_RETRY_MS,
@@ -91,8 +101,9 @@ function setup(options: {
     sourceAccess as never,
     botApi as never,
     alerts as never,
+    new TelegramPublisherRightsPrecheckState(),
   );
-  return { service, prisma, botApi, sourceAccess, alerts };
+  return { service, prisma, botApi, access, sourceAccess, alerts };
 }
 
 const refusal = new TelegramBotApiError(
@@ -338,7 +349,7 @@ describe('publisher rights pre-check before the deadline', () => {
     const t = setup({ rows, posts });
     await t.service.processUpcoming(now);
     expect(t.alerts.notify).toHaveBeenCalledTimes(20);
-    expect(await t.service.nextDueAt(now)).toEqual(new Date(0));
+    expect(await t.service.nextDueAt(now)).toEqual(now);
     await t.service.processUpcoming(now);
     expect(t.alerts.notify).toHaveBeenCalledTimes(25);
     expect(
@@ -353,5 +364,47 @@ describe('publisher rights pre-check before the deadline', () => {
     expect(await t.service.nextDueAt(now)).toEqual(
       new Date(now.getTime() + RIGHTS_PRECHECK_TTL_MS),
     );
+  });
+
+  it('asks to run now for a new post, not at a fixed instant already recorded as run', async () => {
+    const t = setup({ rows: [row('b1', { lastCheckedAt: minutes(-5) })] });
+    expect(await t.service.nextDueAt(now)).toEqual(now);
+    await t.service.processUpcoming(now);
+    expect(await t.service.nextDueAt(now)).toEqual(
+      minutes(-5 + RIGHTS_PRECHECK_TTL_MS / 60_000),
+    );
+  });
+
+  // The channel access service is request scoped through WorkspaceService, so
+  // the scheduler gets a new pre-check instance on every resolve.
+  it('remembers evaluated posts across the instances the scheduler resolves', async () => {
+    const t = setup({ rows: [row('b1', { lastCheckedAt: minutes(-5) })] });
+    const module = await Test.createTestingModule({
+      providers: [
+        TelegramPublisherRightsPrecheckService,
+        TelegramPublisherRightsPrecheckState,
+        { provide: PrismaService, useValue: t.prisma },
+        {
+          provide: TelegramChannelAccessService,
+          scope: Scope.REQUEST,
+          useFactory: () => t.access,
+        },
+        { provide: TelegramSourceAccessService, useValue: t.sourceAccess },
+        { provide: TelegramBotApiClient, useValue: t.botApi },
+        {
+          provide: TelegramManagedPostDeliveryAlertsService,
+          useValue: t.alerts,
+        },
+      ],
+    }).compile();
+    const resolve = () => module.resolve(TelegramPublisherRightsPrecheckService);
+    const first = await resolve();
+    await first.processUpcoming(now);
+    const second = await resolve();
+    expect(second).not.toBe(first);
+    expect(await second.nextDueAt(now)).toEqual(
+      minutes(-5 + RIGHTS_PRECHECK_TTL_MS / 60_000),
+    );
+    await module.close();
   });
 });
