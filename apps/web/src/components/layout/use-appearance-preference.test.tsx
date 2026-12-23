@@ -104,4 +104,19 @@ describe("appearance saved in the account", () => {
     await waitFor(() => expect(view.result.current.appearance.design).toBe("classic"));
     expect(view.stored()).toBeNull();
   });
+
+  it("restores the saved choice after a re-read during the save returned the old one", async () => {
+    let finish = () => {};
+    save.mockImplementation((appearance) => new Promise((resolve) => (finish = () => resolve({ appearance }))));
+    const view = mount("v2.dark");
+    await act(async () => view.result.current.choose({ design: "classic", theme: "dark" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    // A profile save elsewhere re-reads the shell before the server has the new choice.
+    view.rerender({ account: view.stored() as "v2.dark" });
+    view.rerender({ account: "v2.dark" });
+    expect(view.result.current.appearance.design).toBe("v2");
+    await act(async () => finish());
+    await waitFor(() => expect(view.result.current.appearance.design).toBe("classic"));
+    expect(view.stored()).toBe("classic.dark");
+  });
 });

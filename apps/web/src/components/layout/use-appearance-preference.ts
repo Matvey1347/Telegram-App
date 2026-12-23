@@ -75,8 +75,14 @@ export function useAppearancePreference() {
       setAppearance(next);
       return { turn };
     },
-    onSuccess: (_saved, { next }) => {
+    onSuccess: async (_saved, { next }, context) => {
       history().confirmed = { saved: serializeAppearance(next), shown: next };
+      if (context.turn !== history().latest) return;
+      // A re-read during the save may have brought the previous choice back.
+      await queryClient.cancelQueries({ queryKey });
+      if (context.turn !== history().latest) return;
+      writeSaved(serializeAppearance(next));
+      setAppearance(next);
     },
     onError: (_error, _variables, context) => {
       const { latest, confirmed } = history();
