@@ -8,6 +8,7 @@ import {
   AgentStoppedError,
   type AgentAsk,
   type AgentDefinition,
+  type AgentRunResult,
   type AgentWorker,
 } from './agent-registry';
 import { parseAgentReply } from './agent-reply';
@@ -119,14 +120,13 @@ export class AgentRunExecutor {
         now: new Date(),
         ask,
         assertActive: (tx) => this.assertActive(run, tx),
+        complete: async (tx, done) => {
+          const saved = await this.finish(run.id, success(run, done), tx);
+          if (!saved.count) throw new AgentStoppedError('RUN');
+        },
       });
-      await this.finish(run.id, {
-        status: 'SUCCEEDED',
-        title: result.title.slice(0, 200),
-        report: result.report,
-        // A preview is only shown on the page.
-        ...(run.dryRun ? { reportedAt: new Date() } : {}),
-      });
+      // Does nothing when the worker has already completed the run itself.
+      await this.finish(run.id, success(run, result));
     } catch (error) {
       const stopped = error instanceof AgentStoppedError;
       const errorCode = agentErrorCode(error);
@@ -152,8 +152,12 @@ export class AgentRunExecutor {
     return contextId;
   }
 
-  private finish(id: string, data: Prisma.AgentRunUpdateManyMutationInput) {
-    return this.prisma.agentRun.updateMany({
+  private finish(
+    id: string,
+    data: Prisma.AgentRunUpdateManyMutationInput,
+    tx: Prisma.TransactionClient = this.prisma,
+  ) {
+    return tx.agentRun.updateMany({
       where: { id, status: 'RUNNING' },
       data: { ...data, completedAt: new Date() },
     });
@@ -189,6 +193,14 @@ export class AgentRunExecutor {
     return owner.userId;
   }
 }
+
+const success = (run: QueuedRun, { title, report }: AgentRunResult) => ({
+  status: 'SUCCEEDED',
+  title: title.slice(0, 200),
+  report,
+  // A preview is only shown on the page.
+  ...(run.dryRun ? { reportedAt: new Date() } : {}),
+});
 
 /** Codes go to the page and the log; raw messages may carry private data. */
 export function agentErrorCode(error: unknown) {

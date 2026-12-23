@@ -115,6 +115,13 @@ the history the owner reverts from. The switch of the agent or «останов�
 disables it at once: a run in progress checks both before every paid call and
 inside every write transaction.
 
+The publication agent (`telegram-content-agent`) reads two months of one channel's
+posts from PostgreSQL and makes two or three calls of the cheap model, about $0.002
+per channel a week. Comments are read once a run over one MTProto connection of at
+most 30 seconds, for up to 12 posts and 60 comments each, and only when no post of
+the workspace is due within two minutes; otherwise the report says that comments
+were not read. Raw comments are not stored.
+
 ## Database, logging and retention
 
 **Unchanged state means no write.** This applies to metrics, sync results,
