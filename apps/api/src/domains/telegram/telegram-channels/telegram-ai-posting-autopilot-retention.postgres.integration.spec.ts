@@ -34,6 +34,7 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
           days?: number;
           report?: string;
           delivery?: Delivery;
+          channelId?: string;
         } = {},
       ) => {
         const status = options.status ?? 'COMPLETED';
@@ -41,7 +42,7 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
         return db.telegramAiPostingAutopilotRun.create({
           data: {
             workspaceId: marker,
-            telegramChannelId: marker,
+            telegramChannelId: options.channelId ?? marker,
             settingsVersion: 1,
             trigger: name,
             status,
@@ -70,8 +71,24 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
         });
       };
       const mine = { workspaceId: marker };
+      const workspace = await db.workspace.create({ data: { name: marker } });
       try {
+        const enabled = await db.telegramChannel.create({
+          data: { workspaceId: workspace.id, title: marker },
+        });
+        await db.telegramAiPostingSettings.create({
+          data: {
+            workspaceId: workspace.id,
+            telegramChannelId: enabled.id,
+            autopilotEnabled: true,
+            configuration: {},
+          },
+        });
         await Promise.all([
+          run('kept-deferred', { report: 'DEFERRED', channelId: enabled.id }),
+          run('kept-late-send', {
+            delivery: { status: 'SENDING', claimExpiresAt: ago(0.01) },
+          }),
           ...[
             'COMPLETED',
             'PARTIAL',
@@ -110,6 +127,8 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
         });
         expect(left.map(({ trigger }) => trigger).sort()).toEqual([
           'kept-attached',
+          'kept-deferred',
+          'kept-late-send',
           'kept-recent',
           'kept-report',
           'kept-retry',
@@ -118,12 +137,13 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
         ]);
         await expect(
           db.telegramAiPostingAutopilotStage.count({ where: { run: mine } }),
-        ).resolves.toBe(6);
+        ).resolves.toBe(8);
         await expect(
           db.telegramAiPostingNotificationDelivery.count({ where: mine }),
-        ).resolves.toBe(2);
+        ).resolves.toBe(3);
       } finally {
         await db.telegramAiPostingAutopilotRun.deleteMany({ where: mine });
+        await db.workspace.delete({ where: { id: workspace.id } });
         await db.$disconnect();
       }
     });
