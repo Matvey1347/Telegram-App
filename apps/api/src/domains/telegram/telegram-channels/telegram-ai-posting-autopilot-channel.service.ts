@@ -44,6 +44,10 @@ const MAX_SCHEDULE_PER_RUN = 40;
 const BATCH_ATTEMPT_FACTOR = 2;
 /** The request rate limit passes in a minute: its slot must not wait for the usual error retry. */
 const RATE_LIMITED_RETRY_HOURS = 0.25;
+/** A top-up that is saving drafts continues at once; its report waits for the full reserve. */
+const TOP_UP_RETRY_HOURS = 0.25;
+/** Rejected drafts are ordinary: only this many batches in a row with nothing saved end a run. */
+const MAX_EMPTY_BATCHES = 3;
 
 @Injectable()
 export class TelegramAiPostingAutopilotChannelService {
@@ -332,6 +336,9 @@ export class TelegramAiPostingAutopilotChannelService {
             stockTarget: targetReadyDrafts,
           });
           const targets = (batchRequest === 0 ? recoveryPlan : []).values();
+          let emptyBatches = 0;
+          // An owner batch keeps its own rule: the first wholly empty batch ends it.
+          const emptyLimit = batchRequest > 0 ? 1 : MAX_EMPTY_BATCHES;
           // A failed draft still consumes a slot in this refill's generation budget.
           for (let attempted = 0; attempted < amount; ) {
             const current = await lease(true);
@@ -369,13 +376,15 @@ export class TelegramAiPostingAutopilotChannelService {
                 : await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
             } catch (error) {
               const code = telegramAiPostingGenerationErrorCode(error);
-              if (!target || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
+              if ((!target && batchRequest > 0) || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
                   code !== 'AI_POSTING_TOPIC_REPETITION')) throw error;
               noteRateLimit(telegramAiPostingGenerationFailures(error).map(({ code }) => String(code)));
               const failures = telegramAiPostingGenerationFailures(error)
                 .map(({ code }) => classifyAutopilotError(new Error(code)));
               summary.errors.push(classifyAutopilotError(error), ...failures);
-              if (failures.includes('AI_BUDGET_OR_QUOTA') || failures.includes('AI_API_UNAVAILABLE'))
+              if (failures.includes('AI_BUDGET_OR_QUOTA') ||
+                  (target && failures.includes('AI_API_UNAVAILABLE')) ||
+                  (!target && ++emptyBatches >= emptyLimit))
                 break;
               continue;
             }
@@ -430,9 +439,10 @@ export class TelegramAiPostingAutopilotChannelService {
                 generated.runId,
               );
             if (stopped || reviewOnly || failures.includes('AI_BUDGET_OR_QUOTA') ||
-                (target && failures.includes('AI_API_UNAVAILABLE')) ||
-                (!target && freshIds.length === readyBeforeBatch))
+                (target && failures.includes('AI_API_UNAVAILABLE')))
               break;
+            emptyBatches = freshIds.length === readyBeforeBatch ? emptyBatches + 1 : 0;
+            if (!target && emptyBatches >= emptyLimit) break;
           }
         } catch (error) {
           noteRateLimit([telegramAiPostingGenerationErrorCode(error),
@@ -482,6 +492,9 @@ export class TelegramAiPostingAutopilotChannelService {
       ? RATE_LIMITED_RETRY_HOURS
       : stalledPostcardRecovery
       ? 24
+      : summary.topUpPending && summary.generated > 0 && !postcardGaps.length &&
+          !summary.errors.includes('AI_BUDGET_OR_QUOTA')
+      ? TOP_UP_RETRY_HOURS
       : summary.errors.length
       ? 6
       : !reviewOnly &&

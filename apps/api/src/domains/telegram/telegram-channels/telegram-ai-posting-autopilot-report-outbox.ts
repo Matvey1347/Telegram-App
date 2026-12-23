@@ -5,6 +5,10 @@ import type {
   RunNotificationSummary,
   TelegramAiPostingAutopilotNotificationService,
 } from './telegram-ai-posting-autopilot-notification.service';
+import {
+  holdsTopUpReport,
+  mergeRunSummaries,
+} from './telegram-ai-posting-autopilot-report-rollup';
 
 /** How long finished channels wait for a slow one before their report goes out. */
 export const REPORT_WAIT_MS = 15 * 60_000;
@@ -85,6 +89,23 @@ export class AutopilotReportOutbox {
     for (const group of groups.values()) await this.deliver(group);
   }
 
+  /** Results of the earlier runs of a top-up that has not been reported yet. */
+  private deferredStages(run: { workspaceId: string; telegramChannelId: string }) {
+    return this.prisma.telegramAiPostingAutopilotStage.findMany({
+      where: {
+        stage: REPORT_STAGE,
+        status: 'DEFERRED',
+        run: {
+          workspaceId: run.workspaceId,
+          telegramChannelId: run.telegramChannelId,
+        },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 500,
+      select: { id: true, createdAt: true, run: { select: { summary: true } } },
+    });
+  }
+
   private async deliver(
     group: {
       id: string;
@@ -102,19 +123,42 @@ export class AutopilotReportOutbox {
     }[],
   ) {
     const now = Date.now();
-    const ready = group.filter((row) => row.status === 'PENDING');
+    let ready = group.filter((row) => row.status === 'PENDING');
+    const waiting = ready.length < group.length;
     // Nothing finished yet, or the report is claimed or backing off.
     if (!ready.length || ready.some((row) => +row.startedAt > now)) return;
-    const items = ready.map(({ runId, run }) => ({
-      channelId: run.telegramChannelId,
-      runId,
-      result: run.summary as RunNotificationSummary,
-    }));
+    const meta = ready[0].metadata as ReportMeta | null;
+    const items: { channelId: string; runId: string; result: RunNotificationSummary }[] = [];
+    const earlierIds: string[] = [];
+    const reported: typeof ready = [];
+    for (const row of ready) {
+      const earlier = await this.deferredStages(row.run);
+      const result = row.run.summary as RunNotificationSummary;
+      // A frozen group (sendId) is being resent and is never held again.
+      if (!meta?.sendId && holdsTopUpReport(result, (earlier[0] ?? row).createdAt)) {
+        await this.prisma.telegramAiPostingAutopilotStage.updateMany({
+          where: { id: { in: [row.id] }, status: 'PENDING' },
+          data: { status: 'DEFERRED' },
+        });
+        continue;
+      }
+      reported.push(row);
+      earlierIds.push(...earlier.map(({ id }) => id));
+      items.push({
+        channelId: row.run.telegramChannelId,
+        runId: row.runId,
+        result: mergeRunSummaries([
+          ...earlier.map(({ run }) => run.summary as RunNotificationSummary),
+          result,
+        ]),
+      });
+    }
+    ready = reported;
+    if (!ready.length) return;
     const reportable = items.some(
       ({ result }) => result.generated || result.errors.length,
     );
-    const meta = ready[0].metadata as ReportMeta | null;
-    if (ready.length < group.length && !meta?.sendId) {
+    if (waiting && !meta?.sendId) {
       const age = now - +ready[0].createdAt;
       if (age < (reportable ? REPORT_WAIT_MS : AUTOPILOT_LEASE_MS)) return;
     }
@@ -142,7 +186,7 @@ export class AutopilotReportOutbox {
       )) !== false;
     const attempt = ready[0].attempt;
     await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-      where: { id: { in: ids } },
+      where: { id: { in: sent ? [...ids, ...earlierIds] : ids } },
       data: sent
         ? { status: 'COMPLETED', completedAt: new Date() }
         : {
