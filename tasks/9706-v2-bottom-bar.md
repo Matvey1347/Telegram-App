@@ -3,7 +3,7 @@ id: 9706
 title: "Новый дизайн: нижняя панель и «＋»"
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 7
 depends: [9702]
 links:
