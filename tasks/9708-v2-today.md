@@ -3,7 +3,7 @@ id: 9708
 title: "Новый дизайн: «Сегодня» и «Аналитика»"
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 9
 depends: [9702, 9704, 9705]
 links:
