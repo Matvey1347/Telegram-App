@@ -3,7 +3,7 @@ id: 9496
 title: "Подписка ChatGPT: повтор запроса и остановка генерации без лишней оплаты"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9496
 depends: [9492, 9493]
 links: ""
@@ -21,3 +21,5 @@ estimate: 1
   выполняется перед каждой отправкой, в том числе без подписки.
 
 Приёмка: регрессии в `ai-ledger.spec.ts`.
+
+Реализовано в #1818 (влит в main, коммит 19c51b40c). Регрессии `ai-ledger.spec.ts`: 46/46 зелёные на main.
