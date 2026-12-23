@@ -55,3 +55,11 @@ test('tinypool is absent or patched against its critical advisories', () => {
     assert.ok(gte(parse(version), parse('2.1.2')), `tinypool@${version} is below 2.1.2`);
   }
 });
+
+// Task 369 (security-01, transport slice): telegram (teleproto) > socks > ip-address is the only
+// high-severity package in the Telegram transport tree. 10.7.4 clears every advisory, high and moderate.
+test('ip-address in the Telegram transport tree stays at or above the patched 10.7.4', () => {
+  const versions = versionsOf('ip-address');
+  assert.ok(versions.length > 0, 'ip-address missing from lockfile');
+  for (const v of versions) assert.ok(gte(parse(v), parse('10.7.4')), `ip-address@${v} is below 10.7.4`);
+});
