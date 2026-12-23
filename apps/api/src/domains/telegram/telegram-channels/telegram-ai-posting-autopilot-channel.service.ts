@@ -13,6 +13,8 @@ import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { assignDraftsToSlots, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
+import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
 import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
 import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
 import {
@@ -209,23 +211,39 @@ export class TelegramAiPostingAutopilotChannelService {
     const freshIds: string[] = [];
     const slots = vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
     const attemptedSlots = new Set<string>();
+    const localDay = (slot: (typeof slots)[number]) => {
+      const { year, month, day } = publicationScheduleLocalDateParts(
+        new Date(slot.scheduledAt),
+        publicationScheduleLocalDateFormatter(slot.timezone),
+      );
+      return `${year}-${month}-${day}`;
+    };
     const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
       const stockAssignments = async () => {
         const fresh = freshIds.slice(0, limit);
-        const existing = fresh.length < limit
+        const select = { id: true, aiPostingGeneration: { select: { modelUsage: true } } } as const;
+        const freshRows = fresh.length
+          ? await this.prisma.telegramManagedPost.findMany({ where: { id: { in: fresh } }, select })
+          : [];
+        // Scan past vote drafts that would double up on a day, so a slot still finds a plain post.
+        const existingRows = fresh.length < limit
           ? await this.prisma.telegramManagedPost.findMany({
               where: { ...draftWhere, id: { notIn: [...used, ...fresh] } },
               orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-              select: { id: true },
-              take: limit - fresh.length,
+              select,
+              take: 4 * limit,
             })
           : [];
-        return [...fresh, ...existing.map(({ id }) => id)].map((draft, index) => ({
-          draft, slot: availableSlots[index],
+        const modelUsageById = new Map(
+          [...freshRows, ...existingRows].map((row) => [row.id, row.aiPostingGeneration?.modelUsage]),
+        );
+        const queue = [...fresh, ...existingRows.map(({ id }) => id)].map((id) => ({
+          id, vote: draftIsEmojiVote(modelUsageById.get(id)),
         }));
+        return assignDraftsToSlots(queue, availableSlots, localDay);
       };
       const assignments = postcardAutopilot
         ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)

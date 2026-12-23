@@ -1,3 +1,6 @@
+export const emojiVoteRubric =
+  /(?:дві\s+реакції|две\s+реакции|two\s+(?:emoji\s+)?reactions|обираєте\s+наступну\s+тему)/iu;
+
 const plainReactionsRubricName = 'Вибір за секунду · дві реакції';
 
 export function isPlainReactionsRubric(name: unknown) {

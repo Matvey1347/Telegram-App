@@ -24,6 +24,7 @@ import {
 import { telegramAiPostingLanguageName } from './telegram-ai-posting-language';
 import { telegramAiPostingMediaPreferences, type TelegramAiPostingMediaRunState } from './telegram-ai-posting-media-preferences';
 import {
+  emojiVoteRubric,
   isPlainReactionsRubric,
   plainReactionsInstruction,
   publicationEmoji,
@@ -38,7 +39,6 @@ const normalize = (value: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-const emojiVoteRubric = /(?:дві\s+реакції|две\s+реакции|two\s+(?:emoji\s+)?reactions|обираєте\s+наступну\s+тему)/iu;
 
 function normalizeVoteOptions(text: string) {
   const option = new RegExp(
