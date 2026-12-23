@@ -1,4 +1,4 @@
-import { HttpException } from '@nestjs/common';
+import { HttpException, ServiceUnavailableException } from '@nestjs/common';
 import { BadGatewayException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
@@ -750,6 +750,15 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(publication.scheduleManagedPost).toHaveBeenCalledWith(
       'owner', 'channel', 'new', expect.objectContaining({ publicationSlotId: slot(2).slotId }), undefined, false,
     );
+  });
+
+  it('retries within minutes when every AI slot is busy', async () => {
+    const { service, calendar, generator } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2)] });
+    generator.generate.mockReset().mockRejectedValue(new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED'));
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      generated: 0, topUpPending: true, nextCheckHours: 0.25,
+    });
   });
 
   it('keeps ready drafts and reports failures without buying replacement slots in the same run', async () => {

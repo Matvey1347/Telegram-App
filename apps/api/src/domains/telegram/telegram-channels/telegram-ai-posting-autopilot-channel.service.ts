@@ -200,7 +200,8 @@ export class TelegramAiPostingAutopilotChannelService {
     let additionalFailures = 0;
     let rateLimited = false;
     const noteRateLimit = (codes: string[]) => {
-      rateLimited ||= codes.includes(AI_RATE_LIMITED);
+      // Busy AI slots free up in minutes, like the request rate limit.
+      rateLimited ||= codes.includes(AI_RATE_LIMITED) || codes.includes('AI_CAPACITY_EXHAUSTED');
     };
     const used = new Set<string>();
     const freshIds: string[] = [];
