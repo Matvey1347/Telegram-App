@@ -130,6 +130,38 @@ describe('editing a message sent by another bot', () => {
     });
   });
 
+  it.each([1, 2])(
+    'leaves the buttons on the last of %s messages after another bot edits the text',
+    async (parts) => {
+      const t = setup(
+        [
+          lostSender,
+          bot('other', { canEditMessages: true, canPostMessages: true }, 1),
+        ],
+        parts,
+      );
+      // Like Telegram: an edit without reply_markup removes the keyboard.
+      const keyboards = new Map<number, unknown>();
+      const store = (
+        _token: string,
+        body: { message_id: number; reply_markup?: unknown },
+      ) => Promise.resolve(keyboards.set(body.message_id, body.reply_markup));
+      t.botCall.mockImplementation(
+        (token: string, _method: string, body: Parameters<typeof store>[1]) =>
+          store(token, body),
+      );
+      t.editReplyMarkup.mockImplementation(store);
+
+      await t.edit();
+
+      const last = 41 + parts;
+      expect(keyboards.get(last)).toEqual({
+        inline_keyboard: [[{ text: 'Open', url: 'https://example.com' }]],
+      });
+      if (parts > 1) expect(keyboards.get(42)).toBeUndefined();
+    },
+  );
+
   it('changes nothing when Telegram refuses the buttons of another bot', async () => {
     const t = setup([
       lostSender,
@@ -170,6 +202,34 @@ describe('editing a message sent by another bot', () => {
       inline_keyboard: [[{ text: 'Old', url: 'https://old.example' }]],
     });
   });
+
+  it.each([
+    ['fails', 'fetch failed', 'TELEGRAM_POST_OTHER_BOT_EDIT_PARTIAL'],
+    [
+      'finds the previous buttons already in place',
+      'Bad Request: message is not modified',
+      'TELEGRAM_POST_OTHER_BOT_EDIT_REFUSED',
+    ],
+  ])(
+    'reports the real outcome when putting the previous buttons back %s',
+    async (_case, rollbackError, code) => {
+      const t = setup([
+        lostSender,
+        bot('other', { canEditMessages: true, canPostMessages: true }, 1),
+      ]);
+      t.botCall.mockRejectedValue(
+        new Error("Bad Request: message can't be edited"),
+      );
+      t.editReplyMarkup
+        .mockResolvedValueOnce({ ok: true })
+        .mockRejectedValueOnce(new Error(rollbackError));
+
+      await expect(t.edit()).rejects.toMatchObject({
+        response: expect.objectContaining({ code }),
+      });
+      expect(t.editReplyMarkup).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('says so when only some parts of a multi-message post were updated', async () => {
     const t = setup(
