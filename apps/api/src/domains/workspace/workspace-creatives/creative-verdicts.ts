@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { campaignBotRequestShares } from '../../growth/ad-campaigns/bot-request-share';
 import { campaignInviteWindowMetrics } from '../../growth/ad-campaigns/ad-campaign-invite-window-metrics';
 import {
   MIN_BENCHMARK_PEERS,
@@ -28,6 +29,7 @@ export async function creativeVerdicts(
   const campaigns = await prisma.adCampaign.findMany({
     where: { workspaceId, workspaceCreativeId: { in: creativeIds } },
     select: {
+      id: true,
       workspaceCreativeId: true,
       telegramChannelId: true,
       telegramChannel: { select: { title: true } },
@@ -62,6 +64,7 @@ export async function creativeVerdicts(
       },
     },
   });
+  const botShares = await campaignBotRequestShares(prisma, workspaceId, campaigns.map((c) => c.id));
   type Funnel = Parameters<typeof evaluateCreativeFromCampaigns>[0][number];
   const byCreative = new Map<string, Array<Funnel & { retention7d: number | null; channelId: string; channelTitle: string }>>();
   for (const row of campaigns) {
@@ -81,7 +84,7 @@ export async function creativeVerdicts(
       currency: row.currency,
       views: row.sourcePostViews ?? null,
       retention7d: retentionShare(row.retention7d),
-      requests: totalApplications(counts.pending, subscribers),
+      requests: totalApplications(counts.pending == null ? null : counts.pending + (botShares.get(row.id) ?? 0), subscribers),
       subscribers,
     });
     byCreative.set(row.workspaceCreativeId, list);

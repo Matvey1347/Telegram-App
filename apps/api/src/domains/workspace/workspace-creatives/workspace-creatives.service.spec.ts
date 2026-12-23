@@ -38,6 +38,7 @@ function setup() {
     },
     workspaceCreativeAttachment: { findFirst: jest.fn() },
     adCampaign: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
+    adCampaignBotInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const workspace = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue(workspaceId),
