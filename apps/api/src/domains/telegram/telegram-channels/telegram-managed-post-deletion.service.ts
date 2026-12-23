@@ -23,6 +23,10 @@ import {
 /** Send operations whose Telegram outcome is not known yet. */
 const UNCERTAIN_SEND_STATUSES = ['STARTED', 'UNKNOWN'];
 
+/** Same wording as the single-post guard in telegram-managed-post-move.service. */
+const HELD_ADMISSION_REASON =
+  'Telegram may already hold this post. Verify it in Telegram first (verify-telegram-id), then retry. The post and its send evidence were kept.';
+
 @Injectable()
 export class TelegramManagedPostDeletionService {
   constructor(
@@ -108,6 +112,16 @@ export class TelegramManagedPostDeletionService {
         })
       ).map((row) => row.postId),
     );
+    // A held admission row blocks the post delete (Restrict foreign key), so
+    // such posts are skipped before any Telegram call or row change.
+    const admittedPostIds = new Set(
+      (
+        await this.prisma.telegramManagedPostScheduleAdmission.findMany({
+          where: { postId: { in: postIds } },
+          select: { postId: true },
+        })
+      ).map((row) => row.postId),
+    );
     const vpRefusal = await liveVpPlacementGuard(
       this.prisma,
       workspaceId,
@@ -134,6 +148,14 @@ export class TelegramManagedPostDeletionService {
             error: 'Post draft not found',
             errorCode: 'TELEGRAM_MANAGED_POST_NOT_FOUND',
           },
+          onProgress,
+        );
+        continue;
+      }
+      if (admittedPostIds.has(post.id)) {
+        await this.appendBulkResult(
+          results,
+          this.skippedBulkItem(post, index, total, HELD_ADMISSION_REASON),
           onProgress,
         );
         continue;
