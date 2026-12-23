@@ -1,6 +1,6 @@
 "use client";
 
-import { useCreateRequest } from "@/hooks/use-create-request";
+import { CREATE_AT_PARAM, useCreateRequest } from "@/hooks/use-create-request";
 import { useI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -150,7 +150,11 @@ export function TelegramPostsPageClient({
     setNewPostToken((value) => value + 1);
   };
   // Wait for the channel route: `/telegram-posts` first redirects to the last used channel.
-  useCreateRequest(["post"], startNewPost, Boolean(routeChannelIdValue && channel));
+  useCreateRequest(["post"], (_, slot) => {
+    if (!slot) return startNewPost();
+    // The time stays in the address: Next remounts this page when its query changes, which would drop state.
+    router.replace(buildTelegramPostsUrl({ channelId, postView: "editor", extraParams: new URLSearchParams({ [CREATE_AT_PARAM]: slot.at }) }));
+  }, Boolean(routeChannelIdValue && channel));
 
   const navigateToChannel = (nextChannelId: string) => {
     if (typeof window !== "undefined") {
@@ -217,6 +221,7 @@ export function TelegramPostsPageClient({
             channelPublishingCapabilities={channel.publishingCapabilities}
             workspaceTimezone={workspaceTimezone}
             newPostToken={newPostToken}
+            newPostAt={searchParams.get(CREATE_AT_PARAM)}
             importMode={importMode}
             onImportModeChange={setImportMode}
             initialPostId={postId}
