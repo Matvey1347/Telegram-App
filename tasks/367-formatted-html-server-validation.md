@@ -4,7 +4,7 @@ title: formattedHtml: серверная валидация поля (frontend-0
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: in_progress
 order: 367
 depends: [366]
 links: аудит 2026-12-20: docs/audits/2026-12-20-frontend.md frontend-01
@@ -36,3 +36,9 @@ estimate: 3
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Проверка прода 2026-12-23: возврат в работу
+
+проверено: 2026-12-23, версия 15b8cb148eb25c35b3bdfeb02ee415b731b062d8 (содержит ae1cd4b41; api, www, groshly). Workspace Test, Test Agent, маркер ZZ-367-20261223: промо с допустимым formattedHtml сохранено байт в байт; img, script, javascript: (в т.ч. через entity), onclick, style и строка 48 001 символ отклонены (400) на create и update, сохранённый текст не изменился; DTO bot-ad и ad-sale отклоняют img; главная и /login отвечают 200; промо cmxzx4w6q00270cpbd6modkz3 удалено, записей с маркером нет.
+
+**Баг:** сервер отклоняет (400) допустимое форматирование Telegram `<del>`, `<ins>`, `<strike>`, хотя `apps/api/src/telegram/shared/markup/telegram-markup.ts` сам читает `del`/`strike` как зачёркивание. Нужно: добавить три тега в `TELEGRAM_FORMATTED_HTML_ATTRIBUTES` (`packages/shared/src/telegram-formatted-html.ts`) без атрибутов и регрессионный тест; проверить, что превью и публикация их отображают.
