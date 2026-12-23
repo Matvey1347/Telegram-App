@@ -82,20 +82,28 @@ Inter variable (OFL, subset with Latin and Cyrillic, 127 KB, downloaded only in 
 
 ## 4. Shell and navigation
 
-**Phone:** sticky header 62 px (menu, logo, calendar, search, notifications). Bottom bar with
-labels: Today, Ads, ＋, Posts, Money. ＋ opens "new": ad sale, ad purchase, VP, post, expense,
-income. The bar shows in browsers and in Telegram, not only in the installed PWA; it respects
-the safe area and hides in an open chat. The drawer holds the full menu.
+Owner decision, 2026-12-23: take the look of the design, **keep our sections**. The menu has
+the same groups, items and addresses as the classic one; the prototype's split (Today, Ads,
+Posts, Money as whole screens) is not used.
 
-**Desktop (≥ 1024 px):** pale sidebar 246 px with the same groups, no bottom bar. Collapsing
-the sidebar stays.
+**Phone:** header 62 px (menu, logo, calendar, search, notifications). The menu is a panel that
+slides in from the left; language, currency and refresh sit at its bottom.
 
-| Menu group | v2 item | Route today |
-|---|---|---|
-| Main | Today · Ads · Posts · Money | `/` · `/ad-sales/sales` + `/ad-campaigns` · `/telegram-posts` + `/publication-calendar` · `/finance` |
-| Work | Clients and chats · Channels · Bots · Analytics | `/ad-sales` · `/telegram-channels` · `/telegram-bots` · dashboard metrics |
-| Management | Team and access · Notifications · Settings · Profile | `/settings`, `/roles` · `/settings/notifications` · `/settings` · `/account` |
-| Rare | Telegram accounts · AI spending · Tasks · Trash | `/telegram-channels?tab=accounts` · `/ai` · `/scheduled-tasks` · `/trash` |
+**Desktop (≥ 1024 px):** pale sidebar 246 px that collapses to a 68 px icon rail; hovering the
+rail slides the full menu out. The bar above the page has currency, refresh, calendar, search
+and notifications.
+
+**Sub-pages:** groups and sections fold; the open section shows its sub-pages in the menu
+(Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM, AI).
+What the user folded by hand is remembered on the device.
+
+| Shared by both designs | v2 only |
+|---|---|
+| `components/layout/navigation-model.ts` (sections, access), `use-app-shell-state.ts`, `use-locale-preference.ts` | `components/layout/v2/*` |
+
+`AppShell` in `app-shell.tsx` is the only place that picks a shell. The classic one can be
+deleted by removing `ClassicAppShell`, `app-navigation.tsx` and `app-pwa-navigation.tsx`; v2
+imports none of them.
 
 URLs do not change, so links from the bot, search and notifications keep working. Visibility
 follows the same permissions (`canOpenNavigationPath`, feature and permission ids).
