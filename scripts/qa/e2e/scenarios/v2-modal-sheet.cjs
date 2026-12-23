@@ -20,6 +20,14 @@ const smallTargets = (dialog) => dialog.evaluate((node) => [...node.querySelecto
 )].filter((item) => item.getClientRects().length && item.getBoundingClientRect().height < 43.5)
   .map((item) => (item.getAttribute('aria-label') || item.textContent || item.getAttribute('placeholder') || item.tagName).trim().slice(0, 40)));
 
+/** A switch keeps its small shape; its touch zone still reaches 44 px. */
+const missedSwitches = (dialog) => dialog.evaluate((node) => [...node.querySelectorAll('[role="switch"]')]
+  .filter((item) => item.getClientRects().length).filter((item) => {
+    item.scrollIntoView({ block: 'center' });
+    const box = item.getBoundingClientRect();
+    return [-21, 21].some((shift) => !item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2 + shift)));
+  }).map((item) => item.getAttribute('aria-label') || item.textContent));
+
 /** The date popup opens inside the window: its day buttons must keep their own cells. */
 async function checkCalendar(page, dialog, viewport) {
   const where = 'calendar at ' + viewport.width + ' px';
@@ -33,8 +41,19 @@ async function checkCalendar(page, dialog, viewport) {
   });
   if (viewport === PHONE) assert.ok(boxes.every((box) => box.width >= 43.5 && box.height >= 43.5), where + ': days under 44 px');
   assert.ok(await popup.evaluate((node) => node.scrollWidth <= node.clientWidth), where + ': wider than the popup');
+  if (viewport === PHONE) {
+    const clear = await popup.getByRole('button', { name: 'Clear' }).boundingBox();
+    assert.ok(clear.width >= 43.5, where + ': Clear is narrower than 44 px');
+  }
   await days.nth(15).click();
   await popup.waitFor({ state: 'detached' });
+  if (viewport !== PHONE) return;
+  // An on-screen keyboard shrinks the visible height: the popup stays above it.
+  await dialog.evaluate((node) => node.parentElement.style.setProperty('--modal-vh', '500px'));
+  await dialog.locator('button:has(svg.lucide-calendar-days)').first().click();
+  const box = await popup.boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= 500, where + ': under the keyboard, got ' + JSON.stringify(box));
+  await days.nth(15).click();
 }
 
 async function check(page, open, label, { calendar = false } = {}) {
@@ -51,6 +70,7 @@ async function check(page, open, label, { calendar = false } = {}) {
       assert.deepEqual(await smallTargets(dialog), [], where + ': tap targets under 44 px');
       const close = await dialog.getByRole('button', { name: 'Close' }).first().boundingBox();
       assert.ok(close.width >= 43.5, where + ': close is 44 px wide');
+      assert.deepEqual(await missedSwitches(dialog), [], where + ': switches with a touch zone under 44 px');
     } else {
       assert.ok(Math.abs(box.y - (viewport.height - box.y - box.height)) < 2, where + ': centred, got ' + JSON.stringify(box));
       assert.ok(Math.abs(box.x - (viewport.width - box.x - box.width)) < 2, where + ': centred, got ' + JSON.stringify(box));

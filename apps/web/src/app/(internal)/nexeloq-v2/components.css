@@ -40,10 +40,14 @@ html[data-design="v2"] .nx-undo button { font-weight: 700; }
   html[data-design="v2"] [data-app-modal] { min-width: 100%; max-height: 92%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
   html[data-design="v2"] [data-app-modal] button:not([role="switch"], :has(> .rounded-full.bg-white)),
   html[data-design="v2"] [data-app-modal] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"]), select) { min-height: 44px; }
+  /* A switch keeps its 36 x 20 shape and widens only its touch zone. */
+  html[data-design="v2"] [data-app-modal] [role="switch"]:not(.absolute) { position: relative; }
+  html[data-design="v2"] [data-app-modal] [role="switch"]::after { content: ""; position: absolute; inset: -13px -5px; }
   /* Width only for icon buttons: a wider minimum would break grids of small buttons. */
-  html[data-design="v2"] [data-app-modal] button:has(> svg:only-child) { min-width: 44px; }
-  /* The date popup is 300 px by default: too narrow for seven 44 px days, so it takes the bottom of the screen. */
-  html[data-design="v2"] [data-app-modal] [role="dialog"]:has(.grid-cols-7) { inset: auto 8px 8px !important; width: auto !important; max-height: calc(100% - 16px) !important; }
+  html[data-design="v2"] [data-app-modal] button:has(> svg:only-child),
+  html[data-design="v2"] [data-app-modal] [role="dialog"] button { min-width: 44px; }
+  /* The date popup is 300 px by default: too narrow for seven 44 px days, so it takes the bottom of the visible screen, above the keyboard. */
+  html[data-design="v2"] [data-app-modal] [role="dialog"]:has(.grid-cols-7) { inset: auto 8px calc(100% - var(--modal-top, 0px) - var(--modal-vh, 100dvh) + 8px) !important; width: auto !important; max-height: calc(var(--modal-vh, 100dvh) - 16px) !important; }
 }
 @media (min-width: 768px) {
   html[data-design="v2"] .nx-btn { min-height: 46px; }
