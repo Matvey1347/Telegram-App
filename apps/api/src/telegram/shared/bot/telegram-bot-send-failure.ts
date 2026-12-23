@@ -56,14 +56,19 @@ function knownCode(code: unknown) {
   return /^[A-Z0-9_]{1,40}$/.test(String(code)) ? String(code) : undefined;
 }
 
+/** Error class names only: a name is just another writable string. */
+function knownName(name: unknown) {
+  return /^[A-Za-z]{0,40}Error$/.test(String(name)) ? String(name) : undefined;
+}
+
 /** Names and codes only: a message or URL could carry the token or post text. */
 export function describeSendFailure(error: unknown) {
   const { name, code, errorCode, httpStatus, cause } = (error ?? {}) as {
-    name?: string;
+    name?: unknown;
     code?: unknown;
     errorCode?: number;
     httpStatus?: number;
-    cause?: { code?: unknown; name?: string };
+    cause?: { code?: unknown; name?: unknown };
   };
-  return `error=${name ?? 'unknown'} cause=${String(cause?.code ?? cause?.name ?? '-')} code=${errorCode ?? knownCode(code) ?? '-'} status=${httpStatus ?? '-'}`;
+  return `error=${knownName(name) ?? 'unknown'} cause=${knownCode(cause?.code) ?? knownName(cause?.name) ?? '-'} code=${errorCode ?? knownCode(code) ?? '-'} status=${httpStatus ?? '-'}`;
 }
