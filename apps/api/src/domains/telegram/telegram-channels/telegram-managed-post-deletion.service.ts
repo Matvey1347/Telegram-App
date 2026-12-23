@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import type {
   BulkActionResult,
@@ -15,7 +15,10 @@ import { TelegramManagedPostReconciliationService } from './telegram-managed-pos
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
-import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import {
+  liveVpPlacementGuard,
+  requireNonBatchManagedPosts,
+} from './telegram-managed-post-ownership';
 
 /** Send operations whose Telegram outcome is not known yet. */
 const UNCERTAIN_SEND_STATUSES = ['STARTED', 'UNKNOWN'];
@@ -105,6 +108,12 @@ export class TelegramManagedPostDeletionService {
         })
       ).map((row) => row.postId),
     );
+    const vpRefusal = await liveVpPlacementGuard(
+      this.prisma,
+      workspaceId,
+      posts,
+      uncertainPostIds,
+    );
     const total = postIds.length;
     const results: BulkActionResultItem[] = [];
     const affectedGroupIds = new Set<string>();
@@ -159,6 +168,15 @@ export class TelegramManagedPostDeletionService {
           continue;
         }
         post = refreshed;
+      }
+      const refusal = vpRefusal(post);
+      if (refusal) {
+        await this.appendBulkResult(
+          results,
+          this.skippedBulkItem(post, index, total, refusal),
+          onProgress,
+        );
+        continue;
       }
       const previousStatus = post.status;
       try {

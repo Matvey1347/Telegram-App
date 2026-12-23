@@ -71,6 +71,7 @@ export class ManagedPostScheduleService {
         'Bot-only scheduling requires a publication slot, an explicit time offset and the reviewed draft updatedAt.',
       );
     }
+    // Early refusal only; the scheduling transaction claims the slot.
     const slotKind = dto.publicationSlotId
       ? await assertManagedPostPublicationSlot(this.deps.prisma, {
           postId,
@@ -97,19 +98,7 @@ export class ManagedPostScheduleService {
         },
       );
     }
-    await this.deps.prisma.telegramManagedPost.updateMany({
-      where: { id: postId, workspaceId, telegramChannelId: channelId },
-      data: { publicationSlotId: dto.publicationSlotId ?? null },
-    });
-    await this.deps.prisma.telegramManagedPostSendOperation.deleteMany({
-      where: {
-        postId,
-        workspaceId,
-        channelId,
-        status: { in: ['BLOCKED', 'SENDER_REFUSED', 'REJECTED'] },
-      },
-    });
-    const result = await this.deps.publish(
+    return this.deps.publish(
       workspaceId,
       channelId,
       postId,
@@ -119,8 +108,7 @@ export class ManagedPostScheduleService {
       userId,
       false,
       (stage, message) => onProgress?.({ stage, message }, 1, 1),
-      slotKind === 'CONTENT' ? dto.publicationSlotId : undefined,
+      { publicationSlotId: dto.publicationSlotId ?? null, slotKind },
     );
-    return result;
   }
 }

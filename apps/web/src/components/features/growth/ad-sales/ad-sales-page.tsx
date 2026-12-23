@@ -15,6 +15,7 @@ import { AdSalesWorkspaceHero } from "@/components/features/growth/ad-sales/ad-s
 import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-calendar-tab";
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
+import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
 import { AdSalesCheckoutDialogs } from "@/components/features/growth/ad-sales/ad-sales-checkout-dialogs";
@@ -640,6 +641,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         />
       ) : null}
 
+      {tab === "sales" ? <AdSalesKindStats /> : null}
       {tab === "sales" ? (
         <SalesTab
           sales={filteredSales}

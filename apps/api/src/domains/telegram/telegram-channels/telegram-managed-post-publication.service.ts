@@ -25,6 +25,7 @@ import {
 } from './telegram-managed-post-native-cancellation';
 import type { TelegramManagedPost } from '@prisma/client';
 import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
+import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
 import { ManagedPostScheduleService } from './telegram-managed-post-schedule.service';
 
@@ -60,7 +61,7 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-    explicitContentSlotId?: string,
+    manualSchedule?: ManualScheduleCommit,
   ) {
     await requireNonBatchManagedPosts(this.prisma, {
       workspaceId,
@@ -76,7 +77,7 @@ export class TelegramManagedPostPublicationService {
       actorUserId,
       requireTelegramNativeSchedule,
       onRescheduleProgress,
-      explicitContentSlotId,
+      manualSchedule,
     );
   }
 
@@ -107,10 +108,10 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-    explicitContentSlotId?: string,
+    manualSchedule?: ManualScheduleCommit,
   ) {
-    const slotAdmission: [autopilot?: undefined, contentSlotId?: string] =
-      explicitContentSlotId ? [undefined, explicitContentSlotId] : [];
+    const manual: [autopilot?: undefined, commit?: ManualScheduleCommit] =
+      manualSchedule ? [undefined, manualSchedule] : [];
     try {
       return await this.telegramManagedPostPublisherService.publishManagedPost(
         workspaceId,
@@ -121,7 +122,7 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
-        ...slotAdmission,
+        ...manual,
       );
     } catch (error) {
       if (error instanceof PublicationSlotOccupiedError) throw error;

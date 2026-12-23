@@ -3,6 +3,7 @@ import { managedPostDeliveryContext } from './telegram-managed-post-delivery-con
 import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+import { commitManualSchedule } from './telegram-managed-post-schedule-admission';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 
 describe('TelegramManagedPostPublicationService failure persistence', () => {
@@ -152,9 +153,16 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
       if (action === 'publish')
         await service.publishManagedPostNow('user', 'channel', 'post', {});
       else
-        await service.scheduleManagedPost('user', 'channel', 'post', {
-          scheduledAt: new Date(Date.now() + 60_000).toISOString(),
-        });
+        // Scheduling resets them inside its own success transaction.
+        await commitManualSchedule(
+          { telegramManagedPostSendOperation: { deleteMany } } as never,
+          {
+            id: 'post',
+            workspaceId: 'workspace',
+            telegramChannelId: 'channel',
+          },
+          { publicationSlotId: null },
+        );
       expect(
         rows
           .filter(
@@ -175,7 +183,9 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
           }),
         ]),
       );
-      expect(publisher.publishManagedPost).toHaveBeenCalledTimes(1);
+      expect(publisher.publishManagedPost).toHaveBeenCalledTimes(
+        action === 'publish' ? 1 : 0,
+      );
     },
   );
 
@@ -375,11 +385,7 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
           publicationSlotId: 'slot-1',
         }),
       ).resolves.toEqual({ id: 'post-1' });
-      expect(updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: { publicationSlotId: 'slot-1' },
-        }),
-      );
+      expect(updateMany).not.toHaveBeenCalled();
       expect(publisher.publishManagedPost).toHaveBeenCalledWith(
         'workspace-1',
         'channel-1',
@@ -389,6 +395,8 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
         'user-1',
         false,
         expect.any(Function),
+        undefined,
+        { publicationSlotId: 'slot-1' },
       );
     } finally {
       jest.useRealTimers();

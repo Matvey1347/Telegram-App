@@ -8,6 +8,7 @@ const post = (over: Record<string, unknown> = {}) => ({
   groupId: null,
   scheduledAt: null,
   telegramScheduledMessageIds: [],
+  telegramMessageIds: [],
   telegramChannel: {},
   ...over,
 });
@@ -22,6 +23,7 @@ function setup(opts: {
   };
   const findMany = jest.fn().mockResolvedValue([post()]);
   const prisma = {
+    crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
     telegramManagedPost: {
       findMany,
       findFirst: jest.fn().mockResolvedValue(opts.refreshed ?? null),
@@ -134,4 +136,32 @@ describe('TelegramManagedPostDeletionService uncertain send outcome', () => {
       }),
     });
   });
+});
+
+it('skips live posts of running VP plans with one query for the batch', async () => {
+  const { service, prisma, tx } = setup({ uncertainOps: 0 });
+  prisma.telegramManagedPost.findMany.mockResolvedValue(
+    ['p1', 'p2'].map((id) =>
+      post({ id, status: 'PUBLISHED', telegramMessageIds: ['5'] }),
+    ),
+  );
+  const findMany = jest.fn().mockResolvedValue([
+    {
+      title: 'Deal',
+      placementPostIds: [{ managedPostId: 'p1' }, { managedPostId: 'p2' }],
+    },
+  ]);
+  prisma.crossPromotionPlan.findMany = findMany;
+  const result = await service.deleteManagedPostsBatch('u1', 'c1', {
+    postIds: ['p1', 'p2'],
+  });
+  expect(findMany).toHaveBeenCalledTimes(1);
+  expect(result.results).toHaveLength(2);
+  for (const item of result.results) {
+    expect(item).toMatchObject({
+      action: 'SKIPPED',
+      message: expect.stringContaining('mutual promotion «Deal»'),
+    });
+  }
+  expect(tx.telegramManagedPost.delete).not.toHaveBeenCalled();
 });
