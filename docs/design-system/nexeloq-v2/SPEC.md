@@ -187,7 +187,7 @@ Do not fake these. Hide them, or build the API in a separate task the owner appr
 
 ## 7. Known leftovers after the foundation
 
-- Charts and some icons carry literal colours (task 9705).
+- Chart colours use `var(--nx-chart-…, classic)`; values live in `nexeloq-v2/charts.css`.
 - `/telegram-posts` at 390 px: "Reschedule scheduled publications" is about 12 px wider than
   the page in Inter (task 9714).
 - Browser chrome and Telegram header colour stay dark in the light theme (task 9702).

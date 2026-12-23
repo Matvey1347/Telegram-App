@@ -106,46 +106,46 @@ export function CrmAnalytics() {
           <div className="h-80">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data.points}>
-                <CartesianGrid stroke="#262626" />
-                <XAxis dataKey="date" stroke="#737373" />
-                <YAxis allowDecimals={false} stroke="#737373" />
+                <CartesianGrid stroke="var(--nx-chart-grid, #262626)" />
+                <XAxis dataKey="date" stroke="var(--nx-chart-axis, #737373)" />
+                <YAxis allowDecimals={false} stroke="var(--nx-chart-axis, #737373)" />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#171717",
-                    border: "1px solid #404040",
+                    backgroundColor: "var(--nx-chart-tip, #171717)",
+                    border: "1px solid var(--nx-chart-tip-line, #404040)",
                     borderRadius: 8,
-                    color: "#fff",
+                    color: "var(--nx-chart-tip-ink, #fff)",
                   }}
-                  labelStyle={{ color: "#d4d4d4" }}
-                  itemStyle={{ color: "#fff" }}
+                  labelStyle={{ color: "var(--nx-chart-tip-ink, #d4d4d4)" }}
+                  itemStyle={{ color: "var(--nx-chart-tip-ink, #fff)" }}
                 />
                 <Area
                   type="monotone"
                   dataKey="allClients"
                   name="All clients"
-                  stroke="#60a5fa"
-                  fill="#2563eb33"
+                  stroke="var(--nx-chart-blue, #60a5fa)"
+                  fill="var(--nx-chart-blue-fill, #2563eb33)"
                 />
                 <Area
                   type="monotone"
                   dataKey="taggedClients"
                   name="With tags"
-                  stroke="#fbbf24"
-                  fill="#f59e0b22"
+                  stroke="var(--nx-chart-amber, #fbbf24)"
+                  fill="var(--nx-chart-amber-fill, #f59e0b22)"
                 />
                 <Area
                   type="monotone"
                   dataKey="untaggedClients"
                   name="Without tags"
-                  stroke="#a78bfa"
-                  fill="#8b5cf622"
+                  stroke="var(--nx-chart-violet, #a78bfa)"
+                  fill="var(--nx-chart-violet-fill, #8b5cf622)"
                 />
                 <Area
                   type="monotone"
                   dataKey="buyers"
                   name="Buyers"
-                  stroke="#34d399"
-                  fill="#10b98122"
+                  stroke="var(--nx-chart-green, #34d399)"
+                  fill="var(--nx-chart-green-fill, #10b98122)"
                 />
               </AreaChart>
             </ResponsiveContainer>
