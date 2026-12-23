@@ -113,6 +113,7 @@ export function failureStageLabel(code: string) {
 
 export const failureMessage: Record<string, string> = {
   AI_CAPACITY_EXHAUSTED: "ИИ временно не может принять запрос на этом этапе. Попробуйте повторить генерацию позже.",
+  AI_BUDGET_RATE_LIMITED: "Слишком много AI-запросов за минуту. Подождите минуту и повторите.",
   AI_POSTING_PLAN_INVALID: "ИИ дважды вернул неполный или неверный план тем. Попробуйте повторить генерацию.",
   AI_POSTING_GENERATION_INTERRUPTED: "Подготовка этой публикации прервалась. Готовые публикации сохранены.",
   AI_POSTING_TEXT_EMPTY: "Текст пустой.",

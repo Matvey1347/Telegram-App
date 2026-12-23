@@ -4,7 +4,7 @@ title: Публикация: проверка дублей учитывает FA
 project: nexeloq
 stage: 1
 origin: agent
-status: accepting
+status: done
 order: 364
 depends: [363]
 links: аудит 2026-12-20: docs/audits/2026-12-20-telegram-publication.md telegram-publication-10
@@ -42,3 +42,5 @@ estimate: 1
 - Проверка дублей учитывает `FAILED` с `deliveryNextAttemptAt`; линия доставки admission не вызывает.
 - Локально на одноразовой БД `localhost:5433` через `persistLocalManagedPostSchedule` (без UI, отправки нет): с повтором `TELEGRAM_POST_SCHEDULE_DUPLICATE`, без повтора `SCHEDULED`; записи `ZZ-364-2026-12-22` и БД удалены.
 - Осталось: дымовая проверка прода.
+
+проверено: 2026-12-23 01:21 UTC, версия 1465c0cefec05df1dc8bef7f28275b3df9a0820a (содержит 442f97040). Preflight: версия и 2 тестовых канала ok. Прод, workspace Test под Test Agent, канал «Test 2»: два одинаковых поста `ZZ-364-2026-12-23` на 2027-01-01 03:37 UTC; первый `SCHEDULED` (TELEGRAM_NATIVE), копия отклонена `TELEGRAM_POST_SCHEDULE_DUPLICATE`. Приложение открывается (Dashboard). Посты `cmxzg4om703yl0cp85w4dxqlb`, `cmxzg4qm103z20cp8nfg69zfa` возвращены/удалены (GET 404, по маркеру 0). Ветку `FAILED` с `deliveryNextAttemptAt` на проде вызвать обычными потоками нельзя (нужен 429): она подтверждена регрессионным тестом и локальной приёмкой выше.

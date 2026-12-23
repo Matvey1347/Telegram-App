@@ -13,6 +13,7 @@ import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
 import {
   effectiveAutopilotCoverageDays,
   AUTOPILOT_LEASE_MS,
@@ -25,6 +26,8 @@ import {
   readAutopilotBatchRequest,
   autopilotContentSlots,
   automaticPostingAiAvailable,
+  monthlyAiLimitReached,
+  postsOnSubscription,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
@@ -39,6 +42,8 @@ const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
 /** An owner batch of N may spend up to this many generation attempts to end with N saved drafts. */
 const BATCH_ATTEMPT_FACTOR = 2;
+/** The request rate limit passes in a minute: its slot must not wait for the usual error retry. */
+const RATE_LIMITED_RETRY_HOURS = 0.25;
 
 @Injectable()
 export class TelegramAiPostingAutopilotChannelService {
@@ -188,6 +193,10 @@ export class TelegramAiPostingAutopilotChannelService {
 
     let stopped = false;
     let additionalFailures = 0;
+    let rateLimited = false;
+    const noteRateLimit = (codes: string[]) => {
+      rateLimited ||= codes.includes(AI_RATE_LIMITED);
+    };
     const used = new Set<string>();
     const freshIds: string[] = [];
     const slots = vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
@@ -284,11 +293,15 @@ export class TelegramAiPostingAutopilotChannelService {
       where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
       data: { autopilotLastSummary: { ...(previous as Prisma.JsonObject | null), topUpPending: true } },
     });
-    const canGenerate = needsRefill && !stopped && !summary.errors.length &&
+    // At the limit no slot waits for new drafts: ready ones take them all at once,
+    // even while the ChatGPT subscription can still write more.
+    const monthSpent = needsRefill && await monthlyAiLimitReached(this.prisma, workspaceId, now);
+    const limitReached = monthSpent && !(await postsOnSubscription(this.prisma, workspaceId, now));
+    const canGenerate = needsRefill && !limitReached && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
     // Keep capacity for fresh posts without waiting on AI to secure all slots.
-    const freshSlotTarget = !postcardAutopilot && canGenerate && slots.length > 1
+    const freshSlotTarget = !postcardAutopilot && canGenerate && !monthSpent && slots.length > 1
       ? Math.min(Math.floor(slots.length / 2), MAX_TELEGRAM_AI_POSTING_BATCH_SIZE)
       : 0;
     const reservedSlots = new Set(Array.from({ length: freshSlotTarget }, (_, index) =>
@@ -309,7 +322,7 @@ export class TelegramAiPostingAutopilotChannelService {
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
         (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
       if (!canGenerate) {
-        summary.errors.push('AI_AUTOMATIC_DISABLED');
+        summary.errors.push(limitReached ? 'AI_BUDGET_OR_QUOTA' : 'AI_AUTOMATIC_DISABLED');
       } else {
         if (batchRequest === 0) await markTopUpPending();
         try {
@@ -357,6 +370,7 @@ export class TelegramAiPostingAutopilotChannelService {
               const code = telegramAiPostingGenerationErrorCode(error);
               if (!target || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
                   code !== 'AI_POSTING_TOPIC_REPETITION')) throw error;
+              noteRateLimit(telegramAiPostingGenerationFailures(error).map(({ code }) => String(code)));
               const failures = telegramAiPostingGenerationFailures(error)
                 .map(({ code }) => classifyAutopilotError(new Error(code)));
               summary.errors.push(classifyAutopilotError(error), ...failures);
@@ -364,6 +378,7 @@ export class TelegramAiPostingAutopilotChannelService {
                 break;
               continue;
             }
+            noteRateLimit(generated.failures.map(({ code }) => code));
             const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
             summary.errors.push(...failures);
             if (reviewOnly) reviewDrafts = {
@@ -419,6 +434,8 @@ export class TelegramAiPostingAutopilotChannelService {
               break;
           }
         } catch (error) {
+          noteRateLimit([telegramAiPostingGenerationErrorCode(error),
+            ...telegramAiPostingGenerationFailures(error).map(({ code }) => String(code))]);
           summary.errors.push(classifyAutopilotError(error));
           // A wholly failed batch throws with its per-item failures in the response.
           additionalFailures = Math.max(0, telegramAiPostingGenerationFailures(error).length - 1);
@@ -460,7 +477,9 @@ export class TelegramAiPostingAutopilotChannelService {
           : 'COMPLETED';
     const stalledPostcardRecovery = postcardGaps.length > 0 && batchRequest === 0 &&
       summary.scheduled === scheduledBeforeRecovery;
-    summary.nextCheckHours = stalledPostcardRecovery
+    summary.nextCheckHours = rateLimited
+      ? RATE_LIMITED_RETRY_HOURS
+      : stalledPostcardRecovery
       ? 24
       : summary.errors.length
       ? 6
