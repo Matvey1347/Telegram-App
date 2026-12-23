@@ -3,7 +3,7 @@ id: 9541
 title: "Удаление поста из приложения оставляет ссылку на него в плане ВП и пост в канале"
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 9541
 depends: [9525]
 links: "Issue #1857"

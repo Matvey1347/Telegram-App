@@ -22,7 +22,10 @@ import { TelegramChannelsSupportService } from './telegram-channels-support.serv
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
-import { nonBatchPost } from './telegram-managed-post-ownership';
+import {
+  nonBatchPost,
+  liveVpPlacementGuard,
+} from './telegram-managed-post-ownership';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
@@ -463,13 +466,25 @@ export class TelegramManagedPostMoveService {
     const deleteWhere = options?.rollback
       ? await this.rollbackDeletionWhere(post)
       : { status: post.status };
+    // A rollback has just removed its copy from Telegram.
+    const effective = {
+      ...post,
+      ...deleteWhere,
+      telegramMessageIds: post.telegramMessageIds,
+    };
+    const vpRefusal = await liveVpPlacementGuard(this.prisma, workspaceId, [
+      effective,
+    ]);
+    const refusal = vpRefusal(effective);
+    if (refusal) throw new ConflictException(refusal);
     let deleteClaim: string | undefined;
     if (deleteWhere.status === 'SCHEDULED') {
       try {
-        deleteClaim = await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
-          workspaceId,
-          post,
-        );
+        deleteClaim =
+          await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+            workspaceId,
+            post,
+          );
       } catch (error) {
         if (error instanceof HttpException) throw error;
         throw new ConflictException(

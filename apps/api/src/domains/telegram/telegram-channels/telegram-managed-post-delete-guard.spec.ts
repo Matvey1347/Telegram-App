@@ -112,3 +112,61 @@ it('does not consult the admission for a scheduled post whose outcome is known',
   ).not.toHaveBeenCalled();
   expect(cancelScheduledManagedPost).toHaveBeenCalled();
 });
+
+describe('deleteManagedPost of a live VP placement', () => {
+  const live = {
+    id: 'p1',
+    status: 'PUBLISHED',
+    telegramRemoteStatus: 'PUBLISHED',
+    telegramMessageIds: ['5'],
+  };
+  const withPlan = (post: Record<string, unknown>, plan: object | null) => {
+    const { service, prisma } = serviceWith(post);
+    const findMany = jest.fn().mockResolvedValue(
+      plan
+        ? [
+            {
+              ...plan,
+              placementPostIds: [{ managedPostId: 'p1' }],
+            },
+          ]
+        : [],
+    );
+    Object.assign(prisma, { crossPromotionPlan: { findMany } });
+    prisma.$transaction.mockResolvedValue({ id: 'p1' });
+    return { service, prisma, findMany };
+  };
+
+  it('refuses with the plan title and keeps the row', async () => {
+    const { service, prisma, findMany } = withPlan(live, {
+      title: 'Deal',
+    });
+    await expect(service.deleteManagedPost('u1', 'c1', 'p1')).rejects.toThrow(
+      /mutual promotion «Deal»/,
+    );
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'ws-1',
+        status: { in: ['SCHEDULED', 'ACTIVE', 'RESCHEDULING'] },
+        OR: [
+          { placementPostIds: { array_contains: [{ managedPostId: 'p1' }] } },
+        ],
+      },
+      select: { title: true, placementPostIds: true },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no plan refers to it', live, null],
+    [
+      'it was already removed from Telegram',
+      { ...live, telegramRemoteStatus: 'AUTO_DELETED' },
+      { title: 'Deal' },
+    ],
+  ])('deletes when %s', async (_name, post, plan) => {
+    const { service, prisma } = withPlan(post, plan);
+    await service.deleteManagedPost('u1', 'c1', 'p1');
+    expect(prisma.$transaction).toHaveBeenCalled();
+  });
+});
