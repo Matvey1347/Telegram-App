@@ -6,6 +6,13 @@ import {
   releaseUnconfirmedScheduleAdmission,
 } from './telegram-managed-post-schedule-admission-release';
 
+type IdWrite = {
+  where: {
+    telegramScheduledMessageIds?: { equals?: string[]; isEmpty?: boolean };
+  };
+  data: object;
+};
+
 /** In-memory post and admission tables around the real MTProto publish flow. */
 function scheduleHarness() {
   const channel = { id: randomUUID(), telegramChatId: '-100123' };
@@ -44,7 +51,11 @@ function scheduleHarness() {
           return Promise.reject(new Error('Record to update not found'));
         return Promise.resolve(Object.assign(post, data));
       },
-      updateMany: jest.fn(({ data }: { data: object }) => {
+      updateMany: jest.fn(({ where, data }: IdWrite) => {
+        const ids = where.telegramScheduledMessageIds;
+        const stored = String(post.telegramScheduledMessageIds);
+        if (ids && stored !== String(ids.equals ?? []))
+          return Promise.resolve({ count: 0 });
         Object.assign(post, data);
         return Promise.resolve({ count: 1 });
       }),
@@ -208,6 +219,22 @@ describe('a native schedule whose result save expires after the send', () => {
       telegramScheduledMessageIds: ['7'],
     });
     expect(h.admissions.size).toBe(0);
+    expect(h.sendText).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces IDs left over from an earlier attempt', async () => {
+    const h = expiringHarness();
+    Object.assign(h.post, {
+      status: 'FAILED',
+      telegramScheduledMessageIds: ['3'],
+    });
+
+    await h.schedule();
+
+    expect(h.post).toMatchObject({
+      status: 'SCHEDULED',
+      telegramScheduledMessageIds: ['7'],
+    });
     expect(h.sendText).toHaveBeenCalledTimes(1);
   });
 

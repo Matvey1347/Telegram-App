@@ -62,7 +62,11 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
     async accept(
       post: Pick<
         TelegramManagedPost,
-        'id' | 'workspaceId' | 'telegramChannelId' | 'deliveryClaimOwner'
+        | 'id'
+        | 'workspaceId'
+        | 'telegramChannelId'
+        | 'deliveryClaimOwner'
+        | 'telegramScheduledMessageIds'
       >,
       messageIds: string[],
       scheduledAt: Date | undefined,
@@ -75,6 +79,8 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
         telegramScheduledMessageIds: { equals: messageIds },
         deliveryClaimOwner: post.deliveryClaimOwner ?? null,
       };
+      // Taken before the send: an earlier attempt may have left IDs behind.
+      const previousIds = [...post.telegramScheduledMessageIds];
       // One batch: the IDs and the release of the admission commit together.
       saveAccepted = () =>
         prisma.$transaction([
@@ -85,7 +91,7 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
               telegramChannelId: post.telegramChannelId,
               status: { not: 'PUBLISHED' },
               // A late repeat never replaces IDs saved since.
-              telegramScheduledMessageIds: { isEmpty: true },
+              telegramScheduledMessageIds: { equals: previousIds },
             },
             data: {
               status: 'SCHEDULED',
