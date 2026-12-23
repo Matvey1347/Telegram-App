@@ -242,4 +242,73 @@ describe('Premium emoji confirmation after bot delivery', () => {
       expect.stringContaining('confirmed on post post-1'),
     ]);
   });
+
+  it('leaves a part changed after a partly failed edit untouched', async () => {
+    const { service, mtprotoClient } = setup(2);
+    mtprotoClient.editPostText.mockRejectedValueOnce(new Error('FLOOD_WAIT'));
+    let lost = true;
+    mtprotoClient.getPublishedPhotoCaption.mockImplementation(
+      ({ messageId }: { messageId: string }) => {
+        if (messageId === '43') return remote('Operator changed this part');
+        const result = lost ? withoutEmoji() : remote();
+        lost = false;
+        return result;
+      },
+    );
+    mtprotoClient.editPostText.mockImplementation(
+      ({ messageIds }: { messageIds: string[] }) => ({
+        updatedCount: messageIds.length,
+        unchangedCount: 0,
+      }),
+    );
+
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery({
+        ...twoEditors,
+        messageIds: ['42', '43'],
+        textHtmlParts: [html, html],
+      }),
+    ).rejects.toThrow('did not confirm');
+
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(2);
+    expect(mtprotoClient.editPostText).toHaveBeenLastCalledWith(
+      expect.objectContaining({ messageIds: ['42'] }),
+    );
+  });
+
+  it('repeats the edit once in total, whatever the number of accounts', async () => {
+    const { service, mtprotoClient } = setup();
+    mtprotoClient.getPublishedPhotoCaption.mockResolvedValue(withoutEmoji());
+
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery(twoEditors),
+    ).rejects.toThrow('did not confirm');
+
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(2);
+  });
+
+  it('converts a Rich Message with the next account when the first failed', async () => {
+    const { service, mtprotoClient } = setup();
+    mtprotoClient.editPostText.mockRejectedValueOnce(new Error('NO_RIGHTS'));
+    // Not yet a photo until the second account converts it.
+    mtprotoClient.getPublishedPhotoCaption.mockResolvedValueOnce(null);
+    const onEdited = jest.fn();
+
+    await service.restoreCustomEmojiAfterBotDelivery({
+      ...twoEditors,
+      imageCount: 1,
+      publishMode: 'MEDIA_WITH_CAPTION',
+      captionHtml: html,
+      textHtmlParts: [],
+      replacementPhotoUrl: 'https://cdn.example.test/photo.jpg',
+      onEdited,
+    });
+
+    expect(mtprotoClient.editPostText).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        replacementPhotoUrl: 'https://cdn.example.test/photo.jpg',
+      }),
+    );
+    expect(onEdited).toHaveBeenCalledTimes(1);
+  });
 });
