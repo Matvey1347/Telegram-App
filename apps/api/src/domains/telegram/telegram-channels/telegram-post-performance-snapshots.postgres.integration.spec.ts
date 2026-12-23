@@ -120,5 +120,5 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
       await db.workspace.delete({ where: { id: workspace.id } });
       await db.$disconnect();
     }
-  });
+  }, 60_000); // Seeds tens of thousands of rows: far over Jest's 5 s default on CI.
 });
