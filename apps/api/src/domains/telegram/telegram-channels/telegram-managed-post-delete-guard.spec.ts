@@ -103,7 +103,10 @@ it('does not consult the admission for a scheduled post whose outcome is known',
     { cancelScheduledManagedPost },
     { postId: 'p1' },
   );
-  await service.deleteManagedPost('u1', 'c1', 'p1').catch(() => undefined);
+  prisma.$transaction.mockResolvedValue({ id: 'p1' });
+  await expect(service.deleteManagedPost('u1', 'c1', 'p1')).resolves.toEqual({
+    id: 'p1',
+  });
   expect(
     prisma.telegramManagedPostScheduleAdmission.findUnique,
   ).not.toHaveBeenCalled();
