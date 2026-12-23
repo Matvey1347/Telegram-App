@@ -250,7 +250,9 @@ export class TelegramAiPostingAutopilotService {
             where: { ...releaseWhere, autopilotNextRunAt: row.autopilotNextRunAt },
             data: {
               ...outcome,
-              autopilotNextRunAt: new Date(now.getTime() + result.nextCheckHours * 60 * 60_000),
+              // A retry within the hour counts from the end: the run itself may outlast it.
+              autopilotNextRunAt: new Date(
+                (result.nextCheckHours < 1 ? Date.now() : now.getTime()) + result.nextCheckHours * 60 * 60_000),
               autopilotRetryOfRunId: null,
             },
           });
@@ -350,6 +352,7 @@ export class TelegramAiPostingAutopilotService {
           }),
         ]);
         try {
+          await this.reports.release(row.workspaceId, row.telegramChannelId);
           await this.notifications.emitRunFailure(
             row.workspaceId,
             row.telegramChannelId,

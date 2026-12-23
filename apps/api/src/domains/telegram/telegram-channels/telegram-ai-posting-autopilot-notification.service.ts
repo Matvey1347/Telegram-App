@@ -30,6 +30,7 @@ export type RunNotificationSummary = {
   scheduled?: number;
   /** The reserve is still being filled: a later run reports the whole top-up. */
   topUpPending?: boolean;
+  nextCheckHours?: number;
   scheduledThrough?: string | null;
   channelTitle?: string;
   timezone?: string;
