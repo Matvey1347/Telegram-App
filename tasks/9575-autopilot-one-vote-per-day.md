@@ -3,7 +3,7 @@ id: 9575
 title: Автопилот ставит не больше одного поста с голосованием реакциями в день на канал
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 1
 depends: []
 links: владелец 23.12.2026, «Жіноча сила»
