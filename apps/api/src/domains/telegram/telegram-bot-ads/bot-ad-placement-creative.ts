@@ -1,4 +1,4 @@
-import { telegramFormattedHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegram-markup';
+import { telegramFormattedHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegram-formatted-html-markup';
 import type { readBotAdCreative } from './bot-ads-read';
 
 const placeholder = '{{invite_link}}';
@@ -24,6 +24,8 @@ export function buildPlacementCreative(
         replaced = true;
         return value;
       }
+      // A date-time entity is not a destination.
+      if (value.startsWith('tg://time?')) return value;
       const suffix = value.match(/[.,!?;:]+$/u)?.[0] ?? '';
       return destination() + suffix;
     });

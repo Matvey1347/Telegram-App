@@ -121,6 +121,40 @@ describe('Bot Ads placements', () => {
     );
   });
 
+  it.each([
+    [
+      '<span CLASS="tg-spoiler">secret</span>',
+      '<tg-spoiler>secret</tg-spoiler>',
+    ],
+    [
+      '<span class=" spoiler "><span>s</span></span>',
+      '<tg-spoiler>s</tg-spoiler>',
+    ],
+    ['<code class="language-js">a_b</code>', '<code>a_b</code>'],
+    [
+      '<pre><code class="language-js">1</code></pre>',
+      '<pre><code class="language-js">1</code></pre>',
+    ],
+    [
+      '<blockquote EXPANDABLE>q</blockquote>',
+      '<blockquote expandable>q</blockquote>',
+    ],
+    ['<b><strong>x</strong></b> <a>y</a>', '<b>x</b> y'],
+    [
+      '<tg-time FORMAT="t" unix="1">now</tg-time>',
+      '<tg-time unix="1" format="t">now</tg-time>',
+    ],
+  ])(
+    'publishes %s from a formattedHtml-only creative',
+    (formattedHtml, html) => {
+      const url = 'https://tracking.example/placement';
+      const creative = readBotAdCreative({ formattedHtml });
+      expect(
+        telegramMarkupToHtml(buildPlacementCreative(creative, url).text),
+      ).toBe(`${html}\n\n${url}`);
+    },
+  );
+
   it('rejects channels outside the owned workspace before creating a placement', async () => {
     const { service, scope, prisma, drafts, id } = fixture();
     prisma.botAdLink.findUnique.mockResolvedValue(null);

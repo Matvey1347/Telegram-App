@@ -392,38 +392,6 @@ export function telegramHtmlToGramJsAlbumHtml(html: string) {
 }
 
 /**
- * A stored `formattedHtml` passes validation in any tag spelling, while
- * `telegramHtmlToManagedMarkup` reads only the canonical one. Raw tags left in
- * managed text would be escaped and published literally.
- */
-export function telegramFormattedHtmlToManagedMarkup(html: string) {
-  const canonical = html
-    .replace(
-      /<(\/?)([a-z][\w-]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=`]+))?)*)\s*\/?>/gi,
-      (_tag, slash: string, name: string, attributes: string) =>
-        `<${slash}${name.toLowerCase()}${attributes.replace(
-          /\s*=\s*(?:'([^']*)'|([^\s"'<>=`]+))|\s*=\s*(?="")/g,
-          (_value, single?: string, bare?: string) =>
-            single === undefined && bare === undefined
-              ? '='
-              : `="${single ?? bare}"`,
-        )}>`,
-    )
-    .replace(/<br>/g, '\n')
-    .replace(
-      /<span class="(?:tg-)?spoiler">([\s\S]*?)<\/span>/g,
-      '<tg-spoiler>$1</tg-spoiler>',
-    )
-    .replace(
-      /<pre(?: (?:language|lang)="([^"]*)")?>(?!<code)([\s\S]*?)<\/pre>/g,
-      (_match, language: string | undefined, code: string) =>
-        `<pre><code${language ? ` class="language-${language}"` : ''}>${code}</code></pre>`,
-    )
-    .replace(/<pre [^>]*>/g, '<pre>');
-  return telegramHtmlToManagedMarkup(canonical);
-}
-
-/**
  * GramJS escapes apostrophes as `&#x27;`. `&amp;` is decoded last so a literal
  * `&amp;#x27;` in a post is decoded exactly once.
  */
