@@ -188,7 +188,11 @@ export class CrossPromotionPlanLifecycleService {
           // Never handed to deletion before it is out: a deadline must not
           // cancel a post before its release.
           if (!managedPost) {
-            hasDueMissingPost ||= isDue;
+            // With no record left at all there is nothing to wake for.
+            hasDueMissingPost ||=
+              isDue ||
+              (!managedPosts.length &&
+                Date.parse(config.scheduledAt) <= now.getTime());
             return false;
           }
           if (managedPost.status === 'PUBLISHED') return isDue;

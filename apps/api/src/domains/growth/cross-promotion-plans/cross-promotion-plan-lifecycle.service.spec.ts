@@ -418,6 +418,29 @@ describe('CrossPromotionPlanLifecycleService', () => {
       });
     });
 
+    it('stops waking when no record is left and nothing is to be deleted', async () => {
+      const { service, prisma } = setup([]);
+      const [plan] = (await prisma.crossPromotionPlan.findMany()) as Array<{
+        publicationPost: {
+          publisherPlacements: Array<{ deleteAt: string | null }>;
+        };
+      }>;
+      plan.publicationPost.publisherPlacements.forEach((placement) => {
+        placement.deleteAt = null;
+      });
+
+      await service.processDueActions(now);
+
+      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+        where: { id: 'plan-1' },
+        data: expect.objectContaining({
+          status: 'COMPLETED',
+          nextDueAt: null,
+          lastError: note,
+        }) as unknown,
+      });
+    });
+
     it('does not complete before a post without auto-delete goes out', async () => {
       const { service, prisma, remoteDeletion } = setup([
         { ...published, status: 'SCHEDULED', telegramIdLastCheckedAt: null },
