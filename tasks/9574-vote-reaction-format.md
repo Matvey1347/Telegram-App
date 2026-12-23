@@ -3,7 +3,7 @@ id: 9574
 title: Варианты голосования реакциями идут без пустой строки и только с ❤️ 👍 🔥
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9574
 depends: []
 links: владелец 23.12.2026, «Жіноча сила», «Прийом дня»
