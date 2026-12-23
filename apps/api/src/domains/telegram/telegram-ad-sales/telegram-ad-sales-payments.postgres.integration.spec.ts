@@ -436,12 +436,65 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       expect(await db.transaction.count({ where: { workspaceId } })).toBe(
         afterRace.receipts,
       );
+
+      // A deal with several receipts can still be raised; receipts stay as they are.
+      const total = async (id: string) =>
+        (
+          await db.telegramAdSalePlacement.findMany({
+            where: { telegramAdSaleId: id },
+          })
+        ).reduce((sum, p) => sum + p.agreedPrice.toNumber(), 0);
+      const receipts = () =>
+        db.telegramAdSalePayment.findMany({
+          where: { workspaceId },
+          orderBy: { id: 'asc' },
+          include: { allocations: true, transaction: true },
+        });
+      const untouched = await receipts();
+      const reprice = async (id: string, count: number) =>
+        convertDeal(operations, f.user.id, id, {
+          dealKind: 'LEADS',
+          unitPrice: 2,
+          count,
+          expectedAmount: await total(id),
+        });
+      await reprice(sales[0].saleId, 20);
+      expect(await total(sales[0].saleId)).toBe(40);
+      expect(await receipts()).toEqual(untouched);
+
+      // An unpaid deal whose count was saved earlier can still be paid: the first
+      // receipt replaces the planned count and amount.
+      const planned = await db.telegramAdSale.create({
+        data: {
+          workspaceId,
+          dealKind: 'LEADS',
+          advertiserName: 'Planned',
+          settlementCurrency: 'PLN',
+        },
+      });
+      await db.telegramAdSalePlacement.create({
+        data: {
+          ...f.placementData,
+          telegramAdSaleId: planned.id,
+          agreedPrice: 0,
+        },
+      });
+      await reprice(planned.id, 6);
+      await payLeads(operations, f.user.id, {
+        ...dto,
+        unitPrice: 2,
+        sales: [{ saleId: planned.id, count: 4 }],
+      });
+      expect(await total(planned.id)).toBe(8);
+      await expect(
+        db.telegramAdSale.findUniqueOrThrow({ where: { id: planned.id } }),
+      ).resolves.toMatchObject({ leadCount: 4, financeSkipped: false });
     } finally {
       await f.cleanup();
     }
   });
 
-  it('converts a funded deal without reposting cash and edits the same receipt on repricing', async () => {
+  it('converts a funded deal without reposting cash and never rewrites the receipt on repricing', async () => {
     const {
       user,
       account,
@@ -482,38 +535,24 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         leadCount: 8,
         leadUnitPrice: new Prisma.Decimal(12.5),
       });
-      await db.account.update({
-        where: { id: account.id },
-        data: { isActive: false },
-      });
-      await expect(convert(10)).rejects.toThrow('Account not found');
-      expect(Number((await stored()).placements[0].agreedPrice)).toBe(100);
-      expect((await stored()).leadCount).toBe(8);
+      // A higher amount never creates money: the difference stays unpaid.
+      await convert(10);
       expect(await receipt()).toEqual(before);
-      await db.account.update({
-        where: { id: account.id },
-        data: { isActive: true },
-      });
-      await convert(6);
-      const edited = await receipt();
-      expect(edited.id).toBe(before.id);
-      expect(edited.transactionId).toBe(before.transactionId);
-      expect(Number(edited.transaction!.amount)).toBe(75);
-      expect(Number(edited.transaction!.amountInPrimaryCurrency)).toBe(18.75);
-      expect(Number(edited.amount)).toBe(75);
-      expect(Number(edited.allocations[0].amount)).toBe(75);
-      expect(Number((await stored()).placements[0].agreedPrice)).toBe(75);
+      expect(Number((await stored()).placements[0].agreedPrice)).toBe(125);
+      // Money already received cannot be repriced away.
+      await expect(convert(6, 125)).rejects.toThrow('Adjust individual');
+      expect((await stored()).leadCount).toBe(10);
       await expect(convert(9)).rejects.toBeInstanceOf(ConflictException);
       await convertDeal(ops, user.id, sale.id, {
         dealKind: 'PLACEMENT',
-        expectedAmount: 75,
+        expectedAmount: 125,
       });
       expect(await stored()).toMatchObject({
         dealKind: 'PLACEMENT',
         leadCount: null,
         leadUnitPrice: null,
       });
-      expect(await receipt()).toEqual(edited);
+      expect(await receipt()).toEqual(before);
       expect(await db.transaction.count({ where: { workspaceId } })).toBe(1);
     } finally {
       await cleanup();
