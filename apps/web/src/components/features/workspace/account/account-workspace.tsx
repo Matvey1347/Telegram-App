@@ -25,6 +25,7 @@ import {
   telegramAccountKeys,
 } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
+import { AppearanceSettings } from "./appearance-settings";
 import { localizedAccountError } from "@/lib/features/workspace/account-error";
 
 const IconPicker = dynamic(() =>
@@ -225,6 +226,7 @@ export function AccountWorkspace() {
               })
             }
           />
+          <AppearanceSettings />
         </>
       ) : (
         <PasswordForm
