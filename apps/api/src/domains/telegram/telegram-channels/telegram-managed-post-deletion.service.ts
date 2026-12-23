@@ -117,7 +117,7 @@ export class TelegramManagedPostDeletionService {
     const admittedPostIds = new Set(
       (
         await this.prisma.telegramManagedPostScheduleAdmission.findMany({
-          where: { postId: { in: postIds } },
+          where: { postId: { in: postIds }, workspaceId },
           select: { postId: true },
         })
       ).map((row) => row.postId),
