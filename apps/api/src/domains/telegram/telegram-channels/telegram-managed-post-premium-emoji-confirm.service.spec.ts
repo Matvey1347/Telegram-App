@@ -168,4 +168,78 @@ describe('Premium emoji confirmation after bot delivery', () => {
     expect(onEdited).toHaveBeenCalledTimes(1);
     expect(mtprotoClient.getPublishedPhotoCaption).toHaveBeenCalledTimes(1);
   });
+
+  const twoEditors = {
+    ...params,
+    sources: [
+      ...params.sources,
+      { ...params.sources[0], sourceId: 'backup-account' },
+    ],
+  };
+
+  it('edits again only the part nobody else changed', async () => {
+    const { service, mtprotoClient } = setup(2);
+    let lost = true;
+    mtprotoClient.getPublishedPhotoCaption.mockImplementation(
+      ({ messageId }: { messageId: string }) => {
+        if (messageId === '43') return remote('Operator changed this part');
+        const result = lost ? withoutEmoji() : remote();
+        lost = false;
+        return result;
+      },
+    );
+    mtprotoClient.editPostText.mockImplementation(
+      ({ messageIds }: { messageIds: string[] }) => ({
+        updatedCount: messageIds.length,
+        unchangedCount: 0,
+      }),
+    );
+
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery({
+        ...twoEditors,
+        messageIds: ['42', '43'],
+        textHtmlParts: [html, html],
+      }),
+    ).rejects.toThrow('did not confirm');
+
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(2);
+    expect(mtprotoClient.editPostText).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        messageIds: ['42'],
+        imageCount: 0,
+        textHtmlParts: [html],
+      }),
+    );
+    expect(logged(warn)).toContainEqual(
+      expect.stringContaining('message 43 changed'),
+    );
+  });
+
+  it('stops at a change made by someone else instead of trying the next account', async () => {
+    const { service, mtprotoClient } = setup();
+    mtprotoClient.getPublishedPhotoCaption.mockResolvedValue(
+      remote('Operator changed the text'),
+    );
+
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery(twoEditors),
+    ).rejects.toThrow('did not confirm');
+
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not repeat the full edit when the next account takes over', async () => {
+    const { service, mtprotoClient } = setup();
+    mtprotoClient.getPublishedPhotoCaption.mockRejectedValueOnce(
+      new Error('AUTH_KEY_DUPLICATED'),
+    );
+
+    await service.restoreCustomEmojiAfterBotDelivery(twoEditors);
+
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+    expect(logged(log)).toEqual([
+      expect.stringContaining('confirmed on post post-1'),
+    ]);
+  });
 });

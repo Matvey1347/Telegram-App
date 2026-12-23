@@ -72,6 +72,7 @@ function premiumEmojiTargets(params: {
     .filter(({ html }) => html.includes('<tg-emoji '))
     .map(({ messageId, html }) => ({
       messageId,
+      html,
       expected: captionSnapshot(
         ...parseTelegramHtml(telegramHtmlToMtprotoHtml(html)),
       ),
@@ -171,7 +172,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
       params.messageIds.length - Math.max(params.imageCount - 1, 0);
     let lastError: unknown;
     let edited = false;
-    for (const premiumEditor of premiumEditors) {
+    editors: for (const premiumEditor of premiumEditors) {
       try {
         const account =
           await this.telegramChannelAccessService.connectedAccount(
@@ -221,7 +222,9 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           if (!edited) await params.onEdited?.();
           edited = true;
         };
-        if (expected) {
+        // After an accepted edit a later account only confirms: repeating the
+        // whole edit could overwrite a change made since.
+        if (expected && !edited) {
           let current = await readCaption();
           if (!current)
             throw new Error('Telegram did not return the acknowledged photo.');
@@ -255,7 +258,7 @@ export class TelegramManagedPostPremiumEmojiRepairService {
             return;
           }
         }
-        await edit();
+        if (!edited) await edit();
         if (params.skipDelayedConfirmation) {
           Logger.log(
             `Premium emoji restored by edit on post ${params.postId}`,
@@ -266,34 +269,49 @@ export class TelegramManagedPostPremiumEmojiRepairService {
         const targets = premiumEmojiTargets(params);
         for (let attempt = 1; attempt <= 2; attempt += 1) {
           await this.waitBeforeConfirmation();
-          const lost: string[] = [];
-          let changed = false;
+          const lost: typeof targets = [];
+          const changed: string[] = [];
           for (const target of targets) {
             const actual = await readMessage(target.messageId, true);
             if (!actual)
               throw new Error('Telegram did not return the edited message.');
             if (keepsPremiumEmoji(actual, target.expected)) continue;
-            lost.push(target.messageId);
             // Someone else's newer edit must not be overwritten.
-            changed ||= !photoCaptionMatches(actual, target.expected, true);
+            if (photoCaptionMatches(actual, target.expected, true))
+              lost.push(target);
+            else changed.push(target.messageId);
           }
-          if (!lost.length) {
+          if (!lost.length && !changed.length) {
             Logger.log(
               `Premium emoji confirmed on post ${params.postId} after edit: message ${targets.map(({ messageId }) => messageId).join(', ')}`,
               TelegramManagedPostPremiumEmojiRepairService.name,
             );
             return;
           }
-          if (changed || attempt === 2) break;
+          if (changed.length)
+            Logger.warn(
+              `Premium emoji repair skipped on post ${params.postId}: message ${changed.join(', ')} changed after the edit`,
+              TelegramManagedPostPremiumEmojiRepairService.name,
+            );
+          lastError = new Error(
+            'Telegram did not confirm every premium emoji repair.',
+          );
+          if (!lost.length) break editors;
+          if (attempt === 2) break;
+          const lostIds = lost.map(({ messageId }) => messageId);
           Logger.warn(
-            `Premium emoji lost on post ${params.postId} after edit: repairing message ${lost.join(', ')} again`,
+            `Premium emoji lost on post ${params.postId} after edit: repairing message ${lostIds.join(', ')} again`,
             TelegramManagedPostPremiumEmojiRepairService.name,
           );
-          await edit();
+          // Only the parts that still read as sent; the others stay untouched.
+          await this.mtprotoClient.editPostText({
+            ...access,
+            messageIds: lostIds,
+            imageCount: 0,
+            publishMode: params.publishMode,
+            textHtmlParts: lost.map(({ html }) => html),
+          });
         }
-        lastError = new Error(
-          'Telegram did not confirm every premium emoji repair.',
-        );
       } catch (error) {
         lastError = error;
       }
