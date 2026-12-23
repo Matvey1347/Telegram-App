@@ -1,3 +1,4 @@
+import { telegramFormattedHtmlToManagedMarkup } from '@api/telegram/shared/markup/telegram-markup';
 import type { readBotAdCreative } from './bot-ads-read';
 
 const placeholder = '{{invite_link}}';
@@ -27,7 +28,11 @@ export function buildPlacementCreative(
       return destination() + suffix;
     });
   const source =
-    creative.text || creative.formattedHtml || creative.plainText || '';
+    creative.text ||
+    (creative.formattedHtml &&
+      telegramFormattedHtmlToManagedMarkup(creative.formattedHtml)) ||
+    creative.plainText ||
+    '';
   let text = '';
   let start = 0;
   for (const match of source.matchAll(protectedMarkup)) {

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { BotAdsService, buildPlacementCreative } from './bot-ads.service';
+import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import { botAdRedirectOrigin, readBotAdCreative } from './bot-ads-read';
 
 function fixture() {
@@ -106,6 +107,18 @@ describe('Bot Ads placements', () => {
       buttonRows: [[{ text: 'Open', url }]],
       imageUrls: creative.imageUrls,
     });
+  });
+
+  it('publishes a formattedHtml-only creative as formatting, not literal tags', () => {
+    const url = 'https://tracking.example/placement';
+    const creative = readBotAdCreative({
+      formattedHtml:
+        "<B >a</B > <ins >b</ins > <strike >c</strike ><br><span class='tg-spoiler'>d</span> <a href='{{invite_link}}'>join</a> 2 &lt; 3\n<pre language=\"js\">x</pre>",
+    });
+    const { text } = buildPlacementCreative(creative, url);
+    expect(telegramMarkupToHtml(text)).toBe(
+      `<b>a</b> <u>b</u> <s>c</s>\n<tg-spoiler>d</tg-spoiler> <a href="${url}">join</a> 2 &lt; 3\n<pre><code class="language-js">x</code></pre>`,
+    );
   });
 
   it('rejects channels outside the owned workspace before creating a placement', async () => {

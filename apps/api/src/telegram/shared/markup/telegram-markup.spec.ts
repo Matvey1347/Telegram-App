@@ -327,6 +327,17 @@ describe('telegramMarkupToHtml', () => {
     expect(telegramHtmlToManagedMarkup(html)).toBe('++a++ ~~b~~ ~~c~~');
   });
 
+  it('keeps ins and strike written with whitespace inside the tag', () => {
+    const [, entities] = HTMLParser.parse(
+      telegramHtmlToMtprotoHtml('<ins >a</ins > <strike\n>b</strike >'),
+    );
+
+    expect(entities.map((entity) => entity.className)).toEqual([
+      'MessageEntityUnderline',
+      'MessageEntityStrike',
+    ]);
+  });
+
   it('lets GramJS parse spoilers as MTProto spoiler entities', () => {
     const [text, entities] = HTMLParser.parse(
       telegramHtmlToMtprotoHtml('<tg-spoiler>hidden text</tg-spoiler>'),

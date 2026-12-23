@@ -371,8 +371,8 @@ export function telegramHtmlToMtprotoHtml(html: string) {
       .replace(/<\/aside>/gi, '</blockquote>')
       .replace(/<cite>([\s\S]*?)<\/cite>/gi, '\n<i>— $1</i>')
       // Bot API accepts <ins> and <strike>, GramJS silently drops both.
-      .replace(/<(\/?)ins>/gi, '<$1u>')
-      .replace(/<(\/?)strike>/gi, '<$1s>')
+      .replace(/<(\/?)ins\s*>/gi, '<$1u>')
+      .replace(/<(\/?)strike\s*>/gi, '<$1s>')
       .replace(/<\/?tg-spoiler>/g, (tag) =>
         tag.startsWith('</') ? '</spoiler>' : '<spoiler>',
       )
@@ -389,6 +389,38 @@ export function telegramHtmlToGramJsAlbumHtml(html: string) {
     /(<a\b[^>]*\bhref=")https:\/\/(?:t\.me|telegram\.me)\/\+([A-Za-z0-9_-]+)(")/gi,
     '$1https://t.me/joinchat/$2$3',
   );
+}
+
+/**
+ * A stored `formattedHtml` passes validation in any tag spelling, while
+ * `telegramHtmlToManagedMarkup` reads only the canonical one. Raw tags left in
+ * managed text would be escaped and published literally.
+ */
+export function telegramFormattedHtmlToManagedMarkup(html: string) {
+  const canonical = html
+    .replace(
+      /<(\/?)([a-z][\w-]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=`]+))?)*)\s*\/?>/gi,
+      (_tag, slash: string, name: string, attributes: string) =>
+        `<${slash}${name.toLowerCase()}${attributes.replace(
+          /\s*=\s*(?:'([^']*)'|([^\s"'<>=`]+))|\s*=\s*(?="")/g,
+          (_value, single?: string, bare?: string) =>
+            single === undefined && bare === undefined
+              ? '='
+              : `="${single ?? bare}"`,
+        )}>`,
+    )
+    .replace(/<br>/g, '\n')
+    .replace(
+      /<span class="(?:tg-)?spoiler">([\s\S]*?)<\/span>/g,
+      '<tg-spoiler>$1</tg-spoiler>',
+    )
+    .replace(
+      /<pre(?: (?:language|lang)="([^"]*)")?>(?!<code)([\s\S]*?)<\/pre>/g,
+      (_match, language: string | undefined, code: string) =>
+        `<pre><code${language ? ` class="language-${language}"` : ''}>${code}</code></pre>`,
+    )
+    .replace(/<pre [^>]*>/g, '<pre>');
+  return telegramHtmlToManagedMarkup(canonical);
 }
 
 /**
