@@ -3,7 +3,7 @@ id: 9550
 title: "Правка поста отвечает 500, пока сохранённые права бота устарели"
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 9550
 depends: [9163]
 links: "Issue #1828"
