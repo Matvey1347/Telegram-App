@@ -90,7 +90,9 @@ export function DateInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   const commit = (next: string) => {
     setValue(next);
     if (props.onChange) {
-      props.onChange({ target: { name: props.name, value: next } } as any);
+      // Consumers read either `target` or `currentTarget`, as with a native input.
+      const target = { name: props.name, value: next };
+      props.onChange({ target, currentTarget: target } as any);
     }
   };
 

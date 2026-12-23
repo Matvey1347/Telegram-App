@@ -201,6 +201,19 @@ describe('internal AI fixed Responses provider (mocked only)', () => {
       instructions: 'Trusted server policy',
     });
   });
+  it('routes requests sharing a constant prefix to one prompt cache', async () => {
+    const provider = new AiProvider(deployment as any, registry);
+    fetchMock.mockImplementation(async (url: string) =>
+      response(url.endsWith('/input_tokens') ? { input_tokens: 30 } : completed));
+    for (const [input, instructions] of [['one', 'Policy'], ['two', 'Policy'], ['one', 'Other policy']])
+      await provider.execute(input, config, undefined, instructions);
+    const keys = fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith('/responses'))
+      .map(([, init]) => (JSON.parse(init.body) as { prompt_cache_key?: string }).prompt_cache_key);
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
   it('requests a directly structured editorial decision and keeps visual review on its own schema', async () => {
     const provider = new AiProvider(deployment as any, registry);
     const category = 'TELEGRAM_POSTING_REVIEW' as const;

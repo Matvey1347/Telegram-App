@@ -98,6 +98,13 @@ allowPattern(
 );
 allowPattern(
   "frontend-polling",
+  "apps/web/src/components/features/operations/ai/ai-subscription-card.tsx",
+  1,
+  "An owner-started ChatGPT sign-in is read every three seconds only while its one-time code waits for approval.",
+  "Stops on approval, failure, cancel, the code's 15-minute expiry or unmount. Replace if a shared server-to-browser event channel appears.",
+);
+allowPattern(
+  "frontend-polling",
   "apps/web/src/providers/workspace-jobs-provider.tsx",
   1,
   "A visible tab reads one unfinished server job of the signed-in user at the pace the server returns: 2 to 5 seconds, or the wait until the next retry.",

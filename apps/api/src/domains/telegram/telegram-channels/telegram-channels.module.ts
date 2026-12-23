@@ -74,6 +74,7 @@ import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.servic
 import { TelegramChannelAdmissionSyncService } from './telegram-channel-admission-sync.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
+import { TelegramChannelCatalogListService } from './telegram-channel-catalog-list.service';
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 import { TelegramChannelBookingReadService } from './telegram-channel-booking-read.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
@@ -277,6 +278,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelPerformanceHistoryService,
     TelegramChannelPeriodComparisonReadService,
     TelegramChannelCatalogService,
+    TelegramChannelCatalogListService,
     TelegramChannelLifecycleService,
     TelegramManagedPostGroupPresentationService,
     TelegramPostGroupsService,

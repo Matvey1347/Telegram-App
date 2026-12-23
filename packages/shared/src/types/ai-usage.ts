@@ -49,6 +49,8 @@ export type AiUsageDashboard = {
   byFeature: Array<{ category: AiCategory | "FINANCE_BOT" } & AiUsageTotals>;
   byModel: Array<{ model: string; provider: AiProvider } & AiUsageTotals>;
   byProduct?: Array<{ product: "CHANNELS" | "FINANCE_BOT" | "OTHER"; requests: number; knownCost: string; unpricedRequests: number }>;
+  /** "chatgpt" cost is an API-tariff equivalent covered by the subscription, not money charged. */
+  byProvider?: Array<{ provider: AiProvider; requests: number; knownCost: string; unpricedRequests: number }>;
   byExecution?: Array<{ source: "LOCAL" | "PRODUCTION"; requests: number; knownCost: string }>;
   /** Includes channel AI usage recorded before channel attribution was available. */
   byPostingMode?: AiPostingUsage[];

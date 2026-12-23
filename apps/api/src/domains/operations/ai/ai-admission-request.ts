@@ -20,6 +20,8 @@ export type AiExecutionRequest = {
   revisionDraft?: boolean;
   postingDraft?: boolean;
   postingReview?: boolean;
+  /** Text classification or judgement: runs on the cheap model. */
+  simple?: boolean;
   postcardReview?: boolean;
   postingImageSearch?: { domain?: string };
   postingImageSize?: '1024x1024' | '1024x1536' | '1536x1024';
@@ -35,12 +37,15 @@ export type AiExecutionRequest = {
     publicationIndex?: number;
     attempt?: number;
     postingMode: AiPostingMode;
+    /** Channel budgets are not enforced: the workspace month is the only money limit. */
     dailyBudget?: string | null;
     monthlyBudget?: string | null;
   };
   /** Opt-in bounded result persistence for explicitly supported business categories. */
   durableVersion?: string;
   signal?: AbortSignal;
+  /** Called every minute while the request waits for the subscription; a rejection ends the wait. */
+  heartbeat?: () => Promise<unknown>;
   /** Server-only authorization performed within the admission transaction. */
   admissionGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
 };

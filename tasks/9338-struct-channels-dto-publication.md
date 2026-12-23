@@ -3,7 +3,7 @@ id: 9338
 title: DTO каналов: publication.dto (scheduling) (STRUCT-14)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 12090
 depends: [9291]
 links: docs/audits/2026-12-20-structure.md STRUCT-14
