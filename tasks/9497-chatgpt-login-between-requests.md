@@ -3,7 +3,7 @@ id: 9497
 title: "Вход в ChatGPT: код пропадал сразу после выдачи"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9497
 depends: [9493]
 links: ""
