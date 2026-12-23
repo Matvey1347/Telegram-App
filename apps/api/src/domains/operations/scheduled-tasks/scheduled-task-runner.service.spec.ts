@@ -72,7 +72,6 @@ describe('ScheduledTaskRunnerService', () => {
       scheduledTaskRun: {
         findUnique: jest.fn().mockResolvedValue(options.existingRun ?? null),
         create: jest.fn().mockResolvedValue(running),
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         update: jest.fn().mockImplementation(({ data }) => {
           if (data.status) events.push(`persist:${data.status}`);
           return Promise.resolve({ ...running, ...data });
@@ -80,7 +79,10 @@ describe('ScheduledTaskRunnerService', () => {
       },
     };
     Object.assign(prisma, {
-      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+      $transaction: jest.fn(
+        (work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) =>
+          typeof work === 'function' ? work(prisma) : Promise.all(work),
+      ),
     });
     const locks = {
       acquire: jest.fn().mockResolvedValue(true),

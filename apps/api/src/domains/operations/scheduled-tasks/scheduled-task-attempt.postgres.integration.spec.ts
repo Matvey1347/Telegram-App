@@ -78,20 +78,23 @@ integration('Scheduled task attempts with real PostgreSQL', () => {
     db.scheduledTaskRun.findMany({ where: { workspaceId } });
 
   /** One executor process, paused inside the task until the test settles it. */
-  async function start(beforeRunRead?: () => Promise<void>) {
+  async function start(afterClaim?: () => Promise<unknown>) {
     const entered = deferred<void>();
     const result = deferred<ScheduledTaskExecutionResult>();
     const notify = jest.fn().mockResolvedValue(undefined);
-    const client = db.$extends({
-      query: {
-        scheduledTaskRun: {
-          async findUnique({ args, query }) {
-            await beforeRunRead?.();
-            return query(args);
-          },
-        },
+    // Lets a test stall this executor right after its claim has committed.
+    let stall = afterClaim;
+    const client = {
+      scheduledTaskConfig: db.scheduledTaskConfig,
+      scheduledTaskRun: db.scheduledTaskRun,
+      $transaction: async (work: never) => {
+        const committed: unknown = await db.$transaction(work);
+        const pause = stall;
+        stall = undefined;
+        await pause?.();
+        return committed;
       },
-    });
+    };
     const runner = new ScheduledTaskRunnerService(
       client as never,
       new ScheduledTaskLockService(db as never),
@@ -179,6 +182,22 @@ integration('Scheduled task attempts with real PostgreSQL', () => {
       a.result.resolve({ summary: 'stale success' });
       await expect(a.done).resolves.toBeNull();
     });
+    b.result.resolve({ summary: 'owner' });
+
+    await expect(b.done).resolves.toMatchObject({ resultSummary: 'owner' });
+    expect(a.notify).not.toHaveBeenCalled();
+  });
+
+  it('keeps an executor stalled after its claim out of the next attempt', async () => {
+    let successor: Attempt | undefined;
+    const a = await start(async () => {
+      await loseLease();
+      successor = await start();
+    });
+    const b = successor!;
+
+    a.result.resolve({ summary: 'stale success' });
+    await expect(a.done).resolves.toBeNull();
     b.result.resolve({ summary: 'owner' });
 
     await expect(b.done).resolves.toMatchObject({ resultSummary: 'owner' });

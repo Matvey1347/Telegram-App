@@ -41,64 +41,12 @@ export class ScheduledTaskRunnerService {
     const acquired = await this.acquireLock(definition, config);
     if (!acquired) return null;
     try {
-      const claimTime = new Date();
-      const [claimed] = await this.prisma.$transaction([
-        this.prisma.scheduledTaskConfig.updateMany({
-          where: {
-            id: config.id,
-            updatedAt: config.updatedAt,
-            enabled: true,
-            nextScheduledRunAt: scheduledFor,
-            OR: [
-              { scheduledClaimExpiresAt: null },
-              { scheduledClaimExpiresAt: { lt: claimTime } },
-            ],
-          },
-          data: {
-            scheduledClaimOwner: this.ownerId,
-            scheduledClaimExpiresAt: new Date(
-              claimTime.getTime() + CLAIM_TTL_MS,
-            ),
-          },
-        }),
-        // The claim moves the attempt token at once, so the previous executor
-        // cannot record anything after this commit.
-        this.prisma.scheduledTaskRun.updateMany({
-          where: {
-            scheduledTaskConfigId: config.id,
-            scheduledFor,
-            status: 'RUNNING',
-            scheduledTaskConfig: { is: { scheduledClaimOwner: this.ownerId } },
-          },
-          data: { startedAt: new Date() },
-        }),
-      ]);
-      if (claimed.count !== 1) return null;
-
-      const existing = await this.prisma.scheduledTaskRun.findUnique({
-        where: {
-          scheduledTaskConfigId_scheduledFor: {
-            scheduledTaskConfigId: config.id,
-            scheduledFor,
-          },
-        },
-      });
-      if (existing && existing.status !== 'RUNNING') {
+      const run = await this.claimAttempt(definition, config, scheduledFor);
+      if (!run) return null;
+      if (run.status !== 'RUNNING') {
         await this.advanceOccurrence(definition, config, scheduledFor);
-        return toRunSummary(existing);
+        return toRunSummary(run);
       }
-      const run =
-        existing ??
-        (await this.prisma.scheduledTaskRun.create({
-          data: {
-            taskKey: definition.key,
-            workspaceId: config.workspaceId,
-            scheduledTaskConfigId: config.id,
-            scheduledFor,
-            trigger: 'SCHEDULE',
-            status: 'RUNNING',
-          },
-        }));
       return await this.executeClaimed(definition, config, run, scheduledFor);
     } catch (error) {
       // The claim must not outlive a failed run (closed pool, lost write):
@@ -108,6 +56,64 @@ export class ScheduledTaskRunnerService {
     } finally {
       await this.locks.release(config.lockKey, this.ownerId).catch(() => {});
     }
+  }
+
+  /**
+   * Claims the occurrence and its run attempt in one commit, so an executor
+   * never holds, or picks up later, an attempt that belongs to another claim.
+   * Lock order is config, then run, the same as on completion.
+   */
+  private claimAttempt(
+    definition: ScheduledTaskDefinition,
+    config: ScheduledConfig,
+    scheduledFor: Date,
+  ) {
+    const claimTime = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.scheduledTaskConfig.updateMany({
+        where: {
+          id: config.id,
+          updatedAt: config.updatedAt,
+          enabled: true,
+          nextScheduledRunAt: scheduledFor,
+          OR: [
+            { scheduledClaimExpiresAt: null },
+            { scheduledClaimExpiresAt: { lt: claimTime } },
+          ],
+        },
+        data: {
+          scheduledClaimOwner: this.ownerId,
+          scheduledClaimExpiresAt: new Date(claimTime.getTime() + CLAIM_TTL_MS),
+        },
+      });
+      if (claimed.count !== 1) return null;
+      const existing = await tx.scheduledTaskRun.findUnique({
+        where: {
+          scheduledTaskConfigId_scheduledFor: {
+            scheduledTaskConfigId: config.id,
+            scheduledFor,
+          },
+        },
+      });
+      if (!existing) {
+        return tx.scheduledTaskRun.create({
+          data: {
+            taskKey: definition.key,
+            workspaceId: config.workspaceId,
+            scheduledTaskConfigId: config.id,
+            scheduledFor,
+            trigger: 'SCHEDULE',
+            status: 'RUNNING',
+          },
+        });
+      }
+      if (existing.status !== 'RUNNING') return existing;
+      // Fails if the previous attempt has just finished: the claim rolls back.
+      return tx.scheduledTaskRun.update({
+        where: { id: existing.id, status: 'RUNNING' },
+        data: { startedAt: new Date(), finishedAt: null, error: null },
+      });
+    });
   }
 
   private async releaseClaim(configId: string) {
