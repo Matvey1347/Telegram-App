@@ -395,6 +395,13 @@ export class TelegramManagedPostEditTransportService {
       try {
         await this.botApiClient.call(token, method, {
           chat_id: chatId,
+          // Telegram drops the keyboard when an edit omits it. The sender's
+          // keyboard is set again after the text; another bot sends it along.
+          ...(otherBot &&
+            buttonRows.length > 0 &&
+            body.message_id === Number(effectiveMessageIds.at(-1)) && {
+              reply_markup: toTelegramBotInlineKeyboard(buttonRows),
+            }),
           ...body,
         });
       } catch (error) {
