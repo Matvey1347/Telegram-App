@@ -145,3 +145,16 @@ it("keeps failed assignments available for retry after a partial failure", async
   fireEvent.click(screen.getByText("Schedule"));
   await waitFor(() => expect(mocks.schedule).toHaveBeenCalledTimes(2));
 });
+
+it("keeps the import body inside the phone-width modal instead of letting its grid column overflow", () => {
+  render(
+    <TestI18nProvider>
+      <Harness />
+    </TestI18nProvider>,
+  );
+  const column = screen.getByText("Schedule").closest(".space-y-4");
+  const grid = column?.parentElement;
+  expect(grid?.className).toContain("grid-cols-1");
+  expect(grid?.className).toContain("min-w-0");
+  expect(column?.className).toContain("min-w-0");
+});
