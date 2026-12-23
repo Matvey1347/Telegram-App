@@ -145,6 +145,10 @@ html[data-design="v2"][data-theme="light"] {
 }
 
 html[data-design="v2"] body { letter-spacing: -0.011em; }
+/* The installed iPhone app draws a white clock over the page: give it a dark strip on the white theme. */
+html[data-design="v2"][data-theme="light"] body::before {
+  content: ""; position: fixed; inset: 0 0 auto; z-index: 46; height: env(safe-area-inset-top); background: #123d28; pointer-events: none;
+}
 html[data-design="v2"] :is(.telegram-preview-wallpaper, .telegram-preview-text) { letter-spacing: 0; }
 html[data-design="v2"] main { background-color: var(--nx-paper); }
 

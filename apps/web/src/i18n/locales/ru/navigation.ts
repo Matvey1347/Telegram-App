@@ -81,6 +81,7 @@ const navigation = {
   "navigation.create.expense": "Расход",
   "navigation.create.income": "Доход",
   "navigation.create.transfer": "Перевод",
+  "navigation.oldDesign": "Открыть старый дизайн",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default navigation;

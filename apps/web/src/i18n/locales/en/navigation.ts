@@ -81,6 +81,7 @@ const navigation = {
   "navigation.create.expense": "Expense",
   "navigation.create.income": "Income",
   "navigation.create.transfer": "Transfer",
+  "navigation.oldDesign": "Open the old design",
 } as const satisfies TranslationCatalog;
 
 export default navigation;

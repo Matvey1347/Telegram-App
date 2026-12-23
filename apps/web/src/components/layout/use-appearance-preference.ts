@@ -10,13 +10,13 @@ import { useAppearance } from "@/providers/appearance-provider";
 
 /** The account is the source of truth; the cookie only paints the first frame. */
 export function useAccountAppearanceSync(account: AccountShell | undefined) {
-  const { setAppearance } = useAppearance();
+  const { syncAppearance } = useAppearance();
   const queryClient = useQueryClient();
   const saved = account?.appearance;
   const loaded = Boolean(account);
-  const apply = useRef(setAppearance);
+  const apply = useRef(syncAppearance);
   useEffect(() => {
-    apply.current = setAppearance;
+    apply.current = syncAppearance;
   });
   // Runs only when the account value changes, so it never fights a choice being made.
   useEffect(() => {

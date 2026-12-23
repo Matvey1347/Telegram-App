@@ -563,13 +563,15 @@ describe("PromoFormModal", () => {
     expect(
       screen.getByText(/Waiting for your forwarded post/),
     ).toBeInTheDocument();
-    window.dispatchEvent(new Event("focus"));
-    await waitFor(() =>
+    // The hook listens for focus only after its effect has run; a single early event would be
+    // lost and leave the 1 s poll racing the 1 s waitFor limit.
+    await waitFor(() => {
+      window.dispatchEvent(new Event("focus"));
       expect(mocks.createEmoji).toHaveBeenCalledWith({
         emoji: "🔷",
         name: expect.any(String),
-      }),
-    );
+      });
+    });
     expect(await screen.findByTestId("promo-emoji-picker")).toHaveTextContent(
       "emoji-icon",
     );
