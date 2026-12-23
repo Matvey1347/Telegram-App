@@ -91,15 +91,30 @@ export class AiGateway {
   ): Promise<AiGatewayResult> {
     await this.authorize(request);
     const arrivedToday = request.operationId.startsWith(today());
+    return this.waitOutRateLimit(request, beforeDispatch, () =>
+      this.dispatch(request, arrivedToday, beforeDispatch, fenceDispatch));
+  }
+  private async dispatch(
+    request: AiExecutionRequest,
+    arrivedToday: boolean,
+    beforeDispatch?: () => Promise<void>,
+    fenceDispatch?: AiProviderDispatch,
+  ): Promise<AiGatewayResult> {
     const route = await this.subscription?.route(request);
-    if (!route) return this.run(request, beforeDispatch, fenceDispatch);
+    if (!route) {
+      // Only a wait for the rate limit can carry a request of today past midnight.
+      const operationId = arrivedToday && !request.operationId.startsWith(today())
+        ? await this.settledId(request, request.operationId, arrivedToday)
+        : request.operationId;
+      return this.attempt({ ...request, operationId }, beforeDispatch, fenceDispatch);
+    }
     // The run can be stopped at any moment of a long wait, so it is asked again right before each send.
     const stillWanted = async () => {
       await beforeDispatch?.();
       await request.heartbeat?.();
     };
     const outcome = await this.subscription!.withTurn(route, request, async (turn) =>
-      this.run({ ...request, operationId: await this.settledId(request, request.operationId, arrivedToday) }, stillWanted, fenceDispatch, { turn }),
+      this.attempt({ ...request, operationId: await this.settledId(request, request.operationId, arrivedToday) }, stillWanted, fenceDispatch, { turn }),
     );
     const failed = outcome.replayed
       ? outcome.operation.status === 'FAILED'
@@ -107,7 +122,7 @@ export class AiGateway {
     if (!failed || !route.fallbackToApi || request.signal?.aborted) return outcome;
     // The failed attempt stays in the ledger. The API operation has an id derived from it,
     // so a repeated request finds the same API operation instead of paying again.
-    return this.run(
+    return this.attempt(
       { ...request, operationId: await this.settledId(request, fallbackOperationId(request.operationId), arrivedToday) },
       stillWanted,
       fenceDispatch,
@@ -123,12 +138,16 @@ export class AiGateway {
     return existing ?? (arrivedToday ? onDay(today()) : operationId);
   }
   /** Background posting waits out the rate limit: refusing would leave its slot without a post.
-   * The refusal comes from admission, so nothing was reserved or sent yet. */
-  private async run(...args: Parameters<AiGateway['attempt']>): Promise<AiGatewayResult> {
-    const [request, beforeDispatch] = args;
+   * The refusal comes from admission, so nothing was reserved or sent yet. The wait holds neither
+   * capacity nor the subscription account turn, which other workspaces may be queued for. */
+  private async waitOutRateLimit(
+    request: AiExecutionRequest,
+    beforeDispatch: (() => Promise<void>) | undefined,
+    send: () => Promise<AiGatewayResult>,
+  ): Promise<AiGatewayResult> {
     for (let waited = 0; ; waited += RATE_LIMIT_RETRY_MS) {
       try {
-        return await this.attempt(...args);
+        return await send();
       } catch (error) {
         if (
           !(error instanceof Error && error.message === AI_RATE_LIMITED) ||
@@ -138,6 +157,7 @@ export class AiGateway {
           throw error;
         await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_RETRY_MS));
         await beforeDispatch?.();
+        await request.heartbeat?.();
       }
     }
   }

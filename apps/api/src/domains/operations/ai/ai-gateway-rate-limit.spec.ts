@@ -24,7 +24,7 @@ function gateway(refusals: number) {
 }
 
 describe('AiGateway rate limit', () => {
-  beforeEach(() => jest.useFakeTimers());
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-23T12:00:00Z') }));
   afterEach(() => jest.useRealTimers());
 
   it('waits and repeats a background posting request instead of losing the slot', async () => {
@@ -49,5 +49,59 @@ describe('AiGateway rate limit', () => {
     const { service, admit } = gateway(Infinity);
     await expect(service.execute(request('MANUAL'))).rejects.toMatchObject({ status: 429 });
     expect(admit).toHaveBeenCalledTimes(1);
+  });
+  it('moves a waiting request to the new UTC day, so admission still accepts its id', async () => {
+    jest.setSystemTime(new Date('2026-12-23T23:59:57Z'));
+    const ids: string[] = [];
+    const admit = jest.fn((incoming: AiExecutionRequest) => {
+      ids.push(incoming.operationId);
+      return Promise.reject(ids.length > 1 ? reached : refusal());
+    });
+    const service = new AiGateway(
+      { require: jest.fn().mockResolvedValue({ workspaceId: 'w' }) } as never,
+      { admit, existingId: jest.fn().mockResolvedValue(null) } as never,
+      { acquire: () => jest.fn() } as never,
+      {} as never,
+      {} as never,
+      { resolve: jest.fn().mockResolvedValue({}) } as never,
+    );
+    const outcome = expect(service.execute(request('AUTOMATIC'))).rejects.toBe(reached);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await outcome;
+    expect(ids).toEqual(['2026-12-23:x', '2026-12-24:x']);
+  });
+  it('waits without holding the subscription account turn', async () => {
+    let held = false;
+    const heldWhileWaiting: boolean[] = [];
+    const subscription = {
+      route: jest.fn().mockResolvedValue({ account: 'a', fallbackToApi: false }),
+      withTurn: jest.fn(async (_route: unknown, _request: unknown, work: (turn: unknown) => Promise<unknown>) => {
+        held = true;
+        try {
+          return await work({ ready: true });
+        } finally {
+          held = false;
+        }
+      }),
+    };
+    let calls = 0;
+    const admit = jest.fn(() => Promise.reject(++calls > 2 ? reached : refusal()));
+    const service = new AiGateway(
+      { require: jest.fn().mockResolvedValue({ workspaceId: 'w' }) } as never,
+      { admit, existingId: jest.fn().mockResolvedValue(null) } as never,
+      { acquire: () => jest.fn() } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      subscription as never,
+    );
+    const heartbeat = jest.fn(async () => { heldWhileWaiting.push(held); });
+    const outcome = expect(
+      service.execute({ ...request('AUTOMATIC'), category: 'TELEGRAM_POSTING_TEXT', input: 'x', heartbeat }),
+    ).rejects.toBe(reached);
+    await jest.advanceTimersByTimeAsync(10_000);
+    await outcome;
+    expect(subscription.withTurn).toHaveBeenCalledTimes(3);
+    expect(heldWhileWaiting).toEqual([false, false]);
   });
 });
