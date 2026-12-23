@@ -206,10 +206,10 @@ export async function readDashboardCalendar(
         postTitle: title,
       });
     const publishing = post?.status === 'PUBLISHING';
+    const scheduled = ad.status === 'SCHEDULED' || post?.status === 'SCHEDULED';
     if (
       published ||
-      ((publishing || ad.status === 'SCHEDULED') &&
-        !missing(post?.telegramRemoteStatus))
+      ((publishing || scheduled) && !missing(post?.telegramRemoteStatus))
     )
       publications.push({
         id: ad.id,

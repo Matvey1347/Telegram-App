@@ -407,3 +407,43 @@ it('uses linked Telegram history when a missing managed post has no publication 
     30,
   );
 });
+
+it.each([
+  ['SCHEDULED', 30, 'TOP_SHORT'],
+  ['MISSING', 120, null],
+] as const)(
+  'checks a reserved ad with a %s linked schedule before later content',
+  async (telegramRemoteStatus, minutes, reason) => {
+    jest.setSystemTime(start);
+    const reserved = {
+      ...ad,
+      id: 'reserved',
+      status: 'RESERVED',
+      publishedAt: null,
+      scheduledAt: next,
+      managedPostId: scheduledPost.id,
+    };
+    const result = await read({
+      range,
+      ads: [ad, reserved],
+      posts: [
+        { ...scheduledPost, status: 'SCHEDULED', telegramRemoteStatus },
+        {
+          ...scheduledPost,
+          id: 'content',
+          status: 'SCHEDULED',
+          scheduledAt: after(120),
+        },
+      ],
+    });
+    expect(result.placements[0]).toMatchObject({
+      actualTopMinutes: null,
+      projectedTopMinutes: minutes,
+      violation: reason !== null,
+      reason,
+    });
+    expect(result.publications.map((p) => p.id)).toEqual(
+      reason ? ['ad', 'reserved'] : ['ad'],
+    );
+  },
+);
