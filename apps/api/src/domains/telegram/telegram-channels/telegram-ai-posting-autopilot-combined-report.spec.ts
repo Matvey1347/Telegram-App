@@ -24,9 +24,12 @@ function memoryReportStore() {
     (!where.runId || row.runId === where.runId) &&
     (!where.stage || row.stage === where.stage) &&
     (!where.status || row.status === where.status) &&
+    (!where.metadata || row.metadata?.[where.metadata.path[0]] === where.metadata.equals) &&
     (!where.id || where.id.in.includes(row.id)) &&
     (!where.startedAt || row.startedAt <= where.startedAt.lte) &&
     (!where.createdAt || row.createdAt >= where.createdAt.gte) &&
+    (!where.run || (runs.get(row.runId)!.workspaceId === where.run.workspaceId &&
+      runs.get(row.runId)!.telegramChannelId === where.run.telegramChannelId)) &&
     (!where.OR || where.OR.some((one: object) => matches(row, one)));
   const select = (where: Record<string, any>) =>
     stages
@@ -288,7 +291,8 @@ describe('AI Posting Autopilot combined report through the system task', () => {
       return value;
     });
     await runTask();
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    // Two lease releases and the two report claims.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(4);
     expect(inside).toContain('PENDING');
   });
 
@@ -375,5 +379,100 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     const sizes = emit.mock.calls.map(([, items]) => items.length).sort();
     expect(sendId).toEqual(expect.any(String));
     expect(sizes).toEqual([1, 2]);
+  });
+
+  it('sends one summed report once a top-up is full, not one per run', async () => {
+    const runs = [
+      { ...result('FULL'), generated: 2, scheduled: 1, topUpPending: true, costs: { text: '0.05' } },
+      { ...result('FULL'), generated: 3, scheduled: 2, topUpPending: false, costs: { text: '0.07' } },
+    ];
+    const { prisma, store } = setup(async () => runs[0], ['first']);
+    const emit = jest.fn().mockResolvedValue(true);
+    const outbox = new AutopilotReportOutbox(
+      prisma as never,
+      { emitCombinedRunSummary: emit } as never,
+    );
+    // Each run of the same channel leaves its own finished REPORT stage.
+    const finishRun = async (id: string, summary: object) => {
+      store.createRun({
+        workspaceId: 'ws', telegramChannelId: id,
+        stages: { create: { stage: 'REPORT', status: 'PENDING', metadata: { batchId: id } } },
+      });
+      await store.updateRun({ where: { id: `run-${id}` }, data: { telegramChannelId: 'first', summary } });
+      await outbox.flush();
+    };
+    await finishRun('first', runs[0]);
+    expect(emit).not.toHaveBeenCalled();
+    await finishRun('second', runs[1]);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 5, scheduled: 3, costs: { text: '0.12' } });
+    expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
+  });
+
+  it('does not hold a report that needs the owner', async () => {
+    const { runTask, notify } = setup(
+      async () => ({ ...result('FULL'), topUpPending: true, errors: ['AI_BUDGET_OR_QUOTA'] }),
+      ['first'],
+    );
+    await runTask();
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  const finished = (store: ReturnType<typeof memoryReportStore>, id: string, summary: object) => {
+    store.createRun({
+      workspaceId: 'ws', telegramChannelId: id,
+      stages: { create: { stage: 'REPORT', status: 'PENDING', metadata: { batchId: id } } },
+    });
+    return store.updateRun({ where: { id: `run-${id}` }, data: { telegramChannelId: 'first', summary } });
+  };
+
+  it('counts held runs in one report only and resends the same totals', async () => {
+    const { prisma, store } = setup(async () => result('FULL'), ['first']);
+    const emit = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const outbox = new AutopilotReportOutbox(prisma as never, { emitCombinedRunSummary: emit } as never);
+    await finished(store, 'held', { ...result('FULL'), generated: 2, topUpPending: true });
+    await outbox.flush();
+    await finished(store, 'one', result('FULL'));
+    await outbox.flush(); // fails and backs off
+    await finished(store, 'two', result('FULL'));
+    await outbox.flush();
+    clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    await outbox.flush();
+    expect(emit.mock.calls.map(([, items]) => items[0].result.generated)).toEqual([3, 1, 3]);
+    expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
+  });
+
+  it('reports held runs when a later run fails, a rate limit does not', async () => {
+    const { prisma, store } = setup(async () => result('FULL'), ['first']);
+    const emit = jest.fn().mockResolvedValue(true);
+    const outbox = new AutopilotReportOutbox(prisma as never, { emitCombinedRunSummary: emit } as never);
+    await finished(store, 'held', {
+      ...result('FULL'), topUpPending: true, errors: ['AI_BUDGET_OR_QUOTA'], nextCheckHours: 0.25,
+    });
+    await outbox.flush();
+    expect(emit).not.toHaveBeenCalled();
+    await outbox.release('ws', 'first');
+    await outbox.flush();
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a slot that could not be scheduled at once', async () => {
+    const { runTask, notify } = setup(
+      async () => ({ ...result('FULL'), topUpPending: true, schedulingErrorCount: 1, errors: ['AI_API_UNAVAILABLE'] }),
+      ['first'],
+    );
+    await runTask();
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports held drafts when the run that ends the top-up saved nothing', async () => {
+    const { prisma, store } = setup(async () => result('FULL'), ['first']);
+    const emit = jest.fn().mockResolvedValue(true);
+    const outbox = new AutopilotReportOutbox(prisma as never, { emitCombinedRunSummary: emit } as never);
+    await finished(store, 'held', { ...result('FULL'), generated: 2, topUpPending: true });
+    await outbox.flush();
+    await finished(store, 'last', { ...result('FULL'), generated: 0 });
+    await outbox.flush();
+    expect(emit.mock.calls[0][1][0].result.generated).toBe(2);
   });
 });

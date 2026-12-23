@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { AUTOPILOT_LEASE_MS } from './telegram-ai-posting-autopilot-policy';
 import type {
   RunNotificationSummary,
   TelegramAiPostingAutopilotNotificationService,
 } from './telegram-ai-posting-autopilot-notification.service';
+import {
+  holdsTopUpReport,
+  mergeRunSummaries,
+} from './telegram-ai-posting-autopilot-report-rollup';
 
 /** How long finished channels wait for a slow one before their report goes out. */
 export const REPORT_WAIT_MS = 15 * 60_000;
@@ -13,7 +18,7 @@ const CLAIM_MS = 5 * 60_000;
 const MAX_RETRY_DELAY_MS = 60 * 60_000;
 export const REPORT_STAGE = 'REPORT';
 
-type ReportMeta = { batchId?: string; sendId?: string };
+type ReportMeta = { batchId?: string; sendId?: string; release?: boolean };
 
 /** Created with the run, so the batch knows which channels are still working. */
 export function waitingReportStage(batchId: string) {
@@ -85,6 +90,71 @@ export class AutopilotReportOutbox {
     for (const group of groups.values()) await this.deliver(group);
   }
 
+  /**
+   * A run that failed outright saves no result, so its channel's held runs are
+   * reported now rather than waiting for a successful run.
+   */
+  async release(workspaceId: string, telegramChannelId: string) {
+    const held = await this.reportStages(
+      { workspaceId, telegramChannelId },
+      { status: 'DEFERRED' },
+    );
+    const last = held.at(-1);
+    if (!last) return;
+    await this.prisma.telegramAiPostingAutopilotStage.updateMany({
+      where: { id: { in: [last.id] }, status: 'DEFERRED' },
+      data: {
+        status: 'PENDING',
+        startedAt: new Date(),
+        metadata: { batchId: randomUUID(), release: true },
+      },
+    });
+  }
+
+  private reportStages(
+    run: { workspaceId: string; telegramChannelId: string },
+    where: Prisma.TelegramAiPostingAutopilotStageWhereInput,
+  ) {
+    return this.prisma.telegramAiPostingAutopilotStage.findMany({
+      // Only these two fields: a row's run also carries its summary.
+      where: {
+        ...where,
+        stage: REPORT_STAGE,
+        run: { workspaceId: run.workspaceId, telegramChannelId: run.telegramChannelId },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 500,
+      select: { id: true, createdAt: true, run: { select: { summary: true } } },
+    });
+  }
+
+  /** Stores unfinished top-ups for the final report; returns the rows due now. */
+  private async holdTopUps<
+    Row extends {
+      id: string;
+      createdAt: Date;
+      metadata: unknown;
+      run: { workspaceId: string; telegramChannelId: string; summary: unknown };
+    },
+  >(rows: Row[]) {
+    const due: Row[] = [];
+    for (const row of rows) {
+      const [oldest] = await this.reportStages(row.run, { status: 'DEFERRED' });
+      if (
+        (row.metadata as ReportMeta | null)?.release ||
+        !holdsTopUpReport(row.run.summary as RunNotificationSummary, (oldest ?? row).createdAt)
+      ) {
+        due.push(row);
+        continue;
+      }
+      await this.prisma.telegramAiPostingAutopilotStage.updateMany({
+        where: { id: { in: [row.id] }, status: 'PENDING' },
+        data: { status: 'DEFERRED' },
+      });
+    }
+    return due;
+  }
+
   private async deliver(
     group: {
       id: string;
@@ -102,19 +172,21 @@ export class AutopilotReportOutbox {
     }[],
   ) {
     const now = Date.now();
-    const ready = group.filter((row) => row.status === 'PENDING');
+    let ready = group.filter((row) => row.status === 'PENDING');
+    const waiting = ready.length < group.length;
     // Nothing finished yet, or the report is claimed or backing off.
     if (!ready.length || ready.some((row) => +row.startedAt > now)) return;
-    const items = ready.map(({ runId, run }) => ({
-      channelId: run.telegramChannelId,
-      runId,
-      result: run.summary as RunNotificationSummary,
-    }));
-    const reportable = items.some(
-      ({ result }) => result.generated || result.errors.length,
-    );
     const meta = ready[0].metadata as ReportMeta | null;
-    if (ready.length < group.length && !meta?.sendId) {
+    // A frozen group (sendId) is being resent and is never held again.
+    if (!meta?.sendId) {
+      ready = await this.holdTopUps(ready);
+      if (!ready.length) return;
+    }
+    const reportable = ready.some(({ run }) => {
+      const result = run.summary as RunNotificationSummary;
+      return result.generated || result.errors.length;
+    });
+    if (waiting && !meta?.sendId) {
       const age = now - +ready[0].createdAt;
       if (age < (reportable ? REPORT_WAIT_MS : AUTOPILOT_LEASE_MS)) return;
     }
@@ -122,24 +194,69 @@ export class AutopilotReportOutbox {
     // The claim also freezes the group, so a resend repeats the same report.
     const sendId = meta?.sendId ?? randomUUID();
     const ids = ready.map(({ id }) => id);
-    const claim = await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-      where: {
-        id: { in: ids },
-        status: 'PENDING',
-        startedAt: { lte: new Date(now) },
-      },
-      data: {
-        startedAt: new Date(now + CLAIM_MS),
-        metadata: { batchId: meta?.batchId, sendId },
-      },
+    // Earlier runs join the group once, in the claim's transaction: no other
+    // report can take them, and a resend adds up exactly the same runs.
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.telegramAiPostingAutopilotStage.updateMany({
+        where: {
+          id: { in: ids },
+          status: 'PENDING',
+          startedAt: { lte: new Date(now) },
+        },
+        data: {
+          startedAt: new Date(now + CLAIM_MS),
+          metadata: { batchId: meta?.batchId, sendId },
+        },
+      });
+      if (claim.count !== ids.length) return false;
+      if (!meta?.sendId)
+        for (const { run } of ready)
+          await tx.telegramAiPostingAutopilotStage.updateMany({
+            where: {
+              stage: REPORT_STAGE,
+              status: 'DEFERRED',
+              run: { workspaceId: run.workspaceId, telegramChannelId: run.telegramChannelId },
+            },
+            data: { status: 'ATTACHED', metadata: { sendId } },
+          });
+      return true;
     });
-    if (claim.count !== ids.length) return;
+    if (!claimed) return;
+    const items: { channelId: string; runId: string; result: RunNotificationSummary }[] = [];
+    for (const row of ready) {
+      const channel = {
+        workspaceId: row.run.workspaceId,
+        telegramChannelId: row.run.telegramChannelId,
+      };
+      const earlier = await this.reportStages(channel, {
+        status: 'ATTACHED',
+        metadata: { path: ['sendId'], equals: sendId },
+      });
+      items.push({
+        channelId: channel.telegramChannelId,
+        runId: row.runId,
+        result: mergeRunSummaries([
+          ...earlier.map(({ run }) => run.summary as RunNotificationSummary),
+          row.run.summary as RunNotificationSummary,
+        ]),
+      });
+    }
+    // Held runs count too: the run that ends a top-up may have saved nothing itself.
     const sent =
-      !reportable ||
+      !items.some(({ result }) => result.generated || result.errors.length) ||
       (await this.notifications.emitCombinedRunSummary(
         ready[0].run.workspaceId,
         items,
       )) !== false;
+    if (sent)
+      await this.prisma.telegramAiPostingAutopilotStage.updateMany({
+        where: {
+          stage: REPORT_STAGE,
+          status: 'ATTACHED',
+          metadata: { path: ['sendId'], equals: sendId },
+        },
+        data: { status: 'COMPLETED', completedAt: new Date() },
+      });
     const attempt = ready[0].attempt;
     await this.prisma.telegramAiPostingAutopilotStage.updateMany({
       where: { id: { in: ids } },

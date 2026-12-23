@@ -774,9 +774,22 @@ describe('AI Posting Autopilot channel execution', () => {
 
     const result = await service.run('workspace', 'channel', 'run', 'worker');
     expect(generator.generate.mock.calls.map((args) => args.slice(2))).toEqual([
-      [10, 'AUTOMATIC', 'run'], [10, 'AUTOMATIC', 'run'],
+      // One batch with saved drafts, then three empty ones end the run.
+      ...Array.from({ length: 4 }, () => [10, 'AUTOMATIC', 'run']),
     ]);
-    expect(result).toMatchObject({ generated: 2, readyDrafts: 148, status: 'PARTIAL' });
+    expect(result).toMatchObject({ generated: 2, readyDrafts: 148, status: 'PARTIAL', nextCheckHours: 0.25 });
+  });
+
+  it('keeps going after a wholly rejected batch so one run fills the reserve', async () => {
+    const { service, prisma, calendar, generator } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(98);
+    generator.generate.mockReset().mockImplementation((_u, _c, count: number) => Promise.reject(new BadGatewayException({
+      code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: Array.from({ length: count }, () => ({ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' })),
+    })));
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(generator.generate).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ generated: 0, topUpPending: true, nextCheckHours: 6 });
   });
 
   it('schedules complete editor drafts while automatic AI is disabled', async () => {
