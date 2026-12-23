@@ -88,6 +88,8 @@ describe('AdCampaignListReadService', () => {
       const query =
         displayCurrency === 'USD' ? { displayCurrency, page: 1 } : {};
       const result = await service.findAll('user-1', query);
+      // All requests approved: the funnel still counts them (pending is 0).
+      expect(result.items[0].analytics.funnel).toMatchObject({ requests: 90, requestsToSubscribers: 1 });
       expect(result.items[0]).toMatchObject({
         price: 18,
         currency: 'USD',

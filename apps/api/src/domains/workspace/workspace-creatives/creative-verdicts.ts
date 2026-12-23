@@ -73,6 +73,7 @@ export async function creativeVerdicts(
     );
     const joined = row.inviteLinks.length ? counts.joined : row.joinedCount;
     const list = byCreative.get(row.workspaceCreativeId) ?? [];
+    const subscribers = retainedAfterAdmission({ estimatedActive: null, joined });
     list.push({
       channelId: row.telegramChannelId,
       channelTitle: row.telegramChannel?.title ?? '',
@@ -80,8 +81,8 @@ export async function creativeVerdicts(
       currency: row.currency,
       views: row.sourcePostViews ?? null,
       retention7d: retentionShare(row.retention7d),
-      requests: counts.pending,
-      subscribers: retainedAfterAdmission({ estimatedActive: null, joined }),
+      requests: totalApplications(counts.pending, subscribers),
+      subscribers,
     });
     byCreative.set(row.workspaceCreativeId, list);
   }
@@ -94,9 +95,7 @@ export async function creativeVerdicts(
     for (const c of list) byChannel.set(c.channelId, [...(byChannel.get(c.channelId) ?? []), c]);
     result.set(id, {
       verdict: evaluateCreativeFromCampaigns(list, benchmark),
-      bottleneck: creativeBottleneck(
-        list.map((c) => ({ ...c, requests: totalApplications(c.requests, c.subscribers) })),
-      ),
+      bottleneck: creativeBottleneck(list),
       channels: [...byChannel.entries()].map(([telegramChannelId, rows]) => {
         const cur = new Set(rows.map((c) => c.currency));
         return {

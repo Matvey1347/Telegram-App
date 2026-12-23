@@ -55,7 +55,7 @@ describe('Workspace creatives', () => {
     prisma.workspaceCreative.findMany.mockResolvedValue([entry('a'), entry('b')]);
     prisma.adCampaign.findMany.mockResolvedValue([
       { workspaceCreativeId: 'a', telegramChannelId: 'ch1', telegramChannel: { title: 'News' }, price: 100, currency: 'USD', sourcePostViews: 10000, joinedCount: 0, startedAt: null, placementDate: null, inviteLinkWindows: [],
-        inviteLinks: [{ id: 'l', joinedCount: 240, requestedCount: 300, joinedObserved: true, requestedObserved: true, joinedObservedAt: new Date(), requestedObservedAt: new Date(), lastSyncedAt: new Date() }] },
+        inviteLinks: [{ id: 'l', joinedCount: 240, requestedCount: 60, joinedObserved: true, requestedObserved: true, joinedObservedAt: new Date(), requestedObservedAt: new Date(), lastSyncedAt: new Date() }] },
     ]);
     const page = await service.list(userId, workspaceId, {} as never);
     expect(page.items.map((i) => i.performanceVerdict)).toEqual(['good', 'insufficient_data']);

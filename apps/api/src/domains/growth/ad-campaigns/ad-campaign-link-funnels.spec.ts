@@ -91,4 +91,16 @@ describe('campaign bottleneck', () => {
     expect(analytics.bottleneck.status).toBe('ok');
     expect(analytics.bottleneck.steps[1].rate).toBe(1);
   });
+
+  it('counts approved and pending requests the same way in the panel and link rows', async () => {
+    const { analytics } = await metrics({
+      inviteLinks: [link('a', 20, 25), link('b', 2, 1)],
+    });
+    const rows = analytics.linkFunnels;
+    expect(analytics.funnel.requests).toBe(48);
+    expect(analytics.funnel.requests).toBe(rows.reduce((sum, r) => sum + r.requests!, 0));
+    expect(analytics.funnel.requestsToSubscribers).toBeCloseTo(22 / 48);
+    expect(analytics.bottleneck.steps.find((s) => s.step === 'requests_to_subscribers')?.rate).toBeCloseTo(22 / 48);
+    expect(analytics.requestedCount).toBe(26);
+  });
 });
