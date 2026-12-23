@@ -299,6 +299,74 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
     log.mockRestore();
   });
 
+  it('waits before confirming a repair whose first read had no premium emoji', async () => {
+    const { service, mtprotoClient } = setup();
+    const wait = jest.spyOn(
+      service as unknown as { waitBeforeConfirmation(): Promise<void> },
+      'waitBeforeConfirmation',
+    );
+    const [text, entities] = parseTelegramHtml(params.captionHtml);
+    mtprotoClient.getPublishedPhotoCaption
+      .mockResolvedValueOnce({
+        text,
+        entities: entities.filter(
+          (entity) => !(entity instanceof Api.MessageEntityCustomEmoji),
+        ),
+      })
+      .mockResolvedValueOnce({ text, entities });
+
+    await service.restoreCustomEmojiAfterBotDelivery({
+      ...params,
+      verifyPhotoCaption: true,
+      sources: [
+        {
+          sourceId: 'premium-account',
+          sourceType: TelegramSourceType.MTPROTO,
+          isPremium: true,
+          permissions: { canEditMessages: true },
+        },
+      ],
+    });
+
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+    expect(wait).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits before confirming a split post repair that has follow-ups', async () => {
+    const { service, mtprotoClient } = setup();
+    const wait = jest.spyOn(
+      service as unknown as { waitBeforeConfirmation(): Promise<void> },
+      'waitBeforeConfirmation',
+    );
+    mtprotoClient.editPostText.mockResolvedValue({
+      updatedCount: 1,
+      unchangedCount: 1,
+    });
+    const [text, entities] = parseTelegramHtml(params.captionHtml);
+    mtprotoClient.getPublishedPhotoCaption.mockResolvedValue({
+      text,
+      entities,
+    });
+
+    await service.restoreCustomEmojiAfterBotDelivery({
+      ...params,
+      messageIds: ['42', '43'],
+      followupHtmlParts: [params.captionHtml],
+      verifyPhotoCaption: true,
+      sources: [
+        {
+          sourceId: 'premium-account',
+          sourceType: TelegramSourceType.MTPROTO,
+          isPremium: true,
+          permissions: { canEditMessages: true },
+        },
+      ],
+    });
+
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+    expect(wait).toHaveBeenCalledTimes(1);
+  });
+
   it('does not add an MTProto call for ordinary Unicode emoji', async () => {
     const { service, mtprotoClient } = setup();
 
