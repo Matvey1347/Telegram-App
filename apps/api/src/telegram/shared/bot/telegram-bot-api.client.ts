@@ -6,7 +6,7 @@ import {
 import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
 import { TelegramBotProfileApi } from './telegram-bot-profile-api';
 import { TelegramBotWebhookApi } from './telegram-bot-webhook-api';
-import { botSendRedirect, classifyBotSendFailure } from './telegram-bot-send-failure';
+import { botSendRedirect, classifyBotSendFailure, keepHttpStatus } from './telegram-bot-send-failure';
 
 import {
   TelegramBotApiError,
@@ -405,7 +405,7 @@ export class TelegramBotApiClient {
     const response = await fetch(url, { ...init, ...botSendRedirect(method) }).catch((error: unknown) => {
       throw classifyBotSendFailure(method, error);
     });
-    const payload = (await response.json()) as TelegramApiResponse<TResult>;
+    const payload = (await response.json().catch(keepHttpStatus(response.status))) as TelegramApiResponse<TResult>;
     if (!response.ok || !payload.ok) {
       throw this.toError(payload.description, response.status, payload);
     }
@@ -429,7 +429,7 @@ export class TelegramBotApiClient {
     ).catch((error: unknown) => {
       throw classifyBotSendFailure(method, error);
     });
-    const payload = (await response.json()) as TelegramApiResponse<TResult>;
+    const payload = (await response.json().catch(keepHttpStatus(response.status))) as TelegramApiResponse<TResult>;
     if (!response.ok || !payload.ok) {
       throw this.toError(payload.description, response.status, payload);
     }

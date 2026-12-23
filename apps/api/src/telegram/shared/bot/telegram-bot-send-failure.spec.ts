@@ -1,5 +1,5 @@
 import { TelegramBotApiClient } from './telegram-bot-api.client';
-import { classifyBotSendFailure } from './telegram-bot-send-failure';
+import { classifyBotSendFailure, describeSendFailure } from './telegram-bot-send-failure';
 
 const fetchFailure = (cause: object) =>
   Object.assign(new TypeError('fetch failed'), { cause });
@@ -46,5 +46,16 @@ describe('Bot API send that never connected', () => {
       .toEqual(['error', undefined]);
     await expect(client.sendPhoto('1:token', { chat_id: '1', photo: 'x' })).rejects.toBeDefined();
     expect((global.fetch as jest.Mock).mock.calls.at(-1)[1].redirect).toBe('error');
+  });
+
+  it('logs the HTTP status of an unreadable gateway answer', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(
+      async () => new Response('<html>', { status: 502 }),
+    );
+    const error = await new TelegramBotApiClient()
+      .sendMessage('1:token', { chat_id: '1', text: 'x' })
+      .catch((caught) => caught);
+    expect(error).not.toHaveProperty('notSent');
+    expect(describeSendFailure(error)).toContain('status=502');
   });
 });

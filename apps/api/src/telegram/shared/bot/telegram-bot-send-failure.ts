@@ -44,6 +44,13 @@ export function classifyBotSendFailure(method: string, error: unknown) {
   });
 }
 
+/** An unreadable answer (a gateway page) keeps its status for the log. */
+export function keepHttpStatus(httpStatus: number) {
+  return (error: Error): never => {
+    throw Object.assign(error, { httpStatus });
+  };
+}
+
 /** Numbers and constant-like codes only, never free text. */
 function knownCode(code: unknown) {
   return /^[A-Z0-9_]{1,40}$/.test(String(code)) ? String(code) : undefined;
@@ -51,11 +58,12 @@ function knownCode(code: unknown) {
 
 /** Names and codes only: a message or URL could carry the token or post text. */
 export function describeSendFailure(error: unknown) {
-  const { name, code, errorCode, cause } = (error ?? {}) as {
+  const { name, code, errorCode, httpStatus, cause } = (error ?? {}) as {
     name?: string;
     code?: unknown;
     errorCode?: number;
+    httpStatus?: number;
     cause?: { code?: unknown; name?: string };
   };
-  return `error=${name ?? 'unknown'} cause=${String(cause?.code ?? cause?.name ?? '-')} code=${errorCode ?? knownCode(code) ?? '-'}`;
+  return `error=${name ?? 'unknown'} cause=${String(cause?.code ?? cause?.name ?? '-')} code=${errorCode ?? knownCode(code) ?? '-'} status=${httpStatus ?? '-'}`;
 }
