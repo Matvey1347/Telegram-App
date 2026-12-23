@@ -6,8 +6,11 @@ const OPTION = /^[ \t]*((?:\*\*|__)?)(!\[[^\]]*\]\(tg:\/\/emoji\?id=\d+\)|\p{Ext
 const VOTE_CALL = /проголосуйте|голосуйте|реакцією|реакцию|тисніть|оберіть|обирайте|виберіть|\bvote\b/iu;
 const ASKS_READER = /(?<!\p{L})(?:ви|вам|вас|ваш\p{L}*|ти|тебе|тобі|тво\p{L}+|обер\p{L}+|you|your)(?!\p{L})[^?]*\?[»"”*_ \t]*$|^[*_ \t«]*\p{L}+(?:[ \t]+\p{L}+)?\?[»"”*_ \t]*$/iu;
 
-/** Vote options go on consecutive lines, each with its own common reaction. */
-export function formatTelegramAiPostingVote(markup: string) {
+/**
+ * Vote options go on consecutive lines, each with its own common reaction.
+ * In a vote rubric the closing group is the vote even without a cue next to it.
+ */
+export function formatTelegramAiPostingVote(markup: string, voteRubric = false) {
   const lines = markup.split('\n');
   const groups: number[][] = [];
   lines.forEach((line, index) => {
@@ -22,10 +25,11 @@ export function formatTelegramAiPostingVote(markup: string) {
     const near = lines[index] ?? '';
     return VOTE_CALL.test(near) || ASKS_READER.test(near);
   };
+  const closing = voteRubric ? groups.at(-1) : undefined;
   for (const group of groups.reverse()) {
     if (group.length < 2 || group.length > COMMON_REACTIONS.length) continue;
     const options = group.map((index) => OPTION.exec(lines[index])!);
-    if (!cues(group[0] - 1, -1) && !cues(group.at(-1)! + 1, 1)) continue;
+    if (group !== closing && !cues(group[0] - 1, -1) && !cues(group.at(-1)! + 1, 1)) continue;
     const free = COMMON_REACTIONS.filter((reaction) => !options.some(([, , emoji]) => emoji === reaction));
     const used = new Set<string>();
     const block = options.map(([, open, emoji, rest]) => {

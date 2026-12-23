@@ -219,4 +219,23 @@ describe('AI Posting reaction rubrics', () => {
     );
     expect(reviewerPrompts).toHaveLength(1);
   });
+
+  it('keeps self-written vote options common when the question does not address the reader', async () => {
+    const intro = 'Обидва способи добре працюють перед складною розмовою. Який варіант ближчий?';
+    const { result } = generate({
+      name: 'Швидкий вибір: дві реакції',
+      text: `${intro}\n\n💬 — Вийти на коротку прогулянку\n\n⏱️ — Записати головну думку`,
+    });
+
+    await expect(result).resolves.toMatchObject({
+      generated: [
+        {
+          text: expect.stringContaining(
+            '\n❤️ — Вийти на коротку прогулянку\n👍 — Записати головну думку\n',
+          ),
+        },
+      ],
+      failures: [],
+    });
+  });
 });
