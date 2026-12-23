@@ -6,7 +6,7 @@ import { AiProvider } from './ai-provider';
 import { AiProviderConnectionController } from './ai-provider-connection.controller';
 import { AiProviderConnectionService } from './ai-provider-connection.service';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
-import { ChatgptLoginService } from './chatgpt-login.service';
+import { ChatgptLoginService, ChatgptLoginSessions } from './chatgpt-login.service';
 import { ChatgptSubscriptionController } from './chatgpt-subscription.controller';
 import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
 import { AiAdmissionService } from './ai-admission.service';
@@ -42,6 +42,7 @@ import { McpReadersService } from './mcp-readers.service';
     AiProviderCredentials,
     AiProviderConnectionService,
     ChatgptSubscriptionService,
+    ChatgptLoginSessions,
     ChatgptLoginService,
     AiAdmissionService,
     AiSettlementService,

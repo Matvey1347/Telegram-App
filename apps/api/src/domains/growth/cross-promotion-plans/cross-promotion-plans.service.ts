@@ -36,6 +36,7 @@ import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-plac
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion-completed-save';
 import { CrossPromotionPlanHistoryService } from './cross-promotion-plan-history.service';
+import { cancelledUnsent } from './cross-promotion-placement-mappers';
 
 type CounterBaseline = {
   inviteLinkId: string;
@@ -554,11 +555,13 @@ export class CrossPromotionPlansService {
         scheduleMode: true,
         scheduledAt: true,
         telegramMessageIds: true,
+        telegramRemoteStatus: true,
       },
     });
     return {
       workspaceId,
       remotePostIds: remotePosts.map((post) => post.id),
+      cancelledPostIds: remotePosts.filter(cancelledUnsent).map(({ id }) => id),
       overdueNativePosts: remotePosts
         .filter(
           (post) =>

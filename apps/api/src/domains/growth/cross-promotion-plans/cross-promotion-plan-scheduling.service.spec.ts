@@ -525,6 +525,45 @@ describe('CrossPromotionPlanSchedulingService', () => {
     expect(plans.remove).not.toHaveBeenCalled();
   });
 
+  it('drops the cancelled, never published record when publishing now instead', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.removalContext.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      remotePostIds: ['old-post'],
+      cancelledPostIds: ['old-post'],
+    });
+    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({ failed: 0 });
+    telegram.deleteManagedPost.mockRejectedValueOnce(new Error('stop here'));
+
+    await expect(
+      service.replacePublicationAndPublishNow(
+        'user-1',
+        'plan-1',
+        'legacy-publisher-publication',
+        {
+          ...payload,
+          publicationPost: {
+            ...payload.publicationPost,
+            publisherPublications: [
+              {
+                id: 'legacy-publisher-publication',
+                post: payload.publicationPost,
+                placements: [],
+              },
+            ],
+          },
+        } as never,
+        jest.fn(),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('stop here');
+    expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
+      'user-1',
+      'old-channel',
+      'old-post',
+    );
+  });
+
   it('keeps the placement when Telegram cannot confirm exact cancellation', async () => {
     const { service, plans, remoteDeletion } = setup();
     plans.removalContext.mockResolvedValue({ workspaceId: 'workspace-1', remotePostIds: ['post-1'] });
