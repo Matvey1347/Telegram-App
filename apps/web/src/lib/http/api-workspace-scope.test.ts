@@ -46,6 +46,8 @@ it("does not retry a 403 forever or when the workspace was set explicitly", asyn
   };
   localStorage.setItem("selected-workspace-id", "workspace-a");
   await expect(api.get("/x", { headers: { "X-Workspace-Id": "workspace-b" } })).rejects.toBeTruthy();
-  expect(calls).toBe(1);
+  // Also when it is the selected one: the default workspace's answer would land in the wrong cache.
+  await expect(api.get("/x", { headers: { "X-Workspace-Id": "workspace-a" } })).rejects.toBeTruthy();
+  expect(calls).toBe(2);
   expect(localStorage.getItem("selected-workspace-id")).toBe("workspace-a");
 });

@@ -41,6 +41,7 @@ function setup(
             { telegramChannelId: 'c2', managedPostId: 'local-post' },
           ],
           remotePostIds: ['remote-post'],
+          cancelledPostIds: [],
           inFlightPostIds: [],
         }
       : overrides.state;
@@ -102,6 +103,29 @@ describe('CrossPromotionRescheduleJob', () => {
     });
   });
 
+  // Regression #9481: a cancelled native schedule was left behind as PUBLISHED.
+  it('drops the record of a cancelled post that never went out', async () => {
+    const { run, calls, ports } = setup();
+    const state = (await ports.store.cleanupState('ws-1', 'plan-1'))!;
+    (ports.store.cleanupState as jest.Mock)
+      .mockResolvedValueOnce(state)
+      .mockResolvedValueOnce(state)
+      .mockResolvedValue({ ...state, cancelledPostIds: ['remote-post'] });
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(calls).toEqual([
+      'remote',
+      'local:local-post',
+      'local:remote-post',
+      'finish',
+      'schedule',
+    ]);
+    expect(ports.posts.deleteManagedPost).toHaveBeenLastCalledWith(
+      'user-1',
+      'c1',
+      'remote-post',
+    );
+  });
+
   it('never schedules while Telegram has not confirmed the removal', async () => {
     const { run, calls } = setup({
       deletion: { failed: 1, results: [{ success: false, error: 'flood' }] },
@@ -120,6 +144,7 @@ describe('CrossPromotionRescheduleJob', () => {
         revision: 8,
         placements: [],
         remotePostIds: [],
+        cancelledPostIds: [],
         inFlightPostIds: [],
       },
     });

@@ -9,6 +9,8 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BATCH_SIZE = 500;
+/** Prisma closes a transaction after 5 s; a full batch of remote upserts takes longer and used to roll back every score. */
+const WRITE_CHUNK_SIZE = 25;
 const RECALC_AFTER_MS = 20 * 60 * 60 * 1000;
 
 const performancePostSelect = {
@@ -90,7 +92,8 @@ export async function recomputeTelegramPostPerformanceBatch(
       ],
       ...(priorityIds.length ? { id: { notIn: priorityIds } } : {}),
     },
-    orderBy: { postDate: 'asc' },
+    // Newest first: the learning block and the agents read the last 60 days, old history can wait.
+    orderBy: { postDate: 'desc' },
     take: Math.max(0, batchLimit - priorityRows.length),
     select: performancePostSelect,
   });
@@ -152,7 +155,11 @@ export async function recomputeTelegramPostPerformanceBatch(
       );
     }
   }
-  if (operations.length) await prisma.$transaction(operations);
+  // Each row is an independent idempotent upsert, so a failed chunk only delays its own rows.
+  for (let offset = 0; offset < operations.length; offset += WRITE_CHUNK_SIZE)
+    await prisma.$transaction(
+      operations.slice(offset, offset + WRITE_CHUNK_SIZE),
+    );
   return operations.length;
 }
 

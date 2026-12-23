@@ -14,7 +14,8 @@ export const AI_CATEGORIES = [
   "TELEGRAM_POSTING_IMAGE",
 ] as const;
 export type AiCategory = (typeof AI_CATEGORIES)[number];
-export type AiProvider = "openai";
+/** "chatgpt": the workspace's ChatGPT subscription through Codex; its cost is an API-tariff equivalent. */
+export type AiProvider = "openai" | "chatgpt";
 export type AiPrice = {
   modelId: string;
   provider: AiProvider;

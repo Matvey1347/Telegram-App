@@ -56,6 +56,8 @@ export function publicationNotificationChannel(channel: ChannelSource, includeOt
   };
 }
 
+/** Work done on the ChatGPT subscription inside the total: priced by API tariffs, not charged. */
+export type AiSubscriptionShare = { cost: string; requests: number; failed: number };
 export type AutopilotReportMetrics = AutopilotReportErrors & {
   generated: number;
   scheduled: number;
@@ -64,6 +66,7 @@ export type AutopilotReportMetrics = AutopilotReportErrors & {
   readyDrafts: number;
   totalCost?: string | null;
   unknownCosts?: number;
+  subscription?: AiSubscriptionShare;
   costBreakdown?: {
     successful: string;
     failed: string;
@@ -139,6 +142,7 @@ export function autopilotReportLines(
     heading,
     // Top line: the total only. Everything else is hidden in one expandable quote.
     { ...quoted('costs', `Расходы · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`, true), quote: false },
+    ...subscriptionLines(metrics.subscription, true),
     ...(metrics.coverageDays === null
       ? [{ ...failure, quote: true }]
       : [
@@ -177,6 +181,7 @@ export function manualGenerationReportLines(
     errorCodes: string[];
     totalCost: string;
     unknownCosts: number;
+    subscription?: AiSubscriptionShare;
   },
 ): PublicationNotificationLine[] {
   return [
@@ -192,6 +197,7 @@ export function manualGenerationReportLines(
       icon: autopilotReportIcon('costs'),
       text: `Расходы · ${reportCost(run.totalCost, run.unknownCosts)}`,
     },
+    ...subscriptionLines(run.subscription, false),
     ...(run.errorCodes.length
       ? [
           {
@@ -229,6 +235,11 @@ export function autopilotCombinedReportLines(
       text: `Расходы · ${reportCost(money((m) => m.totalCost), sum((m) => m.unknownCosts ?? 0))}`,
       strong: true,
     },
+    ...subscriptionLines({
+      cost: String(items.reduce((total, { metrics }) => total + Number(metrics.subscription?.cost ?? 0), 0)),
+      requests: sum((m) => m.subscription?.requests ?? 0),
+      failed: sum((m) => m.subscription?.failed ?? 0),
+    }, true),
     quoted(`Сохранено черновиков · ${sum((m) => m.generated)}`, 'draft'),
     quoted(
       `В расписании · +${sum((m) => m.scheduled)}${scheduleTransportSuffix(...items.map(({ metrics }) => metrics))}`,
@@ -272,6 +283,14 @@ export function formatReportMoney(amount: string | null | undefined) {
   if (!Number.isFinite(value)) return 'уточняется';
   if (value <= 0) return '$0.00';
   return value < 0.005 ? '<$0.01' : `$${value.toFixed(2)}`;
+}
+
+function subscriptionLines(share: AiSubscriptionShare | undefined, quote: boolean): PublicationNotificationLine[] {
+  if (!share?.requests) return [];
+  return [{
+    quote,
+    text: `Из них подписка ChatGPT · ${formatReportMoney(share.cost)} по тарифам API, не списано${share.failed ? ` · не выполнила запросов · ${share.failed}` : ''}`,
+  }];
 }
 
 /** Settled amount; unsettled operations are flagged, and never shown as a confirmed zero. */
