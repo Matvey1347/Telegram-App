@@ -36,6 +36,7 @@ describe('AdCampaignsController authorization', () => {
       authorization as never,
       {} as never,
       observations as never,
+      {} as never,
     );
     return { controller, service, inviteWindows, stream, observations };
   };

@@ -30,6 +30,10 @@ function setup(status = 'COMPLETED') {
         _sum: { actualCost: new Prisma.Decimal('1.234') },
       }),
       count: jest.fn().mockResolvedValue(0),
+      groupBy: jest.fn().mockResolvedValue([
+        { status: 'SUCCEEDED', _sum: { actualCost: new Prisma.Decimal('0.5') }, _count: { _all: 4 } },
+        { status: 'FAILED', _sum: { actualCost: null }, _count: { _all: 1 } },
+      ]),
     },
   };
   const generate = jest.fn();
@@ -60,6 +64,7 @@ describe('TelegramAiPostingBackgroundRunService', () => {
     });
     expect(report.body).toContain('Посты сгенерированы · 2 из 2');
     expect(report.body).toContain('Расходы · $1.23');
+    expect(report.body).toContain('Из них подписка ChatGPT · $0.50 по тарифам API, не списано · не выполнила запросов · 1');
     expect(prisma.aiOperation.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { workspaceId: 'ws', aiPostingTestRunId: 'run-1' },

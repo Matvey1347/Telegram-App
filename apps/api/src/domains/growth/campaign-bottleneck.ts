@@ -32,17 +32,26 @@ export type BottleneckResult = {
   steps: BottleneckStepResult[];
 };
 
-export function detectFunnelBottleneck(input: BottleneckInput): BottleneckResult {
+/** AdCampaign.retention7d is stored as a percent (0-100); funnel rates are shares. */
+export const retentionShare = (percent: unknown) => (percent == null ? null : Number(percent) / 100);
+
+export function detectFunnelBottleneck(
+  input: BottleneckInput,
+  /** Invite links have no views of their own (views are counted per post). */
+  { withoutViews = false } = {},
+): BottleneckResult {
   const f = buildCampaignFunnel(input);
   const defs: Array<[FunnelStep, number | null, number, number]> = [
     ['views_to_requests', f.viewsToRequests, T.goodViewsToRequests, T.badViewsToRequests],
     ['requests_to_subscribers', f.requestsToSubscribers, T.goodRequestsToSubscribers, T.badRequestsToSubscribers],
     ['subscribers_to_retained', input.retention7d, BOTTLENECK_THRESHOLDS.goodRetention7d, BOTTLENECK_THRESHOLDS.badRetention7d],
   ];
-  const steps = defs.map(([step, rate, good, bad]) => ({
-    step, rate, good, bad, score: rate == null ? null : rate / good,
-  }));
-  if ((f.views ?? 0) < T.minViews || (f.requests ?? 0) < T.minRequests) {
+  const steps = defs
+    .filter(([step]) => !withoutViews || step !== 'views_to_requests')
+    .map(([step, rate, good, bad]) => ({
+      step, rate, good, bad, score: rate == null ? null : rate / good,
+    }));
+  if ((!withoutViews && (f.views ?? 0) < T.minViews) || (f.requests ?? 0) < T.minRequests) {
     return { bottleneck: null, status: 'insufficient_data', steps };
   }
   const worst = steps

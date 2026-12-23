@@ -214,6 +214,57 @@ describe('TelegramChannelAccessService production bot access', () => {
       }
     }
   });
+
+  it('publishes with a connected bot that runs no webhook application', async () => {
+    const runtimes = [
+      {
+        botIntegrationId: 'bot-1',
+        workspaceId: 'workspace-1',
+        environment: 'PRODUCTION',
+        runtimeStatus: 'DISABLED',
+        botIntegration: { isActive: true },
+        botTokenEncrypted: 'encrypted',
+        botTokenIv: 'iv',
+        botTokenAuthTag: 'tag',
+      },
+    ];
+    const matches = (row: object, where: object): boolean =>
+      Object.entries(where).every(([key, value]) => {
+        const actual = (row as Record<string, unknown>)[key];
+        return value && typeof value === 'object'
+          ? matches(actual as object, value as object)
+          : actual === value;
+      });
+    const findFirst = jest.fn(({ where }: { where: object }) =>
+      Promise.resolve(runtimes.find((row) => matches(row, where)) ?? null),
+    );
+    const { service } = setup();
+    Object.assign(service, {
+      prisma: { telegramBotRuntimeInstance: { findFirst } },
+      encryptionService: { decrypt: () => 'bot-token' },
+    });
+    const previousRuntime = process.env.TELEGRAM_BOT_RUNTIME_ENVIRONMENT;
+    process.env.TELEGRAM_BOT_RUNTIME_ENVIRONMENT = 'PRODUCTION';
+    try {
+      await expect(
+        service.botTokenForSource('workspace-1', 'bot-1'),
+      ).resolves.toBe('bot-token');
+      // Another workspace and a bot switched off by the owner stay refused.
+      await expect(
+        service.botTokenForSource('workspace-2', 'bot-1'),
+      ).rejects.toThrow('Telegram bot is not connected');
+      runtimes[0].botIntegration.isActive = false;
+      await expect(
+        service.botTokenForSource('workspace-1', 'bot-1'),
+      ).rejects.toThrow('Telegram bot is not connected');
+    } finally {
+      if (previousRuntime === undefined) {
+        delete process.env.TELEGRAM_BOT_RUNTIME_ENVIRONMENT;
+      } else {
+        process.env.TELEGRAM_BOT_RUNTIME_ENVIRONMENT = previousRuntime;
+      }
+    }
+  });
 });
 
 describe('TelegramChannelAccessService MTProto account selection', () => {

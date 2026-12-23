@@ -10,6 +10,7 @@ import { AiModelRegistry } from './ai-model-registry';
 import { AiSettlementService } from './ai-settlement.service';
 import { AiGateway } from './ai-gateway';
 import { AiLocalConcurrency } from './ai-local-concurrency';
+import { subscriptionAdmission } from './chatgpt-subscription.models';
 
 const decimal = (n: string) => new Prisma.Decimal(n);
 function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED') {
@@ -213,6 +214,19 @@ describe('AI locked admission and settlement', () => {
       productionHarness.request(),
     );
     expect(production.operation.source).toBe('PRODUCTION');
+  });
+
+  it('runs simple text judgements on the cheap model and keeps authoring on the configured one', async () => {
+    const h = harness();
+    const review = { ...h.request(), category: 'TELEGRAM_POSTING_REVIEW' as const, businessObjectId: 'channel', postingReview: true,
+      aiPosting: { channelId: 'channel', postingMode: 'TEST' as const } };
+    Object.assign(h.config, { modelId: 'gpt-5.4-mini-2026-03-17' });
+    Object.assign(h.workspace, { dailyBudget: decimal('1') });
+    expect((await h.admission.admit(review)).config.modelId).toBe('gpt-6-luna');
+    const plan = { ...review, operationId: h.request().operationId, category: 'TELEGRAM_POSTING_PLAN' as const, postingReview: false };
+    expect((await h.admission.admit(plan)).config.modelId).toBe('gpt-5.4-mini-2026-03-17');
+    const classification = { ...plan, operationId: h.request().operationId, simple: true };
+    expect((await h.admission.admit(classification)).config.modelId).toBe('gpt-6-luna');
   });
 
   it('reserves and settles the image search call fee together with model tokens', async () => {
@@ -680,6 +694,98 @@ describe('AI locked admission and settlement', () => {
   });
 });
 
+describe('ChatGPT subscription in the ledger', () => {
+  const admit = async (category: 'TELEGRAM_POSTING_TEXT' | 'TELEGRAM_POSTING_IMAGE') => {
+    const h = harness();
+    Object.assign(h.config, h.registry.category(category), { enabled: true, dailyBudget: decimal('0'), monthlyBudget: decimal('0') });
+    const request: AiExecutionRequest = {
+      ...h.request(), category, businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'MANUAL', dailyBudget: '0' },
+    };
+    const { operation, config } = await h.admission.admit(request, true, subscriptionAdmission(request));
+    return { h, operation, config };
+  };
+  const outcome = (providerModel: string) => ({
+    generationStarted: true, errorCategory: null, providerModel, providerRequestId: null, result: {},
+    usage: { inputTokens: 1000, cachedInputTokens: 200, cacheWriteTokens: 0, outputTokens: 100, reasoningTokens: 0, totalTokens: 1100 },
+  });
+  it('prices the run by API tariffs without touching money budgets', async () => {
+    const { h, operation, config } = await admit('TELEGRAM_POSTING_TEXT');
+    expect(operation).toMatchObject({ provider: 'chatgpt', model: 'gpt-6.1-terra' });
+    expect(operation.reservedCost.eq(0)).toBe(true);
+    expect(config.modelId).toBe('gpt-6.1-terra');
+    const settled = await h.settlement.settle(operation, outcome('gpt-6.1-terra'));
+    // 800 fresh x $1, 200 cached x $0.05 and 100 output x $5 per million.
+    expect(settled).toMatchObject({ status: 'SUCCEEDED', pricingStatus: 'PRICED' });
+    expect(settled.actualCost!.toFixed(5)).toBe('0.00131');
+    expect(h.buckets.size).toBe(0);
+  });
+  it('adds the estimated picture price only to a delivered picture', async () => {
+    const drawn = await admit('TELEGRAM_POSTING_IMAGE');
+    const settled = await drawn.h.settlement.settle(drawn.operation, outcome('gpt-image-2'));
+    expect(settled.actualCost!.toFixed(6)).toBe('0.015132');
+    const failed = await admit('TELEGRAM_POSTING_IMAGE');
+    const missing = await failed.h.settlement.settle(failed.operation, { ...outcome('gpt-image-2'), errorCategory: 'SUBSCRIPTION_OUTPUT_INVALID' });
+    expect(missing).toMatchObject({ status: 'FAILED', pricingStatus: 'PRICED' });
+    expect(missing.actualCost!.toFixed(6)).toBe('0.000132');
+  });
+  it('closes a timed-out run instead of leaving money unconfirmed', async () => {
+    const { h, operation } = await admit('TELEGRAM_POSTING_TEXT');
+    await expect(h.settlement.settle(operation, { ...outcome('gpt-6.1-terra'), usage: null, errorCategory: 'TIMEOUT' }))
+      .resolves.toMatchObject({ status: 'FAILED', pricingStatus: 'UNPRICED', actualCost: null });
+  });
+});
+
+describe('a repeat of a request that continued on the API', () => {
+  it.each([
+    ['text', 'TELEGRAM_POSTING_TEXT', { reply: 'paid text' }],
+    ['a picture', 'TELEGRAM_POSTING_IMAGE', { imageBase64: 'A'.repeat(200_000), contentType: 'image/jpeg' }],
+  ] as const)('returns the paid answer with %s without paying again', async (_name, category, result) => {
+    const h = harness();
+    Object.assign(h.config, h.registry.category(category), { enabled: true, dailyBudget: decimal('1'), monthlyBudget: decimal('1') });
+    h.workspace.dailyBudget = decimal('1');
+    const results = new Map<string, any>();
+    h.prisma.aiOperationResult = { create: async ({ data }: any) => void results.set(data.operationDbId, data), findUnique: async ({ where }: any) => results.get(where.operationDbId) ?? null };
+    h.prisma.aiOperation = { findFirst: async ({ where }: any) => h.operations.find((o) => where.operationId.in.includes(o.operationId)) ?? null };
+    const provider = {
+      execute: jest.fn(async (_input: string, config: { modelId: string }) => ({
+        generationStarted: true, errorCategory: null, providerModel: config.modelId, providerRequestId: null, result,
+        usage: { inputTokens: 100, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 10, reasoningTokens: 0, totalTokens: 110 },
+      })),
+    };
+    const subscription = {
+      route: async () => ({ connectionId: 'connection', account: 'account', fallbackToApi: true }),
+      withTurn: (_route: unknown, _request: unknown, work: (turn: unknown) => unknown) => work({ ready: false, reason: 'SUBSCRIPTION_LIMIT' }),
+      execute: jest.fn(async () => ({ usage: null, generationStarted: false, errorCategory: 'SUBSCRIPTION_LIMIT', providerModel: null, providerRequestId: null })),
+    };
+    const gateway = new AiGateway(
+      h.auth, h.admission, new AiLocalConcurrency(), provider as never, h.settlement,
+      { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never, subscription as never,
+    );
+    const request: AiExecutionRequest = {
+      ...h.request(), category, businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'MANUAL' },
+    };
+    const first = await gateway.execute(request);
+    expect(first).toMatchObject({ result, replayed: false, operation: { status: 'SUCCEEDED', provider: 'openai' } });
+    // The process died before the caller used the answer; the same request comes again.
+    const repeat = await gateway.execute(request);
+    expect(repeat).toMatchObject({ result, replayed: true, operation: { operationId: first.operation.operationId } });
+    expect(provider.execute).toHaveBeenCalledTimes(1);
+    expect(subscription.execute).toHaveBeenCalledTimes(1);
+  });
+  it.each([['an unsupported character', 'a\u0000b', 0], ['a failed write', 'text', 1]])('settles normally after %s', async (_name, reply, writes) => {
+    const h = harness();
+    h.prisma.aiOperationResult = { create: jest.fn().mockRejectedValue(new Error('storage')) };
+    const { operation } = await h.admission.admit(h.request());
+    await expect(h.settlement.settle(operation, {
+      generationStarted: true, errorCategory: null, providerModel: operation.model, providerRequestId: null, result: { reply },
+      usage: { inputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0, totalTokens: 2 },
+    }, undefined, true)).resolves.toMatchObject({ status: 'SUCCEEDED' });
+    expect(h.prisma.aiOperationResult.create).toHaveBeenCalledTimes(writes);
+  });
+});
+
 describe('AI gateway authorization and failure idempotency', () => {
   it('enforces workspace and sales permissions before admission, with Support isolated', async () => {
     const h = harness(),
@@ -690,6 +796,7 @@ describe('AI gateway authorization and failure idempotency', () => {
       new AiLocalConcurrency(),
       provider,
       h.settlement,
+      { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never,
     );
     await expect(
       gateway.execute({ ...h.request(), workspaceId: 'other' }),
@@ -723,7 +830,7 @@ describe('AI gateway authorization and failure idempotency', () => {
     });
     const provider = { execute: jest.fn() };
     const pool = new AiLocalConcurrency();
-    const gateway = new AiGateway(h.auth, h.admission, pool, provider as never, h.settlement);
+    const gateway = new AiGateway(h.auth, h.admission, pool, provider as never, h.settlement, { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never);
     let admitted!: () => void;
     let resume!: () => void;
     const admissionPaused = new Promise<void>((resolve) => { admitted = resolve; });
@@ -788,6 +895,7 @@ describe('AI gateway authorization and failure idempotency', () => {
         new AiLocalConcurrency(),
         provider,
         settlement,
+        { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never,
       ),
       request = h.request();
     await expect(gateway.execute(request)).rejects.toThrow(

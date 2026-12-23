@@ -227,7 +227,7 @@ Tokens live in `components/chat/telegram-chat-colors.module.css` (`--chat-wallpa
 
 ### AI section (`/ai`)
 
-`features/operations/ai/ai-section.tsx` is the shared shell of the AI section: page header, a link sub-nav (Spending `/ai/usage`, Limits `/ai/limits`, Agents `/ai/agents`; active tab has `aria-current="page"`) and the access gate. Each sub-tab is its own route; `/ai` and the retired `/settings/ai-usage` redirect to `/ai/usage`. A manage-only user is sent from Spending to Limits. Add new AI screens as a tab here, not as a new sidebar item.
+`features/operations/ai/ai-section.tsx` is the shared shell of the AI section: page header, a link sub-nav (Spending `/ai/usage`, Limits `/ai/limits`, Agents `/ai/agents`, Settings `/ai/settings` with the OpenAI key and the ChatGPT subscription; active tab has `aria-current="page"`) and the access gate. Each sub-tab is its own route; `/ai` and the retired `/settings/ai-usage` redirect to `/ai/usage`. A manage-only user is sent from Spending to Limits. Add new AI screens as a tab here, not as a new sidebar item.
 
 ### `CollapsiblePanel`
 

@@ -95,6 +95,21 @@ describe('combined autopilot report', () => {
     expect(html).not.toContain('черн.');
   });
 
+  it('names the subscription share inside the quote and only when it was used', () => {
+    const subscription = { cost: '0.2', requests: 5, failed: 0 };
+    const single = autopilotReportLines(channel, { ...metrics, subscription });
+    expect(single.find(({ text }) => text.startsWith('Из них'))).toMatchObject({
+      text: 'Из них подписка ChatGPT · $0.20 по тарифам API, не списано',
+      quote: true,
+    });
+    const combined = autopilotCombinedReportLines([
+      { channel, metrics: { ...metrics, subscription } },
+      { channel, metrics },
+    ]);
+    expect(combined.filter(({ text }) => text.startsWith('Из них'))).toHaveLength(1);
+    expect(autopilotReportLines(channel, metrics).some(({ text }) => text.startsWith('Из них'))).toBe(false);
+  });
+
   it('combined report keeps error and planning costs and flags unconfirmed amounts', () => {
     const lines = autopilotCombinedReportLines(
       ['A', 'B'].map((title) => ({

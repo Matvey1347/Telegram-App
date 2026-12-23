@@ -222,6 +222,27 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
+  it('stops a queued autopilot request when its own run was stopped', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { language: 'en', imageMode: 'ai' }, configurationVersion: 1,
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    let beat: Promise<unknown> | undefined;
+    gateway.execute.mockImplementation(async ({ heartbeat }) => {
+      prisma.telegramAiPostingTestRun.updateMany.mockResolvedValueOnce({ count: 0 });
+      beat = heartbeat().catch((error: unknown) => error);
+      await beat;
+      throw new TelegramAiPostingRunStopped();
+    });
+    await service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot').catch(() => undefined);
+    await expect(beat).resolves.toBeInstanceOf(TelegramAiPostingRunStopped);
+  });
+
   it.each(['during admission', 'at paid dispatch', 'after planning'])(
     'blocks new provider requests when stock-only is enabled %s',
     async (switchAt) => {
@@ -312,7 +333,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     });
     sources.collect.mockResolvedValue({
       editorialProfile: { language: 'uk' }, sourceContexts: [],
-      existingPosts: [], history: [], imageCandidates: [], sourceRefs: [],
+      existingPosts: [{ title: 'Earlier subject' }], history: [], imageCandidates: [], sourceRefs: [],
     });
     planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
     gateway.execute.mockImplementation(({ category, postingDraft }) => ({
@@ -337,6 +358,10 @@ describe('TelegramAiPostingGeneratorService', () => {
     }));
     expect(result.generated[0].text).toContain('👍 — Спокійний ритм');
     expect(result.generated[0].text).toContain('💬 — Більше змін');
+    // Rules that repeat between posts lead the prompt so they can be served from cache.
+    const prompt = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_TEXT')![0].input as string;
+    expect(prompt.indexOf('Write imageSearchQuery')).toBeGreaterThan(-1);
+    expect(prompt.indexOf('Write imageSearchQuery')).toBeLessThan(prompt.indexOf('Avoid repeating these recent'));
     const review = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_REVIEW');
     expect(review?.[0].input).toContain('two-reaction');
     expect(result.generated[0].text.length).toBeGreaterThanOrEqual(100);
@@ -649,6 +674,19 @@ describe('TelegramAiPostingGeneratorService', () => {
     await expect(invocation.invoke('planning', 'TELEGRAM_POSTING_PLAN', 'prompt')).rejects.toThrow(code);
     expect(operations).toMatchObject([{ status: 'FAILED', pricingStatus }]);
     expect(telegramAiPostingRunCosts(operations).planning?.toString() ?? null).toBe(cost);
+  });
+
+  it('records the operation that did the work when the gateway moved on to the API', async () => {
+    const operations: TelegramAiPostingRunOperation[] = [];
+    const invocation = createTelegramAiPostingInvocation({
+      userId: 'user', workspaceId: 'workspace', channelId: 'channel', testRunId: 'run',
+      mode: 'MANUAL', monthlyBudget: null, operations,
+      progress: { emit: jest.fn() },
+      checkpoint: jest.fn().mockResolvedValue(undefined),
+      execute: jest.fn().mockResolvedValue({ operation: { operationId: 'api-operation', status: 'SUCCEEDED' }, result: { reply: 'plan' }, replayed: false }),
+    });
+    await expect(invocation.invoke('planning', 'TELEGRAM_POSTING_PLAN', 'prompt')).resolves.toBe('plan');
+    expect(operations).toMatchObject([{ operationId: 'api-operation' }]);
   });
 
   it('loads the assigned main invite link for the generated channel ending', async () => {
