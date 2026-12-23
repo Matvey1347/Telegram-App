@@ -120,28 +120,39 @@ describe('deleteManagedPost of a live VP placement', () => {
     telegramRemoteStatus: 'PUBLISHED',
     telegramMessageIds: ['5'],
   };
-  const withPlan = (post: Record<string, unknown>, plan: unknown) => {
+  const withPlan = (post: Record<string, unknown>, plan: object | null) => {
     const { service, prisma } = serviceWith(post);
-    const findFirst = jest.fn().mockResolvedValue(plan);
-    Object.assign(prisma, { crossPromotionPlan: { findFirst } });
+    const findMany = jest.fn().mockResolvedValue(
+      plan
+        ? [
+            {
+              ...plan,
+              placementPostIds: [{ managedPostId: 'p1' }],
+            },
+          ]
+        : [],
+    );
+    Object.assign(prisma, { crossPromotionPlan: { findMany } });
     prisma.$transaction.mockResolvedValue({ id: 'p1' });
-    return { service, prisma, findFirst };
+    return { service, prisma, findMany };
   };
 
   it('refuses with the plan title and keeps the row', async () => {
-    const { service, prisma, findFirst } = withPlan(live, {
+    const { service, prisma, findMany } = withPlan(live, {
       title: 'Deal',
     });
     await expect(service.deleteManagedPost('u1', 'c1', 'p1')).rejects.toThrow(
       /mutual promotion «Deal»/,
     );
-    expect(findFirst).toHaveBeenCalledWith({
+    expect(findMany).toHaveBeenCalledWith({
       where: {
         workspaceId: 'ws-1',
         status: { in: ['SCHEDULED', 'ACTIVE', 'RESCHEDULING'] },
-        placementPostIds: { array_contains: [{ managedPostId: 'p1' }] },
+        OR: [
+          { placementPostIds: { array_contains: [{ managedPostId: 'p1' }] } },
+        ],
       },
-      select: { title: true },
+      select: { title: true, placementPostIds: true },
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });

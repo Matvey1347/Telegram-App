@@ -16,7 +16,7 @@ import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
-  liveVpPlacementRefusal,
+  liveVpPlacementGuard,
   requireNonBatchManagedPosts,
 } from './telegram-managed-post-ownership';
 
@@ -108,6 +108,12 @@ export class TelegramManagedPostDeletionService {
         })
       ).map((row) => row.postId),
     );
+    const vpRefusal = await liveVpPlacementGuard(
+      this.prisma,
+      workspaceId,
+      posts,
+      uncertainPostIds,
+    );
     const total = postIds.length;
     const results: BulkActionResultItem[] = [];
     const affectedGroupIds = new Set<string>();
@@ -163,11 +169,7 @@ export class TelegramManagedPostDeletionService {
         }
         post = refreshed;
       }
-      const refusal = await liveVpPlacementRefusal(
-        this.prisma,
-        workspaceId,
-        post,
-      );
+      const refusal = vpRefusal(post);
       if (refusal) {
         await this.appendBulkResult(
           results,
