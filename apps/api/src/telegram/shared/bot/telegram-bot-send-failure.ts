@@ -1,22 +1,29 @@
-/** Failures of opening the connection: no byte of the request has left. */
-const NOT_CONNECTED = new Set([
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'ECONNREFUSED',
-  'ENETUNREACH',
-  'EHOSTUNREACH',
-  'UND_ERR_CONNECT_TIMEOUT',
-]);
 const SEND_METHODS = /^(send(?!ChatAction)|copyMessage|forwardMessage)/;
 
 type Cause = { code?: unknown; syscall?: unknown; errors?: unknown };
 
+/**
+ * Only the connection phase proves that no byte of the request has left: the
+ * same codes on a read or write of an open socket prove nothing.
+ */
 function neverConnected(cause: Cause | undefined): boolean {
   if (!cause) return false;
   // Several addresses of one host: every one of them has to fail this way.
   if (Array.isArray(cause.errors) && cause.errors.length)
     return (cause.errors as Cause[]).every(neverConnected);
-  return cause.syscall === 'connect' || NOT_CONNECTED.has(String(cause.code));
+  return (
+    cause.syscall === 'connect' ||
+    cause.syscall === 'getaddrinfo' ||
+    cause.code === 'UND_ERR_CONNECT_TIMEOUT'
+  );
+}
+
+/**
+ * A followed redirect could fail to connect after Telegram already got the
+ * request, so a send never follows one.
+ */
+export function botSendRedirect(method: string) {
+  return SEND_METHODS.test(method) ? { redirect: 'error' as const } : {};
 }
 
 /**
@@ -37,12 +44,18 @@ export function classifyBotSendFailure(method: string, error: unknown) {
   });
 }
 
+/** Numbers and constant-like codes only, never free text. */
+function knownCode(code: unknown) {
+  return /^[A-Z0-9_]{1,40}$/.test(String(code)) ? String(code) : undefined;
+}
+
 /** Names and codes only: a message or URL could carry the token or post text. */
 export function describeSendFailure(error: unknown) {
-  const { name, errorCode, cause } = (error ?? {}) as {
+  const { name, code, errorCode, cause } = (error ?? {}) as {
     name?: string;
+    code?: unknown;
     errorCode?: number;
     cause?: { code?: unknown; name?: string };
   };
-  return `error=${name ?? 'unknown'} cause=${String(cause?.code ?? cause?.name ?? '-')} code=${errorCode ?? '-'}`;
+  return `error=${name ?? 'unknown'} cause=${String(cause?.code ?? cause?.name ?? '-')} code=${errorCode ?? knownCode(code) ?? '-'}`;
 }

@@ -6,7 +6,7 @@ import {
 import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
 import { TelegramBotProfileApi } from './telegram-bot-profile-api';
 import { TelegramBotWebhookApi } from './telegram-bot-webhook-api';
-import { classifyBotSendFailure } from './telegram-bot-send-failure';
+import { botSendRedirect, classifyBotSendFailure } from './telegram-bot-send-failure';
 
 import {
   TelegramBotApiError,
@@ -402,7 +402,7 @@ export class TelegramBotApiClient {
         url.searchParams.set(key, String(value));
       }
     }
-    const response = await fetch(url, init).catch((error: unknown) => {
+    const response = await fetch(url, { ...init, ...botSendRedirect(method) }).catch((error: unknown) => {
       throw classifyBotSendFailure(method, error);
     });
     const payload = (await response.json()) as TelegramApiResponse<TResult>;
@@ -424,6 +424,7 @@ export class TelegramBotApiClient {
         method: 'POST',
         body,
         signal: AbortSignal.timeout(20_000),
+        ...botSendRedirect(method),
       },
     ).catch((error: unknown) => {
       throw classifyBotSendFailure(method, error);
