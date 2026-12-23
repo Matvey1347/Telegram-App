@@ -92,11 +92,22 @@ export async function readOwnInviteLinks(
       entity,
       null,
       (request) =>
-        context.withTimeout(
-          request,
-          context.telegramMetadataTimeoutMs,
-          'Telegram pending join requests lookup',
-        ),
+        context
+          .withTimeout(
+            request,
+            context.telegramMetadataTimeoutMs,
+            'Telegram pending join requests lookup',
+          )
+          .catch((error: unknown) => {
+            // The count stays unverified, but the wait must reach callers.
+            const seconds = getTelegramFloodWaitSeconds(error);
+            if (seconds) {
+              warnings.push(
+                `FLOOD_WAIT_${seconds}: pending join requests could not be read.`,
+              );
+            }
+            throw error;
+          }),
     ),
     scope: 'PARTIAL_ADMINS',
     expectedTotalLinks: null,

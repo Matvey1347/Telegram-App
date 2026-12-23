@@ -17,7 +17,11 @@ const ownLink = (link: string, revoked = false) => ({
 type OwnPage = (revoked: boolean) => Promise<unknown>;
 
 /** A channel where the connected account is an admin but not the owner. */
-function connect(ownPage: OwnPage, adminsError = 'CHAT_ADMIN_REQUIRED') {
+function connect(
+  ownPage: OwnPage,
+  adminsError = 'CHAT_ADMIN_REQUIRED',
+  pendingError?: Error,
+) {
   const requestedAdmins: string[] = [];
   const self = new Api.User({
     id: BigInt(101) as never,
@@ -42,6 +46,12 @@ function connect(ownPage: OwnPage, adminsError = 'CHAT_ADMIN_REQUIRED') {
       if (request instanceof Api.messages.GetExportedChatInvites) {
         requestedAdmins.push((request.adminId as Api.InputUserSelf).className);
         return ownPage(Boolean(request.revoked));
+      }
+      if (
+        pendingError &&
+        request instanceof Api.messages.GetChatInviteImporters
+      ) {
+        return Promise.reject(pendingError);
       }
       return Promise.resolve({ users: [], participants: [], count: 0 });
     }),
@@ -103,6 +113,20 @@ describe('invite links of an admin without owner rights', () => {
     expect(result.scope).toBe('PARTIAL_ADMINS');
     expect(result.links).toHaveLength(1);
     expect(result.warnings).toEqual([expect.stringMatching(/^FLOOD_WAIT_30:/)]);
+  });
+
+  it('reports a rate limit of the pending join requests count', async () => {
+    // GramJS flood errors carry the wait only in `seconds`.
+    const { collect } = connect(
+      () => Promise.resolve({ invites: [], users: [], count: 0 }),
+      'CHAT_ADMIN_REQUIRED',
+      Object.assign(telegramError('FLOOD'), { seconds: 42 }),
+    );
+
+    const result = await collect();
+
+    expect(result.pendingJoinRequestsCount).toBeNull();
+    expect(result.warnings).toEqual([expect.stringMatching(/^FLOOD_WAIT_42:/)]);
   });
 
   it('stays an error when Telegram also refuses the own links', async () => {
