@@ -9,7 +9,11 @@ import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegra
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
-import { releaseManagedPostSchedule } from './telegram-managed-post-schedule-admission';
+import {
+  deleteRejectedSendOperations,
+  releaseManagedPostSchedule,
+  type ManualScheduleCommit,
+} from './telegram-managed-post-schedule-admission';
 import { isDefiniteSendRejection } from './telegram-managed-post-send-journal.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
@@ -70,7 +74,8 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
       >,
       messageIds: string[],
       scheduledAt: Date | undefined,
-      sourceId: string,
+      { sourceId }: { sourceId: string },
+      manualSchedule?: ManualScheduleCommit,
     ) {
       if (!held || !scheduledAt || !messageIds.length) return;
       if (rescheduleContext.getStore() || managedPostDeliveryContext.getStore())
@@ -81,7 +86,8 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
       };
       // Taken before the send: an earlier attempt may have left IDs behind.
       const previousIds = [...post.telegramScheduledMessageIds];
-      // One batch: the IDs and the release of the admission commit together.
+      // One batch: the IDs, the manual request's slot and journal reset, and
+      // the release of the admission commit together.
       saveAccepted = () =>
         prisma.$transaction([
           prisma.telegramManagedPost.updateMany({
@@ -108,8 +114,14 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
               sourceType: 'MTPROTO',
               sourceId,
               lastError: null,
+              ...(manualSchedule && {
+                publicationSlotId: manualSchedule.publicationSlotId,
+              }),
             },
           }),
+          ...(manualSchedule
+            ? [deleteRejectedSendOperations(prisma, post)]
+            : []),
           prisma.telegramManagedPostScheduleAdmission.deleteMany({
             where: { postId },
           }),

@@ -2,6 +2,7 @@ import { managedPostPublisherInclude } from './managed-post-publisher-read-model
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   Prisma,
+  type TelegramPublicationSlotKind,
   TelegramManagedPostStatus,
   TelegramManagedPostRemoteStatus,
   type TelegramSourceType,
@@ -18,7 +19,10 @@ import {
   organicManagedPostWhere,
 } from './telegram-managed-draft-editorial';
 
-import { claimContentPublicationSlot } from './telegram-managed-post-publication-slot';
+import {
+  claimContentPublicationSlot,
+  claimProtectedPublicationSlot,
+} from './telegram-managed-post-publication-slot';
 
 export type AutopilotBotSchedule = {
   publicationSlotId?: string;
@@ -136,6 +140,7 @@ export async function admitManagedPostSchedule(
   scheduleAt: Date,
   preparedUrl?: string,
   senderId?: string,
+  publicationSlotId?: string | null,
 ) {
   const second = Math.floor(scheduleAt.getTime() / 1_000) * 1_000;
   const scheduledAt = new Date(second);
@@ -194,6 +199,7 @@ export async function admitManagedPostSchedule(
         scheduledAt,
         payloadHash,
         sourceId: senderId,
+        ...(publicationSlotId && { publicationSlotId }),
       },
     });
   } catch (error) {
@@ -315,39 +321,85 @@ export async function releaseManagedPostSchedule(
   });
 }
 
-async function claimOrdinaryContentSlot(
+/** What a manual schedule request stores, and only once scheduling succeeds. */
+export type ManualScheduleCommit = {
+  publicationSlotId: string | null;
+  slotKind?: TelegramPublicationSlotKind;
+};
+
+async function claimRequestedSlot(
   tx: Prisma.TransactionClient,
   post: Schedule,
   scheduledAt: Date,
-  explicitContentSlotId?: string,
+  manualSchedule?: ManualScheduleCommit,
 ) {
   // Bulk moves and repair callers can carry a historical slot assignment.
-  if (!explicitContentSlotId) return;
-  const { id, workspaceId, telegramChannelId } = post;
+  if (!manualSchedule?.publicationSlotId) return;
+  const occurrence = {
+    workspaceId: post.workspaceId,
+    channelId: post.telegramChannelId,
+    postId: post.id,
+    publicationSlotId: manualSchedule.publicationSlotId,
+    scheduledAt,
+  };
   const organic = await tx.telegramManagedPost.findUnique({
     where: organicScheduleAdmissionWhere(post),
     select: { id: true },
   });
-  if (organic) {
-    await claimContentPublicationSlot(tx, {
-      workspaceId,
-      channelId: telegramChannelId,
-      postId: id,
-      publicationSlotId: explicitContentSlotId,
-      scheduledAt,
-    });
-  }
+  if (organic) await claimContentPublicationSlot(tx, occurrence);
+  else
+    await claimProtectedPublicationSlot(
+      tx,
+      occurrence,
+      manualSchedule.slotKind === 'CONTENT',
+    );
+}
+
+/**
+ * Runs in the transaction that stores a successful schedule: a refused request
+ * keeps the previous slot and the journal, including a 429 pause.
+ */
+export async function commitManualSchedule(
+  tx: Prisma.TransactionClient,
+  post: Pick<Schedule, 'id' | 'workspaceId' | 'telegramChannelId'>,
+  manualSchedule?: ManualScheduleCommit,
+) {
+  if (!manualSchedule) return {};
+  await deleteRejectedSendOperations(tx, post);
+  return { publicationSlotId: manualSchedule.publicationSlotId };
+}
+
+/** Only definite rejections; accepted and uncertain sends stay protected. */
+export function deleteRejectedSendOperations(
+  db: Prisma.TransactionClient,
+  post: Pick<Schedule, 'id' | 'workspaceId' | 'telegramChannelId'>,
+) {
+  return db.telegramManagedPostSendOperation.deleteMany({
+    where: {
+      postId: post.id,
+      workspaceId: post.workspaceId,
+      channelId: post.telegramChannelId,
+      status: { in: ['BLOCKED', 'SENDER_REFUSED', 'REJECTED'] },
+    },
+  });
 }
 
 export async function admitNativeManagedPostSchedule(
   tx: Prisma.TransactionClient,
   post: Schedule,
   scheduledAt: Date,
-  explicitContentSlotId?: string,
+  manualSchedule?: ManualScheduleCommit,
   senderId?: string,
 ) {
-  await claimOrdinaryContentSlot(tx, post, scheduledAt, explicitContentSlotId);
-  await admitManagedPostSchedule(tx, post, scheduledAt, undefined, senderId);
+  await claimRequestedSlot(tx, post, scheduledAt, manualSchedule);
+  await admitManagedPostSchedule(
+    tx,
+    post,
+    scheduledAt,
+    undefined,
+    senderId,
+    manualSchedule?.publicationSlotId,
+  );
 }
 
 export async function persistLocalManagedPostSchedule(
@@ -361,7 +413,7 @@ export async function persistLocalManagedPostSchedule(
     ReturnType<TelegramManagedPostMediaStorageService['prepareRichPhoto']>
   >,
   recordRevision?: (tx: Prisma.TransactionClient) => Promise<unknown>,
-  explicitContentSlotId?: string,
+  manualSchedule?: ManualScheduleCommit,
 ) {
   return prisma
     .$transaction(async (tx) => {
@@ -375,12 +427,7 @@ export async function persistLocalManagedPostSchedule(
           exactSlot: autopilotBotSchedule.exactSlot,
         });
       } else if (!autopilotBotSchedule) {
-        await claimOrdinaryContentSlot(
-          tx,
-          post,
-          scheduleAt,
-          explicitContentSlotId,
-        );
+        await claimRequestedSlot(tx, post, scheduleAt, manualSchedule);
       }
       await admitManagedPostSchedule(
         tx,
@@ -428,6 +475,7 @@ export async function persistLocalManagedPostSchedule(
             publicationSlotId: autopilotBotSchedule.publicationSlotId ?? null,
           }),
           ...richData,
+          ...(await commitManualSchedule(tx, post, manualSchedule)),
           lastError: null,
           lastTelegramSyncedAt: new Date(),
           lastTelegramSyncNote:

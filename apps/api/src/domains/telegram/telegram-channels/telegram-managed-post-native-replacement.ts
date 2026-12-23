@@ -295,6 +295,8 @@ export async function withOrdinaryNativeReplacement<T>(input: {
   access: TelegramChannelAccessService;
   mtprotoClient: TelegramMtprotoClient;
   scheduleAt?: Date;
+  /** A manual request drops definite rejections once it succeeds. */
+  manualRequest?: boolean;
   publish: (scheduleAt: Date) => Promise<T>;
 }) {
   const { prisma, post, scheduleAt, channelReference } = input;
@@ -339,7 +341,11 @@ export async function withOrdinaryNativeReplacement<T>(input: {
       ...scope,
       updatedAt: post.updatedAt,
       deliveryClaimOwner: null,
-      sendOperations: { none: {} },
+      sendOperations: {
+        none: input.manualRequest
+          ? { status: { notIn: ['BLOCKED', 'SENDER_REFUSED', 'REJECTED'] } }
+          : {},
+      },
       OR: [
         { nativeRecovery: { is: null } },
         {

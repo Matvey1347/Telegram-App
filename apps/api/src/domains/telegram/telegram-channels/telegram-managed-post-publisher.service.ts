@@ -1,9 +1,11 @@
 import {
   admitNativeManagedPostSchedule,
+  commitManualSchedule,
   managedPostScheduleAdmissionHttpError,
   persistLocalManagedPostSchedule,
   releaseManagedPostSchedule,
   type AutopilotBotSchedule,
+  type ManualScheduleCommit,
 } from './telegram-managed-post-schedule-admission';
 import { trackScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
 import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
@@ -103,7 +105,7 @@ export class TelegramManagedPostPublisherService {
       message?: string,
     ) => void,
     autopilotBotSchedule?: AutopilotBotSchedule,
-    explicitContentSlotId?: string,
+    manualSchedule?: ManualScheduleCommit,
   ): Promise<
     Prisma.TelegramManagedPostGetPayload<{
       include: typeof managedPostPublisherInclude;
@@ -183,6 +185,7 @@ export class TelegramManagedPostPublisherService {
         scheduleAt,
         access: this.telegramChannelAccessService,
         mtprotoClient: this.mtprotoClient,
+        manualRequest: Boolean(manualSchedule),
         channelReference:
           this.telegramChannelAccessService.mtprotoChannelReference(channel),
         publish: (next) =>
@@ -196,7 +199,7 @@ export class TelegramManagedPostPublisherService {
             true,
             onRescheduleProgress,
             undefined,
-            explicitContentSlotId,
+            manualSchedule,
           ),
       });
     }
@@ -288,7 +291,7 @@ export class TelegramManagedPostPublisherService {
         autopilotBotSchedule,
         richPhoto,
         autopilotBotSchedule?.exactSlot ? recordRevision : undefined,
-        explicitContentSlotId,
+        manualSchedule,
       );
       return notifyManagedPostSchedulePersisted(scheduled, scheduleAt);
     }
@@ -465,7 +468,7 @@ export class TelegramManagedPostPublisherService {
                           tx,
                           post,
                           scheduleAt,
-                          explicitContentSlotId,
+                          manualSchedule,
                           source.sourceId,
                         ),
                       ),
@@ -503,7 +506,7 @@ export class TelegramManagedPostPublisherService {
               publish,
               (messageIds) => messageIds,
             );
-        await admission.accept(post, ids, scheduleAt, source.sourceId);
+        await admission.accept(post, ids, scheduleAt, source, manualSchedule);
       } else {
         const botDelivery = await publishManagedPostViaBot({
           prisma: this.prisma,
@@ -650,6 +653,7 @@ export class TelegramManagedPostPublisherService {
             lastError: null,
             lastTelegramSyncedAt: new Date(),
             lastTelegramSyncNote: null,
+            ...(await commitManualSchedule(tx, post, manualSchedule)),
           },
           include: managedPostPublisherInclude,
         });
