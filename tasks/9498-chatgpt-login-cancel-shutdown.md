@@ -3,7 +3,7 @@ id: 9498
 title: "Вход в ChatGPT: старт во время отмены и остановки сервера"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9498
 depends: [9497]
 links: ""
