@@ -3,7 +3,7 @@ id: 9553
 title: Пост не застревает, если до Bot API не удалось подключиться
 project: nexeloq
 stage: 1
-status: accepting
+status: in_progress
 order: 1
 depends: []
 links: прод 23.12.2026, пост «Жіноча сила» 09:10 (Киев)
