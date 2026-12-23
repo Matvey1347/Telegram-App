@@ -506,7 +506,7 @@ export class TelegramManagedPostPublisherService {
               publish,
               (messageIds) => messageIds,
             );
-        await admission.accept(post, ids, scheduleAt, source.sourceId);
+        await admission.accept(post, ids, scheduleAt, source, manualSchedule);
       } else {
         const botDelivery = await publishManagedPostViaBot({
           prisma: this.prisma,

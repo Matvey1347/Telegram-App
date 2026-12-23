@@ -353,7 +353,8 @@ stay intact. For native replacement, admission completes before removing the
 previous schedule.
 
 IDs accepted for a first native schedule are written in one statement before
-the projection transaction, in one batch with the admission release. If the
+the projection transaction, in one batch with the admission release (and,
+for a manual request, its publication slot and journal reset). If the
 projection then fails or expires, the post stays `SCHEDULED` with those IDs;
 nothing is sent again. If that batch fails too, the post is not marked `FAILED`,
 the admission stays held and the write is repeated in the background after 2 s,

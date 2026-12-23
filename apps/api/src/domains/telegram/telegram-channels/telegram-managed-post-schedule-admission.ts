@@ -365,8 +365,16 @@ export async function commitManualSchedule(
   manualSchedule?: ManualScheduleCommit,
 ) {
   if (!manualSchedule) return {};
-  // Only definite rejections; accepted and uncertain sends stay protected.
-  await tx.telegramManagedPostSendOperation.deleteMany({
+  await deleteRejectedSendOperations(tx, post);
+  return { publicationSlotId: manualSchedule.publicationSlotId };
+}
+
+/** Only definite rejections; accepted and uncertain sends stay protected. */
+export function deleteRejectedSendOperations(
+  db: Prisma.TransactionClient,
+  post: Pick<Schedule, 'id' | 'workspaceId' | 'telegramChannelId'>,
+) {
+  return db.telegramManagedPostSendOperation.deleteMany({
     where: {
       postId: post.id,
       workspaceId: post.workspaceId,
@@ -374,7 +382,6 @@ export async function commitManualSchedule(
       status: { in: ['BLOCKED', 'SENDER_REFUSED', 'REJECTED'] },
     },
   });
-  return { publicationSlotId: manualSchedule.publicationSlotId };
 }
 
 export async function admitNativeManagedPostSchedule(

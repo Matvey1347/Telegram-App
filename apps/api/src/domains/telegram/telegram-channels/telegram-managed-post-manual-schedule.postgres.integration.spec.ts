@@ -432,5 +432,50 @@ integration(
       });
       expect(await operations(postId)).toEqual([]);
     });
+
+    /** Admission and the accepted IDs commit; the projection write fails. */
+    function failingProjection() {
+      const failing = (tx: object) =>
+        new Proxy(tx, {
+          get: (target, key) =>
+            key === 'telegramManagedPost'
+              ? new Proxy(Reflect.get(target, key) as object, {
+                  get: (delegate, method) =>
+                    method === 'update'
+                      ? () => Promise.reject(new Error('projection failed'))
+                      : (Reflect.get(delegate, method) as unknown),
+                })
+              : (Reflect.get(target, key) as unknown),
+        });
+      return new Proxy(db, {
+        get(target, key) {
+          if (key === '$transaction')
+            return (run: unknown) =>
+              typeof run === 'function'
+                ? target.$transaction((tx) =>
+                    (run as (client: unknown) => Promise<unknown>)(failing(tx)),
+                  )
+                : target.$transaction(run as never);
+          const value = Reflect.get(target, key) as unknown;
+          return typeof value === 'function'
+            ? (value.bind(target) as unknown)
+            : value;
+        },
+      });
+    }
+
+    it('keeps the slot of an accepted native schedule whose projection fails', async () => {
+      const [postId] = postIds;
+      await failedOnce(postId, 'NATIVE');
+      const ready = () => Promise.resolve();
+
+      await scheduler('NATIVE', ready, failingProjection())(postId, slotIds[1]);
+
+      expect(await stored(postId)).toEqual({
+        status: 'SCHEDULED',
+        publicationSlotId: slotIds[1],
+      });
+      expect(await operations(postId)).toEqual([]);
+    });
   },
 );
