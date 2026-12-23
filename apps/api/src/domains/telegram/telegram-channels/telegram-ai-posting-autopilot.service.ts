@@ -202,8 +202,9 @@ export class TelegramAiPostingAutopilotService {
         );
         totals.scheduled += result.scheduled;
         totals.generated += result.generated;
-        if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
-        if (result.status === 'STOPPED') {
+        // A shutdown took the lease: the run still keeps what it saved, and its report waits.
+        const interrupted = await autopilotLeases.settleInterrupted(this.prisma, owner);
+        if (interrupted || result.status === 'STOPPED') {
           await this.prisma.telegramAiPostingSettings.updateMany({
             where: { id: row.id, autopilotLeaseOwner: owner },
             data: { autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },

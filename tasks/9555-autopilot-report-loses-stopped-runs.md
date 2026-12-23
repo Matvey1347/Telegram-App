@@ -3,10 +3,9 @@ id: 9555
 title: Общий отчёт автопилота не считает прерванные прогоны
 project: nexeloq
 stage: 1
-status: blocked
+status: in_progress
 order: 2
 depends: []
-blocked_reason: ревью PR #1933 — редеплой (stopRun в leases) по-прежнему ставит REPORT=SKIPPED без сохранённого итога; нужен отдельный путь сохранения итога при убийстве процесса
 links: повтор задачи 9552 (крайний случай), прод-проверка 23.12.2026
 origin: agent
 estimate: 1
