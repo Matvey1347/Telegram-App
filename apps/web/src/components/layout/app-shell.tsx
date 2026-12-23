@@ -1,23 +1,15 @@
 "use client";
 
-import { useWorkspaceSwitch } from "./use-workspace-switch";
-import { useGlobalRefresh } from "./use-global-refresh";
 import Link from "next/link";
 import { publicWebEnvironment } from "@/config/public-env";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { logout } from "@/lib/features/identity/auth";
-import { accountApi } from "@/lib/api";
-import { clearPersistedQueryCache } from "@/providers/query-provider";
+import { useEffect, useState } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { SystemBrandLogo } from "@/components/layout/system-brand-logo";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
-import { AppNavigation, canOpenNavigationPath } from "@/components/layout/app-navigation";
+import { AppNavigation } from "@/components/layout/app-navigation";
+import { useAppShellState } from "@/components/layout/use-app-shell-state";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
 import { GlobalRefreshButton } from "@/components/layout/global-refresh-button";
-import { useLastPageMemory } from "@/hooks/use-last-page-memory";
-import { useSystemBotWorkspaceSync } from "@/components/layout/use-system-bot-workspace-sync";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { MobileAccountLink } from "@/components/layout/mobile-account-link";
@@ -25,61 +17,30 @@ import { PullToRefresh } from "@/components/layout/pull-to-refresh";
 import { AppPwaNavigation } from "@/components/layout/app-pwa-navigation";
 import pwaStyles from "@/components/layout/app-pwa-navigation.module.css";
 import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
-import { accountKeys } from "@/lib/query-keys";
+import { AppShellV2 } from "./v2/app-shell-v2";
 import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 
-const sidebarPreferenceEvent = "nexeloq-sidebar-preference";
-
-function subscribeToSidebarPreference(callback: () => void) {
-  window.addEventListener(sidebarPreferenceEvent, callback);
-  const syncStorage = (event: StorageEvent) => {
-    if (event.key !== "nexeloq-sidebar-collapsed" && event.key !== null) return;
-    document.documentElement.dataset.nexeloqSidebarCollapsed = String(event.newValue === "true");
-    callback();
-  };
-  window.addEventListener("storage", syncStorage);
-  return () => {
-    window.removeEventListener(sidebarPreferenceEvent, callback);
-    window.removeEventListener("storage", syncStorage);
-  };
-}
-
-function readSidebarPreference() {
-  return document.documentElement.dataset.nexeloqSidebarCollapsed === "true";
-}
-
-export function AppShell({ children }: {
+type AppShellProps = {
   children?: React.ReactNode | ((regionalControls: React.ReactNode) => React.ReactNode);
-}) {
-  const { locale, setLocale, t } = useI18n();
-  const pathname = usePathname();
-  const qc = useQueryClient();
+};
+
+/** The only place that picks a shell. Removing the classic design means removing ClassicAppShell. */
+export function AppShell(props: AppShellProps) {
+  const { appearance } = useAppearance();
+  return appearance.design === "v2" ? <AppShellV2 {...props} /> : <ClassicAppShell {...props} />;
+}
+
+function ClassicAppShell({ children }: AppShellProps) {
+  const { t } = useI18n();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const sidebarCollapsed = useSyncExternalStore(subscribeToSidebarPreference, readSidebarPreference, () => false);
-  const [sidebarPeekBlocked, setSidebarPeekBlocked] = useState(true);
-  const toggleSidebar = () => {
-    const next = !sidebarCollapsed;
-    document.documentElement.dataset.nexeloqSidebarCollapsed = String(next);
-    try {
-      localStorage.setItem("nexeloq-sidebar-collapsed", String(next));
-    } catch {
-      // The sidebar remains usable when storage is blocked.
-    }
-    setSidebarPeekBlocked(next);
-    window.dispatchEvent(new Event(sidebarPreferenceEvent));
-  };
-  const { refreshing, handleGlobalRefresh } = useGlobalRefresh();
-  const { workspaces, selectedWorkspaceId, activeWorkspaceId, switchWorkspace } = useWorkspaceSwitch();
-  const { data: currentAccount } = useQuery({
-    queryKey: accountKeys.shell(),
-    queryFn: accountApi.shell,
-  });
-  useEffect(() => {
-    if (currentAccount?.locale && currentAccount.locale !== locale) {
-      void setLocale(currentAccount.locale);
-    }
-  }, [currentAccount?.locale, locale, setLocale]);
+  const {
+    pathname, currentAccount, handleLogout, refreshing, handleGlobalRefresh,
+    workspaces, activeWorkspace, activeWorkspaceId, switchWorkspace,
+    canViewFinance, canViewSystemLogs, canViewNotifications,
+    sidebarCollapsed, sidebarPeekBlocked, setSidebarPeekBlocked, toggleSidebar,
+  } = useAppShellState();
   useEffect(() => {
     if (!mobileMenuOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -93,40 +54,6 @@ export function AppShell({ children }: {
     };
   }, [mobileMenuOpen]);
 
-  const handleLogout = () => {
-    qc.clear();
-    clearPersistedQueryCache();
-    void logout();
-  };
-
-  useSystemBotWorkspaceSync(activeWorkspaceId);
-  const activeWorkspace = (workspaces ?? []).find(
-    (workspace) => workspace.id === activeWorkspaceId,
-  );
-  const canViewFinance = activeWorkspace?.access?.permissionKeys.includes("finance.view") ??
-    ["owner", "admin"].includes(activeWorkspace?.role ?? "");
-  const canViewSystemLogs =
-    activeWorkspace?.access?.permissionKeys.includes(
-      "operations.viewSystemLogs",
-    ) ??
-    (activeWorkspace?.role === "owner" || activeWorkspace?.role === "admin");
-  // Only a workspace confirmed by the loaded list may drive the last-page memory (no stale localStorage id).
-  useLastPageMemory(
-    activeWorkspace && selectedWorkspaceId === activeWorkspace.id ? activeWorkspace.id : null,
-    (path) =>
-      canOpenNavigationPath(path, {
-        canViewAdmin: canViewSystemLogs,
-        effectiveFeatureIds: activeWorkspace?.access?.featureIds,
-        effectivePermissionKeys: activeWorkspace?.access?.permissionKeys,
-      }),
-  );
-  const canViewNotifications =
-    activeWorkspace?.role === "owner" ||
-    Boolean(
-      activeWorkspace?.access?.permissionKeys.includes(
-        "operations.notifications",
-      ),
-    );
   const regionalControls = <>
     <LanguageSwitcher />
     <GlobalRefreshButton compact refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />

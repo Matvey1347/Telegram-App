@@ -1,0 +1,56 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import type { Appearance } from "@/lib/appearance";
+import { AppShell } from "../app-shell";
+
+const mocks = vi.hoisted(() => ({ appearance: { design: "v2", theme: "light" } as { design: string; theme: string } }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/settings", useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: mocks.appearance as Appearance }) }));
+vi.mock("@/providers/i18n-provider", () => {
+  const i18n = { locale: "en", setLocale: vi.fn(), t: (key: string) => key };
+  return { useI18n: () => i18n, useOptionalI18n: () => i18n };
+});
+vi.mock("@/lib/api", () => ({ accountApi: { shell: vi.fn().mockResolvedValue(null) } }));
+vi.mock("@/providers/query-provider", () => ({ clearPersistedQueryCache: vi.fn() }));
+vi.mock("../use-global-refresh", () => ({ useGlobalRefresh: () => ({ refreshing: false, handleGlobalRefresh: vi.fn() }) }));
+vi.mock("../use-workspace-switch", () => ({
+  useWorkspaceSwitch: () => ({ workspaces: [], selectedWorkspaceId: "", activeWorkspaceId: "", switchWorkspace: vi.fn() }),
+}));
+vi.mock("@/components/layout/use-system-bot-workspace-sync", () => ({ useSystemBotWorkspaceSync: vi.fn() }));
+vi.mock("@/hooks/use-last-page-memory", () => ({ useLastPageMemory: vi.fn() }));
+vi.mock("@/providers/finance-display-provider", () => ({
+  FinanceDisplayProvider: ({ children }: { children: React.ReactNode }) => children,
+  useFinanceDisplay: () => ({ currency: "USD", canChoose: false, setCurrency: vi.fn() }),
+}));
+vi.mock("@/components/features/operations/notifications/notification-center", () => ({ NotificationCenter: () => null }));
+vi.mock("@/components/layout/global-search-box", () => ({ GlobalSearchButton: () => null }));
+
+function mount(design: string) {
+  mocks.appearance = { design, theme: "light" };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><AppShell>content</AppShell></QueryClientProvider>);
+}
+
+describe("AppShell designs", () => {
+  it("renders the classic shell without any part of the new one", () => {
+    const { container } = mount("classic");
+    expect(container.querySelector("#app-sidebar")).not.toBeNull();
+    expect(container.querySelector("[data-v2-sidebar]")).toBeNull();
+  });
+
+  it("slides the menu over the page and gives focus back when it closes", () => {
+    const { container } = mount("v2");
+    expect(container.querySelector("#app-sidebar")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const trigger = screen.getByRole("button", { name: "navigation.open" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "navigation.sidebar" })).toHaveFocus();
+    expect(document.body.style.overflow).toBe("hidden");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+    expect(trigger).toHaveFocus();
+  });
+});
