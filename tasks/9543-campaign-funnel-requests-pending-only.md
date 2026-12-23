@@ -3,7 +3,7 @@ id: 9543
 title: Аналитика кампании — «Funnel requests» считает только ожидающие заявки
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 85
 depends: [61]
 links:

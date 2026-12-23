@@ -162,4 +162,22 @@ describe('campaignDetailMetrics bot requests', () => {
     expect(analytics.requestedCount).toBe(100);
     expect(analytics.requestedCount).toBeLessThan(219);
   });
+
+  it('shows the bot share as its own row so link rows add up to the panel', async () => {
+    const prisma = {
+      ...fakePrisma([{ id: 'ad1', views: 100, from: d(1), to: d(10), tracked: true }], []),
+      adCampaignInviteLinkWindow: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkMember: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ requests: 7 }]),
+    };
+    const { analytics } = await campaignDetailMetrics(prisma as never, {
+      id: 'ad1',
+      workspaceId: 'w',
+      inviteLinks: [{ id: 'l', name: 'link', joinedCount: 20, requestedCount: 25, lastSyncedAt: d(2) }],
+      price: 0,
+    });
+    const rows = analytics.linkFunnels;
+    expect(analytics.funnel.requests).toBe(52);
+    expect(rows.map((r) => [r.requests, r.subscribers])).toEqual([[45, 20], [7, null]]);
+  });
 });
