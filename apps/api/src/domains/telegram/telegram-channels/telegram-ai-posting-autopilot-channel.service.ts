@@ -25,6 +25,8 @@ import {
   readAutopilotBatchRequest,
   autopilotContentSlots,
   automaticPostingAiAvailable,
+  monthlyAiLimitReached,
+  postsOnSubscription,
   readAutopilotCadence,
 } from './telegram-ai-posting-autopilot-policy';
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
@@ -284,11 +286,15 @@ export class TelegramAiPostingAutopilotChannelService {
       where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
       data: { autopilotLastSummary: { ...(previous as Prisma.JsonObject | null), topUpPending: true } },
     });
-    const canGenerate = needsRefill && !stopped && !summary.errors.length &&
+    // At the limit no slot waits for new drafts: ready ones take them all at once,
+    // even while the ChatGPT subscription can still write more.
+    const monthSpent = needsRefill && await monthlyAiLimitReached(this.prisma, workspaceId, now);
+    const limitReached = monthSpent && !(await postsOnSubscription(this.prisma, workspaceId, now));
+    const canGenerate = needsRefill && !limitReached && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
     // Keep capacity for fresh posts without waiting on AI to secure all slots.
-    const freshSlotTarget = !postcardAutopilot && canGenerate && slots.length > 1
+    const freshSlotTarget = !postcardAutopilot && canGenerate && !monthSpent && slots.length > 1
       ? Math.min(Math.floor(slots.length / 2), MAX_TELEGRAM_AI_POSTING_BATCH_SIZE)
       : 0;
     const reservedSlots = new Set(Array.from({ length: freshSlotTarget }, (_, index) =>
@@ -309,7 +315,7 @@ export class TelegramAiPostingAutopilotChannelService {
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
         (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
       if (!canGenerate) {
-        summary.errors.push('AI_AUTOMATIC_DISABLED');
+        summary.errors.push(limitReached ? 'AI_BUDGET_OR_QUOTA' : 'AI_AUTOMATIC_DISABLED');
       } else {
         if (batchRequest === 0) await markTopUpPending();
         try {
