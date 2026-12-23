@@ -1,10 +1,10 @@
 ---
-id: 9541
+id: 9542
 title: "Приёмка подписки ChatGPT после входа владельца"
 project: nexeloq
 stage: 1
 status: blocked
-order: 9541
+order: 9542
 depends: [9493]
 links: ""
 origin: agent
