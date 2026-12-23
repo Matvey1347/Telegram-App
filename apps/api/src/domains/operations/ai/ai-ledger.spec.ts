@@ -222,7 +222,7 @@ describe('AI locked admission and settlement', () => {
     const review = { ...h.request(), category: 'TELEGRAM_POSTING_REVIEW' as const, businessObjectId: 'channel', postingReview: true,
       aiPosting: { channelId: 'channel', postingMode: 'TEST' as const } };
     Object.assign(h.config, { modelId: 'gpt-5.4-mini-2026-03-17' });
-    Object.assign(h.workspace, { dailyBudget: decimal('1') });
+    Object.assign(h.workspace, { monthlyBudget: decimal('1') });
     expect((await h.admission.admit(review)).config.modelId).toBe('gpt-6-luna');
     const plan = { ...review, operationId: h.request().operationId, category: 'TELEGRAM_POSTING_PLAN' as const, postingReview: false };
     expect((await h.admission.admit(plan)).config.modelId).toBe('gpt-5.4-mini-2026-03-17');
