@@ -512,6 +512,10 @@ const common = {
     "The bot that sent this post is unavailable, and another bot could not edit it. Text and buttons are unchanged: restore the sending bot's rights or republish the post.",
   "telegramPosts.errors.otherBotEditPartial":
     "Telegram updated part of the post through another bot, but the edit was not completed. The text or buttons in Telegram may now differ from this app: restore the sending bot's rights or republish the post.",
+  "telegramPosts.errors.editRefused":
+    "Telegram refused to edit the post. It keeps its previous text and buttons: check the bot's rights in the channel and try again.",
+  "telegramPosts.errors.editPartial":
+    "Telegram updated part of the post, but refused the rest of the edit. The text or buttons in Telegram may now differ from this app: check the bot's rights and save again.",
   "telegramPosts.errors.telegramReferenceMissing":
     "The Telegram message reference is missing.",
   "telegramPosts.errors.plannerRangeInvalid":

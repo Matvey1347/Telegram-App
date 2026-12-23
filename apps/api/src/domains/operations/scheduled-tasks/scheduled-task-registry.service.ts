@@ -103,6 +103,24 @@ export class ScheduledTaskRegistryService {
         execute: this.executor.executors['telegram.managed_posts.overdue_alert'],
       },
       {
+        key: 'telegram.managed_posts.rights_precheck',
+        name: 'Bot rights check before publication',
+        description:
+          'Wakes only for channels with a local post due within an hour and warns when their bots cannot post.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 5,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        dueDriven: true,
+        execute:
+          this.executor.executors['telegram.managed_posts.rights_precheck'],
+      },
+      {
         key: 'telegram.channels.full_sync',
         group: {
           key: 'TELEGRAM',
