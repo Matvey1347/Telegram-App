@@ -3,7 +3,7 @@ id: 9707
 title: "Новый дизайн: пошаговое окно"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 8
 depends: [9704]
 links: "#1962"
