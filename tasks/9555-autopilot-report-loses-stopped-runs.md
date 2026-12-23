@@ -3,7 +3,7 @@ id: 9555
 title: Общий отчёт автопилота не считает прерванные прогоны
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 2
 depends: []
 links: повтор задачи 9552 (крайний случай), прод-проверка 23.12.2026

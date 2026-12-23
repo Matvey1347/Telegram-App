@@ -38,7 +38,9 @@ function memoryReportStore() {
   return {
     stages,
     createRun: (data: Record<string, any>) => {
-      const id = `run-${data.telegramChannelId}`;
+      // A channel may run again: each run keeps its own record.
+      const base = `run-${data.telegramChannelId}`;
+      const id = runs.has(base) ? `${base}-${runs.size}` : base;
       runs.set(id, { ...data, id });
       addStage(id, data.stages.create);
       return { id };
@@ -474,5 +476,25 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     await finished(store, 'last', { ...result('FULL'), generated: 0 });
     await outbox.flush();
     expect(emit.mock.calls[0][1][0].result.generated).toBe(2);
+  });
+
+  // #9555: a STOPPED run keeps its saved drafts and costs for the set's report.
+  it('keeps the drafts and costs of an interrupted run in the next report of the set', async () => {
+    const emit = jest
+      .spyOn(TelegramAiPostingAutopilotNotificationService.prototype, 'emitCombinedRunSummary')
+      .mockResolvedValue(true);
+    const runs = [
+      { ...result('FULL'), status: 'STOPPED', generated: 7, costs: { text: '0.14' } },
+      { ...result('FULL'), generated: 3, costs: { text: '0.06' } },
+    ];
+    const { runTask, store } = setup(async () => runs.shift()!, ['first']);
+    await runTask();
+    expect(store.stages.find((row) => row.status === 'DEFERRED')).toBeDefined();
+    expect(emit).not.toHaveBeenCalled();
+    await runTask();
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 10, costs: { text: '0.2' } });
+    expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
+    emit.mockRestore();
   });
 });
