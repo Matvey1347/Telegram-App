@@ -3,7 +3,7 @@ id: 9491
 title: "Подключения AI: ключ OpenAI для workspace с запасным серверным ключом"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9491
 depends: [9490]
 links: ""

@@ -73,6 +73,7 @@ export class TelegramAiPostingChannelAnalysisService {
           monthlyBudget: budget?.aiMonthlyBudget?.toString(),
         },
         instructions: `${evidencePolicy} ${instructions}`,
+        ...(instructions === classificationInstructions ? { simple: true } : {}),
         input: JSON.stringify(input),
         ...(image ? { image: { mime: 'image/jpeg', data: image } } : {}),
       });

@@ -158,6 +158,24 @@ export class CrossPromotionRescheduleJob implements OnModuleInit {
           };
         }
       }
+      // A cancelled post never went out, yet its row still says PUBLISHED.
+      const cleaned = await store.cleanupState(workspaceId, planId);
+      for (const placement of cleaned?.placements ?? []) {
+        if (!cleaned?.cancelledPostIds?.includes(placement.managedPostId))
+          continue;
+        await context.checkpoint();
+        await posts
+          .deleteManagedPost(
+            userId,
+            placement.telegramChannelId,
+            placement.managedPostId,
+          )
+          .catch((error: unknown) => {
+            if (error instanceof HttpException && error.getStatus() === 404)
+              return;
+            throw error;
+          });
+      }
       const freed = await store.finishCleanup(
         workspaceId,
         planId,

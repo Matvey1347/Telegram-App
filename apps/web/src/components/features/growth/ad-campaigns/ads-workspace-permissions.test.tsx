@@ -38,7 +38,7 @@ vi.mock("./use-promo-deep-link", () => ({ usePromoDeepLink: () => ({ data: state
 vi.mock("./promo-form-modal", () => ({ PromoFormModal: ({ open }: { open: boolean }) => open ? <div>Promo editor open</div> : null }));
 vi.mock("./ads-channel-scope-filter", () => ({ useAdsChannelScopeState: () => ({}) }));
 vi.mock("./ads-filters-panel", () => ({ AdsFiltersPanel: () => null }));
-vi.mock("./ads-filter-presentation", () => ({ AdsFilterSurface: () => null, useAdsFilterPresentation: vi.fn() }));
+vi.mock("@/components/ui/filter-presentation", () => ({ FilterSurface: () => null, useFilterPresentation: vi.fn() }));
 vi.mock("./ads-header-actions", () => ({ AdsHeaderActions: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("./campaigns-table", () => ({
   AdCampaignsTable: (props: { onEdit?: unknown; onDelete?: unknown }) => (

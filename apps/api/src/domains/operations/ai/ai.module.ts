@@ -6,7 +6,7 @@ import { AiProvider } from './ai-provider';
 import { AiProviderConnectionController } from './ai-provider-connection.controller';
 import { AiProviderConnectionService } from './ai-provider-connection.service';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
-import { ChatgptLoginService } from './chatgpt-login.service';
+import { ChatgptLoginService, ChatgptLoginSessions } from './chatgpt-login.service';
 import { ChatgptSubscriptionController } from './chatgpt-subscription.controller';
 import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
 import { AiAdmissionService } from './ai-admission.service';
@@ -19,8 +19,6 @@ import { AiUsageController } from './ai-usage.controller';
 import { AgentDecisionService } from './agent-decision.service';
 import { AgentToolRunner } from './agent-tool-runner';
 import { SalesAgentService } from './sales-agent.service';
-import { ContentAgentService } from './content-agent.service';
-import { ContentAgentController } from './content-agent.controller';
 import { McpAgentController } from './mcp-agent.controller';
 import { McpController } from './mcp.controller';
 import { McpReadersService } from './mcp-readers.service';
@@ -30,7 +28,6 @@ import { McpReadersService } from './mcp-readers.service';
     AiProviderConnectionController,
     ChatgptSubscriptionController,
     AiUsageController,
-    ContentAgentController,
     McpController,
     McpAgentController,
   ],
@@ -42,6 +39,7 @@ import { McpReadersService } from './mcp-readers.service';
     AiProviderCredentials,
     AiProviderConnectionService,
     ChatgptSubscriptionService,
+    ChatgptLoginSessions,
     ChatgptLoginService,
     AiAdmissionService,
     AiSettlementService,
@@ -52,7 +50,6 @@ import { McpReadersService } from './mcp-readers.service';
     AgentDecisionService,
     AgentToolRunner,
     SalesAgentService,
-    ContentAgentService,
     McpReadersService,
   ],
   exports: [
