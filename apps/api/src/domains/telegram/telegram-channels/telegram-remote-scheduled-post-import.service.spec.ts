@@ -15,13 +15,16 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
     date: scheduledAt.getTime() / 1000,
     media: { className: 'MessageMediaPhoto' },
   };
+  // Someone else's message waiting in the same queue: it must survive.
+  const other = { id: 42, message: 'Not ours', date: scheduled.date };
+  const queue = [scheduled, other];
   const telegram = {
     invoke: jest.fn((request: unknown) =>
       Promise.resolve({
         messages:
           request instanceof Api.messages.GetScheduledHistory ||
           request instanceof Api.messages.GetScheduledMessages
-            ? [scheduled]
+            ? [...queue]
             : [],
       }),
     ),
@@ -49,7 +52,13 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
   } as never);
   const deleteScheduledPost = jest
     .spyOn(mtproto, 'deleteScheduledPost')
-    .mockResolvedValue(undefined);
+    .mockImplementation(({ messageIds }) => {
+      for (const id of messageIds) {
+        const index = queue.findIndex((message) => String(message.id) === id);
+        if (index >= 0) queue.splice(index, 1);
+      }
+      return Promise.resolve(undefined as never);
+    });
 
   const create = jest.fn(({ data }: { data: object }) =>
     Promise.resolve({ id: 'post', ...data }),
@@ -121,7 +130,6 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
     } as never,
   );
 
-  expect(deleteScheduledPost).toHaveBeenCalledWith(
-    expect.objectContaining({ messageIds: ['41'] }),
-  );
+  expect(deleteScheduledPost).toHaveBeenCalledTimes(1);
+  expect(queue).toEqual([other]);
 });
