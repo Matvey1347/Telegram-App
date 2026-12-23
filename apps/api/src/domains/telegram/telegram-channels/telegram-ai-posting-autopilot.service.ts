@@ -400,7 +400,6 @@ export class TelegramAiPostingAutopilotService {
     });
   }
 
-
   private async processChannel(workspaceId: string, channelId: string, runId: string, leaseOwner: string) {
     const contextId = ContextIdFactory.create();
     this.moduleRef.registerRequestByContextId({ headers: { 'x-workspace-id': workspaceId } }, contextId);

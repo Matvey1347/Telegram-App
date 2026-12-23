@@ -136,7 +136,7 @@ describe('Autopilot lease on process shutdown', () => {
       data: expect.objectContaining({ status: 'STOPPED', completedAt: expect.any(Date) }),
     });
     expect(prisma.telegramAiPostingAutopilotStage.updateMany).toHaveBeenCalledWith({
-      where: { runId: 'run', stage: 'REPORT' }, data: { status: 'SKIPPED' },
+      where: { runId: 'run', stage: 'REPORT', status: 'WAITING' }, data: { status: 'DEFERRED' },
     });
     finish({ status: 'STOPPED', generated: 0, scheduled: 0, errors: [], nextCheckHours: 24 });
     await batch;

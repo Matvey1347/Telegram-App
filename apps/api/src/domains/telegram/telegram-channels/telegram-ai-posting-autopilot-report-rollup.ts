@@ -37,8 +37,8 @@ function merge(a: RunNotificationSummary, b: RunNotificationSummary): RunNotific
   const y = b.costBreakdown;
   const modes = [a.scheduleMode, b.scheduleMode].filter((mode) => mode && mode !== 'NO_SCHEDULE');
   return {
-    // Stock, coverage and titles are those of the latest run; amounts add up.
-    ...b,
+    // Stock, coverage and titles are those of the latest run that measured them; amounts add up.
+    ...(b.coverageDays === null ? { ...b, ...a } : b),
     generated: a.generated + b.generated,
     scheduled: (a.scheduled ?? 0) + (b.scheduled ?? 0),
     scheduleMode: new Set(modes).size > 1 ? 'MIXED' : (modes[0] ?? b.scheduleMode),

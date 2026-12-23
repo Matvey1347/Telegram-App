@@ -13,6 +13,7 @@ import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { recordRunProgress } from './telegram-ai-posting-autopilot-run-progress';
 import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
 import {
   effectiveAutopilotCoverageDays,
@@ -256,6 +257,9 @@ export class TelegramAiPostingAutopilotChannelService {
               ? (scheduled.scheduleMode ?? 'NO_SCHEDULE')
               : 'MIXED';
           summary.scheduled++;
+          await recordRunProgress(this.prisma, runId, draft, {
+            scheduleMode: scheduled.scheduleMode ?? 'NO_SCHEDULE',
+          });
         } catch (error) {
           summary.errors.push(classifyAutopilotError(error));
           summary.schedulingErrorCount++;
@@ -428,6 +432,7 @@ export class TelegramAiPostingAutopilotChannelService {
               if (savedPostId) {
                 freshIds.push(savedPostId);
                 summary.generated++;
+                await recordRunProgress(this.prisma, runId, savedPostId);
                 if (item.editorialMetadata?.sphere?.name)
                   summary.spheres.push(item.editorialMetadata.sphere.name);
                 if (item.editorialMetadata?.rubric?.name)

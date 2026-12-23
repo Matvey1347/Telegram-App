@@ -10,6 +10,7 @@ import {
   holdsTopUpReport,
   mergeRunSummaries,
 } from './telegram-ai-posting-autopilot-report-rollup';
+import { readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
 
 /** How long finished channels wait for a slow one before their report goes out. */
 export const REPORT_WAIT_MS = 15 * 60_000;
@@ -87,7 +88,13 @@ export class AutopilotReportOutbox {
       const key = `${row.run.workspaceId}:${meta?.sendId ?? meta?.batchId}`;
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
-    for (const group of groups.values()) await this.deliver(group);
+    for (const group of groups.values()) {
+      // A killed run released on its own has no stored summary.
+      for (const row of group)
+        if (row.status === 'PENDING')
+          row.run.summary = await readRunSummary(this.prisma, { ...row.run, runId: row.runId });
+      await this.deliver(group);
+    }
   }
 
   /**
@@ -124,7 +131,7 @@ export class AutopilotReportOutbox {
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 500,
-      select: { id: true, createdAt: true, run: { select: { summary: true } } },
+      select: { id: true, runId: true, createdAt: true, run: { select: { summary: true } } },
     });
   }
 
@@ -210,11 +217,12 @@ export class AutopilotReportOutbox {
       });
       if (claim.count !== ids.length) return false;
       if (!meta?.sendId)
-        for (const { run } of ready)
+        for (const { run, createdAt } of ready)
           await tx.telegramAiPostingAutopilotStage.updateMany({
             where: {
               stage: REPORT_STAGE,
-              status: 'DEFERRED',
+              // An older run still WAITING died without a shutdown: one channel runs once at a time.
+              OR: [{ status: 'DEFERRED' }, { status: 'WAITING', createdAt: { lt: createdAt } }],
               run: { workspaceId: run.workspaceId, telegramChannelId: run.telegramChannelId },
             },
             data: { status: 'ATTACHED', metadata: { sendId } },
@@ -232,13 +240,13 @@ export class AutopilotReportOutbox {
         status: 'ATTACHED',
         metadata: { path: ['sendId'], equals: sendId },
       });
+      const summaries: RunNotificationSummary[] = [];
+      for (const { runId, run } of earlier)
+        summaries.push(await readRunSummary(this.prisma, { ...channel, runId, summary: run.summary }));
       items.push({
         channelId: channel.telegramChannelId,
         runId: row.runId,
-        result: mergeRunSummaries([
-          ...earlier.map(({ run }) => run.summary as RunNotificationSummary),
-          row.run.summary as RunNotificationSummary,
-        ]),
+        result: mergeRunSummaries([...summaries, row.run.summary as RunNotificationSummary]),
       });
     }
     // Held runs count too: the run that ends a top-up may have saved nothing itself.
