@@ -3,7 +3,7 @@ id: 9552
 title: Автопилот набирает запас сразу и присылает один общий отчёт
 project: nexeloq
 stage: 1
-status: in-progress
+status: in_progress
 order: 1
 depends: []
 links: пожелание владельца 23.12.2026
