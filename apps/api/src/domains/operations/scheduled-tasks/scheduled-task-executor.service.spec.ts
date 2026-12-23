@@ -390,9 +390,7 @@ describe('scheduled task registry executors', () => {
 
   it('runs the bot-rights pre-check apart from the overdue report', async () => {
     const alerts = {
-      processOverdue: jest
-        .fn()
-        .mockRejectedValue(new Error('report is stuck')),
+      processOverdue: jest.fn().mockRejectedValue(new Error('report is stuck')),
     };
     const precheck = {
       processUpcoming: jest.fn().mockResolvedValue({ checked: 1, warned: 1 }),
@@ -413,4 +411,3 @@ describe('scheduled task registry executors', () => {
     expect(precheck.processUpcoming).toHaveBeenCalledTimes(1);
   });
 });
-

@@ -397,7 +397,8 @@ describe('publisher rights pre-check before the deadline', () => {
         },
       ],
     }).compile();
-    const resolve = () => module.resolve(TelegramPublisherRightsPrecheckService);
+    const resolve = () =>
+      module.resolve(TelegramPublisherRightsPrecheckService);
     const first = await resolve();
     await first.processUpcoming(now);
     const second = await resolve();
