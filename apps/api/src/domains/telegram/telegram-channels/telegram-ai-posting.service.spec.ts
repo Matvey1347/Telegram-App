@@ -1,3 +1,4 @@
+import { readAutopilotStockTarget } from './telegram-ai-posting-autopilot-policy';
 import { BadRequestException } from '@nestjs/common';
 import { TelegramAiPostingService } from './telegram-ai-posting.service';
 import { telegramAiPostingMediaPreferences } from './telegram-ai-posting-media-preferences';
@@ -90,7 +91,7 @@ describe('TelegramAiPostingService', () => {
     });
   });
 
-  it.each([149, 251, 225.5, '225', null])(
+  it.each([99, 251, 225.5, '225', null])(
     'rejects the invalid stock target %p before saving',
     async (autopilotStockTarget) => {
       prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
@@ -313,5 +314,12 @@ describe('TelegramAiPostingService', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('autopilot stock target', () => {
+  it('accepts a reserve of 100 and keeps 150 as the default', () => {
+    expect(readAutopilotStockTarget({ autopilotStockTarget: 100 })).toBe(100);
+    expect(readAutopilotStockTarget({})).toBe(150);
   });
 });
