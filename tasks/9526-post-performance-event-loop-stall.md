@@ -3,7 +3,7 @@ id: 9526
 title: "API зависает на 16–24 секунды при пересчёте оценок постов"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9524
 depends: [9500]
 links: "Issue #1831"
