@@ -19,6 +19,8 @@ into this public repository. This file is the spec; executors should not need th
 | Scope | `<html data-design="v2" data-theme="light\|dark">`; classic sets **no** attribute |
 | Theme | `apps/web/src/app/(internal)/nexeloq-v2.css` |
 | Switch | Profile (`/account`) → "Appearance" |
+| One session | `/old/<page>` and `/new/<page>` open that page in the old or new design whatever is saved: session cookie `nexeloq-design-override`, set by a redirect (`lib/appearance-override.ts`). Closing the browser or app, or choosing a design in the profile, ends it. The v2 phone menu has "Open the old design" |
+| Bar colours | `lib/appearance-chrome.ts`: browser bar and Telegram header (Bot API 6.9+) follow the v2 theme |
 
 Rules for every redesign PR:
 
@@ -195,7 +197,7 @@ Do not fake these. Hide them, or build the API in a separate task the owner appr
 - Charts and some icons carry literal colours (task 9705).
 - `/telegram-posts` at 390 px: "Reschedule scheduled publications" is about 12 px wider than
   the page in Inter (task 9714).
-- Browser chrome and Telegram header colour stay dark in the light theme (task 9702).
+- The installed app's splash screen and icon come from the manifest and stay as in classic.
 - The choice is stored per browser; Telegram's web view has its own (task 9703 syncs it).
 
 ## 8. Order of work
