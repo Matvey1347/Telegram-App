@@ -42,22 +42,37 @@ export class ScheduledTaskRunnerService {
     if (!acquired) return null;
     try {
       const claimTime = new Date();
-      const claimed = await this.prisma.scheduledTaskConfig.updateMany({
-        where: {
-          id: config.id,
-          updatedAt: config.updatedAt,
-          enabled: true,
-          nextScheduledRunAt: scheduledFor,
-          OR: [
-            { scheduledClaimExpiresAt: null },
-            { scheduledClaimExpiresAt: { lt: claimTime } },
-          ],
-        },
-        data: {
-          scheduledClaimOwner: this.ownerId,
-          scheduledClaimExpiresAt: new Date(claimTime.getTime() + CLAIM_TTL_MS),
-        },
-      });
+      const [claimed] = await this.prisma.$transaction([
+        this.prisma.scheduledTaskConfig.updateMany({
+          where: {
+            id: config.id,
+            updatedAt: config.updatedAt,
+            enabled: true,
+            nextScheduledRunAt: scheduledFor,
+            OR: [
+              { scheduledClaimExpiresAt: null },
+              { scheduledClaimExpiresAt: { lt: claimTime } },
+            ],
+          },
+          data: {
+            scheduledClaimOwner: this.ownerId,
+            scheduledClaimExpiresAt: new Date(
+              claimTime.getTime() + CLAIM_TTL_MS,
+            ),
+          },
+        }),
+        // The claim moves the attempt token at once, so the previous executor
+        // cannot record anything after this commit.
+        this.prisma.scheduledTaskRun.updateMany({
+          where: {
+            scheduledTaskConfigId: config.id,
+            scheduledFor,
+            status: 'RUNNING',
+            scheduledTaskConfig: { is: { scheduledClaimOwner: this.ownerId } },
+          },
+          data: { startedAt: new Date() },
+        }),
+      ]);
       if (claimed.count !== 1) return null;
 
       const existing = await this.prisma.scheduledTaskRun.findUnique({
@@ -72,26 +87,18 @@ export class ScheduledTaskRunnerService {
         await this.advanceOccurrence(definition, config, scheduledFor);
         return toRunSummary(existing);
       }
-      // The takeover throws P2025 if the previous attempt has just finished.
-      const run = existing
-        ? await this.prisma.scheduledTaskRun.update({
-            where: { ...attemptOf(existing), status: 'RUNNING' },
-            data: {
-              startedAt: nextAttemptStartedAt(existing.startedAt),
-              finishedAt: null,
-              error: null,
-            },
-          })
-        : await this.prisma.scheduledTaskRun.create({
-            data: {
-              taskKey: definition.key,
-              workspaceId: config.workspaceId,
-              scheduledTaskConfigId: config.id,
-              scheduledFor,
-              trigger: 'SCHEDULE',
-              status: 'RUNNING',
-            },
-          });
+      const run =
+        existing ??
+        (await this.prisma.scheduledTaskRun.create({
+          data: {
+            taskKey: definition.key,
+            workspaceId: config.workspaceId,
+            scheduledTaskConfigId: config.id,
+            scheduledFor,
+            trigger: 'SCHEDULE',
+            status: 'RUNNING',
+          },
+        }));
       return await this.executeClaimed(definition, config, run, scheduledFor);
     } catch (error) {
       // The claim must not outlive a failed run (closed pool, lost write):
@@ -199,11 +206,11 @@ export class ScheduledTaskRunnerService {
       ) {
         // One transaction: a restart cannot record the run as done yet lose
         // the pause that continues its unfinished work.
-        const [updated, claim] = await this.prisma.$transaction([
-          this.prisma.scheduledTaskRun.update(finished),
+        const [claim, updated] = await this.prisma.$transaction([
           this.prisma.scheduledTaskConfig.updateMany(
             this.advanceArgs(config, scheduledFor, continueAfterMs),
           ),
+          this.prisma.scheduledTaskRun.update(finished),
         ]);
         persisted = updated;
         continuationClaimed = claim.count === 1;
@@ -216,9 +223,8 @@ export class ScheduledTaskRunnerService {
         persisted = await this.prisma.scheduledTaskRun.update(finished);
       }
     } catch (error) {
-      persisted = isSupersededAttempt(error)
-        ? null
-        : await this.failAttempt(run, startedAt, error);
+      // A refused success write lands here too and is refused again.
+      persisted = await this.failAttempt(run, startedAt, error);
     } finally {
       clearInterval(renewal);
     }
@@ -253,7 +259,13 @@ export class ScheduledTaskRunnerService {
         },
       });
     } catch (writeError) {
-      if (isSupersededAttempt(writeError)) return null;
+      // P2025 from this write means the attempt token has moved.
+      if (
+        writeError instanceof Prisma.PrismaClientKnownRequestError &&
+        writeError.code === 'P2025'
+      ) {
+        return null;
+      }
       throw writeError;
     }
   }
@@ -355,17 +367,6 @@ export class ScheduledTaskRunnerService {
 /** `startedAt` identifies the attempt: every takeover moves it forward. */
 function attemptOf(run: { id: string; startedAt: Date }) {
   return { id: run.id, startedAt: run.startedAt };
-}
-
-function nextAttemptStartedAt(previous: Date) {
-  return new Date(Math.max(Date.now(), previous.getTime() + 1));
-}
-
-function isSupersededAttempt(error: unknown) {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2025'
-  );
 }
 
 export type ScheduledConfig = {

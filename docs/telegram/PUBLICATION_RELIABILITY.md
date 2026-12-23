@@ -44,8 +44,8 @@ remote operation was not identified. Restart restored service, not the defect.
 - Only task keys known to the running build are wake deadlines. A config with
   an unknown key (rolled-back build, manual SQL) is skipped and logged once per
   key instead of re-arming the timer at 0 ms.
-- A run attempt is identified by its `startedAt`, moved forward on every
-  takeover. Only the current attempt records the outcome, advances the schedule
+- A run attempt is identified by its `startedAt`, moved in the same transaction
+  as the occurrence claim. Only the current attempt records the outcome, advances the schedule
   and notifies; a superseded executor writes nothing.
 
 ## Required regression gates

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ScheduledTaskLockService } from './scheduled-task-lock.service';
 import { ScheduledTaskRunnerService } from './scheduled-task-runner.service';
@@ -78,12 +78,22 @@ integration('Scheduled task attempts with real PostgreSQL', () => {
     db.scheduledTaskRun.findMany({ where: { workspaceId } });
 
   /** One executor process, paused inside the task until the test settles it. */
-  async function start() {
+  async function start(beforeRunRead?: () => Promise<void>) {
     const entered = deferred<void>();
     const result = deferred<ScheduledTaskExecutionResult>();
     const notify = jest.fn().mockResolvedValue(undefined);
+    const client = db.$extends({
+      query: {
+        scheduledTaskRun: {
+          async findUnique({ args, query }) {
+            await beforeRunRead?.();
+            return query(args);
+          },
+        },
+      },
+    });
     const runner = new ScheduledTaskRunnerService(
-      db as never,
+      client as never,
       new ScheduledTaskLockService(db as never),
       { notify } as never,
     );
@@ -160,6 +170,33 @@ integration('Scheduled task attempts with real PostgreSQL', () => {
       );
     },
   );
+
+  it('fences the previous attempt as soon as the occurrence is claimed', async () => {
+    const a = await start();
+    await loseLease();
+
+    const b = await start(async () => {
+      a.result.resolve({ summary: 'stale success' });
+      await expect(a.done).resolves.toBeNull();
+    });
+    b.result.resolve({ summary: 'owner' });
+
+    await expect(b.done).resolves.toMatchObject({ resultSummary: 'owner' });
+    expect(a.notify).not.toHaveBeenCalled();
+  });
+
+  it('records a missing-record error thrown by the task itself', async () => {
+    const only = await start();
+    only.result.reject(
+      new Prisma.PrismaClientKnownRequestError('No record found', {
+        code: 'P2025',
+        clientVersion: 'test',
+      }),
+    );
+
+    await expect(only.done).resolves.toMatchObject({ status: 'FAILED' });
+    expect(only.notify).toHaveBeenCalledTimes(1);
+  });
 
   it('continues a run left RUNNING by a crashed executor', async () => {
     const crashed = await db.scheduledTaskRun.create({

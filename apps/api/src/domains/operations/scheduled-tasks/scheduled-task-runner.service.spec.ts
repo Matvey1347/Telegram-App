@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
-import { Prisma } from '@prisma/client';
 import { ScheduledTaskRunnerService } from './scheduled-task-runner.service';
 
 const scheduledFor = new Date('2026-08-08T10:00:00.000Z');
@@ -73,6 +72,7 @@ describe('ScheduledTaskRunnerService', () => {
       scheduledTaskRun: {
         findUnique: jest.fn().mockResolvedValue(options.existingRun ?? null),
         create: jest.fn().mockResolvedValue(running),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         update: jest.fn().mockImplementation(({ data }) => {
           if (data.status) events.push(`persist:${data.status}`);
           return Promise.resolve({ ...running, ...data });
@@ -259,10 +259,10 @@ describe('ScheduledTaskRunnerService', () => {
       });
       await runner.executeScheduledOccurrence(definition, config);
       // Run result and pause are saved in one transaction, so a restart
-      // cannot keep the result and lose the pause.
+      // cannot keep the result and lose the pause (the claim is the first one).
       expect(
         (prisma as unknown as { $transaction: jest.Mock }).$transaction,
-      ).toHaveBeenCalledTimes(1);
+      ).toHaveBeenCalledTimes(2);
       expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenLastCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -284,27 +284,6 @@ describe('ScheduledTaskRunnerService', () => {
     );
     expect(fixture.prisma.scheduledTaskRun.create).not.toHaveBeenCalled();
     expect(fixture.definition.execute).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not re-execute a run finished between its read and the takeover', async () => {
-    const fixture = setup({
-      existingRun: { id: 'run-1', status: 'RUNNING', startedAt: claimTime },
-    });
-    fixture.prisma.scheduledTaskRun.update.mockRejectedValue(
-      new Prisma.PrismaClientKnownRequestError('No record found', {
-        code: 'P2025',
-        clientVersion: 'test',
-      }),
-    );
-
-    await expect(
-      fixture.runner.executeScheduledOccurrence(
-        fixture.definition,
-        fixture.config,
-      ),
-    ).rejects.toMatchObject({ code: 'P2025' });
-    expect(fixture.definition.execute).not.toHaveBeenCalled();
-    expect(fixture.notify).not.toHaveBeenCalled();
   });
 
   it('advances a terminal occurrence found after a crash without re-executing it', async () => {
