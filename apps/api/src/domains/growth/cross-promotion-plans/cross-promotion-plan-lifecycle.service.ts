@@ -175,19 +175,23 @@ export class CrossPromotionPlanLifecycleService {
         .filter((placement) => {
           // Bound by name, never guessed; unbound posts are kept.
           const config = placementSlot(configured, placement, stored);
-          // A missing deleteAt is the persistent "no auto-delete" contract.
-          if (!config?.deleteAt || Date.parse(config.deleteAt) > now.getTime())
-            return false;
+          if (!config) return false;
+          // A missing deleteAt is the persistent "no auto-delete" contract:
+          // never deleted, but still awaited until it is out.
+          const isDue =
+            Boolean(config.deleteAt) &&
+            Date.parse(config.deleteAt!) <= now.getTime();
+          if (config.deleteAt && !isDue) return false;
           const managedPost = managedPosts.find(
             (item) => item.id === placement.managedPostId,
           );
           // Never handed to deletion before it is out: a deadline must not
           // cancel a post before its release.
           if (!managedPost) {
-            hasDueMissingPost = true;
+            hasDueMissingPost ||= isDue;
             return false;
           }
-          if (managedPost.status === 'PUBLISHED') return true;
+          if (managedPost.status === 'PUBLISHED') return isDue;
           if (
             ['SCHEDULED', 'PUBLISHING'].includes(managedPost.status) ||
             (managedPost.status === 'FAILED' &&
@@ -274,7 +278,7 @@ export class CrossPromotionPlanLifecycleService {
           (timestamp) =>
             Number.isFinite(timestamp) && timestamp > now.getTime(),
         );
-      // Not completed while a due post still waits to go out.
+      // Not completed while a post still waits to go out.
       if (awaitingAt) future.push(awaitingAt.getTime());
       await this.prisma.crossPromotionPlan.update({
         where: { id: plan.id },

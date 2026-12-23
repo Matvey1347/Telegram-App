@@ -418,6 +418,31 @@ describe('CrossPromotionPlanLifecycleService', () => {
       });
     });
 
+    it('does not complete before a post without auto-delete goes out', async () => {
+      const { service, prisma, remoteDeletion } = setup([
+        { ...published, status: 'SCHEDULED', telegramIdLastCheckedAt: null },
+      ]);
+      const [plan] = (await prisma.crossPromotionPlan.findMany()) as Array<{
+        publicationPost: {
+          publisherPlacements: Array<{ deleteAt: string | null }>;
+        };
+      }>;
+      plan.publicationPost.publisherPlacements[0].deleteAt = null;
+
+      await expect(service.processDueActions(now)).resolves.toMatchObject({
+        completed: 0,
+      });
+      expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+      expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
+        where: { id: 'plan-1' },
+        data: expect.objectContaining({
+          status: 'SCHEDULED',
+          nextDueAt: now,
+          lastError: note,
+        }) as unknown,
+      });
+    });
+
     it('keeps the note while waiting for a post that is not out yet', async () => {
       const { service, prisma, remoteDeletion } = setup([
         { ...published, status: 'SCHEDULED', telegramIdLastCheckedAt: null },
