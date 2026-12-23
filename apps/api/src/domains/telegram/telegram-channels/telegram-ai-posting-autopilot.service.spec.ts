@@ -23,7 +23,10 @@ describe('TelegramAiPostingAutopilotService', () => {
     const prisma = {
       telegramAiPostingSettings: { findMany: jest.fn().mockResolvedValue([row]), findFirst: jest.fn(), updateMany: jest.fn() },
       telegramAiPostingAutopilotRun: { create: jest.fn().mockResolvedValue({ id: 'run' }), update: jest.fn(), deleteMany: jest.fn() },
-      telegramAiPostingAutopilotStage: { create: jest.fn() },
+      telegramAiPostingAutopilotStage: {
+        create: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
     };
     const channel = { run: jest.fn().mockResolvedValue({ status: 'COMPLETED', generated: 2, scheduled: 1, errors: [], nextCheckHours: 2 }) };
     const moduleRef = {
@@ -54,7 +57,9 @@ describe('TelegramAiPostingAutopilotService', () => {
       where: expect.objectContaining({ id: 'settings', autopilotLeaseOwner: expect.any(String) }),
       data: expect.objectContaining({ autopilotLeaseOwner: null, autopilotNextRunAt: expect.any(Date) }),
     }));
-    expect(notifications.emitCombinedRunSummary).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramAiPostingAutopilotRun.update).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ stages: { create: expect.objectContaining({ stage: 'REPORT', status: 'PENDING' }) } }),
+    }));
   });
 
   it('never starts work when a second worker lost the lease claim', async () => {

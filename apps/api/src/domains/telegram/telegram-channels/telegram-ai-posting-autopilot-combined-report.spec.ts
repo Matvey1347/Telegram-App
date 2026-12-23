@@ -1,7 +1,47 @@
 import { ScheduledTaskExecutorService } from '../../operations/scheduled-tasks/scheduled-task-executor.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
+import { REPORT_WAIT_MS } from './telegram-ai-posting-autopilot-report-outbox';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
+
+/** In-memory runs and their report stages, the durable side of the report. */
+function memoryReportStore() {
+  const runs = new Map<string, Record<string, any>>();
+  const stages: Record<string, any>[] = [];
+  const pending = (workspaceId?: string) =>
+    stages
+      .filter((row) => row.stage === 'REPORT' && row.status === 'PENDING')
+      .map((row) => ({ ...row, run: runs.get(row.runId)! }))
+      .filter((row) => !workspaceId || row.run.workspaceId === workspaceId);
+  return {
+    stages,
+    createRun: (workspaceId: string, telegramChannelId: string) => {
+      const id = `run-${telegramChannelId}`;
+      runs.set(id, { id, workspaceId, telegramChannelId });
+      return { id };
+    },
+    updateRun: jest.fn(async ({ where, data }) => {
+      const { stages: nested, ...fields } = data;
+      Object.assign(runs.get(where.id)!, fields);
+      if (nested)
+        stages.push({
+          id: `stage-${stages.length}`,
+          runId: where.id,
+          attempt: 1,
+          ...nested.create,
+        });
+    }),
+    stage: {
+      create: jest.fn(),
+      findFirst: jest.fn(async () => pending()[0] ?? null),
+      findMany: jest.fn(async ({ where }) => pending(where.run.workspaceId)),
+      updateMany: jest.fn(async ({ where, data }) => {
+        for (const row of stages)
+          if (where.id.in.includes(row.id)) Object.assign(row, data);
+      }),
+    },
+  };
+}
 
 /** #9524: channels due at the same time share one report when the system task runs them. */
 describe('AI Posting Autopilot combined report through the system task', () => {
@@ -16,8 +56,12 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     scheduleMode,
   });
 
-  function setup(run: (channelId: string) => Promise<unknown>) {
-    const rows = ['first', 'second'].map((id) => ({
+  function setup(
+    run: (channelId: string) => Promise<unknown>,
+    ids = ['first', 'second'],
+  ) {
+    const store = memoryReportStore();
+    const rows = ids.map((id) => ({
       id,
       workspaceId: 'ws',
       telegramChannelId: id,
@@ -27,17 +71,18 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     }));
     const prisma = {
       telegramAiPostingSettings: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn(async ({ take }) => rows.slice(0, take)),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       telegramAiPostingAutopilotRun: {
-        create: jest.fn(async ({ data }) => ({
-          id: `run-${data.telegramChannelId}`,
-        })),
-        update: jest.fn(),
+        create: jest.fn(async ({ data }) =>
+          store.createRun(data.workspaceId, data.telegramChannelId),
+        ),
+        update: store.updateRun,
         deleteMany: jest.fn(),
       },
-      telegramAiPostingAutopilotStage: { create: jest.fn() },
+      telegramAiPostingAutopilotStage: store.stage,
       telegramChannel: {
         findFirst: jest.fn(async ({ where }) => ({
           id: where.id,
@@ -64,6 +109,7 @@ describe('AI Posting Autopilot combined report through the system task', () => {
         if (token === TelegramAiPostingAutopilotChannelService) return channel;
         return {
           notify,
+          nextDueDeliveryAt: async () => null,
           retryDueDeliveries: async () => ({ delivered: 0, failed: 0 }),
         };
       }),
@@ -79,7 +125,7 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     );
     const executor = new ScheduledTaskExecutorService(moduleRef as never);
     const runTask = () => executor.executors['telegram.ai_posting.autopilot']();
-    return { runTask, notify, prisma, channel };
+    return { runTask, notify, prisma, channel, service, store };
   }
 
   it('sends one report naming both channels and their schedule modes', async () => {
@@ -132,5 +178,79 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     expect(nextRuns).toHaveLength(2);
     expect(new Set(nextRuns).size).toBe(1);
     clock.mockRestore();
+  });
+
+  const hang = () => new Promise<never>(() => undefined);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const channelsOf = (notify: jest.Mock) =>
+    notify.mock.calls.map(([report]) => report.runId);
+
+  it('keeps a finished report when the process dies before the others finish', async () => {
+    const dead = setup(async (id) =>
+      id === 'second' ? hang() : result('FULL'),
+    );
+    void dead.runTask();
+    await settle();
+    expect(dead.notify).not.toHaveBeenCalled();
+    await expect(dead.service.nextDueAt()).resolves.toBeInstanceOf(Date);
+
+    // The restarted process finds no due channel, only the stored result.
+    dead.prisma.telegramAiPostingSettings.findMany.mockResolvedValue([]);
+    await dead.runTask();
+    expect(channelsOf(dead.notify)).toEqual(['run-first']);
+    await dead.runTask();
+    expect(dead.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait for a hung channel longer than the report window', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    try {
+      const { runTask, notify } = setup(async (id) =>
+        id === 'second' ? hang() : result('FULL'),
+      );
+      void runTask();
+      await settle();
+      await jest.advanceTimersByTimeAsync(REPORT_WAIT_MS);
+      expect(channelsOf(notify)).toEqual(['run-first']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not queue a sixth channel behind five slow ones', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const { runTask, channel } = setup(async () => hang(), ids);
+    void runTask();
+    await settle();
+    expect(channel.run).toHaveBeenCalledTimes(6);
+  });
+
+  it('includes a channel with nothing generated in the shared report', async () => {
+    const { runTask, notify } = setup(async (id) => ({
+      ...result('FULL'),
+      generated: id === 'first' ? 1 : 0,
+    }));
+    await runTask();
+    expect(notify.mock.calls[0][0].metadata.channels).toBe(2);
+  });
+
+  it('stays quiet when no channel has anything to report', async () => {
+    const { runTask, notify, store } = setup(async () => ({
+      ...result('FULL'),
+      generated: 0,
+    }));
+    await runTask();
+    expect(notify).not.toHaveBeenCalled();
+    expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
+  });
+
+  it('retries a report that could not be queued on the next run', async () => {
+    const { runTask, notify, prisma } = setup(async () => result('FULL'));
+    notify.mockRejectedValueOnce(new Error('database down'));
+    await runTask();
+    prisma.telegramAiPostingSettings.findMany.mockResolvedValue([]);
+    await runTask();
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify.mock.calls[1][0].metadata.channels).toBe(2);
   });
 });

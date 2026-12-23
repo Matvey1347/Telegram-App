@@ -15,25 +15,30 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
-import { runBounded } from '../../../common/run-bounded';
-
-/** Channels of one tick run side by side, so a slow one does not hold the others. */
-const CHANNEL_CONCURRENCY = 5;
+import {
+  AutopilotReportOutbox,
+  pendingReportStage,
+  REPORT_WAIT_MS,
+} from './telegram-ai-posting-autopilot-report-outbox';
 
 @Injectable()
 export class TelegramAiPostingAutopilotService {
+  private readonly reports: AutopilotReportOutbox;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly moduleRef: ModuleRef,
     private readonly workspace: WorkspaceService,
     private readonly notifications: TelegramAiPostingAutopilotNotificationService,
     @Optional() private readonly deployment?: AiDeploymentConfig,
-  ) {}
+  ) {
+    this.reports = new AutopilotReportOutbox(prisma, notifications);
+  }
 
   async nextDueAt() {
     if (this.deployment?.postingAutopilotEnabled === false) return null;
     const now = new Date();
-    const [next, leased, deliveryAt] = await Promise.all([
+    const [next, leased, deliveryAt, reportPending] = await Promise.all([
       this.prisma.telegramAiPostingSettings.findFirst({
         where: {
           autopilotEnabled: true,
@@ -57,8 +62,9 @@ export class TelegramAiPostingAutopilotService {
           strict: false,
         })
         .then((service) => service.nextDueDeliveryAt()),
+      this.reports.hasPending(),
     ]);
-    const values = [next?.autopilotNextRunAt, leased?.autopilotLeaseExpiresAt, deliveryAt]
+    const values = [next?.autopilotNextRunAt, leased?.autopilotLeaseExpiresAt, deliveryAt, reportPending ? new Date(+now + 60_000) : null]
       .filter((value): value is Date => value instanceof Date)
       .sort((left, right) => left.getTime() - right.getTime());
     return values[0] ?? null;
@@ -111,6 +117,16 @@ export class TelegramAiPostingAutopilotService {
     } catch {
       totals.notificationFailures++;
     }
+    const flushReports = async (options: { workspaceId?: string; final: boolean }) => {
+      try {
+        await this.reports.flush(options);
+      } catch {
+        totals.notificationFailures++;
+      }
+    };
+    // Results left by a batch that died or could not queue its report.
+    await flushReports({ final: true });
+    const batchId = randomUUID();
     if (due.length) {
       const retentionCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60_000);
       try {
@@ -269,10 +285,9 @@ export class TelegramAiPostingAutopilotService {
             currentStage: 'COMPLETE',
             completedAt: new Date(),
             summary: result,
+            ...pendingReportStage(batchId),
           },
         });
-        if (result.generated || result.errors.length)
-          return { channelId: row.telegramChannelId, runId: run.id, result };
       } catch (error) {
         totals.failed++;
         const errorType = classifyAutopilotError(error);
@@ -327,26 +342,25 @@ export class TelegramAiPostingAutopilotService {
         }
       }
         };
-    // One report per workspace, sent as soon as its last due channel finishes.
-    const finished: Awaited<ReturnType<typeof processRow>>[] = [];
+    // Every due channel starts at once (at most 20), so none queues behind slow ones.
+    // A workspace's report goes out when its last channel finishes, or in parts if one hangs.
     const open = new Map<string, number>();
     for (const { workspaceId } of due)
       open.set(workspaceId, (open.get(workspaceId) ?? 0) + 1);
-    await runBounded(due, CHANNEL_CONCURRENCY, async (row, index) => {
-      finished[index] = await processRow(row);
-      const left = open.get(row.workspaceId)! - 1;
-      open.set(row.workspaceId, left);
-      if (left) return;
-      const items = finished.filter(
-        (item, i) => item && due[i].workspaceId === row.workspaceId,
-      ) as NonNullable<(typeof finished)[number]>[];
-      if (!items.length) return;
-      try {
-        await this.notifications.emitCombinedRunSummary(row.workspaceId, items);
-      } catch {
-        totals.notificationFailures++;
-      }
-    });
+    const timer = setInterval(() => void flushReports({ final: false }), REPORT_WAIT_MS);
+    timer.unref?.();
+    try {
+      await Promise.all(
+        due.map(async (row) => {
+          await processRow(row);
+          const left = open.get(row.workspaceId)! - 1;
+          open.set(row.workspaceId, left);
+          if (!left) await flushReports({ workspaceId: row.workspaceId, final: true });
+        }),
+      );
+    } finally {
+      clearInterval(timer);
+    }
     return totals;
   }
 
