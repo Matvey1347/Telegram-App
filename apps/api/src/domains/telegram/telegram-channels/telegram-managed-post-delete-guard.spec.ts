@@ -94,11 +94,18 @@ describe('deleteManagedPost with a held schedule admission', () => {
 it('does not consult the admission for a scheduled post whose outcome is known', async () => {
   const cancelScheduledManagedPost = jest.fn().mockResolvedValue('claim-1');
   const { service, prisma } = serviceWith(
-    { id: 'p1', status: 'SCHEDULED', telegramRemoteStatus: 'NONE', telegramMessageIds: [] },
+    {
+      id: 'p1',
+      status: 'SCHEDULED',
+      telegramRemoteStatus: 'NONE',
+      telegramMessageIds: [],
+    },
     { cancelScheduledManagedPost },
     { postId: 'p1' },
   );
   await service.deleteManagedPost('u1', 'c1', 'p1').catch(() => undefined);
-  expect(prisma.telegramManagedPostScheduleAdmission.findUnique).not.toHaveBeenCalled();
+  expect(
+    prisma.telegramManagedPostScheduleAdmission.findUnique,
+  ).not.toHaveBeenCalled();
   expect(cancelScheduledManagedPost).toHaveBeenCalled();
 });
