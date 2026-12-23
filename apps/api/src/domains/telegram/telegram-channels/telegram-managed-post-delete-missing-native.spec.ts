@@ -1,8 +1,8 @@
 import { ConflictException } from '@nestjs/common';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 
-// Seam: Telegram sender queue + history (verifyMissingNativeDraft) and the
-// local transaction. Cancellation must not run for a confirmed-missing schedule.
+// The fake store keeps rows so the test can observe the slot after the delete,
+// not just the mock calls. Telegram queue reads are the only external seam.
 function setup(queueMessages: unknown[] = []) {
   const post = {
     id: 'p1',
@@ -32,15 +32,34 @@ function setup(queueMessages: unknown[] = []) {
     updatedAt: new Date('2026-12-02T10:00:00Z'),
     telegramChannel: { telegramChatId: '42', username: null },
   };
+  const store: Array<typeof post> = [post];
   const prisma = {
     telegramManagedPost: {
-      findFirst: jest.fn().mockResolvedValue(post),
+      findFirst: jest.fn(
+        async ({ where }: { where: { id: string } }) =>
+          store.find((row) => row.id === where.id) ?? null,
+      ),
     },
     $transaction: jest.fn(),
   };
   const tx = {
     telegramManagedPost: {
-      delete: jest.fn().mockResolvedValue({ id: 'p1' }),
+      delete: jest.fn(
+        async ({
+          where,
+        }: {
+          where: { id: string; status: string; telegramRemoteStatus: string };
+        }) => {
+          const index = store.findIndex(
+            (row) =>
+              row.id === where.id &&
+              row.status === where.status &&
+              row.telegramRemoteStatus === where.telegramRemoteStatus,
+          );
+          if (index < 0) throw new Error('Record to delete does not exist.');
+          return store.splice(index, 1)[0];
+        },
+      ),
     },
   };
   prisma.$transaction.mockImplementation(async (run) => run(tx));
@@ -71,31 +90,31 @@ function setup(queueMessages: unknown[] = []) {
     publication as never,
     {} as never,
   );
-  return { service, prisma, tx, mtproto, publication };
+  const slotHolders = (slotId: string) =>
+    store
+      .filter((row) => row.publicationSlotId === slotId)
+      .map((row) => row.id);
+  return { service, prisma, mtproto, publication, slotHolders };
 }
 
 describe('deleting a natively scheduled post confirmed missing in Telegram', () => {
-  it('deletes the row without cancelling Telegram and frees its slot', async () => {
-    const { service, tx, publication, mtproto } = setup([]);
+  it('deletes the row without cancelling Telegram and leaves its slot free', async () => {
+    const { service, mtproto, publication, slotHolders } = setup([]);
+    expect(slotHolders('slot-1')).toEqual(['p1']);
 
     await expect(
       service.deleteManagedPost('u1', 'c1', 'p1'),
-    ).resolves.toEqual({ id: 'p1' });
+    ).resolves.toMatchObject({ id: 'p1' });
 
     expect(mtproto.getScheduledHistory).toHaveBeenCalled();
     expect(publication.cancelScheduledManagedPost).not.toHaveBeenCalled();
-    expect(tx.telegramManagedPost.delete).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        id: 'p1',
-        workspaceId: 'ws-1',
-        telegramChannelId: 'c1',
-        status: 'SCHEDULED',
-      }),
-    });
+    expect(slotHolders('slot-1')).toEqual([]);
   });
 
-  it('keeps the post when Telegram still holds the scheduled message', async () => {
-    const { service, prisma, publication } = setup([{ id: '192', text: '' }]);
+  it('keeps the post and its slot when Telegram still holds the scheduled message', async () => {
+    const { service, prisma, publication, slotHolders } = setup([
+      { id: '192', text: '' },
+    ]);
 
     await expect(
       service.deleteManagedPost('u1', 'c1', 'p1'),
@@ -103,5 +122,6 @@ describe('deleting a natively scheduled post confirmed missing in Telegram', () 
 
     expect(publication.cancelScheduledManagedPost).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(slotHolders('slot-1')).toEqual(['p1']);
   });
 });
