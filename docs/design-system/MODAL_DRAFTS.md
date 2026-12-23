@@ -102,6 +102,10 @@ latest saved draft opens in the editor automatically. Older collections resolve
 to the most recently updated draft. Confirmed sends clear only the matching
 draft, including when the chat was reopened while the send was pending.
 
+`DraftModalScaffold` (`components/ui`) is the shared shell for the picker or
+form switch shown above: pass the session's drafts and actions, and an empty
+`drafts` list when editing or loading.
+
 ## Required tests
 
 Cover the observable feature behavior: untouched seed, close/reopen restore,
