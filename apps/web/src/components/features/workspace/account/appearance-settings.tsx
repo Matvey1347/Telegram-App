@@ -1,6 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
+import { useAppearancePreference } from "@/components/layout/use-appearance-preference";
 import { Card } from "@/components/ui/primitives";
 import { SYSTEM_BRAND } from "@/lib/app-brand";
 import { DESIGNS, THEMES } from "@/lib/appearance";
@@ -17,7 +18,8 @@ const optionClass = (selected: boolean) =>
 /** Lets the user switch between the current design and the redesign, then pick its theme. */
 export function AppearanceSettings() {
   const { t } = useI18n();
-  const { appearance, setAppearance } = useAppearance();
+  const { appearance } = useAppearance();
+  const { choose } = useAppearancePreference();
 
   return (
     <Card className="mt-4 max-w-3xl space-y-4">
@@ -30,7 +32,7 @@ export function AppearanceSettings() {
           const selected = appearance.design === design;
           return (
             <button key={design} type="button" aria-pressed={selected} className={optionClass(selected)}
-              onClick={() => setAppearance({ ...appearance, design })}>
+              onClick={() => choose({ ...appearance, design })}>
               <img src={design === "v2" ? SYSTEM_BRAND.v2Mark : "/brand/nexeloq-icon-v2-192.png"} alt="" className="size-9 shrink-0 rounded-lg" />
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{t(`account.appearance.${design}`)}</span>
@@ -46,7 +48,7 @@ export function AppearanceSettings() {
           {THEMES.map((theme) => (
             <button key={theme} type="button" aria-pressed={appearance.theme === theme}
               className={`${optionClass(appearance.theme === theme)} justify-center text-center`}
-              onClick={() => setAppearance({ ...appearance, theme })}>
+              onClick={() => choose({ ...appearance, theme })}>
               {t(`account.appearance.${theme}`)}
             </button>
           ))}

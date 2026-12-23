@@ -13,7 +13,7 @@ into this public repository. This file is the spec; executors should not need th
 
 | Piece | Where |
 |---|---|
-| Choice | cookie `nexeloq-appearance` = `<classic\|v2>.<light\|dark\|system>`, `apps/web/src/lib/appearance.ts` |
+| Choice | saved in the account (`User.appearance`, `PATCH /account/appearance`); cookie `nexeloq-appearance` = `<classic\|v2>.<light\|dark\|system>` paints the first frame, `apps/web/src/lib/appearance.ts` |
 | Before first paint | inline script from `apps/web/src/app/(internal)/layout.tsx` |
 | Runtime | `useAppearance()` from `apps/web/src/providers/appearance-provider.tsx` |
 | Scope | `<html data-design="v2" data-theme="light\|dark">`; classic sets **no** attribute |
