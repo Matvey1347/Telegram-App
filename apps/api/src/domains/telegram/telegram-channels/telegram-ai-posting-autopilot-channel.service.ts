@@ -199,8 +199,10 @@ export class TelegramAiPostingAutopilotChannelService {
     let stopped = false;
     let additionalFailures = 0;
     let rateLimited = false;
+    let slotsBusy = false;
     const noteRateLimit = (codes: string[]) => {
       rateLimited ||= codes.includes(AI_RATE_LIMITED);
+      slotsBusy ||= codes.includes('AI_CAPACITY_EXHAUSTED');
     };
     const used = new Set<string>();
     const freshIds: string[] = [];
@@ -488,7 +490,10 @@ export class TelegramAiPostingAutopilotChannelService {
           : 'COMPLETED';
     const stalledPostcardRecovery = postcardGaps.length > 0 && batchRequest === 0 &&
       summary.scheduled === scheduledBeforeRecovery;
-    summary.nextCheckHours = rateLimited
+    // Busy AI slots free up in minutes too, but must not make a real budget
+    // stop look transient to the report.
+    summary.nextCheckHours = rateLimited ||
+      (slotsBusy && !summary.errors.includes('AI_BUDGET_OR_QUOTA'))
       ? RATE_LIMITED_RETRY_HOURS
       : stalledPostcardRecovery
       ? 24
