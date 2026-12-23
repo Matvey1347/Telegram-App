@@ -8,7 +8,7 @@ export const publicationEmoji =
   /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/gu;
 
 export const plainReactionsInstruction =
-  'This rubric overrides generic formatting and emoji rules. The text must contain exactly three consecutive plain lines: one question without emoji, then two options in question order, each as one distinct topic-matched emoji, an em dash (—), and a distinct answer label. Use a single newline between lines. Include no voting invitation or call to action, heading, markup, hashtags or signature.';
+  'This rubric overrides generic formatting and emoji rules. The text must contain exactly three consecutive plain lines: one question without emoji, then two options in question order, each as a different one of ❤️ 👍 🔥, an em dash (—), and a distinct answer label. Use a single newline between lines. Include no voting invitation or call to action, heading, markup, hashtags or signature.';
 
 const reactionLine = new RegExp(`^(${publicationEmoji.source}) — (.+)$`, 'u');
 
@@ -24,6 +24,9 @@ export function validPlainReactions(text: string) {
   const first = lines[1].match(reactionLine);
   const second = lines[2].match(reactionLine);
   if (!first || !second) return false;
+
+  if (![first[1], second[1]].every((value) => /^(?:❤️?|👍|🔥)$/u.test(value)))
+    return false;
 
   const emoji = (value: string) => value.replace(/[\uFE0E\uFE0F]/gu, '');
   const label = (value: string) => value.normalize('NFKC').toLowerCase();

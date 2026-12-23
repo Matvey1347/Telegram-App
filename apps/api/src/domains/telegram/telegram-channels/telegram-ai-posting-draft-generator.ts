@@ -395,7 +395,7 @@ export async function generateTelegramAiPostingDraft(
       );
       if (options.every(Boolean) && normalize(options[0]) !== normalize(options[1])) {
         authoredText = authoredText.replace(/(?:\n\s*)+[^\n]+ — [^\n]+\n[^\n]+ — [^\n]+$/u, '').trimEnd();
-        voteSuffix = `\n\n👍 — ${options[0]}\n\n💬 — ${options[1]}`;
+        voteSuffix = `\n\n👍 — ${options[0]}\n❤️ — ${options[1]}`;
         authoredText += voteSuffix;
       }
     }
