@@ -1,7 +1,20 @@
+import { Logger } from '@nestjs/common';
 import { Api } from 'telegram';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import { TelegramSourceType } from '@prisma/client';
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
+
+/** Replaces the real pause before the confirming re-read with an immediate one. */
+function skipConfirmationDelay(
+  service: TelegramManagedPostPremiumEmojiRepairService,
+) {
+  return jest
+    .spyOn(
+      service as unknown as { waitBeforeConfirmation(): Promise<void> },
+      'waitBeforeConfirmation',
+    )
+    .mockResolvedValue(undefined);
+}
 
 describe('TelegramManagedPostPremiumEmojiRepairService', () => {
   const channel = {
@@ -41,6 +54,7 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
   const params = {
     text: '![✨](tg://emoji?id=5368324170671202286) Offer',
     workspaceId: 'workspace-1',
+    postId: 'post-1',
     channelId: 'channel-1',
     channel,
     messageIds: ['42'],
@@ -224,6 +238,68 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
       expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(edits);
     },
   );
+
+  it('repairs a caption whose premium emoji disappears after the confirming re-read', async () => {
+    const { service, mtprotoClient } = setup();
+    skipConfirmationDelay(service);
+    const [text, entities] = parseTelegramHtml(params.captionHtml);
+    mtprotoClient.getPublishedPhotoCaption
+      .mockResolvedValueOnce({ text, entities })
+      .mockResolvedValueOnce({
+        text,
+        entities: entities.filter(
+          (entity) => !(entity instanceof Api.MessageEntityCustomEmoji),
+        ),
+      })
+      .mockResolvedValueOnce({ text, entities });
+
+    await service.restoreCustomEmojiAfterBotDelivery({
+      ...params,
+      verifyPhotoCaption: true,
+      sources: [
+        {
+          sourceId: 'premium-account',
+          sourceType: TelegramSourceType.MTPROTO,
+          isPremium: true,
+          permissions: { canEditMessages: true },
+        },
+      ],
+    });
+
+    expect(mtprotoClient.getPublishedPhotoCaption).toHaveBeenCalledTimes(3);
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a confirmed caption with the post id and leaves it unedited', async () => {
+    const { service, mtprotoClient } = setup();
+    skipConfirmationDelay(service);
+    const log = jest.spyOn(Logger, 'log').mockImplementation(() => undefined);
+    const [text, entities] = parseTelegramHtml(params.captionHtml);
+    mtprotoClient.getPublishedPhotoCaption.mockResolvedValue({
+      text,
+      entities,
+    });
+
+    await service.restoreCustomEmojiAfterBotDelivery({
+      ...params,
+      verifyPhotoCaption: true,
+      sources: [
+        {
+          sourceId: 'premium-account',
+          sourceType: TelegramSourceType.MTPROTO,
+          isPremium: true,
+          permissions: { canEditMessages: true },
+        },
+      ],
+    });
+
+    expect(mtprotoClient.editPostText).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('post-1'),
+      TelegramManagedPostPremiumEmojiRepairService.name,
+    );
+    log.mockRestore();
+  });
 
   it('does not add an MTProto call for ordinary Unicode emoji', async () => {
     const { service, mtprotoClient } = setup();

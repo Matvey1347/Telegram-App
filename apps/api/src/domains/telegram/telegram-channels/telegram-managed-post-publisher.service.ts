@@ -538,6 +538,7 @@ export class TelegramManagedPostPublisherService {
               {
                 text: post.text,
                 workspaceId,
+                postId: post.id,
                 channelId,
                 channel,
                 sources,
