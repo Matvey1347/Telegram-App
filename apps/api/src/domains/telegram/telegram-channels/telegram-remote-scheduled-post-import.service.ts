@@ -489,6 +489,7 @@ export class TelegramRemoteScheduledPostImportService {
         ...this.telegramChannelAccessService.accountCredentials(account),
         channel: channelReference,
         messageIds,
+        scheduled: true,
       });
       const imagesByMessageId = new Map(
         media
