@@ -3,7 +3,7 @@ id: 9700
 title: "Новый дизайн Nexeloq: переключатель, тема и зелёный логотип"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 1
 depends: []
 links: "Issue #1935"
@@ -15,3 +15,5 @@ estimate: 4
 Спецификация: `docs/design-system/nexeloq-v2/SPEC.md` (правила двух дизайнов в разделе 1). Группа 0; файлы: `apps/web/src/lib/appearance.ts, providers/appearance-provider.tsx, app/(internal)/nexeloq-v2.css, account/appearance-settings.tsx`.
 
 Приёмка: В профиле выбрать «Новый дизайн»: сайт сразу зелёный, логотип новый, после перезагрузки выбор сохранён; тёмная и «Как в системе» работают. Вернуть «Текущий дизайн»: на всех страницах 0 отличий от main на 1440 и 390 px (кроме нового блока в профиле).
+
+Сделано в PR #1936 (влит). 2026-12-23, прод, Test Agent: «Новый дизайн», перезагрузка, тёмная, «Как в системе», возврат «Текущий дизайн» прошли на 1440 px; записей не создавалось.
