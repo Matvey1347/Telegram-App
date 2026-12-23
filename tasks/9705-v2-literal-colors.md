@@ -3,7 +3,7 @@ id: 9705
 title: "Новый дизайн: графики и цвета, записанные в коде"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 6
 depends: [9700]
 links:

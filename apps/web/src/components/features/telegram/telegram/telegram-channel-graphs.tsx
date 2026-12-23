@@ -127,13 +127,13 @@ export const mtprotoGraphConfigs = [
 ] as const;
 
 const telegramGraphColors = [
-  "#38bdf8",
-  "#22c55e",
-  "#f59e0b",
-  "#f472b6",
-  "#a78bfa",
-  "#fb7185",
-  "#2dd4bf",
+  "var(--nx-chart-sky, #38bdf8)",
+  "var(--nx-chart-green, #22c55e)",
+  "var(--nx-chart-amber, #f59e0b)",
+  "var(--nx-chart-pink, #f472b6)",
+  "var(--nx-chart-violet, #a78bfa)",
+  "var(--nx-chart-rose, #fb7185)",
+  "var(--nx-chart-teal, #2dd4bf)",
 ];
 
 export function normalizeStoredTelegramGraph(
