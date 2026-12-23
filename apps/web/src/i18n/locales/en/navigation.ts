@@ -71,6 +71,16 @@ const navigation = {
   "navigation.sub.aiUsage": "Spending",
   "navigation.sub.aiAgents": "Agents",
   "navigation.sub.aiSettings": "AI settings",
+  "navigation.quick": "Quick navigation",
+  "navigation.create": "Add",
+  "navigation.create.close": "Close",
+  "navigation.create.sale": "Sold an ad",
+  "navigation.create.purchase": "Bought an ad",
+  "navigation.create.mutual": "Plan mutual promotion",
+  "navigation.create.post": "Post",
+  "navigation.create.expense": "Expense",
+  "navigation.create.income": "Income",
+  "navigation.create.transfer": "Transfer",
 } as const satisfies TranslationCatalog;
 
 export default navigation;

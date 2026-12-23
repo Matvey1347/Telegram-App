@@ -97,6 +97,15 @@ and notifications.
 (Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM, AI).
 What the user folded by hand is remembered on the device.
 
+**Bottom bar (< 1024 px; browser, Telegram, installed app):** Overview, Ads, ＋, Posts, Finance.
+A section the member may not open gives its place to the next allowed one. The bar is hidden
+while a chat is open.
+
+**＋** (bar on phones, "Add" button in the menu on desktop) lists sale, purchase, mutual promotion,
+post, expense, income and transfer. Each row links to the page that owns the window with
+`?create-new=<kind>`; `useCreateRequest` opens the window there and drops the parameter. Rows
+follow the same create permissions as the API; with none allowed the ＋ is not shown.
+
 | Shared by both designs | v2 only |
 |---|---|
 | `components/layout/navigation-model.ts` (sections, access), `use-app-shell-state.ts`, `use-locale-preference.ts` | `components/layout/v2/*` |

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { CalendarDays, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, X } from "lucide-react";
+import { CalendarDays, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
@@ -15,6 +15,9 @@ import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { canOpenNavigationPath } from "../navigation-model";
 import { useAppShellState } from "../use-app-shell-state";
+import { BottomBar } from "./bottom-bar";
+import { createActionsFor } from "./create-actions";
+import { CreateSheet } from "./create-sheet";
 import { NavigationV2 } from "./navigation-v2";
 import { RegionalPreferences } from "./regional-preferences";
 import { useSlidePanel } from "./use-slide-panel";
@@ -29,6 +32,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
   const shell = useAppShellState();
   const { pathname, currentAccount, activeWorkspace, activeWorkspaceId, refreshing, sidebarCollapsed } = shell;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
   const menuRef = useSlidePanel<HTMLElement>(menuOpen, closeMenu);
   const access = {
@@ -36,6 +40,8 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
     effectiveFeatureIds: activeWorkspace?.access?.featureIds,
     effectivePermissionKeys: activeWorkspace?.access?.permissionKeys,
   };
+  const createActions = createActionsFor(activeWorkspace?.access);
+  const openCreate = createActions.length ? () => setCreateOpen(true) : undefined;
   const refresh = () => void shell.handleGlobalRefresh();
   const accountName = currentAccount?.name || currentAccount?.email || t("navigation.user");
   const collapseLabel = t(sidebarCollapsed ? "navigation.expandMenu" : "navigation.collapseMenu");
@@ -76,6 +82,12 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
               {sidebarCollapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
             </button>
           </div>
+          {openCreate && (
+            <button type="button" className={styles.createButton} aria-haspopup="dialog" aria-expanded={createOpen}
+              aria-controls="v2-create" title={t("navigation.create")} onClick={openCreate}>
+              <Plus size={20} aria-hidden="true" /><span>{t("navigation.create")}</span>
+            </button>
+          )}
           <NavigationV2 pathname={pathname} workspaceId={activeWorkspace?.id} access={access} />
           <div className={styles.sidebarFoot}>
             <div className={styles.phoneOnly}>
@@ -140,6 +152,11 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
             </div>
           </main>
         </div>
+        {/* The inbox keeps its own bottom strip and its full-screen chat. */}
+        {pathname !== "/ad-sales/inbox" && (
+          <BottomBar pathname={pathname} access={access} createOpen={createOpen} onCreate={openCreate} />
+        )}
+        <CreateSheet open={createOpen} actions={createActions} onClose={() => setCreateOpen(false)} />
       </div>
     </FinanceDisplayProvider>
   );

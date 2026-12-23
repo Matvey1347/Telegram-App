@@ -107,6 +107,7 @@ export function transactionCategoryPurpose(
 function transactionDefaults(
   initial?: Transaction,
   categories?: TransactionCategory[],
+  newType: InternalTransactionValues["type"] = "expense",
 ): InternalTransactionValues {
   const legacyCategoryId = initial
     ? categories?.find((category) => {
@@ -142,7 +143,7 @@ function transactionDefaults(
       }
     : {
         accountId: "",
-        type: "expense",
+        type: newType,
         amount: 0,
         categoryId: "",
         memberId: "",
@@ -162,6 +163,7 @@ export function InternalTransactionModal({
   categories,
   members,
   initial,
+  initialType,
   saving = false,
 }: {
   open: boolean;
@@ -173,6 +175,8 @@ export function InternalTransactionModal({
   categories?: TransactionCategory[];
   members: WorkspaceMember[];
   initial?: Transaction;
+  /** Type of a new transaction; ignored while editing. */
+  initialType?: InternalTransactionValues["type"];
 }) {
   const formId = useId();
   const {
@@ -184,7 +188,7 @@ export function InternalTransactionModal({
     getValues,
     formState: { errors },
   } = useForm<InternalTransactionValues>({
-    defaultValues: transactionDefaults(initial, categories),
+    defaultValues: transactionDefaults(initial, categories, initialType),
   });
   const lastAutoMemberIdRef = useRef("");
   const type = watch("type");
@@ -228,8 +232,8 @@ export function InternalTransactionModal({
   useEffect(() => {
     if (!open) return;
     lastAutoMemberIdRef.current = "";
-    reset(transactionDefaults(initial, categories));
-  }, [open, initial, categories, reset]);
+    reset(transactionDefaults(initial, categories, initialType));
+  }, [open, initial, initialType, categories, reset]);
 
   useEffect(() => {
     if (!requiresMember) {
