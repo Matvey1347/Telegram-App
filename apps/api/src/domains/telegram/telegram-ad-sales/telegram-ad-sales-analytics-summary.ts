@@ -62,8 +62,13 @@ export function buildAdSalesAnalyticsSummary(params: {
   const adPlacements = params.dataset.placements.filter(
     (placement) => placement.sale.dealKind !== 'LEADS',
   );
+  // Counts describe live work only; money metrics keep their own rules.
+  const live = (placement: { status: string; sale: { status: string } }) =>
+    placement.status !== 'CANCELLED' &&
+    placement.status !== 'MISSED' &&
+    placement.sale.status !== 'CANCELLED';
   const leadDeals = new Map<string, number>();
-  for (const placement of params.dataset.placements) {
+  for (const placement of params.dataset.placements.filter(live)) {
     if (placement.sale.dealKind !== 'LEADS') continue;
     leadDeals.set(
       placement.telegramAdSaleId ?? placement.sale.id,
@@ -125,7 +130,7 @@ export function buildAdSalesAnalyticsSummary(params: {
     upcomingPlacements: adPlacements.filter(
       (placement) => placement.scheduledAt > now,
     ).length,
-    adPlacementsCount: adPlacements.length,
+    adPlacementsCount: adPlacements.filter(live).length,
     leadDealsCount: leadDeals.size,
     leadsCount: [...leadDeals.values()].reduce((sum, count) => sum + count, 0),
     availableSlotsNext7Days: inventory.availableSlots,
