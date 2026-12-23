@@ -3,7 +3,7 @@ id: 9326
 title: Общий компонент DraftModalBackNavigation (UI-6)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10520
 depends: [9325]
 links: docs/audits/2026-12-20-structure.md
@@ -36,3 +36,5 @@ estimate: 2
 обёрткой с условием и label снаружи. Компонент не создаётся, код не менялся.
 
 Проверка: `ad-sale-modal.test.tsx` и `mutual-promotion-folder-form-modal.test.tsx` зелёные (vitest).
+
+Дымовая проверка прода (2026-12-23 05:15 UTC): api, web и Groshly на 62e1fb906, коммит PR #1869 (582597e44) входит; приложения открываются (HTTP 200). Данные не создавались.
