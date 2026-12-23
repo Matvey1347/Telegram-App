@@ -241,8 +241,12 @@ export function TelegramChannelMessageTemplateOrder({
                 )
               }
             >
-              <option value="NETWORK">Network</option>
-              <option value="CUSTOM">Custom name</option>
+              <option value="NETWORK" data-icon-emoji="🗂️">
+                Network
+              </option>
+              <option value="CUSTOM" data-icon-emoji="✏️">
+                Custom name
+              </option>
             </Select>
           </label>
           <label className="text-xs text-neutral-400">

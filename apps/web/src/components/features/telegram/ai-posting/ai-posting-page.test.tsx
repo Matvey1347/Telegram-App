@@ -283,9 +283,9 @@ describe("AiPostingPage", () => {
       name: "Добавлять аватар канала на медиа",
     });
     fireEvent.click(avatarToggle);
-    const x = screen.getByRole("spinbutton", { name: "X" });
+    const x = screen.getByRole("textbox", { name: "X" });
     fireEvent.change(x, { target: { value: "92.5" } });
-    expect(x).toHaveValue(92.5);
+    expect(x).toHaveValue("92.5");
     fireEvent.change(x, { target: { value: "100" } });
     const opacity = await screen.findByRole("slider", {
       name: "Непрозрачность водяного знака",
@@ -299,6 +299,45 @@ describe("AiPostingPage", () => {
     expect(
       screen.queryByText("Сначала сохраните текущие настройки AI Posting."),
     ).not.toBeInTheDocument();
+  });
+
+  it("saves the Bot API scheduling choice from the Autopilot tab", async () => {
+    window.history.replaceState(null, "", "/?aiPostingTab=autopilot");
+    let stored = settings;
+    mocks.get.mockImplementation(async (url?: string) => ({
+      data: url?.includes("/test-runs") ? [] : stored,
+    }));
+    mocks.put.mockImplementation(async (_url, body) => {
+      stored = { ...settings, configuration: body.configuration };
+      return { data: stored };
+    });
+    renderPage();
+    const toggle = await screen.findByRole("button", {
+      name: /Schedule new Autopilot posts via Bot API/,
+    });
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(save).toBeDisabled();
+    fireEvent.click(toggle);
+    fireEvent.click(save);
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(stored.configuration).toHaveProperty("autopilotScheduleViaBot", true);
+  });
+
+  it("keeps the unsaved Bot API choice when saving fails", async () => {
+    window.history.replaceState(null, "", "/?aiPostingTab=autopilot");
+    mocks.put.mockRejectedValue(new Error("offline"));
+    renderPage();
+    const toggle = await screen.findByRole("button", {
+      name: /Schedule new Autopilot posts via Bot API/,
+    });
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    fireEvent.click(toggle);
+    fireEvent.click(save);
+    expect(await screen.findByText("Не удалось сохранить настройки.")).toBeVisible();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(save).toBeEnabled();
   });
 
   it("saves an edit from the writing section", async () => {

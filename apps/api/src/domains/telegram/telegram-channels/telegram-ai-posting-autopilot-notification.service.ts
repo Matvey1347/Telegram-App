@@ -8,6 +8,7 @@ import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import { publicWebOrigin } from '../../../config/deployment-config';
 
 import {
+  type AiSubscriptionShare,
   autopilotCombinedReportLines,
   autopilotReportLines,
   publicationNotificationChannel,
@@ -22,6 +23,7 @@ type RunNotificationSummary = {
   readyDrafts: number;
   generated: number;
   errorCount?: number;
+  schedulingErrorCount?: number;
   scheduledInWindow: number;
   errors: string[];
   scheduleMode: string;
@@ -31,6 +33,7 @@ type RunNotificationSummary = {
   timezone?: string;
   costs?: Record<string, string>;
   unknownCosts?: number;
+  subscription?: AiSubscriptionShare;
   costBreakdown?: Awaited<ReturnType<typeof readAutopilotRunCosts>>['costBreakdown'];
   spheres?: string[];
   rubrics?: string[];
@@ -74,11 +77,14 @@ export class TelegramAiPostingAutopilotNotificationService {
           coverageDays: result.coverageDays,
           readyDrafts: result.readyDrafts,
           errorCount: result.errorCount ?? result.errors.length,
+          schedulingErrorCount: result.schedulingErrorCount,
+          errorCodes: result.errors,
           totalCost:
             costs.length || (result.costBreakdown && !result.unknownCosts)
               ? total.toString()
               : null,
           unknownCosts: result.unknownCosts,
+          subscription: result.subscription,
           costBreakdown: result.costBreakdown,
         },
         this.postsHref(channelId, runId),
@@ -145,8 +151,11 @@ export class TelegramAiPostingAutopilotNotificationService {
               coverageDays: result.coverageDays,
               readyDrafts: result.readyDrafts,
               errorCount: result.errorCount ?? result.errors.length,
+              schedulingErrorCount: result.schedulingErrorCount,
+              errorCodes: result.errors,
               totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
               unknownCosts: result.unknownCosts,
+              subscription: result.subscription,
               costBreakdown: result.costBreakdown,
             },
           };
@@ -183,6 +192,7 @@ export class TelegramAiPostingAutopilotNotificationService {
     const event =
       errorType.includes('BUDGET') ||
       errorType.includes('AI_API') ||
+      errorType.includes('AI_SUBSCRIPTION') ||
       errorType.includes('QUOTA')
         ? 'AI_API_OR_BUDGET_FAILURE'
         : errorType.includes('IMAGE')
@@ -196,8 +206,8 @@ export class TelegramAiPostingAutopilotNotificationService {
         ? costs.reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0)).toString()
         : null;
     const lines = autopilotReportLines(channel, {
-      generated: 0, scheduled: 0, coverageDays: null, readyDrafts: 0, errorCount: 1,
-      totalCost, unknownCosts: receipt?.unknownCosts, costBreakdown: receipt?.costBreakdown,
+      generated: 0, scheduled: 0, coverageDays: null, readyDrafts: 0, errorCount: 1, errorCodes: [errorType],
+      totalCost, unknownCosts: receipt?.unknownCosts, subscription: receipt?.subscription, costBreakdown: receipt?.costBreakdown,
     }, this.postsHref(channelId, runId));
     await service.notify({
       workspaceId,

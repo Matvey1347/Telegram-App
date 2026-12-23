@@ -20,7 +20,7 @@ it("shows one expandable channel, with its icon, exact total and existing catego
   expect(details).not.toHaveAttribute("open");
   fireEvent.click(summary);
   expect(details).toHaveAttribute("open");
-  expect(within(details).getByText("Testing")).toBeVisible();
+  expect(within(details).getByText("Settings checks")).toBeVisible();
   expect(within(details).getByText("Autopilot")).toBeVisible();
   expect(within(details).getByText("Other / unclassified")).toBeVisible();
 });
@@ -49,4 +49,18 @@ it("shows workspace mode totals and product shares before opening a channel", ()
   const products = screen.getByRole("region", { name: "AI spend by product" });
   expect(within(products).getByText(/^87\.5%/)).toBeVisible();
   expect(within(products).getByText(/^12\.5%/)).toBeVisible();
+});
+
+it("splits money on the API key from work covered by the subscription", () => {
+  const { rerender } = render(<AiSpendingBreakdown data={{
+    byProvider: [
+      { provider: "openai", requests: 2, knownCost: "1.5", unpricedRequests: 1 },
+      { provider: "chatgpt", requests: 7, knownCost: "2.000000000000", unpricedRequests: 1 },
+    ],
+  } as AiUsageDashboard} />);
+  const paid = screen.getByRole("region", { name: "Paid by" });
+  expect(within(paid).getByText(/^API key/).closest("div")).toHaveTextContent("$1.51 unpriced");
+  expect(within(paid).getByText(/^ChatGPT subscription/).closest("div")).toHaveTextContent(/\$2$/);
+  rerender(<AiSpendingBreakdown data={{ byProvider: [{ provider: "openai", requests: 2, knownCost: "1.5", unpricedRequests: 0 }] } as AiUsageDashboard} />);
+  expect(screen.queryByRole("region", { name: "Paid by" })).toBeNull();
 });

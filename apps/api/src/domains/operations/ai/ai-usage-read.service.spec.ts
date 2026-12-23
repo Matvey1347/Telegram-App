@@ -90,7 +90,11 @@ describe('AI usage read model', () => {
     expect(result.summary.selected.averageKnownCost).toBeNull();
     expect(result.budgets).toHaveLength(2);
     expect(result.budgets[0].remaining).toBeNull();
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(result.unconfirmed).toEqual({
+      requests: 0,
+      reservedCost: '0.000000000000',
+    });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
     expect(prisma.aiWorkspaceConfig.findUnique).toHaveBeenCalledTimes(1);
     expect(prisma.aiCategoryConfig.findUnique).not.toHaveBeenCalled();
   });

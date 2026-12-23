@@ -4,6 +4,7 @@ import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } fro
 import { TelegramAiPostingRunStopped } from './telegram-ai-posting-progress';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
+import { TelegramAiPostingBackgroundRunService } from './telegram-ai-posting-background-run.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
 import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
 import { telegramAiPostingEditorialSelection } from './telegram-ai-posting-editorial-selection';
@@ -221,6 +222,27 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
+  it('stops a queued autopilot request when its own run was stopped', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { language: 'en', imageMode: 'ai' }, configurationVersion: 1,
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'English' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    let beat: Promise<unknown> | undefined;
+    gateway.execute.mockImplementation(async ({ heartbeat }) => {
+      prisma.telegramAiPostingTestRun.updateMany.mockResolvedValueOnce({ count: 0 });
+      beat = heartbeat().catch((error: unknown) => error);
+      await beat;
+      throw new TelegramAiPostingRunStopped();
+    });
+    await service.generate('user-1', 'channel-1', 1, 'AUTOMATIC', 'autopilot').catch(() => undefined);
+    await expect(beat).resolves.toBeInstanceOf(TelegramAiPostingRunStopped);
+  });
+
   it.each(['during admission', 'at paid dispatch', 'after planning'])(
     'blocks new provider requests when stock-only is enabled %s',
     async (switchAt) => {
@@ -286,6 +308,8 @@ describe('TelegramAiPostingGeneratorService', () => {
     });
 
     const result = await service.generate('user-1', 'channel-1', 1);
+    const review = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_REVIEW');
+    expect(review?.[0].input).not.toContain('two-reaction');
     expect(result.generated[0].text).toBe(boldHeading
       ? `${expected}\n\nChoices?\nА — License\nБ — Subscribe.\n\nRead the [source](https://example.com/Research_%282026%29).`
       : expected);
@@ -334,6 +358,8 @@ describe('TelegramAiPostingGeneratorService', () => {
     }));
     expect(result.generated[0].text).toContain('👍 — Спокійний ритм');
     expect(result.generated[0].text).toContain('💬 — Більше змін');
+    const review = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_REVIEW');
+    expect(review?.[0].input).toContain('two-reaction');
     expect(result.generated[0].text.length).toBeGreaterThanOrEqual(100);
     expect(result.generated[0].text.length).toBeLessThanOrEqual(299);
     expect(gateway.execute.mock.calls.filter(([request]) => request.category === 'TELEGRAM_POSTING_TEXT')).toHaveLength(2);
@@ -424,6 +450,11 @@ describe('TelegramAiPostingGeneratorService', () => {
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
       { require: jest.fn().mockResolvedValue({}) } as never,
+      new TelegramAiPostingBackgroundRunService(
+        prisma as never,
+        service,
+        {} as never,
+      ),
     );
 
     await expect(controller.generateInBackground({ sub: 'user-1' } as never, 'channel-1', { count: 1 }))
@@ -449,6 +480,11 @@ describe('TelegramAiPostingGeneratorService', () => {
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
       { require: jest.fn().mockResolvedValue({}) } as never,
+      new TelegramAiPostingBackgroundRunService(
+        prisma as never,
+        service,
+        {} as never,
+      ),
     );
 
     await expect(controller.generateInBackground({ sub: 'user-1' } as never, 'channel-1', { count: 1 }))
@@ -490,6 +526,11 @@ describe('TelegramAiPostingGeneratorService', () => {
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
       { require: jest.fn().mockResolvedValue({}) } as never,
+      new TelegramAiPostingBackgroundRunService(
+        prisma as never,
+        service,
+        {} as never,
+      ),
     );
     const settled = new Promise<unknown>((resolve) => {
       prisma.telegramAiPostingTestRun.update.mockImplementationOnce(async (args) => {
@@ -629,6 +670,19 @@ describe('TelegramAiPostingGeneratorService', () => {
     await expect(invocation.invoke('planning', 'TELEGRAM_POSTING_PLAN', 'prompt')).rejects.toThrow(code);
     expect(operations).toMatchObject([{ status: 'FAILED', pricingStatus }]);
     expect(telegramAiPostingRunCosts(operations).planning?.toString() ?? null).toBe(cost);
+  });
+
+  it('records the operation that did the work when the gateway moved on to the API', async () => {
+    const operations: TelegramAiPostingRunOperation[] = [];
+    const invocation = createTelegramAiPostingInvocation({
+      userId: 'user', workspaceId: 'workspace', channelId: 'channel', testRunId: 'run',
+      mode: 'MANUAL', monthlyBudget: null, operations,
+      progress: { emit: jest.fn() },
+      checkpoint: jest.fn().mockResolvedValue(undefined),
+      execute: jest.fn().mockResolvedValue({ operation: { operationId: 'api-operation', status: 'SUCCEEDED' }, result: { reply: 'plan' }, replayed: false }),
+    });
+    await expect(invocation.invoke('planning', 'TELEGRAM_POSTING_PLAN', 'prompt')).resolves.toBe('plan');
+    expect(operations).toMatchObject([{ operationId: 'api-operation' }]);
   });
 
   it('loads the assigned main invite link for the generated channel ending', async () => {
@@ -1108,7 +1162,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(gateway.execute.mock.calls[0][0].aiPosting).toMatchObject({
       channelId: 'channel-1',
       testRunId: 'run-1',
-      postingMode: 'TEST',
+      postingMode: 'MANUAL',
       dailyBudget: null,
     });
     expect(prisma.telegramAiPostingTestRun.update).toHaveBeenCalledWith(

@@ -16,6 +16,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
+import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiModelRegistry } from './ai-model-registry';
 
 export const AI_WORKSPACE_DEFAULTS: AiWorkspaceConfiguration = {
@@ -94,6 +95,7 @@ export class AiConfigurationService {
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly registry: AiModelRegistry,
     private readonly deployment: AiDeploymentConfig,
+    private readonly credentials: AiProviderCredentials,
   ) {}
 
   async get(userId: string): Promise<AiConfiguration> {
@@ -104,10 +106,11 @@ export class AiConfigurationService {
     ]);
     if (!canView && !canConfigure)
       throw new ForbiddenException('Missing AI usage permission');
-    const [row, categories] = await Promise.all([
+    const [row, credential, categories] = await Promise.all([
       this.prisma.aiWorkspaceConfig.findUnique({
         where: { workspaceId: access.workspaceId },
       }),
+      this.credentials.resolve(access.workspaceId),
       this.prisma.aiCategoryConfig.findMany({
         where: { workspaceId: access.workspaceId },
         take: AI_CATEGORIES.length,
@@ -117,7 +120,7 @@ export class AiConfigurationService {
     return {
       workspaceId: access.workspaceId,
       canConfigure,
-      providerConfigured: this.deployment.configured,
+      providerConfigured: Boolean(credential),
       deploymentEnabled: this.deployment.enabled,
       currency: 'USD',
       models: this.registry.models(),

@@ -1,3 +1,4 @@
+import type { AiPostingMode } from '@telegram-system/shared';
 import { isUnletteredPostcard, matchesEmbeddedPostcardGreeting, postcardImageSize, postcardReviewInstruction, usesEmbeddedPostcardGreeting, type PostcardLettering } from './telegram-ai-posting-postcard';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { BadGatewayException, HttpException, Injectable, Optional } from '@nestjs/common';
@@ -42,6 +43,7 @@ type ImageOperation = {
   operationId: string;
   category: string;
   model: string;
+  provider?: string;
   status: string;
   actualCost: string | null;
   pricingStatus: string;
@@ -115,7 +117,7 @@ type ImageRequest = {
     autopilotRunId?: string;
     publicationIndex?: number;
     attempt?: number;
-    postingMode: 'TEST' | 'AUTOMATIC';
+    postingMode: AiPostingMode;
     dailyBudget?: string | null;
     monthlyBudget?: string | null;
   };
@@ -129,8 +131,8 @@ type SearchCandidate = {
 };
 
 function imageOperation(response: Awaited<ReturnType<AiGateway['execute']>>, attempt: number, mediaStep: TelegramAiPostingMediaStep): ImageOperation {
-  const { operationId, category, model, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens } = response.operation;
-  return { stage: 'image', mediaStep, attempt, operationId, category, model, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens };
+  const { operationId, category, model, provider, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens } = response.operation;
+  return { stage: 'image', mediaStep, attempt, operationId, category, model, provider, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens };
 }
 
 function imageGatewayErrorCode(error: unknown) {

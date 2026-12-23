@@ -10,6 +10,11 @@ describe('TelegramAiPostingAutopilotService', () => {
     }))).toBe('GENERATION_FAILED');
   });
 
+  it('names a stop caused by the ChatGPT subscription apart from the AI budget', () => {
+    expect(classifyAutopilotError(new Error('AI_SUBSCRIPTION_LIMIT'))).toBe('AI_SUBSCRIPTION_STOPPED');
+    expect(classifyAutopilotError(new Error('AI_BUDGET_EXCEEDED'))).toBe('AI_BUDGET_OR_QUOTA');
+  });
+
   const row = {
     id: 'settings', workspaceId: 'ws', telegramChannelId: 'channel',
     configurationVersion: 3, autopilotNextRunAt: new Date(), autopilotRetryOfRunId: null,

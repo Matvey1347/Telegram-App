@@ -11,6 +11,7 @@ import {
   ToggleRow,
   Button,
 } from "@/components/ui/primitives";
+import { ChannelPublishersSettings } from "./channel-publishers-settings";
 import { ChannelPostSyncLimitField } from "./channel-post-sync-limit-field";
 import { TelegramSourceAvatar } from "./telegram-source-avatar";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -41,6 +42,8 @@ export function ChannelSourcesSettings({
   hasUnsavedChanges,
   onAutoSyncChange,
   onPostSyncLimitChange,
+  publisherDraft,
+  onPublisherDraftChange,
 }: {
   channel: TelegramChannel;
   autoSyncEnabled?: boolean;
@@ -54,6 +57,8 @@ export function ChannelSourcesSettings({
   hasUnsavedChanges: boolean;
   onAutoSyncChange: (enabled: boolean, baseline: boolean) => void;
   onPostSyncLimitChange: (value: number) => void;
+  publisherDraft: string[] | null;
+  onPublisherDraftChange: (draft: string[] | null) => void;
 }) {
   const isRussian = useOptionalI18n()?.locale === "ru";
   const sources = useQuery({
@@ -164,7 +169,9 @@ export function ChannelSourcesSettings({
                 </Button>
               </>
             ) : item.errorCode === "INVITE_LINKS_PARTIAL" ? (
-              <p>{title} · {sourceErrorReason(item.errorCode, isRussian)}</p>
+              <p>
+                {title} · {sourceErrorReason(item.errorCode, isRussian)}
+              </p>
             ) : item.status === "error" && !item.isStale ? (
               <p>
                 {isRussian
@@ -218,6 +225,14 @@ export function ChannelSourcesSettings({
       !sources.isError &&
       !sources.data?.sources.length ? (
         <EmptyState text="No connected sources yet." />
+      ) : null}
+      {sources.data ? (
+        <ChannelPublishersSettings
+          channelId={channel.id}
+          sources={sources.data.sources}
+          draft={publisherDraft}
+          onDraftChange={onPublisherDraftChange}
+        />
       ) : null}
       <div className="grid gap-2 sm:grid-cols-2">
         {sources.data?.sources.map((source) => (

@@ -4,6 +4,11 @@ import {
   autopilotReportIcon,
   type AutopilotReportIcon,
 } from './autopilot-report-icons';
+import {
+  autopilotErrorCountText,
+  autopilotErrorText,
+  type AutopilotReportErrors,
+} from './autopilot-report-errors';
 
 const iconSelect = { id: true, type: true, name: true, emoji: true, imageUrl: true } as const;
 
@@ -51,15 +56,17 @@ export function publicationNotificationChannel(channel: ChannelSource, includeOt
   };
 }
 
-export type AutopilotReportMetrics = {
+/** Work done on the ChatGPT subscription inside the total: priced by API tariffs, not charged. */
+export type AiSubscriptionShare = { cost: string; requests: number; failed: number };
+export type AutopilotReportMetrics = AutopilotReportErrors & {
   generated: number;
   scheduled: number;
   scheduleMode?: string;
   coverageDays: number | null;
   readyDrafts: number;
-  errorCount: number;
   totalCost?: string | null;
   unknownCosts?: number;
+  subscription?: AiSubscriptionShare;
   costBreakdown?: {
     successful: string;
     failed: string;
@@ -131,23 +138,15 @@ export function autopilotReportLines(
     strong,
     quote: true,
   });
-  const costText = (
-    label: string,
-    amount: string | null | undefined,
-    unknown = 0,
-    count = 0,
-  ) =>
-    `${label} · ${formatReportMoney(amount)}${count ? ` · ${count}` : ''}${
-      amount != null && unknown ? ' · есть неподтверждённые расходы' : ''
-    }`;
   return [
     heading,
     // Top line: the total only. Everything else is hidden in one expandable quote.
-    { ...quoted('costs', costText('Расходы', metrics.totalCost, metrics.unknownCosts), true), quote: false },
+    { ...quoted('costs', `Расходы · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`, true), quote: false },
+    ...subscriptionLines(metrics.subscription, true),
     ...(metrics.coverageDays === null
       ? [{ ...failure, quote: true }]
       : [
-          quoted('draft', `Черновики · +${metrics.generated}`),
+          quoted('draft', `Сохранено черновиков · ${metrics.generated}`),
           quoted(
             'schedule',
             `В расписании · +${metrics.scheduled}${scheduleTransportSuffix(metrics)}`,
@@ -161,14 +160,58 @@ export function autopilotReportLines(
             ],
           },
         ]),
+    quoted('error', autopilotErrorText(metrics)),
     quoted(
-      'error',
-      costText('Ошибки', costs?.failed, costs?.unknownByBucket.failed, metrics.errorCount),
+      'costs',
+      `Расходы на неудачные попытки · ${reportCost(costs?.failed, costs?.unknownByBucket.failed)}`,
     ),
     quoted(
       'planning',
-      costText('Общее планирование', costs?.shared, costs?.unknownByBucket.shared),
+      `Общее планирование · ${reportCost(costs?.shared, costs?.unknownByBucket.shared)}`,
     ),
+  ];
+}
+
+/** Report of a batch a person ordered: it only prepares drafts, nothing is scheduled yet. */
+export function manualGenerationReportLines(
+  channel: PublicationNotificationChannel,
+  run: {
+    requested: number;
+    generated: number;
+    errorCodes: string[];
+    totalCost: string;
+    unknownCosts: number;
+    subscription?: AiSubscriptionShare;
+  },
+): PublicationNotificationLine[] {
+  return [
+    channelHeading(channel),
+    {
+      icon: autopilotReportIcon(run.generated ? 'draft' : 'error'),
+      text: run.generated
+        ? `Посты сгенерированы · ${run.generated} из ${run.requested}`
+        : 'Посты не сгенерированы',
+      strong: true,
+    },
+    {
+      icon: autopilotReportIcon('costs'),
+      text: `Расходы · ${reportCost(run.totalCost, run.unknownCosts)}`,
+    },
+    ...subscriptionLines(run.subscription, false),
+    ...(run.errorCodes.length
+      ? [
+          {
+            icon: autopilotReportIcon('error'),
+            text: autopilotErrorText({
+              errorCount: run.errorCodes.length,
+              errorCodes: run.errorCodes,
+            }),
+          },
+        ]
+      : []),
+    ...(run.generated
+      ? [{ text: 'Черновики ждут проверки в AI Posting' }]
+      : []),
   ];
 }
 
@@ -189,18 +232,21 @@ export function autopilotCombinedReportLines(
     { text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`, strong: true },
     {
       icon: autopilotReportIcon('costs'),
-      text: `Расходы · ${formatReportMoney(money((m) => m.totalCost))}${
-        sum((m) => m.unknownCosts ?? 0) ? ' · есть неподтверждённые расходы' : ''
-      }`,
+      text: `Расходы · ${reportCost(money((m) => m.totalCost), sum((m) => m.unknownCosts ?? 0))}`,
       strong: true,
     },
-    quoted(`Черновики · +${sum((m) => m.generated)}`, 'draft'),
+    ...subscriptionLines({
+      cost: String(items.reduce((total, { metrics }) => total + Number(metrics.subscription?.cost ?? 0), 0)),
+      requests: sum((m) => m.subscription?.requests ?? 0),
+      failed: sum((m) => m.subscription?.failed ?? 0),
+    }, true),
+    quoted(`Сохранено черновиков · ${sum((m) => m.generated)}`, 'draft'),
     quoted(
       `В расписании · +${sum((m) => m.scheduled)}${scheduleTransportSuffix(...items.map(({ metrics }) => metrics))}`,
       'schedule',
     ),
     ...(sum((m) => m.errorCount)
-      ? [quoted(`Ошибки · ${sum((m) => m.errorCount)}`, 'error')]
+      ? [quoted(autopilotErrorCountText(...items.map(({ metrics }) => metrics)), 'error')]
       : []),
     ...items.flatMap(({ channel, metrics, postsHref }) => [
       postsHref
@@ -218,15 +264,14 @@ export function autopilotCombinedReportLines(
         ],
       },
       quoted(
-        `+${metrics.generated} черновиков · +${metrics.scheduled} в расписании${scheduleTransportSuffix(metrics)} · ${formatReportMoney(metrics.totalCost)}${
-          metrics.errorCount ? ` · ошибок ${metrics.errorCount}` : ''
-        }`,
+        `Сохранено черновиков · ${metrics.generated} · +${metrics.scheduled} в расписании${scheduleTransportSuffix(metrics)} · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`,
       ),
+      ...(metrics.errorCount ? [quoted(autopilotErrorText(metrics), 'error')] : []),
     ]),
     ...(items.every(({ metrics }) => metrics.costBreakdown)
       ? [
-          quoted(`Ошибки · ${formatReportMoney(money((m) => m.costBreakdown?.failed))}`),
-          quoted(`Общее планирование · ${formatReportMoney(money((m) => m.costBreakdown?.shared))}`),
+          quoted(`Расходы на неудачные попытки · ${reportCost(money((m) => m.costBreakdown?.failed), sum((m) => m.costBreakdown?.unknownByBucket.failed ?? 0))}`),
+          quoted(`Общее планирование · ${reportCost(money((m) => m.costBreakdown?.shared), sum((m) => m.costBreakdown?.unknownByBucket.shared ?? 0))}`),
         ]
       : []),
   ];
@@ -238,6 +283,22 @@ export function formatReportMoney(amount: string | null | undefined) {
   if (!Number.isFinite(value)) return 'уточняется';
   if (value <= 0) return '$0.00';
   return value < 0.005 ? '<$0.01' : `$${value.toFixed(2)}`;
+}
+
+function subscriptionLines(share: AiSubscriptionShare | undefined, quote: boolean): PublicationNotificationLine[] {
+  if (!share?.requests) return [];
+  return [{
+    quote,
+    text: `Из них подписка ChatGPT · ${formatReportMoney(share.cost)} по тарифам API, не списано${share.failed ? ` · не выполнила запросов · ${share.failed}` : ''}`,
+  }];
+}
+
+/** Settled amount; unsettled operations are flagged, and never shown as a confirmed zero. */
+function reportCost(amount: string | null | undefined, unknown = 0) {
+  if (!unknown) return formatReportMoney(amount);
+  return amount != null && Number(amount) > 0
+    ? `${formatReportMoney(amount)} · есть неподтверждённые расходы`
+    : formatReportMoney(null);
 }
 
 /** Heading plus every channel in one line (avatar + link), not one line per channel. */

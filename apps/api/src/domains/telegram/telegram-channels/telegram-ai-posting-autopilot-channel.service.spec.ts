@@ -201,6 +201,8 @@ describe('AI Posting Autopilot channel execution', () => {
         });
         prisma.telegramManagedPost.count.mockResolvedValue(150);
         const stock = [
+          // Task 9462: the old draft with neither caption nor metadata stays in stock.
+          { id: 'legacy-bare', text: '', imageUrls: ['bare-image'] },
           {
             id: 'legacy-photo',
             text: 'Нехай усе буде добре!',
@@ -293,6 +295,46 @@ describe('AI Posting Autopilot channel execution', () => {
         expect(generator.generate.mock.calls).toEqual([
           ['owner', 'channel', 1, 'AUTOMATIC', 'run', undefined, undefined, undefined, undefined, ['day']],
         ]);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each(postcardChannels)(
+    'schedules a generated card whose wish has no greeting by its rubric for %o',
+    async ({ title, date, offset }) => {
+      const { service, prisma, calendar, publication } = make();
+      const kyivAt = (hours: string) => new Date(`${date}T${hours}:10:00${offset}`).toISOString();
+      const wish = 'Нехай цей день дарує тепло, спокій і легкі добрі зустрічі';
+      const generated = (id: string, rubric: string, extra: object = {}) => ({
+        id, text: wish, imageUrls: [`${id}-image`],
+        aiPostingGeneration: { modelUsage: {
+          cardWish: wish, cardWishImageUrl: `${id}-image`, cardCaption: wish, editorialMetadata: { rubric: { name: rubric } },
+        } },
+        ...extra,
+      });
+      jest.useFakeTimers({ now: new Date(`${date}T00:00:00Z`) });
+      try {
+        prisma.telegramChannel.findFirst.mockResolvedValue({ title });
+        prisma.telegramManagedPost.findMany.mockResolvedValue([
+          { id: 'legacy', text: '', imageUrls: ['legacy-image'] },
+          generated('edited', 'Доброго дня', { aiPostingApprovedWithoutEdits: false }),
+          // Editing a saved post keeps the approval flag, so the caption itself is compared.
+          generated('recaptioned', 'Доброго дня', { text: 'Новий підпис від власника' }),
+          generated('replaced', 'Доброго дня', { imageUrls: ['other-image'] }),
+          generated('night', 'На добраніч'),
+          generated('day', 'Доброго дня'),
+        ]);
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: ['16', '20'].map((hour) => ({ ...slot(2), scheduledAt: kyivAt(hour) })),
+        });
+
+        await service.run('workspace', 'channel', 'run', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([['day', kyivAt('16')], ['night', kyivAt('20')]]);
       } finally {
         jest.useRealTimers();
       }
@@ -1049,6 +1091,24 @@ describe('AI Posting Autopilot channel execution', () => {
     });
     expect(generator.generate).not.toHaveBeenCalled();
     expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('counts a rejected schedule as a scheduling failure, but not an over-long generated text', async () => {
+    const rejected = make();
+    rejected.prisma.telegramManagedPost.count.mockResolvedValue(153);
+    rejected.prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'existing' }]);
+    rejected.publication.scheduleManagedPost.mockRejectedValue(new Error('TELEGRAM_SCHEDULE_REJECTED'));
+    await expect(rejected.service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      generated: 0, scheduled: 0, readyDrafts: 153,
+      errors: ['PUBLICATION_FAILED'], errorCount: 1, schedulingErrorCount: 1,
+    });
+    expect(rejected.generator.generate).not.toHaveBeenCalled();
+
+    const tooLong = make();
+    tooLong.generator.generate.mockReset().mockRejectedValue(new Error('AI_POSTING_TELEGRAM_LENGTH'));
+    await expect(tooLong.service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      errors: ['TEXT_TOO_LONG'], errorCount: 1, schedulingErrorCount: 0,
+    });
   });
 
   it('finishes a previously started refill after the first ten days are covered', async () => {

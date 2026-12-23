@@ -355,6 +355,13 @@ export function createTelegramChannelsApi({
           `/telegram-channels/${id}/sources`,
         )
       ).data,
+    setPublishers: async (id: string, botSourceIds: string[]) =>
+      (
+        await api.put<TelegramChannelSourceAccess[]>(
+          `/telegram-channels/${id}/publishers`,
+          { botSourceIds },
+        )
+      ).data,
     analyticsSources: async (id: string) =>
       (
         await api.get<TelegramAnalyticsSources>(

@@ -25,6 +25,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TelegramAiPostingService } from './telegram-ai-posting.service';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
+import { TelegramAiPostingBackgroundRunService } from './telegram-ai-posting-background-run.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramAiPostingFailedRetryService } from './telegram-ai-posting-failed-retry.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
@@ -88,6 +89,7 @@ export class TelegramAiPostingController {
     private readonly referenceAnalysis: TelegramAiPostingReferenceAnalysisService,
     private readonly channelAnalysis: TelegramAiPostingChannelAnalysisService,
     private readonly authorization: WorkspaceAuthorizationService,
+    private readonly backgroundRuns: TelegramAiPostingBackgroundRunService,
   ) {}
   @Get() get(@CurrentUser() user: JwtUser, @Param('channelId') id: string) {
     return this.service.get(user.sub, id);
@@ -149,11 +151,7 @@ export class TelegramAiPostingController {
     @Body() dto: GenerateTelegramAiPostingDto,
   ): Promise<TelegramAiPostingRunAccepted> {
     await this.authorization.require(user.sub, 'posts.create');
-    return new Promise((resolve, reject) => {
-      void this.generator
-        .generate(user.sub, id, dto.count, 'MANUAL', undefined, undefined, undefined, undefined, (runId) => resolve({ runId }))
-        .catch(reject);
-    });
+    return this.backgroundRuns.start(user.sub, id, dto.count);
   }
   @Get('test-runs')
   @Header('Cache-Control', 'no-store')

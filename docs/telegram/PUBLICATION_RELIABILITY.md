@@ -77,6 +77,30 @@ other definite 4xx responses become actionable BLOCKED failures. Network failure
 remote identity reconciliation, never blind resend. Authenticated manual retry
 can reset only definite rejected operations in its workspace/channel.
 
+Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
+from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up
+to 4 hours, then every 4 hours, with a last one at 24 hours (16 in total). The
+post then stays `FAILED` with no next attempt and a message asking for a manual
+check; the due task and VP re-admission do not restart it. VP ends the logical
+publish work as `FAILED` once no other channel of it still waits. The post's check button
+still recovers it. Regressions: dispatcher spec and
+`telegram-managed-post-unknown-check.postgres.integration.spec.ts`.
+
+MTProto `publishPost` tells these apart itself. Before the first change on
+Telegram every failure is a rejection (RPC 400/401/403 keep their code, FLOOD_WAIT
+becomes 429; connection, media and cancellation failures may retry on the next dispatcher
+pass without an added delay, at most 5 attempts, then BLOCKED). After it, only an RPC 400/401/403/420 with no accepted
+part is definite. `RANDOM_ID_DUPLICATE`, any refusal that follows a hidden
+library retry after a server error, and any refusal after the sender was replaced
+(DC switch) stay UNKNOWN.
+
+A native schedule's admission follows the same classification: a definite
+non-send releases it, so the post can be scheduled again; an unclear outcome
+keeps it. The owner releases it with the post's check button, which refuses while
+the sending account's queue (history too once due) has an unowned message at that
+time, or while the post is claimed. An admission without a recorded sender stays
+held. The publisher never waits for a late admission.
+
 For ordinary posts, replace a native schedule only under its scoped claim and
 through the original sender. Check the stored channel, IDs, content and prior
 schedule before deleting, and require Telegram's acknowledgement for those
@@ -167,6 +191,32 @@ posts. Evidence blocks import only in the same workspace and channel for the
 same Telegram account, scheduled message ID and date, including when a stale
 queue snapshot arrives after Bot API projection cleared the local native IDs.
 The journal belongs to the channel and survives deletion of the converted post.
+
+To release a future slot held by a `MISSING` native duplicate whose identical
+content is already published, use `GET .../operator-legacy-withdrawal/missing-duplicate?publishedPostId=`.
+It requires the original sender's complete queue, a complete exact-ID lookup and
+complete history showing only the one published copy. The queue is read on the
+history read's connection with its resolved channel: resolving a private channel
+again can outlast the 20-second dialog scan. A failed read is logged with the
+read and, for our own deadlines, the deadline that expired. Partial reads, claims,
+uncertain sends, ads, VP, batches, albums and inline buttons are refused. The live
+caption must carry the same link destinations, custom emoji, mentions and styles,
+and the live photo is downloaded and compared with the stored one; anything
+unreadable is refused. The comparison tolerates Telegram's re-encoding, so check
+the live photo by eye for faint edits before approving. No other published post
+or synced channel message, of any age, may have the same text, and a Telegram
+search of the whole channel for the caption's words must be complete and return
+only the known copy. A caption without words to search for is refused. Append the
+reviewed digest to `TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS`, keeping existing entries
+(one malformed or empty entry disables the whole list), then POST
+`publishedPostId`, `expectedRevision` and `approvedFingerprint` to the same route.
+The operation makes no Telegram send or delete. One transaction rechecks both
+rows, retires the duplicate as `FAILED`, clears its time and slot, and records the
+proof in the withdrawal journal, which also blocks a later import of that
+scheduled ID and date. Import and retirement take the same lock for that channel
+and scheduled ID, and the import rereads the journal under it before writing, so
+an import that was already downloading media cannot recreate the row. Any change to the duplicate's row, including a sync that
+rewrites `MISSING`, invalidates the approval and needs a new preview.
 
 Missing-schedule sync compares the native schedule, sender, revision, IDs and
 unclaimed state it observed before writing. Run the compatible sync and Bot
@@ -629,6 +679,8 @@ unchanged.
 ## Reserve bot after a confirmed 429 (task 9163)
 
 Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).
+
+The publisher records `FAILED` for every refused sender, while `assertManagedPostDeliveryActive` accepts only `PUBLISHING`. Before the next sender the dispatcher therefore puts the post back to `PUBLISHING`, only while its own claim is live and the post was not withdrawn (#1825).
 
 ## Organic Bot API publication notifications
 

@@ -1,15 +1,27 @@
 "use client";
 
-import Image from "next/image";
+import { useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
+import { telegramPreviewPlainText } from "../telegram-post-preview-markup";
+import { TelegramPostPreview } from "../telegram-post-preview";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { EmptyState, LoadingState } from "@/components/ui/primitives";
+import { Button, EmptyState, LoadingState } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
-import { telegramPostKeys } from "@/lib/query-keys";
+import { telegramPostKeys, workspaceKeys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
 
-export function AutopilotReportDrafts({ channelId, runId }: { channelId: string; runId: string }) {
+export function AutopilotReportDrafts({
+  channel,
+  runId,
+}: {
+  channel: TelegramChannelSelectOption;
+  runId: string;
+}) {
+  const channelId = channel.id;
+  const [activeIndex, setActiveIndex] = useState(0);
   const { t } = useI18n();
   const params = { autopilotRunId: runId, all: true };
   const drafts = useQuery({
@@ -20,33 +32,66 @@ export function AutopilotReportDrafts({ channelId, runId }: { channelId: string;
     staleTime: 0,
   });
 
+  const posts = drafts.data?.items;
+  const emoji = useQuery({
+    queryKey: workspaceKeys.telegramCustomEmojiPacks(),
+    queryFn: () => telegramChannelsApi.customEmojiPacks(),
+    enabled: posts?.some((post) => post.text?.includes("tg://emoji")) ?? false,
+  });
+
   if (drafts.isLoading) return <LoadingState />;
-  if (drafts.isError || !drafts.data?.items.length) {
+  if (drafts.isError || !posts?.length) {
     return <EmptyState text={t("telegram.posts.autopilotReport.unavailable")} />;
   }
+  const index = Math.min(activeIndex, posts.length - 1);
+  const post = posts[index];
   return (
-    <section className="space-y-3">
-      <h2 className="font-semibold">{t("telegram.posts.autopilotReport.title")} · {drafts.data.items.length}</h2>
-      <ul className="grid gap-3 md:grid-cols-2">
-        {drafts.data.items.map((draft) => {
-          const photo = draft.mediaItems?.find((item) => item.kind === "PHOTO")?.url
-            ?? draft.imageUrls?.[0];
-          return (
-          <li key={draft.id} className="min-w-0">
-            <Link
-              className="block h-full break-words rounded-lg border p-3 hover:bg-muted focus-visible:ring-2"
-              href={buildTelegramPostsUrl({ channelId, postId: draft.id, postView: "editor" })}
-            >
-              {photo ? (
-                <Image src={photo} alt="" width={400} height={400} unoptimized className="mb-2 h-48 w-full rounded-md object-contain" />
-              ) : null}
-              <p className="font-medium">{draft.title || t("telegram.posts.tabs.editor")}</p>
-              {draft.text ? <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{draft.text}</p> : null}
-            </Link>
-          </li>
-          );
-        })}
-      </ul>
+    <section className="mx-auto w-full min-w-0 max-w-md space-y-3">
+      <h2 className="font-semibold">{t("telegram.posts.autopilotReport.title")}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="secondary"
+          aria-label={t("telegram.posts.autopilotReport.previous")}
+          disabled={index === 0}
+          onClick={() => setActiveIndex(index - 1)}
+        >
+          <ChevronLeft size={16} />
+        </Button>
+        <span className="text-center text-sm font-medium text-neutral-300" aria-live="polite">
+          {t("telegram.posts.autopilotReport.position", { index: index + 1, count: posts.length })}
+        </span>
+        <Button
+          variant="secondary"
+          aria-label={t("telegram.posts.autopilotReport.next")}
+          disabled={index === posts.length - 1}
+          onClick={() => setActiveIndex(index + 1)}
+        >
+          <ChevronRight size={16} />
+        </Button>
+      </div>
+      <div className="mx-auto w-full max-w-[346px] [overflow-wrap:anywhere]">
+        <Link
+          className="mb-2 block rounded-md py-2 text-sm text-blue-300 hover:underline focus-visible:ring-2"
+          href={buildTelegramPostsUrl({ channelId, postId: post.id, postView: "editor" })}
+        >
+          {t("telegram.posts.tabs.editor")}{post.title ? ` · ${telegramPreviewPlainText(post.title)}` : null}
+        </Link>
+        <TelegramPostPreview
+          key={post.id}
+          channelTitle={channel.title}
+          channelPhotoUrl={channel.photoUrl}
+          text={post.text ?? ""}
+          formattedHtml={post.formattedText}
+          imageUrls={post.imageUrls}
+          mediaItems={post.mediaItems}
+          hasMedia={post.hasMedia}
+          buttonRows={post.buttonRows}
+          customEmojiPacks={emoji.data?.packs}
+          longTextMode="CAPTION_THEN_TEXT"
+          captionLengthMax={post.captionLengthMaxUsed ?? channel.publishingCapabilities?.captionLengthMax}
+          messageLengthMax={post.messageLengthMaxUsed ?? channel.publishingCapabilities?.messageLengthMax}
+        />
+      </div>
     </section>
   );
 }

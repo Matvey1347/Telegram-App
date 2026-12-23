@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import type { AiCategory } from '@telegram-system/shared';
+import type { AiCategory, AiPostingMode } from '@telegram-system/shared';
 import { AI_POSTING_SEARCH_PROMPT_VERSION } from './ai-posting-image-search';
 import {
   TELEGRAM_POSTCARD_REVIEW_SCHEMA_ID,
@@ -34,13 +34,15 @@ export type AiExecutionRequest = {
     autopilotRunId?: string;
     publicationIndex?: number;
     attempt?: number;
-    postingMode: 'TEST' | 'AUTOMATIC';
+    postingMode: AiPostingMode;
     dailyBudget?: string | null;
     monthlyBudget?: string | null;
   };
   /** Opt-in bounded result persistence for explicitly supported business categories. */
   durableVersion?: string;
   signal?: AbortSignal;
+  /** Called every minute while the request waits for the subscription; a rejection ends the wait. */
+  heartbeat?: () => Promise<unknown>;
   /** Server-only authorization performed within the admission transaction. */
   admissionGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
 };
