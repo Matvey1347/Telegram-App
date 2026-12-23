@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { telegramAdSalesApi } from "@/lib/api";
-import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { AdSalesKindStats } from "./ad-sales-kind-stats";
 
@@ -19,12 +19,13 @@ afterEach(() => {
 });
 
 describe("leads vs advertising statistics", () => {
-  it("shows leads apart from ad placements over all deals and refreshes with the sales list", async () => {
+  it("shows leads apart from ad placements over all deals and refreshes after a deal is saved", async () => {
     const { api, client } = open({ leadsCount: 14, leadDealsCount: 2, adPlacementsCount: 5 });
     const stats = await screen.findByTestId("ad-sales-kind-stats");
     expect(stats.textContent).toBe("Заявки14Сделок на заявки2Рекламных размещений5");
     expect(api).toHaveBeenCalledWith(expect.objectContaining({ allTime: true }));
-    await client.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() });
+    // What every deal mutation (create, edit, pay, delete) calls.
+    await invalidateTelegramAdSalesDerivedQueries(client, { analytics: true });
     await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
   });
 

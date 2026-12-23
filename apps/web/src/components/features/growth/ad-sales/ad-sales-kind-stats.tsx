@@ -13,8 +13,8 @@ const ALL_DEALS = { allTime: true, dateFrom: "2000-01-01", dateTo: "2100-01-01" 
 export function AdSalesKindStats() {
   const i18n = useOptionalI18n();
   const { data } = useQuery({
-    // Under the sales list key, so saving or deleting a deal refreshes the counts.
-    queryKey: [...telegramAdSalesKeys.listRoot(), "kind-stats"],
+    // An analytics key: every deal mutation invalidates those.
+    queryKey: telegramAdSalesKeys.analyticsSummary(ALL_DEALS),
     queryFn: () => telegramAdSalesApi.analyticsSummary(ALL_DEALS),
   });
   if (!data?.leadDealsCount) return null;
