@@ -377,7 +377,9 @@ export class TelegramAiPostingService {
       throw new BadRequestException('AI_POSTING_AUTOPILOT_STOCK_ONLY_INVALID');
     // Omitted keeps the saved cut-off (the editor does not show it); null removes it.
     const draftsSince = configuration.autopilotDraftsSince;
-    if (draftsSince !== undefined && draftsSince !== null && !isAutopilotDraftsSince(draftsSince))
+    // A future cut-off would hide freshly generated drafts from the stock and refill it forever.
+    if (draftsSince !== undefined && draftsSince !== null &&
+        (!isAutopilotDraftsSince(draftsSince) || Date.parse(draftsSince) > Date.now() + 60_000))
       throw new BadRequestException('AI_POSTING_AUTOPILOT_DRAFTS_SINCE_INVALID');
     const stockTarget = configuration.autopilotStockTarget;
     const coverageDays = configuration.autopilotCoverageDays;

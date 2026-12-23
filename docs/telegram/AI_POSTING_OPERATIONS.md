@@ -307,7 +307,8 @@ publication already scheduled.
   the default. The Autopilot status endpoint returns it as `targetReadyDrafts`.
 - A channel whose old drafts were written to previous settings can keep them
   without the Autopilot using them: save `configuration.autopilotDraftsSince`
-  (an ISO date-time) with `PUT /api/telegram-channels/{channelId}/ai-posting`.
+  (an ISO date-time, not in the future) with
+  `PUT /api/telegram-channels/{channelId}/ai-posting`.
   Only drafts created since then count as ready stock and get scheduled; older
   drafts and already scheduled posts stay as they are. Saving `null` removes
   the cut-off; omitting the key keeps it.

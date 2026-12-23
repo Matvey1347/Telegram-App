@@ -159,26 +159,53 @@ describe('AI Posting Autopilot channel execution', () => {
   );
 
   it.each([
-    ['2026-12-23T00:00:00.000Z', true],
-    [undefined, false],
-    ['not a date', false],
+    ['2026-12-23T00:00:00.000Z', ['new'], 1],
+    [undefined, ['old', 'new'], 2],
   ])(
-    'takes scheduled and ready stock only from drafts since %p',
-    async (autopilotDraftsSince, limited) => {
-      const { service, prisma } = make();
+    'with the draft cut-off %p schedules and counts only %p',
+    async (autopilotDraftsSince, scheduled, readyDrafts) => {
+      const { service, prisma, publication, calendar, generator } = make();
       prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
         mode: 'AUTOPILOT',
         draftExpirationDays: 60,
         configuration: { autopilotDraftsSince },
       });
-      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
-      const wheres = [
-        ...prisma.telegramManagedPost.count.mock.calls,
-        ...prisma.telegramManagedPost.findMany.mock.calls,
-      ].map(([query]) => JSON.stringify(query.where));
-      expect(wheres.length).toBeGreaterThan(1);
-      for (const where of wheres)
-        expect(where.includes('{"createdAt":{"gte":"2026-12-23T00:00:00.000Z"}}')).toBe(limited);
+      const stock = [
+        { id: 'old', createdAt: new Date('2026-11-01T00:00:00.000Z') },
+        { id: 'new', createdAt: new Date('2026-12-23T01:00:00.000Z') },
+      ];
+      // Applies the query's creation floor the way the database would.
+      const matching = (where: { AND: { createdAt?: { gte: Date } }[] }) =>
+        stock.filter((draft) =>
+          where.AND.every(
+            ({ createdAt }) => !createdAt || draft.createdAt >= createdAt.gte,
+          ),
+        );
+      prisma.telegramManagedPost.count.mockImplementation(({ where }) =>
+        Promise.resolve(matching(where).length),
+      );
+      prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }) =>
+        Promise.resolve(
+          matching(where)
+            .filter(({ id }) => !where.id.notIn.includes(id))
+            .slice(0, take),
+        ),
+      );
+      generator.generate.mockReset().mockResolvedValue({
+        generated: [], failures: [], runId: 'empty', version: 1,
+      });
+      calendar.occurrencesByChannels.mockResolvedValue({
+        channel: [slot(2), slot(3)],
+      });
+
+      const result = await service.run(
+        scope.workspaceId, scope.telegramChannelId, 'run', 'worker',
+      );
+
+      expect(
+        publication.scheduleManagedPost.mock.calls.map((call) => call[2]),
+      ).toEqual(scheduled);
+      expect(result.readyDrafts).toBe(readyDrafts);
     },
   );
 

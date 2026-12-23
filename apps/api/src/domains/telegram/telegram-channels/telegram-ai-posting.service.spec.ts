@@ -205,7 +205,7 @@ describe('TelegramAiPostingService', () => {
     },
   );
 
-  it.each(['yesterday', '2026-12-23', 5])(
+  it.each(['yesterday', '2026-12-23', 5, '2999-01-01T00:00:00.000Z'])(
     'rejects the autopilot draft cut-off %p before saving',
     async (autopilotDraftsSince) => {
       prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
