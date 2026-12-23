@@ -209,7 +209,7 @@ describe('AI Posting reaction rubrics', () => {
     await expect(result).resolves.toMatchObject({
       generated: [
         {
-          text: `👍 ${text}\n\n👍 — Вийти на коротку прогулянку\n\n💬 — Записати головну думку\n\n${ending}`,
+          text: `👍 ${text}\n\n👍 — Вийти на коротку прогулянку\n❤️ — Записати головну думку\n\n${ending}`,
         },
       ],
       failures: [],
