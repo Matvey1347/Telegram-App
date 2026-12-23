@@ -49,13 +49,22 @@ function scheduleHarness() {
         await beforeAdmitted();
         admissions.set(data.postId, data.sourceId);
       },
-      deleteMany: ({ where }: { where: { postId: string } }) => {
-        admissions.delete(where.postId);
-        return Promise.resolve();
-      },
+      // Lazy like a Prisma promise: a failed batch never reaches it.
+      deleteMany: ({ where }: { where: { postId: string } }) => ({
+        then: (done: () => void) => {
+          admissions.delete(where.postId);
+          done();
+        },
+      }),
     },
     telegramChannel: { findFirst: () => Promise.resolve(channel) },
-    $transaction: (work: (tx: unknown) => unknown) => work(prisma),
+    $transaction: (work: unknown): unknown =>
+      typeof work === 'function'
+        ? (work as (tx: unknown) => unknown)(prisma)
+        : (work as PromiseLike<unknown>[]).reduce<Promise<unknown>>(
+            (done, operation) => done.then(() => operation),
+            Promise.resolve(),
+          ),
   };
   const sendText = jest
     .fn<Promise<{ id: number }>, []>()
@@ -165,7 +174,8 @@ describe('a native schedule whose result save expires after the send', () => {
     const h = scheduleHarness();
     const run = h.prisma.$transaction;
     h.prisma.$transaction = (work) => {
-      if (h.sendText.mock.calls.length) throw expired();
+      if (typeof work === 'function' && h.sendText.mock.calls.length)
+        throw expired();
       return run(work);
     };
     return h;
@@ -191,15 +201,43 @@ describe('a native schedule whose result save expires after the send', () => {
     expect(h.sendText).toHaveBeenCalledTimes(1);
   });
 
-  it('stays fenced against a second send while the database is down', async () => {
+  it('saves the ID later when both writes fail, without recording FAILED', async () => {
+    jest.useFakeTimers();
     const h = expiringHarness();
-    h.prisma.telegramManagedPost.updateMany.mockRejectedValue(expired());
+    h.prisma.telegramManagedPost.updateMany
+      .mockRejectedValueOnce(expired())
+      .mockRejectedValueOnce(expired())
+      .mockRejectedValueOnce(expired());
 
-    await expect(h.schedule()).rejects.toThrow();
-    await expect(h.schedule()).rejects.toThrow();
-
+    await expect(h.schedule()).rejects.toThrow('do not send it again');
+    expect(h.post.status).toBe('DRAFT');
     expect(h.admissions.size).toBe(1);
+    await expect(h.schedule()).rejects.toThrow();
+
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(h.post).toMatchObject({
+      status: 'SCHEDULED',
+      telegramScheduledMessageIds: ['7'],
+    });
+    expect(h.admissions.size).toBe(0);
     expect(h.sendText).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it('releases the admission with the ID, before the projection ends', async () => {
+    const h = scheduleHarness();
+    const run = h.prisma.$transaction;
+    // The process stops while the projection is still running.
+    h.prisma.$transaction = (work) =>
+      typeof work === 'function' && h.sendText.mock.calls.length
+        ? new Promise(() => undefined)
+        : run(work);
+
+    void h.schedule();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(h.post.telegramScheduledMessageIds).toEqual(['7']);
+    expect(h.admissions.size).toBe(0);
   });
 });
 

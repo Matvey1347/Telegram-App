@@ -13,6 +13,15 @@ import { telegramPostsBadRequest } from './telegram-posts.errors';
 const IN_FLIGHT_MS = 2 * 60_000;
 /** Telegram publishes a scheduled message within seconds of its time. */
 const PUBLISH_LAG_MS = 60_000;
+/** Background repeats of a failed write of accepted schedule IDs. */
+const SAVE_RETRY_DELAYS_MS = [2_000, 15_000, 60_000, 300_000];
+
+function retryLater(save: () => Promise<unknown>, attempt = 0) {
+  if (attempt >= SAVE_RETRY_DELAYS_MS.length) return;
+  setTimeout(() => {
+    save().catch(() => retryLater(save, attempt + 1));
+  }, SAVE_RETRY_DELAYS_MS[attempt]).unref();
+}
 
 /** One publish call's admission: `admit` takes it before the send. */
 export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
@@ -45,46 +54,59 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
       if (!held || !scheduledAt || !messageIds.length) return;
       if (rescheduleContext.getStore() || managedPostDeliveryContext.getStore())
         return;
+      // One batch: the IDs and the release of the admission commit together.
       saveAccepted = () =>
-        prisma.telegramManagedPost.updateMany({
-          where: {
-            id: post.id,
-            workspaceId: post.workspaceId,
-            telegramChannelId: post.telegramChannelId,
-            status: { not: 'PUBLISHED' },
-          },
-          data: {
-            status: 'SCHEDULED',
-            telegramRemoteStatus: 'SCHEDULED',
-            scheduleMode: 'TELEGRAM_NATIVE',
-            botOnlySchedule: false,
-            scheduledAt,
-            publishedAt: null,
-            deleteAt: null,
-            telegramScheduledMessageIds: messageIds,
-            telegramMessageIds: [],
-            telegramMessageUrls: [],
-            telegramIdVerificationStatus: 'UNVERIFIED',
-            sourceType: 'MTPROTO',
-            sourceId,
-            lastError: null,
-          },
-        });
+        prisma.$transaction([
+          prisma.telegramManagedPost.updateMany({
+            where: {
+              id: post.id,
+              workspaceId: post.workspaceId,
+              telegramChannelId: post.telegramChannelId,
+              status: { not: 'PUBLISHED' },
+              // A late repeat never replaces IDs saved since.
+              telegramScheduledMessageIds: { isEmpty: true },
+            },
+            data: {
+              status: 'SCHEDULED',
+              telegramRemoteStatus: 'SCHEDULED',
+              scheduleMode: 'TELEGRAM_NATIVE',
+              botOnlySchedule: false,
+              scheduledAt,
+              publishedAt: null,
+              deleteAt: null,
+              telegramScheduledMessageIds: messageIds,
+              telegramMessageIds: [],
+              telegramMessageUrls: [],
+              telegramIdVerificationStatus: 'UNVERIFIED',
+              sourceType: 'MTPROTO',
+              sourceId,
+              lastError: null,
+            },
+          }),
+          prisma.telegramManagedPostScheduleAdmission.deleteMany({
+            where: { postId },
+          }),
+        ]);
       // The projection still runs; `recover` repeats this if it fails.
       await saveAccepted().catch(() => undefined);
     },
-    /** True when an accepted schedule is saved although the projection failed. */
+    /**
+     * True when an accepted schedule is saved although the projection failed.
+     * Throws while it cannot be saved: the post must not be recorded FAILED.
+     */
     async recover() {
       if (!saveAccepted) return false;
       try {
         await saveAccepted();
-        await releaseManagedPostSchedule(prisma, postId);
       } catch {
+        retryLater(saveAccepted);
         Logger.warn(
-          `Accepted schedule of post ${postId} was not saved`,
+          `Accepted schedule of post ${postId} is not saved yet`,
           'TelegramManagedPostPublisher',
         );
-        return false;
+        throw stillHeld(
+          'Telegram accepted the schedule, but saving it failed. It will be saved automatically; do not send it again.',
+        );
       }
       Logger.warn(
         `Schedule of post ${postId} saved without its full projection`,
