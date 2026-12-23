@@ -7,7 +7,7 @@ import {
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
 import { Prisma } from '@prisma/client';
-import { readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
+import { hasKilledRunWork, readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
 import { autopilotLeases, releaseAutopilotLeases } from './telegram-ai-posting-autopilot-leases';
 
 /** In-memory runs and their report stages, the durable side of the report. */
@@ -694,5 +694,15 @@ describe('AI Posting Autopilot combined report through the system task', () => {
       runId: 'run-first', workspaceId: 'ws', telegramChannelId: 'first', summary: null,
     });
     expect(summary).toMatchObject({ generated: 7, scheduled: 1 });
+  });
+
+  // #9555: money spent with no price yet, or on a subscription, is still a cost of the killed run.
+  it.each([
+    { unknownCosts: 1 },
+    { subscription: { cost: '0', requests: 1, failed: 1 } },
+  ])('reports a killed run whose only trace is %o', (spentOnly) => {
+    const killed = { coverageDays: null, scheduled: 0, costs: {}, unknownCosts: 0 };
+    expect(hasKilledRunWork({ ...killed, ...spentOnly } as never)).toBe(true);
+    expect(hasKilledRunWork(killed as never)).toBe(false);
   });
 });

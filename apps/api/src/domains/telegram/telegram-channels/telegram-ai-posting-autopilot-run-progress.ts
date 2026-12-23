@@ -88,8 +88,6 @@ export async function readRunSummary(
 
 /** A killed run has no error to report, yet its schedule or costs alone must reach the owner. */
 export function hasKilledRunWork(result: RunNotificationSummary) {
-  return (
-    result.coverageDays === null &&
-    Boolean(result.scheduled || Object.keys(result.costs ?? {}).length)
-  );
+  const spent = result.unknownCosts || result.subscription || Object.keys(result.costs ?? {}).length;
+  return result.coverageDays === null && Boolean(result.scheduled || spent);
 }
