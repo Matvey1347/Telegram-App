@@ -13,7 +13,11 @@ const bot = (
   permissions,
 });
 
-function setup(sources: ReturnType<typeof bot>[], parts = 1) {
+function setup(
+  sources: ReturnType<typeof bot>[],
+  parts = 1,
+  sourceId: string | null = 'sender',
+) {
   const botCall = jest.fn().mockResolvedValue({ ok: true });
   const editReplyMarkup = jest.fn().mockResolvedValue({ ok: true });
   const botTokenForSource = jest.fn(
@@ -63,8 +67,8 @@ function setup(sources: ReturnType<typeof bot>[], parts = 1) {
         text: 'Old text',
         imageUrls: [],
         publishMode: 'TEXT_ONLY',
-        sourceId: 'sender',
-        sourceType: TelegramSourceType.BOT,
+        sourceId,
+        sourceType: sourceId ? TelegramSourceType.BOT : null,
         scheduledAt: null,
         telegramScheduledMessageIds: [],
         telegramMessageIds: Array.from({ length: parts }, (_, i) =>
@@ -315,6 +319,30 @@ describe('the sender is refused while its stored rights are stale', () => {
       'editMessageText',
       expect.anything(),
     );
+  });
+
+  it('retries a post without a recorded sender only through an editor', async () => {
+    const t = setup(
+      [
+        bot('sender', rights, 1),
+        bot('post-only', {
+          canEditMessages: false,
+          canPostMessages: true,
+        }),
+        bot('editor', rights, 3),
+      ],
+      1,
+      null,
+    );
+    t.botCall.mockImplementation(async (token: string) => {
+      if (token === 'token-sender') throw refusal();
+      return { ok: true };
+    });
+    await t.edit();
+    expect(t.botCall.mock.calls.map((call) => call[0])).toEqual([
+      'token-sender',
+      'token-editor',
+    ]);
   });
 
   it('returns a clear error when no other bot may edit', async () => {

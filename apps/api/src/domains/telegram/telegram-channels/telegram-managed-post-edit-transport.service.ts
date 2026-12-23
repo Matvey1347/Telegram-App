@@ -173,7 +173,7 @@ export class TelegramManagedPostEditTransportService {
           (item) =>
             item.sourceType === TelegramSourceType.BOT &&
             (item.permissions.canEditMessages ||
-              item.permissions.canPostMessages),
+              (!refused && item.permissions.canPostMessages)),
         ));
     if (!source) {
       if (refused) throw senderEditRefusal(refused.error, false);
