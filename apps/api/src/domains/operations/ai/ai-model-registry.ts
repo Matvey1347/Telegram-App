@@ -109,6 +109,7 @@ const SCHEMAS: Record<
   TELEGRAM_POSTING_TEXT: shape({ reply: text }),
   TELEGRAM_POSTING_REVIEW: shape({ reply: text }),
   TELEGRAM_POSTING_IMAGE: shape({ reply: text }),
+  AD_FUNNEL_ANALYSIS: shape({ explanation: text, hypotheses: { type: 'array', items: text } }),
 };
 
 @Injectable()

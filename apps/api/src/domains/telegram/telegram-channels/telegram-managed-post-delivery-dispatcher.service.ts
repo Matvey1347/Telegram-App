@@ -194,6 +194,25 @@ export class TelegramManagedPostDeliveryDispatcherService {
       : [];
   }
 
+  /**
+   * The publisher records FAILED for each refused sender, while the send fence
+   * only accepts PUBLISHING: put the post back while this claim still owns it.
+   */
+  private async resumeClaim(post: Post, owner: string) {
+    const { count } = await this.prisma.telegramManagedPost.updateMany({
+      where: {
+        id: post.id,
+        workspaceId: post.workspaceId,
+        status: { in: ['FAILED', 'PUBLISHING'] },
+        deliveryClaimOwner: owner,
+        deliveryClaimExpiresAt: { gt: new Date() },
+      },
+      data: { status: 'PUBLISHING' },
+    });
+    if (count !== 1)
+      throw new Error('Publication ownership expired before the next sender');
+  }
+
   private async run(post: Post, owner: string) {
     const controller = new AbortController();
     let sendersExhausted = false;
@@ -237,6 +256,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
       // A definite sender refusal hands the post to the next sender inside the
       // same claim; a content refusal or an uncertain outcome never does.
       for (let attempt = 1; ; attempt++) {
+        if (attempt > 1) await this.resumeClaim(post, owner);
         try {
           await managedPostDeliveryContext.run(
             {

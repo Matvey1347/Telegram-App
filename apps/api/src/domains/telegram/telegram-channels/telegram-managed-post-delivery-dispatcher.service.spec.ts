@@ -50,6 +50,87 @@ function setup(state = 'READY') {
   return { prisma, publication, journal, reconciliation, alerts, service };
 }
 
+type Row = Record<string, unknown>;
+/** The part of Prisma's `where` these queries use, applied to one row. */
+function matches(row: Row, where: Row): boolean {
+  return Object.entries(where).every(([key, want]) => {
+    if (key === 'AND') return (want as Row[]).every((w) => matches(row, w));
+    if (key === 'OR') return (want as Row[]).some((w) => matches(row, w));
+    const value = row[key];
+    if (want === null || typeof want !== 'object') return value === want;
+    return Object.entries(want).every(([operator, operand]) => {
+      switch (operator) {
+        case 'in':
+          return (operand as unknown[]).includes(value);
+        case 'not':
+          return value !== operand;
+        case 'gt':
+          return value !== null && (value as Date) > (operand as Date);
+        case 'lte':
+          return value !== null && (value as Date) <= (operand as Date);
+        case 'some':
+          return (value as unknown[]).length > 0;
+        case 'is':
+          return operand === null
+            ? value === null
+            : value !== null && matches(value as Row, operand as Row);
+        case 'isNot':
+          return value !== operand;
+        default:
+          throw new Error(`Unsupported operator ${operator}`);
+      }
+    });
+  });
+}
+/** Backs the mocked delegate with one post, so every condition counts. */
+function storedPost(test: ReturnType<typeof setup>, overrides: Row = {}) {
+  const row: Row = {
+    ...post,
+    status: 'SCHEDULED',
+    scheduledAt: new Date(Date.now() - 1000),
+    deliveryClaimOwner: null,
+    deliveryClaimExpiresAt: null,
+    deliveryNextAttemptAt: null,
+    mutualPromotionDelivery: null,
+    adSalePlacements: [],
+    ...overrides,
+  };
+  test.prisma.telegramManagedPost.updateMany.mockImplementation(
+    async ({ where, data }: { where: Row; data: Row }) => {
+      if (!matches(row, where)) return { count: 0 };
+      Object.assign(row, data);
+      return { count: 1 };
+    },
+  );
+  test.prisma.telegramManagedPost.count.mockImplementation(
+    async ({ where }: { where: Row }) => (matches(row, where) ? 1 : 0),
+  );
+  return row;
+}
+/** Like the real publisher: passes the send fence, records FAILED on refusal. */
+function refuseFirstSender(
+  test: ReturnType<typeof setup>,
+  row: Row,
+  message: string,
+  afterRefusal: Row = {},
+) {
+  const sent: string[][] = [];
+  test.publication.publishManagedPost.mockReset();
+  test.publication.publishManagedPost.mockImplementation(async () => {
+    await assertManagedPostDeliveryActive(test.prisma as never, post.id);
+    sent.push([
+      ...(managedPostDeliveryContext.getStore()?.refusedSenders ?? []),
+    ]);
+    if (sent.length > 1) {
+      row.status = 'PUBLISHED';
+      return { status: 'PUBLISHED' };
+    }
+    Object.assign(row, { status: 'FAILED' }, afterRefusal);
+    throw new Error(message);
+  });
+  return sent;
+}
+
 describe('durable publication dispatch', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => {
@@ -296,9 +377,16 @@ describe('durable publication dispatch', () => {
 
     it('retries an ad post once through the reserve inside the same claim', async () => {
       const { test } = limited();
+      const row = storedPost(test, { adSalePlacements: [{}] });
+      const sent = refuseFirstSender(test, row, 'Too Many Requests');
       await test.service.dispatch(post);
       await flush();
-      expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
+      // Both senders passed the fence; the first left FAILED behind.
+      expect(sent).toEqual([[], ['BOT:primary']]);
+      expect(row).toMatchObject({
+        status: 'PUBLISHED',
+        deliveryClaimOwner: null,
+      });
       expect(test.alerts.notify).not.toHaveBeenCalled();
     });
 
@@ -426,6 +514,50 @@ describe('durable publication dispatch', () => {
         data: expect.objectContaining({ status: 'FAILED' }),
       }),
     );
+  });
+
+  function refused() {
+    const test = setup();
+    test.journal.summarise
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // admission
+      .mockResolvedValueOnce({ state: 'READY', retryAt: null }) // before send
+      .mockResolvedValue({
+        state: 'BLOCKED',
+        retryAt: null,
+        senderRefused: true,
+      });
+    return test;
+  }
+
+  it('lets the next sender send after the publisher recorded FAILED for the refused one', async () => {
+    const test = refused();
+    const row = storedPost(test);
+    const sent = refuseFirstSender(test, row, 'need administrator rights');
+
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(sent).toEqual([[], ['BOT:primary']]);
+    expect(row).toMatchObject({
+      status: 'PUBLISHED',
+      deliveryClaimOwner: null,
+    });
+    expect(test.alerts.notify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another worker owns the claim', { deliveryClaimOwner: 'other-worker' }],
+    ['the claim has expired', { deliveryClaimExpiresAt: new Date(0) }],
+    ['the post was withdrawn', { status: 'DRAFT' }],
+  ])('does not try the next sender when %s', async (_name, change) => {
+    const test = refused();
+    const row = storedPost(test);
+    refuseFirstSender(test, row, 'refused', change);
+
+    await test.service.dispatch(post);
+    await flush();
+
+    expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(1);
   });
 
   it('stops after the last sender refuses and retries later instead of blocking forever', async () => {

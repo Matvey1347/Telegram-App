@@ -9,6 +9,19 @@ export const json = <T>(value: unknown, fallback: T): T =>
   value && typeof value === 'object' ? (value as T) : fallback;
 
 /** The linked posts that still exist, those Telegram holds and those in flight. */
+/** A Telegram schedule that was cancelled before the post ever went out. */
+export function cancelledUnsent(
+  post: Pick<
+    TelegramManagedPost,
+    'telegramMessageIds' | 'telegramRemoteStatus'
+  >,
+) {
+  return (
+    post.telegramRemoteStatus === 'AUTO_DELETED' &&
+    post.telegramMessageIds.length === 0
+  );
+}
+
 export function cleanupPostView(
   linked: ScheduledPlacement[],
   posts: Pick<
@@ -35,6 +48,7 @@ export function cleanupPostView(
       existing.has(managedPostId),
     ),
     remotePostIds: remote,
+    cancelledPostIds: posts.filter(cancelledUnsent).map(({ id }) => id),
     /** Posts being sent right now: their outcome is not known yet. */
     inFlightPostIds: posts
       .filter((post) => post.status === 'PUBLISHING')
