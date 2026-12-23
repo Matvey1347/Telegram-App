@@ -43,6 +43,12 @@ export {
   SchedulePostGroupSequenceDto,
 } from './dto/post-group.dto';
 
+export {
+  PublishTelegramManagedPostDto,
+  ReturnTelegramManagedPostToDraftDto,
+  ScheduleTelegramManagedPostDto,
+} from './dto/publication.dto';
+
 export class ImportTelegramChannelDto {
   @IsOptional() @IsString() input?: string;
   @IsOptional() @IsString() username?: string;
@@ -353,34 +359,6 @@ export class ReorderManagedPostSidebarDto {
 
 export class MovePostChannelDto {
   @IsString() targetTelegramChannelId!: string;
-}
-
-export class ReturnTelegramManagedPostToDraftDto {
-  @IsOptional()
-  @IsBoolean()
-  onlyIfMissing?: boolean;
-}
-
-export class ScheduleTelegramManagedPostDto {
-  @IsDateString() scheduledAt!: string;
-  @IsOptional() @IsBoolean() botOnly?: boolean;
-  @ValidateIf(
-    (dto: ScheduleTelegramManagedPostDto, value: unknown) =>
-      dto.botOnly === true || value !== undefined,
-  )
-  @IsDateString({ strict: true, strictSeparator: true })
-  @Matches(/T.*(?:Z|[+-]\d{2}:?\d{2})$/i)
-  expectedUpdatedAt?: string;
-  @IsOptional() @IsString() publicationSlotId?: string;
-  @IsOptional()
-  @IsIn(['IMAGES_THEN_TEXT', 'CAPTION_THEN_TEXT'])
-  longTextMode?: string;
-}
-
-export class PublishTelegramManagedPostDto {
-  @IsOptional()
-  @IsIn(['IMAGES_THEN_TEXT', 'CAPTION_THEN_TEXT'])
-  longTextMode?: string;
 }
 
 export class ManagedPostsCalendarQueryDto {
