@@ -4,7 +4,7 @@ title: Задачи по расписанию: идентификатор поп
 project: nexeloq
 stage: 1
 origin: agent
-status: queued
+status: accepting
 order: 366
 depends: [365]
 links: аудит 2026-12-20: docs/audits/2026-12-20-backend.md backend-17
@@ -36,3 +36,8 @@ estimate: 5
 ## Рамки
 
 Один PR до 300 рукописных строк, ветка от свежего `main`, регрессионный тест обязателен, сценарий приёмки в PR. Секреты не печатать; тесты на проде только в workspace Test под Test Agent с уникальным маркером и удалением созданного.
+
+## Результат
+
+- Идентификатор попытки — `ScheduledTaskRun.startedAt`: при перехвате строго растёт, миграции нет. Итог, расписание и уведомление — только у текущей попытки.
+- Локальная приёмка 2026-12-23: `scheduled-task-attempt.postgres.integration.spec.ts` на Docker PostgreSQL `localhost:5433` (одноразовая база, маркер `ZZ-366-<uuid>`, записи удаляются после каждого сценария). До правки 6 из 7 падают, после — 7 из 7.

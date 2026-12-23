@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type {
   ScheduledTaskRunSummary,
   ScheduledTaskSchedule,
@@ -71,10 +72,15 @@ export class ScheduledTaskRunnerService {
         await this.advanceOccurrence(definition, config, scheduledFor);
         return toRunSummary(existing);
       }
+      // The takeover throws P2025 if the previous attempt has just finished.
       const run = existing
         ? await this.prisma.scheduledTaskRun.update({
-            where: { id: existing.id },
-            data: { startedAt: new Date(), finishedAt: null, error: null },
+            where: { ...attemptOf(existing), status: 'RUNNING' },
+            data: {
+              startedAt: nextAttemptStartedAt(existing.startedAt),
+              finishedAt: null,
+              error: null,
+            },
           })
         : await this.prisma.scheduledTaskRun.create({
             data: {
@@ -126,7 +132,11 @@ export class ScheduledTaskRunnerService {
           status: 'RUNNING',
         },
       });
-      return await this.executeClaimed(definition, config, run, null);
+      const summary = await this.executeClaimed(definition, config, run, null);
+      if (!summary) {
+        throw new ConflictException('Scheduled task run was taken over');
+      }
+      return summary;
     } finally {
       await this.locks.release(config.lockKey, this.ownerId);
     }
@@ -159,7 +169,7 @@ export class ScheduledTaskRunnerService {
       );
     }, RENEWAL_INTERVAL_MS);
     renewal.unref?.();
-    let persisted: RunShape;
+    let persisted: RunShape | null;
     let executionDetails: unknown;
     let continueAfterMs: number | undefined;
     let continuationClaimed = false;
@@ -173,7 +183,7 @@ export class ScheduledTaskRunnerService {
       continueAfterMs = result?.continueAfterMs;
       const status = result?.skipped ? 'SKIPPED' : 'SUCCESS';
       const finished = {
-        where: { id: run.id },
+        where: attemptOf(run),
         data: {
           status,
           finishedAt: new Date(),
@@ -206,17 +216,17 @@ export class ScheduledTaskRunnerService {
         persisted = await this.prisma.scheduledTaskRun.update(finished);
       }
     } catch (error) {
-      persisted = await this.prisma.scheduledTaskRun.update({
-        where: { id: run.id },
-        data: {
-          status: 'FAILED',
-          finishedAt: new Date(),
-          durationMs: Date.now() - startedAt,
-          error: sanitizeOperationalError(error),
-        },
-      });
+      persisted = isSupersededAttempt(error)
+        ? null
+        : await this.failAttempt(run, startedAt, error);
     } finally {
       clearInterval(renewal);
+    }
+    if (!persisted) {
+      // Another executor owns the run now: its outcome, schedule and
+      // notification are the only ones that count.
+      this.logger.warn(`Stale attempt of run ${run.id} was discarded`);
+      return null;
     }
     let advancementError: unknown;
     if (scheduledFor && !continuationClaimed) {
@@ -229,6 +239,23 @@ export class ScheduledTaskRunnerService {
     await this.notifySafely(definition, config, persisted, executionDetails);
     if (advancementError) throw advancementError;
     return toRunSummary(persisted);
+  }
+
+  private async failAttempt(run: RunShape, startedAt: number, error: unknown) {
+    try {
+      return await this.prisma.scheduledTaskRun.update({
+        where: attemptOf(run),
+        data: {
+          status: 'FAILED',
+          finishedAt: new Date(),
+          durationMs: Date.now() - startedAt,
+          error: sanitizeOperationalError(error),
+        },
+      });
+    } catch (writeError) {
+      if (isSupersededAttempt(writeError)) return null;
+      throw writeError;
+    }
   }
 
   private async renewClaim(config: ScheduledConfig, scheduledFor: Date | null) {
@@ -323,6 +350,22 @@ export class ScheduledTaskRunnerService {
       );
     }
   }
+}
+
+/** `startedAt` identifies the attempt: every takeover moves it forward. */
+function attemptOf(run: { id: string; startedAt: Date }) {
+  return { id: run.id, startedAt: run.startedAt };
+}
+
+function nextAttemptStartedAt(previous: Date) {
+  return new Date(Math.max(Date.now(), previous.getTime() + 1));
+}
+
+function isSupersededAttempt(error: unknown) {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+  );
 }
 
 export type ScheduledConfig = {
