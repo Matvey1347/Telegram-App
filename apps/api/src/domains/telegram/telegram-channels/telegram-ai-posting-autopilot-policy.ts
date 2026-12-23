@@ -254,10 +254,27 @@ export async function monthlyAiLimitReached(
   return workspace.monthlyBudget.lte(bucket?.spent.add(bucket.reserved) ?? 0);
 }
 
+export const isAutopilotDraftsSince = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}T/.test(value) &&
+  !Number.isNaN(Date.parse(value));
+
+/**
+ * A channel may keep drafts written to previous settings without letting the
+ * autopilot use them: only drafts made since this moment count and get scheduled.
+ */
+function readAutopilotDraftsSince(configuration: unknown): Date | undefined {
+  const value = (configuration as { autopilotDraftsSince?: unknown } | null | undefined)
+    ?.autopilotDraftsSince;
+  return isAutopilotDraftsSince(value) ? new Date(value) : undefined;
+}
+
 export function autopilotReadyDraftWhere(
   scope: ChannelScope,
   expiration: Date,
+  configuration?: unknown,
 ) {
+  const draftsSince = readAutopilotDraftsSince(configuration);
   return {
     ...editorialDraftWhere(scope),
     text: { not: null },
@@ -276,6 +293,7 @@ export function autopilotReadyDraftWhere(
           { createdAt: { gte: expiration } },
         ],
       },
+      ...(draftsSince ? [{ createdAt: { gte: draftsSince } }] : []),
     ],
   } satisfies import('@prisma/client').Prisma.TelegramManagedPostWhereInput;
 }

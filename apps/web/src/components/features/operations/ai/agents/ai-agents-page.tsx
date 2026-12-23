@@ -1,14 +1,13 @@
 "use client";
-import { EmptyState } from "@/components/ui/feedback-states";
-import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AiSection } from "../ai-section";
+import { AgentsPanel } from "./agents-panel";
 
-/** Channel posts are written in AI Posting; this tab only holds the agents themselves. */
 export function AiAgentsPage() {
-  const ru = useOptionalI18n()?.locale === "ru";
   return (
     <AiSection active="agents">
-      {() => <EmptyState text={ru ? "Агентов пока нет." : "No agents yet."} />}
+      {({ workspaceId }) => (
+        <AgentsPanel key={workspaceId} workspaceId={workspaceId} />
+      )}
     </AiSection>
   );
 }

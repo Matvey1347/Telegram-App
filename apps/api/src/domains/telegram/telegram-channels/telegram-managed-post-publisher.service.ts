@@ -203,8 +203,13 @@ export class TelegramManagedPostPublisherService {
           ),
       });
     }
-    const { _count, group, mutualPromotionDelivery, botAdLink, ...initialPost } =
-      foundPost;
+    const {
+      _count,
+      group,
+      mutualPromotionDelivery,
+      botAdLink,
+      ...initialPost
+    } = foundPost;
     let post = initialPost;
     let mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
@@ -376,30 +381,12 @@ export class TelegramManagedPostPublisherService {
             await this.telegramChannelAccessService.refreshMtprotoAccountCapabilities(
               account,
             );
-          (
-            source as {
-              isPremium?: boolean;
-              captionLengthMax?: number;
-              messageLengthMax?: number;
-              premiumCheckedAt?: Date | null;
-            }
-          ).isPremium = refreshedAccount.isPremium;
-          (
-            source as {
-              captionLengthMax?: number;
-              messageLengthMax?: number;
-              premiumCheckedAt?: Date | null;
-            }
-          ).captionLengthMax = refreshedAccount.captionLengthMax;
-          (
-            source as {
-              captionLengthMax?: number;
-              messageLengthMax?: number;
-              premiumCheckedAt?: Date | null;
-            }
-          ).messageLengthMax = refreshedAccount.messageLengthMax;
-          (source as { premiumCheckedAt?: Date | null }).premiumCheckedAt =
-            refreshedAccount.premiumCheckedAt;
+          Object.assign(source, {
+            isPremium: refreshedAccount.isPremium,
+            captionLengthMax: refreshedAccount.captionLengthMax,
+            messageLengthMax: refreshedAccount.messageLengthMax,
+            premiumCheckedAt: refreshedAccount.premiumCheckedAt,
+          });
         }
       }
       const conservativeLimits =
@@ -519,6 +506,7 @@ export class TelegramManagedPostPublisherService {
               publish,
               (messageIds) => messageIds,
             );
+        await admission.accept(post, ids, scheduleAt, source.sourceId);
       } else {
         const botDelivery = await publishManagedPostViaBot({
           prisma: this.prisma,
@@ -620,7 +608,10 @@ export class TelegramManagedPostPublisherService {
               })
             : null;
         const updated = await tx.telegramManagedPost.update({
-          where: managedPostPublicationProjectionWhere(post),
+          where: {
+            ...managedPostPublicationProjectionWhere(post),
+            ...admission.projectionFence,
+          },
           data: {
             status: scheduleAt ? 'SCHEDULED' : 'PUBLISHED',
             telegramRemoteStatus: scheduleAt
@@ -666,7 +657,7 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
-        if (admission.held) await releaseManagedPostSchedule(tx, post.id);
+        if (admission.unreleased) await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
@@ -702,6 +693,16 @@ export class TelegramManagedPostPublisherService {
         Boolean(post.deleteAfterHours),
       );
     } catch (error) {
+      if (await admission.recover())
+        return notifyManagedPostSchedulePersisted(
+          await this.prisma.telegramManagedPost.findUniqueOrThrow({
+            where: { id: post.id },
+            include: managedPostPublisherInclude,
+          }),
+          scheduleAt,
+          (_count?.adSalePlacements ?? 0) > 0,
+          Boolean(post.deleteAfterHours),
+        );
       await admission.releaseIfRefused(error);
       const admissionError = managedPostScheduleAdmissionHttpError(
         error,

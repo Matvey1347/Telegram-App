@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 
-export type TelegramAiPostingChangeSource = 'manual' | 'feedback' | 'system';
+export type TelegramAiPostingChangeSource = 'manual' | 'feedback' | 'system' | 'agent';
 
 export function writeTelegramAiPostingSettingsVersion(
   tx: Prisma.TransactionClient,
