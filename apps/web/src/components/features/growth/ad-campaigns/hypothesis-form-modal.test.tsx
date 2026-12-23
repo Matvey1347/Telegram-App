@@ -74,3 +74,49 @@ describe("HypothesisFormModal save feedback", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("HypothesisFormModal drafts and closing", () => {
+  const form = { iconId: null, telegramChannelId: "", assignedMemberId: null, name: "Saved idea", description: "", selectedIds: [] };
+  const seed = () =>
+    window.localStorage.setItem(
+      "ads:hypothesis:draft:default",
+      JSON.stringify({
+        version: 3,
+        drafts: [{ id: "d1", createdAt: "2026-09-15T10:00:00.000Z", updatedAt: "2026-09-15T11:00:00.000Z", schemaVersion: 1, form }],
+      }),
+    );
+  const renderCreate = (onClose = vi.fn(), current: never | null = null) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <HypothesisFormModal open hypothesis={current} channels={[]} isSubmitting={false} onClose={onClose} onSubmit={vi.fn()} renderCampaign={() => null} />
+      </QueryClientProvider>,
+    );
+
+  beforeEach(() => window.localStorage.clear());
+
+  it("shows the picker instead of the form and restores the chosen draft", async () => {
+    seed();
+    renderCreate();
+    const resume = await screen.findByRole("button", { name: /^Continue draft/ });
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    fireEvent.click(resume);
+    expect(await screen.findByDisplayValue("Saved idea")).toBeTruthy();
+  });
+
+  it("keeps the saved draft when the picker is closed with Escape", async () => {
+    seed();
+    const onClose = vi.fn();
+    renderCreate(onClose);
+    await screen.findByText("Saved drafts");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem("ads:hypothesis:draft:default")).toContain("Saved idea");
+  });
+
+  it("ignores saved drafts while editing", async () => {
+    seed();
+    renderCreate(vi.fn(), hypothesis);
+    expect(await screen.findByDisplayValue("Kept hypothesis")).toBeTruthy();
+    expect(screen.queryByText("Saved drafts")).toBeNull();
+  });
+});

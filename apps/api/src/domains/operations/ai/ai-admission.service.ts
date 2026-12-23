@@ -291,7 +291,9 @@ export class AiAdmissionService {
         !config.enabled
       )
         throw new ServiceUnavailableException('AI_DISABLED');
-      const unlimitedPosting =
+      // The workspace month is the only money limit. Until it is set, only AI
+      // Posting that was explicitly allowed to run without one may spend.
+      const postingWithoutLimit =
         workspace.aiPostingUnlimited === true &&
         request.aiPosting !== undefined &&
         [
@@ -300,20 +302,12 @@ export class AiAdmissionService {
           'TELEGRAM_POSTING_REVIEW',
           'TELEGRAM_POSTING_IMAGE',
         ].includes(request.category);
-      // A subscription run costs no API money, so money limits do not apply to it.
-      const withoutBudget = unlimitedPosting || subscription !== undefined;
-      if (
-        !withoutBudget &&
-        (!workspace.dailyBudget ||
-          !workspace.monthlyBudget ||
-          !workspace.maxRequestCost)
-      )
+      // A subscription run costs no API money, so the money limit does not apply to it.
+      if (!workspace.monthlyBudget && !postingWithoutLimit && !subscription)
         throw new ConflictException('AI_BUDGET_REQUIRED');
       if (
         request.mode === 'AUTOMATIC' &&
-        (!workspace.automaticEnabled ||
-          !config.automaticEnabled ||
-          (!withoutBudget && (!config.dailyBudget || !config.monthlyBudget)))
+        (!workspace.automaticEnabled || !config.automaticEnabled)
       )
         throw new ConflictException('AI_AUTOMATIC_DISABLED');
       if (
@@ -350,20 +344,6 @@ export class AiAdmissionService {
         )
           throw new ConflictException('AI_MEDIA_PILOT_BUDGET_EXHAUSTED');
       }
-      // An explicitly configured image limit replaces the workspace per-request
-      // cap; workspace and category daily/monthly budgets still apply.
-      const requestLimit =
-        request.category === 'TELEGRAM_POSTING_IMAGE' && config.maxRequestCost
-          ? config.maxRequestCost
-          : workspace.maxRequestCost;
-      if (
-        !withoutBudget &&
-        (reservedCost.gt(requestLimit!) ||
-          (request.category !== 'TELEGRAM_POSTING_IMAGE' &&
-            config.maxRequestCost &&
-            reservedCost.gt(config.maxRequestCost)))
-      )
-        throw new ConflictException('AI_REQUEST_BUDGET_EXCEEDED');
       const [active, categoryActive] = await Promise.all([
         tx.aiOperation.count({
           where: {
@@ -383,19 +363,11 @@ export class AiAdmissionService {
       ]);
       if (active >= 8 || (!subscription && categoryActive >= config.concurrencyLimit))
         throw new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED');
-      const budgetScopes: Array<{ scope: string; limit?: string | null }> = subscription ? [] : [
-        { scope: 'WORKSPACE' },
-        { scope: request.category },
-      ];
+      // Every scope keeps its spend for the statistics; only one of them limits it.
+      const budgetScopes = subscription ? [] : ['WORKSPACE', request.category as string];
       if (request.aiPosting && !subscription)
-        budgetScopes.push({
-          scope: `TELEGRAM_CHANNEL:${request.aiPosting.channelId}`,
-          limit:
-            request.aiPosting.dailyBudget === undefined
-              ? null
-              : request.aiPosting.dailyBudget,
-        });
-      for (const { scope, limit: channelDailyLimit } of budgetScopes)
+        budgetScopes.push(`TELEGRAM_CHANNEL:${request.aiPosting.channelId}`);
+      for (const scope of budgetScopes)
         for (const period of budgetPeriods(now)) {
           const key = {
             workspaceId: request.workspaceId,
@@ -408,26 +380,14 @@ export class AiAdmissionService {
             create: { ...key, periodEnd: period.periodEnd },
             update: {},
           });
-          const limit =
-            scope === 'WORKSPACE'
-              ? period.period === 'DAY'
-                ? workspace.dailyBudget
-                : workspace.monthlyBudget
-              : scope.startsWith('TELEGRAM_CHANNEL:')
-                ? period.period === 'DAY'
-                  ? channelDailyLimit
-                  : (request.aiPosting?.monthlyBudget ?? null)
-                : period.period === 'DAY'
-                  ? config.dailyBudget
-                  : config.monthlyBudget;
           if (
-            (!unlimitedPosting || (request.aiPosting?.autopilotRunId && scope.startsWith('TELEGRAM_CHANNEL:'))) &&
-            limit !== null &&
-            limit !== undefined &&
+            scope === 'WORKSPACE' &&
+            period.period === 'MONTH' &&
+            workspace.monthlyBudget &&
             bucket.spent
               .add(bucket.reserved)
               .add(reservedCost)
-              .gt(new Prisma.Decimal(limit.toString()))
+              .gt(workspace.monthlyBudget)
           )
             throw new ConflictException('AI_BUDGET_EXHAUSTED');
           await tx.aiBudgetPeriod.update({

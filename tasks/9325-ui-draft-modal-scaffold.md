@@ -3,7 +3,7 @@ id: 9325
 title: Общий компонент DraftModalScaffold (UI-5)
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 10510
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -19,3 +19,8 @@ estimate: 2
 Один PR ≤300 handwritten строк, поведение не меняется, тест до и после, регрессионный тест; сначала characterization test, потом перенос (tdd).
 
 Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
+
+## Результат
+
+Семантика двух мест совпала: `components/ui/draft-modal-scaffold.tsx` (Modal + picker) применён в обоих.
+Сессия черновиков (`useWorkspaceModalDrafts`) остаётся у фичи; DOM и тексты не менялись.
