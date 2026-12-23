@@ -730,7 +730,7 @@ posts of non-test channels with a linked owner group (partial use of the
 `(status, scheduledAt)` index), or the retry time of a refused report. With no
 such post it does not wake and issues no query. A post under a live delivery
 claim is due when the claim ends; a parked post (claim without end) is not due
-at all (task 9551). The deadline costs three bounded reads. It is rearmed after
+at all (task 9551). The deadline costs three bounded reads (claimed posts capped at 50). It is rearmed after
 each `publish_due` / `reconcile_due` run. One wake per post that missed its time (a
 normal post wakes it once, finds nothing, and the next due is recomputed). It
 reads stored states only: no Telegram call, no write to posts. Writes happen

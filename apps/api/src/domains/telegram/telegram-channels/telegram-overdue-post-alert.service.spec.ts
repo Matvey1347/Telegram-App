@@ -258,4 +258,23 @@ describe('TelegramOverduePostAlertService', () => {
     const busy = setup([post({ deliveryClaimExpiresAt: claimEnds })]);
     expect(await busy.service.nextDueAt(now)).toEqual(claimEnds);
   });
+
+  it('nextDueAt keeps a failed report scheduled while its post is claimed', async () => {
+    const posts = [post()];
+    const { service } = setup(posts, { status: 'NOT_CONNECTED' });
+    await service.processOverdue(now);
+    const claimEnds = new Date(now.getTime() + 20 * 60_000);
+    posts[0].deliveryClaimExpiresAt = claimEnds;
+    expect(await service.nextDueAt(now)).toEqual(claimEnds);
+  });
+
+  it('nextDueAt picks the claimed post reportable first, not the claim ending first', async () => {
+    const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const { service } = setup([
+      post({ scheduledAt: at(60), deliveryClaimExpiresAt: at(1) }),
+      post({ id: 'p2', deliveryClaimExpiresAt: at(2) }),
+    ]);
+    expect(await service.nextDueAt(now)).toEqual(at(2));
+  });
 });
+

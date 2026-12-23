@@ -138,26 +138,31 @@ export class TelegramOverduePostAlertService {
    */
   async nextDueAt(now = new Date()) {
     const horizonEnd = new Date(now.getTime() + OVERDUE_POST_ALERT_HORIZON_MS);
-    const unreported = {
-      OR: [{ overdueAlert: null }, changedNativeScheduleCause],
-    };
+    const unreported = [{ overdueAlert: null }, changedNativeScheduleCause];
     const [fresh, claimed, retry] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
         where: {
           ...unconfirmedWhere(now, false),
-          AND: [idleWhere(now), unreported],
+          AND: [idleWhere(now), { OR: unreported }],
         },
         orderBy: { scheduledAt: 'asc' },
         select: { scheduledAt: true },
       }),
-      this.prisma.telegramManagedPost.findFirst({
+      // Claimed posts, a failed report included: which one is reportable
+      // first depends on both times, so the claim order alone cannot pick it.
+      this.prisma.telegramManagedPost.findMany({
         where: {
           ...unconfirmedWhere(now, false),
           deliveryClaimExpiresAt: { gt: now, lte: horizonEnd },
-          OR: unreported.OR,
+          OR: [...unreported, { overdueAlert: { sentAt: null } }],
         },
         orderBy: { deliveryClaimExpiresAt: 'asc' },
-        select: { scheduledAt: true, deliveryClaimExpiresAt: true },
+        take: BATCH,
+        select: {
+          scheduledAt: true,
+          deliveryClaimExpiresAt: true,
+          overdueAlert: { select: { sentAt: true, retryAt: true } },
+        },
       }),
       this.prisma.telegramManagedPostOverdueAlert.findFirst({
         // A retry for a post that has since gone out is not work.
@@ -174,12 +179,15 @@ export class TelegramOverduePostAlertService {
       fresh?.scheduledAt
         ? fresh.scheduledAt.getTime() + OVERDUE_POST_ALERT_AFTER_MS
         : null,
-      claimed?.scheduledAt && claimed.deliveryClaimExpiresAt
-        ? Math.max(
-            claimed.scheduledAt.getTime() + OVERDUE_POST_ALERT_AFTER_MS,
-            claimed.deliveryClaimExpiresAt.getTime(),
-          )
-        : null,
+      ...claimed.map((post) =>
+        Math.max(
+          post.scheduledAt!.getTime() + OVERDUE_POST_ALERT_AFTER_MS,
+          post.deliveryClaimExpiresAt!.getTime(),
+          post.overdueAlert?.sentAt
+            ? 0
+            : (post.overdueAlert?.retryAt?.getTime() ?? 0),
+        ),
+      ),
       retry?.retryAt?.getTime() ?? null,
     ].filter((value): value is number => value !== null);
     return times.length ? new Date(Math.min(...times)) : null;
