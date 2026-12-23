@@ -19,8 +19,6 @@ import { AiUsageController } from './ai-usage.controller';
 import { AgentDecisionService } from './agent-decision.service';
 import { AgentToolRunner } from './agent-tool-runner';
 import { SalesAgentService } from './sales-agent.service';
-import { ContentAgentService } from './content-agent.service';
-import { ContentAgentController } from './content-agent.controller';
 import { McpAgentController } from './mcp-agent.controller';
 import { McpController } from './mcp.controller';
 import { McpReadersService } from './mcp-readers.service';
@@ -30,7 +28,6 @@ import { McpReadersService } from './mcp-readers.service';
     AiProviderConnectionController,
     ChatgptSubscriptionController,
     AiUsageController,
-    ContentAgentController,
     McpController,
     McpAgentController,
   ],
@@ -53,7 +50,6 @@ import { McpReadersService } from './mcp-readers.service';
     AgentDecisionService,
     AgentToolRunner,
     SalesAgentService,
-    ContentAgentService,
     McpReadersService,
   ],
   exports: [

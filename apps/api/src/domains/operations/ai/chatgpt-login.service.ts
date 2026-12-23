@@ -16,7 +16,7 @@ import { CODEX_LOGIN_STORE, codexHost, readCodexAuth, spawnCodex, withCodexHome 
 const LOGIN_MS = 15 * 60_000;
 const CODE_WAIT_MS = 20_000;
 /** `done` settles after the CLI is gone, its folder is removed and the login is saved or dropped. */
-type Login = AiSubscriptionLogin & { cancel: () => void; done: Promise<void> };
+type Login = AiSubscriptionLogin & { cancelled: boolean; cancel: () => void; done: Promise<void> };
 const publicLogin = ({ status, url, code, expiresAt }: AiSubscriptionLogin): AiSubscriptionLogin =>
   status === 'WAITING'
     ? { status, url, code, expiresAt }
@@ -28,6 +28,7 @@ const publicLogin = ({ status, url, code, expiresAt }: AiSubscriptionLogin): AiS
 export class ChatgptLoginSessions extends Map<string, Login> implements OnModuleDestroy {
   /** Includes sign-ins already replaced or cancelled, whose folders may still be there. */
   private readonly running = new Set<Login>();
+  closing = false;
   constructor() {
     super();
   }
@@ -36,6 +37,7 @@ export class ChatgptLoginSessions extends Map<string, Login> implements OnModule
     void login.done.then(() => this.running.delete(login));
   }
   async onModuleDestroy() {
+    this.closing = true;
     const running = [...this.running];
     for (const login of running) login.cancel();
     await Promise.all(running.map((login) => login.done));
@@ -78,18 +80,20 @@ export class ChatgptLoginService {
   async start(userId: string): Promise<AiSubscriptionLogin> {
     const workspaceId = await this.workspace(userId);
     if (!codexHost.isolated()) throw new ServiceUnavailableException('AI_SUBSCRIPTION_ISOLATION_UNAVAILABLE');
+    // Checked after the last await: from here to `track` nothing can let a shutdown pass by unnoticed.
+    if (this.logins.closing) throw new ServiceUnavailableException('AI_SUBSCRIPTION_LOGIN_UNAVAILABLE');
     const current = this.logins.get(workspaceId);
-    if (current?.status === 'WAITING' && current.code) return publicLogin(current);
+    if (current?.status === 'WAITING' && current.code && !current.cancelled) return publicLogin(current);
     current?.cancel();
-    let cancelled = false;
     let kill = () => undefined as void;
     const login: Login = {
       status: 'WAITING',
       url: null,
       code: null,
       expiresAt: new Date(Date.now() + LOGIN_MS).toISOString(),
+      cancelled: false,
       cancel: () => {
-        cancelled = true;
+        login.cancelled = true;
         kill();
       },
       done: Promise.resolve(),
@@ -98,7 +102,7 @@ export class ChatgptLoginService {
     await new Promise<void>((shown) => {
       const codeTimer = setTimeout(shown, CODE_WAIT_MS);
       login.done = withCodexHome(async (home) => {
-        if (cancelled) return;
+        if (login.cancelled) return;
         const { child, kill: stop } = spawnCodex(this.deployment.codexCli(), home, ['login', '--device-auth', ...CODEX_LOGIN_STORE]);
         kill = stop;
         const timer = setTimeout(() => {
@@ -122,11 +126,11 @@ export class ChatgptLoginService {
         });
         clearTimeout(timer);
         stop();
-        if (cancelled || login.status === 'EXPIRED') return;
+        if (login.cancelled || login.status === 'EXPIRED') return;
         const auth = code === 0 ? await readCodexAuth(home) : null;
         const hint = auth && chatgptAccountHint(auth);
         // Cancelled while the file was read. Nothing may be awaited between this check and the save.
-        if (cancelled) return;
+        if (login.cancelled) return;
         if (!auth || !hint) {
           login.status = 'FAILED';
           return;

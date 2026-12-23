@@ -37,6 +37,7 @@ export type AiExecutionRequest = {
     publicationIndex?: number;
     attempt?: number;
     postingMode: AiPostingMode;
+    /** Channel budgets are not enforced: the workspace month is the only money limit. */
     dailyBudget?: string | null;
     monthlyBudget?: string | null;
   };
