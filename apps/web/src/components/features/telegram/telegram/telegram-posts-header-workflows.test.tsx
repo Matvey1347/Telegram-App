@@ -129,3 +129,12 @@ describe("TelegramPostsHeaderWorkflows", () => {
     expect(actions?.className).not.toMatch(/min-w-\[\d+px\]/);
   });
 });
+
+it("keeps the channel select and import buttons on one row from sm up", () => {
+  const { container } = renderHeader(channel);
+  const actions = container.querySelector(
+    "[data-app-page-header] > div:last-child > div",
+  );
+
+  expect(actions?.className).toContain("sm:flex-nowrap");
+});
