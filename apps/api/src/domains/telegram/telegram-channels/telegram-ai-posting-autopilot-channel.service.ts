@@ -13,6 +13,7 @@ import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
+import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
 import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
 import {
   effectiveAutopilotCoverageDays,
@@ -237,6 +238,7 @@ export class TelegramAiPostingAutopilotChannelService {
         attemptedSlots.add(slot.scheduledAt);
         used.add(draft);
         try {
+          await noteScheduleAttempt(this.prisma, runId, draft);
           const scheduled = await this.publication.scheduleManagedPost(
             userId,
             telegramChannelId,

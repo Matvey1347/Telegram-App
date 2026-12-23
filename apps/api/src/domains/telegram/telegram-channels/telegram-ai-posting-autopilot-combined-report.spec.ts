@@ -6,6 +6,8 @@ import {
 } from './telegram-ai-posting-autopilot-report-outbox';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
+import { Prisma } from '@prisma/client';
+import { hasKilledRunWork, readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
 import { autopilotLeases, releaseAutopilotLeases } from './telegram-ai-posting-autopilot-leases';
 
 /** In-memory runs and their report stages, the durable side of the report. */
@@ -22,13 +24,16 @@ function memoryReportStore() {
       ...data,
     });
   const matches = (row: Record<string, any>, where: Record<string, any>) =>
-    (!where.runId || row.runId === where.runId) &&
+    (!where.runId?.not || row.runId !== where.runId.not) &&
+    (typeof where.runId !== 'string' || row.runId === where.runId) &&
+    (!where.postId || where.postId.in.includes(row.postId)) &&
     (!where.stage || row.stage === where.stage) &&
     (!where.status || row.status === where.status) &&
     (!where.metadata || row.metadata?.[where.metadata.path[0]] === where.metadata.equals) &&
     (!where.id || where.id.in.includes(row.id)) &&
     (!where.startedAt || row.startedAt <= where.startedAt.lte) &&
-    (!where.createdAt || row.createdAt >= where.createdAt.gte) &&
+    (!where.createdAt?.gte || row.createdAt >= where.createdAt.gte) &&
+    (!where.createdAt?.lt || row.createdAt < where.createdAt.lt) &&
     (!where.run || (runs.get(row.runId)!.workspaceId === where.run.workspaceId &&
       runs.get(row.runId)!.telegramChannelId === where.run.telegramChannelId)) &&
     (!where.OR || where.OR.some((one: object) => matches(row, one)));
@@ -57,7 +62,9 @@ function memoryReportStore() {
       return { count: 1 };
     }),
     stage: {
-      create: jest.fn(),
+      create: jest.fn(async ({ data }) => {
+        if (data.stage !== 'NOTIFICATIONS') addStage(data.runId, data);
+      }),
       findFirst: jest.fn(async ({ where }) => select(where)[0] ?? null),
       findMany: jest.fn(async ({ where }) => select(where)),
       updateMany: jest.fn(async ({ where, data }) => {
@@ -83,7 +90,7 @@ describe('AI Posting Autopilot combined report through the system task', () => {
   });
 
   function setup(
-    run: (channelId: string) => Promise<unknown>,
+    run: (channelId: string, runId: string) => Promise<unknown>,
     ids = ['first', 'second'],
   ) {
     const store = memoryReportStore();
@@ -121,13 +128,15 @@ describe('AI Posting Autopilot combined report through the system task', () => {
         }),
       },
       $queryRaw: jest.fn().mockResolvedValue([]),
+      aiOperation: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn(async (work: (tx: unknown) => unknown) =>
         work(prisma),
       ),
     };
     const notify = jest.fn();
     const channel = {
-      run: jest.fn((_ws: string, channelId: string) => run(channelId)),
+      run: jest.fn((_ws: string, channelId: string, runId: string) => run(channelId, runId)),
     };
     let service: TelegramAiPostingAutopilotService;
     const moduleRef = {
@@ -534,5 +543,166 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 10, costs: { text: '0.2' } });
     expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
     emit.mockRestore();
+  });
+
+  /** What a working run leaves behind before it returns anything: 7 drafts, 2 of 3 posts scheduled. */
+  const saveProgress = async (
+    { store, prisma }: ReturnType<typeof setup>,
+    runId: string,
+    saved = 7,
+  ) => {
+    prisma.aiOperation.findMany.mockImplementation(async ({ where }) =>
+      where.aiPostingAutopilotRunId === runId
+        ? Array.from({ length: saved }, (_, index) => ({ aiPostingManagedPostId: `post-${index}` }))
+        : [],
+    );
+    prisma.telegramManagedPost.findMany.mockImplementation(async ({ where }) =>
+      where.id.in.filter((id: string) => id !== 'rejected').map(() => ({ scheduleMode: 'FULL' })),
+    );
+    for (const postId of ['post-0', 'old-draft', 'rejected'])
+      await store.stage.create({
+        data: { runId, stage: 'SCHEDULE_ATTEMPT', status: 'COMPLETED', postId },
+      });
+  };
+  const spent = [{ stage: 'text', bucket: 'successful', cost: new Prisma.Decimal('0.14'), unknown: 0 }];
+  const nextRun = { ...result('FULL'), generated: 3, costs: { text: '0.06' } };
+
+  // #9555: a redeploy kills the run long before it can return a summary.
+  it('reports the saved drafts, schedule and costs of a run that a redeploy killed', async () => {
+    const emit = jest
+      .spyOn(TelegramAiPostingAutopilotNotificationService.prototype, 'emitCombinedRunSummary')
+      .mockResolvedValue(true);
+    let runNo = 0;
+    const context = setup(async (_channelId, runId) => {
+      if (++runNo > 1) return nextRun;
+      await saveProgress(context, runId);
+      await releaseAutopilotLeases(context.prisma as never);
+      throw new Error('Connection terminated');
+    }, ['first']);
+    const { runTask, prisma } = context;
+    prisma.$queryRaw.mockResolvedValue(spent);
+    try {
+      await runTask();
+      expect(emit).not.toHaveBeenCalled();
+      autopilotLeases.reset();
+      await runTask();
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit.mock.calls[0][1][0].result).toMatchObject({
+        generated: 10, scheduled: 2, scheduleMode: 'FULL', costs: { text: '0.2' }, coverageDays: 1,
+      });
+    } finally {
+      autopilotLeases.reset();
+      emit.mockRestore();
+    }
+  });
+
+  // #9555: killed without a shutdown signal, the run stays RUNNING and its report WAITING.
+  it('reports a run that died without a shutdown with the next run of the set', async () => {
+    const emit = jest
+      .spyOn(TelegramAiPostingAutopilotNotificationService.prototype, 'emitCombinedRunSummary')
+      .mockResolvedValue(true);
+    const context = setup(async () => nextRun, ['first']);
+    const { runTask, store, prisma } = context;
+    prisma.$queryRaw.mockResolvedValue(spent);
+    store.createRun({
+      workspaceId: 'ws', telegramChannelId: 'first', status: 'RUNNING',
+      stages: { create: { stage: 'REPORT', status: 'WAITING', metadata: { batchId: 'dead' } } },
+    });
+    store.stages[0].createdAt = new Date(Date.now() - 2 * 60 * 60_000);
+    await saveProgress(context, 'run-first');
+    await runTask();
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 10, scheduled: 2, costs: { text: '0.2' } });
+    expect(store.stages[0].status).toBe('COMPLETED');
+    emit.mockRestore();
+  });
+
+  // #9555: the next run fails outright, so the killed run is reported on its own.
+  it.each([
+    ['a redeploy', true, 7],
+    ['no shutdown signal', false, 7],
+    ['a redeploy with nothing generated', true, 0],
+  ])('reports a run killed by %s even when the next run of the set fails', async (_, signalled, saved) => {
+    let runNo = 0;
+    const context = setup(async (_channelId, runId) => {
+      if (++runNo > 1 || !signalled) throw new Error('boom');
+      await saveProgress(context, runId, saved);
+      await releaseAutopilotLeases(context.prisma as never);
+      throw new Error('Connection terminated');
+    }, ['first']);
+    const { runTask, store, notify } = context;
+    try {
+      if (!signalled) {
+        store.createRun({
+          workspaceId: 'ws', telegramChannelId: 'first', status: 'RUNNING',
+          stages: { create: { stage: 'REPORT', status: 'WAITING', metadata: { batchId: 'dead' } } },
+        });
+        store.stages[0].createdAt = new Date(Date.now() - 2 * 60 * 60_000);
+        await saveProgress(context, 'run-first', saved);
+      } else await runTask();
+      autopilotLeases.reset();
+      await runTask();
+      await runTask();
+      const reports = notify.mock.calls.map(([call]) => call).filter((call) => call.event === 'WEEKLY_REPORT');
+      expect(reports).toHaveLength(1);
+      expect(reports[0].body).toContain(`Сохранено черновиков · ${saved}`);
+      expect(reports[0].body).toContain('В расписании · +2');
+      expect(reports[0].body).not.toContain('Запас');
+    } finally {
+      autopilotLeases.reset();
+    }
+  });
+
+  // #9555: schedule and costs alone are still worth a report.
+  it('sends the schedule of a killed run when the next run of the set saved nothing', async () => {
+    const emit = jest
+      .spyOn(TelegramAiPostingAutopilotNotificationService.prototype, 'emitCombinedRunSummary')
+      .mockResolvedValue(true);
+    let runNo = 0;
+    const context = setup(async (_channelId, runId) => {
+      if (++runNo > 1) return { ...result('FULL'), generated: 0 };
+      await saveProgress(context, runId, 0);
+      await releaseAutopilotLeases(context.prisma as never);
+      throw new Error('Connection terminated');
+    }, ['first']);
+    try {
+      await context.runTask();
+      autopilotLeases.reset();
+      await context.runTask();
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 0, scheduled: 2 });
+    } finally {
+      autopilotLeases.reset();
+      emit.mockRestore();
+    }
+  });
+
+  // #9555: a post the killed run did not manage to schedule belongs to the run that did.
+  it('does not count a post twice when a later run scheduled it', async () => {
+    const context = setup(async () => nextRun, ['first']);
+    const { store, prisma } = context;
+    store.createRun({
+      workspaceId: 'ws', telegramChannelId: 'first', status: 'STOPPED',
+      stages: { create: { stage: 'REPORT', status: 'DEFERRED' } },
+    });
+    await saveProgress(context, 'run-first');
+    store.stages.forEach((row) => (row.createdAt = new Date(Date.now() - 60_000)));
+    await store.stage.create({
+      data: { runId: 'later', stage: 'SCHEDULE_ATTEMPT', status: 'COMPLETED', postId: 'old-draft' },
+    });
+    const summary = await readRunSummary(prisma as never, {
+      runId: 'run-first', workspaceId: 'ws', telegramChannelId: 'first', summary: null,
+    });
+    expect(summary).toMatchObject({ generated: 7, scheduled: 1 });
+  });
+
+  // #9555: money spent with no price yet, or on a subscription, is still a cost of the killed run.
+  it.each([
+    { unknownCosts: 1 },
+    { subscription: { cost: '0', requests: 1, failed: 1 } },
+  ])('reports a killed run whose only trace is %o', (spentOnly) => {
+    const killed = { coverageDays: null, scheduled: 0, costs: {}, unknownCosts: 0 };
+    expect(hasKilledRunWork({ ...killed, ...spentOnly } as never)).toBe(true);
+    expect(hasKilledRunWork(killed as never)).toBe(false);
   });
 });

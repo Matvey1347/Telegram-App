@@ -143,7 +143,8 @@ export function autopilotReportLines(
     // Top line: the total only. Everything else is hidden in one expandable quote.
     { ...quoted('costs', `Расходы · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`, true), quote: false },
     ...subscriptionLines(metrics.subscription, true),
-    ...(metrics.coverageDays === null
+    // A killed run has no stock figures and no error: its saved work is still shown.
+    ...(metrics.coverageDays === null && metrics.errorCount
       ? [{ ...failure, quote: true }]
       : [
           quoted('draft', `Сохранено черновиков · ${metrics.generated}`),
@@ -151,14 +152,14 @@ export function autopilotReportLines(
             'schedule',
             `В расписании · +${metrics.scheduled}${scheduleTransportSuffix(metrics)}`,
           ),
-          {
+          ...(metrics.coverageDays === null ? [] : [{
             ...quoted('stock', `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`),
             parts: [
               { text: `Запас · ${metrics.readyDrafts} ` },
               { text: '', icon: autopilotReportIcon('draft') },
               { text: ` · ${metrics.coverageDays} дн.` },
             ],
-          },
+          }]),
         ]),
     quoted('error', autopilotErrorText(metrics)),
     quoted(

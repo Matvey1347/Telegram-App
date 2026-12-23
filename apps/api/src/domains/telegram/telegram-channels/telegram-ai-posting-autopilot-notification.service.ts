@@ -17,7 +17,8 @@ import {
 } from '../../operations/notifications/publication-notification-message';
 
 export type RunNotificationSummary = {
-  coverageDays: number;
+  /** Null for a killed run, which never measured its stock. */
+  coverageDays: number | null;
   targetCoverageDays: number;
   criticalDraftThreshold: number;
   readyDrafts: number;

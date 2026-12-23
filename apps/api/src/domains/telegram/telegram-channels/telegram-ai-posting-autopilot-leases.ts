@@ -72,9 +72,10 @@ async function stopRun(prisma: PrismaService, runId?: string) {
       where: { id: runId, status: 'RUNNING' },
       data: { status: 'STOPPED', currentStage: 'STOPPED', completedAt: new Date() },
     }),
+    // The killed run's drafts and costs join the next report of its set.
     prisma.telegramAiPostingAutopilotStage.updateMany({
-      where: { runId, stage: REPORT_STAGE },
-      data: { status: 'SKIPPED' },
+      where: { runId, stage: REPORT_STAGE, status: 'WAITING' },
+      data: { status: 'DEFERRED' },
     }),
   ]);
 }

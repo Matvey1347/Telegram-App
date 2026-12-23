@@ -717,6 +717,29 @@ describe('AI Posting Autopilot channel execution', () => {
     });
   });
 
+  // #9555: a killed run never returns its summary, so each schedule is noted before it is made.
+  it('notes every post on the run before scheduling it, without letting a failed note stop it', async () => {
+    const { service, prisma, publication } = make();
+    prisma.telegramManagedPost.findMany
+      .mockResolvedValueOnce([{ id: 'existing' }])
+      .mockResolvedValueOnce([{ id: 'new' }]);
+    prisma.telegramAiPostingAutopilotStage.create.mockImplementation(async ({ data }) => {
+      if (data.stage === 'SCHEDULE_ATTEMPT') throw new Error('write failed');
+    });
+
+    const run = await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+    expect(run).toMatchObject({ generated: 1, scheduled: 2 });
+    const create = prisma.telegramAiPostingAutopilotStage.create;
+    const attempts = create.mock.calls.flatMap(([{ data }], index) =>
+      data.stage === 'SCHEDULE_ATTEMPT'
+        ? [{ postId: data.postId, runId: data.runId, order: create.mock.invocationCallOrder[index] }]
+        : []);
+    expect(attempts.map(({ runId, postId }) => [runId, postId])).toEqual([['run', 'existing'], ['run', 'new']]);
+    attempts.forEach(({ order }, index) =>
+      expect(order).toBeLessThan(publication.scheduleManagedPost.mock.invocationCallOrder[index]));
+  });
+
   it('fills a deficit larger than one model batch under the same report run', async () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
