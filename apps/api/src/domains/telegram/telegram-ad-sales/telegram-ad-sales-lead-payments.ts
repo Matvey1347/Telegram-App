@@ -82,6 +82,7 @@ export async function payLeads(
               assignedMemberId: true,
               advertiserId: true,
               leadCount: true,
+              externalAgreedAmount: true,
             },
           });
           if (!sale)
@@ -120,6 +121,14 @@ export async function payLeads(
             data: {
               leadUnitPrice: dto.unitPrice,
               leadCount: topUp ? (sale.leadCount ?? 0) + count : count,
+              // The external total is the deal amount: it moves with the placements.
+              ...(sale.externalAgreedAmount === null
+                ? {}
+                : {
+                    externalAgreedAmount: decimal(cents / 100).plus(
+                      topUp ? sale.externalAgreedAmount : 0,
+                    ),
+                  }),
             },
           });
           validatePaymentAllocations(

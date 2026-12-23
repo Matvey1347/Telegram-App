@@ -489,6 +489,23 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       await expect(
         db.telegramAdSale.findUniqueOrThrow({ where: { id: planned.id } }),
       ).resolves.toMatchObject({ leadCount: 4, financeSkipped: false });
+
+      // A deal with an external total keeps it in step: replaced, then added to.
+      await db.telegramAdSale.update({
+        where: { id: f.sale.id },
+        data: { dealKind: 'LEADS', externalAgreedAmount: 100 },
+      });
+      for (const owed of [8, 16]) {
+        await payLeads(operations, f.user.id, {
+          ...dto,
+          unitPrice: 2,
+          sales: [{ saleId: f.sale.id, count: 4 }],
+        });
+        const stored = await db.telegramAdSale.findUniqueOrThrow({
+          where: { id: f.sale.id },
+        });
+        expect(Number(stored.externalAgreedAmount)).toBe(owed);
+      }
     } finally {
       await f.cleanup();
     }
