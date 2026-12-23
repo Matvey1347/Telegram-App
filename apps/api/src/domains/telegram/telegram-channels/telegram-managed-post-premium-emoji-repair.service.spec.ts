@@ -26,7 +26,10 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
 
   function setup() {
     const mtprotoClient = {
-      getPublishedPhotoCaption: jest.fn(),
+      getPublishedPhotoCaption: jest.fn().mockImplementation(async () => {
+        const [text, entities] = parseTelegramHtml(params.captionHtml);
+        return { text, entities };
+      }),
       editPostText: jest.fn().mockResolvedValue({
         updatedCount: 1,
         unchangedCount: 0,

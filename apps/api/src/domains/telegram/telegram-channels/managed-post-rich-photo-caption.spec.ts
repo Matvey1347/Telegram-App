@@ -2,7 +2,9 @@ import { richPhotoCaptionRepair } from './managed-post-rich-photo-caption';
 
 const emoji = '![📣](tg://emoji?id=123)';
 const setup = (text: string, hasButtons = false) => {
-  const restore = jest.fn().mockResolvedValue(undefined);
+  const restore = jest.fn(async (params: { onEdited(): Promise<unknown> }) => {
+    await params.onEdited();
+  });
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
   const count = jest.fn().mockResolvedValue(1);
   const run = richPhotoCaptionRepair({

@@ -437,6 +437,7 @@ export class TelegramMtprotoPublicationTransport {
     session: string;
     channel: StoredTelegramChannelReference;
     messageId: string;
+    allowText?: boolean;
   }) {
     const id = Number(params.messageId);
     if (!Number.isSafeInteger(id) || id <= 0) return null;
@@ -448,7 +449,7 @@ export class TelegramMtprotoPublicationTransport {
       run: async (client) => {
         const { entity } = await this.context.resolveStoredChannel(client, params.channel);
         const [message] = await client.getMessages(entity, { ids: [id] });
-        if (message?.id !== id || !(message.media instanceof Api.MessageMediaPhoto))
+        if (message?.id !== id || !(params.allowText || message.media instanceof Api.MessageMediaPhoto))
           return null;
         return { text: message.message, entities: message.entities ?? [] };
       },
