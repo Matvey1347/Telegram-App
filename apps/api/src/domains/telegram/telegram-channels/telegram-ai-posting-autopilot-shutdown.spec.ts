@@ -168,7 +168,10 @@ describe('Autopilot lease on process shutdown', () => {
     finish({ status: 'COMPLETED', generated: 1, scheduled: 0, errors: [], nextCheckHours: 2 });
     await expect(batch).resolves.toMatchObject({ failed: 0 });
     expect(notifications.emitRunFailure).not.toHaveBeenCalled();
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    // The run keeps its saved result (#9555), but the lease outcome of the old process is not written.
+    expect(prisma.telegramAiPostingSettings.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ autopilotLastStatus: expect.anything() }) }),
+    );
   });
 
   it('reports no failure for a run that breaks while the process stops', async () => {

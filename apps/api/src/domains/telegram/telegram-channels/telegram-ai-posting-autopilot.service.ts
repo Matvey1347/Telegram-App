@@ -202,21 +202,28 @@ export class TelegramAiPostingAutopilotService {
         );
         totals.scheduled += result.scheduled;
         totals.generated += result.generated;
-        if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
-        if (result.status === 'STOPPED') {
+        // A shutdown took the lease: the run still keeps what it saved, and its report waits.
+        const interrupted = await autopilotLeases.settleInterrupted(this.prisma, owner);
+        if (interrupted || result.status === 'STOPPED') {
           await this.prisma.telegramAiPostingSettings.updateMany({
             where: { id: row.id, autopilotLeaseOwner: owner },
             data: { autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },
           });
-          await this.skipReport(run.id);
-          await this.prisma.telegramAiPostingAutopilotRun.update({
-            where: { id: run.id },
-            data: {
-              status: 'STOPPED',
-              currentStage: 'STOPPED',
-              completedAt: new Date(),
-              summary: result,
-            },
+          // One transaction: the report never sees a held stage without the stored summary.
+          await this.prisma.$transaction(async (tx) => {
+            await tx.telegramAiPostingAutopilotRun.update({
+              where: { id: run.id },
+              data: {
+                status: 'STOPPED',
+                currentStage: 'STOPPED',
+                completedAt: new Date(),
+                summary: result,
+              },
+            });
+            await tx.telegramAiPostingAutopilotStage.updateMany({
+              where: { runId: run.id, stage: REPORT_STAGE },
+              data: { status: 'DEFERRED' },
+            });
           });
           return;
         }
@@ -283,7 +290,7 @@ export class TelegramAiPostingAutopilotService {
               where: { id: row.id, autopilotLeaseOwner: owner },
               data: { autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },
             });
-            await this.skipReport(run.id);
+            await this.holdStoppedReport(run.id);
             await this.prisma.telegramAiPostingAutopilotRun.update({
               where: { id: run.id },
               data: {
@@ -375,12 +382,24 @@ export class TelegramAiPostingAutopilotService {
     return totals;
   }
 
+  /**
+   * A stopped run keeps its saved drafts and costs: its report waits (DEFERRED)
+   * until the next run of the set attaches it to one report.
+   */
+  private holdStoppedReport(runId: string) {
+    return this.prisma.telegramAiPostingAutopilotStage.updateMany({
+      where: { runId, stage: REPORT_STAGE },
+      data: { status: 'DEFERRED' },
+    });
+  }
+
   private skipReport(runId: string) {
     return this.prisma.telegramAiPostingAutopilotStage.updateMany({
       where: { runId, stage: REPORT_STAGE },
       data: { status: 'SKIPPED' },
     });
   }
+
 
   private async processChannel(workspaceId: string, channelId: string, runId: string, leaseOwner: string) {
     const contextId = ContextIdFactory.create();

@@ -6,6 +6,7 @@ import {
 } from './telegram-ai-posting-autopilot-report-outbox';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
+import { autopilotLeases, releaseAutopilotLeases } from './telegram-ai-posting-autopilot-leases';
 
 /** In-memory runs and their report stages, the durable side of the report. */
 function memoryReportStore() {
@@ -37,14 +38,23 @@ function memoryReportStore() {
       .map((row) => ({ ...row, run: { ...runs.get(row.runId)! } }));
   return {
     stages,
+    runs,
     createRun: (data: Record<string, any>) => {
-      const id = `run-${data.telegramChannelId}`;
+      // A channel may run again: each run keeps its own record.
+      const base = `run-${data.telegramChannelId}`;
+      const id = runs.has(base) ? `${base}-${runs.size}` : base;
       runs.set(id, { ...data, id });
       addStage(id, data.stages.create);
       return { id };
     },
     updateRun: jest.fn(async ({ where, data }) => {
       Object.assign(runs.get(where.id)!, data);
+    }),
+    updateRunMany: jest.fn(async ({ where, data }) => {
+      const run = runs.get(where.id);
+      if (!run || (where.status && run.status !== where.status)) return { count: 0 };
+      Object.assign(run, data);
+      return { count: 1 };
     }),
     stage: {
       create: jest.fn(),
@@ -94,6 +104,7 @@ describe('AI Posting Autopilot combined report through the system task', () => {
       telegramAiPostingAutopilotRun: {
         create: jest.fn(async ({ data }) => store.createRun(data)),
         update: store.updateRun,
+        updateMany: store.updateRunMany,
         deleteMany: jest.fn(),
       },
       telegramAiPostingAutopilotStage: store.stage,
@@ -474,5 +485,54 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     await finished(store, 'last', { ...result('FULL'), generated: 0 });
     await outbox.flush();
     expect(emit.mock.calls[0][1][0].result.generated).toBe(2);
+  });
+
+  // #9555: a STOPPED run keeps its saved drafts and costs for the set's report.
+  // #9555: a redeploy stops the run through the real shutdown path, then the next process completes the set.
+  it('keeps the drafts and costs of a run stopped by a redeploy in the next report of the set', async () => {
+    const emit = jest
+      .spyOn(TelegramAiPostingAutopilotNotificationService.prototype, 'emitCombinedRunSummary')
+      .mockResolvedValue(true);
+    let runNo = 0;
+    const { runTask, store, prisma } = setup(async () => {
+      runNo++;
+      if (runNo > 1) return { ...result('FULL'), generated: 3, costs: { text: '0.06' } };
+      // The shutdown takes the lease while this run is still working; it then returns what it saved.
+      await releaseAutopilotLeases(prisma as never);
+      return { ...result('FULL'), status: 'STOPPED', generated: 7, costs: { text: '0.14' } };
+    }, ['first']);
+    try {
+      await runTask();
+      expect(store.stages.find((row) => row.stage === 'REPORT')!.status).toBe('DEFERRED');
+      expect(store.runs.get('run-first')!.summary).toMatchObject({ generated: 7 });
+      expect(emit).not.toHaveBeenCalled();
+      autopilotLeases.reset(); // the next process starts without the old shutdown
+      await runTask();
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 10, costs: { text: '0.2' } });
+      expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
+    } finally {
+      autopilotLeases.reset();
+      emit.mockRestore();
+    }
+  });
+
+  it('keeps the drafts and costs of an interrupted run in the next report of the set', async () => {
+    const emit = jest
+      .spyOn(TelegramAiPostingAutopilotNotificationService.prototype, 'emitCombinedRunSummary')
+      .mockResolvedValue(true);
+    const runs = [
+      { ...result('FULL'), status: 'STOPPED', generated: 7, costs: { text: '0.14' } },
+      { ...result('FULL'), generated: 3, costs: { text: '0.06' } },
+    ];
+    const { runTask, store } = setup(async () => runs.shift()!, ['first']);
+    await runTask();
+    expect(store.stages.find((row) => row.status === 'DEFERRED')).toBeDefined();
+    expect(emit).not.toHaveBeenCalled();
+    await runTask();
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 10, costs: { text: '0.2' } });
+    expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
+    emit.mockRestore();
   });
 });
