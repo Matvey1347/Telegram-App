@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
 import { createHash } from 'crypto';
+import { describeSendFailure } from '@api/telegram/shared/bot/telegram-bot-send-failure';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -106,6 +107,8 @@ export function managedPostSendPayloadHash(payload: unknown): string {
 
 @Injectable()
 export class TelegramManagedPostSendJournalService {
+  private readonly logger = new Logger(TelegramManagedPostSendJournalService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   forPost(input: Omit<ManagedPostSendInput, 'ordinal' | 'payloadHash'>) {
@@ -544,6 +547,9 @@ export class TelegramManagedPostSendJournalService {
       if (isDefiniteSendRejection(error)) {
         await this.rejected(attempt.key, error);
       } else {
+        this.logger.warn(
+          `Telegram send outcome unknown post=${input.postId} ordinal=${input.ordinal} ${describeSendFailure(error)}`,
+        );
         await this.unknown(attempt.key);
       }
       throw error;
