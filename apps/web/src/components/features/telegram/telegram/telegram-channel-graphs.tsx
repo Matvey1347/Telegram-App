@@ -164,10 +164,7 @@ export function normalizeStoredTelegramGraph(
       seriesByKey.set(String(point.series), {
         key: String(point.series),
         name: String(point.seriesLabel || point.series),
-        color: normalizeTelegramColor(
-          point.color,
-          telegramGraphColors[seriesByKey.size % telegramGraphColors.length],
-        ),
+        color: seriesColor(point.color, seriesByKey.size),
         type: String(point.graphType || "line"),
       });
     }
@@ -204,10 +201,7 @@ export function normalizeTelegramGraph(graph: any): TelegramGraphChartData | nul
     return {
       key,
       name: String(payload.names?.[key] || key),
-      color: normalizeTelegramColor(
-        payload.colors?.[key],
-        telegramGraphColors[index % telegramGraphColors.length],
-      ),
+      color: seriesColor(payload.colors?.[key], index),
       type: String(payload.types?.[key] || "line"),
     };
   });
@@ -248,7 +242,11 @@ export function hasRenderableTelegramGraphItem<
   return hasRenderableTelegramChart(item.chart);
 }
 
-function normalizeTelegramColor(value: unknown, fallback: string) {
-  const match = String(value || "").match(/#[0-9a-f]{6}/i);
-  return match?.[0] || fallback;
+/** Telegram's own colour in classic; the new design can override it by slot. */
+function seriesColor(value: unknown, index: number) {
+  const slot = index % telegramGraphColors.length;
+  const hex = String(value || "").match(/#[0-9a-f]{6}/i)?.[0];
+  return hex
+    ? `var(--nx-chart-series-${"abcdefg"[slot]}, ${hex})`
+    : telegramGraphColors[slot];
 }

@@ -43,11 +43,15 @@ describe("chart colours in the new design", () => {
   });
 
   it("defines every used token and only for the new design", () => {
-    const used = new Set(chartFiles.flatMap(([, source]) => source.match(/--nx-chart-[a-z-]+/g) ?? []));
+    const used = new Set(chartFiles.flatMap(([, source]) => source.match(/--nx-chart-[a-z-]*[a-z](?![a-z$-])/g) ?? []));
     for (const token of used) expect(css).toContain(`${token}:`);
     for (const [, selector] of css.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
       expect(selector.trim()).toMatch(/^html\[data-design="v2"\]/);
     }
+  });
+
+  it("overrides every slot of Telegram's own series colours", () => {
+    for (const slot of "abcdefg") expect(css).toContain(`--nx-chart-series-${slot}: var(--nx-chart-`);
   });
 
   it("keeps light series visible on white cards", () => {
