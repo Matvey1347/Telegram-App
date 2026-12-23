@@ -15,6 +15,24 @@ import {
 import { productionRecoveryPublicationData } from './telegram-production-recovery-publication';
 import type { TelegramOperatorSendDto } from './telegram-operator-send.dto';
 
+const MAX_NOT_SENT_ATTEMPTS = 5;
+
+const neverConnected = (error: unknown) =>
+  (error as { notSent?: boolean } | null)?.notSent === true;
+
+/** Sends again only while the connection was never established. */
+async function sendUntilConnected(invoke: () => Promise<unknown>, signal: AbortSignal) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await invoke();
+    } catch (error) {
+      if (!neverConnected(error) || attempt >= MAX_NOT_SENT_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+      if (signal.aborted) throw error;
+    }
+  }
+}
+
 function botMessageIds(result: unknown) {
   return (Array.isArray(result) ? result : [result]).map((value) =>
     String((value as { message_id?: number } | null)?.message_id));
@@ -114,7 +132,7 @@ export class TelegramOperatorSendService {
     if (reserved.count !== 1) throw new ConflictException('Operator transport already started or claim changed');
     try {
       signal.throwIfAborted();
-      const result = await invoke();
+      const result = await sendUntilConnected(invoke, signal);
       const ids = input.kind === 'mtproto' ? result as string[] : botMessageIds(result);
       if (!ids.length || ids.some((id) => !/^[1-9][0-9]*$/.test(id)))
         throw new Error('Telegram did not return message IDs');
@@ -134,6 +152,13 @@ export class TelegramOperatorSendService {
       return input.kind === 'sendMediaGroup' ? messages : messages[0];
     } catch (error) {
       this.logger.warn(`Telegram send outcome unknown post=${post.id} ${describeSendFailure(error)}`);
+      if (neverConnected(error)) {
+        await this.prisma.telegramManagedPostSendOperation.updateMany({
+          where: { id: operation.id, relayStartedAt, status: 'STARTED' },
+          data: { status: 'BLOCKED', errorCode: 408 },
+        });
+        throw new ConflictException('Telegram could not be reached; nothing was sent.');
+      }
       await this.prisma.telegramManagedPostSendOperation.updateMany({
         where: { id: operation.id, relayStartedAt, status: 'STARTED' },
         data: { status: 'UNKNOWN' },
