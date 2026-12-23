@@ -242,11 +242,10 @@ export function hasRenderableTelegramGraphItem<
   return hasRenderableTelegramChart(item.chart);
 }
 
-/** Telegram's own colour in classic; the new design can override it by slot. */
+/** Telegram's own colour: names like "left" stay red, the light theme only darkens it. */
 function seriesColor(value: unknown, index: number) {
-  const slot = index % telegramGraphColors.length;
   const hex = String(value || "").match(/#[0-9a-f]{6}/i)?.[0];
   return hex
-    ? `var(--nx-chart-series-${"abcdefg"[slot]}, ${hex})`
-    : telegramGraphColors[slot];
+    ? `color-mix(in srgb, ${hex} var(--nx-chart-shade, 100%), black)`
+    : telegramGraphColors[index % telegramGraphColors.length];
 }
