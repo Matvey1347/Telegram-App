@@ -612,6 +612,7 @@ export class TelegramManagedPostEditTransportService {
         {
           text: resolvedText,
           workspaceId,
+          postId: post.id,
           channelId,
           channel,
           sources,

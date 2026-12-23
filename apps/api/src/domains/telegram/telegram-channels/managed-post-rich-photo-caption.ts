@@ -47,6 +47,7 @@ export function richPhotoCaptionRepair(input: {
     if (!unchanged) return;
     await input.repair.restoreCustomEmojiAfterBotDelivery({
       ...input.target,
+      postId: input.postId,
       text: input.text,
       imageCount: 1,
       publishMode: 'MEDIA_WITH_CAPTION',

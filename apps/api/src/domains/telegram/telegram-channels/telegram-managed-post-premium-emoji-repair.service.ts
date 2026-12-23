@@ -20,6 +20,12 @@ const AUTO_DETECTED_ENTITIES = new Set(
   ].map((name) => `MessageEntity${name}`),
 );
 
+/**
+ * A caption that still shows its premium emoji on the first read can lose them
+ * a moment later, so a matching caption is read again after this pause.
+ */
+const CONFIRMATION_DELAY_MS = 30_000;
+
 function captionSnapshot(
   text: string,
   entities: Array<{ className: string; getBytes(): Buffer }>,
@@ -65,6 +71,12 @@ export class TelegramManagedPostPremiumEmojiRepairService {
     private readonly telegramChannelAccessService: TelegramChannelAccessService,
   ) {}
 
+  private waitBeforeConfirmation() {
+    return new Promise<void>((resolve) =>
+      setTimeout(resolve, CONFIRMATION_DELAY_MS),
+    );
+  }
+
   /**
    * Bot API delivery can silently turn custom emoji entities into their Unicode
    * fallback. Keep the Bot-owned message (and thus its inline keyboard), then
@@ -73,6 +85,8 @@ export class TelegramManagedPostPremiumEmojiRepairService {
   async restoreCustomEmojiAfterBotDelivery(params: {
     text: string | null;
     workspaceId: string;
+    /** Only for logs: lets an operator find the post whose repair ran. */
+    postId: string;
     channelId: string;
     channel: {
       username: string | null;
@@ -141,16 +155,34 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           return photo ? captionSnapshot(photo.text, photo.entities) : null;
         };
         if (expected) {
-          const current = await readCaption();
+          let current = await readCaption();
           if (!current)
             throw new Error('Telegram did not return the acknowledged photo.');
           // A matching caption still leaves the follow-ups of a split post.
           const followups = params.followupHtmlParts.length > 0;
-          if (!followups && photoCaptionMatches(current, expected, false))
-            return;
+          if (!followups && photoCaptionMatches(current, expected, false)) {
+            await this.waitBeforeConfirmation();
+            const confirmed = await readCaption();
+            if (!confirmed)
+              throw new Error(
+                'Telegram did not return the acknowledged photo.',
+              );
+            if (photoCaptionMatches(confirmed, expected, false)) {
+              Logger.log(
+                `Premium emoji confirmed on post ${params.postId}: caption of message ${params.messageIds[0]} is unchanged`,
+                TelegramManagedPostPremiumEmojiRepairService.name,
+              );
+              return;
+            }
+            Logger.warn(
+              `Premium emoji lost on post ${params.postId} after delivery: repairing message ${params.messageIds[0]}`,
+              TelegramManagedPostPremiumEmojiRepairService.name,
+            );
+            current = confirmed;
+          }
           if (!photoCaptionMatches(current, expected, true)) {
             Logger.warn(
-              `Premium emoji repair skipped: the caption of message ${params.messageIds[0]} no longer matches what was sent`,
+              `Premium emoji repair skipped on post ${params.postId}: the caption of message ${params.messageIds[0]} no longer matches what was sent`,
               TelegramManagedPostPremiumEmojiRepairService.name,
             );
             return;
@@ -171,9 +203,15 @@ export class TelegramManagedPostPremiumEmojiRepairService {
           params.messageIds.length
         ) {
           if (!expected) return;
+          await this.waitBeforeConfirmation();
           const corrected = await readCaption();
-          if (corrected && photoCaptionMatches(corrected, expected, false))
+          if (corrected && photoCaptionMatches(corrected, expected, false)) {
+            Logger.log(
+              `Premium emoji repaired on post ${params.postId}: caption of message ${params.messageIds[0]} confirmed after edit`,
+              TelegramManagedPostPremiumEmojiRepairService.name,
+            );
             return;
+          }
         }
         lastError = new Error(
           'Telegram did not confirm every premium emoji repair.',
@@ -182,6 +220,10 @@ export class TelegramManagedPostPremiumEmojiRepairService {
         lastError = error;
       }
     }
+    Logger.warn(
+      `Premium emoji repair failed on post ${params.postId}: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+      TelegramManagedPostPremiumEmojiRepairService.name,
+    );
     throw lastError instanceof Error
       ? lastError
       : new Error(

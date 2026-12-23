@@ -530,7 +530,7 @@ export class TelegramManagedPostPublisherService {
             group?.systemKey !== MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
         });
         ids = botDelivery.messageIds;
-        if (botDelivery.needsEmojiRepair) {
+        if (botDelivery.needsEmojiRepair || botDelivery.verifyPhotoCaption) {
           const captionOnly =
             botDelivery.verifyPhotoCaption && !botDelivery.repairFollowups;
           const restore = () =>
@@ -538,6 +538,7 @@ export class TelegramManagedPostPublisherService {
               {
                 text: post.text,
                 workspaceId,
+                postId: post.id,
                 channelId,
                 channel,
                 sources,
