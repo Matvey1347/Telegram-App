@@ -622,6 +622,7 @@ export class TelegramManagedPostEditTransportService {
           captionHtml: rendered.captionHtml,
           followupHtmlParts: rendered.followupHtmlParts,
           textHtmlParts: rendered.textHtmlParts,
+          skipDelayedConfirmation: true,
         },
       );
 
