@@ -126,6 +126,8 @@ export type DashboardPublication = {
   kind: "AD" | "CONTENT" | "VP";
   status: "SCHEDULED" | "PUBLISHING" | "PUBLISHED";
   at: string;
+  /** The post this app manages; null for a message known only from Telegram history. */
+  managedPostId: string | null;
 };
 
 export type DashboardAdPlacement = {
@@ -133,6 +135,9 @@ export type DashboardAdPlacement = {
   channelId: string;
   adSaleId: string;
   title: string;
+  /** Whole deal: received at least the agreed sum, or agreed as free. Null without access to sales. */
+  paid: boolean | null;
+  hasPost: boolean;
   scheduledAt: string;
   publishedAt: string | null;
   topMinutes: number | null;
