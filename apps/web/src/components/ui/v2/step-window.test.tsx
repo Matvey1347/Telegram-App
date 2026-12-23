@@ -7,20 +7,21 @@ import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { Input } from "./primitives";
 import { StepWindow, type StepProblem } from "./step-window";
 
-function Sale({ submit }: { submit: () => Promise<void | StepProblem> }) {
+function Sale({ submit, extraStep = false, enabled = true }: { extraStep?: boolean; enabled?: boolean; submit: () => Promise<void | StepProblem> }) {
   const [open, setOpen] = useState(true);
   const [name, setName] = useState("");
   const drafts = useWorkspaceModalDrafts({
     namespace: "step-window-test", workspaceId: "test", schemaVersion: 1,
-    open, enabled: true, value: name, createInitialValue: () => "",
+    open, enabled, value: name, createInitialValue: () => "",
     onRestore: setName, isMeaningful: Boolean, preview: { title: name },
   });
   return <>
     <button onClick={() => setOpen(true)}>Open</button>
-    <StepWindow open={open} title="New sale" drafts={drafts} onClose={() => setOpen(false)}
+    <StepWindow open={open} title="New sale" dirty={!!name} drafts={enabled ? drafts : null} onClose={() => setOpen(false)}
       submitLabel="Create sale" onSubmit={submit} steps={[
         { id: "client", question: "Who?", summary: name, validate: () => name ? null : "Enter a client",
           content: <Input aria-label="Client" value={name} onChange={e => setName(e.target.value)} /> },
+        ...(extraStep ? [{ id: "where", question: "Where?", content: "Here", summary: "Here" }] : []),
         { id: "when", question: "When?", content: "Tomorrow", summary: "Tomorrow" },
       ]} />
   </>;
@@ -89,15 +90,55 @@ it("can continue editing, restore a saved workspace draft and discard it", async
   expect(client()).toHaveValue("");
 });
 
-it("keeps answers available after a rejected request", async () => {
+it.each([
+  [new Error("Offline"), "Offline"],
+  [{ isAxiosError: true, response: { data: { message: "No available slots" } } }, "No available slots"],
+] as const)("keeps answers and the failure reason after rejection %o", async (failure, reason) => {
   const user = userEvent.setup();
-  render(<Sale submit={vi.fn().mockRejectedValue(new Error("offline"))} />);
+  render(<Sale submit={vi.fn().mockRejectedValue(failure)} />);
   await user.type(client(), "Retry");
   await user.click(button("Next"));
   await user.click(button("Next"));
   await user.click(button("Create sale"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
+  expect(await screen.findByRole("alert")).toHaveTextContent(reason);
   expect(button("Create sale")).toBeEnabled();
   await user.click(button("Edit Who?"));
   expect(client()).toHaveValue("Retry");
+});
+
+it("advances only one question on a double click in the middle", async () => {
+  const user = userEvent.setup();
+  render(<Sale extraStep submit={vi.fn()} />);
+  await user.type(client(), "A");
+  await user.click(button("Next"));
+  await user.dblClick(button("Next"));
+  expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
+});
+
+it("requires a fresh action to submit after the final Next", async () => {
+  const user = userEvent.setup(), submit = vi.fn();
+  render(<Sale submit={submit} />);
+  await user.type(client(), "A");
+  await user.click(button("Next"));
+  await user.dblClick(button("Next"));
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+  await user.click(button("Create sale"));
+  expect(submit).toHaveBeenCalledOnce();
+});
+
+it("closes clean forms immediately and offers discard without promising draft storage on edit", async () => {
+  const user = userEvent.setup();
+  render(<Sale enabled={false} submit={vi.fn()} />);
+  await user.click(button("Cancel"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(button("Open"));
+  await user.type(client(), "Changed");
+  await user.click(button("Cancel"));
+  expect(screen.queryByText(/draft/i)).toBeNull();
+  await user.click(button("Continue editing"));
+  expect(client()).toHaveValue("Changed");
+  await user.click(button("Cancel"));
+  await user.click(button("Discard changes"));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

@@ -1,6 +1,8 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { isAxiosError } from "axios";
+import { apiErrorMessage } from "@/lib/http/api-client";
 import type { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ModalDraftPicker } from "../modal-draft-picker";
@@ -21,10 +23,11 @@ type Props<T> = {
   open: boolean;
   title: string;
   steps: readonly WindowStep[];
-  drafts: Pick<ReturnType<typeof useWorkspaceModalDrafts<T>>,
+  /** Pass null when the feature has disabled drafts (for example, on edit). */
+  drafts: null | Pick<ReturnType<typeof useWorkspaceModalDrafts<T>>,
     "pendingDrafts" | "continueDraft" | "deleteDraft" | "createNewDraft" | "clearCurrentDraft">;
   /** Set false for a clean form, using the same meaningfulness rule as the hook. */
-  dirty?: boolean;
+  dirty: boolean;
   onClose: () => void;
   submitLabel: string;
   /** Resolve with no value only on success. The window then clears the session and closes. */
@@ -34,7 +37,7 @@ type Props<T> = {
 export function StepWindow<T>(props: Props<T>) {
   if (!props.open) return null;
   const { drafts, title, onClose } = props;
-  if (drafts.pendingDrafts.length) return <Modal open title={title} onClose={onClose}>
+  if (drafts?.pendingDrafts.length) return <Modal open title={title} onClose={onClose}>
     <div className="[&_button]:min-h-11 [&_button]:min-w-11">
       <ModalDraftPicker drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft}
         onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
@@ -44,7 +47,7 @@ export function StepWindow<T>(props: Props<T>) {
   return <Session {...props} />;
 }
 
-function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirty = true }: Props<T>) {
+function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirty }: Props<T>) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [id, setId] = useState<string | null>(steps[0]?.id ?? null);
   const [editing, setEditing] = useState(false);
@@ -52,10 +55,13 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
   const [exiting, setExiting] = useState(false);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const lastTap = useRef(-Infinity);
   const heading = useRef<HTMLHeadingElement>(null);
   const index = id === null ? steps.length : Math.max(0, steps.findIndex(step => step.id === id));
   const step = steps[index];
   const edit = ru ? "Изменить" : "Edit";
+  const exitTitle = drafts ? (ru ? "Сохранить черновик?" : "Save draft?") : (ru ? "Отменить изменения?" : "Discard changes?");
+  const discard = drafts ? (ru ? "Удалить черновик" : "Delete draft") : (ru ? "Отменить изменения" : "Discard changes");
   const question = step?.question ?? (ru ? "Проверьте данные" : "Review");
 
   useLayoutEffect(() => {
@@ -87,10 +93,11 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
     try {
       const problem = await onSubmit();
       if (problem) return showProblem(problem);
-      drafts.clearCurrentDraft();
+      drafts?.clearCurrentDraft();
       onClose();
-    } catch {
-      setError(ru ? "Не удалось сохранить. Повторите попытку." : "Could not save. Try again.");
+    } catch (failure) {
+      const reason = isAxiosError(failure) ? apiErrorMessage(failure) : failure instanceof Error ? failure.message : "";
+      setError(reason || (ru ? "Не удалось сохранить. Повторите попытку." : "Could not save. Try again."));
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -110,7 +117,17 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
         {(index > 0 || editing) && <Button variant="secondary" onClick={() => go(editing ? undefined : steps[index - 1])}>
           {ru ? "Назад" : "Back"}
         </Button>}
-        <Button className="flex-1" loading={saving} onClick={step ? next : submit}>
+        <Button className="flex-1" loading={saving} onClick={event => {
+          // A second click lands on the same button after its action changes.
+          if (event.detail > 1) return;
+          const native = event.nativeEvent;
+          if ("pointerType" in native && native.pointerType === "touch") {
+            if (event.timeStamp - lastTap.current < 350) return;
+            lastTap.current = event.timeStamp;
+          }
+          if (step) next();
+          else void submit();
+        }}>
           {step ? (ru ? "Далее" : "Next") : submitLabel}
         </Button>
       </div>}>
@@ -130,14 +147,14 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
             aria-label={`${edit} ${item.question}`} onClick={() => go(item, true)}>{edit}</button>
         </div>)}
     </Modal>
-    <Modal open={exiting} title={ru ? "Сохранить черновик?" : "Save changes?"}
+    <Modal open={exiting} title={exitTitle}
       closeLabel={ru ? "Назад" : "Back"} onClose={() => setExiting(false)}>
       <div className="grid gap-3">
         {/* useWorkspaceModalDrafts already autosaves every meaningful change. */}
-        <Button onClick={onClose}>{ru ? "Сохранить черновик" : "Save draft"}</Button>
+        {drafts && <Button onClick={onClose}>{ru ? "Сохранить черновик" : "Save draft"}</Button>}
         <Button variant="secondary" onClick={() => setExiting(false)}>{ru ? "Продолжить" : "Continue editing"}</Button>
-        <Button variant="danger" onClick={() => { drafts.clearCurrentDraft(); onClose(); }}>
-          {ru ? "Удалить черновик" : "Delete draft"}
+        <Button variant="danger" onClick={() => { drafts?.clearCurrentDraft(); onClose(); }}>
+          {discard}
         </Button>
       </div>
     </Modal>
