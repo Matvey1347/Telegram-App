@@ -2,10 +2,12 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { flagCrossPromotionPosts } from './telegram-post-performance-cross-promotion';
 import {
-  computeTelegramPostPerformance,
+  comparablePostViews,
+  scoreTelegramPostPerformance,
   TELEGRAM_POST_PERFORMANCE_LOOKBACK_DAYS,
   TELEGRAM_POST_PERFORMANCE_METHOD_VERSION,
 } from './telegram-post-performance-math';
+import { loadPerformanceSnapshots } from './telegram-post-performance-snapshots';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BATCH_SIZE = 500;
@@ -29,16 +31,6 @@ const performancePostSelect = {
   imageUrls: true,
   excludeFromAnalytics: true,
   performance: { select: { manualClassification: true } },
-  metricSnapshots: {
-    select: {
-      collectedAt: true,
-      viewsCount: true,
-      reactionsCount: true,
-      forwardsCount: true,
-      commentsCount: true,
-    },
-    orderBy: { collectedAt: 'asc' as const },
-  },
   adSalePlacements: { select: { id: true } },
   managedPosts: {
     select: {
@@ -130,18 +122,30 @@ export async function recomputeTelegramPostPerformanceBatch(
     const allRows = new Map(
       [...comparableRows, ...channelRows].map((row) => [row.id, row]),
     );
-    const mapped = await flagCrossPromotionPosts(prisma, channelId, [
-      ...allRows.values(),
-    ]);
+    const snapshots = await loadPerformanceSnapshots(
+      prisma,
+      [...allRows.keys()],
+      now,
+    );
+    const mapped = await flagCrossPromotionPosts(
+      prisma,
+      channelId,
+      [...allRows.values()].map((row) => ({
+        ...row,
+        metricSnapshots: snapshots.get(row.id) ?? [],
+      })),
+    );
     const mappedById = new Map(mapped.map((row) => [row.id, row]));
-    const comparable = [...mappedById.values()];
+    const comparable = mapped.flatMap(
+      (row) => comparablePostViews(row, now) ?? [],
+    );
     const timezone = settingsByChannel.get(channelId)?.timezone || 'UTC';
     for (const row of channelRows) {
       const input = mappedById.get(row.id);
       if (!input) continue;
-      const result = computeTelegramPostPerformance(
+      const result = scoreTelegramPostPerformance(
         input,
-        comparable.filter((candidate) => candidate.id !== row.id),
+        comparable,
         timezone,
         now,
       );

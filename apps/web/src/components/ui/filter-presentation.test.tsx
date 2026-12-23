@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { AdsFilterButton, AdsFilterSurface } from "./ads-filter-presentation";
+import { FilterButton, FilterSurface } from "./filter-presentation";
 
-vi.mock("@/providers/i18n-provider", () => ({
-  useI18n: () => ({ t: (key: string) => ({ "ads.filters": "Фильтры", "ads.hide_filters": "Скрыть фильтры", "common.close": "Закрыть" } as Record<string, string>)[key] ?? key }),
-  useOptionalI18n: () => null,
-}));
+// Only the common namespace is loaded on every page that shows this button.
+vi.mock("@/providers/i18n-provider", async () => {
+  const { default: common } = await import("@/i18n/locales/ru/common");
+  return {
+    useI18n: () => ({ t: (key: string) => (common as Record<string, string>)[key] ?? key }),
+    useOptionalI18n: () => null,
+  };
+});
 
 function Harness({ mobile }: { mobile: boolean }) {
   const [open, setOpen] = useState(false);
@@ -14,14 +18,14 @@ function Harness({ mobile }: { mobile: boolean }) {
   const [search, setSearch] = useState("");
   const presentation = { isMobile: mobile, open, setOpen };
   return <>
-    <AdsFilterButton presentation={presentation} desktopOpen={desktopOpen} toggleDesktop={() => setDesktopOpen(!desktopOpen)} />
-    <AdsFilterSurface presentation={presentation} desktopOpen={desktopOpen}>
+    <FilterButton presentation={presentation} desktopOpen={desktopOpen} toggleDesktop={() => setDesktopOpen(!desktopOpen)} />
+    <FilterSurface presentation={presentation} desktopOpen={desktopOpen}>
       <input aria-label="Поиск" value={search} onChange={(event) => setSearch(event.target.value)} />
-    </AdsFilterSurface>
+    </FilterSurface>
   </>;
 }
 
-describe("ads filter presentation", () => {
+describe("filter presentation", () => {
   it.each(["campaigns", "hypotheses", "promo"])("opens a full-width mobile modal for %s and keeps the chosen filters", () => {
     render(<Harness mobile />);
     const button = screen.getByRole("button", { name: "Фильтры" });

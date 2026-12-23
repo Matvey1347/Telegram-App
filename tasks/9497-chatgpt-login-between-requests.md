@@ -3,7 +3,7 @@ id: 9497
 title: "Вход в ChatGPT: код пропадал сразу после выдачи"
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 9497
 depends: [9493]
 links: ""
@@ -18,3 +18,5 @@ estimate: 1
 
 Приёмка: на `Test` начать вход, увидеть код повторным запросом, отменить. Регрессия:
 `chatgpt-subscription.spec.ts`, через настоящий контейнер Nest.
+
+Проверено на `Test` 23.12 после выкладки #1820: код входа не пропадает, отмена и новый вход работают.
