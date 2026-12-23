@@ -1,3 +1,4 @@
+import { TelegramAiPostingAutopilotRetentionService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot-retention.service';
 import { AgentRuntimeService } from '../agents/agent-runtime.service';
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
@@ -301,8 +302,15 @@ export class ScheduledTaskExecutorService {
           strict: false,
         })
       ).cleanup();
+      const autopilotRuns = await (
+        await this.moduleRef.resolve(
+          TelegramAiPostingAutopilotRetentionService,
+          undefined,
+          { strict: false },
+        )
+      ).cleanup();
       return {
-        summary: `Deleted ${result.updateLogs} bot updates, ${result.deliveries} deliveries, ${result.scheduledTaskRuns} task runs, ${result.systemBotUpdateLogs} system bot updates, and ${result.systemBotLinkTokens} expired system bot link tokens; AI retention removed ${ai.operations} operations, ${ai.daily} daily counters, and ${ai.budgetPeriods} budget periods; removed ${drafts} expired CRM AI drafts; removed ${leads.observations} lead observations and ${leads.candidates} transient candidates, ${leads.qualifications} qualifications and ${leads.drafts} candidate drafts; removed ${chatReceipts} expired chat action receipts; removed ${jobs.deleted} finished workspace jobs and ended ${jobs.orphaned} of unsupported kinds.`,
+        summary: `Deleted ${result.updateLogs} bot updates, ${result.deliveries} deliveries, ${result.scheduledTaskRuns} task runs, ${result.systemBotUpdateLogs} system bot updates, and ${result.systemBotLinkTokens} expired system bot link tokens; AI retention removed ${ai.operations} operations, ${ai.daily} daily counters, and ${ai.budgetPeriods} budget periods; removed ${drafts} expired CRM AI drafts; removed ${leads.observations} lead observations and ${leads.candidates} transient candidates, ${leads.qualifications} qualifications and ${leads.drafts} candidate drafts; removed ${chatReceipts} expired chat action receipts; removed ${jobs.deleted} finished workspace jobs and ended ${jobs.orphaned} of unsupported kinds; removed ${autopilotRuns} expired autopilot runs.`,
       };
     },
   } satisfies Record<

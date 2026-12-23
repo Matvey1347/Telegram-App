@@ -2,6 +2,7 @@ import { TelegramAiPostingAnalyticsService } from './telegram-ai-posting-analyti
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
+import { TelegramAiPostingAutopilotRetentionService } from './telegram-ai-posting-autopilot-retention.service';
 import { TelegramAiPostingAutopilotController } from './telegram-ai-posting-autopilot.controller';
 import { TelegramAiPostingBackgroundRunService } from './telegram-ai-posting-background-run.service';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
@@ -222,6 +223,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingGeneratorService,
     TelegramAiPostingBackgroundRunService,
     TelegramAiPostingAutopilotService,
+    TelegramAiPostingAutopilotRetentionService,
     TelegramAiPostingAutopilotChannelService,
     TelegramAiPostingAutopilotSettingsService,
     TelegramAiPostingAnalyticsService,
