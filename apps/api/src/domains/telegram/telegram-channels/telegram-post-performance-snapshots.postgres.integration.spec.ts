@@ -40,7 +40,7 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
           viewsCount: 5_000 + index,
         })),
       });
-      const history = posts.flatMap((post, index) => {
+      const regular = posts.flatMap((post, index) => {
         // Uneven steps and gaps: some posts miss a window or sit on its edge.
         const step = [1, 2, 3, 7, 13][index % 5];
         return Array.from({ length: Math.ceil(900 / step) }, (_, k) => ({
@@ -55,6 +55,30 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
             collectedAt.getTime() <= now.getTime() + 30 * HOUR,
         );
       });
+      // Second snapshots at the same instant with other values, null included:
+      // at the 24 h target of every post and at its latest snapshot.
+      const history = regular
+        .concat(
+          posts.flatMap((post, index) => {
+            const due = regular.filter(
+              (row) => row.telegramPostId === post.id && row.collectedAt <= now,
+            );
+            const at24h = due.find(
+              ({ collectedAt }) =>
+                collectedAt.getTime() === post.postDate.getTime() + 24 * HOUR,
+            );
+            return [at24h, due.at(-1)].flatMap((row) =>
+              row
+                ? [{ ...row, viewsCount: index % 3 ? 9_000 + index : null }]
+                : [],
+            );
+          }),
+        )
+        .map((row, index) => ({
+          ...row,
+          // Alternate which of two equal instants has the lower id.
+          id: `${index % 2 ? 'a' : 'b'}-${index}-${workspace.id}`,
+        }));
       await db.telegramPostMetricSnapshot.createMany({ data: history });
 
       const loaded = await loadPerformanceSnapshots(
@@ -63,6 +87,10 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
         now,
       );
 
+      const wholeHistory = await db.telegramPostMetricSnapshot.findMany({
+        where: { telegramPost: { telegramChannelId: channel.id } },
+        orderBy: [{ collectedAt: 'asc' }, { id: 'asc' }],
+      });
       const score = (snapshotsOf: (id: string) => unknown[]) => {
         const inputs = posts.map((post) => ({
           ...post,
@@ -76,13 +104,14 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
       };
       const actual = score((id) => loaded.get(id) ?? []);
       expect(actual).toEqual(
-        score((id) => history.filter((row) => row.telegramPostId === id)),
+        score((id) => wholeHistory.filter((row) => row.telegramPostId === id)),
       );
       expect(actual.some(({ score24h }) => score24h != null)).toBe(true);
       expect(actual.some(({ scoreFinal }) => scoreFinal != null)).toBe(true);
-      expect([...loaded.values()].flat().length).toBeLessThan(
-        history.length / 4,
-      );
+      // Four targets, two picks each, and the final one.
+      expect(
+        Math.max(...[...loaded.values()].map((rows) => rows.length)),
+      ).toBeLessThanOrEqual(9);
     } finally {
       await db.workspace.delete({ where: { id: workspace.id } });
       await db.$disconnect();
