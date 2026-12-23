@@ -91,7 +91,7 @@ export class AiGateway {
   ): Promise<AiGatewayResult> {
     await this.authorize(request);
     const arrivedToday = request.operationId.startsWith(today());
-    return this.waitOutRateLimit(request, beforeDispatch, () =>
+    return this.retryRefused(request, arrivedToday, beforeDispatch, () =>
       this.dispatch(request, arrivedToday, beforeDispatch, fenceDispatch));
   }
   private async dispatch(
@@ -102,7 +102,7 @@ export class AiGateway {
   ): Promise<AiGatewayResult> {
     const route = await this.subscription?.route(request);
     if (!route) {
-      // Only a wait for the rate limit can carry a request of today past midnight.
+      // A retry may come after midnight: the refused id then moves to the new day.
       const operationId = arrivedToday && !request.operationId.startsWith(today())
         ? await this.settledId(request, request.operationId, arrivedToday)
         : request.operationId;
@@ -137,22 +137,32 @@ export class AiGateway {
     const existing = await this.admission.existingId(request.workspaceId, [operationId, onDay(nextDay(day))]);
     return existing ?? (arrivedToday ? onDay(today()) : operationId);
   }
-  /** Background posting waits out the rate limit: refusing would leave its slot without a post.
-   * The refusal comes from admission, so nothing was reserved or sent yet. The wait holds neither
-   * capacity nor the subscription account turn, which other workspaces may be queued for. */
-  private async waitOutRateLimit(
+  /** Retries what admission refused: nothing was reserved or sent yet.
+   * - Midnight passed between building today's id and admission: once, under the new day's id.
+   * - Background posting waits out the rate limit, or its slot would stay without a post. The five
+   *   minutes are real time from the first refusal, queue waits included. The wait holds neither
+   *   capacity nor the subscription account turn, which other workspaces may be queued for. */
+  private async retryRefused(
     request: AiExecutionRequest,
+    arrivedToday: boolean,
     beforeDispatch: (() => Promise<void>) | undefined,
     send: () => Promise<AiGatewayResult>,
   ): Promise<AiGatewayResult> {
-    for (let waited = 0; ; waited += RATE_LIMIT_RETRY_MS) {
+    let redated = false;
+    let deadline: number | undefined;
+    for (;;) {
       try {
         return await send();
       } catch (error) {
+        const code = error instanceof Error ? error.message : '';
+        if (code === 'AI_OPERATION_DATE_INVALID' && arrivedToday && !redated) {
+          redated = true;
+          continue;
+        }
         if (
-          !(error instanceof Error && error.message === AI_RATE_LIMITED) ||
+          code !== AI_RATE_LIMITED ||
           !request.aiPosting || request.mode !== 'AUTOMATIC' ||
-          request.signal?.aborted || waited >= RATE_LIMIT_MAX_WAIT_MS
+          request.signal?.aborted || Date.now() >= (deadline ??= Date.now() + RATE_LIMIT_MAX_WAIT_MS)
         )
           throw error;
         await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_RETRY_MS));

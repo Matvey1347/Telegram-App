@@ -104,4 +104,29 @@ describe('AiGateway rate limit', () => {
     expect(subscription.withTurn).toHaveBeenCalledTimes(3);
     expect(heldWhileWaiting).toEqual([false, false]);
   });
+  it('counts the account queue wait in the five minutes', async () => {
+    const subscription = {
+      route: jest.fn().mockResolvedValue({ account: 'a', fallbackToApi: false }),
+      withTurn: jest.fn(async (_route: unknown, _request: unknown, work: (turn: unknown) => Promise<unknown>) => {
+        await new Promise((resolve) => setTimeout(resolve, 2 * 60_000));
+        return work({ ready: true });
+      }),
+    };
+    const service = new AiGateway(
+      { require: jest.fn().mockResolvedValue({ workspaceId: 'w' }) } as never,
+      { admit: jest.fn(() => Promise.reject(refusal())), existingId: jest.fn().mockResolvedValue(null) } as never,
+      { acquire: () => jest.fn() } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      subscription as never,
+    );
+    const outcome = expect(
+      service.execute({ ...request('AUTOMATIC'), input: 'x' }),
+    ).rejects.toMatchObject({ status: 429 });
+    // First queue wait, then five minutes of retries; the last queue wait may overrun them.
+    await jest.advanceTimersByTimeAsync(10 * 60_000);
+    await outcome;
+    expect(subscription.withTurn).toHaveBeenCalledTimes(4);
+  });
 });
