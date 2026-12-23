@@ -3,7 +3,7 @@ id: 9723
 title: Данные календаря дашборда и проверка формата рекламы
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 9
 depends: []
 links: "issue #1960"
@@ -15,3 +15,5 @@ estimate: 3
 Приёмка на тестовом канале. После рекламы 1/24 через 30 минут выходит пост. Видны 30 минут и нарушение, а без синхронизации результат неизвестен.
 
 Итог: PR #1967 влит 23.12.2026. Сценарий (30 минут в топе, нарушение, без синхронизации неизвестно) закрыт тестами telegram-dashboard-calendar.spec.ts. Ждёт дымовую проверку чтения календаря на проде.
+
+проверено: 2026-12-23 UTC, версия e4589fe36037d4449e0ec2213bfac654fd8ecdd0, под Test Agent в workspace Test: чтение dashboard-calendar (два тестовых канала, 200; без входа 401, без channelIds 400). На «Test 2» резерв рекламы 1/24 (топ 60) на 29.12 и запланированный пост через 30 минут: projectedTopMinutes=30, violation=true, TOP_SHORT; до поста violation=null, NO_NEXT_POST. Пост и продажа ZZ-9723-20261223 удалены, их нет (404, remoteScheduledTotal=0). На проде не проверялись вышедшие посты (факт в топе/ленте, UNSYNCED): они закрыты telegram-dashboard-calendar.spec.ts.
