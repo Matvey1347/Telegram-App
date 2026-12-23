@@ -121,7 +121,7 @@ export function ChannelActionsMenu({
             <span
               className="inline-flex h-7 w-7 items-center justify-center rounded-full"
               style={{
-                background: `conic-gradient(rgb(59 130 246) ${setupPercent}%, rgb(64 64 64) ${setupPercent}% 100%)`,
+                background: `conic-gradient(var(--nx-chart-blue, rgb(59 130 246)) ${setupPercent}%, var(--nx-chart-track, rgb(64 64 64)) ${setupPercent}% 100%)`,
               }}
             >
               <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-neutral-900 text-[9px] font-semibold leading-none text-neutral-200">

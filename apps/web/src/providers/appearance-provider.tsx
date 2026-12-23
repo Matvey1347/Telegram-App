@@ -4,7 +4,11 @@ import { createContext, type PropsWithChildren, useContext, useLayoutEffect, use
 import {
   type Appearance,
   applyAppearance,
+  clearDesignOverride,
   DEFAULT_APPEARANCE,
+  readDesignOverride,
+  resolveAppearance,
+  serializeAppearance,
   writeAppearanceCookie,
 } from "@/lib/appearance";
 import { applyChromeColor } from "@/lib/appearance-chrome";
@@ -12,12 +16,16 @@ import { TELEGRAM_WEB_APP_SDK_READY_EVENT } from "@/components/telegram/telegram
 
 type AppearanceContextValue = {
   appearance: Appearance;
+  /** A choice made here: it ends what `/old` or `/new` opened. */
   setAppearance: (next: Appearance) => void;
+  /** The choice saved in the account: `/old` and `/new` still win over it. */
+  syncAppearance: (saved: Appearance) => void;
 };
 
 const AppearanceContext = createContext<AppearanceContextValue>({
   appearance: DEFAULT_APPEARANCE,
   setAppearance: () => undefined,
+  syncAppearance: () => undefined,
 });
 
 /** Owns the design switch for internal Nexeloq routes only; Groshly never mounts it. */
@@ -52,8 +60,13 @@ export function AppearanceProvider({
     () => ({
       appearance,
       setAppearance: (next) => {
+        clearDesignOverride();
         writeAppearanceCookie(next);
         setState(next);
+      },
+      syncAppearance: (saved) => {
+        writeAppearanceCookie(saved);
+        setState(resolveAppearance(serializeAppearance(saved), readDesignOverride()));
       },
     }),
     [appearance],

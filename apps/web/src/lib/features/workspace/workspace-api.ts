@@ -1,5 +1,5 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
-import type { AccountShell, EditorShortcutPreferences } from "@telegram-system/shared";
+import type { AccountShell, AppAppearanceKey, EditorShortcutPreferences } from "@telegram-system/shared";
 import type {
   AccountMe,
   AuthResponse,
@@ -78,6 +78,14 @@ export function createWorkspaceApi({
         await api.patch<{ locale: "en" | "ru" }>(
           "/account/locale",
           { locale },
+          silentFeedbackConfig,
+        )
+      ).data,
+    updateAppearance: async (appearance: AppAppearanceKey) =>
+      (
+        await api.patch<{ appearance: AppAppearanceKey }>(
+          "/account/appearance",
+          { appearance },
           silentFeedbackConfig,
         )
       ).data,

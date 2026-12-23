@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as openNew } from "@/app/(internal)/new/[[...path]]/route";
 import { GET as openOld } from "@/app/(internal)/old/[[...path]]/route";
-import { DESIGN_OVERRIDE_COOKIE, resolveAppearance, writeAppearanceCookie } from "./appearance";
+import { clearDesignOverride, DESIGN_OVERRIDE_COOKIE, resolveAppearance } from "./appearance";
 import { applyChromeColor } from "./appearance-chrome";
 
 const open = (path: string, get = openOld) => {
@@ -27,7 +27,7 @@ describe("/old and /new", () => {
     expect(resolveAppearance(undefined, undefined)).toEqual({ design: "classic", theme: "light" });
     expect(resolveAppearance("v2.dark", "other")).toEqual({ design: "v2", theme: "dark" });
     document.cookie = `${DESIGN_OVERRIDE_COOKIE}=classic; Path=/`;
-    writeAppearanceCookie({ design: "v2", theme: "light" });
+    clearDesignOverride();
     expect(document.cookie).not.toContain(DESIGN_OVERRIDE_COOKIE);
   });
 });
