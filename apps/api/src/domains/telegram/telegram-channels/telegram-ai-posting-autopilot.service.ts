@@ -15,8 +15,10 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
+import { runBounded } from '../../../common/run-bounded';
 
-
+/** Channels of one tick run side by side, so a slow one does not hold the others. */
+const CHANNEL_CONCURRENCY = 5;
 
 @Injectable()
 export class TelegramAiPostingAutopilotService {
@@ -119,8 +121,7 @@ export class TelegramAiPostingAutopilotService {
         // Retention cleanup must not block active channel runs.
       }
     }
-    const reports = new Map<string, { channelId: string; runId: string; result: Parameters<TelegramAiPostingAutopilotNotificationService['emitRunSummary']>[3] }[]>();
-    for (const row of due) {
+    const processRow = async (row: (typeof due)[number]) => {
       const owner = randomUUID();
       let claim: { count: number };
       try {
@@ -142,9 +143,9 @@ export class TelegramAiPostingAutopilotService {
         });
       } catch {
         totals.failed++;
-        continue;
+        return;
       }
-      if (!claim.count) continue;
+      if (!claim.count) return;
       totals.processed++;
       let run: { id: string } | null = null;
       try {
@@ -178,7 +179,7 @@ export class TelegramAiPostingAutopilotService {
             },
           })
           .catch(() => undefined);
-        continue;
+        return;
       }
       try {
         const result = await this.processChannel(
@@ -203,7 +204,7 @@ export class TelegramAiPostingAutopilotService {
               summary: result,
             },
           });
-          continue;
+          return;
         }
         const releaseWhere = {
           id: row.id,
@@ -223,7 +224,7 @@ export class TelegramAiPostingAutopilotService {
           where: { ...releaseWhere, autopilotNextRunAt: row.autopilotNextRunAt },
           data: {
             ...outcome,
-            autopilotNextRunAt: new Date(Date.now() + result.nextCheckHours * 60 * 60_000),
+            autopilotNextRunAt: new Date(now.getTime() + result.nextCheckHours * 60 * 60_000),
             autopilotRetryOfRunId: null,
           },
         });
@@ -257,7 +258,7 @@ export class TelegramAiPostingAutopilotService {
                 summary: result,
               },
             });
-            continue;
+            return;
           }
           throw new ConflictException('AI_POSTING_AUTOPILOT_LEASE_LOST');
         }
@@ -271,10 +272,7 @@ export class TelegramAiPostingAutopilotService {
           },
         });
         if (result.generated || result.errors.length)
-          reports.set(row.workspaceId, [
-            ...(reports.get(row.workspaceId) ?? []),
-            { channelId: row.telegramChannelId, runId: run.id, result },
-          ]);
+          return { channelId: row.telegramChannelId, runId: run.id, result };
       } catch (error) {
         totals.failed++;
         const errorType = classifyAutopilotError(error);
@@ -328,9 +326,27 @@ export class TelegramAiPostingAutopilotService {
           // Notification failure is separately recorded by its adapter when possible.
         }
       }
-    }
-    for (const [workspaceId, items] of reports)
-      await this.notifications.emitCombinedRunSummary(workspaceId, items);
+        };
+    // One report per workspace, sent as soon as its last due channel finishes.
+    const finished: Awaited<ReturnType<typeof processRow>>[] = [];
+    const open = new Map<string, number>();
+    for (const { workspaceId } of due)
+      open.set(workspaceId, (open.get(workspaceId) ?? 0) + 1);
+    await runBounded(due, CHANNEL_CONCURRENCY, async (row, index) => {
+      finished[index] = await processRow(row);
+      const left = open.get(row.workspaceId)! - 1;
+      open.set(row.workspaceId, left);
+      if (left) return;
+      const items = finished.filter(
+        (item, i) => item && due[i].workspaceId === row.workspaceId,
+      ) as NonNullable<(typeof finished)[number]>[];
+      if (!items.length) return;
+      try {
+        await this.notifications.emitCombinedRunSummary(row.workspaceId, items);
+      } catch {
+        totals.notificationFailures++;
+      }
+    });
     return totals;
   }
 

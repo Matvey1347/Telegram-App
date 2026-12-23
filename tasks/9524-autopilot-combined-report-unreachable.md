@@ -3,7 +3,7 @@ id: 9524
 title: Общий отчёт автопилота по нескольким каналам никогда не отправляется
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 91
 depends: []
 links: прод-проверка #1351, 23.12.2026; R152 (#485)
