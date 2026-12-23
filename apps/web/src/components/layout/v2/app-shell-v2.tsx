@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { CalendarDays, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
+import { CalendarDays, History, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
@@ -96,6 +97,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
                 <RefreshCw size={20} strokeWidth={1.8} aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
                 {t("navigation.refreshData")}
               </button>
+              <OldDesignLink pathname={pathname} />
             </div>
             <div className={styles.profile}>
               <Link href="/account" aria-label={t("navigation.myProfile")} aria-current={pathname === "/account" ? "page" : undefined}>
@@ -156,5 +158,17 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
         <CreateSheet open={createOpen} actions={createActions} onClose={() => setCreateOpen(false)} />
       </div>
     </FinanceDisplayProvider>
+  );
+}
+
+/** The same page in the old design. `/old` is a route handler, so it needs a real navigation, not `Link`. */
+function OldDesignLink({ pathname }: { pathname: string }) {
+  const { t } = useI18n();
+  const search = useSearchParams().toString();
+  return (
+    <a href={`/old${pathname === "/" ? "" : pathname}${search && `?${search}`}`} className={styles.footRow}>
+      <History size={20} strokeWidth={1.8} aria-hidden="true" />
+      {t("navigation.oldDesign")}
+    </a>
   );
 }

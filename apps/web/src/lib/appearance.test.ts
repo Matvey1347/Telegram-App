@@ -55,7 +55,8 @@ describe("appearance", () => {
   });
 
   it("scopes every v2 rule, so the current design cannot change", () => {
-    const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((match) => match[1].trim());
+    const controls = readFileSync(resolve(__dirname, "../app/(internal)/nexeloq-v2/components.css"), "utf8");
+    const selectors = [...(css + controls).matchAll(/([^{}]+)\{[^{}]*\}/g)].map((match) => match[1].trim());
     expect(selectors.length).toBeGreaterThan(10);
     for (const selector of selectors) {
       if (selector === "@font-face") continue;

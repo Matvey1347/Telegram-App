@@ -6,6 +6,8 @@
 import { APP_DESIGNS, APP_THEMES, type AppAppearanceKey, type AppDesign, type AppTheme } from "@telegram-system/shared";
 
 export const APPEARANCE_COOKIE = "nexeloq-appearance";
+/** Session cookie set by `/old` and `/new`: wins over the saved design, not over the theme. */
+export const DESIGN_OVERRIDE_COOKIE = "nexeloq-design-override";
 const ONE_YEAR_SECONDS = 31_536_000;
 
 export const DESIGNS = APP_DESIGNS;
@@ -24,12 +26,27 @@ export function parseAppearance(value: string | null | undefined): Appearance {
   };
 }
 
+/** What to show now: the saved choice, unless `/old` or `/new` opened this session. */
+export function resolveAppearance(saved: string | null | undefined, override: string | null | undefined): Appearance {
+  const appearance = parseAppearance(saved);
+  return { ...appearance, design: DESIGNS.find((item) => item === override) ?? appearance.design };
+}
+
 export function serializeAppearance({ design, theme }: Appearance): AppAppearanceKey {
   return `${design}.${theme}`;
 }
 
 export function writeAppearanceCookie(appearance: Appearance) {
   document.cookie = `${APPEARANCE_COOKIE}=${serializeAppearance(appearance)}; Path=/; Max-Age=${ONE_YEAR_SECONDS}; SameSite=Lax`;
+}
+
+export function readDesignOverride() {
+  return document.cookie.split("; ").find((item) => item.startsWith(`${DESIGN_OVERRIDE_COOKIE}=`))?.split("=")[1];
+}
+
+/** A choice made by the member ends what `/old` or `/new` opened. */
+export function clearDesignOverride() {
+  document.cookie = `${DESIGN_OVERRIDE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
 }
 
 /** Self-contained: it is also serialized into the pre-paint script below. */

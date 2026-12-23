@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountApi } from "@/lib/api";
-import { APPEARANCE_COOKIE } from "@/lib/appearance";
+import { APPEARANCE_COOKIE, DESIGN_OVERRIDE_COOKIE } from "@/lib/appearance";
 import { accountKeys } from "@/lib/query-keys";
 import { AppearanceProvider, useAppearance } from "@/providers/appearance-provider";
 import { useAccountAppearanceSync, useAppearancePreference } from "./use-appearance-preference";
@@ -34,6 +34,7 @@ function mount(saved: "v2.dark" | null, updatedAt = Date.now()) {
 describe("appearance saved in the account", () => {
   beforeEach(() => {
     document.cookie = `${APPEARANCE_COOKIE}=; Path=/; Max-Age=0`;
+    document.cookie = `${DESIGN_OVERRIDE_COOKIE}=; Path=/; Max-Age=0`;
     save.mockReset();
   });
 
@@ -41,6 +42,18 @@ describe("appearance saved in the account", () => {
     const view = mount("v2.dark");
     expect(view.result.current.appearance).toEqual({ design: "v2", theme: "dark" });
     expect(document.cookie).toContain(`${APPEARANCE_COOKIE}=v2.dark`);
+  });
+
+  it("keeps the design opened by /old over the account choice until a new choice is made", async () => {
+    save.mockImplementation(async (appearance) => ({ appearance }));
+    document.cookie = `${DESIGN_OVERRIDE_COOKIE}=classic; Path=/`;
+    const view = mount("v2.dark");
+    expect(view.result.current.appearance).toEqual({ design: "classic", theme: "dark" });
+    expect(document.cookie).toContain(`${APPEARANCE_COOKIE}=v2.dark`);
+    expect(document.cookie).toContain(`${DESIGN_OVERRIDE_COOKIE}=classic`);
+    act(() => view.result.current.choose({ design: "v2", theme: "dark" }));
+    await waitFor(() => expect(view.result.current.appearance.design).toBe("v2"));
+    expect(document.cookie).not.toContain(DESIGN_OVERRIDE_COOKIE);
   });
 
   it("keeps the current design for an account without a choice", () => {
