@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AccountShell, AppAppearanceKey } from "@telegram-system/shared";
 import { useEffect, useRef } from "react";
 import { accountApi } from "@/lib/api";
@@ -33,12 +33,25 @@ export function useAccountAppearanceSync(account: AccountShell | undefined) {
   }, [loaded, queryClient]);
 }
 
+type SaveHistory = {
+  latest: number;
+  pending: number;
+  /** What the server is known to hold, and what the page showed for it. */
+  confirmed?: { saved: AppAppearanceKey | null | undefined; shown: Appearance };
+};
+// Per query client, not per component: switching design remounts the settings.
+const histories = new WeakMap<QueryClient, SaveHistory>();
+
 /** Applies a design choice at once, saves it to the account and rolls back if saving fails. */
 export function useAppearancePreference() {
   const { appearance, setAppearance } = useAppearance();
   const queryClient = useQueryClient();
   const queryKey = accountKeys.shell();
-  const readSaved = () => queryClient.getQueryData<AccountShell>(queryKey)?.appearance;
+  const history = () => {
+    const known = histories.get(queryClient) ?? { latest: 0, pending: 0 };
+    histories.set(queryClient, known);
+    return known;
+  };
   const writeSaved = (value: AppAppearanceKey | null) =>
     queryClient.setQueryData<AccountShell>(queryKey, (account) =>
       account ? { ...account, appearance: value } : account,
@@ -49,21 +62,32 @@ export function useAppearancePreference() {
     scope: { id: "account-appearance" },
     mutationFn: ({ next }: { next: Appearance; previous: Appearance }) =>
       accountApi.updateAppearance(serializeAppearance(next)),
-    onMutate: async ({ next }) => {
+    onMutate: async ({ next, previous }) => {
+      const log = history();
+      if (log.pending === 0) {
+        log.confirmed = { saved: queryClient.getQueryData<AccountShell>(queryKey)?.appearance, shown: previous };
+      }
+      log.pending += 1;
+      const turn = (log.latest += 1);
       await queryClient.cancelQueries({ queryKey });
-      const saved = readSaved();
       // The cache first: switching design remounts the shell, which reads it.
       writeSaved(serializeAppearance(next));
       setAppearance(next);
-      return { saved };
+      return { turn };
     },
-    onError: (_error, { next, previous }, context) => {
-      const current = readSaved();
+    onSuccess: (_saved, { next }) => {
+      history().confirmed = { saved: serializeAppearance(next), shown: next };
+    },
+    onError: (_error, _variables, context) => {
+      const { latest, confirmed } = history();
       // A later choice wins over the rollback of an earlier one.
-      if (current && current !== serializeAppearance(next)) return;
-      writeSaved(context?.saved ?? null);
-      setAppearance(previous);
+      if (context?.turn !== latest || !confirmed) return;
+      writeSaved(confirmed.saved ?? null);
+      setAppearance(confirmed.shown);
       void queryClient.invalidateQueries({ queryKey });
+    },
+    onSettled: () => {
+      history().pending -= 1;
     },
   });
 

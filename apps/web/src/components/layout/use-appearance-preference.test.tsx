@@ -74,4 +74,34 @@ describe("appearance saved in the account", () => {
     expect(view.stored()).toBeNull();
     expect(document.cookie).toContain(`${APPEARANCE_COOKIE}=classic.light`);
   });
+
+  it("ignores an early failure when a later choice of the same value is saved", async () => {
+    save.mockRejectedValueOnce(new Error("offline"));
+    save.mockImplementation(async (appearance) => ({ appearance }));
+    const view = mount(null);
+    await act(async () => {
+      view.result.current.choose({ design: "v2", theme: "dark" });
+      view.result.current.choose({ design: "v2", theme: "light" });
+      view.result.current.choose({ design: "v2", theme: "dark" });
+    });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    expect(view.result.current.appearance).toEqual({ design: "v2", theme: "dark" });
+    expect(view.stored()).toBe("v2.dark");
+  });
+
+  it("returns to what the server confirmed when several saves fail in a row", async () => {
+    save.mockRejectedValue(new Error("offline"));
+    const view = mount(null);
+    await act(async () => {
+      view.result.current.choose({ design: "v2", theme: "dark" });
+    });
+    await waitFor(() => expect(view.result.current.appearance.design).toBe("classic"));
+    await act(async () => {
+      view.result.current.choose({ design: "v2", theme: "dark" });
+      view.result.current.choose({ design: "v2", theme: "system" });
+    });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(view.result.current.appearance.design).toBe("classic"));
+    expect(view.stored()).toBeNull();
+  });
 });
