@@ -3,7 +3,7 @@ id: 9554
 title: Автопилот повторяет через 15 минут, когда AI временно занят
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 1
 depends: []
 links: прод 23.12.2026, «ДЕ гроші?», прогон 09:23
