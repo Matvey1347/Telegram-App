@@ -22,6 +22,7 @@ import {
 } from './ai-model-registry';
 import { AiDeploymentConfig } from './ai-deployment-config.service';
 import { budgetPeriods, reservationCost } from './ai-pricing';
+import { assertAiSpendGuard } from './ai-spend-guard';
 
 import { operationFingerprint, type AiExecutionRequest } from './ai-admission-request';
 export { operationFingerprint, type AiExecutionRequest } from './ai-admission-request';
@@ -363,6 +364,11 @@ export class AiAdmissionService {
       ]);
       if (active >= 8 || (!subscription && categoryActive >= config.concurrencyLimit))
         throw new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED');
+      await assertAiSpendGuard(tx, {
+        workspaceId: request.workspaceId,
+        userId: request.userId,
+        now,
+      });
       // Every scope keeps its spend for the statistics; only one of them limits it.
       const budgetScopes = subscription ? [] : ['WORKSPACE', request.category as string];
       if (request.aiPosting && !subscription)

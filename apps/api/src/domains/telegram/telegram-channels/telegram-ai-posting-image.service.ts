@@ -603,7 +603,7 @@ export class TelegramAiPostingImageService {
         image: null,
         readiness: 'FAILED',
         failureCode:
-          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED'].includes(errorCode)
+          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_RATE_LIMITED'].includes(errorCode)
             ? errorCode
             : 'AI_POSTING_IMAGE_PROVIDER_FAILED',
         ...(errorCode === 'AI_SETTLEMENT_UNCERTAIN'
