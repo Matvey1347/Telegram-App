@@ -38,6 +38,11 @@ export async function requestFinanceStructuredResponse(
       .update(input.profileId)
       .digest('hex')
       .slice(0, 32),
+    // Requests with the same constant prefix land on the same prompt cache.
+    prompt_cache_key: createHash('sha256')
+      .update(JSON.stringify([input.schemaName, input.instructions ?? null]))
+      .digest('hex')
+      .slice(0, 32),
     ...(input.instructions ? { instructions: input.instructions } : {}),
     input: [{ role: 'user', content: input.content }],
     text: {

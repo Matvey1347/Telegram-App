@@ -680,6 +680,8 @@ unchanged.
 
 Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).
 
+The publisher records `FAILED` for every refused sender, while `assertManagedPostDeliveryActive` accepts only `PUBLISHING`. Before the next sender the dispatcher therefore puts the post back to `PUBLISHING`, only while its own claim is live and the post was not withdrawn (#1825).
+
 ## Organic Bot API publication notifications
 
 Set `organicBotPublicationNotificationsEnabled` with

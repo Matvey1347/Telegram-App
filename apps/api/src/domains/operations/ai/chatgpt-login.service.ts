@@ -15,28 +15,46 @@ import { CODEX_LOGIN_STORE, codexHost, readCodexAuth, spawnCodex, withCodexHome 
 
 const LOGIN_MS = 15 * 60_000;
 const CODE_WAIT_MS = 20_000;
-type Login = AiSubscriptionLogin & { cancel: () => void };
+/** `done` settles after the CLI is gone, its folder is removed and the login is saved or dropped. */
+type Login = AiSubscriptionLogin & { cancelled: boolean; cancel: () => void; done: Promise<void> };
 const publicLogin = ({ status, url, code, expiresAt }: AiSubscriptionLogin): AiSubscriptionLogin =>
   status === 'WAITING'
     ? { status, url, code, expiresAt }
     : { status, url: null, code: null, expiresAt: null };
 
+/** Waiting sign-ins of the whole process. Authorization makes ChatgptLoginService a new object for every
+ * HTTP request, so the state must live outside it: the code is given by one request and read by the next. */
+@Injectable()
+export class ChatgptLoginSessions extends Map<string, Login> implements OnModuleDestroy {
+  /** Includes sign-ins already replaced or cancelled, whose folders may still be there. */
+  private readonly running = new Set<Login>();
+  closing = false;
+  constructor() {
+    super();
+  }
+  track(login: Login) {
+    this.running.add(login);
+    void login.done.then(() => this.running.delete(login));
+  }
+  async onModuleDestroy() {
+    this.closing = true;
+    const running = [...this.running];
+    for (const login of running) login.cancel();
+    await Promise.all(running.map((login) => login.done));
+  }
+}
+
 /** Signs a workspace in to ChatGPT with a one-time code entered on OpenAI's own page. Nexeloq never
  * sees the password. The waiting state lives in memory: a restart only means starting again. */
 @Injectable()
-export class ChatgptLoginService implements OnModuleDestroy {
-  private readonly logins = new Map<string, Login>();
-
+export class ChatgptLoginService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly encryption: TokenEncryptionService,
     private readonly deployment: AiDeploymentConfig,
+    private readonly logins: ChatgptLoginSessions,
   ) {}
-
-  onModuleDestroy() {
-    for (const login of this.logins.values()) login.cancel();
-  }
 
   async status(userId: string): Promise<AiSubscriptionLogin> {
     const login = this.logins.get(await this.workspace(userId));
@@ -47,34 +65,44 @@ export class ChatgptLoginService implements OnModuleDestroy {
 
   async cancel(userId: string): Promise<AiSubscriptionLogin> {
     const workspaceId = await this.workspace(userId);
-    this.logins.get(workspaceId)?.cancel();
-    this.logins.delete(workspaceId);
+    const login = this.logins.get(workspaceId);
+    if (login) {
+      const waiting = login.status === 'WAITING';
+      login.cancel();
+      await login.done;
+      // The login was already being saved: the workspace is connected, so do not answer that it is not.
+      if (waiting && login.status === 'CONNECTED') return publicLogin(login);
+      if (this.logins.get(workspaceId) === login) this.logins.delete(workspaceId);
+    }
     return this.status(userId);
   }
 
   async start(userId: string): Promise<AiSubscriptionLogin> {
     const workspaceId = await this.workspace(userId);
     if (!codexHost.isolated()) throw new ServiceUnavailableException('AI_SUBSCRIPTION_ISOLATION_UNAVAILABLE');
+    // Checked after the last await: from here to `track` nothing can let a shutdown pass by unnoticed.
+    if (this.logins.closing) throw new ServiceUnavailableException('AI_SUBSCRIPTION_LOGIN_UNAVAILABLE');
     const current = this.logins.get(workspaceId);
-    if (current?.status === 'WAITING' && current.code) return publicLogin(current);
+    if (current?.status === 'WAITING' && current.code && !current.cancelled) return publicLogin(current);
     current?.cancel();
-    let cancelled = false;
     let kill = () => undefined as void;
     const login: Login = {
       status: 'WAITING',
       url: null,
       code: null,
       expiresAt: new Date(Date.now() + LOGIN_MS).toISOString(),
+      cancelled: false,
       cancel: () => {
-        cancelled = true;
+        login.cancelled = true;
         kill();
       },
+      done: Promise.resolve(),
     };
     this.logins.set(workspaceId, login);
     await new Promise<void>((shown) => {
       const codeTimer = setTimeout(shown, CODE_WAIT_MS);
-      void withCodexHome(async (home) => {
-        if (cancelled) return;
+      login.done = withCodexHome(async (home) => {
+        if (login.cancelled) return;
         const { child, kill: stop } = spawnCodex(this.deployment.codexCli(), home, ['login', '--device-auth', ...CODEX_LOGIN_STORE]);
         kill = stop;
         const timer = setTimeout(() => {
@@ -98,9 +126,11 @@ export class ChatgptLoginService implements OnModuleDestroy {
         });
         clearTimeout(timer);
         stop();
-        if (cancelled || login.status === 'EXPIRED') return;
+        if (login.cancelled || login.status === 'EXPIRED') return;
         const auth = code === 0 ? await readCodexAuth(home) : null;
         const hint = auth && chatgptAccountHint(auth);
+        // Cancelled while the file was read. Nothing may be awaited between this check and the save.
+        if (login.cancelled) return;
         if (!auth || !hint) {
           login.status = 'FAILED';
           return;
@@ -115,6 +145,7 @@ export class ChatgptLoginService implements OnModuleDestroy {
           clearTimeout(codeTimer);
           shown();
         });
+      this.logins.track(login);
     });
     if (login.status === 'WAITING' && !login.code) login.cancel();
     if (login.status !== 'CONNECTED' && !login.code) {
