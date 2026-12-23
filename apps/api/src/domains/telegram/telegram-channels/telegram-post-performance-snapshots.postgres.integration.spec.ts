@@ -3,7 +3,8 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
-  computeTelegramPostPerformance,
+  comparablePostViews,
+  scoreTelegramPostPerformance,
   type PerformancePostInput,
 } from './telegram-post-performance-math';
 import { loadPerformanceSnapshots } from './telegram-post-performance-snapshots';
@@ -98,8 +99,11 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
           adSalePlacements: [],
           managedPosts: [],
         })) as unknown as PerformancePostInput[];
+        const views = inputs.flatMap(
+          (post) => comparablePostViews(post, now) ?? [],
+        );
         return inputs.map((post) =>
-          computeTelegramPostPerformance(post, inputs, 'Europe/Warsaw', now),
+          scoreTelegramPostPerformance(post, views, 'Europe/Warsaw', now),
         );
       };
       const actual = score((id) => loaded.get(id) ?? []);
