@@ -59,8 +59,9 @@ it("shows validation on its question, keeps answers on Back and returns from Edi
 
 it("locks submission, routes a server error to the answer and clears only after success", async () => {
   const user = userEvent.setup();
-  const first = Promise.withResolvers<StepProblem>();
-  const submit = vi.fn<() => Promise<void | StepProblem>>().mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
+  let resolveFirst!: (problem: StepProblem) => void;
+  const first = new Promise<StepProblem>(resolve => { resolveFirst = resolve; });
+  const submit = vi.fn<() => Promise<void | StepProblem>>().mockReturnValueOnce(first).mockResolvedValue(undefined);
   render(<Sale submit={submit} />);
   await user.type(client(), "A");
   await advance(user);
@@ -70,7 +71,7 @@ it("locks submission, routes a server error to the answer and clears only after 
   expect(submit).toHaveBeenCalledOnce();
   expect(button("Create sale")).toBeDisabled();
   await user.keyboard("{Escape}");
-  first.resolve({ stepId: "client", message: "Client already exists" });
+  resolveFirst({ stepId: "client", message: "Client already exists" });
   expect(await screen.findByRole("alert")).toHaveTextContent("Client already exists");
   await user.type(client(), "B");
   await advance(user);
