@@ -503,7 +503,7 @@ console.log('Open \\u001b[94mhttps://auth.openai.com/codex/device\\u001b[0m and 
 
   describe('starting while another sign-in ends', () => {
     const signIn = (sessions: ChatgptLoginSessions, require = jest.fn().mockResolvedValue({ workspaceId: 'ws' })) => {
-      cli(`console.log('https://auth.openai.com/codex/device ABCD-' + process.pid); setInterval(() => undefined, 1000);`);
+      cli(`console.log('https://auth.openai.com/codex/device ABCD-12345'); setInterval(() => undefined, 1000);`);
       return new ChatgptLoginService(database(null) as never, { require } as never, encryption, deployment, sessions);
     };
     let sessions: ChatgptLoginSessions;
