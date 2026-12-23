@@ -23,8 +23,9 @@ describe('TelegramAiPostingAutopilotService', () => {
     const prisma = {
       telegramAiPostingSettings: { findMany: jest.fn().mockResolvedValue([row]), findFirst: jest.fn(), updateMany: jest.fn() },
       telegramAiPostingAutopilotRun: { create: jest.fn().mockResolvedValue({ id: 'run' }), update: jest.fn(), deleteMany: jest.fn() },
+      $transaction: jest.fn(async (work: (tx: unknown) => unknown): Promise<unknown> => work(prisma)),
       telegramAiPostingAutopilotStage: {
-        create: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn(),
+        create: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findMany: jest.fn().mockResolvedValue([]),
       },
     };
@@ -57,8 +58,9 @@ describe('TelegramAiPostingAutopilotService', () => {
       where: expect.objectContaining({ id: 'settings', autopilotLeaseOwner: expect.any(String) }),
       data: expect.objectContaining({ autopilotLeaseOwner: null, autopilotNextRunAt: expect.any(Date) }),
     }));
-    expect(prisma.telegramAiPostingAutopilotRun.update).toHaveBeenLastCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ stages: { create: expect.objectContaining({ stage: 'REPORT', status: 'PENDING' }) } }),
+    expect(prisma.telegramAiPostingAutopilotStage.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { runId: 'run', stage: 'REPORT' },
+      data: expect.objectContaining({ status: 'PENDING' }),
     }));
   });
 

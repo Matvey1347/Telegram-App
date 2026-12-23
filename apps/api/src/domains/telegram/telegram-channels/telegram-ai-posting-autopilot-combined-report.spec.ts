@@ -1,6 +1,9 @@
 import { ScheduledTaskExecutorService } from '../../operations/scheduled-tasks/scheduled-task-executor.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
-import { REPORT_WAIT_MS } from './telegram-ai-posting-autopilot-report-outbox';
+import {
+  AutopilotReportOutbox,
+  REPORT_WAIT_MS,
+} from './telegram-ai-posting-autopilot-report-outbox';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
 
@@ -8,36 +11,46 @@ import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopil
 function memoryReportStore() {
   const runs = new Map<string, Record<string, any>>();
   const stages: Record<string, any>[] = [];
-  const pending = (workspaceId?: string) =>
+  const addStage = (runId: string, data: Record<string, unknown>) =>
+    stages.push({
+      id: `stage-${stages.length}`,
+      runId,
+      attempt: 1,
+      startedAt: new Date(Date.now()),
+      createdAt: new Date(Date.now()),
+      ...data,
+    });
+  const matches = (row: Record<string, any>, where: Record<string, any>) =>
+    (!where.runId || row.runId === where.runId) &&
+    (!where.stage || row.stage === where.stage) &&
+    (!where.status || row.status === where.status) &&
+    (!where.id || where.id.in.includes(row.id)) &&
+    (!where.startedAt || row.startedAt <= where.startedAt.lte) &&
+    (!where.createdAt || row.createdAt >= where.createdAt.gte) &&
+    (!where.OR || where.OR.some((one: object) => matches(row, one)));
+  const select = (where: Record<string, any>) =>
     stages
-      .filter((row) => row.stage === 'REPORT' && row.status === 'PENDING')
-      .map((row) => ({ ...row, run: runs.get(row.runId)! }))
-      .filter((row) => !workspaceId || row.run.workspaceId === workspaceId);
+      .filter((row) => matches(row, where))
+      .map((row) => ({ ...row, run: { ...runs.get(row.runId)! } }));
   return {
     stages,
-    createRun: (workspaceId: string, telegramChannelId: string) => {
-      const id = `run-${telegramChannelId}`;
-      runs.set(id, { id, workspaceId, telegramChannelId });
+    createRun: (data: Record<string, any>) => {
+      const id = `run-${data.telegramChannelId}`;
+      runs.set(id, { ...data, id });
+      addStage(id, data.stages.create);
       return { id };
     },
     updateRun: jest.fn(async ({ where, data }) => {
-      const { stages: nested, ...fields } = data;
-      Object.assign(runs.get(where.id)!, fields);
-      if (nested)
-        stages.push({
-          id: `stage-${stages.length}`,
-          runId: where.id,
-          attempt: 1,
-          ...nested.create,
-        });
+      Object.assign(runs.get(where.id)!, data);
     }),
     stage: {
       create: jest.fn(),
-      findFirst: jest.fn(async () => pending()[0] ?? null),
-      findMany: jest.fn(async ({ where }) => pending(where.run.workspaceId)),
+      findFirst: jest.fn(async ({ where }) => select(where)[0] ?? null),
+      findMany: jest.fn(async ({ where }) => select(where)),
       updateMany: jest.fn(async ({ where, data }) => {
-        for (const row of stages)
-          if (where.id.in.includes(row.id)) Object.assign(row, data);
+        const found = stages.filter((row) => matches(row, where));
+        for (const row of found) Object.assign(row, data);
+        return { count: found.length };
       }),
     },
   };
@@ -76,9 +89,7 @@ describe('AI Posting Autopilot combined report through the system task', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       telegramAiPostingAutopilotRun: {
-        create: jest.fn(async ({ data }) =>
-          store.createRun(data.workspaceId, data.telegramChannelId),
-        ),
+        create: jest.fn(async ({ data }) => store.createRun(data)),
         update: store.updateRun,
         deleteMany: jest.fn(),
       },
@@ -96,6 +107,9 @@ describe('AI Posting Autopilot combined report through the system task', () => {
         }),
       },
       $queryRaw: jest.fn().mockResolvedValue([]),
+      $transaction: jest.fn(async (work: (tx: unknown) => unknown) =>
+        work(prisma),
+      ),
     };
     const notify = jest.fn();
     const channel = {
@@ -185,6 +199,9 @@ describe('AI Posting Autopilot combined report through the system task', () => {
   const channelsOf = (notify: jest.Mock) =>
     notify.mock.calls.map(([report]) => report.runId);
 
+  let clock: jest.SpyInstance | undefined;
+  afterEach(() => clock?.mockRestore());
+
   it('keeps a finished report when the process dies before the others finish', async () => {
     const dead = setup(async (id) =>
       id === 'second' ? hang() : result('FULL'),
@@ -196,6 +213,8 @@ describe('AI Posting Autopilot combined report through the system task', () => {
 
     // The restarted process finds no due channel, only the stored result.
     dead.prisma.telegramAiPostingSettings.findMany.mockResolvedValue([]);
+    const later = Date.now() + REPORT_WAIT_MS;
+    clock = jest.spyOn(Date, 'now').mockReturnValue(later);
     await dead.runTask();
     expect(channelsOf(dead.notify)).toEqual(['run-first']);
     await dead.runTask();
@@ -249,8 +268,112 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     notify.mockRejectedValueOnce(new Error('database down'));
     await runTask();
     prisma.telegramAiPostingSettings.findMany.mockResolvedValue([]);
+    clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
     await runTask();
     expect(notify).toHaveBeenCalledTimes(2);
     expect(notify.mock.calls[1][0].metadata.channels).toBe(2);
+  });
+
+  it('releases the lease only together with the stored result', async () => {
+    const { runTask, prisma, store } = setup(async () => result('FULL'));
+    const inside: string[] = [];
+    prisma.$transaction.mockImplementation(async (work) => {
+      const before =
+        prisma.telegramAiPostingSettings.updateMany.mock.calls.length;
+      const value = await work(prisma);
+      const [{ data }] =
+        prisma.telegramAiPostingSettings.updateMany.mock.calls[before];
+      expect(data.autopilotLeaseOwner).toBeNull();
+      inside.push(...store.stages.map((row) => row.status));
+      return value;
+    });
+    await runTask();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(inside).toContain('PENDING');
+  });
+
+  it('delivers after an outage of two days and many failures', async () => {
+    const { runTask, notify, prisma } = setup(async () => result('FULL'));
+    notify.mockRejectedValue(new Error('database down'));
+    await runTask();
+    prisma.telegramAiPostingSettings.findMany.mockResolvedValue([]);
+    let now = Date.now();
+    clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    for (let hour = 0; hour < 48; hour += 6) {
+      now += 6 * 60 * 60_000;
+      await runTask();
+    }
+    notify.mockReset();
+    now += 6 * 60 * 60_000;
+    await runTask();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0].metadata.channels).toBe(2);
+  });
+
+  it('leaves a live batch whole when another instance flushes', async () => {
+    let finish!: () => void;
+    const slow = new Promise<void>((resolve) => (finish = resolve));
+    const first = setup(async (id) => {
+      if (id === 'second') await slow;
+      return { ...result('FULL'), generated: id === 'first' ? 0 : 1 };
+    });
+    const running = first.runTask();
+    await settle();
+    await new AutopilotReportOutbox(
+      first.prisma as never,
+      { emitCombinedRunSummary: jest.fn() } as never,
+    ).flush();
+    finish();
+    await running;
+    expect(first.notify.mock.calls[0][0].metadata.channels).toBe(2);
+  });
+
+  it('sends once when two instances flush together', async () => {
+    const { runTask, notify, prisma, store } = setup(async () =>
+      result('FULL'),
+    );
+    notify.mockRejectedValueOnce(new Error('database down'));
+    await runTask();
+    clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+    const emit = jest.fn().mockResolvedValue(true);
+    const instance = () =>
+      new AutopilotReportOutbox(
+        prisma as never,
+        { emitCombinedRunSummary: emit } as never,
+      );
+    await Promise.all([instance().flush(), instance().flush()]);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
+  });
+
+  it('repeats the same group after dying between send and mark', async () => {
+    const { runTask, prisma, store } = setup(async () => result('FULL'));
+    const emit = jest.fn().mockResolvedValue(true);
+    prisma.telegramAiPostingSettings.findMany.mockResolvedValueOnce([]);
+    const outbox = new AutopilotReportOutbox(
+      prisma as never,
+      { emitCombinedRunSummary: emit } as never,
+    );
+    const update = store.stage.updateMany.getMockImplementation()!;
+    store.stage.updateMany.mockImplementation(async (args) => {
+      if (args.data.status === 'COMPLETED') throw new Error('process died');
+      return update(args);
+    });
+    await runTask();
+    await runTask();
+    store.stage.updateMany.mockImplementation(update);
+    // A channel of the same batch that finished after the send.
+    const sendId = store.stages[0].metadata.sendId;
+    store.stages.push({
+      ...store.stages[0],
+      id: 'late',
+      metadata: { batchId: store.stages[0].metadata.batchId },
+      startedAt: new Date(0),
+    });
+    clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    await outbox.flush();
+    const sizes = emit.mock.calls.map(([, items]) => items.length).sort();
+    expect(sendId).toEqual(expect.any(String));
+    expect(sizes).toEqual([1, 2]);
   });
 });
