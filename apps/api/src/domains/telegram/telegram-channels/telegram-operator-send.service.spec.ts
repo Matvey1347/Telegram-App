@@ -2,20 +2,19 @@ import { ConflictException, Logger } from '@nestjs/common';
 import { managedPostSendPayloadHash } from './telegram-managed-post-send-journal.service';
 import { TelegramOperatorSendService } from './telegram-operator-send.service';
 
-async function run(publishPost: jest.Mock) {
+async function run(publishPost: jest.Mock, botApi?: object) {
   const updatedAt = new Date();
-  const payload = {
-    channelId: 'channel',
-    html: 'private post text',
-    imageUrls: [],
-  };
+  const kind = botApi ? 'sendMessage' : 'mtproto';
+  const payload = botApi
+    ? { method: kind, body: { chat_id: '1', text: 'private post text' } }
+    : { channelId: 'channel', html: 'private post text', imageUrls: [] };
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
   const prisma = {
     telegramManagedPostSendOperation: {
       updateMany,
       findFirst: jest.fn().mockResolvedValue({
         id: 'operation',
-        sourceType: 'MTPROTO',
+        sourceType: botApi ? 'BOT' : 'MTPROTO',
         sourceId: 'account',
         relayPostRevision: updatedAt,
         payloadHash: managedPostSendPayloadHash(payload),
@@ -42,6 +41,8 @@ async function run(publishPost: jest.Mock) {
     connectedAccount: jest
       .fn()
       .mockResolvedValue({ mtprotoPublishingEnabled: true }),
+    botChatId: () => '1',
+    botTokenForSource: () => Promise.resolve('token'),
     accountCredentials: () => ({}),
     mtprotoChannelReference: () => ({}),
   };
@@ -51,7 +52,7 @@ async function run(publishPost: jest.Mock) {
       requireWorkspaceRole: () => Promise.resolve({ workspaceId: 'workspace' }),
     } as never,
     access as never,
-    {} as never,
+    (botApi ?? {}) as never,
     { publishPost } as never,
   );
   const outcome = service
@@ -61,7 +62,7 @@ async function run(publishPost: jest.Mock) {
       {
         operationId: 'operation',
         claimOwner: 'owner',
-        kind: 'mtproto',
+        kind,
         payload,
       } as never,
       new AbortController().signal,
@@ -127,5 +128,44 @@ describe('operator send transport failures', () => {
         data: { status: 'BLOCKED', errorCode: 408 },
       }),
     );
+  });
+
+  const fetchFailed = () => new TypeError('fetch failed');
+  const member = () =>
+    Promise.resolve({ status: 'creator', can_post_messages: true });
+
+  it('repeats the Bot API checks that could not connect, then sends', async () => {
+    const getMe = jest
+      .fn()
+      .mockRejectedValueOnce(fetchFailed())
+      .mockResolvedValue({ id: 1 });
+    const call = jest.fn().mockResolvedValue({ message_id: 7 });
+    const { result } = await run(jest.fn(), {
+      getMe,
+      getChatMember: member,
+      call,
+    });
+
+    expect(result).toEqual({ message_id: 7 });
+    expect(getMe).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('never leaves unreachable Bot API checks to become unknown', async () => {
+    const getChatMember = jest.fn().mockRejectedValue(fetchFailed());
+    const call = jest.fn();
+    const { updateMany, result } = await run(jest.fn(), {
+      getMe: () => Promise.resolve({ id: 1 }),
+      getChatMember,
+      call,
+    });
+
+    expect(result).toBeInstanceOf(ConflictException);
+    expect(getChatMember).toHaveBeenCalledTimes(5);
+    expect(call).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'operation', status: 'STARTED', relayStartedAt: null },
+      data: { status: 'BLOCKED', errorCode: 408 },
+    });
   });
 });

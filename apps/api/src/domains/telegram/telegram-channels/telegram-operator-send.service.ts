@@ -20,13 +20,17 @@ const MAX_NOT_SENT_ATTEMPTS = 5;
 const neverConnected = (error: unknown) =>
   (error as { notSent?: boolean } | null)?.notSent === true;
 
-/** Sends again only while the connection was never established. */
-async function sendUntilConnected(invoke: () => Promise<unknown>, signal: AbortSignal) {
+/** A read before the send: nothing can have been published by its failure. */
+const unreachable = (error: unknown) =>
+  error instanceof TypeError || (error as Error | null)?.name === 'TimeoutError';
+
+/** Repeats only failures that prove nothing was sent. */
+async function retry<T>(invoke: () => Promise<T>, signal: AbortSignal, safe: (error: unknown) => boolean) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await invoke();
     } catch (error) {
-      if (!neverConnected(error) || attempt >= MAX_NOT_SENT_ATTEMPTS) throw error;
+      if (!safe(error) || attempt >= MAX_NOT_SENT_ATTEMPTS) throw error;
       await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
       if (signal.aborted) throw error;
     }
@@ -103,8 +107,14 @@ export class TelegramOperatorSendService {
         throw new BadRequestException('Invalid Bot API actor or method');
       const body = this.botBody(input, post, this.access.botChatId(channel));
       const token = await this.access.botTokenForSource(workspaceId, operation.sourceId);
-      const me = await this.bot.getMe(token);
-      const membership = await this.bot.getChatMember(token, String(body.chat_id), String(me.id));
+      const membership = await retry(async () => {
+        const me = await this.bot.getMe(token);
+        return this.bot.getChatMember(token, String(body.chat_id), String(me.id));
+      }, signal, unreachable).catch(async (error: unknown) => {
+        if (!unreachable(error)) throw error;
+        // Left STARTED, the caller would record this unsent post as UNKNOWN.
+        throw await this.notReached({ id: operation.id, relayStartedAt: null });
+      });
       if (membership.status !== 'creator' &&
           (membership.status !== 'administrator' || !membership.can_post_messages))
         throw new ConflictException('The selected bot no longer has permission to post');
@@ -132,7 +142,7 @@ export class TelegramOperatorSendService {
     if (reserved.count !== 1) throw new ConflictException('Operator transport already started or claim changed');
     try {
       signal.throwIfAborted();
-      const result = await sendUntilConnected(invoke, signal);
+      const result = await retry(invoke, signal, neverConnected);
       const ids = input.kind === 'mtproto' ? result as string[] : botMessageIds(result);
       if (!ids.length || ids.some((id) => !/^[1-9][0-9]*$/.test(id)))
         throw new Error('Telegram did not return message IDs');
@@ -153,11 +163,7 @@ export class TelegramOperatorSendService {
     } catch (error) {
       this.logger.warn(`Telegram send outcome unknown post=${post.id} ${describeSendFailure(error)}`);
       if (neverConnected(error)) {
-        await this.prisma.telegramManagedPostSendOperation.updateMany({
-          where: { id: operation.id, relayStartedAt, status: 'STARTED' },
-          data: { status: 'BLOCKED', errorCode: 408 },
-        });
-        throw new ConflictException('Telegram could not be reached; nothing was sent.');
+        throw await this.notReached({ id: operation.id, relayStartedAt });
       }
       await this.prisma.telegramManagedPostSendOperation.updateMany({
         where: { id: operation.id, relayStartedAt, status: 'STARTED' },
@@ -190,6 +196,14 @@ export class TelegramOperatorSendService {
     }));
     const found = new Set(result.published.map(({ id }) => id));
     return post.telegramMessageIds.every((id) => found.has(id));
+  }
+
+  private async notReached(where: { id: string; relayStartedAt: Date | null }) {
+    await this.prisma.telegramManagedPostSendOperation.updateMany({
+      where: { ...where, status: 'STARTED' },
+      data: { status: 'BLOCKED', errorCode: 408 },
+    });
+    return new ConflictException('Telegram could not be reached; nothing was sent.');
   }
 
   private botBody(
