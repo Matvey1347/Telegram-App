@@ -1,5 +1,9 @@
 import { Logger } from '@nestjs/common';
-import type { TelegramChannel, TelegramManagedPost } from '@prisma/client';
+import type {
+  Prisma,
+  TelegramChannel,
+  TelegramManagedPost,
+} from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -28,9 +32,22 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
   let running: Promise<unknown> | undefined;
   let held = false;
   let saveAccepted: (() => Promise<unknown>) | undefined;
+  let saved = false;
+  let fence: Pick<
+    Prisma.TelegramManagedPostWhereInput,
+    'telegramScheduledMessageIds' | 'deliveryClaimOwner'
+  > = {};
   return {
     get held() {
       return held;
+    },
+    /** The projection releases only an admission still held by this call. */
+    get unreleased() {
+      return held && !saved;
+    },
+    /** Once the IDs are saved, a late projection may not replace newer ones. */
+    get projectionFence() {
+      return saved ? fence : {};
     },
     async admit(admission: Promise<unknown>) {
       running = admission;
@@ -45,7 +62,7 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
     async accept(
       post: Pick<
         TelegramManagedPost,
-        'id' | 'workspaceId' | 'telegramChannelId'
+        'id' | 'workspaceId' | 'telegramChannelId' | 'deliveryClaimOwner'
       >,
       messageIds: string[],
       scheduledAt: Date | undefined,
@@ -54,6 +71,10 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
       if (!held || !scheduledAt || !messageIds.length) return;
       if (rescheduleContext.getStore() || managedPostDeliveryContext.getStore())
         return;
+      fence = {
+        telegramScheduledMessageIds: { equals: messageIds },
+        deliveryClaimOwner: post.deliveryClaimOwner ?? null,
+      };
       // One batch: the IDs and the release of the admission commit together.
       saveAccepted = () =>
         prisma.$transaction([
@@ -88,7 +109,10 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
           }),
         ]);
       // The projection still runs; `recover` repeats this if it fails.
-      await saveAccepted().catch(() => undefined);
+      await saveAccepted().then(
+        () => (saved = true),
+        () => undefined,
+      );
     },
     /**
      * True when an accepted schedule is saved although the projection failed.
@@ -96,6 +120,8 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
      */
     async recover() {
       if (!saveAccepted) return false;
+      // Saved already: repeating it could release a newer admission.
+      if (saved) return true;
       try {
         await saveAccepted();
       } catch {
@@ -108,10 +134,6 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
           'Telegram accepted the schedule, but saving it failed. It will be saved automatically; do not send it again.',
         );
       }
-      Logger.warn(
-        `Schedule of post ${postId} saved without its full projection`,
-        'TelegramManagedPostPublisher',
-      );
       return true;
     },
     releaseIfRefused: (error: unknown) =>

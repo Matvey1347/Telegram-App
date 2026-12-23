@@ -32,8 +32,18 @@ function scheduleHarness() {
       findUnique: () => Promise.resolve({ ...post }),
       findUniqueOrThrow: () => Promise.resolve({ ...post }),
       findMany: () => Promise.resolve([]),
-      update: ({ data }: { data: object }) =>
-        Promise.resolve(Object.assign(post, data)),
+      update: ({
+        where,
+        data,
+      }: {
+        where?: { telegramScheduledMessageIds?: { equals: string[] } };
+        data: object;
+      }) => {
+        const fence = where?.telegramScheduledMessageIds?.equals;
+        if (fence && String(fence) !== String(post.telegramScheduledMessageIds))
+          return Promise.reject(new Error('Record to update not found'));
+        return Promise.resolve(Object.assign(post, data));
+      },
       updateMany: jest.fn(({ data }: { data: object }) => {
         Object.assign(post, data);
         return Promise.resolve({ count: 1 });
@@ -238,6 +248,24 @@ describe('a native schedule whose result save expires after the send', () => {
 
     expect(h.post.telegramScheduledMessageIds).toEqual(['7']);
     expect(h.admissions.size).toBe(0);
+  });
+
+  it('leaves a newer schedule alone when the old projection runs late', async () => {
+    const h = scheduleHarness();
+    const run = h.prisma.$transaction;
+    h.prisma.$transaction = (work) => {
+      // A newer attempt replaces the IDs and holds its own admission.
+      if (typeof work === 'function' && h.sendText.mock.calls.length) {
+        Object.assign(h.post, { telegramScheduledMessageIds: ['9'] });
+        h.admissions.set(h.post.id, 'newer-attempt');
+      }
+      return run(work);
+    };
+
+    await h.schedule();
+
+    expect(h.post.telegramScheduledMessageIds).toEqual(['9']);
+    expect(h.admissions.get(h.post.id)).toBe('newer-attempt');
   });
 });
 
