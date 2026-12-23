@@ -2,8 +2,8 @@ import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generat
 
 const rubricName = 'Вибір за секунду · дві реакції';
 const question = 'Що допомагає вам зібратися перед складною розмовою?';
-const first = '🌿 — Вийти на коротку прогулянку';
-const second = '📝 — Записати головну думку';
+const first = '❤️ — Вийти на коротку прогулянку';
+const second = '👍 — Записати головну думку';
 const body = [question, first, second].join('\n');
 const ending = '[Прийом дня | Психологія](https://t.me/technique_example)';
 
@@ -169,11 +169,11 @@ describe('AI Posting reaction rubrics', () => {
     ['a heading emoji', [`💡 ${question}`, first, second].join('\n')],
     [
       'a repeated reaction',
-      [question, first, second.replace('📝', '🌿')].join('\n'),
+      [question, first, second.replace('👍', '❤️')].join('\n'),
     ],
     [
       'a repeated choice',
-      [question, first, first.replace('🌿', '📝')].join('\n'),
+      [question, first, first.replace('❤️', '👍')].join('\n'),
     ],
     [
       'unpaired options',
@@ -181,7 +181,7 @@ describe('AI Posting reaction rubrics', () => {
     ],
     [
       'formatted options',
-      [question, first, '📝 — **Записати головну думку**'].join('\n'),
+      [question, first, '👍 — **Записати головну думку**'].join('\n'),
     ],
   ])('rejects %s before editorial review', async (_description, text) => {
     const { result, reviewerPrompts } = generate({ text });
