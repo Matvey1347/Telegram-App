@@ -27,6 +27,9 @@ vi.mock("@/lib/api", () => ({
     ),
   },
 }));
+vi.mock("./agents/agents-panel", () => ({
+  AgentsPanel: () => <p>agents-panel</p>,
+}));
 
 const wrap = (node: React.ReactNode) =>
   render(
@@ -50,9 +53,9 @@ describe("AI section", () => {
     expect(screen.getByRole("link", { name: "Spending" })).not.toHaveAttribute("aria-current");
   });
 
-  it("has no plan or draft forms on the agents tab", async () => {
+  it("shows the agents panel and no plan or draft forms", async () => {
     wrap(<AiAgentsPage />);
-    expect(await screen.findByText("No agents yet.")).toBeVisible();
+    expect(await screen.findByText("agents-panel")).toBeVisible();
     for (const role of ["textbox", "combobox", "checkbox", "button"])
       expect(screen.queryByRole(role)).toBeNull();
   });

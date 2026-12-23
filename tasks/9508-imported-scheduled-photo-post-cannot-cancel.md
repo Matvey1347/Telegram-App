@@ -3,7 +3,7 @@ id: 9508
 title: Импортированный отложенный пост с фото теряет медиа и не отменяется
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 90
 depends: []
 links: прод-проверка #1351, 22.12.2026

@@ -6,6 +6,13 @@ import {
   releaseUnconfirmedScheduleAdmission,
 } from './telegram-managed-post-schedule-admission-release';
 
+type IdWrite = {
+  where: {
+    telegramScheduledMessageIds?: { equals?: string[]; isEmpty?: boolean };
+  };
+  data: object;
+};
+
 /** In-memory post and admission tables around the real MTProto publish flow. */
 function scheduleHarness() {
   const channel = { id: randomUUID(), telegramChatId: '-100123' };
@@ -30,13 +37,28 @@ function scheduleHarness() {
     telegramManagedPost: {
       findFirst: () => Promise.resolve({ ...post }),
       findUnique: () => Promise.resolve({ ...post }),
+      findUniqueOrThrow: () => Promise.resolve({ ...post }),
       findMany: () => Promise.resolve([]),
-      update: ({ data }: { data: object }) =>
-        Promise.resolve(Object.assign(post, data)),
-      updateMany: ({ data }: { data: object }) => {
+      update: ({
+        where,
+        data,
+      }: {
+        where?: { telegramScheduledMessageIds?: { equals: string[] } };
+        data: object;
+      }) => {
+        const fence = where?.telegramScheduledMessageIds?.equals;
+        if (fence && String(fence) !== String(post.telegramScheduledMessageIds))
+          return Promise.reject(new Error('Record to update not found'));
+        return Promise.resolve(Object.assign(post, data));
+      },
+      updateMany: jest.fn(({ where, data }: IdWrite) => {
+        const ids = where.telegramScheduledMessageIds;
+        const stored = String(post.telegramScheduledMessageIds);
+        if (ids && stored !== String(ids.equals ?? []))
+          return Promise.resolve({ count: 0 });
         Object.assign(post, data);
         return Promise.resolve({ count: 1 });
-      },
+      }),
     },
     telegramManagedPostScheduleAdmission: {
       create: async ({
@@ -48,13 +70,22 @@ function scheduleHarness() {
         await beforeAdmitted();
         admissions.set(data.postId, data.sourceId);
       },
-      deleteMany: ({ where }: { where: { postId: string } }) => {
-        admissions.delete(where.postId);
-        return Promise.resolve();
-      },
+      // Lazy like a Prisma promise: a failed batch never reaches it.
+      deleteMany: ({ where }: { where: { postId: string } }) => ({
+        then: (done: () => void) => {
+          admissions.delete(where.postId);
+          done();
+        },
+      }),
     },
     telegramChannel: { findFirst: () => Promise.resolve(channel) },
-    $transaction: (work: (tx: unknown) => unknown) => work(prisma),
+    $transaction: (work: unknown): unknown =>
+      typeof work === 'function'
+        ? (work as (tx: unknown) => unknown)(prisma)
+        : (work as PromiseLike<unknown>[]).reduce<Promise<unknown>>(
+            (done, operation) => done.then(() => operation),
+            Promise.resolve(),
+          ),
   };
   const sendText = jest
     .fn<Promise<{ id: number }>, []>()
@@ -110,7 +141,7 @@ function scheduleHarness() {
       post.id,
       new Date(Date.now() + inMs),
     );
-  return { post, admissions, beforeAdmitted, sendText, schedule };
+  return { post, prisma, admissions, beforeAdmitted, sendText, schedule };
 }
 
 const rpcError = (errorMessage: string) =>
@@ -153,6 +184,115 @@ describe('schedule admission after a failed native schedule', () => {
     expect(h.admissions.get(h.post.id)).toBe(h.post.sourceId);
     await expect(h.schedule()).rejects.toThrow();
     expect(h.sendText).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a native schedule whose result save expires after the send', () => {
+  const expired = () => new Error('Transaction already closed: expired');
+
+  /** Admission commits; every later interactive transaction times out. */
+  function expiringHarness() {
+    const h = scheduleHarness();
+    const run = h.prisma.$transaction;
+    h.prisma.$transaction = (work) => {
+      if (typeof work === 'function' && h.sendText.mock.calls.length)
+        throw expired();
+      return run(work);
+    };
+    return h;
+  }
+
+  it.each([
+    ['', 0],
+    [' after the first ID write fails too', 1],
+  ])('keeps the scheduled message ID%s', async (_, failedWrites) => {
+    const h = expiringHarness();
+    for (let i = 0; i < failedWrites; i += 1)
+      h.prisma.telegramManagedPost.updateMany.mockRejectedValueOnce(expired());
+
+    await h.schedule();
+
+    expect(h.post).toMatchObject({
+      status: 'SCHEDULED',
+      telegramRemoteStatus: 'SCHEDULED',
+      scheduleMode: 'TELEGRAM_NATIVE',
+      telegramScheduledMessageIds: ['7'],
+    });
+    expect(h.admissions.size).toBe(0);
+    expect(h.sendText).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces IDs left over from an earlier attempt', async () => {
+    const h = expiringHarness();
+    Object.assign(h.post, {
+      status: 'FAILED',
+      telegramScheduledMessageIds: ['3'],
+    });
+
+    await h.schedule();
+
+    expect(h.post).toMatchObject({
+      status: 'SCHEDULED',
+      telegramScheduledMessageIds: ['7'],
+    });
+    expect(h.sendText).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves the ID later when both writes fail, without recording FAILED', async () => {
+    jest.useFakeTimers();
+    const h = expiringHarness();
+    h.prisma.telegramManagedPost.updateMany
+      .mockRejectedValueOnce(expired())
+      .mockRejectedValueOnce(expired())
+      .mockRejectedValueOnce(expired());
+
+    await expect(h.schedule()).rejects.toThrow('do not send it again');
+    expect(h.post.status).toBe('DRAFT');
+    expect(h.admissions.size).toBe(1);
+    await expect(h.schedule()).rejects.toThrow();
+
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(h.post).toMatchObject({
+      status: 'SCHEDULED',
+      telegramScheduledMessageIds: ['7'],
+    });
+    expect(h.admissions.size).toBe(0);
+    expect(h.sendText).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it('releases the admission with the ID, before the projection ends', async () => {
+    const h = scheduleHarness();
+    const run = h.prisma.$transaction;
+    // The process stops while the projection is still running.
+    h.prisma.$transaction = (work) =>
+      typeof work === 'function' && h.sendText.mock.calls.length
+        ? new Promise(() => undefined)
+        : run(work);
+
+    void h.schedule();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(h.post.telegramScheduledMessageIds).toEqual(['7']);
+    expect(h.admissions.size).toBe(0);
+  });
+
+  it('leaves a newer schedule alone when the old projection runs late', async () => {
+    const h = scheduleHarness();
+    const run = h.prisma.$transaction;
+    h.prisma.$transaction = (work) => {
+      // A newer attempt replaces the IDs and holds its own admission.
+      if (typeof work === 'function' && h.sendText.mock.calls.length) {
+        Object.assign(h.post, { telegramScheduledMessageIds: ['9'] });
+        h.admissions.set(h.post.id, 'newer-attempt');
+      }
+      return run(work);
+    };
+
+    await h.schedule();
+
+    expect(h.post.telegramScheduledMessageIds).toEqual(['9']);
+    expect(h.admissions.get(h.post.id)).toBe('newer-attempt');
   });
 });
 

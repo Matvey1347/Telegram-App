@@ -2,6 +2,7 @@ import { BadGatewayException, Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "@api/prisma/prisma.service";
 import { TokenEncryptionService } from "@api/common/security/token-encryption.service";
+import { assertFinanceAiSpendGuard } from "@consumer-finance/api/ai/finance-ai-spend-guard";
 
 @Injectable()
 export class FinanceAiCredentialService {
@@ -11,12 +12,16 @@ export class FinanceAiCredentialService {
     private readonly encryption: TokenEncryptionService,
   ) {}
 
-  async key(_profileId: string, botIntegrationId: string) {
+  async key(profileId: string, botIntegrationId: string) {
     const bot = await this.prisma.telegramBotIntegration.findUnique({
       where: { id: botIntegrationId, applicationType: "FINANCE" },
       select: { workspaceId: true },
     });
     if (bot) {
+      await assertFinanceAiSpendGuard(this.prisma, {
+        profileId,
+        workspaceId: bot.workspaceId,
+      });
       const rows = await this.prisma.aiProviderConfig.findMany({
         where: {
           workspaceId: bot.workspaceId,
