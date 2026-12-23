@@ -48,5 +48,5 @@ export function SectionTabs({ label, tabs, trailing }: { label: string; tabs: re
 
 /** The inbox measures this strip to end its list above the bottom bar; an open chat hides the bar. */
 export function InboxBarSpace({ chatOpen }: { chatOpen: boolean }) {
-  return chatOpen ? <span hidden data-v2-chat-open /> : <div aria-hidden="true" data-crm-inbox-navigation className={styles.barSpace} />;
+  return chatOpen ? null : <div aria-hidden="true" data-crm-inbox-navigation className={styles.barSpace} />;
 }
