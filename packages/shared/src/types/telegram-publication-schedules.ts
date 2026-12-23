@@ -118,3 +118,38 @@ export type TelegramPublicationPlanCalendar = {
   occurrencesByChannel: TelegramPublicationSlotOccurrencesByChannel;
   events: TelegramPublicationPlanCalendarEvent[];
 };
+
+export type DashboardPublication = {
+  id: string;
+  channelId: string;
+  title: string;
+  kind: "AD" | "CONTENT" | "VP";
+  status: "SCHEDULED" | "PUBLISHING" | "PUBLISHED";
+  at: string;
+};
+
+export type DashboardAdPlacement = {
+  id: string;
+  channelId: string;
+  adSaleId: string;
+  title: string;
+  scheduledAt: string;
+  publishedAt: string | null;
+  topMinutes: number | null;
+  feedHours: number | null;
+  permanent: boolean;
+  plannedDeleteAt: string | null;
+  deletedAt: string | null;
+  /** Elapsed minutes until coverage or confirmed deletion. Lookahead ends 48h after the range. */
+  actualTopMinutes: number | null;
+  projectedTopMinutes: number | null;
+  /** Null means the format cannot yet be verified. */
+  violation: boolean | null;
+  reason: "TOP_SHORT" | "FEED_SHORT" | "UNSYNCED" | "UNPUBLISHED" | "NO_NEXT_POST" | "NO_FORMAT" | null;
+};
+
+export type TelegramDashboardCalendar = {
+  adSlotsByChannel: TelegramPublicationSlotOccurrencesByChannel;
+  publications: DashboardPublication[];
+  placements: DashboardAdPlacement[];
+};

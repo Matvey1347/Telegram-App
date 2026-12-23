@@ -1,0 +1,343 @@
+import { BadRequestException } from '@nestjs/common';
+import {
+  ADVERTISE_SYSTEM_GROUP_KEY,
+  MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
+} from './telegram-channels.internal';
+import { buildChannelSourceHealth } from './channel-source-health';
+import { Prisma } from '@prisma/client';
+import type {
+  DashboardPublication,
+  TelegramDashboardCalendar,
+} from '@telegram-system/shared';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
+import type { TelegramPublicationOccurrenceQueryDto } from './telegram-publication-schedules.dto';
+
+// Compare minute-based promises without treating a few seconds of delivery lag as a breach.
+const DELIVERY_TOLERANCE_MS = 30_000;
+
+type Message = {
+  id: string;
+  telegramChannelId: string;
+  telegramMessageId: string;
+  postDate: Date;
+  title: string;
+  album: string | null;
+};
+
+export async function readDashboardCalendar(
+  db: PrismaService,
+  workspaceId: string,
+  adSlotsByChannel: TelegramDashboardCalendar['adSlotsByChannel'],
+  query: TelegramPublicationOccurrenceQueryDto,
+  canReadSales: boolean,
+): Promise<TelegramDashboardCalendar> {
+  const ids = Object.keys(adSlotsByChannel);
+  const from = new Date(query.from),
+    to = new Date(query.to);
+  // Include overnight coverage without returning lookahead rows to the client.
+  const range = { gte: from, lt: new Date(+to + 2 * 86400000) };
+  const scope = { workspaceId, telegramChannelId: { in: ids } };
+  const limit = 5000;
+  const [channels, ads, managed, history] = await Promise.all([
+    db.telegramChannel.findMany({
+      where: { workspaceId, id: { in: ids } },
+      select: {
+        id: true,
+        autoSyncEnabled: true,
+        syncIncludePostMetrics: true,
+        postsSyncFrom: true,
+        syncSourceStates: { where: { source: 'syncIncludePostMetrics' } },
+      },
+    }),
+    db.telegramAdSalePlacement.findMany({
+      where: {
+        ...scope,
+        status: { notIn: ['CANCELLED', 'DRAFT', 'MISSED'] },
+        OR: [{ scheduledAt: range }, { publishedAt: range }],
+      },
+      take: limit + 1,
+      select: {
+        status: true,
+        managedPostId: true,
+        telegramPostId: true,
+        id: true,
+        telegramChannelId: true,
+        telegramAdSaleId: true,
+        sale: canReadSales && { select: { title: true, advertiserName: true } },
+        publishedAt: true,
+        scheduledAt: true,
+        deletedAt: true,
+        plannedDeleteAt: true,
+        topDurationMinutesSnapshot: true,
+        feedDurationHoursSnapshot: true,
+        deleteAfterHoursSnapshot: true,
+        isPermanentSnapshot: true,
+      },
+    }),
+    db.telegramManagedPost.findMany({
+      where: {
+        ...scope,
+        OR: [
+          { status: { in: ['SCHEDULED', 'PUBLISHING'] }, scheduledAt: range },
+          { publishedAt: range },
+        ],
+      },
+      take: limit + 1,
+      select: {
+        id: true,
+        telegramChannelId: true,
+        title: true,
+        scheduledAt: true,
+        publishedAt: true,
+        status: true,
+        deleteAt: true,
+        telegramRemoteStatus: true,
+        telegramMessageIds: true,
+        telegramPostId: true,
+        group: { select: { systemKey: true } },
+        mutualPromotionDelivery: { select: { id: true } },
+      },
+    }),
+    db.$queryRaw<Message[]>`
+      SELECT id, "telegramChannelId", "telegramMessageId", "postDate", left(text, 120) AS title,
+        "rawMessage"->>'groupedId' AS album FROM "TelegramPost"
+      WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" IN (${Prisma.join(ids)})
+        AND "postDate" >= ${from} AND "postDate" < ${range.lt} ORDER BY "postDate", id LIMIT ${limit + 1}`,
+  ]);
+  if ([ads, managed, history].some((rows) => rows.length > limit))
+    throw new BadRequestException(
+      'Select fewer channels or a shorter calendar range',
+    );
+
+  const publications: DashboardPublication[] = [];
+  const slots = new Map(
+    Object.entries(adSlotsByChannel).flatMap(([id, rows]) =>
+      rows.map((row) => [id + ':' + row.scheduledAt, row] as const),
+    ),
+  );
+  const linked = new Set(ads.map((a) => a.managedPostId));
+  const mirrored = new Set([...ads, ...managed].map((p) => p.telegramPostId));
+  const byPost = new Map(history.map((m) => [m.id, m.postDate]));
+  const byMessage = new Map(
+    history.map((m) => [
+      m.telegramChannelId + ':' + m.telegramMessageId,
+      m.postDate,
+    ]),
+  );
+  const messages = new Set<string>();
+  const missing = (status?: string) =>
+    status === 'AUTO_DELETED' || status === 'MISSING';
+  for (const post of managed) {
+    const channelId = post.telegramChannelId;
+    // A deletion can outlive the local publication timestamp. Keep a linked Telegram observation.
+    post.publishedAt ??= byPost.get(post.telegramPostId ?? '') ?? null;
+    for (const id of post.telegramMessageIds) {
+      const key = channelId + ':' + id;
+      messages.add(key);
+      post.publishedAt ??= byMessage.get(key) ?? null;
+    }
+    if (
+      linked.has(post.id) ||
+      (!post.publishedAt && missing(post.telegramRemoteStatus))
+    )
+      continue;
+    const at = (post.publishedAt ?? post.scheduledAt)!.toISOString();
+    const vp =
+      post.group?.systemKey === MUTUAL_PROMOTION_SYSTEM_GROUP_KEY ||
+      post.mutualPromotionDelivery;
+    const kind = vp
+      ? 'VP'
+      : post.group?.systemKey === ADVERTISE_SYSTEM_GROUP_KEY
+        ? 'AD'
+        : 'CONTENT';
+    publications.push({
+      id: post.id,
+      channelId,
+      title: kind === 'AD' && !canReadSales ? '' : post.title,
+      at,
+      kind,
+      status: post.publishedAt
+        ? 'PUBLISHED'
+        : post.status === 'PUBLISHING'
+          ? 'PUBLISHING'
+          : 'SCHEDULED',
+    });
+  }
+  // Suppress the whole album even when only a later member is linked.
+  const key = (m: Message) =>
+    m.telegramChannelId + ':' + (m.album || 'post:' + m.id);
+  const seen = new Set(
+    history
+      .filter(
+        (m) =>
+          mirrored.has(m.id) ||
+          messages.has(m.telegramChannelId + ':' + m.telegramMessageId),
+      )
+      .map(key),
+  );
+  for (const m of history) {
+    if (seen.has(key(m))) continue;
+    seen.add(key(m));
+    publications.push({
+      id: m.id,
+      channelId: m.telegramChannelId,
+      title: m.title ?? '',
+      kind: 'CONTENT',
+      at: m.postDate.toISOString(),
+      status: 'PUBLISHED',
+    });
+  }
+  const byId = new Map(managed.map((p) => [p.id, p]));
+  const timed = ads.map((ad) => {
+    const post = ad.managedPostId ? byId.get(ad.managedPostId) : null;
+    const published =
+      ad.publishedAt ??
+      post?.publishedAt ??
+      byPost.get(ad.telegramPostId ?? '');
+    const at = published ?? ad.scheduledAt;
+    const channelId = ad.telegramChannelId;
+    const title = canReadSales ? (ad.sale.title ?? ad.sale.advertiserName) : '';
+    const slot = slots.get(channelId + ':' + ad.scheduledAt.toISOString());
+    if (slot)
+      Object.assign(slot, {
+        state: 'OCCUPIED',
+        postId: ad.managedPostId,
+        postTitle: title,
+      });
+    const publishing = post?.status === 'PUBLISHING';
+    const scheduled = ad.status === 'SCHEDULED' || post?.status === 'SCHEDULED';
+    if (
+      published ||
+      ((publishing || scheduled) && !missing(post?.telegramRemoteStatus))
+    )
+      publications.push({
+        id: ad.id,
+        channelId,
+        title,
+        at: at.toISOString(),
+        kind: 'AD',
+        status: published
+          ? 'PUBLISHED'
+          : publishing
+            ? 'PUBLISHING'
+            : 'SCHEDULED',
+      });
+    return { ad, channelId, at, published, title, post };
+  });
+  publications.sort((a, b) => a.at.localeCompare(b.at));
+  for (const p of publications) {
+    const slot = slots.get(p.channelId + ':' + p.at);
+    if (slot)
+      Object.assign(slot, {
+        state: 'OCCUPIED',
+        postId: p.id,
+        postTitle: p.title,
+      });
+  }
+  const coverage = new Map(
+    channels.map((c) => {
+      const source = buildChannelSourceHealth(c).syncIncludePostMetrics;
+      return [
+        c.id,
+        {
+          from: c.postsSyncFrom ?? new Date(0),
+          to: source.status === 'ok' ? Date.parse(source.lastSuccessAt!) : 0,
+        },
+      ];
+    }),
+  );
+  const now = Date.now();
+  const placements: TelegramDashboardCalendar['placements'] = [];
+  // Sweep backwards once so lookahead is channel-local and linear after sorting.
+  let index = publications.length - 1;
+  const upcoming = new Map<string, DashboardPublication>();
+  for (const { ad, channelId, at, published, title, post } of timed.sort(
+    (a, b) => +b.at - +a.at,
+  )) {
+    if (
+      (at >= to || at < from) &&
+      (ad.scheduledAt >= to || ad.scheduledAt < from)
+    )
+      continue;
+    while (index >= 0 && Date.parse(publications[index].at) > +at) {
+      const row = publications[index--];
+      if (row.status === 'PUBLISHED' || Date.parse(row.at) > now)
+        upcoming.set(row.channelId, row);
+    }
+    const next = upcoming.get(channelId);
+    const topMinutes = ad.topDurationMinutesSnapshot;
+    const sync = coverage.get(channelId);
+    const overdue = !published && +at <= now;
+    const covered = next ? Date.parse(next.at) : Infinity;
+    const promisedUntil =
+      topMinutes == null ? Infinity : +at + topMinutes * 60000;
+    const observedThrough = Math.min(now, covered, promisedUntil);
+    const synced =
+      sync &&
+      sync.to > 0 &&
+      sync.from <= at &&
+      (!published || sync.to >= observedThrough);
+    const planned = ad.isPermanentSnapshot
+      ? null
+      : (post?.deleteAt ??
+        ad.plannedDeleteAt ??
+        calculateAdPlacementDeleteAt({ ...ad, publishedAt: published }));
+    const end = ad.deletedAt ?? planned;
+    const feedHours = ad.feedDurationHoursSnapshot;
+    const feedShort =
+      end &&
+      (ad.isPermanentSnapshot ||
+        (feedHours != null &&
+          +end - +at + DELIVERY_TOLERANCE_MS < feedHours * 3600000));
+    const until = Math.min(covered, ad.deletedAt?.getTime() ?? Infinity);
+    const elapsed = Math.max(0, until - +at);
+    const topShort =
+      topMinutes != null &&
+      elapsed + DELIVERY_TOLERANCE_MS < topMinutes * 60000;
+    const duration =
+      !overdue && (synced || topShort) && Number.isFinite(elapsed)
+        ? elapsed / 60000
+        : null;
+    const actual =
+      published && (until < covered || next?.status === 'PUBLISHED');
+    let reason: TelegramDashboardCalendar['placements'][number]['reason'] =
+      null;
+    if (overdue) reason = 'UNPUBLISHED';
+    else if (topShort) reason = 'TOP_SHORT';
+    else if (feedShort) reason = 'FEED_SHORT';
+    else if (!synced) reason = 'UNSYNCED';
+    else if (topMinutes == null) reason = 'NO_FORMAT';
+    else if (duration == null) reason = 'NO_NEXT_POST';
+    const violation =
+      reason === 'TOP_SHORT' || reason === 'FEED_SHORT'
+        ? true
+        : reason
+          ? null
+          : false;
+    placements.push({
+      id: ad.id,
+      title,
+      adSaleId: ad.telegramAdSaleId,
+      channelId,
+      scheduledAt: ad.scheduledAt.toISOString(),
+      publishedAt: published?.toISOString() ?? null,
+      topMinutes,
+      feedHours,
+      permanent: ad.isPermanentSnapshot,
+      plannedDeleteAt: planned?.toISOString() ?? null,
+      deletedAt: ad.deletedAt?.toISOString() ?? null,
+      actualTopMinutes: actual ? duration : null,
+      projectedTopMinutes: actual ? null : duration,
+      violation,
+      reason,
+    });
+  }
+  return {
+    adSlotsByChannel,
+    placements: placements.reverse(),
+    publications: publications.filter(
+      (p) => Date.parse(p.at) >= +from && Date.parse(p.at) < +to,
+    ),
+  };
+}

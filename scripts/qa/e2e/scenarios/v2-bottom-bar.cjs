@@ -1,8 +1,14 @@
 const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 
-/** Menu label of every "＋" row and the window it has to open. */
+/** Menu label of every "＋" row and what only its own window says. A post opens the editor page instead. */
 const ACTIONS = [
-  'Sold an ad', 'Bought an ad', 'Plan mutual promotion', 'Post', 'Expense', 'Income', 'Transfer',
+  ['Sold an ad', /^New ad sale\n/],
+  ['Bought an ad', /^Create Campaign\n/],
+  ['Plan mutual promotion', /^Promotion type\n/],
+  ['Post', null],
+  ['Expense', /^Create transaction\n[\s\S]*?\nType\n+Expense\n/],
+  ['Income', /^Create transaction\n[\s\S]*?\nType\n+Income\n/],
+  ['Transfer', /^Create transfer\n/],
 ];
 
 module.exports = {
@@ -13,22 +19,21 @@ module.exports = {
     await page.setViewportSize({ width: 390, height: 844 });
     const bar = page.getByRole('navigation', { name: 'Quick navigation' });
 
-    for (const action of ACTIONS) {
+    for (const [action, expected] of ACTIONS) {
       // Not "/": it sends the member back to the remembered page.
       await page.goto(ORIGIN + '/telegram-channels');
       await bar.getByRole('link', { name: 'Posts' }).waitFor({ timeout: 60000 });
       await bar.getByRole('button', { name: 'Add' }).click({ timeout: 60000 });
       await page.getByRole('dialog', { name: 'Add' }).getByRole('link', { name: action, exact: true }).click();
       // A post is written in the editor page, the same one the "new post" button opens.
-      if (action === 'Post') {
+      if (!expected) {
         await page.waitForURL(/\/telegram-posts\/[^/]+\/editor/, { timeout: 60000 });
         await page.locator('[contenteditable="true"], textarea').first().waitFor({ timeout: 60000 });
         continue;
       }
-      const opened = page.locator('[role="dialog"]:not(#v2-create)');
-      await opened.first().waitFor({ timeout: 60000 }).catch(() => { throw new Error('No window for "' + action + '" at ' + page.url()); });
+      const opened = page.locator('[role="dialog"]:not(#v2-create)').first();
+      await eventually(() => opened.innerText({ timeout: 1000 }).catch(() => ''), (text) => expected.test(text), 'the window of "' + action + '"');
       await page.waitForURL((url) => !url.searchParams.has('create-new'));
-      console.log(JSON.stringify({ action, window: (await opened.first().innerText()).split('\n').slice(0, 4).join(' | ') }));
     }
 
     await page.goto(ORIGIN + '/finance');
