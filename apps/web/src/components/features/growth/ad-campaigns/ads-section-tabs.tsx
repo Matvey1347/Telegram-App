@@ -9,6 +9,7 @@ import {
   Repeat2,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { useI18n } from "@/providers/i18n-provider";
@@ -95,6 +96,7 @@ export function useAdsSection(): AdsSection {
 
 export function AdsSectionTabs({ value, trailing }: { value: AdsSection; trailing?: ReactNode }) {
   const { t } = useI18n();
+  const v2 = useIsV2();
   const activeTabRef = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     activeTabRef.current?.scrollIntoView?.({
@@ -102,6 +104,14 @@ export function AdsSectionTabs({ value, trailing }: { value: AdsSection; trailin
       inline: "center",
     });
   }, [value]);
+
+  if (v2) {
+    const current = value === "own-promotion" ? "mutual-promotion" : value;
+    const tabs = ADS_SECTIONS.map((section) => ({
+      id: section.value, label: t(section.labelKey), href: section.href, active: section.value === current,
+    }));
+    return <SectionTabs label={t("navigation.ads")} tabs={tabs} trailing={trailing} />;
+  }
 
   return (
     <div className="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-2">

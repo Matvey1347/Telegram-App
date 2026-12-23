@@ -13,5 +13,7 @@
 .item:active, .create:active { transform: scale(.95); }
 .item:focus-visible, .create:focus-visible { outline: 2px solid var(--color-blue-500); outline-offset: 2px; border-radius: 12px; }
 @keyframes grow { from { transform: scaleX(0); } }
+/* A chat takes the whole phone screen. */
+:global(div:has(> main [data-v2-chat-open])) + .bar { display: none; }
 @media (min-width: 1024px) { .bar { display: none; } }
 @media (prefers-reduced-motion: reduce) { .item, .create { transition: none; } .item[aria-current="page"]::before { animation: none; } }

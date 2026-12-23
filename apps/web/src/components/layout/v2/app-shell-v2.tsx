@@ -152,10 +152,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
             </div>
           </main>
         </div>
-        {/* The inbox keeps its own bottom strip and its full-screen chat. */}
-        {pathname !== "/ad-sales/inbox" && (
-          <BottomBar pathname={pathname} access={access} createOpen={createOpen} onCreate={openCreate} />
-        )}
+        <BottomBar pathname={pathname} access={access} createOpen={createOpen} onCreate={openCreate} />
         <CreateSheet open={createOpen} actions={createActions} onClose={() => setCreateOpen(false)} />
       </div>
     </FinanceDisplayProvider>

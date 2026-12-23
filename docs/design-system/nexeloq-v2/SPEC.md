@@ -97,6 +97,11 @@ and notifications.
 (Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM, AI).
 What the user folded by hand is remembered on the device.
 
+**Section tabs** (`section-tabs.tsx`): the same sub-pages above the content as underlined text
+tabs in one scrolling row, used by Advertising, CRM, Resources, Posts and AI. Those pages keep the
+classic tabs in the classic design (`useIsV2`). In the CRM inbox on phones the tabs sit above
+the list and the bottom bar below it; an open chat hides both.
+
 **Bottom bar (< 1024 px; browser, Telegram, installed app):** Overview, Ads, ＋, Posts, Finance.
 A section the member may not open gives its place to the next allowed one. The bar is hidden
 while a chat is open.
