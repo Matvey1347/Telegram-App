@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { BadGatewayException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
@@ -730,6 +731,25 @@ describe('AI Posting Autopilot channel execution', () => {
       ...[10, 10, 10, 10, 10, 5].map((n) => [n, 'AUTOMATIC', 'run']),
     ]);
     expect(result).toMatchObject({ generated: 55, readyDrafts: 150, errors: [] });
+  });
+
+  it('retries a rate limited slot within minutes and then creates and schedules its post', async () => {
+    const { service, calendar, generator, publication } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2)] });
+    const generated = await generator.generate();
+    generator.generate.mockReset()
+      .mockRejectedValueOnce(new HttpException('AI_BUDGET_RATE_LIMITED', 429))
+      .mockResolvedValueOnce(generated)
+      .mockResolvedValue({ generated: [], failures: [], runId: 'next', version: 1 });
+
+    const limited = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(limited).toMatchObject({ scheduled: 0, topUpPending: true, nextCheckHours: 0.25 });
+
+    const retried = await service.run('workspace', 'channel', 'run-2', 'worker');
+    expect(retried).toMatchObject({ generated: 1, scheduled: 1 });
+    expect(publication.scheduleManagedPost).toHaveBeenCalledWith(
+      'owner', 'channel', 'new', expect.objectContaining({ publicationSlotId: slot(2).slotId }), undefined, false,
+    );
   });
 
   it('keeps ready drafts and reports failures without buying replacement slots in the same run', async () => {
