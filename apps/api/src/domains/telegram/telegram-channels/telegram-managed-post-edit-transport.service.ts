@@ -5,6 +5,7 @@ import {
   TelegramSourceType,
 } from '@prisma/client';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import {
   normalizeTelegramPostButtonRows,
@@ -85,7 +86,7 @@ export class TelegramManagedPostEditTransportService {
       nextMediaItems?: ReturnType<typeof normalizeTelegramPostMediaItems>;
       inPlaceOnly?: boolean;
     },
-    rightsRechecked = false,
+    refused?: { sourceId: string; error: TelegramBotApiError },
   ): Promise<TelegramEditPatch | null> {
     const { workspaceId, channelId, post, channel, nextText } = params;
     const buttonRows = normalizeTelegramPostButtonRows(params.buttonRows);
@@ -121,9 +122,16 @@ export class TelegramManagedPostEditTransportService {
       workspaceId,
       channelId,
     );
+    // The bot Telegram has just refused is not picked again, whatever its
+    // stored rights say: it may still post and yet be unable to edit.
+    const candidates = sources.filter(
+      (item) =>
+        item.sourceType !== TelegramSourceType.BOT ||
+        item.sourceId !== refused?.sourceId,
+    );
     const recordedSource =
       post.sourceId && post.sourceType
-        ? sources.find(
+        ? candidates.find(
             (item) =>
               item.sourceId === post.sourceId &&
               item.sourceType === post.sourceType &&
@@ -145,7 +153,7 @@ export class TelegramManagedPostEditTransportService {
       post.sourceId &&
       post.sourceType === TelegramSourceType.BOT &&
       !recordedSource
-        ? sources
+        ? candidates
             .filter(
               (item) =>
                 item.sourceType === TelegramSourceType.BOT &&
@@ -156,18 +164,19 @@ export class TelegramManagedPostEditTransportService {
         : undefined;
     const source = post.sourceId
       ? (recordedSource ?? otherBot)
-      : (sources.find(
+      : (candidates.find(
           (item) =>
             item.sourceType === TelegramSourceType.MTPROTO &&
             item.permissions.canEditMessages,
         ) ??
-        sources.find(
+        candidates.find(
           (item) =>
             item.sourceType === TelegramSourceType.BOT &&
             (item.permissions.canEditMessages ||
               item.permissions.canPostMessages),
         ));
     if (!source) {
+      if (refused) throw senderEditRefusal(refused.error, false);
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
         'No connected Telegram source has permission to edit this post.',
@@ -578,16 +587,18 @@ export class TelegramManagedPostEditTransportService {
       } else if (isBotEditRefusal(error)) {
         // The stored rights may be stale: ask Telegram, then let the source
         // choice run once more so another bot can take the edit.
-        if (!rightsRechecked)
+        if (!refused)
           await this.telegramChannelAccessService.refreshBotSenderRights(
             workspaceId,
             source.sourceId,
             channel,
           );
         if (updatedCount > 0) throw senderEditRefusal(error, true);
-        if (!rightsRechecked)
-          return this.editManagedPostTextInTelegram(params, true);
-        throw senderEditRefusal(error, false);
+        if (refused) throw senderEditRefusal(error, false);
+        return this.editManagedPostTextInTelegram(params, {
+          sourceId: source.sourceId,
+          error,
+        });
       }
       throw error;
     }

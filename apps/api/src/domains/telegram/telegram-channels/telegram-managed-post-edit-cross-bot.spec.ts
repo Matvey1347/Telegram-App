@@ -306,26 +306,24 @@ describe('the sender is refused while its stored rights are stale', () => {
     );
   });
 
+  it('skips the refused sender that may still post but not edit', async () => {
+    const t = refusedSender([bot('other', rights, 2)]);
+    t.refreshRights.mockResolvedValue(undefined);
+    await expect(t.edit()).resolves.toMatchObject({ sourceId: 'sender' });
+    expect(t.botCall).toHaveBeenLastCalledWith(
+      'token-other',
+      'editMessageText',
+      expect.anything(),
+    );
+  });
+
   it('returns a clear error when no other bot may edit', async () => {
     const t = refusedSender([]);
     await expect(t.edit()).rejects.toMatchObject({
       status: 400,
-      response: expect.objectContaining({
-        code: 'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-      }),
+      response: expect.objectContaining({ code: 'TELEGRAM_POST_EDIT_REFUSED' }),
     });
-  });
-
-  it('retries once and reports the refusal when the rights are intact', async () => {
-    const t = setup([bot('sender', rights, 1)]);
-    t.botCall.mockRejectedValue(refusal());
-    await expect(t.edit()).rejects.toMatchObject({
-      status: 400,
-      response: expect.objectContaining({
-        code: 'TELEGRAM_POST_EDIT_REFUSED',
-      }),
-    });
-    expect(t.botCall).toHaveBeenCalledTimes(2);
+    expect(t.botCall).toHaveBeenCalledTimes(1);
     expect(t.refreshRights).toHaveBeenCalledTimes(1);
   });
 
