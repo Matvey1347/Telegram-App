@@ -64,3 +64,21 @@ export type AgentsOverview = {
   stopped: boolean;
   agents: AgentView[];
 };
+/** What the lead agent offers to do. Nothing happens until the owner presses the button. */
+export type AgentProposal = {
+  type: "RUN" | "PREVIEW" | "ENABLE" | "DISABLE";
+  agentKey: string;
+  agentName: string;
+  /** null: everywhere the agent works. */
+  subjectKey: string | null;
+  subjectTitle: string | null;
+};
+export type AgentMessageView = {
+  id: string;
+  author: "OWNER" | "AGENT";
+  text: string;
+  /** Numbers the answer rests on. */
+  facts: string[];
+  proposal: AgentProposal | null;
+  createdAt: string;
+};

@@ -1209,6 +1209,7 @@ model Workspace {
   agentStates AgentState[]
   agentRuns AgentRun[]
   agentChanges AgentChange[]
+  agentMessages AgentMessage[]
   aiUsageDays AiUsageDaily[]
 
   leadQualifications TelegramLeadQualification[]
@@ -7757,6 +7758,20 @@ model AgentRun {
   changes AgentChange[]
   @@index([workspaceId, agentKey, createdAt])
   @@index([workspaceId, agentKey, subjectKey, createdAt])
+}
+/// A conversation of the owner with an agent. "facts" are the numbers an answer rests on.
+model AgentMessage {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  author String @db.VarChar(8)
+  userId String?
+  text String @db.VarChar(4000)
+  facts Json?
+  proposal Json?
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, createdAt])
 }
 /// A change an agent made by itself: what it was, what it became, why, and how the check ended.
 model AgentChange {

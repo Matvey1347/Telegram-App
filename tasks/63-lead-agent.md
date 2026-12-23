@@ -3,7 +3,7 @@ id: 63
 title: Главный агент: отчёты, план и обсуждение с владельцем
 project: nexeloq
 stage: 3
-status: in_progress
+status: accepting
 order: 150
 depends: [9501, 9502]
 links:

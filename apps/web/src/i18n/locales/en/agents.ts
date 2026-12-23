@@ -36,6 +36,18 @@ const agents = {
   "agents.loading": "Loading agents…",
   "agents.loadError": "Agents could not be loaded.",
   "agents.none": "No agents are available yet.",
+  "agents.chat": "Talk to the agent",
+  "agents.chatEmpty": "Ask about money, channels, advertising or clients, or tell it to start another agent.",
+  "agents.chatPlaceholder": "For example: which channel needs attention?",
+  "agents.chatLabel": "Message",
+  "agents.send": "Send",
+  "agents.chatThinking": "Reading the numbers and thinking…",
+  "agents.chatFailed": "No answer. Your text is kept, try again.",
+  "agents.you": "You",
+  "agents.numbers": "Numbers from the service",
+  "agents.offerEnable": "Switch on",
+  "agents.offerDisable": "Switch off",
+  "agents.everywhere": "everywhere it works",
 } as const;
 
 export default agents;

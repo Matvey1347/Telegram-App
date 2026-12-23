@@ -38,6 +38,18 @@ const agents = {
   "agents.loading": "Загружаем агентов…",
   "agents.loadError": "Не удалось загрузить агентов.",
   "agents.none": "Агентов пока нет.",
+  "agents.chat": "Поговорить с агентом",
+  "agents.chatEmpty": "Спросите про деньги, каналы, рекламу или клиентов либо попросите запустить другого агента.",
+  "agents.chatPlaceholder": "Например: какому каналу нужно внимание?",
+  "agents.chatLabel": "Сообщение",
+  "agents.send": "Отправить",
+  "agents.chatThinking": "Смотрю цифры и думаю…",
+  "agents.chatFailed": "Ответа нет. Текст сохранён, попробуйте ещё раз.",
+  "agents.you": "Вы",
+  "agents.numbers": "Цифры из сервиса",
+  "agents.offerEnable": "Включить",
+  "agents.offerDisable": "Выключить",
+  "agents.everywhere": "везде, где работает",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default agents;

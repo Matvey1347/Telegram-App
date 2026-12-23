@@ -8,12 +8,14 @@ import { formatDateTime } from "@/lib/date-format";
 import { agentsApi } from "@/lib/features/operations/agents-api";
 import { aiDisplayMoney } from "../ai-format";
 import { AgentChanges } from "./agent-changes";
+import { AgentChat } from "./agent-chat";
 import { AgentReports } from "./agent-reports";
 import { useAgentsText } from "./use-agents-text";
 
 export type AgentAct = (start: () => Promise<AgentsOverview>) => void;
 
 export function AgentCard({
+  workspaceId,
   agent,
   stopped,
   canManage,
@@ -22,6 +24,7 @@ export function AgentCard({
   onRefresh,
   act,
 }: {
+  workspaceId: string;
   agent: AgentView;
   stopped: boolean;
   canManage: boolean;
@@ -139,12 +142,18 @@ export function AgentCard({
           </Button>
         </div>
       ) : null}
-      <AgentChanges
-        changes={agent.changes}
-        canManage={canManage}
-        busy={busy}
-        act={act}
-      />
+      {agent.key === "lead" ? (
+        canManage && !stopped ? (
+          <AgentChat workspaceId={workspaceId} busy={busy} act={act} />
+        ) : null
+      ) : (
+        <AgentChanges
+          changes={agent.changes}
+          canManage={canManage}
+          busy={busy}
+          act={act}
+        />
+      )}
       <AgentReports runs={agent.runs} />
     </article>
   );

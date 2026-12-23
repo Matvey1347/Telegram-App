@@ -71,6 +71,7 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
           {data.agents.map((agent) => (
             <AgentCard
               key={agent.key}
+              workspaceId={workspaceId}
               agent={agent}
               stopped={data.stopped}
               canManage={data.canManage}
