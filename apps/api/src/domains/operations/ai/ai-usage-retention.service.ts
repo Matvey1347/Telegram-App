@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { KEPT_RESULT_VERSION } from './ai-settlement.service';
 import { DAY_MS, utcDay } from './ai-usage-read.helpers';
 
 /** Two times the supported 10,000 operations/day workload; one bounded pass. */
@@ -51,6 +52,7 @@ export class AiUsageRetentionService {
         SELECT r."operationDbId" FROM "AiOperationResult" r
         JOIN "AiOperation" o ON o.id=r."operationDbId"
         WHERE o."expiresAt" < ${now}
+          OR (r."version" = ${KEPT_RESULT_VERSION} AND r."createdAt" < ${new Date(now.getTime() - DAY_MS)})
         ORDER BY o."expiresAt", o.id LIMIT ${AI_RETENTION_BATCH_SIZE} FOR UPDATE OF r SKIP LOCKED
       ) DELETE FROM "AiOperationResult" WHERE "operationDbId" IN (SELECT "operationDbId" FROM expired)`);
     return { operations, daily, budgetPeriods };

@@ -119,7 +119,7 @@ export class TelegramAiPostingService {
     const mode = saved?.mode === 'REVIEW' ? 'REVIEW' : 'TEST';
     const retainedKeys = [
       'historyMode', 'historyFrom', 'variedLength', 'emojiPolicy', 'ending',
-      'hashtags', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
+      'hashtags', 'singleSourceFooter', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
       'channelAvatarWatermarkSize', 'channelAvatarWatermarkOpacity', 'channelAvatarWatermarkGlass', 'channelAvatarWatermarkLook',
       'channelAvatarWatermarkX', 'channelAvatarWatermarkY', 'style', 'visualStyle', 'visualVariety', 'sphereWeights',
@@ -294,7 +294,7 @@ export class TelegramAiPostingService {
     const supportedFields = new Set([
       'autopilotStockTarget', 'autopilotCoverageDays',
       'audience', 'topic', 'language', 'historyMode', 'historyFrom',
-      'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
+      'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'singleSourceFooter', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
       'spheres', 'rubrics', 'lengths', 'style', 'visualStyle', 'visualVariety', 'sphereWeights',
     ]);
@@ -438,6 +438,7 @@ export class TelegramAiPostingService {
       historyMode: configuration.historyMode,
       historyFrom: typeof configuration.historyFrom === 'string' ? configuration.historyFrom : '',
       variedLength: configuration.variedLength !== false,
+      singleSourceFooter: configuration.singleSourceFooter === true,
       emojiPolicy: configuration.emojiPolicy === 'start' || configuration.emojiPolicy === 'end' ? configuration.emojiPolicy : 'contextual',
       ending: typeof configuration.ending === 'string' ? configuration.ending.slice(0, 4000) : '',
       hashtags: configuration.hashtags,

@@ -167,6 +167,8 @@ export type TelegramAiPostingImageSearch = {
 };
 
 export type TelegramAiPostingOperationContext = {
+  /** 'chatgpt': done on the subscription, the cost is an API-tariff equivalent. */
+  provider?: string;
   cachedInputTokens?: number | null;
   mediaStep?: TelegramAiPostingMediaStep;
   textStep?: 'SHORTEN';
