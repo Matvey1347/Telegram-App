@@ -209,17 +209,22 @@ export class TelegramAiPostingAutopilotService {
             where: { id: row.id, autopilotLeaseOwner: owner },
             data: { autopilotLeaseOwner: null, autopilotLeaseExpiresAt: null },
           });
-          // The summary lands first: a report may attach this run only once it is stored.
-          await this.prisma.telegramAiPostingAutopilotRun.update({
-            where: { id: run.id },
-            data: {
-              status: 'STOPPED',
-              currentStage: 'STOPPED',
-              completedAt: new Date(),
-              summary: result,
-            },
+          // One transaction: the report never sees a held stage without the stored summary.
+          await this.prisma.$transaction(async (tx) => {
+            await tx.telegramAiPostingAutopilotRun.update({
+              where: { id: run.id },
+              data: {
+                status: 'STOPPED',
+                currentStage: 'STOPPED',
+                completedAt: new Date(),
+                summary: result,
+              },
+            });
+            await tx.telegramAiPostingAutopilotStage.updateMany({
+              where: { runId: run.id, stage: REPORT_STAGE },
+              data: { status: 'DEFERRED' },
+            });
           });
-          await this.holdStoppedReport(run.id);
           return;
         }
         const releaseWhere = {
@@ -377,13 +382,6 @@ export class TelegramAiPostingAutopilotService {
     return totals;
   }
 
-  private skipReport(runId: string) {
-    return this.prisma.telegramAiPostingAutopilotStage.updateMany({
-      where: { runId, stage: REPORT_STAGE },
-      data: { status: 'SKIPPED' },
-    });
-  }
-
   /**
    * A stopped run keeps its saved drafts and costs: its report waits (DEFERRED)
    * until the next run of the set attaches it to one report.
@@ -394,6 +392,14 @@ export class TelegramAiPostingAutopilotService {
       data: { status: 'DEFERRED' },
     });
   }
+
+  private skipReport(runId: string) {
+    return this.prisma.telegramAiPostingAutopilotStage.updateMany({
+      where: { runId, stage: REPORT_STAGE },
+      data: { status: 'SKIPPED' },
+    });
+  }
+
 
   private async processChannel(workspaceId: string, channelId: string, runId: string, leaseOwner: string) {
     const contextId = ContextIdFactory.create();
