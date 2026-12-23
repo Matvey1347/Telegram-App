@@ -22,6 +22,7 @@ import { TelegramChannelsSupportService } from './telegram-channels-support.serv
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
+import { verifyMissingNativeDraft } from './telegram-managed-post-missing-draft';
 import {
   nonBatchPost,
   liveVpPlacementGuard,
@@ -463,9 +464,22 @@ export class TelegramManagedPostMoveService {
         'Telegram may already hold this post. Verify it in Telegram first (verify-telegram-id), then retry. The post and its send evidence were kept.',
       );
     }
+    // A native schedule Telegram no longer holds has nothing to cancel: confirm
+    // the absence from fresh queue and history reads, then drop the local row.
+    const confirmedMissing =
+      !options?.rollback &&
+      post.status === 'SCHEDULED' &&
+      post.scheduleMode === 'TELEGRAM_NATIVE' &&
+      post.telegramRemoteStatus === 'MISSING';
     const deleteWhere = options?.rollback
       ? await this.rollbackDeletionWhere(post)
-      : { status: post.status };
+      : confirmedMissing
+        ? {
+            status: post.status,
+            telegramRemoteStatus: 'MISSING' as const,
+            updatedAt: post.updatedAt,
+          }
+        : { status: post.status };
     // A rollback has just removed its copy from Telegram.
     const effective = {
       ...post,
@@ -478,7 +492,13 @@ export class TelegramManagedPostMoveService {
     const refusal = vpRefusal(effective);
     if (refusal) throw new ConflictException(refusal);
     let deleteClaim: string | undefined;
-    if (deleteWhere.status === 'SCHEDULED') {
+    if (confirmedMissing) {
+      await verifyMissingNativeDraft(
+        post,
+        this.telegramChannelAccessService,
+        this.mtprotoClient,
+      );
+    } else if (deleteWhere.status === 'SCHEDULED') {
       try {
         deleteClaim =
           await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
