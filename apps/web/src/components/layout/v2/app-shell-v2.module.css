@@ -63,8 +63,6 @@
 
 .collapseButton, .createButton { display: none; }
 @media (max-width: 1023px) { .shell :global([data-floating-chats]) { bottom: calc(var(--v2-bar) + 1rem + env(safe-area-inset-bottom)); } }
-/* The inbox keeps its own strip of CRM sections: it stands on the bottom bar, not under it. */
-@media (max-width: 1023px) { .shell :global([data-crm-inbox-navigation]) { bottom: calc(var(--v2-bar) + env(safe-area-inset-bottom)); padding-bottom: 0; } }
 @media (max-width: 1023px) { .tools .desktopOnly { display: none; } }
 @media (max-width: 370px) { .header .brand > span > span { display: none; } }
 

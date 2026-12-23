@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/app-shell";
+import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
 import { PageHeader } from "@/components/ui/primitives";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
@@ -34,6 +35,7 @@ export function AiSection({
   children: (context: AiSectionContext) => ReactNode;
 }) {
   const t = useAiText();
+  const v2 = useIsV2();
   const me = useQuery({
     queryKey: authKeys.me(),
     queryFn: authApi.me,
@@ -55,7 +57,13 @@ export function AiSection({
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {v2 ? (
+              <SectionTabs
+                label={t("AI sections")}
+                tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.label), href: tab.href, active: tab.id === active }))}
+                trailing={trailing?.(context)}
+              />
+            ) : <div className="flex flex-wrap items-center justify-between gap-2">
               <nav
                 aria-label={t("AI sections")}
                 className="flex flex-wrap gap-2"
@@ -76,7 +84,7 @@ export function AiSection({
                 ))}
               </nav>
               {trailing?.(context)}
-            </div>
+            </div>}
             {children(context)}
           </>
         )}
