@@ -149,15 +149,14 @@ export class TelegramOverduePostAlertService {
         select: { scheduledAt: true },
       }),
       // Claimed posts, a failed report included: which one is reportable
-      // first depends on both times, so the claim order alone cannot pick it.
+      // first depends on both times, so no capped order can pick it. Parked
+      // claims end outside the window, so only posts being delivered are read.
       this.prisma.telegramManagedPost.findMany({
         where: {
           ...unconfirmedWhere(now, false),
           deliveryClaimExpiresAt: { gt: now, lte: horizonEnd },
           OR: [...unreported, { overdueAlert: { sentAt: null } }],
         },
-        orderBy: { deliveryClaimExpiresAt: 'asc' },
-        take: BATCH,
         select: {
           scheduledAt: true,
           deliveryClaimExpiresAt: true,

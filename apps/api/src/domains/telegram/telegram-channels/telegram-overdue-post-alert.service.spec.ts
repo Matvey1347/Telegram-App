@@ -56,9 +56,10 @@ function setup(posts: Row[], sendResult: any = { status: 'SENT' }) {
   const sends: string[] = [];
   const prisma = {
     telegramManagedPost: {
-      findMany: jest.fn(async ({ where }: Row) =>
+      findMany: jest.fn(async ({ where, take }: Row) =>
         posts
           .filter((p) => matches(p, where, alerts))
+          .slice(0, take)
           .map((p) => ({
             ...p,
             telegramChannel: { title: p.channel.title },
@@ -273,6 +274,22 @@ describe('TelegramOverduePostAlertService', () => {
     const { service } = setup([
       post({ scheduledAt: at(60), deliveryClaimExpiresAt: at(1) }),
       post({ id: 'p2', deliveryClaimExpiresAt: at(2) }),
+    ]);
+    expect(await service.nextDueAt(now)).toEqual(at(2));
+  });
+
+  it('nextDueAt looks at every claimed post, however many there are', async () => {
+    const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const early = Array.from({ length: 50 }, (_, index) =>
+      post({
+        id: `f${index}`,
+        scheduledAt: at(60),
+        deliveryClaimExpiresAt: at(1),
+      }),
+    );
+    const { service } = setup([
+      ...early,
+      post({ deliveryClaimExpiresAt: at(2) }),
     ]);
     expect(await service.nextDueAt(now)).toEqual(at(2));
   });
