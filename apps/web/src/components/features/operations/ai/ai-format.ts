@@ -4,20 +4,19 @@ export function aiMoney(value: string | null): string {
   if (value === null) return "Unknown";
   const [whole, fraction = ""] = value.split(".");
   const decimals = fraction.replace(/0+$/, "");
-  return `$${whole}${decimals ? `.${decimals}` : ".00"}`;
+  return `$${whole}${decimals ? `.${decimals}` : ""}`;
 }
-/** Six decimal display precision; full exact values remain available in telemetry. */
+/** Rounded to cents for reading; exact values stay in the ledger. */
 export function aiDisplayMoney(value: string | null): string {
   if (value === null) return "Unknown";
   const [whole, fraction = ""] = value.split(".");
-  if (fraction.length <= 6) return aiMoney(value);
-  const units =
-    BigInt(whole) * BigInt(1_000_000) +
-    BigInt(fraction.slice(0, 6).padEnd(6, "0")) +
-    (fraction[6] >= "5" ? BigInt(1) : BigInt(0));
-  if (units === BigInt(0) && /[1-9]/.test(value)) return "<$0.000001";
+  const cents =
+    BigInt(whole) * BigInt(100) +
+    BigInt(fraction.slice(0, 2).padEnd(2, "0")) +
+    (fraction[2] >= "5" ? BigInt(1) : BigInt(0));
+  if (cents === BigInt(0) && /[1-9]/.test(value)) return "<$0.01";
   return aiMoney(
-    `${units / BigInt(1_000_000)}.${String(units % BigInt(1_000_000)).padStart(6, "0")}`,
+    `${cents / BigInt(100)}.${String(cents % BigInt(100)).padStart(2, "0")}`,
   );
 }
 export function aiCost(
@@ -30,9 +29,6 @@ export function aiCost(
 }
 export function aiNumber(value: string | number) {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-}
-export function aiCategory(value: string) {
-  return value.toLowerCase().replaceAll("_", " ");
 }
 export function aiPermissions(access?: {
   isOwner: boolean;

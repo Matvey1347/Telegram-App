@@ -1,13 +1,7 @@
 import type {
   AiApiKeyKind,
-  AiCategory,
-  AiCategoryConfigurationPatch,
   AiConfiguration,
-  AiOperationsPage,
-  AiOperationsFilter,
-  AiOperationView,
   AiProviderConnections,
-  AiReconciliationInput,
   AiSubscriptionLogin,
   AiSubscriptionSettings,
   AiUsageDashboard,
@@ -23,6 +17,7 @@ const inWorkspace = (workspaceId: string) => ({
   ...silentFeedbackConfig,
   headers: { "X-Workspace-Id": workspaceId },
 });
+
 const connectionsUrl = "/operations/ai/connections";
 export const aiConnectionsApi = {
   list: async (workspaceId: string) =>
@@ -54,32 +49,17 @@ export const aiSubscriptionApi = {
 };
 
 export const aiApi = {
-  configuration: async () =>
-    (await api.get<AiConfiguration>("/operations/ai/config")).data,
-  updateWorkspace: async (body: AiWorkspaceConfigurationPatch) =>
-    (await api.patch<AiConfiguration>("/operations/ai/config", body)).data,
-  updateCategory: async (
-    category: AiCategory,
-    body: AiCategoryConfigurationPatch,
+  configuration: async (workspaceId: string) =>
+    (
+      await api.get<AiConfiguration>("/operations/ai/config", inWorkspace(workspaceId))
+    ).data,
+  updateWorkspace: async (
+    workspaceId: string,
+    body: AiWorkspaceConfigurationPatch,
   ) =>
     (
-      await api.patch<AiConfiguration>(
-        `/operations/ai/categories/${category}`,
-        body,
-      )
+      await api.patch<AiConfiguration>("/operations/ai/config", body, inWorkspace(workspaceId))
     ).data,
   usage: async (params: AiUsageFilter) =>
     (await api.get<AiUsageDashboard>("/operations/ai/usage", { params })).data,
-  operations: async (
-    params: AiOperationsFilter & { cursor?: string; limit?: number },
-  ) =>
-    (await api.get<AiOperationsPage>("/operations/ai/operations", { params }))
-      .data,
-  reconcile: async (id: string, body: AiReconciliationInput) =>
-    (
-      await api.post<AiOperationView>(
-        `/operations/ai/operations/${encodeURIComponent(id)}/reconcile`,
-        body,
-      )
-    ).data,
 };

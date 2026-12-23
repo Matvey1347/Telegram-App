@@ -227,9 +227,10 @@ Tokens live in `components/chat/telegram-chat-colors.module.css` (`--chat-wallpa
 
 ### AI section (`/ai`)
 
-`features/operations/ai/ai-section.tsx` is the shared shell of the AI section: page header, a link sub-nav (Spending `/ai/usage`, Limits `/ai/limits`, Agents `/ai/agents`, Settings `/ai/settings` with the OpenAI key and the ChatGPT subscription; active tab has `aria-current="page"`) and the access gate. Each sub-tab is its own route; `/ai` and the retired `/settings/ai-usage` redirect to `/ai/usage`. A manage-only user is sent from Spending to Limits. Add new AI screens as a tab here, not as a new sidebar item.
+`features/operations/ai/ai-section.tsx` is the shared shell of the AI section: page header, a link sub-nav (Spending `/ai/usage`, Agents `/ai/agents`, Settings `/ai/settings` with the OpenAI key and the ChatGPT subscription; active tab has `aria-current="page"`) and the access gate. Each sub-tab is its own route; `/ai` and the retired `/ai/limits` and `/settings/ai-usage` redirect to `/ai/usage`. Spending shows the current month by default, three totals, the single monthly limit and spend by product and channel; a manage-only user sees just the limit. Add new AI screens as a tab here, not as a new sidebar item.
 
-### `CollapsiblePanel`
+### `FilterButton`, `FilterSurface`
 
-- Import: `@/components/ui/collapsible-panel`
-- Collapsed-by-default disclosure (`aria-expanded`) with an optional count badge; children stay mounted so drafts survive toggling. Used by AI Spending filters ("Фильтры" with the number of applied filters). Prefer it for dense filter blocks so metrics and tables show first.
+- Import: `@/components/ui/filter-presentation` with `useFilterPresentation`
+- A "Filters" button beside the tabs; the panel opens below them on desktop and as a modal on mobile. Used by ad campaigns and AI Spending. The page owns the filter values and the desktop open state.
+
