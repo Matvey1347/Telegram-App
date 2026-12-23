@@ -3,7 +3,7 @@ id: 9325
 title: Общий компонент DraftModalScaffold (UI-5)
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 10510
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -24,3 +24,5 @@ estimate: 2
 
 Семантика двух мест совпала: `components/ui/draft-modal-scaffold.tsx` (Modal + picker) применён в обоих.
 Сессия черновиков (`useWorkspaceModalDrafts`) остаётся у фичи; DOM и тексты не менялись.
+
+Дымовая проверка прода 2026-12-23: health api, www и groshly — 723adac90, содержит мерж #1571 (01c9e0773); приложение открывается (200). Данные на проде не создавались.
