@@ -3,7 +3,7 @@ id: 9503
 title: "Подвкладка «Агенты»: состояние, отчёты, изменения, запуск и остановка"
 project: nexeloq
 stage: 3
-status: in_progress
+status: accepting
 order: 122
 depends: [9501, 9502]
 links: повтор задачи 9441, #1785
