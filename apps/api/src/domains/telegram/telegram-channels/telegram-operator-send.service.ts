@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { WorkspaceRole } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { describeSendFailure } from '@api/telegram/shared/bot/telegram-bot-send-failure';
 import { telegramOperationSignal } from '@api/telegram/shared/mtproto/telegram-operation-signal';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -21,6 +22,8 @@ function botMessageIds(result: unknown) {
 
 @Injectable()
 export class TelegramOperatorSendService {
+  private readonly logger = new Logger(TelegramOperatorSendService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspace: WorkspaceService,
@@ -129,7 +132,8 @@ export class TelegramOperatorSendService {
       if (input.kind === 'mtproto') return ids;
       const messages = ids.map((id) => ({ message_id: Number(id) }));
       return input.kind === 'sendMediaGroup' ? messages : messages[0];
-    } catch {
+    } catch (error) {
+      this.logger.warn(`Telegram send outcome unknown post=${post.id} ${describeSendFailure(error)}`);
       await this.prisma.telegramManagedPostSendOperation.updateMany({
         where: { id: operation.id, relayStartedAt, status: 'STARTED' },
         data: { status: 'UNKNOWN' },
