@@ -154,6 +154,32 @@ describe('TelegramAiPostingSourceService', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps new evidence in the source context alongside an extensive published archive', async () => {
+    const { service, prisma } = make();
+    prisma.telegramPost.findMany.mockResolvedValue(Array.from({ length: 150 }, (_, index) => ({
+      text: `Published article ${index}`, postDate: new Date('2026-10-10'), imageUrls: [],
+    })));
+    jest.spyOn(service as any, 'fetchPublic').mockResolvedValue(Buffer.from('<article>Fresh verified case.</article>'));
+    const result = await service.collect({
+      workspaceId: 'w', channelId: 'c',
+      config: { historyMode: 'all', sources: [{ id: 'news', type: 'website', value: 'https://company.example/news/case', enabled: true, useImages: false }] },
+    });
+    expect(result.sourceContexts[0]).toContain('Fresh verified case.');
+    expect(result.history[0].text).toBe('Published article 0');
+  });
+
+  it.each(['PUBLIC', 'PRIVATE'])('exposes an archive permalink only for a public channel (%s)', async (accessMode) => {
+    const { service, prisma } = make();
+    prisma.telegramChannel.findFirstOrThrow.mockResolvedValue({
+      title: 'Target channel', username: 'test_channel', accessMode,
+    });
+    prisma.telegramPost.findMany.mockResolvedValue([
+      { text: 'Previous article', telegramMessageId: '42', postDate: new Date('2026-10-10'), imageUrls: [] },
+    ]);
+    const result = await service.collect({ workspaceId: 'w', channelId: 'c', config: { historyMode: 'all' } });
+    expect(result.history[0].publicPostUrl).toBe(accessMode === 'PUBLIC' ? 'https://t.me/test_channel/42' : undefined);
+  });
+
   it('distinguishes a reachable empty feed from an unavailable one', async () => {
     const { service } = make();
     jest

@@ -1,10 +1,10 @@
 ---
-id: 9509
+id: 9521
 title: "ВП «Свои каналы»: выбранная в календаре дата игнорируется"
 project: nexeloq
 stage: 1
 status: accepting
-order: 9509
+order: 9493
 depends: []
 links: issue #1774; найдено при прод-проверке задачи 269
 origin: agent

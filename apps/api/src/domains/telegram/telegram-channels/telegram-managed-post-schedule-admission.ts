@@ -230,7 +230,11 @@ export async function admitManagedPostSchedule(
       workspaceId: post.workspaceId,
       telegramChannelId: post.telegramChannelId,
       scheduledAt: { gte: scheduledAt, lt: new Date(second + 1_000) },
-      status: { in: ['SCHEDULED', 'PUBLISHING'] },
+      OR: [
+        { status: { in: ['SCHEDULED', 'PUBLISHING'] } },
+        // A pending retry will still publish this post.
+        { status: 'FAILED', deliveryNextAttemptAt: { not: null } },
+      ],
     },
     select: {
       ...contentFields,
