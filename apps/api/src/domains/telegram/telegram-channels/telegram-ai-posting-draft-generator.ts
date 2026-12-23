@@ -21,6 +21,7 @@ import {
   parseTelegramAiPostingDraft,
   parseTelegramAiPostingJson,
 } from './telegram-ai-posting-json';
+import { formatTelegramAiPostingVote } from './telegram-ai-posting-vote-format';
 import { telegramAiPostingLanguageName } from './telegram-ai-posting-language';
 import { telegramAiPostingMediaPreferences, type TelegramAiPostingMediaRunState } from './telegram-ai-posting-media-preferences';
 import {
@@ -407,7 +408,8 @@ export async function generateTelegramAiPostingDraft(
     }
     const title = authoredPublicationText(value.title, false) || input.topic;
     const articleTitle = boldHeading && !plainReactions ? title : undefined;
-    const renderCaption = (text: string) => {
+    const renderCaption = (source: string) => {
+      const text = requiresEmojiVote ? formatTelegramAiPostingVote(source, true) : source;
       if (plainReactions) return renderTelegramAiPostingText(text, renderConfig);
       return postcardProfile === 'loved'
         ? renderTelegramAiPostingText(lovedPostcardCaption(text, sphere?.emoji), renderConfig)
