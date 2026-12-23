@@ -205,7 +205,8 @@ describe('TelegramAiPostingService', () => {
     },
   );
 
-  it.each(['yesterday', '2026-12-23', 5, '2999-01-01T00:00:00.000Z'])(
+  // Even a few seconds ahead would let drafts generated meanwhile slip past the cut-off.
+  it.each(['yesterday', '2026-12-23', 5, new Date(Date.now() + 30_000).toISOString()])(
     'rejects the autopilot draft cut-off %p before saving',
     async (autopilotDraftsSince) => {
       prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
