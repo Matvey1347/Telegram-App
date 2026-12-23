@@ -223,8 +223,8 @@ export class AiModelRegistry {
             : 1000,
       timeoutMs: agent ? 60000 : 30000,
       concurrencyLimit: 2,
-      dailyBudget: agent ? '2' : null,
-      monthlyBudget: agent ? '10' : null,
+      dailyBudget: null,
+      monthlyBudget: null,
       maxRequestCost: null,
       schemaId: this.schema(category).id,
       promptVersion: category.startsWith('TELEGRAM_POSTING_')
