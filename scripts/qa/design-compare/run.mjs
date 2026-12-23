@@ -33,9 +33,12 @@ const cache = join(tmpdir(), 'nexeloq-design-compare');
 const out = resolve(options.out ?? join(cache, 'shots', new Date().toISOString().replace(/[:.]/g, '-')));
 assertOutsideRepo(out, root);
 const apiPort = guard.e2eApiPort();
-// The API allows exactly these two web origins (CORS), so both builds run side by side.
+// The API allows exactly these two web origins (CORS), so both builds run side by side,
+// each against the API of its own commit.
 const PORTS = { main: 3000, branch: 3001 };
-const apiUrl = 'http://localhost:' + apiPort + '/api';
+const API_PORTS = { main: apiPort + 1, branch: apiPort };
+const apiUrls = Object.fromEntries(Object.entries(API_PORTS).map(([side, port]) => [side, 'http://localhost:' + port + '/api']));
+const buildEnv = { DATABASE_URL: databaseUrl, NODE_OPTIONS: '--max-old-space-size=4096' };
 
 /** Quiet unless it fails: the API type check can run out of memory without failing the build. */
 const run = (cwd, args, env = {}) => {
@@ -45,65 +48,74 @@ const run = (cwd, args, env = {}) => {
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 const log = (message) => console.log(message);
 
+function build(dir, side) {
+  // `install` runs the postinstall that builds packages/shared.
+  run(dir, ['install', '--frozen-lockfile', '--prefer-offline']);
+  run(dir, ['db:generate'], buildEnv);
+  run(dir, ['--filter', 'api', 'build'], buildEnv);
+  run(dir, ['--filter', 'web', 'build'], { NEXT_PUBLIC_API_URL: apiUrls[side] });
+}
+
 /** A detached checkout of the base commit, kept in the temp folder and reused while the commit stays. */
 function baseCheckout() {
   const sha = git('rev-parse', options.base + '^{commit}');
   const dir = join(cache, 'base-' + sha.slice(0, 12));
-  const ready = join(dir, '.built-' + apiPort);
+  const ready = join(dir, '.built-api-web-' + API_PORTS.main);
   if (!existsSync(ready)) {
     log('Building ' + options.base + ' (' + sha.slice(0, 9) + ')…');
     if (!existsSync(dir)) { git('worktree', 'prune'); git('worktree', 'add', '--detach', dir, sha); }
-    run(dir, ['install', '--frozen-lockfile', '--prefer-offline']);
-    run(dir, ['--filter', 'web', 'build'], { NEXT_PUBLIC_API_URL: apiUrl });
+    build(dir, 'main');
     writeFileSync(ready, sha);
   }
   return dir;
 }
 
 async function main() {
-  for (const port of [apiPort, ...Object.values(PORTS)]) await assertFree(port);
+  for (const port of [...Object.values(API_PORTS), ...Object.values(PORTS)]) await assertFree(port);
   const base = baseCheckout();
   if (!options['skip-build']) {
     log('Building this branch…');
-    // Runs the postinstall that builds packages/shared, as for the base checkout.
-    run(root, ['install', '--frozen-lockfile', '--prefer-offline']);
-    run(root, ['db:generate'], { DATABASE_URL: databaseUrl });
-    run(root, ['--filter', 'api', 'build'], { DATABASE_URL: databaseUrl, NODE_OPTIONS: '--max-old-space-size=4096' });
-    run(root, ['--filter', 'web', 'build'], { NEXT_PUBLIC_API_URL: apiUrl });
+    build(root, 'branch');
   }
   const dirs = { main: base, branch: root };
-  for (const dir of Object.values(dirs)) guard.assertWebBuiltForApi(join(dir, 'apps/web'), apiPort);
+  for (const [side, dir] of Object.entries(dirs)) guard.assertWebBuiltForApi(join(dir, 'apps/web'), API_PORTS[side]);
   run(root, ['db:deploy:safe'], { DATABASE_URL: databaseUrl });
 
   const hosts = createHosts();
+  // Shared secrets: one session cookie works on both APIs.
+  const secrets = { JWT_SECRET: randomBytes(24).toString('hex'), BOT_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64') };
   let fixtures;
   try {
-    const api = hosts.start('api', process.execPath, [join(root, 'apps/api/dist/main.js')], {
-      // Isolated cwd so no repository env file can leak other credentials in.
-      cwd: mkdtempSync(join(tmpdir(), 'e2e-api-')),
-      env: {
-        PATH: process.env.PATH, NODE_ENV: 'test', PORT: String(apiPort), DATABASE_URL: databaseUrl,
-        FRONTEND_URL: 'http://localhost:' + PORTS.main,
-        JWT_SECRET: randomBytes(24).toString('hex'), BOT_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-      },
-    });
+    const apis = {};
     const webs = {};
     for (const [side, dir] of Object.entries(dirs)) {
+      apis[side] = hosts.start(side + ' api', process.execPath, [join(dir, 'apps/api/dist/main.js')], {
+        // Isolated cwd so no repository env file can leak other credentials in.
+        cwd: mkdtempSync(join(tmpdir(), 'e2e-api-')),
+        env: {
+          PATH: process.env.PATH, NODE_ENV: 'test', PORT: String(API_PORTS[side]), DATABASE_URL: databaseUrl,
+          FRONTEND_URL: 'http://localhost:' + PORTS[side], ...secrets,
+        },
+      });
       const cwd = join(dir, 'apps/web');
-      webs[side] = hosts.start(side, process.execPath, [join(cwd, 'node_modules/next/dist/bin/next'), 'start', '-p', String(PORTS[side])], {
-        cwd, env: { PATH: process.env.PATH, NEXT_PUBLIC_API_URL: apiUrl, NEXT_TELEMETRY_DISABLED: '1' },
+      webs[side] = hosts.start(side + ' web', process.execPath, [join(cwd, 'node_modules/next/dist/bin/next'), 'start', '-p', String(PORTS[side])], {
+        cwd, env: { PATH: process.env.PATH, NEXT_PUBLIC_API_URL: apiUrls[side], NEXT_TELEMETRY_DISABLED: '1' },
       });
     }
-    await hosts.waitFor(apiUrl + '/health', 'API');
-    for (const side of Object.keys(dirs)) await hosts.waitFor('http://localhost:' + PORTS[side], side);
+    for (const side of Object.keys(dirs)) {
+      await hosts.waitFor(apiUrls[side] + '/health', side + ' API');
+      await hosts.waitFor('http://localhost:' + PORTS[side], side + ' web');
+    }
     // The guard knows one web and one extra host: the branch web takes the second slot.
     Object.assign(process.env, {
-      E2E_API_PORT: String(apiPort), E2E_API_PID: String(api.pid),
+      E2E_API_PORT: String(apiPort), E2E_API_PID: String(apis.branch.pid),
       E2E_WEB_PORT: String(PORTS.main), E2E_WEB_PID: String(webs.main.pid),
       E2E_GROSHLY_PORT: String(PORTS.branch), E2E_GROSHLY_PID: String(webs.branch.pid),
     });
     process.chdir(root);
     const origins = await guard.waitForVerifiedOrigins();
+    guard.assertOwnedApi({ E2E_API_PORT: String(API_PORTS.main), E2E_API_PID: String(apis.main.pid) });
+    origins.add(new URL(apiUrls.main).origin);
     fixtures = await require('./lib/fixtures.cjs').openFixtures();
     return await shoot(fixtures, origins);
   } finally {
@@ -132,7 +144,7 @@ async function shoot(fixtures, origins) {
         await context.addInitScript((id) => localStorage.setItem('selected-workspace-id', id), fixtures.workspaceId);
       }
       if (appearance) await context.addCookies([{ name: 'nexeloq-appearance', value: appearance, url: origin }]);
-      await guard.guardBrowserContext(context, { origins, apiOrigin: new URL(apiUrl).origin, blocked: [] });
+      await guard.guardBrowserContext(context, { origins, apiOrigin: new URL(apiUrls[side]).origin, blocked: [] });
       const tab = await context.newPage();
       // Both sides see the same "now", so dates and relative times cannot differ.
       await tab.clock.setFixedTime(now);

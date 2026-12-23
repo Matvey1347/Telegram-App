@@ -28,7 +28,9 @@ const channelPages = [
 const recordPages = [
   ['/telegram-channel-networks/{network}', '/telegram-channel-networks/[id]'],
   ['/telegram-bots/{bot}/finance', '/telegram-bots/[botId]/finance'],
-  ['/telegram-bots/{bot}/finance/users', '/telegram-bots/[botId]/finance/[section]'],
+  ...['overview', 'ads', 'monetization', 'users', 'integrations'].map((section) => [
+    '/telegram-bots/{bot}/finance/' + section, '/telegram-bots/[botId]/finance/[section]',
+  ]),
   ['/ad-campaigns/{campaign}', '/ad-campaigns/[id]'],
   ['/ad-sales/campaigns/{sale}', '/ad-sales/campaigns/[saleId]'],
   ['/ad-sales/clients/{contact}', '/ad-sales/clients/[contactId]'],

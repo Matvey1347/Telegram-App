@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -98,4 +98,12 @@ test('idle wait ignores the live event stream but not ordinary requests', async 
 test('a page that never stops changing is an error, not a picture to compare', async () => {
   let taken = 0;
   await assert.rejects(settle(async () => png(2, 2, [[taken++ % 2, 0]]), { delayMs: 0, attempts: 4 }), /did not stop changing/);
+});
+
+test('every section of a bot finance admin is compared', () => {
+  const source = readFileSync(join(root, 'apps/web/src/components/features/telegram/telegram-bots/finance/finance-bot-admin-routes.ts'), 'utf8');
+  const sections = [...source.match(/financeBotSections = \[([^\]]*)\]/)[1].matchAll(/"([a-z]+)"/g)].map((match) => match[1]);
+  assert.ok(sections.length);
+  const paths = PAGES.map((page) => page.path);
+  assert.deepEqual(sections.filter((section) => !paths.includes('/telegram-bots/{bot}/finance/' + section)), []);
 });
