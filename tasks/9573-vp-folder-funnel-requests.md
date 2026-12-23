@@ -3,7 +3,7 @@ id: 9573
 title: Статистика ВП-папок — воронка считает только ожидающие заявки
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 86
 depends: [9543]
 links:
@@ -23,3 +23,5 @@ estimate: 1
 
 Приёмка на проде (workspace Test): у участника ВП-папки с одобренными и ожидающими заявками плитка
 «Requests» = ожидающие + одобренные за окно, «% of requests» <= 100%, цена заявки = расход / Requests.
+
+Дымовая проверка прода 2026-12-23: API (2c839f47) и web (f3c6c548) health содержат коммит PR #1916, www.nexeloq.com открывается (200). Groshly PR не затрагивает.
