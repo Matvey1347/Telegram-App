@@ -3,7 +3,7 @@ id: 9496
 title: "Подписка ChatGPT: повтор запроса и остановка генерации без лишней оплаты"
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9496
 depends: [9492, 9493]
 links: ""
@@ -23,3 +23,5 @@ estimate: 1
 Приёмка: регрессии в `ai-ledger.spec.ts`.
 
 Реализовано в #1818 (влит в main, коммит 19c51b40c). Регрессии `ai-ledger.spec.ts`: 46/46 зелёные на main.
+
+Дымовая проверка прода 2026-12-23: api, web и groshly отдают SHA 62e1fb906, он содержит 19c51b40c; приложения открываются (200). Тестовые данные не создавались.
