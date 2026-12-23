@@ -81,7 +81,9 @@ transaction of a successful schedule: a refused request changes neither. The
 slot is claimed in the same admission. An advertising or VP post is refused only
 for a post at that exact instant (in a content slot: another protected post) or
 for another slot request still in flight, never for a busy lock, an admission
-without a slot or a post elsewhere within the second.
+without a slot or a post elsewhere within the second. All claims of one
+instant share one lock. Advertising priority stays: a content post already
+stored in a content slot does not refuse a later advertising or VP post.
 
 Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up

@@ -138,18 +138,18 @@ async function assertManagedPostPublicationSlotVacant(
   }
 }
 
+/** Every claim of a channel's instant takes this one lock. */
+function slotClaimKey(workspaceId: string, channelId: string, second: number) {
+  return JSON.stringify(['bot-content-slot', workspaceId, channelId, second]);
+}
+
 export async function claimContentPublicationSlot(
   tx: Prisma.TransactionClient,
   occurrence: Occurrence,
 ) {
   const { workspaceId, channelId, postId, scheduledAt, exactSlot } = occurrence;
   const second = Math.floor(+scheduledAt / 1000) * 1000;
-  const key = JSON.stringify([
-    'bot-content-slot',
-    workspaceId,
-    channelId,
-    second,
-  ]);
+  const key = slotClaimKey(workspaceId, channelId, second);
   // Both transports share this transaction lock. Native scheduling
   // commits its existing admission row before sending to Telegram.
   const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
@@ -203,12 +203,7 @@ export async function claimProtectedPublicationSlot(
   contentSlot: boolean,
 ) {
   const second = Math.floor(+scheduledAt / 1000) * 1000;
-  const key = JSON.stringify([
-    contentSlot ? 'protected-content-slot' : 'bot-content-slot',
-    workspaceId,
-    channelId,
-    second,
-  ]);
+  const key = slotClaimKey(workspaceId, channelId, second);
   await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   if (
     await tx.telegramManagedPostScheduleAdmission.findFirst({

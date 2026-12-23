@@ -176,8 +176,8 @@ integration(
     function scheduler(
       transport: 'LOCAL' | 'NATIVE',
       beforeAdmission: () => Promise<unknown>,
+      client: PrismaClient = db,
     ) {
-      const client = db;
       const publisher = new TelegramManagedPostPublisherService(
         client as never,
         new TelegramManagedPostSendJournalService(client as never),
@@ -325,6 +325,59 @@ integration(
           ).toBe(1);
         },
       );
+
+      /** Holds every transaction of this client open until released. */
+      function heldOpen() {
+        let reached!: () => void;
+        let release!: () => void;
+        const written = new Promise<void>((resolve) => (reached = resolve));
+        const resume = new Promise<void>((resolve) => (release = resolve));
+        const client = new Proxy(db, {
+          get(target, key) {
+            if (key === '$transaction')
+              return (run: (tx: unknown) => Promise<unknown>) =>
+                target.$transaction(async (tx) => {
+                  const result = await run(tx);
+                  reached();
+                  await resume;
+                  return result;
+                });
+            const value = Reflect.get(target, key) as unknown;
+            return typeof value === 'function'
+              ? (value.bind(target) as unknown)
+              : value;
+          },
+        });
+        return { client, written, release };
+      }
+
+      it('refuses a content post while an advertising post claims its content slot', async () => {
+        const [adId, organicId] = postIds;
+        await db.telegramPublicationScheduleSlot.update({
+          where: { id: slotIds[0] },
+          data: { kind: 'CONTENT' },
+        });
+        await advertise([adId]);
+        const ready = () => Promise.resolve();
+        const { client, written, release } = heldOpen();
+        const advertising = scheduler(
+          transport,
+          ready,
+          client,
+        )(adId, slotIds[0]);
+        try {
+          // The advertising claim has not committed: nothing of it is visible yet.
+          await written;
+          await expect(
+            scheduler(transport, ready)(organicId, slotIds[0]),
+          ).rejects.toThrow('already in progress');
+        } finally {
+          release();
+        }
+        await advertising;
+        expect((await stored(adId)).status).toBe('SCHEDULED');
+        expect((await stored(organicId)).publicationSlotId).toBeNull();
+      });
 
       it('admits an advertising post as the early check does', async () => {
         const [postId, neighbourId] = postIds;
