@@ -1,4 +1,5 @@
 import { ConflictException, Logger } from '@nestjs/common';
+import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { managedPostSendPayloadHash } from './telegram-managed-post-send-journal.service';
 import { TelegramOperatorSendService } from './telegram-operator-send.service';
 
@@ -166,6 +167,61 @@ describe('operator send transport failures', () => {
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: 'operation', status: 'STARTED', relayStartedAt: null },
       data: { status: 'BLOCKED', errorCode: 408 },
+    });
+  });
+
+  describe('through the real Bot API client', () => {
+    const originalTransport = process.env.TELEGRAM_TRANSPORT_ENABLED;
+    beforeEach(() => {
+      process.env.TELEGRAM_TRANSPORT_ENABLED = 'true';
+    });
+    afterEach(() => {
+      process.env.TELEGRAM_TRANSPORT_ENABLED = originalTransport;
+    });
+
+    const failed = (code: string, syscall: string) =>
+      Object.assign(new TypeError('fetch failed'), {
+        cause: { code, syscall },
+      });
+
+    function telegram(failure: Error) {
+      let sends = 0;
+      const answer = (result: object) =>
+        new Response(JSON.stringify({ ok: true, result }));
+      jest.spyOn(global, 'fetch').mockImplementation((url) => {
+        const address = url instanceof Request ? url.url : url.toString();
+        if (address.includes('getMe'))
+          return Promise.resolve(answer({ id: 1 }));
+        if (address.includes('getChatMember'))
+          return Promise.resolve(answer({ status: 'creator' }));
+        sends += 1;
+        return sends === 1
+          ? Promise.reject(failure)
+          : Promise.resolve(answer({ message_id: 7 }));
+      });
+      return () => sends;
+    }
+
+    it('sends again after a refused connection', async () => {
+      const sends = telegram(failed('ECONNREFUSED', 'connect'));
+      const { result } = await run(jest.fn(), new TelegramBotApiClient());
+
+      expect(result).toEqual({ message_id: 7 });
+      expect(sends()).toBe(2);
+    });
+
+    it('does not resend after a reset connection', async () => {
+      const sends = telegram(failed('ECONNRESET', 'read'));
+      const { result, updateMany } = await run(
+        jest.fn(),
+        new TelegramBotApiClient(),
+      );
+
+      expect(result).toBeInstanceOf(ConflictException);
+      expect(sends()).toBe(1);
+      expect(updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { status: 'UNKNOWN' } }),
+      );
     });
   });
 });
