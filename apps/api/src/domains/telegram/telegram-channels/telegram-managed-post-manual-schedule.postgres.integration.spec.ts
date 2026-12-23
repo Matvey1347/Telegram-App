@@ -106,6 +106,9 @@ integration(
     });
 
     afterEach(async () => {
+      await db.telegramManagedPostScheduleAdmission.deleteMany({
+        where: { workspaceId },
+      });
       await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
       await db.workspace.deleteMany({ where: { id: workspaceId } });
       await db.user.deleteMany({ where: { id: userId } });
@@ -115,10 +118,11 @@ integration(
       expect(await db.workspace.count({ where: { id: workspaceId } })).toBe(0);
     });
 
-    async function group(systemKey: string) {
+    async function advertise(ids: string[]) {
+      if (!ids.length) return;
       const { assignedMemberId } =
         await db.telegramManagedPost.findUniqueOrThrow({
-          where: { id: postIds[0] },
+          where: { id: ids[0] },
         });
       const { id } = await db.postGroup.create({
         data: {
@@ -127,11 +131,11 @@ integration(
           createdByMemberId: assignedMemberId,
           title: 'Protected fixture',
           isSystem: true,
-          systemKey,
+          systemKey: ADVERTISE_SYSTEM_GROUP_KEY,
         },
       });
       await db.telegramManagedPost.updateMany({
-        where: { workspaceId },
+        where: { workspaceId, id: { in: ids } },
         data: { groupId: id },
       });
     }
@@ -285,12 +289,18 @@ integration(
       });
 
       it.each([
-        ['organic posts', undefined],
-        ['advertising posts', ADVERTISE_SYSTEM_GROUP_KEY],
-      ])(
-        'lets only one of two parallel %s take a slot',
-        async (_, systemKey) => {
-          if (systemKey) await group(systemKey);
+        ['organic posts', 'AD', []],
+        ['advertising posts', 'AD', [0, 1]],
+        ['advertising posts', 'CONTENT', [0, 1]],
+        ['an organic and an advertising post', 'AD', [1]],
+      ] as const)(
+        'lets only one of two parallel %s take a %s slot',
+        async (_, kind, advertising) => {
+          await db.telegramPublicationScheduleSlot.update({
+            where: { id: slotIds[0] },
+            data: { kind },
+          });
+          await advertise(advertising.map((index: number) => postIds[index]));
           // Both pass the early vacancy check before either one is admitted.
           let waiting = 0;
           let open!: () => void;
@@ -315,6 +325,35 @@ integration(
           ).toBe(1);
         },
       );
+
+      it('admits an advertising post as the early check does', async () => {
+        const [postId, neighbourId] = postIds;
+        await advertise([postId]);
+        // Not at this exact instant and not a slot request: never refused it.
+        await db.telegramManagedPost.update({
+          where: { id: neighbourId },
+          data: {
+            status: 'SCHEDULED',
+            scheduledAt: new Date(+scheduledAt + 500),
+          },
+        });
+        await db.telegramManagedPostScheduleAdmission.create({
+          data: {
+            postId: neighbourId,
+            workspaceId,
+            channelId,
+            scheduledAt,
+            payloadHash: 'b'.repeat(64),
+          },
+        });
+
+        await scheduler(transport, () => Promise.resolve())(postId, slotIds[0]);
+
+        expect(await stored(postId)).toEqual({
+          status: 'SCHEDULED',
+          publicationSlotId: slotIds[0],
+        });
+      });
     });
 
     it('still moves a native schedule that carries an old rejection', async () => {

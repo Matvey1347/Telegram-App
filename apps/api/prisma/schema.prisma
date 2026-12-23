@@ -6554,6 +6554,8 @@ model TelegramManagedPostScheduleAdmission {
   payloadHash String
   createdAt   DateTime @default(now())
   sourceId    String?
+  /// The slot a manual request asked for, while it is still in flight.
+  publicationSlotId String?
 
   post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Restrict)
 

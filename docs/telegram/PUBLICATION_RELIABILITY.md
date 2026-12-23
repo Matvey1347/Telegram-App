@@ -78,8 +78,10 @@ remote identity reconciliation, never blind resend. Authenticated manual retry
 can reset only definite rejected operations in its workspace/channel.
 Manual scheduling resets them, and stores the publication slot, only in the
 transaction of a successful schedule: a refused request changes neither. The
-slot is claimed in the same admission; a content slot never refuses a protected
-advertising or VP post.
+slot is claimed in the same admission. An advertising or VP post is refused only
+for a post at that exact instant (in a content slot: another protected post) or
+for another slot request still in flight, never for a busy lock, an admission
+without a slot or a post elsewhere within the second.
 
 Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up

@@ -7,6 +7,7 @@ import {
   publicationScheduleTimeAtInstant,
 } from './telegram-publication-schedule-times';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
+import { organicManagedPostWhere } from './telegram-managed-draft-editorial';
 
 type Occurrence = {
   postId: string;
@@ -186,6 +187,71 @@ export async function claimContentPublicationSlot(
         scheduledAt: new Date(second),
       },
       true,
+    );
+  }
+}
+
+/**
+ * An advertising or VP post is refused only for what the early check refuses, a
+ * post at this exact instant (a content post never counts in a content slot),
+ * or for another slot request still in flight. It waits for a concurrent claim
+ * instead of being refused by its lock.
+ */
+export async function claimProtectedPublicationSlot(
+  tx: Prisma.TransactionClient,
+  { workspaceId, channelId, postId, scheduledAt }: Occurrence,
+  contentSlot: boolean,
+) {
+  const second = Math.floor(+scheduledAt / 1000) * 1000;
+  const key = JSON.stringify([
+    contentSlot ? 'protected-content-slot' : 'bot-content-slot',
+    workspaceId,
+    channelId,
+    second,
+  ]);
+  await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  if (
+    await tx.telegramManagedPostScheduleAdmission.findFirst({
+      where: {
+        workspaceId,
+        channelId,
+        scheduledAt: new Date(second),
+        postId: { not: postId },
+        publicationSlotId: { not: null },
+      },
+      select: { postId: true },
+    })
+  ) {
+    throw new PublicationSlotOccupiedError(
+      'A schedule request is already in progress for this publication slot',
+    );
+  }
+  const scope = { workspaceId, telegramChannelId: channelId };
+  let occupants = await tx.telegramManagedPost.findMany({
+    where: {
+      ...scope,
+      id: { not: postId },
+      status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+      scheduledAt,
+    },
+    select: { id: true, title: true },
+  });
+  if (contentSlot && occupants.length) {
+    const organic = await tx.telegramManagedPost.findMany({
+      where: {
+        ...organicManagedPostWhere(scope),
+        botAdLink: { is: null },
+        id: { in: occupants.map((post) => post.id) },
+      },
+      select: { id: true },
+    });
+    occupants = occupants.filter(
+      (post) => !organic.some(({ id }) => id === post.id),
+    );
+  }
+  if (occupants.length) {
+    throw new PublicationSlotOccupiedError(
+      `Publication slot is already used by "${occupants[0].title}"`,
     );
   }
 }

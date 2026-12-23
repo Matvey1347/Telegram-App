@@ -19,7 +19,10 @@ import {
   organicManagedPostWhere,
 } from './telegram-managed-draft-editorial';
 
-import { claimContentPublicationSlot } from './telegram-managed-post-publication-slot';
+import {
+  claimContentPublicationSlot,
+  claimProtectedPublicationSlot,
+} from './telegram-managed-post-publication-slot';
 
 export type AutopilotBotSchedule = {
   publicationSlotId?: string;
@@ -137,6 +140,7 @@ export async function admitManagedPostSchedule(
   scheduleAt: Date,
   preparedUrl?: string,
   senderId?: string,
+  publicationSlotId?: string | null,
 ) {
   const second = Math.floor(scheduleAt.getTime() / 1_000) * 1_000;
   const scheduledAt = new Date(second);
@@ -195,6 +199,7 @@ export async function admitManagedPostSchedule(
         scheduledAt,
         payloadHash,
         sourceId: senderId,
+        ...(publicationSlotId && { publicationSlotId }),
       },
     });
   } catch (error) {
@@ -330,22 +335,24 @@ async function claimRequestedSlot(
 ) {
   // Bulk moves and repair callers can carry a historical slot assignment.
   if (!manualSchedule?.publicationSlotId) return;
-  // A content slot never refuses a protected advertising or VP post.
-  if (
-    manualSchedule.slotKind === 'CONTENT' &&
-    !(await tx.telegramManagedPost.findUnique({
-      where: organicScheduleAdmissionWhere(post),
-      select: { id: true },
-    }))
-  )
-    return;
-  await claimContentPublicationSlot(tx, {
+  const occurrence = {
     workspaceId: post.workspaceId,
     channelId: post.telegramChannelId,
     postId: post.id,
     publicationSlotId: manualSchedule.publicationSlotId,
     scheduledAt,
+  };
+  const organic = await tx.telegramManagedPost.findUnique({
+    where: organicScheduleAdmissionWhere(post),
+    select: { id: true },
   });
+  if (organic) await claimContentPublicationSlot(tx, occurrence);
+  else
+    await claimProtectedPublicationSlot(
+      tx,
+      occurrence,
+      manualSchedule.slotKind === 'CONTENT',
+    );
 }
 
 /**
@@ -378,7 +385,14 @@ export async function admitNativeManagedPostSchedule(
   senderId?: string,
 ) {
   await claimRequestedSlot(tx, post, scheduledAt, manualSchedule);
-  await admitManagedPostSchedule(tx, post, scheduledAt, undefined, senderId);
+  await admitManagedPostSchedule(
+    tx,
+    post,
+    scheduledAt,
+    undefined,
+    senderId,
+    manualSchedule?.publicationSlotId,
+  );
 }
 
 export async function persistLocalManagedPostSchedule(

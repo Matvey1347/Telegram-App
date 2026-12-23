@@ -40,7 +40,7 @@ estimate: 2
 ## Что сделано (2026-12-23)
 
 - Слот и сброс отклонённых операций журнала пишутся в транзакции успешного планирования (LOCAL и Telegram-native), не до неё.
-- Claim слота в той же admission: все виды слотов; content-слот по-прежнему не блокирует рекламу и ВП.
-- Регрессия: `telegram-managed-post-manual-schedule.postgres.integration.spec.ts` (9 кейсов на реальном PostgreSQL).
+- Claim слота в той же admission: все виды слотов. Реклама и ВП получают отказ только за пост в точно этот момент (в content-слоте — защищённый) или встречный слот-запрос; миграция `TelegramManagedPostScheduleAdmission.publicationSlotId` (nullable).
+- Регрессия: `telegram-managed-post-manual-schedule.postgres.integration.spec.ts` (15 кейсов на реальном PostgreSQL).
 - Локальная приёмка (HTTP, своя база на `localhost:5433`, маркер `ZZ-365-2026-12-23`): отказ `400`, слот пуст, пауза 429 сохранена; все записи удалены (проверено: 0).
 - Осталось: прод-приёмка после деплоя (класс «публикация и планирование»).
