@@ -9,6 +9,7 @@ import {
 import { TelegramSourceAccessService } from '../../../telegram/shared/imports/telegram-source-access.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramManagedPostDeliveryAlertsService } from './telegram-managed-post-delivery-alerts.service';
+import { TelegramPublisherRightsPrecheckState } from './telegram-publisher-rights-precheck.state';
 
 /** A channel is checked only once its earliest local post is this close. */
 export const RIGHTS_PRECHECK_HORIZON_MS = 60 * 60_000;
@@ -38,7 +39,7 @@ type Row = {
 /**
  * Looks at the Bot API rights of a channel's bot publishers shortly before its
  * local posts are due, and warns the owner when the primary bot or every bot
- * lost the right to post. It is a separate maintenance lane: it takes no
+ * lost the right to post. It is its own maintenance lane: it takes no
  * publication claim, never delays a send, and a lost right between this check
  * and the send is still found by the send itself. Channels without a local
  * post inside the horizon, and without bot publishers, cost no Telegram call.
@@ -48,17 +49,13 @@ export class TelegramPublisherRightsPrecheckService {
   private readonly logger = new Logger(
     TelegramPublisherRightsPrecheckService.name,
   );
-  /** Process-local back-off after a check that could not reach Telegram. */
-  private readonly retryAt = new Map<string, number>();
-  /** Posts evaluated against current rights, with the time they were seen at. */
-  private readonly handledPosts = new Map<string, number>();
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: TelegramChannelAccessService,
     private readonly sourceAccess: TelegramSourceAccessService,
     private readonly botApi: TelegramBotApiClient,
     private readonly alerts: TelegramManagedPostDeliveryAlertsService,
+    private readonly state: TelegramPublisherRightsPrecheckState,
   ) {}
 
   async nextDueAt(now = new Date()) {
@@ -85,16 +82,16 @@ export class TelegramPublisherRightsPrecheckService {
         result.warned += outcome.warned;
         if (outcome.unknown || outcome.failed || outcome.skipped) {
           // Not fully evaluated: look again soon, never sooner than needed.
-          this.retryAt.set(
+          this.state.retryAt.set(
             entry.channelId,
             outcome.skipped ? now.getTime() + RIGHTS_PRECHECK_TTL_MS : retry,
           );
         } else {
-          this.retryAt.delete(entry.channelId);
+          this.state.retryAt.delete(entry.channelId);
         }
       } catch (error) {
         // Best effort: a failed check never reaches the publication lane.
-        this.retryAt.set(entry.channelId, retry);
+        this.state.retryAt.set(entry.channelId, retry);
         this.logger.warn(
           `Publisher rights pre-check failed: ${sanitizeOperationalError(error)}`,
         );
@@ -147,8 +144,8 @@ export class TelegramPublisherRightsPrecheckService {
       this.logger.warn(
         `Publisher rights pre-check saw ${HORIZON_POST_LIMIT} posts in the horizon; later ones wait for earlier posts to leave it`,
       );
-    for (const [id, at] of this.handledPosts)
-      if (at <= now.getTime()) this.handledPosts.delete(id);
+    for (const [id, at] of this.state.handledPosts)
+      if (at <= now.getTime()) this.state.handledPosts.delete(id);
     const byChannel = new Map<string, Post[]>();
     for (const post of posts) {
       if (!post.scheduledAt) continue;
@@ -181,9 +178,11 @@ export class TelegramPublisherRightsPrecheckService {
         ),
       );
       const unhandled = channelPosts.some((post) => this.isUnhandled(post));
+      // "Now", never the epoch: the scheduler records each deadline as one
+      // occurrence and would skip a value it has already run.
       const dueAt = Math.max(
-        unhandled ? 0 : refreshAt,
-        this.retryAt.get(channelId) ?? 0,
+        unhandled ? now.getTime() : refreshAt || now.getTime(),
+        this.state.retryAt.get(channelId) ?? 0,
       );
       return [{ channelId, bots, posts: channelPosts, dueAt: new Date(dueAt) }];
     });
@@ -192,7 +191,7 @@ export class TelegramPublisherRightsPrecheckService {
 
   /** New, moved or not yet evaluated: a post is seen by id and stored time. */
   private isUnhandled(post: Post) {
-    return this.handledPosts.get(post.id) !== post.scheduledAt.getTime();
+    return this.state.handledPosts.get(post.id) !== post.scheduledAt.getTime();
   }
 
   private async checkChannel(
@@ -277,7 +276,7 @@ export class TelegramPublisherRightsPrecheckService {
     // New rights verdicts apply to every post of the window; otherwise only
     // posts not evaluated yet (new, moved, or left over by the per-pass cap).
     if (refreshed)
-      for (const post of entry.posts) this.handledPosts.delete(post.id);
+      for (const post of entry.posts) this.state.handledPosts.delete(post.id);
     const targets = entry.posts.filter((post) => this.isUnhandled(post));
     let warned = 0;
     let failed = false;
@@ -293,7 +292,7 @@ export class TelegramPublisherRightsPrecheckService {
             state,
           );
         if (state) warned += 1;
-        this.handledPosts.set(post.id, post.scheduledAt.getTime());
+        this.state.handledPosts.set(post.id, post.scheduledAt.getTime());
       } catch (error) {
         failed = true;
         this.logger.warn(

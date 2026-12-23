@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, HttpException } from '@nestjs/common';
 
 /** Short, secret-free error code stored in the Finance AI usage journal. */
 export function financeAiErrorCategory(error: unknown): string {
@@ -13,5 +13,6 @@ export function financeAiErrorCategory(error: unknown): string {
     if (typeof status === 'number') return `PROVIDER_${status}`;
     return /invalid|empty/i.test(error.message) ? 'OUTPUT_INVALID' : 'PROVIDER_FAILED';
   }
+  if (error instanceof HttpException && error.getStatus() === 429) return 'SPEND_LIMIT';
   return 'UNKNOWN';
 }

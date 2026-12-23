@@ -244,6 +244,22 @@ export class TelegramChannelAccessService {
     );
   }
 
+  public refreshBotSenderRights(
+    workspaceId: string,
+    sourceId: string,
+    channel: {
+      id: string;
+      username: string | null;
+      telegramChatId: string | null;
+    },
+  ) {
+    return this.inlineAccessChecker.refreshBotSenderRights(
+      workspaceId,
+      sourceId,
+      channel,
+    );
+  }
+
   public checkBotPublishingAccess(
     workspaceId: string,
     sourceId: string,
@@ -286,7 +302,9 @@ export class TelegramChannelAccessService {
             botIntegrationId: sourceId,
             workspaceId,
             environment,
-            runtimeStatus: 'ACTIVE',
+            // No runtimeStatus filter: it describes the bot's webhook
+            // application, and a bot without one stays DISABLED. Sending needs
+            // only the saved token.
             botIntegration: { isActive: true },
           },
         })

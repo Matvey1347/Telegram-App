@@ -68,6 +68,8 @@ export * from "./i18n/contracts";
 export * from "./types/telegram-crm-sales-workflow";
 
 export * from "./types/ai-configuration";
+export * from "./types/ad-funnel";
+export * from "./types/ai-provider-connection";
 export * from "./types/ai-usage";
 export * from './types/telegram-crm-copilot';
 export * from './types/telegram-lead-discovery';
@@ -105,3 +107,5 @@ export type * from "./types/dashboard-intake-test";
 export type { TransactionAdSalePayment } from "./types/finance-ad-sale-payment";
 export * from "./nexeloq-icons";
 export type * from "./types/ad-placement-observations";
+export * from "./types/agents";
+export * from "./telegram-formatted-html";

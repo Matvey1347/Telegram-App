@@ -43,6 +43,7 @@ type ImageOperation = {
   operationId: string;
   category: string;
   model: string;
+  provider?: string;
   status: string;
   actualCost: string | null;
   pricingStatus: string;
@@ -130,8 +131,8 @@ type SearchCandidate = {
 };
 
 function imageOperation(response: Awaited<ReturnType<AiGateway['execute']>>, attempt: number, mediaStep: TelegramAiPostingMediaStep): ImageOperation {
-  const { operationId, category, model, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens } = response.operation;
-  return { stage: 'image', mediaStep, attempt, operationId, category, model, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens };
+  const { operationId, category, model, provider, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens } = response.operation;
+  return { stage: 'image', mediaStep, attempt, operationId, category, model, provider, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens };
 }
 
 function imageGatewayErrorCode(error: unknown) {
@@ -602,7 +603,7 @@ export class TelegramAiPostingImageService {
         image: null,
         readiness: 'FAILED',
         failureCode:
-          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED'].includes(errorCode)
+          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_RATE_LIMITED'].includes(errorCode)
             ? errorCode
             : 'AI_POSTING_IMAGE_PROVIDER_FAILED',
         ...(errorCode === 'AI_SETTLEMENT_UNCERTAIN'

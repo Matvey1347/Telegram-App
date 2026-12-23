@@ -281,7 +281,7 @@ export function SalesTab(props: {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {isUnpaidLeadsDeal(sale) ? (
+                        {isUnpaidLeadsDeal(sale) && !(Number(sale.totalPaidAmount || 0) > 0) ? (
                           <span className="text-sm font-semibold text-amber-300">
                             {i18n?.t("adSale.notPaid") ?? "Not paid"}
                           </span>
@@ -303,7 +303,17 @@ export function SalesTab(props: {
                             className="whitespace-nowrap font-semibold text-white"
                           />
                         )}
-                        {!sale.financeSkipped && !isUnpaidLeadsDeal(sale) ? (
+                        {isUnpaidLeadsDeal(sale) && Number(sale.totalPaidAmount || 0) > 0 ? (
+                          <p data-testid="leads-outstanding" className="mt-1 text-xs font-semibold text-amber-300">
+                            {i18n?.t("adSale.notPaid") ?? "Not paid"}{" "}
+                            <NativeMoney
+                              amount={sale.outstandingAmount}
+                              currency={sale.settlementCurrency}
+                              displayMode="code"
+                              className="whitespace-nowrap"
+                            />
+                          </p>
+                        ) : !sale.financeSkipped && !isUnpaidLeadsDeal(sale) ? (
                           <p
                             className={`mt-1 text-xs ${
                               Number(sale.totalPaidAmount || 0) > 0

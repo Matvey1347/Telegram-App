@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
@@ -74,11 +75,16 @@ export class CrossPromotionPlacementReplacement {
     for (const placement of previous) {
       if (remotePostIds.includes(placement.managedPostId)) continue;
       signal?.throwIfAborted();
-      await this.telegramChannels.deleteManagedPost(
-        userId,
-        placement.telegramChannelId,
-        placement.managedPostId,
-      );
+      await this.telegramChannels
+        .deleteManagedPost(
+          userId,
+          placement.telegramChannelId,
+          placement.managedPostId,
+        )
+        // A retry after a partial run: the row is already gone.
+        .catch((error: unknown) => {
+          if (!(error instanceof NotFoundException)) throw error;
+        });
     }
   }
 

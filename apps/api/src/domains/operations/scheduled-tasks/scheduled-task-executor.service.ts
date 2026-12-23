@@ -1,3 +1,4 @@
+import { AgentRuntimeService } from '../agents/agent-runtime.service';
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramCrmChatReceipts } from '../../telegram/telegram-crm/telegram-crm-chat-receipts.service';
@@ -37,9 +38,15 @@ export class ScheduledTaskExecutorService {
   constructor(private readonly moduleRef: ModuleRef) {}
 
   readonly executors = {
+    'agents.run_due': async () => {
+      const result = await this.moduleRef
+        .get(AgentRuntimeService, { strict: false })
+        .processDue();
+      return { summary: `Checked ${result.agents} due agents, ran ${result.runs} times.`, skipped: result.agents === 0 };
+    },
     'telegram.ai_posting.autopilot': async () => {
       const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
-      const result = await autopilot.processDueBatch(1);
+      const result = await autopilot.processDueBatch();
       return { summary: `Processed ${result.processed} AI Posting channels; ${result.failed} failed.`, details: result };
     },
     'telegram.managed_posts.publish_due': async () => {
@@ -114,22 +121,22 @@ export class ScheduledTaskExecutorService {
         undefined,
         { strict: false },
       );
+      const { checked, sent, failed } = await service.processOverdue();
+      return {
+        summary: `Checked ${checked} overdue posts; reported ${sent}, ${failed} not delivered.`,
+        skipped: checked === 0,
+      };
+    },
+    'telegram.managed_posts.rights_precheck': async () => {
       const precheck = await this.moduleRef.resolve(
         TelegramPublisherRightsPrecheckService,
         undefined,
         { strict: false },
       );
-      // Independent: a failure of one must not skip the other.
-      const [result, rights] = await Promise.allSettled([
-        service.processOverdue(),
-        precheck.processUpcoming(),
-      ]);
-      if (result.status === 'rejected') throw result.reason;
-      const checked = rights.status === 'fulfilled' ? rights.value.checked : 0;
-      const warned = rights.status === 'fulfilled' ? rights.value.warned : 0;
+      const { checked, warned } = await precheck.processUpcoming();
       return {
-        summary: `Checked ${result.value.checked} overdue posts; reported ${result.value.sent}, ${result.value.failed} not delivered. Checked bot rights of ${checked} channels, warned ${warned}.`,
-        skipped: result.value.checked === 0 && checked === 0,
+        summary: `Checked bot rights of ${checked} channels, warned ${warned}.`,
+        skipped: checked === 0,
       };
     },
     'telegram.channels.full_sync': (context: ScheduledTaskExecutionContext) =>

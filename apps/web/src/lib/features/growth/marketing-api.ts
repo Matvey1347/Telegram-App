@@ -1,3 +1,4 @@
+import type { AdFunnelExplanation } from "@telegram-system/shared";
 import type { CampaignInviteRule, CampaignInviteWindow } from "@telegram-system/shared";
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type { PaginatedResponse } from "@telegram-system/shared";
@@ -160,6 +161,8 @@ export function createMarketingApi({
           { params },
         )
       ).data,
+    explainFunnel: async (id: string) =>
+      (await api.post<AdFunnelExplanation>(`/ad-campaigns/${id}/funnel-explanation`, {}, quietMutationConfig)).data,
     retention: async (id: string) =>
       (await api.get<AdCampaignRetention>(`/ad-campaigns/${id}/retention`))
         .data,

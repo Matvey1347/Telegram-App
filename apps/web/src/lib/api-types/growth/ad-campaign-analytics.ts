@@ -114,6 +114,15 @@ export type AdCampaignBottleneck = {
   status: "ok" | "bottleneck" | "insufficient_data";
   steps: Array<{ step: FunnelBottleneckStep; rate: number | null; good: number; bad: number; score: number | null }>;
 };
+export type AdCampaignLinkFunnel = {
+  inviteLinkId: string;
+  name: string;
+  requests: number | null;
+  subscribers: number | null;
+  /** Share 0..1; null until someone joined 7 days ago. */
+  retention7d: number | null;
+  bottleneck: AdCampaignBottleneck;
+};
 export type AdCampaignAdmissionViewAnalytics = {
   batchesCount: number;
   latestBatch: AdCampaignAdmissionLatestBatch | null;

@@ -44,6 +44,9 @@ remote operation was not identified. Restart restored service, not the defect.
 - Only task keys known to the running build are wake deadlines. A config with
   an unknown key (rolled-back build, manual SQL) is skipped and logged once per
   key instead of re-arming the timer at 0 ms.
+- A run attempt is identified by its `startedAt`, moved in the same transaction
+  as the occurrence claim. Only the current attempt records the outcome, advances the schedule
+  and notifies; a superseded executor writes nothing.
 
 ## Required regression gates
 
@@ -76,6 +79,14 @@ other definite 4xx responses become actionable BLOCKED failures. Network failure
 5xx, lost responses and failed acknowledgement persistence are UNKNOWN and enter
 remote identity reconciliation, never blind resend. Authenticated manual retry
 can reset only definite rejected operations in its workspace/channel.
+Manual scheduling resets them, and stores the publication slot, only in the
+transaction of a successful schedule: a refused request changes neither. The
+slot is claimed in the same admission. An advertising or VP post is refused only
+for a post at that exact instant (in a content slot: another protected post) or
+for another slot request still in flight, never for a busy lock, an admission
+without a slot or a post elsewhere within the second. All claims of one
+instant share one lock. Advertising priority stays: a content post already
+stored in a content slot does not refuse a later advertising or VP post.
 
 Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up
@@ -343,6 +354,14 @@ unique database admission serializes competing requests, including local and
 Telegram-native schedules. The deadline and destination of the accepted post
 stay intact. For native replacement, admission completes before removing the
 previous schedule.
+
+IDs accepted for a first native schedule are written in one statement before
+the projection transaction, in one batch with the admission release (and,
+for a manual request, its publication slot and journal reset). If the
+projection then fails or expires, the post stays `SCHEDULED` with those IDs;
+nothing is sent again. If that batch fails too, the post is not marked `FAILED`,
+the admission stays held and the write is repeated in the background after 2 s,
+15 s, 1 and 5 minutes. A restart or a longer outage in that window loses the IDs. Replacements keep their own acknowledgement in the recovery journal.
 
 A native request whose result could not be persisted retains its admission.
 Verify the corresponding account, channel, content, instant and Telegram IDs
@@ -679,6 +698,8 @@ unchanged.
 ## Reserve bot after a confirmed 429 (task 9163)
 
 Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).
+
+The publisher records `FAILED` for every refused sender, while `assertManagedPostDeliveryActive` accepts only `PUBLISHING`. Before the next sender the dispatcher therefore puts the post back to `PUBLISHING`, only while its own claim is live and the post was not withdrawn (#1825).
 
 ## Organic Bot API publication notifications
 

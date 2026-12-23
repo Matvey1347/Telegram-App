@@ -2,7 +2,7 @@
 
 ### Bot publisher rights pre-check (task 9163)
 
-`TelegramPublisherRightsPrecheckService` rides the maintenance lane `telegram.managed_posts.overdue_alert` (never a publication lane) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in process memory (a restart only repeats a deduplicated check). The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
+`TelegramPublisherRightsPrecheckService` runs as its own maintenance task `telegram.managed_posts.rights_precheck` (never a publication lane, never sharing the overdue report's deadline: task 9551) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in a singleton in process memory, apart from the request-scoped service (a restart only repeats a deduplicated check). The task's extra cost is one `ScheduledTaskConfig` row and one run record per wake. The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
 
 ### Workspace notification linking
 
@@ -98,6 +98,37 @@ eight recorded stages per run, from the existing workspace and channel index.
 The same read serves page entry, return to the tab and the refresh action.
 The journal reuses stored run and stage records. Opening it for one channel
 does the same amount of work whether the workspace has two channels or 100.
+
+### Workspace agents
+
+`agents.run_due` wakes only at the earliest `AgentState.nextRunAt`: a subject
+(for example a channel) is due a week after its last success, a failure is
+retried after six hours up to three times, and an enabled agent looks for new
+subjects once a day. Manual requests set `nextRunAt` to now. With no enabled
+agent there is no timer, query or write. A run lease (20 minutes) keeps one
+agent of one workspace in one process; after a crash the lease expires, the run
+is closed as `INTERRUPTED` and retried by the same rule. One pass does at most 20
+runs or ten minutes. For 100 channels that is about 100 runs a week, each with a
+few small reads and two or three paid calls; `AgentRun` and `AgentChange` grow by
+about 60 and at most 150 rows per channel a year and are kept, because they are
+the history the owner reverts from. The switch of the agent or «остановить всех»
+disables it at once: a run in progress checks both before every paid call and
+inside every write transaction.
+
+The publication agent (`telegram-content-agent`) reads two months of one channel's
+posts from PostgreSQL and makes two or three calls of the cheap model, about $0.002
+per channel a week. Comments are read once a run over one MTProto connection of at
+most 30 seconds, for up to 12 posts and 60 comments each, and only when no post of
+the workspace is due within two minutes; otherwise the report says that comments
+were not read. Raw comments are not stored.
+
+The lead agent (`lead-agent`) looks once a day: two dashboard summaries, one query
+over all channels and a few counts. Thresholds in code decide whether something is
+wrong. The model is called once a week for the full report and on a new alarm, about
+$0.001 each time; a calm day costs nothing and sends nothing.
+
+A question in its chat reads the same numbers once and makes one model call, two when
+the reply is unusable. It runs only on the owner's message; the page does not poll.
 
 ## Database, logging and retention
 
@@ -697,8 +728,10 @@ per submission. Existing snapshot retention is unchanged.
 poll. Its next wake is `min(scheduledAt + 10 min)` over unreported, unpublished
 posts of non-test channels with a linked owner group (partial use of the
 `(status, scheduledAt)` index), or the retry time of a refused report. With no
-such post it does not wake and issues no query. It is rearmed after each
-`publish_due` / `reconcile_due` run. One wake per post that missed its time (a
+such post it does not wake and issues no query. A post under a live delivery
+claim is due when the claim ends; a parked post (claim without end) is not due
+at all (task 9551). The deadline costs three bounded reads (the claimed-post read returns only posts being delivered). It is rearmed after
+each `publish_due` / `reconcile_due` run. One wake per post that missed its time (a
 normal post wakes it once, finds nothing, and the next due is recomputed). It
 reads stored states only: no Telegram call, no write to posts. Writes happen
 only when a report is sent (one row per post, reserved before the send and
@@ -720,3 +753,14 @@ The existing 250-plan read still bounds the plan count, not JSON size. Missing o
 remain absent; album messages use their maximum and distinct observed
 placements are summed. Idle Neon and Railway baselines are unchanged;
 production resource measurements are pending.
+
+## ChatGPT subscription runs (Codex CLI)
+
+- One `codex` process per workspace account, started only for a posting request;
+  no idle process, startup work or periodic timer.
+- The database lease is polled every 2 s only while another API process holds
+  the same account, for example during a deploy. Waiting ends after 25 minutes.
+- A plan limit pauses the account for 30 minutes, so a batch does not start the
+  CLI again for every request.
+- The CLI adds about 414 MB to the root image and runs outside the API heap.
+- Provider messages are classified and dropped: nothing from the CLI is logged.

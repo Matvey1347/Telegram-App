@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { buildCampaignFunnel, retainedAfterAdmission } from '../campaign-funnel';
+import { buildCampaignFunnel, retainedAfterAdmission, totalApplications } from '../campaign-funnel';
 import { applyCreativeBenchmarks, evaluateCreativePerformance } from '../creative-performance';
 import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
@@ -363,11 +363,12 @@ export class AdCampaignListReadService {
     const attributedCount = effectiveJoined == null || requestedCount == null
       ? null : effectiveJoined + requestedCount;
     const costAmount = Number(row.price);
+    const subscribers = retainedAfterAdmission({ estimatedActive: null, joined: effectiveJoined });
     const funnelInput = {
       cost: costAmount,
       views: row.sourcePostViews ?? null,
-      requests: requestedCount,
-      subscribers: retainedAfterAdmission({ estimatedActive: null, joined: effectiveJoined }),
+      requests: totalApplications(requestedCount, subscribers),
+      subscribers,
     };
     const { presentationIcon, ...channel } = row.telegramChannel;
     return {

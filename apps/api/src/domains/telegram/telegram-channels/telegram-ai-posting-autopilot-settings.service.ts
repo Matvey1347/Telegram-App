@@ -210,6 +210,7 @@ export class TelegramAiPostingAutopilotSettingsService {
         where: autopilotReadyDraftWhere(
           scope,
           new Date(+now - (settings?.draftExpirationDays ?? 30) * 86_400_000),
+          settings?.configuration,
         ),
       }),
       this.prisma.telegramManagedPost.findFirst({

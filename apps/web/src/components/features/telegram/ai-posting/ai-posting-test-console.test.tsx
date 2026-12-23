@@ -426,6 +426,22 @@ describe("AiPostingTestConsole", () => {
     expect(clear.parentElement).toHaveClass("flex-nowrap");
   });
 
+  it("says which part of the costs the subscription covered", async () => {
+    const work = (provider: string) => ({ stage: "text", model: "m", status: "SUCCEEDED", pricingStatus: "PRICED", actualCost: "0.01", provider });
+    const post = (operations: unknown[]) => previewRun(undefined, {
+      costs: { planning: "0", text: "0.02", image: "0", review: "0" }, operations,
+    } as never);
+    const totals = { planningCost: "0", textCost: "0.02", imageCost: "0", reviewCost: "0" };
+    vi.mocked(api.get).mockResolvedValue({ data: [{ ...post([work("chatgpt"), work("openai")]), ...totals }] });
+    const first = renderWithProviders(<AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />);
+    expect(await screen.findByText(/^За эту публикацию: \$0\.02 · часть по подписке, не списана$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Итого за запуск.*\$0\.02 · часть по подписке, не списана$/)).toBeInTheDocument();
+    first.unmount();
+    vi.mocked(api.get).mockResolvedValue({ data: [post([work("chatgpt"), work("chatgpt")])] });
+    renderWithProviders(<AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />);
+    expect(await screen.findByText(/^За эту публикацию: \$0\.02 · подписка, не списано$/)).toBeInTheDocument();
+  });
+
   it("shows one publication at a time and navigates the batch", async () => {
     const run = previewRun(undefined, {
       costs: {
