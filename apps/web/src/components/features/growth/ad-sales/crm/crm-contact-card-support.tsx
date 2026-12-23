@@ -144,6 +144,7 @@ export function CrmMinimizedChatLauncher({
         onClick={onRestore}
         aria-label={`Restore ${count} open ${count === 1 ? "chat" : "chats"}`}
         title="Open chats"
+        data-floating-chats
         className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full border border-blue-500 bg-blue-600 text-white shadow-2xl transition hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2 focus:ring-offset-neutral-950"
       >
         <MessageSquare size={24} />

@@ -37,7 +37,7 @@ export function useSlidePanel<T extends HTMLElement>(open: boolean, onClose: () 
         (event.shiftKey ? last : first)?.focus();
       }
     };
-    // The panels exist only below the desktop width; rotating a tablet must not leave the page locked.
+    // The menu exists only below the desktop width; rotating a tablet must not leave the page locked.
     const desktop = window.matchMedia?.("(min-width: 1024px)");
     const onResize = () => desktop?.matches && onCloseRef.current();
     document.addEventListener("keydown", onKeyDown);
