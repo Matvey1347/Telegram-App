@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { TelegramSourceType } from '@prisma/client';
+import { TelegramChannelSourceRole, TelegramSourceType } from '@prisma/client';
 import {
   TelegramBotApiClient,
   TelegramBotApiError,
@@ -70,6 +70,52 @@ export class ChannelInlineAccessChecker {
       permissions: normalized.permissions,
       rawPermissions: member,
     });
+  }
+
+  /** Stores what Telegram says now about one bot; no answer keeps the row. */
+  async refreshBotSenderRights(
+    workspaceId: string,
+    sourceId: string,
+    channel: {
+      id: string;
+      username: string | null;
+      telegramChatId: string | null;
+    },
+  ) {
+    const chatId = this.botChatId(channel);
+    if (!chatId) return;
+    const token = await this.botTokenForSource(workspaceId, sourceId);
+    const target = {
+      workspaceId,
+      channelId: channel.id,
+      sourceId,
+      sourceType: TelegramSourceType.BOT,
+    };
+    try {
+      const bot = await this.botApiClient.getMe(token);
+      const member = await this.botApiClient.getChatMember(
+        token,
+        chatId,
+        String(bot.id),
+      );
+      const normalized =
+        this.sourceAccessService.normalizeBotPermissions(member);
+      await this.sourceAccessService.upsertAccess({
+        ...target,
+        role: normalized.role,
+        permissions: normalized.permissions,
+        rawPermissions: member,
+      });
+    } catch (error) {
+      if (!(error instanceof TelegramBotApiError)) throw error;
+      if (error.kind === 'TRANSIENT' || error.errorCode === 429) return;
+      await this.sourceAccessService.upsertAccess({
+        ...target,
+        role: TelegramChannelSourceRole.UNKNOWN,
+        permissions: this.sourceAccessService.emptyPermissions(),
+        rawPermissions: { status: 'not_connected' },
+      });
+    }
   }
 
   async checkBotPublishingAccess(
