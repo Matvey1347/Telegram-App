@@ -445,13 +445,16 @@ export class TelegramManagedPostMoveService {
         'Post is already published: remove it from Telegram first',
       );
     }
-    // A held schedule admission is the send evidence of a Telegram outcome
-    // that is not settled yet. Refuse before any Telegram call or row delete.
+    // A held schedule admission on a post whose Telegram outcome is unknown
+    // would hit its Restrict foreign key. Refuse before any Telegram call or
+    // row delete; known-outcome posts keep the normal cancellation path.
     const admission =
-      await this.prisma.telegramManagedPostScheduleAdmission.findUnique({
-        where: { postId: post.id },
-        select: { postId: true },
-      });
+      post.telegramRemoteStatus === 'UNKNOWN'
+        ? await this.prisma.telegramManagedPostScheduleAdmission.findUnique({
+            where: { postId: post.id },
+            select: { postId: true },
+          })
+        : null;
     if (admission) {
       throw new ConflictException(
         'Telegram may already hold this post. Verify it in Telegram first (verify-telegram-id), then retry. The post and its send evidence were kept.',
