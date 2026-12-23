@@ -26,7 +26,7 @@ const chartFiles = [
 
 /** Page chrome colours that are not part of a chart. */
 const allowed = /<PageTabHead[^\n]*\/>|color="#0f766e"|(?:bg|shadow)-\[[^\]]*\]/g;
-const themed = /var\(--nx-(?:chart-[a-z-]+|chrome(?:-line)?), (?:#[0-9a-fA-F]{3,8}|rgba?\([^()]*\))\)/g;
+const themed = /var\(--nx-chart-shade, 100%\)|var\(--nx-(?:chart-[a-z-]+|chrome(?:-line)?), (?:#[0-9a-fA-F]{3,8}|rgba?\([^()]*\))\)/g;
 
 function contrastOnWhite(hex: string) {
   const [r, g, b] = [1, 3, 5].map((at) => {
@@ -50,8 +50,10 @@ describe("chart colours in the new design", () => {
     }
   });
 
-  it("overrides every slot of Telegram's own series colours", () => {
-    for (const slot of "abcdefg") expect(css).toContain(`--nx-chart-series-${slot}: var(--nx-chart-`);
+  it("darkens Telegram's own series colours on light and keeps legend text white", () => {
+    const light = css.slice(css.indexOf('[data-theme="light"]'));
+    expect(light).toMatch(/--nx-chart-shade: 65%;/);
+    expect(light).toContain('.text-white[style*="--nx-chart"]');
   });
 
   it("keeps light series visible on white cards", () => {

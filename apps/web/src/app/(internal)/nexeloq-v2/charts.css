@@ -13,6 +13,7 @@ html[data-design="v2"] {
 }
 
 html[data-design="v2"][data-theme="light"] {
+  --nx-chart-shade: 65%;
   --nx-chart-tip-shadow: rgb(20 35 29 / 16%);
   --nx-chart-blue: #2f66b3;
   --nx-chart-sky: #0a78a8;
@@ -31,11 +32,7 @@ html[data-design="v2"][data-theme="light"] {
   --nx-chart-amber-fill: rgb(152 96 15 / 16%);
   --nx-chart-orange-fill: rgb(180 83 10 / 18%);
   --nx-chart-violet-fill: rgb(110 76 168 / 16%);
-  --nx-chart-series-a: var(--nx-chart-sky);
-  --nx-chart-series-b: var(--nx-chart-green);
-  --nx-chart-series-c: var(--nx-chart-amber);
-  --nx-chart-series-d: var(--nx-chart-pink);
-  --nx-chart-series-e: var(--nx-chart-violet);
-  --nx-chart-series-f: var(--nx-chart-rose);
-  --nx-chart-series-g: var(--nx-chart-teal);
 }
+
+/* Legend chips are filled with a series colour: their text stays white. */
+html[data-design="v2"][data-theme="light"] .text-white[style*="--nx-chart"] { --color-white: #fff; }
