@@ -35,6 +35,13 @@ export class TelegramPublicationSchedulesController {
   @Get() list(@CurrentUser() user: JwtUser) {
     return this.service.list(user.sub);
   }
+  @Get('dashboard-calendar')
+  dashboardCalendar(
+    @CurrentUser() user: JwtUser,
+    @Query() query: TelegramPublicationBatchOccurrenceQueryDto,
+  ) {
+    return this.service.dashboardCalendar(user.sub, query);
+  }
   @Get('calendar') calendar(
     @CurrentUser() user: JwtUser,
     @Query() query: TelegramPublicationPlanCalendarQueryDto,

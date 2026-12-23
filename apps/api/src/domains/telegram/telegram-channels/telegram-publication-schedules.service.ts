@@ -1,3 +1,4 @@
+import { readDashboardCalendar } from './telegram-dashboard-calendar';
 import {
   BadRequestException,
   Injectable,
@@ -422,7 +423,17 @@ export class TelegramPublicationSchedulesService {
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     includeReservations = true,
-  ): Promise<TelegramPublicationSlotOccurrencesByChannel> {
+  ) {
+    const mode = includeReservations ? 'reservations' : 'slots';
+    return (await this.readOccurrences(userId, query, mode)).result;
+  }
+
+  private async readOccurrences(
+    userId: string,
+    query: TelegramPublicationBatchOccurrenceQueryDto,
+    mode: 'reservations' | 'slots' | 'dashboard',
+  ) {
+    const adsOnly = mode === 'dashboard';
     const channelIds = [
       ...new Set(query.channelIds.split(',').map((id) => id.trim())),
     ];
@@ -490,11 +501,23 @@ export class TelegramPublicationSchedulesService {
           assignment.schedule.slots.filter(
             (slot) =>
               slot.isActive &&
+              (!adsOnly || slot.kind === 'AD') &&
               (assignment.selectionMode === 'FULL' || selected.has(slot.id)),
           ),
         ] as const;
       }),
     );
+    if (adsOnly) {
+      const days = Math.ceil((+to - +from) / 86400000) + 1;
+      const count = [...slotsByChannel.values()].reduce(
+        (n, slots) => n + slots.length,
+        0,
+      );
+      if (count * days > 20000)
+        throw new BadRequestException(
+          'Select fewer channels or a shorter calendar range',
+        );
+    }
     const slotIds = [
       ...new Set(
         [...slotsByChannel.values()].flatMap((slots) =>
@@ -503,7 +526,7 @@ export class TelegramPublicationSchedulesService {
       ),
     ];
     const reservations =
-      includeReservations && slotIds.length
+      mode === 'reservations' && slotIds.length
         ? await this.prisma.telegramManagedPost.findMany({
             where: {
               workspaceId,
@@ -544,7 +567,8 @@ export class TelegramPublicationSchedulesService {
       let cursor = new Date(
         Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()),
       );
-      cursor <= to;
+      // A partial local day can start after the last UTC midnight.
+      +cursor <= +to + (adsOnly ? 86400000 : 0);
       cursor = new Date(cursor.getTime() + 86400000)
     ) {
       const localDate = publicationScheduleLocalDateParts(
@@ -590,7 +614,19 @@ export class TelegramPublicationSchedulesService {
         a.scheduledAt.localeCompare(b.scheduledAt),
       );
     }
-    return result;
+    return { result, workspaceId };
+  }
+
+  async dashboardCalendar(
+    userId: string,
+    query: TelegramPublicationBatchOccurrenceQueryDto,
+  ) {
+    const { workspaceId, result } = await this.readOccurrences(
+      userId,
+      query,
+      'dashboard',
+    );
+    return readDashboardCalendar(this.prisma, workspaceId, result, query);
   }
 
   async calendar(
