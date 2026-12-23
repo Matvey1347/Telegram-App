@@ -1,3 +1,4 @@
+import { TelegramAiPostingAutopilotRetentionService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot-retention.service';
 import { TelegramCrmChatReceipts } from '../../telegram/telegram-crm/telegram-crm-chat-receipts.service';
 import { WorkspaceJobRetentionService } from '../workspace-jobs/workspace-job-retention.service';
 import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-discovery/lead-retention.service';
@@ -119,6 +120,10 @@ describe('scheduled task registry executors', () => {
       [
         WorkspaceJobRetentionService,
         { cleanup: jest.fn().mockResolvedValue({ deleted: 12, orphaned: 1 }) },
+      ],
+      [
+        TelegramAiPostingAutopilotRetentionService,
+        { cleanup: jest.fn().mockResolvedValue(7) },
       ],
       [CurrenciesService, {}],
       [TelegramAdSalesService, {}],
@@ -316,6 +321,8 @@ describe('scheduled task registry executors', () => {
     expect(result.summary).toContain(
       '12 finished workspace jobs and ended 1 of unsupported kinds',
     );
+    // Independent of the autopilot lane: runs with no channel due (task 368).
+    expect(result.summary).toContain('7 expired autopilot runs');
   });
 
   it('registers the required workspace and maintenance definitions', () => {

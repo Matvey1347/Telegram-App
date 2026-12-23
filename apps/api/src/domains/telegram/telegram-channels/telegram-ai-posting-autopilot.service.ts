@@ -128,16 +128,6 @@ export class TelegramAiPostingAutopilotService {
     // Results left by a batch that died or could not queue its report.
     await flushReports();
     const batchId = randomUUID();
-    if (due.length) {
-      const retentionCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60_000);
-      try {
-        await this.prisma.telegramAiPostingAutopilotRun.deleteMany({
-          where: { createdAt: { lt: retentionCutoff } },
-        });
-      } catch {
-        // Retention cleanup must not block active channel runs.
-      }
-    }
     const processRow = async (row: (typeof due)[number], owner: string) => {
       let claim: { count: number };
       if (autopilotLeases.stopping()) return;
