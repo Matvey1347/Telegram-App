@@ -1,8 +1,10 @@
 import { Logger } from '@nestjs/common';
-import type { TelegramChannel } from '@prisma/client';
+import type { TelegramChannel, TelegramManagedPost } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
+import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
 import { releaseManagedPostSchedule } from './telegram-managed-post-schedule-admission';
 import { isDefiniteSendRejection } from './telegram-managed-post-send-journal.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -16,6 +18,7 @@ const PUBLISH_LAG_MS = 60_000;
 export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
   let running: Promise<unknown> | undefined;
   let held = false;
+  let saveAccepted: (() => Promise<unknown>) | undefined;
   return {
     get held() {
       return held;
@@ -24,6 +27,70 @@ export function trackScheduleAdmission(prisma: PrismaService, postId: string) {
       running = admission;
       await admission;
       held = true;
+    },
+    /**
+     * Keeps the IDs Telegram accepted in a single statement, outside the
+     * projection transaction and its timeout. A replacement keeps its own
+     * acknowledgement, so it is left alone.
+     */
+    async accept(
+      post: Pick<
+        TelegramManagedPost,
+        'id' | 'workspaceId' | 'telegramChannelId'
+      >,
+      messageIds: string[],
+      scheduledAt: Date | undefined,
+      sourceId: string,
+    ) {
+      if (!held || !scheduledAt || !messageIds.length) return;
+      if (rescheduleContext.getStore() || managedPostDeliveryContext.getStore())
+        return;
+      saveAccepted = () =>
+        prisma.telegramManagedPost.updateMany({
+          where: {
+            id: post.id,
+            workspaceId: post.workspaceId,
+            telegramChannelId: post.telegramChannelId,
+            status: { not: 'PUBLISHED' },
+          },
+          data: {
+            status: 'SCHEDULED',
+            telegramRemoteStatus: 'SCHEDULED',
+            scheduleMode: 'TELEGRAM_NATIVE',
+            botOnlySchedule: false,
+            scheduledAt,
+            publishedAt: null,
+            deleteAt: null,
+            telegramScheduledMessageIds: messageIds,
+            telegramMessageIds: [],
+            telegramMessageUrls: [],
+            telegramIdVerificationStatus: 'UNVERIFIED',
+            sourceType: 'MTPROTO',
+            sourceId,
+            lastError: null,
+          },
+        });
+      // The projection still runs; `recover` repeats this if it fails.
+      await saveAccepted().catch(() => undefined);
+    },
+    /** True when an accepted schedule is saved although the projection failed. */
+    async recover() {
+      if (!saveAccepted) return false;
+      try {
+        await saveAccepted();
+        await releaseManagedPostSchedule(prisma, postId);
+      } catch {
+        Logger.warn(
+          `Accepted schedule of post ${postId} was not saved`,
+          'TelegramManagedPostPublisher',
+        );
+        return false;
+      }
+      Logger.warn(
+        `Schedule of post ${postId} saved without its full projection`,
+        'TelegramManagedPostPublisher',
+      );
+      return true;
     },
     releaseIfRefused: (error: unknown) =>
       releaseRefusedScheduleAdmission(prisma, postId, running, held, error),

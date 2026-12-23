@@ -30,13 +30,14 @@ function scheduleHarness() {
     telegramManagedPost: {
       findFirst: () => Promise.resolve({ ...post }),
       findUnique: () => Promise.resolve({ ...post }),
+      findUniqueOrThrow: () => Promise.resolve({ ...post }),
       findMany: () => Promise.resolve([]),
       update: ({ data }: { data: object }) =>
         Promise.resolve(Object.assign(post, data)),
-      updateMany: ({ data }: { data: object }) => {
+      updateMany: jest.fn(({ data }: { data: object }) => {
         Object.assign(post, data);
         return Promise.resolve({ count: 1 });
-      },
+      }),
     },
     telegramManagedPostScheduleAdmission: {
       create: async ({
@@ -110,7 +111,7 @@ function scheduleHarness() {
       post.id,
       new Date(Date.now() + inMs),
     );
-  return { post, admissions, beforeAdmitted, sendText, schedule };
+  return { post, prisma, admissions, beforeAdmitted, sendText, schedule };
 }
 
 const rpcError = (errorMessage: string) =>
@@ -152,6 +153,52 @@ describe('schedule admission after a failed native schedule', () => {
 
     expect(h.admissions.get(h.post.id)).toBe(h.post.sourceId);
     await expect(h.schedule()).rejects.toThrow();
+    expect(h.sendText).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a native schedule whose result save expires after the send', () => {
+  const expired = () => new Error('Transaction already closed: expired');
+
+  /** Admission commits; every later interactive transaction times out. */
+  function expiringHarness() {
+    const h = scheduleHarness();
+    const run = h.prisma.$transaction;
+    h.prisma.$transaction = (work) => {
+      if (h.sendText.mock.calls.length) throw expired();
+      return run(work);
+    };
+    return h;
+  }
+
+  it.each([
+    ['', 0],
+    [' after the first ID write fails too', 1],
+  ])('keeps the scheduled message ID%s', async (_, failedWrites) => {
+    const h = expiringHarness();
+    for (let i = 0; i < failedWrites; i += 1)
+      h.prisma.telegramManagedPost.updateMany.mockRejectedValueOnce(expired());
+
+    await h.schedule();
+
+    expect(h.post).toMatchObject({
+      status: 'SCHEDULED',
+      telegramRemoteStatus: 'SCHEDULED',
+      scheduleMode: 'TELEGRAM_NATIVE',
+      telegramScheduledMessageIds: ['7'],
+    });
+    expect(h.admissions.size).toBe(0);
+    expect(h.sendText).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays fenced against a second send while the database is down', async () => {
+    const h = expiringHarness();
+    h.prisma.telegramManagedPost.updateMany.mockRejectedValue(expired());
+
+    await expect(h.schedule()).rejects.toThrow();
+    await expect(h.schedule()).rejects.toThrow();
+
+    expect(h.admissions.size).toBe(1);
     expect(h.sendText).toHaveBeenCalledTimes(1);
   });
 });

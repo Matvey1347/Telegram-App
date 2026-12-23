@@ -344,6 +344,11 @@ Telegram-native schedules. The deadline and destination of the accepted post
 stay intact. For native replacement, admission completes before removing the
 previous schedule.
 
+IDs accepted for a first native schedule are written in one statement before
+the projection transaction. If the projection then fails or expires, the post
+stays `SCHEDULED` with those IDs and its admission is released; nothing is sent
+again. Replacements keep their own acknowledgement in the recovery journal.
+
 A native request whose result could not be persisted retains its admission.
 Verify the corresponding account, channel, content, instant and Telegram IDs
 before reconciling. For replacement, the verified native acknowledgement
