@@ -181,6 +181,41 @@ describe('TelegramAiPostingService', () => {
     },
   );
 
+  const since = '2026-12-23T00:00:00.000Z';
+  it.each([
+    [since, undefined, since],
+    [undefined, since, since],
+    [null, since, undefined],
+    [undefined, undefined, undefined],
+  ])(
+    'round-trips the autopilot draft cut-off %p with existing setting %p',
+    async (autopilotDraftsSince, stored, expected) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a', language: 'en' });
+      prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, autopilotDraftsSince: stored }]);
+      prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(({ update }) => {
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(update);
+        return Promise.resolve(update);
+      });
+      const saved = await service.save('user-a', 'channel-a', {
+        configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotDraftsSince },
+      });
+      const read = await service.get('user-a', 'channel-a');
+      expect((saved.configuration as Record<string, unknown>).autopilotDraftsSince).toBe(expected);
+      expect((read.configuration as Record<string, unknown>).autopilotDraftsSince).toBe(expected);
+    },
+  );
+
+  it.each(['yesterday', '2026-12-23', 5])(
+    'rejects the autopilot draft cut-off %p before saving',
+    async (autopilotDraftsSince) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+      await expect(service.save('user-a', 'channel-a', {
+        configuration: { autopilotDraftsSince },
+      })).rejects.toThrow('AI_POSTING_AUTOPILOT_DRAFTS_SINCE_INVALID');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects a non-boolean stock-only option before saving', async () => {
     prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
     await expect(service.save('user-a', 'channel-a', {

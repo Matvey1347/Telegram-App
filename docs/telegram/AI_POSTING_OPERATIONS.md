@@ -303,8 +303,14 @@ publication already scheduled.
 - Channels with content slots default to 150 ready drafts. To change one
   channel's target, send `POST /api/telegram-channels/{channelId}/ai-posting/settings/import`
   with `{"schemaVersion":2,"configuration":{"autopilotStockTarget":225}}`.
-  The accepted range is 150–250 whole drafts. Set the value to 150 to restore
+  The accepted range is 100–250 whole drafts. Set the value to 150 to restore
   the default. The Autopilot status endpoint returns it as `targetReadyDrafts`.
+- A channel whose old drafts were written to previous settings can keep them
+  without the Autopilot using them: save `configuration.autopilotDraftsSince`
+  (an ISO date-time) with `PUT /api/telegram-channels/{channelId}/ai-posting`.
+  Only drafts created since then count as ready stock and get scheduled; older
+  drafts and already scheduled posts stay as they are. Saving `null` removes
+  the cut-off; omitting the key keeps it.
 - The coverage horizon is 20 days. When moving a channel to Bot API scheduling,
   import `"autopilotScheduleViaBot":true,"autopilotCoverageDays":30` to widen it
   (20–30 whole days). Without the Bot API opt-in the horizon stays 20 days.

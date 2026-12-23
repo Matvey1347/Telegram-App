@@ -23,6 +23,7 @@ import {
   DEFAULT_AUTOPILOT_STOCK_TARGET,
   MAX_AUTOPILOT_STOCK_TARGET,
   MIN_AUTOPILOT_STOCK_TARGET,
+  isAutopilotDraftsSince,
   isAutopilotStockTarget,
   readAutopilotStockTarget,
   readAutopilotCoverageDays,
@@ -124,6 +125,7 @@ export class TelegramAiPostingService {
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
       'channelAvatarWatermarkSize', 'channelAvatarWatermarkOpacity', 'channelAvatarWatermarkGlass', 'channelAvatarWatermarkLook',
       'channelAvatarWatermarkX', 'channelAvatarWatermarkY', 'style', 'visualStyle', 'visualVariety', 'sphereWeights',
+      'autopilotDraftsSince',
     ];
     const { defaultInviteLink, publicInviteLink, ...channelData } = channel;
     return {
@@ -373,6 +375,10 @@ export class TelegramAiPostingService {
     const stockOnly = configuration.autopilotStockOnly;
     if (stockOnly !== undefined && typeof stockOnly !== 'boolean')
       throw new BadRequestException('AI_POSTING_AUTOPILOT_STOCK_ONLY_INVALID');
+    // Omitted keeps the saved cut-off (the editor does not show it); null removes it.
+    const draftsSince = configuration.autopilotDraftsSince;
+    if (draftsSince !== undefined && draftsSince !== null && !isAutopilotDraftsSince(draftsSince))
+      throw new BadRequestException('AI_POSTING_AUTOPILOT_DRAFTS_SINCE_INVALID');
     const stockTarget = configuration.autopilotStockTarget;
     const coverageDays = configuration.autopilotCoverageDays;
     if (coverageDays !== undefined && readAutopilotCoverageDays(configuration) !== coverageDays)
@@ -488,11 +494,13 @@ export class TelegramAiPostingService {
         boldHeading: boolean | null;
         autopilotScheduleViaBot: boolean | null;
         autopilotStockOnly: unknown;
+        autopilotDraftsSince: string | null;
       }>>`
           select "configurationVersion",
                  ("configuration"->'boldHeading' = 'true'::jsonb) as "boldHeading",
                  ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot",
-                 "configuration"->'autopilotStockOnly' as "autopilotStockOnly"
+                 "configuration"->'autopilotStockOnly' as "autopilotStockOnly",
+                 "configuration"->>'autopilotDraftsSince' as "autopilotDraftsSince"
           from "TelegramAiPostingSettings"
           where "workspaceId" = ${workspaceId} and "telegramChannelId" = ${channelId}
           for update`;
@@ -500,8 +508,10 @@ export class TelegramAiPostingService {
           (current?.configurationVersion ?? 1) !== input.expectedConfigurationVersion)
         throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
       const savedStockOnly = stockOnly ?? current?.autopilotStockOnly;
+      const savedDraftsSince = draftsSince === undefined ? current?.autopilotDraftsSince : draftsSince;
       const savedConfiguration = {
         ...configurationToSave,
+        ...(typeof savedDraftsSince === 'string' ? { autopilotDraftsSince: savedDraftsSince } : {}),
         ...(typeof savedStockOnly === 'boolean' ? { autopilotStockOnly: savedStockOnly } : {}),
         boldHeading: typeof configuration.boldHeading === 'boolean'
           ? configuration.boldHeading

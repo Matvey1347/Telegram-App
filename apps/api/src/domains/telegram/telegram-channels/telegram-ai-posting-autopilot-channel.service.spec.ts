@@ -158,6 +158,30 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
+  it.each([
+    ['2026-12-23T00:00:00.000Z', true],
+    [undefined, false],
+    ['not a date', false],
+  ])(
+    'takes scheduled and ready stock only from drafts since %p',
+    async (autopilotDraftsSince, limited) => {
+      const { service, prisma } = make();
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        mode: 'AUTOPILOT',
+        draftExpirationDays: 60,
+        configuration: { autopilotDraftsSince },
+      });
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+      const wheres = [
+        ...prisma.telegramManagedPost.count.mock.calls,
+        ...prisma.telegramManagedPost.findMany.mock.calls,
+      ].map(([query]) => JSON.stringify(query.where));
+      expect(wheres.length).toBeGreaterThan(1);
+      for (const where of wheres)
+        expect(where.includes('{"createdAt":{"gte":"2026-12-23T00:00:00.000Z"}}')).toBe(limited);
+    },
+  );
+
   const postcardChannels = [
     { title: '💝 Листівки Привітання щодня 💝', date: '2026-12-23', offset: '+02:00' },
     { title: '💌 Улюблені листівки 💌', date: '2026-07-23', offset: '+03:00' },

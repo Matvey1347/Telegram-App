@@ -127,6 +127,21 @@ describe('AI Posting Autopilot activation', () => {
     },
   );
 
+  it('counts only drafts made since the channel cut-off as ready stock', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { autopilotDraftsSince: '2026-12-23T00:00:00.000Z' },
+    });
+    await service.read('user', 'channel');
+    expect(prisma.telegramManagedPost.count).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({
+        AND: expect.arrayContaining([
+          { createdAt: { gte: new Date('2026-12-23T00:00:00.000Z') } },
+        ]),
+      }),
+    });
+  });
+
   it('enables scheduling when automatic AI generation is unavailable', async () => {
     const { service, prisma } = setup();
     prisma.aiCategoryConfig.findMany.mockResolvedValue([{}]);
