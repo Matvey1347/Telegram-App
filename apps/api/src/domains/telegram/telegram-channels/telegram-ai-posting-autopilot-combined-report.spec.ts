@@ -291,7 +291,8 @@ describe('AI Posting Autopilot combined report through the system task', () => {
       return value;
     });
     await runTask();
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    // Two lease releases and the two report claims.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(4);
     expect(inside).toContain('PENDING');
   });
 

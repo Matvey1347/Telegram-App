@@ -116,7 +116,12 @@ export class AutopilotReportOutbox {
     where: Prisma.TelegramAiPostingAutopilotStageWhereInput,
   ) {
     return this.prisma.telegramAiPostingAutopilotStage.findMany({
-      where: { ...where, stage: REPORT_STAGE, run },
+      // Only these two fields: a row's run also carries its summary.
+      where: {
+        ...where,
+        stage: REPORT_STAGE,
+        run: { workspaceId: run.workspaceId, telegramChannelId: run.telegramChannelId },
+      },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 500,
       select: { id: true, createdAt: true, run: { select: { summary: true } } },
@@ -189,31 +194,40 @@ export class AutopilotReportOutbox {
     // The claim also freezes the group, so a resend repeats the same report.
     const sendId = meta?.sendId ?? randomUUID();
     const ids = ready.map(({ id }) => id);
-    const claim = await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-      where: {
-        id: { in: ids },
-        status: 'PENDING',
-        startedAt: { lte: new Date(now) },
-      },
-      data: {
-        startedAt: new Date(now + CLAIM_MS),
-        metadata: { batchId: meta?.batchId, sendId },
-      },
+    // Earlier runs join the group once, in the claim's transaction: no other
+    // report can take them, and a resend adds up exactly the same runs.
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.telegramAiPostingAutopilotStage.updateMany({
+        where: {
+          id: { in: ids },
+          status: 'PENDING',
+          startedAt: { lte: new Date(now) },
+        },
+        data: {
+          startedAt: new Date(now + CLAIM_MS),
+          metadata: { batchId: meta?.batchId, sendId },
+        },
+      });
+      if (claim.count !== ids.length) return false;
+      if (!meta?.sendId)
+        for (const { run } of ready)
+          await tx.telegramAiPostingAutopilotStage.updateMany({
+            where: {
+              stage: REPORT_STAGE,
+              status: 'DEFERRED',
+              run: { workspaceId: run.workspaceId, telegramChannelId: run.telegramChannelId },
+            },
+            data: { status: 'ATTACHED', metadata: { sendId } },
+          });
+      return true;
     });
-    if (claim.count !== ids.length) return;
-    // Earlier runs join the group once, in the same claim: no other report can
-    // take them, and a resend adds up exactly the same runs.
+    if (!claimed) return;
     const items: { channelId: string; runId: string; result: RunNotificationSummary }[] = [];
     for (const row of ready) {
       const channel = {
         workspaceId: row.run.workspaceId,
         telegramChannelId: row.run.telegramChannelId,
       };
-      if (!meta?.sendId)
-        await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-          where: { stage: REPORT_STAGE, status: 'DEFERRED', run: channel },
-          data: { status: 'ATTACHED', metadata: { sendId } },
-        });
       const earlier = await this.reportStages(channel, {
         status: 'ATTACHED',
         metadata: { path: ['sendId'], equals: sendId },
