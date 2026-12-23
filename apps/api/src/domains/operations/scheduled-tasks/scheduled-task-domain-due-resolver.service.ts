@@ -22,21 +22,21 @@ export class ScheduledTaskDomainDueResolverService {
       return autopilot.nextDueAt();
     }
     if (taskKey === 'telegram.managed_posts.overdue_alert') {
-      // The rights pre-check shares this maintenance lane, never a publication one.
-      const [alerts, precheck] = await Promise.all([
-        this.moduleRef.resolve(TelegramOverduePostAlertService, undefined, {
-          strict: false,
-        }),
-        this.moduleRef.resolve(
-          TelegramPublisherRightsPrecheckService,
-          undefined,
-          { strict: false },
-        ),
-      ]);
-      const due = (await Promise.all([alerts.nextDueAt(), precheck.nextDueAt()]))
-        .filter((value): value is Date => value instanceof Date)
-        .sort((left, right) => left.getTime() - right.getTime());
-      return due[0] ?? null;
+      const alerts = await this.moduleRef.resolve(
+        TelegramOverduePostAlertService,
+        undefined,
+        { strict: false },
+      );
+      return alerts.nextDueAt();
+    }
+    if (taskKey === 'telegram.managed_posts.rights_precheck') {
+      // Its own maintenance lane: an overdue report must never hold it back.
+      const precheck = await this.moduleRef.resolve(
+        TelegramPublisherRightsPrecheckService,
+        undefined,
+        { strict: false },
+      );
+      return precheck.nextDueAt();
     }
     if (taskKey === 'telegram.channel_reminders.due') {
       // The coverage reminder and the daily publication check share this lane.
