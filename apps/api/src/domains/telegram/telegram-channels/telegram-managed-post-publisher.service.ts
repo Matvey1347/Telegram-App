@@ -530,13 +530,7 @@ export class TelegramManagedPostPublisherService {
             group?.systemKey !== MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
         });
         ids = botDelivery.messageIds;
-        // A photo caption is re-read after delivery even when the Bot's ack
-        // already lists its premium emoji, since Telegram can drop them later.
-        // Rich Message posts keep their own path and stay as they were.
-        const verifyPhotoEmoji =
-          Boolean(botDelivery.verifyPhotoCaption) &&
-          !(useStoredRichMessage && render.richHtml);
-        if (botDelivery.needsEmojiRepair || verifyPhotoEmoji) {
+        if (botDelivery.needsEmojiRepair || botDelivery.verifyPhotoCaption) {
           const captionOnly =
             botDelivery.verifyPhotoCaption && !botDelivery.repairFollowups;
           const restore = () =>
