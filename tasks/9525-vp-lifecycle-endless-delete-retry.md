@@ -3,7 +3,7 @@ id: 9525
 title: "Lifecycle ВП каждую минуту повторяет удаление поста, которого уже нет в базе"
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9525
 depends: []
 links: "Issue #1833, follow-up #1857"
@@ -42,3 +42,5 @@ estimate: 2
 Приёмка: тесты из п. 4 проходят локально. После выката план `cmxgc9x950pf40ctktoz654sg`
 завершён без ручной правки базы, `nextDueAt` пуст, и в запусках
 `mutual_promotion.lifecycle` он больше не даёт `retried 1`.
+
+проверено: 2026-12-23 05:08 UTC, версия 23643089f65060b5759cba6830edfac607e97ecf (API; web 793784d02; обе содержат cc299740a, PR #1859). Прод только SELECT: план `cmxgc9x950pf40ctktoz654sg` COMPLETED, `nextDueAt` пуст, в `lastError` назван пост `cmxgca4jf0pfa0ctk93zzlcgl` («Прийом дня | Психологія») с просьбой проверить канал. `mutual_promotion.lifecycle`: `retried 1` до 05:01:20, в 05:02:21 `completed 1, retried 0`, до 05:07:36 новых запусков нет. Локально: lifecycle и регрессии публикации 226 passed (12 postgres-интеграционных пропущены), тест карточки плана прошёл. Тестовых данных не создавалось. Остался ли пост в канале, не проверялось. Удаление записи поста: задача 9541.
