@@ -158,6 +158,16 @@ export class CrossPromotionPlanLifecycleService {
         },
       );
       const isActive = hasPublishedPost || hasPartnerPublicationStarted;
+      // A post with no record cannot be deleted by us or retried: the plan
+      // names it for a manual check and finishes without it.
+      const missingNote = await this.missingPostsNote(
+        plan.workspaceId,
+        stored.filter(
+          (placement) =>
+            !managedPosts.some((item) => item.id === placement.managedPostId),
+        ),
+      );
+      let hasDueMissingPost = false;
       // Wake for a due post that has not gone out yet but still will: at
       // its own time, then every minute until it is out and deleted.
       const awaiting: number[] = [];
@@ -173,7 +183,11 @@ export class CrossPromotionPlanLifecycleService {
           );
           // Never handed to deletion before it is out: a deadline must not
           // cancel a post before its release.
-          if (!managedPost || managedPost.status === 'PUBLISHED') return true;
+          if (!managedPost) {
+            hasDueMissingPost = true;
+            return false;
+          }
+          if (managedPost.status === 'PUBLISHED') return true;
           if (
             ['SCHEDULED', 'PUBLISHING'].includes(managedPost.status) ||
             (managedPost.status === 'FAILED' &&
@@ -191,7 +205,7 @@ export class CrossPromotionPlanLifecycleService {
       const awaitingAt = awaiting.length
         ? new Date(Math.min(...awaiting))
         : null;
-      if (!dueIds.length) {
+      if (!dueIds.length && (!hasDueMissingPost || awaitingAt)) {
         const futurePublication = [...configured, ...partnerPlacements]
           .map((placement) => Date.parse(placement.scheduledAt))
           .filter(
@@ -227,16 +241,18 @@ export class CrossPromotionPlanLifecycleService {
               pendingPublicationConfirmationAt,
               awaitingAt,
             ),
-            lastError: null,
+            lastError: missingNote,
           },
         });
         continue;
       }
-      const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
-        workspaceId: plan.workspaceId,
-        managedPostIds: dueIds,
-      });
-      if (deletion.failed) {
+      const deletion = dueIds.length
+        ? await this.remoteDeletion.deletePublishedManagedPosts({
+            workspaceId: plan.workspaceId,
+            managedPostIds: dueIds,
+          })
+        : null;
+      if (deletion?.failed) {
         await this.prisma.crossPromotionPlan.update({
           where: { id: plan.id },
           data: {
@@ -266,13 +282,13 @@ export class CrossPromotionPlanLifecycleService {
           ? {
               status: 'ACTIVE',
               nextDueAt: new Date(Math.min(...future)),
-              lastError: null,
+              lastError: missingNote,
             }
           : {
               status: 'COMPLETED',
               nextDueAt: null,
               trackingEndsAt: plan.trackingEndsAt ?? now,
-              lastError: null,
+              lastError: missingNote,
             },
       });
       if (!future.length) completed += 1;
@@ -284,6 +300,22 @@ export class CrossPromotionPlanLifecycleService {
       completed,
       retried,
     };
+  }
+
+  private async missingPostsNote(workspaceId: string, missing: Placement[]) {
+    if (!missing.length) return null;
+    const channels = await this.prisma.telegramChannel.findMany({
+      where: {
+        workspaceId,
+        id: { in: missing.map((placement) => placement.telegramChannelId) },
+      },
+      select: { id: true, title: true },
+    });
+    const posts = missing.map(({ managedPostId, telegramChannelId }) => {
+      const channel = channels.find((item) => item.id === telegramChannelId);
+      return `${managedPostId} in «${channel?.title ?? telegramChannelId}»`;
+    });
+    return `Post record not found, so it was not deleted automatically: ${posts.join(', ')}. Check the channel and delete the post there if it is still published.`;
   }
 }
 
