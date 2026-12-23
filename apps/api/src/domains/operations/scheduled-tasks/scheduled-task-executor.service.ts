@@ -1,3 +1,4 @@
+import { AgentRuntimeService } from '../agents/agent-runtime.service';
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramCrmChatReceipts } from '../../telegram/telegram-crm/telegram-crm-chat-receipts.service';
@@ -37,6 +38,12 @@ export class ScheduledTaskExecutorService {
   constructor(private readonly moduleRef: ModuleRef) {}
 
   readonly executors = {
+    'agents.run_due': async () => {
+      const result = await this.moduleRef
+        .get(AgentRuntimeService, { strict: false })
+        .processDue();
+      return { summary: `Checked ${result.agents} due agents, ran ${result.runs} times.`, skipped: result.agents === 0 };
+    },
     'telegram.ai_posting.autopilot': async () => {
       const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
       const result = await autopilot.processDueBatch();
