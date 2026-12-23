@@ -34,7 +34,6 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
           days?: number;
           report?: string;
           delivery?: Delivery;
-          channelId?: string;
         } = {},
       ) => {
         const status = options.status ?? 'COMPLETED';
@@ -42,7 +41,7 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
         return db.telegramAiPostingAutopilotRun.create({
           data: {
             workspaceId: marker,
-            telegramChannelId: options.channelId ?? marker,
+            telegramChannelId: marker,
             settingsVersion: 1,
             trigger: name,
             status,
@@ -71,23 +70,11 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
         });
       };
       const mine = { workspaceId: marker };
-      const workspace = await db.workspace.create({ data: { name: marker } });
       try {
-        const enabled = await db.telegramChannel.create({
-          data: { workspaceId: workspace.id, title: marker },
-        });
-        await db.telegramAiPostingSettings.create({
-          data: {
-            workspaceId: workspace.id,
-            telegramChannelId: enabled.id,
-            autopilotEnabled: true,
-            configuration: {},
-          },
-        });
         await Promise.all([
-          run('kept-deferred', { report: 'DEFERRED', channelId: enabled.id }),
+          run('kept-deferred', { report: 'DEFERRED' }),
           run('kept-late-send', {
-            delivery: { status: 'SENDING', claimExpiresAt: ago(0.01) },
+            delivery: { status: 'SENDING', claimExpiresAt: ago(90) },
           }),
           ...[
             'COMPLETED',
@@ -96,13 +83,9 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
             'FAILED',
             'STOPPED',
           ].map((status) => run(`gone-${status}`, { status })),
-          run('gone-deferred', { report: 'DEFERRED' }),
           run('gone-sent', { delivery: { status: 'SENT' } }),
           run('gone-exhausted', {
             delivery: { status: 'FAILED', attempts: 3 },
-          }),
-          run('gone-dead-claim', {
-            delivery: { status: 'SENDING', claimExpiresAt: ago(90) },
           }),
           run('kept-running', { status: 'RUNNING' }),
           run('kept-recent', { days: 89 }),
@@ -119,7 +102,7 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
           db as never,
         );
 
-        await expect(service.cleanup(now)).resolves.toBeGreaterThanOrEqual(9);
+        await expect(service.cleanup(now)).resolves.toBeGreaterThanOrEqual(8);
 
         const left = await db.telegramAiPostingAutopilotRun.findMany({
           where: mine,
@@ -143,7 +126,6 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
         ).resolves.toBe(3);
       } finally {
         await db.telegramAiPostingAutopilotRun.deleteMany({ where: mine });
-        await db.workspace.delete({ where: { id: workspace.id } });
         await db.$disconnect();
       }
     });

@@ -5,8 +5,6 @@ import { REPORT_STAGE } from './telegram-ai-posting-autopilot-report-outbox';
 
 const RETENTION_MS = 90 * 24 * 60 * 60_000;
 const BATCH = 500;
-/** A send can outlive its claim lease, but not by a day. */
-const SEND_GRACE_MS = 24 * 60 * 60_000;
 const FINISHED = [
   'COMPLETED',
   'PARTIAL',
@@ -25,33 +23,22 @@ export class TelegramAiPostingAutopilotRetentionService {
 
   /** Stages and notification deliveries go with their run (cascade). */
   async cleanup(now = new Date()) {
-    // A held report joins the next run of an enabled channel; without one it
-    // is never sent and must not keep the history forever.
-    const enabled = await this.prisma.telegramAiPostingSettings.findMany({
-      where: { autopilotEnabled: true },
-      select: { telegramChannelId: true },
-    });
     const expired: Prisma.TelegramAiPostingAutopilotRunWhereInput = {
       status: { in: FINISHED },
       createdAt: { lt: new Date(now.getTime() - RETENTION_MS) },
-      NOT: {
-        telegramChannelId: {
-          in: enabled.map((row) => row.telegramChannelId),
-        },
-        stages: { some: { stage: REPORT_STAGE, status: 'DEFERRED' } },
-      },
-      // A report still being sent, or waiting for a resend.
+      // A report not sent yet: held for a later run, being sent or resent.
       stages: {
-        none: { stage: REPORT_STAGE, status: { in: ['PENDING', 'ATTACHED'] } },
+        none: {
+          stage: REPORT_STAGE,
+          status: { in: ['PENDING', 'ATTACHED', 'DEFERRED'] },
+        },
       },
       // A delivery being sent right now, or with a retry left.
       notificationDeliveries: {
         none: {
           OR: [
-            {
-              status: 'SENDING',
-              claimExpiresAt: { gt: new Date(now.getTime() - SEND_GRACE_MS) },
-            },
+            // Its claim expiring does not prove the send has ended.
+            { status: 'SENDING' },
             {
               status: { in: ['PENDING', 'FAILED'] },
               attempts: { lt: 3 },
