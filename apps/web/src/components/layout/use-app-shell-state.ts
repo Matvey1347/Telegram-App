@@ -8,6 +8,7 @@ import { accountApi } from "@/lib/api";
 import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { canOpenNavigationPath } from "./navigation-model";
 import { useLastPageMemory } from "@/hooks/use-last-page-memory";
+import { useAccountAppearanceSync } from "./use-appearance-preference";
 import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
 import { useGlobalRefresh } from "./use-global-refresh";
@@ -63,6 +64,7 @@ export function useAppShellState() {
       void setLocale(currentAccount.locale);
     }
   }, [currentAccount?.locale, locale, setLocale]);
+  useAccountAppearanceSync(currentAccount);
   const handleLogout = () => {
     qc.clear();
     clearPersistedQueryCache();
