@@ -1,5 +1,6 @@
 import { postingImageSearchPayload, readPostingImageSearch } from './ai-posting-image-search';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type {
   AiCategoryConfiguration,
   AiTokenUsage,
@@ -38,9 +39,14 @@ export function openAiJsonBody(body: unknown) {
 @Injectable()
 export class AiProvider {
   constructor(
-    private readonly deployment: AiDeploymentConfig,
+    @Inject(AiDeploymentConfig)
+    private readonly deployment: Pick<AiDeploymentConfig, 'key'>,
     private readonly registry: AiModelRegistry,
   ) {}
+  /** The same transport on another key: the workspace's own one instead of the server key. */
+  withKey(key: string) {
+    return new AiProvider({ key: () => key }, this.registry);
+  }
   async execute(
     input: string,
     config: AiCategoryConfiguration,
@@ -194,6 +200,11 @@ export class AiProvider {
           },
         },
         max_output_tokens: config.maxOutputTokens,
+        // Requests with the same constant prefix land on the same prompt cache.
+        prompt_cache_key: createHash('sha256')
+          .update(JSON.stringify([config.category, schema.id, instructions ?? null]))
+          .digest('hex')
+          .slice(0, 32),
       };
       const counted = await guardedPost(
         '/input_tokens',

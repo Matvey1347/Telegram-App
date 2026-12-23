@@ -10,6 +10,7 @@ import { AiModelRegistry } from './ai-model-registry';
 import { AiSettlementService } from './ai-settlement.service';
 import { AiGateway } from './ai-gateway';
 import { AiLocalConcurrency } from './ai-local-concurrency';
+import { subscriptionAdmission } from './chatgpt-subscription.models';
 
 const decimal = (n: string) => new Prisma.Decimal(n);
 function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED') {
@@ -17,18 +18,19 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
   const config = {
     ...registry.category('LEAD_AD_CLASSIFICATION'),
     enabled: true,
-    dailyBudget: decimal('1'),
-    monthlyBudget: decimal('1'),
-    maxRequestCost: decimal('1'),
+    dailyBudget: decimal('0.000001'),
+    monthlyBudget: decimal('0.000001'),
+    maxRequestCost: decimal('0.000001'),
     version: 1,
   };
   const workspace = {
     enabled: true,
     automaticEnabled: false,
     aiPostingUnlimited: false,
-    dailyBudget: decimal('0.0015'),
-    monthlyBudget: decimal('1'),
-    maxRequestCost: decimal('1'),
+    // Saved before the monthly limit became the only one: they must not limit anything.
+    dailyBudget: decimal('0.000001') as Prisma.Decimal | null,
+    monthlyBudget: decimal('0.0015') as Prisma.Decimal | null,
+    maxRequestCost: decimal('0.000001') as Prisma.Decimal | null,
   };
   const operations: any[] = [],
     buckets = new Map<string, any>();
@@ -215,9 +217,22 @@ describe('AI locked admission and settlement', () => {
     expect(production.operation.source).toBe('PRODUCTION');
   });
 
+  it('runs simple text judgements on the cheap model and keeps authoring on the configured one', async () => {
+    const h = harness();
+    const review = { ...h.request(), category: 'TELEGRAM_POSTING_REVIEW' as const, businessObjectId: 'channel', postingReview: true,
+      aiPosting: { channelId: 'channel', postingMode: 'TEST' as const } };
+    Object.assign(h.config, { modelId: 'gpt-5.4-mini-2026-03-17' });
+    Object.assign(h.workspace, { dailyBudget: decimal('1') });
+    expect((await h.admission.admit(review)).config.modelId).toBe('gpt-6-luna');
+    const plan = { ...review, operationId: h.request().operationId, category: 'TELEGRAM_POSTING_PLAN' as const, postingReview: false };
+    expect((await h.admission.admit(plan)).config.modelId).toBe('gpt-5.4-mini-2026-03-17');
+    const classification = { ...plan, operationId: h.request().operationId, simple: true };
+    expect((await h.admission.admit(classification)).config.modelId).toBe('gpt-6-luna');
+  });
+
   it('reserves and settles the image search call fee together with model tokens', async () => {
     const h = harness();
-    h.workspace.dailyBudget = decimal('1');
+    h.workspace.monthlyBudget = decimal('1');
     const request = {
       ...h.request(), category: 'TELEGRAM_POSTING_REVIEW' as const, businessObjectId: 'channel',
       aiPosting: { channelId: 'channel', postingMode: 'TEST' as const },
@@ -237,51 +252,67 @@ describe('AI locked admission and settlement', () => {
     expect(settled.webSearchCalls).toBe(1);
   });
 
-  it('removes monetary caps only for explicitly unlimited AI Posting while retaining accounting and other AI limits', async () => {
-    const h = harness();
-    h.workspace.aiPostingUnlimited = true;
-    h.workspace.maxRequestCost = decimal('0.001');
-    h.workspace.dailyBudget = decimal('0.001');
-    h.workspace.monthlyBudget = decimal('0.001');
-    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_IMAGE'), {
-      enabled: true,
+  const posting = (h: ReturnType<typeof harness>, category: 'TELEGRAM_POSTING_TEXT' | 'TELEGRAM_POSTING_IMAGE', autopilot = false) => {
+    Object.assign(h.config, h.registry.category(category), {
+      enabled: true, automaticEnabled: true,
+      dailyBudget: decimal('0.000001'), monthlyBudget: decimal('0.000001'), maxRequestCost: decimal('0.000001'),
     });
-    const req = {
+    return {
       ...h.request(),
-      category: 'TELEGRAM_POSTING_IMAGE' as const,
+      mode: autopilot ? 'AUTOMATIC' as const : 'MANUAL' as const,
+      category,
       businessObjectId: 'channel',
       aiPosting: {
         channelId: 'channel',
-        postingMode: 'TEST' as const,
+        ...(autopilot ? { autopilotRunId: 'autopilot-run' } : {}),
+        postingMode: autopilot ? 'AUTOMATIC' as const : 'TEST' as const,
         dailyBudget: '0',
         monthlyBudget: '0',
       },
     };
-    const result = await h.admission.admit(req);
-    expect(result.operation.reservedCost.greaterThan(0)).toBe(true);
-    expect(h.buckets.size).toBe(6);
-    Object.assign(h.config, h.registry.category('LEAD_AD_CLASSIFICATION'), {
-      enabled: true,
-      modelId: 'gpt-5.4-mini-2026-03-17',
-    });
-    await expect(
-      h.admission.admit({
-        ...h.request(),
-        operationId: h.request().operationId,
-      }),
-    ).rejects.toThrow('AI_REQUEST_BUDGET_EXCEEDED');
-    h.workspace.aiPostingUnlimited = false;
-    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_IMAGE'), {
-      enabled: true,
-    });
-    await expect(
-      h.admission.admit({ ...req, operationId: h.request().operationId }),
-    ).rejects.toThrow('AI_REQUEST_BUDGET_EXCEEDED');
+  };
+
+  it.each([
+    ['TELEGRAM_POSTING_TEXT', true], ['TELEGRAM_POSTING_IMAGE', true],
+    ['TELEGRAM_POSTING_TEXT', false], ['TELEGRAM_POSTING_IMAGE', false],
+  ] as const)('ignores hidden daily, per-request, category and channel limits for %s (autopilot: %s)', async (category, autopilot) => {
+    for (const unlimited of [true, false]) {
+      const h = harness();
+      h.workspace.automaticEnabled = true;
+      h.workspace.aiPostingUnlimited = unlimited;
+      h.workspace.monthlyBudget = decimal('100');
+      const { operation } = await h.admission.admit(posting(h, category, autopilot));
+      expect(operation.reservedCost.greaterThan('0.000001')).toBe(true);
+      expect(h.buckets.size).toBe(6);
+    }
+  });
+
+  it.each([true, false])('stops posting at the monthly limit even when it was marked unlimited (autopilot: %s)', async (autopilot) => {
+    const h = harness();
+    h.workspace.automaticEnabled = true;
+    h.workspace.aiPostingUnlimited = true;
+    h.workspace.monthlyBudget = decimal('100');
+    await h.admission.admit(posting(h, 'TELEGRAM_POSTING_IMAGE', autopilot));
+    const month = [...h.buckets.values()].find((b) => b.scope === 'WORKSPACE' && b.period === 'MONTH');
+    month.spent = decimal('100');
+    await expect(h.admission.admit(posting(h, 'TELEGRAM_POSTING_IMAGE', autopilot))).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+    h.workspace.monthlyBudget = decimal('200');
+    await expect(h.admission.admit(posting(h, 'TELEGRAM_POSTING_IMAGE', autopilot))).resolves.toBeDefined();
+  });
+
+  it('without a monthly limit runs only the posting that was allowed to', async () => {
+    const h = harness();
+    h.workspace.monthlyBudget = null;
+    await expect(h.admission.admit(h.request())).rejects.toThrow('AI_BUDGET_REQUIRED');
+    await expect(h.admission.admit(posting(h, 'TELEGRAM_POSTING_TEXT'))).rejects.toThrow('AI_BUDGET_REQUIRED');
+    h.workspace.aiPostingUnlimited = true;
+    await expect(h.admission.admit(posting(h, 'TELEGRAM_POSTING_TEXT'))).resolves.toBeDefined();
   });
 
   it('still requires automatic execution enablement for unlimited posting', async () => {
     const h = harness();
     h.workspace.aiPostingUnlimited = true;
+    h.workspace.monthlyBudget = decimal('1');
     Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_TEXT'), {
       enabled: true,
       automaticEnabled: true,
@@ -302,60 +333,7 @@ describe('AI locked admission and settlement', () => {
     });
   });
 
-  it('enforces the channel budget on paid Autopilot work even in an unlimited posting workspace', async () => {
-    const h = harness();
-    h.workspace.aiPostingUnlimited = true;
-    h.workspace.automaticEnabled = true;
-    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_TEXT'), {
-      enabled: true, automaticEnabled: true,
-    });
-    await expect(h.admission.admit({
-      ...h.request(),
-      mode: 'AUTOMATIC',
-      category: 'TELEGRAM_POSTING_TEXT',
-      businessObjectId: 'channel',
-      aiPosting: {
-        channelId: 'channel', autopilotRunId: 'autopilot-run', postingMode: 'AUTOMATIC', monthlyBudget: '0',
-      },
-    })).rejects.toThrow('AI_BUDGET_EXHAUSTED');
-  });
-
-  it('allows an explicit image request limit above the workspace cap without changing text limits', async () => {
-    const h = harness();
-    h.workspace.maxRequestCost = decimal('0.05');
-    h.workspace.dailyBudget = decimal('1');
-    h.workspace.monthlyBudget = decimal('1');
-    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_IMAGE'), {
-      enabled: true,
-      maxRequestCost: decimal('0.30'),
-    });
-    const image = {
-      ...h.request(),
-      category: 'TELEGRAM_POSTING_IMAGE' as const,
-    };
-    await expect(h.admission.admit(image)).resolves.toMatchObject({
-      operation: { category: 'TELEGRAM_POSTING_IMAGE' },
-    });
-    h.config.maxRequestCost = decimal('0.20');
-    await expect(
-      h.admission.admit({ ...image, operationId: h.request().operationId }),
-    ).rejects.toThrow('AI_REQUEST_BUDGET_EXCEEDED');
-    h.config.maxRequestCost = null as never;
-    await expect(
-      h.admission.admit({ ...image, operationId: h.request().operationId }),
-    ).rejects.toThrow('AI_REQUEST_BUDGET_EXCEEDED');
-    Object.assign(h.config, h.registry.category('LEAD_AD_CLASSIFICATION'), {
-      enabled: true,
-      maxRequestCost: decimal('1'),
-      modelId: 'gpt-5.4-mini-2026-03-17',
-      maxInputTokens: 32768,
-      maxOutputTokens: 8000,
-    });
-    await expect(h.admission.admit(h.request())).rejects.toThrow(
-      'AI_REQUEST_BUDGET_EXCEEDED',
-    );
-  });
-  it('reserves per-channel daily and monthly limits and tags operation dimensions', async () => {
+  it('records per-channel daily and monthly spend and tags operation dimensions', async () => {
     const h = harness();
     const request: AiExecutionRequest = {
       ...h.request(),
@@ -386,7 +364,7 @@ describe('AI locked admission and settlement', () => {
   });
   it('admits an image-based posting review only with posting context', async () => {
     const h = harness();
-    h.workspace.dailyBudget = decimal('1');
+    h.workspace.monthlyBudget = decimal('1');
     Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_REVIEW'), {
       enabled: true,
       maxRequestCost: decimal('1'),
@@ -471,7 +449,7 @@ describe('AI locked admission and settlement', () => {
   });
   it('bounds live category requests and ignores expired leases for concurrency', async () => {
     const h = harness();
-    h.workspace.dailyBudget = decimal('1');
+    h.workspace.monthlyBudget = decimal('1');
     const admitted = await h.admission.admit(h.request());
     await h.admission.admit(h.request());
     await expect(h.admission.admit(h.request())).rejects.toThrow(
@@ -484,7 +462,7 @@ describe('AI locked admission and settlement', () => {
 
   it('admits new posting immediately with 32 uncertain operations and retains their reserves', async () => {
     const h = harness();
-    h.workspace.dailyBudget = decimal('1');
+    h.workspace.monthlyBudget = decimal('1');
     const request = (): AiExecutionRequest => ({
       ...h.request(),
       category: 'TELEGRAM_POSTING_PLAN',
@@ -511,7 +489,7 @@ describe('AI locked admission and settlement', () => {
 
   it('holds actual usage with unsupported cache writes and only reconciles expired RUNNING', async () => {
     const h = harness();
-    h.workspace.dailyBudget = decimal('1');
+    h.workspace.monthlyBudget = decimal('1');
     h.config.modelId = 'gpt-5.4-mini-2026-03-17';
     const admitted = await h.admission.admit(h.request());
     await expect(
@@ -557,7 +535,7 @@ describe('AI locked admission and settlement', () => {
       ).rejects.toThrow('AI_OPERATION_DATE_INVALID');
     expect(h.operations).toHaveLength(0);
   });
-  it('disables automatic calls unless both flags and category budgets are explicit', async () => {
+  it('disables automatic calls unless both flags are explicit', async () => {
     const h = harness();
     await expect(
       h.admission.admit({ ...h.request(), mode: 'AUTOMATIC' }),
@@ -680,6 +658,98 @@ describe('AI locked admission and settlement', () => {
   });
 });
 
+describe('ChatGPT subscription in the ledger', () => {
+  const admit = async (category: 'TELEGRAM_POSTING_TEXT' | 'TELEGRAM_POSTING_IMAGE') => {
+    const h = harness();
+    Object.assign(h.config, h.registry.category(category), { enabled: true, dailyBudget: decimal('0'), monthlyBudget: decimal('0') });
+    const request: AiExecutionRequest = {
+      ...h.request(), category, businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'MANUAL', dailyBudget: '0' },
+    };
+    const { operation, config } = await h.admission.admit(request, true, subscriptionAdmission(request));
+    return { h, operation, config };
+  };
+  const outcome = (providerModel: string) => ({
+    generationStarted: true, errorCategory: null, providerModel, providerRequestId: null, result: {},
+    usage: { inputTokens: 1000, cachedInputTokens: 200, cacheWriteTokens: 0, outputTokens: 100, reasoningTokens: 0, totalTokens: 1100 },
+  });
+  it('prices the run by API tariffs without touching money budgets', async () => {
+    const { h, operation, config } = await admit('TELEGRAM_POSTING_TEXT');
+    expect(operation).toMatchObject({ provider: 'chatgpt', model: 'gpt-6.1-terra' });
+    expect(operation.reservedCost.eq(0)).toBe(true);
+    expect(config.modelId).toBe('gpt-6.1-terra');
+    const settled = await h.settlement.settle(operation, outcome('gpt-6.1-terra'));
+    // 800 fresh x $1, 200 cached x $0.05 and 100 output x $5 per million.
+    expect(settled).toMatchObject({ status: 'SUCCEEDED', pricingStatus: 'PRICED' });
+    expect(settled.actualCost!.toFixed(5)).toBe('0.00131');
+    expect(h.buckets.size).toBe(0);
+  });
+  it('adds the estimated picture price only to a delivered picture', async () => {
+    const drawn = await admit('TELEGRAM_POSTING_IMAGE');
+    const settled = await drawn.h.settlement.settle(drawn.operation, outcome('gpt-image-2'));
+    expect(settled.actualCost!.toFixed(6)).toBe('0.015132');
+    const failed = await admit('TELEGRAM_POSTING_IMAGE');
+    const missing = await failed.h.settlement.settle(failed.operation, { ...outcome('gpt-image-2'), errorCategory: 'SUBSCRIPTION_OUTPUT_INVALID' });
+    expect(missing).toMatchObject({ status: 'FAILED', pricingStatus: 'PRICED' });
+    expect(missing.actualCost!.toFixed(6)).toBe('0.000132');
+  });
+  it('closes a timed-out run instead of leaving money unconfirmed', async () => {
+    const { h, operation } = await admit('TELEGRAM_POSTING_TEXT');
+    await expect(h.settlement.settle(operation, { ...outcome('gpt-6.1-terra'), usage: null, errorCategory: 'TIMEOUT' }))
+      .resolves.toMatchObject({ status: 'FAILED', pricingStatus: 'UNPRICED', actualCost: null });
+  });
+});
+
+describe('a repeat of a request that continued on the API', () => {
+  it.each([
+    ['text', 'TELEGRAM_POSTING_TEXT', { reply: 'paid text' }],
+    ['a picture', 'TELEGRAM_POSTING_IMAGE', { imageBase64: 'A'.repeat(200_000), contentType: 'image/jpeg' }],
+  ] as const)('returns the paid answer with %s without paying again', async (_name, category, result) => {
+    const h = harness();
+    Object.assign(h.config, h.registry.category(category), { enabled: true, dailyBudget: decimal('1'), monthlyBudget: decimal('1') });
+    h.workspace.monthlyBudget = decimal('1');
+    const results = new Map<string, any>();
+    h.prisma.aiOperationResult = { create: async ({ data }: any) => void results.set(data.operationDbId, data), findUnique: async ({ where }: any) => results.get(where.operationDbId) ?? null };
+    h.prisma.aiOperation = { findFirst: async ({ where }: any) => h.operations.find((o) => where.operationId.in.includes(o.operationId)) ?? null };
+    const provider = {
+      execute: jest.fn(async (_input: string, config: { modelId: string }) => ({
+        generationStarted: true, errorCategory: null, providerModel: config.modelId, providerRequestId: null, result,
+        usage: { inputTokens: 100, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 10, reasoningTokens: 0, totalTokens: 110 },
+      })),
+    };
+    const subscription = {
+      route: async () => ({ connectionId: 'connection', account: 'account', fallbackToApi: true }),
+      withTurn: (_route: unknown, _request: unknown, work: (turn: unknown) => unknown) => work({ ready: false, reason: 'SUBSCRIPTION_LIMIT' }),
+      execute: jest.fn(async () => ({ usage: null, generationStarted: false, errorCategory: 'SUBSCRIPTION_LIMIT', providerModel: null, providerRequestId: null })),
+    };
+    const gateway = new AiGateway(
+      h.auth, h.admission, new AiLocalConcurrency(), provider as never, h.settlement,
+      { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never, subscription as never,
+    );
+    const request: AiExecutionRequest = {
+      ...h.request(), category, businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'MANUAL' },
+    };
+    const first = await gateway.execute(request);
+    expect(first).toMatchObject({ result, replayed: false, operation: { status: 'SUCCEEDED', provider: 'openai' } });
+    // The process died before the caller used the answer; the same request comes again.
+    const repeat = await gateway.execute(request);
+    expect(repeat).toMatchObject({ result, replayed: true, operation: { operationId: first.operation.operationId } });
+    expect(provider.execute).toHaveBeenCalledTimes(1);
+    expect(subscription.execute).toHaveBeenCalledTimes(1);
+  });
+  it.each([['an unsupported character', 'a\u0000b', 0], ['a failed write', 'text', 1]])('settles normally after %s', async (_name, reply, writes) => {
+    const h = harness();
+    h.prisma.aiOperationResult = { create: jest.fn().mockRejectedValue(new Error('storage')) };
+    const { operation } = await h.admission.admit(h.request());
+    await expect(h.settlement.settle(operation, {
+      generationStarted: true, errorCategory: null, providerModel: operation.model, providerRequestId: null, result: { reply },
+      usage: { inputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: 0, totalTokens: 2 },
+    }, undefined, true)).resolves.toMatchObject({ status: 'SUCCEEDED' });
+    expect(h.prisma.aiOperationResult.create).toHaveBeenCalledTimes(writes);
+  });
+});
+
 describe('AI gateway authorization and failure idempotency', () => {
   it('enforces workspace and sales permissions before admission, with Support isolated', async () => {
     const h = harness(),
@@ -690,6 +760,7 @@ describe('AI gateway authorization and failure idempotency', () => {
       new AiLocalConcurrency(),
       provider,
       h.settlement,
+      { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never,
     );
     await expect(
       gateway.execute({ ...h.request(), workspaceId: 'other' }),
@@ -716,14 +787,14 @@ describe('AI gateway authorization and failure idempotency', () => {
   it('releases the reservation without dispatch when stock-only is enabled during admission', async () => {
     const h = harness();
     h.workspace.automaticEnabled = true;
-    h.workspace.dailyBudget = decimal('1');
+    h.workspace.monthlyBudget = decimal('1');
     Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_TEXT'), {
       enabled: true, automaticEnabled: true,
       dailyBudget: decimal('1'), monthlyBudget: decimal('1'),
     });
     const provider = { execute: jest.fn() };
     const pool = new AiLocalConcurrency();
-    const gateway = new AiGateway(h.auth, h.admission, pool, provider as never, h.settlement);
+    const gateway = new AiGateway(h.auth, h.admission, pool, provider as never, h.settlement, { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never);
     let admitted!: () => void;
     let resume!: () => void;
     const admissionPaused = new Promise<void>((resolve) => { admitted = resolve; });
@@ -788,6 +859,7 @@ describe('AI gateway authorization and failure idempotency', () => {
         new AiLocalConcurrency(),
         provider,
         settlement,
+        { resolve: () => Promise.resolve({ key: 'server', connection: null }) } as never,
       ),
       request = h.request();
     await expect(gateway.execute(request)).rejects.toThrow(
@@ -808,7 +880,7 @@ describe('configured input ceiling integration', () => {
   it('accepts the exact32768 configuration ceiling rather than a divergent32000 guard', async () => {
     const h = harness();
     h.config.maxInputTokens = 32768;
-    h.workspace.dailyBudget = decimal('1');
+    h.workspace.monthlyBudget = decimal('1');
     const admitted = await h.admission.admit(h.request());
     expect(admitted.replayed).toBe(false);
     expect(admitted.config.maxInputTokens).toBe(32768);

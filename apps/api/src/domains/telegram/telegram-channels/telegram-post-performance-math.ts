@@ -231,9 +231,43 @@ function eligibleComparable(post: PerformancePostInput) {
   return !isTelegramPostExcludedFromNorm(post);
 }
 
+export type ComparablePostViews = {
+  postDate: Date;
+  views24h: number | null;
+  viewsFinal: number | null;
+};
+
+/** What a post adds to the norm of later posts; null when it is excluded. */
+export function comparablePostViews(
+  post: PerformancePostInput,
+  now: Date,
+): ComparablePostViews | null {
+  if (!eligibleComparable(post)) return null;
+  return {
+    postDate: post.postDate,
+    views24h: viewAtWindow(post, 24, now),
+    viewsFinal: finalViews(post, now),
+  };
+}
+
 export function computeTelegramPostPerformance(
   post: PerformancePostInput,
   comparablePosts: PerformancePostInput[],
+  timezone: string,
+  now: Date,
+) {
+  return scoreTelegramPostPerformance(
+    post,
+    comparablePosts.flatMap((item) => comparablePostViews(item, now) ?? []),
+    timezone,
+    now,
+  );
+}
+
+/** Batch form: the caller prepares comparable views once for all scored posts. */
+export function scoreTelegramPostPerformance(
+  post: PerformancePostInput,
+  comparableViews: ComparablePostViews[],
   timezone: string,
   now: Date,
 ) {
@@ -259,19 +293,18 @@ export function computeTelegramPostPerformance(
   const current168 = targetMetrics(post, 168, now);
   const matured = now.getTime() - post.postDate.getTime() >= 168 * HOUR_MS;
   const viewsFinal = finalViews(post, now);
-  const comparable = comparablePosts.filter(
+  const comparable = comparableViews.filter(
     (candidate) =>
       candidate.postDate < post.postDate &&
-      candidate.postDate.getTime() >= publishedAt.getTime() - 28 * DAY_MS &&
-      eligibleComparable(candidate),
+      candidate.postDate.getTime() >= publishedAt.getTime() - 28 * DAY_MS,
   );
   const views24Samples = comparable
-    .map((candidate) => viewAtWindow(candidate, 24, now))
+    .map((candidate) => candidate.views24h)
     .filter(
       (views): views is number => views != null && Number.isFinite(views),
     );
   const finalSamples = comparable
-    .map((candidate) => finalViews(candidate, now))
+    .map((candidate) => candidate.viewsFinal)
     .filter(
       (views): views is number => views != null && Number.isFinite(views),
     );

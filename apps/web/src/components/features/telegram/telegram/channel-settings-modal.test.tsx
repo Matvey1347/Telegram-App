@@ -7,6 +7,7 @@ import { ChannelSettingsModal } from "./channel-settings-modal";
 const mocks = vi.hoisted(() => ({
   analyticsSources: vi.fn(),
   updateQuiet: vi.fn(),
+  getChannel: vi.fn(),
   setPublishers: vi.fn(),
   getScheduleAssignment: vi.fn(),
   assignSchedule: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       ...actual.telegramChannelsApi,
       analyticsSources: mocks.analyticsSources,
       updateQuiet: mocks.updateQuiet,
+      get: mocks.getChannel,
       setPublishers: mocks.setPublishers,
     },
     telegramPublicationSchedulesApi: {
@@ -134,6 +136,68 @@ vi.mock("@/providers/toast-provider", () => ({
 }));
 
 describe("ChannelSettingsModal", () => {
+  it("loads a missing report setting and does not change it when saving other settings", async () => {
+    mocks.getChannel.mockResolvedValue({
+      organicBotPublicationNotificationsEnabled: true,
+    });
+    mocks.updateQuiet.mockReset().mockResolvedValue({});
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={{ id: "channel-1", title: "Test" } as never}
+          initialTab="schedule"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByRole("checkbox", {
+        name: /organic publication reports/i,
+        checked: true,
+      }),
+    ).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
+    expect(mocks.updateQuiet.mock.calls[0][1]).not.toHaveProperty(
+      "organicBotPublicationNotificationsEnabled",
+    );
+  });
+  it("saves the channel's organic publication report setting", async () => {
+    mocks.updateQuiet.mockReset().mockResolvedValue({});
+    mocks.getScheduleAssignment.mockResolvedValue(null);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ChannelSettingsModal
+          channel={
+            {
+              id: "channel-1",
+              title: "Test",
+              organicBotPublicationNotificationsEnabled: false,
+            } as never
+          }
+          initialTab="schedule"
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: /organic publication reports/i }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.updateQuiet).toHaveBeenCalled());
+    expect(mocks.updateQuiet.mock.calls[0][1]).toMatchObject({
+      organicBotPublicationNotificationsEnabled: true,
+    });
+  });
   it("saves publisher edits after switching tabs using the modal Save", async () => {
     mocks.analyticsSources.mockResolvedValue({
       sources: [

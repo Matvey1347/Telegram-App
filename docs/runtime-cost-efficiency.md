@@ -751,3 +751,14 @@ The existing 250-plan read still bounds the plan count, not JSON size. Missing o
 remain absent; album messages use their maximum and distinct observed
 placements are summed. Idle Neon and Railway baselines are unchanged;
 production resource measurements are pending.
+
+## ChatGPT subscription runs (Codex CLI)
+
+- One `codex` process per workspace account, started only for a posting request;
+  no idle process, startup work or periodic timer.
+- The database lease is polled every 2 s only while another API process holds
+  the same account, for example during a deploy. Waiting ends after 25 minutes.
+- A plan limit pauses the account for 30 minutes, so a batch does not start the
+  CLI again for every request.
+- The CLI adds about 414 MB to the root image and runs outside the API heap.
+- Provider messages are classified and dropped: nothing from the CLI is logged.

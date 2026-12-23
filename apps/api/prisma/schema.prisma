@@ -1194,6 +1194,7 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   aiConfiguration AiWorkspaceConfig?
+  aiProviderConnections AiProviderConnection[]
   aiCategories AiCategoryConfig[]
   aiOperations AiOperation[]
   crmAiDrafts TelegramCrmAiDraft[]
@@ -6989,6 +6990,40 @@ model AiWorkspaceConfig {
   warningPercent Int @default(80)
   updatedAt DateTime @updatedAt
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// A workspace's own AI account for the internal gateway. AiProviderConfig belongs to Groshly.
+model AiProviderConnection {
+  id String @id @default(cuid())
+  workspaceId String
+  kind String @db.VarChar(20)
+  secretEncrypted String @db.Text
+  secretIv String
+  secretAuthTag String
+  /// Safe to show: the key ending or a masked account name.
+  hint String @db.VarChar(100)
+  enabled Boolean @default(true)
+  lastError String? @db.VarChar(64)
+  lastCheckedAt DateTime?
+  /// ChatGPT subscription only: which posting work it does and what happens when it cannot.
+  useForText Boolean @default(true)
+  useForImages Boolean @default(true)
+  fallbackToApi Boolean @default(true)
+  limitedUntil DateTime?
+  /// Hash of the ChatGPT account: one CLI run at a time even if several workspaces use it.
+  accountKey String? @db.VarChar(64)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, kind])
+}
+
+/// One CLI run at a time per ChatGPT account, across workspaces, processes and sign-ins.
+/// The row exists only while a run holds the account.
+model AiSubscriptionLease {
+  account String @id @db.VarChar(64)
+  token String @db.VarChar(36)
+  until DateTime
 }
 
 model AiCategoryConfig {
