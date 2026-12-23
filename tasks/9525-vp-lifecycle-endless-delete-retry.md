@@ -3,10 +3,10 @@ id: 9525
 title: "Lifecycle ВП каждую минуту повторяет удаление поста, которого уже нет в базе"
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 9525
 depends: []
-links: "Issue #1833"
+links: "Issue #1833, follow-up #1857"
 origin: agent
 estimate: 2
 ---

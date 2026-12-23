@@ -440,6 +440,11 @@ describe("CrossPromotionPlanCard", () => {
     expect(screen.getByText("Continue scheduling")).toBeInTheDocument();
   });
 
+  it("shows what has to be checked by hand on a finished promotion", () => {
+    render(<CrossPromotionPlanCard plan={{ ...plan, status: "COMPLETED", lastError: "Post was not found. Check the channel." }} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the channel.");
+  });
+
   it("warns about an interrupted addition without offering to continue scheduling", () => {
     render(<CrossPromotionPlanCard plan={{ ...plan, status: "DRAFT", lastError: "Scheduling was interrupted", additionInterrupted: true }} onEdit={vi.fn()} onDelete={vi.fn()} onResume={vi.fn()} />);
     expect(screen.getByText(/may have been sent to Telegram/i)).toBeInTheDocument();

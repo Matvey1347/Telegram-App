@@ -16,7 +16,7 @@ import {
   publicationNotificationHtml,
 } from '../../operations/notifications/publication-notification-message';
 
-type RunNotificationSummary = {
+export type RunNotificationSummary = {
   coverageDays: number;
   targetCoverageDays: number;
   criticalDraftThreshold: number;
@@ -112,11 +112,13 @@ export class TelegramAiPostingAutopilotNotificationService {
           telegramHtml: publicationNotificationHtml(lines),
         },
       });
+      return true;
     } catch (error) {
       await this.recordNotificationFailure(
         runId,
         classifyAutopilotError(error),
       );
+      return false;
     }
   }
 
@@ -126,9 +128,10 @@ export class TelegramAiPostingAutopilotNotificationService {
     items: { channelId: string; runId: string; result: RunNotificationSummary }[],
   ) {
     if (items.length < 2) {
+      let sent = true;
       for (const { channelId, runId, result } of items)
-        await this.emitRunSummary(workspaceId, channelId, runId, result);
-      return;
+        sent = await this.emitRunSummary(workspaceId, channelId, runId, result);
+      return sent;
     }
     const service = await this.moduleRef.resolve(
       AiPostingAutopilotNotificationsService,
@@ -173,8 +176,10 @@ export class TelegramAiPostingAutopilotNotificationService {
         body: lines.slice(1).map(({ text }) => text).join('\n'),
         metadata: { channels: rows.length, telegramHtml: publicationNotificationHtml(lines) },
       });
+      return true;
     } catch (error) {
       await this.recordNotificationFailure(items[0].runId, classifyAutopilotError(error));
+      return false;
     }
   }
 

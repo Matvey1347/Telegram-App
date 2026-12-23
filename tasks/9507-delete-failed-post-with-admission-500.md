@@ -3,7 +3,7 @@ id: 9507
 title: Удаление FAILED-поста с удержанным допуском планирования отдаёт 500
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 89
 depends: []
 links: прод-проверка #1351, 22.12.2026; связано с #319, #361

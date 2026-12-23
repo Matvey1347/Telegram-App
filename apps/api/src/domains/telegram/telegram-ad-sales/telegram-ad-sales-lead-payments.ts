@@ -82,6 +82,7 @@ export async function payLeads(
               assignedMemberId: true,
               advertiserId: true,
               leadCount: true,
+              externalAgreedAmount: true,
             },
           });
           if (!sale)
@@ -99,14 +100,17 @@ export async function payLeads(
                 status: 'ACTIVE',
               },
             })) > 0;
-          if (
-            !topUp &&
-            allPlacements.some((p) => !decimal(p.agreedPrice).isZero())
-          )
-            throw new ConflictException('Reload lead deals and check currency');
           const placements = allPlacements
             .filter((p) => p.status !== 'CANCELLED' && p.status !== 'MISSED')
             .sort((a, b) => a.id.localeCompare(b.id));
+          if (
+            !topUp &&
+            allPlacements.some(
+              (p) =>
+                !placements.includes(p) && !decimal(p.agreedPrice).isZero(),
+            )
+          )
+            throw new ConflictException('Reload lead deals and check currency');
           const { cents, allocations } = leadPrices(
             placements,
             dto.unitPrice,
@@ -117,6 +121,14 @@ export async function payLeads(
             data: {
               leadUnitPrice: dto.unitPrice,
               leadCount: topUp ? (sale.leadCount ?? 0) + count : count,
+              // The external total is the deal amount: it moves with the placements.
+              ...(sale.externalAgreedAmount === null
+                ? {}
+                : {
+                    externalAgreedAmount: decimal(cents / 100).plus(
+                      topUp ? sale.externalAgreedAmount : 0,
+                    ),
+                  }),
             },
           });
           validatePaymentAllocations(
@@ -126,11 +138,18 @@ export async function payLeads(
             true,
             currency,
           );
-          for (const { placementId, amount } of allocations) {
-            const before = placements.find((p) => p.id === placementId)!;
+          // The first receipt replaces the planned amount (like the count above);
+          // later receipts are added on top of what the deal already owes.
+          for (const p of placements) {
+            const amount =
+              allocations.find((a) => a.placementId === p.id)?.amount ?? 0;
             await tx.telegramAdSalePlacement.update({
-              where: { id: placementId, workspaceId },
-              data: { agreedPrice: decimal(before.agreedPrice).plus(amount) },
+              where: { id: p.id, workspaceId },
+              data: {
+                agreedPrice: topUp
+                  ? decimal(p.agreedPrice).plus(amount)
+                  : amount,
+              },
             });
           }
           await recordReceipt(

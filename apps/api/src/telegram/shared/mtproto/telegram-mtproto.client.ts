@@ -1,3 +1,7 @@
+import {
+  readTelegramPostComments,
+  type TelegramPostCommentsRequest,
+} from './telegram-mtproto-post-comments';
 import { type TelegramPublishPostParams } from './telegram-mtproto-publish-post';
 import { type TelegramHistoryCutoff } from './telegram-history-cutoff';
 import { waitTelegramOperationWithTimeout } from './telegram-publication-deadline';
@@ -729,6 +733,10 @@ export class TelegramMtprotoClient {
     return this.channelHistory.getChannelPostsMetrics(params);
   }
 
+  async readPostComments(params: TelegramPostCommentsRequest) {
+    return readTelegramPostComments(this, params);
+  }
+
   private async getChannelMessagesFromCutoff(
     client: TelegramClient,
     entity: unknown,
@@ -748,6 +756,7 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    scheduled?: boolean;
   }) {
     return this.channelHistory.downloadChannelMessagesMedia(params);
   }

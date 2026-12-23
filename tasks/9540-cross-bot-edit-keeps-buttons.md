@@ -3,7 +3,7 @@ id: 9540
 title: "Правка поста через резервного бота стирает кнопки"
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 9540
 depends: [9163]
 links: "Issue #1827"
@@ -19,3 +19,5 @@ estimate: 1
 
 Приёмка на проде: workspace Test, «Test 2», два тестовых бота. Пост без кнопок отправил
 основной бот, у него сняты права. Добавить кнопку в приложении: она видна в Telegram.
+
+проверено: 2026-12-23, API 723adac9 (содержит #1829), workspace `Test`, «Test 2». Права у основного бота сняты, к его посту `cmxzig2ow06vj0cp8oy8mpjuo` через приложение добавлена кнопка: она видна в Telegram.

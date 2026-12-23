@@ -527,7 +527,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           kindSwitch={<DealKindSwitch draft={priceDraft} disabled={freeDeal || saving} onChange={changePricing} />}
           leadFields={pricing.leads ? (
             <DealLeadFields draft={priceDraft} onChange={changePricing} disabled={freeDeal || saving}
-              currency={currency} total={pricing.total} receiptChanges={pricing.receiptChanges} />
+              currency={currency} total={pricing.total} received={pricing.received} />
           ) : null}
           pricingTotal={pricing.total}
           selectedAdvertiserId={selectedAdvertiserId}
