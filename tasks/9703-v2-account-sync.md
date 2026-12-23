@@ -3,7 +3,7 @@ id: 9703
 title: "Выбор дизайна хранится в аккаунте"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 4
 depends: [9700]
 links:

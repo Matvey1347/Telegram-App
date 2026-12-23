@@ -2,6 +2,7 @@
 .shell {
   --v2-header: 62px;
   --v2-ease: cubic-bezier(.23, 1, .32, 1);
+  --v2-bar: 67px;
   min-height: 100dvh; overflow-x: clip; background: var(--nx-paper); color: var(--nx-ink);
 }
 .column { min-width: 0; }
@@ -27,7 +28,7 @@
 .tools [role="dialog"] { left: auto; right: -48px; }
 
 /* ---- page ---- */
-.main { min-height: 100dvh; padding: calc(var(--v2-header) + 18px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.main { min-height: 100dvh; padding: calc(var(--v2-header) + 18px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(var(--v2-bar) + 24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .main[data-crm-inbox] { padding: calc(var(--v2-header) + env(safe-area-inset-top)) 0 0; }
 .page { min-width: 0; width: 100%; }
 .page :global([data-app-page-header] h2) { font-size: 30px; font-weight: 710; line-height: 1.15; letter-spacing: -.045em; text-wrap: balance; }
@@ -60,7 +61,8 @@
 .profileText b { font-size: 14px; font-weight: 620; }
 .profileText small { color: var(--color-neutral-500); font-size: 12px; }
 
-.collapseButton { display: none; }
+.collapseButton, .createButton { display: none; }
+@media (max-width: 1023px) { .shell :global([data-floating-chats]) { bottom: calc(var(--v2-bar) + 1rem + env(safe-area-inset-bottom)); } }
 @media (max-width: 1023px) { .tools .desktopOnly { display: none; } }
 @media (max-width: 370px) { .header .brand > span > span { display: none; } }
 
@@ -68,6 +70,10 @@
   .shell { --v2-sidebar: 246px; --v2-header: 64px; }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .shell { --v2-sidebar: 68px; }
   .phoneOnly, .backdrop { display: none; }
+  .createButton { display: flex; align-items: center; justify-content: center; gap: 8px; flex: none; min-height: 46px; margin: 4px 0 10px; border-radius: 12px; background: var(--color-blue-600); color: var(--nx-on-action, #fff); font-size: 14px; font-weight: 600; box-shadow: inset 0 1px 0 var(--nx-action-shine, #ffffff2e), 0 4px 12px var(--nx-action-glow, #187a4b2e); cursor: pointer; transition: background-color 150ms; }
+  .createButton:hover { background: var(--nx-action-hover, #136a40); }
+  .createButton:active { background: var(--nx-action-press, #0f5a36); }
+  .createButton:focus-visible { outline: 2px solid var(--color-blue-500); outline-offset: 2px; }
   .collapseButton { display: grid; width: 36px; height: 36px; color: var(--color-neutral-500); }
   .column { margin-left: var(--v2-sidebar); }
   .header { position: sticky; top: 0; padding-inline: 32px; }
@@ -79,7 +85,7 @@
   .sidebar { width: 246px; padding: 14px 12px; border-right: 1px solid var(--nx-line); border-radius: 0; transform: none; visibility: visible; transition: width 200ms var(--v2-ease), box-shadow 200ms; }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:not([data-peek-blocked="true"]):is(:hover, :has(:focus-visible)) { box-shadow: 0 12px 50px rgb(16 46 29 / 16%); }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) { width: 68px; }
-  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) :is(.sidebarHead .brand, .profileText, .profile button) { display: none; }
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) :is(.sidebarHead .brand, .profileText, .profile button, .createButton span) { display: none; }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) .sidebarHead { justify-content: center; padding: 0; }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) .profile a { justify-content: center; padding-inline: 0; }
 }

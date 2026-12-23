@@ -13,7 +13,7 @@ into this public repository. This file is the spec; executors should not need th
 
 | Piece | Where |
 |---|---|
-| Choice | cookie `nexeloq-appearance` = `<classic\|v2>.<light\|dark\|system>`, `apps/web/src/lib/appearance.ts` |
+| Choice | saved in the account (`User.appearance`, `PATCH /account/appearance`); cookie `nexeloq-appearance` = `<classic\|v2>.<light\|dark\|system>` paints the first frame, `apps/web/src/lib/appearance.ts` |
 | Before first paint | inline script from `apps/web/src/app/(internal)/layout.tsx` |
 | Runtime | `useAppearance()` from `apps/web/src/providers/appearance-provider.tsx` |
 | Scope | `<html data-design="v2" data-theme="light\|dark">`; classic sets **no** attribute |
@@ -97,6 +97,20 @@ and notifications.
 (Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM, AI).
 What the user folded by hand is remembered on the device.
 
+**Section tabs** (`section-tabs.tsx`): the same sub-pages above the content as underlined text
+tabs in one scrolling row, used by Advertising, CRM, Resources, Posts and AI. Those pages keep the
+classic tabs in the classic design (`useIsV2`). In the CRM inbox on phones the tabs sit above
+the list and the bottom bar below it; an open chat hides both.
+
+**Bottom bar (< 1024 px; browser, Telegram, installed app):** Overview, Ads, ＋, Posts, Finance.
+A section the member may not open gives its place to the next allowed one. The bar is hidden
+while a chat is open.
+
+**＋** (bar on phones, "Add" button in the menu on desktop) lists sale, purchase, mutual promotion,
+post, expense, income and transfer. Each row links to the page that owns the window with
+`?create-new=<kind>`; `useCreateRequest` opens the window there and drops the parameter. Rows
+follow the same create permissions as the API; with none allowed the ＋ is not shown.
+
 | Shared by both designs | v2 only |
 |---|---|
 | `components/layout/navigation-model.ts` (sections, access), `use-app-shell-state.ts`, `use-locale-preference.ts` | `components/layout/v2/*` |
@@ -178,7 +192,7 @@ Do not fake these. Hide them, or build the API in a separate task the owner appr
 
 ## 7. Known leftovers after the foundation
 
-- Charts and some icons carry literal colours (task 9705).
+- Chart colours use `var(--nx-chart-…, classic)`; values live in `nexeloq-v2/charts.css`.
 - `/telegram-posts` at 390 px: "Reschedule scheduled publications" is about 12 px wider than
   the page in Inter (task 9714).
 - Browser chrome and Telegram header colour stay dark in the light theme (task 9702).

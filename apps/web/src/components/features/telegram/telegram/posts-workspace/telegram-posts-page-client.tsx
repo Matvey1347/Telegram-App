@@ -1,5 +1,6 @@
 "use client";
 
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { useI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -144,6 +145,13 @@ export function TelegramPostsPageClient({
     searchParams,
   ]);
 
+  const startNewPost = () => {
+    router.replace(buildTelegramPostsUrl({ channelId, postView: "editor" }));
+    setNewPostToken((value) => value + 1);
+  };
+  // Wait for the channel route: `/telegram-posts` first redirects to the last used channel.
+  useCreateRequest(["post"], startNewPost, Boolean(routeChannelIdValue && channel));
+
   const navigateToChannel = (nextChannelId: string) => {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(
@@ -214,15 +222,7 @@ export function TelegramPostsPageClient({
             initialPostId={postId}
             initialPostView={currentRoutePostView}
             channels={availableChannels}
-            onRequestNewPost={() => {
-              router.replace(
-                buildTelegramPostsUrl({
-                  channelId: channel.id,
-                  postView: "editor",
-                }),
-              );
-              setNewPostToken((value) => value + 1);
-            }}
+            onRequestNewPost={startNewPost}
             onPostSelect={(selectedPostId) => {
               router.replace(
                 buildTelegramPostsUrl({

@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ access: undefined as unknown, promoId: "", pro
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: state.access } }),
 }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.promoId ? { promoId: state.promoId } : {}) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(state.promoId ? { promoId: state.promoId } : {}) }));
 vi.mock("@/providers/i18n-provider", () => ({
   useI18n: () => ({ t: (key: string) => key, locale: "en" }),
   useOptionalI18n: () => null,

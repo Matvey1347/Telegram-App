@@ -3,13 +3,14 @@
  * "classic" is the untouched default, "v2" is the green redesign with its own theme.
  * Everything v2 is scoped to `html[data-design="v2"]`; classic sets no attribute.
  */
+import { APP_DESIGNS, APP_THEMES, type AppAppearanceKey, type AppDesign, type AppTheme } from "@telegram-system/shared";
+
 export const APPEARANCE_COOKIE = "nexeloq-appearance";
 const ONE_YEAR_SECONDS = 31_536_000;
 
-export const DESIGNS = ["classic", "v2"] as const;
-export const THEMES = ["light", "dark", "system"] as const;
-export type AppDesign = (typeof DESIGNS)[number];
-export type AppTheme = (typeof THEMES)[number];
+export const DESIGNS = APP_DESIGNS;
+export const THEMES = APP_THEMES;
+export type { AppDesign, AppTheme };
 export type Appearance = { design: AppDesign; theme: AppTheme };
 
 export const DEFAULT_APPEARANCE: Appearance = { design: "classic", theme: "light" };
@@ -23,7 +24,7 @@ export function parseAppearance(value: string | null | undefined): Appearance {
   };
 }
 
-export function serializeAppearance({ design, theme }: Appearance) {
+export function serializeAppearance({ design, theme }: Appearance): AppAppearanceKey {
   return `${design}.${theme}`;
 }
 

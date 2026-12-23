@@ -71,6 +71,16 @@ const navigation = {
   "navigation.sub.aiUsage": "Расходы",
   "navigation.sub.aiAgents": "Агенты",
   "navigation.sub.aiSettings": "Настройки AI",
+  "navigation.quick": "Быстрая навигация",
+  "navigation.create": "Добавить",
+  "navigation.create.close": "Закрыть",
+  "navigation.create.sale": "Продал рекламу",
+  "navigation.create.purchase": "Купил рекламу",
+  "navigation.create.mutual": "Запланировать ВП",
+  "navigation.create.post": "Пост",
+  "navigation.create.expense": "Расход",
+  "navigation.create.income": "Доход",
+  "navigation.create.transfer": "Перевод",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default navigation;
