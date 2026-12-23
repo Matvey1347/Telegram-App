@@ -3,7 +3,7 @@ id: 9577
 title: Отложенный пост, которого нет в Telegram (MISSING), можно удалить и освободить слот
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 1
 depends: []
 links: «Прийом дня», слоты 24–01.01
