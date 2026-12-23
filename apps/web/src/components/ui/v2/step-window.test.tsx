@@ -1,8 +1,8 @@
 import "./dialog-test";
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { Input } from "./primitives";
 import { StepWindow, type StepProblem } from "./step-window";
@@ -27,24 +27,32 @@ function Sale({ submit, extraStep = false, enabled = true }: { extraStep?: boole
   </>;
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  vi.useFakeTimers({ toFake: ["performance"] });
+});
+afterEach(() => { vi.useRealTimers(); });
 const button = (name: string) => screen.getByRole("button", { name });
 const client = () => screen.getByLabelText("Client");
+function advance(user: ReturnType<typeof userEvent.setup>, name = "Next") {
+  vi.advanceTimersByTime(350);
+  return user.click(button(name));
+}
 
 it("shows validation on its question, keeps answers on Back and returns from Edit to review", async () => {
   const user = userEvent.setup();
   render(<Sale submit={vi.fn()} />);
-  await user.click(button("Next"));
+  await advance(user);
   expect(screen.getByRole("alert")).toHaveTextContent("Enter a client");
   await user.type(client(), "A");
-  await user.click(button("Next"));
+  await advance(user);
   await user.click(button("Back"));
   expect(client()).toHaveValue("A");
-  await user.click(button("Next"));
-  await user.click(button("Next"));
+  await advance(user);
+  await advance(user);
   await user.click(button("Edit Who?"));
   await user.type(client(), "B");
-  await user.click(button("Next"));
+  await advance(user);
   expect(screen.getByText("AB")).toBeVisible();
   expect(button("Create sale")).toBeEnabled();
 });
@@ -55,8 +63,9 @@ it("locks submission, routes a server error to the answer and clears only after 
   const submit = vi.fn<() => Promise<void | StepProblem>>().mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
   render(<Sale submit={submit} />);
   await user.type(client(), "A");
-  await user.click(button("Next"));
-  await user.click(button("Next"));
+  await advance(user);
+  await advance(user);
+  vi.advanceTimersByTime(350);
   await user.dblClick(button("Create sale"));
   expect(submit).toHaveBeenCalledOnce();
   expect(button("Create sale")).toBeDisabled();
@@ -64,8 +73,8 @@ it("locks submission, routes a server error to the answer and clears only after 
   first.resolve({ stepId: "client", message: "Client already exists" });
   expect(await screen.findByRole("alert")).toHaveTextContent("Client already exists");
   await user.type(client(), "B");
-  await user.click(button("Next"));
-  await user.click(button("Create sale"));
+  await advance(user);
+  await advance(user, "Create sale");
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(button("Open"));
   expect(client()).toHaveValue("");
@@ -75,7 +84,7 @@ it("can continue editing, restore a saved workspace draft and discard it", async
   const user = userEvent.setup();
   render(<Sale submit={vi.fn()} />);
   await user.type(client(), "Sample");
-  await user.click(button("Next"));
+  await advance(user);
   await user.keyboard("{Escape}");
   await user.click(button("Continue editing"));
   expect(screen.getByText("When?")).toBeVisible();
@@ -97,9 +106,9 @@ it.each([
   const user = userEvent.setup();
   render(<Sale submit={vi.fn().mockRejectedValue(failure)} />);
   await user.type(client(), "Retry");
-  await user.click(button("Next"));
-  await user.click(button("Next"));
-  await user.click(button("Create sale"));
+  await advance(user);
+  await advance(user);
+  await advance(user, "Create sale");
   expect(await screen.findByRole("alert")).toHaveTextContent(reason);
   expect(button("Create sale")).toBeEnabled();
   await user.click(button("Edit Who?"));
@@ -110,7 +119,8 @@ it("advances only one question on a double click in the middle", async () => {
   const user = userEvent.setup();
   render(<Sale extraStep submit={vi.fn()} />);
   await user.type(client(), "A");
-  await user.click(button("Next"));
+  await advance(user);
+  vi.advanceTimersByTime(350);
   await user.dblClick(button("Next"));
   expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
 });
@@ -119,11 +129,12 @@ it("requires a fresh action to submit after the final Next", async () => {
   const user = userEvent.setup(), submit = vi.fn();
   render(<Sale submit={submit} />);
   await user.type(client(), "A");
-  await user.click(button("Next"));
+  await advance(user);
+  vi.advanceTimersByTime(350);
   await user.dblClick(button("Next"));
   expect(submit).not.toHaveBeenCalled();
   expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
-  await user.click(button("Create sale"));
+  await advance(user, "Create sale");
   expect(submit).toHaveBeenCalledOnce();
 });
 
@@ -141,4 +152,32 @@ it("closes clean forms immediately and offers discard without promising draft st
   await user.click(button("Cancel"));
   await user.click(button("Discard changes"));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("does not skip the middle question on two single clicks without pointer metadata", async () => {
+  const user = userEvent.setup();
+  render(<Sale extraStep submit={vi.fn()} />);
+  await user.type(client(), "A");
+  await advance(user);
+  vi.advanceTimersByTime(350);
+  fireEvent.click(button("Next"), { detail: 1 });
+  vi.advanceTimersByTime(100);
+  fireEvent.click(button("Next"), { detail: 1 });
+  expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
+});
+
+it("protects review from a second single click without pointer metadata for 350 ms", async () => {
+  const user = userEvent.setup(), submit = vi.fn();
+  render(<Sale submit={submit} />);
+  await user.type(client(), "A");
+  await advance(user);
+  vi.advanceTimersByTime(350);
+  fireEvent.click(button("Next"), { detail: 1 });
+  vi.advanceTimersByTime(349);
+  fireEvent.click(button("Create sale"), { detail: 1 });
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+  vi.advanceTimersByTime(1);
+  await user.click(button("Create sale"));
+  expect(submit).toHaveBeenCalledOnce();
 });

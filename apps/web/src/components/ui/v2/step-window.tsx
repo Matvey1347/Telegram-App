@@ -55,16 +55,21 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
   const [exiting, setExiting] = useState(false);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
-  const lastTap = useRef(-Infinity);
+  const blockedUntil = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const index = id === null ? steps.length : Math.max(0, steps.findIndex(step => step.id === id));
   const step = steps[index];
+  const previousStep = useRef(step?.id);
   const edit = ru ? "Изменить" : "Edit";
   const exitTitle = drafts ? (ru ? "Сохранить черновик?" : "Save draft?") : (ru ? "Отменить изменения?" : "Discard changes?");
   const discard = drafts ? (ru ? "Удалить черновик" : "Delete draft") : (ru ? "Отменить изменения" : "Discard changes");
   const question = step?.question ?? (ru ? "Проверьте данные" : "Review");
 
   useLayoutEffect(() => {
+    if (previousStep.current !== step?.id) {
+      previousStep.current = step?.id;
+      blockedUntil.current = performance.now() + 350;
+    }
     heading.current?.focus({ preventScroll: true });
     heading.current?.parentElement?.scrollTo?.(0, 0);
   }, [step?.id, error]);
@@ -118,13 +123,8 @@ function Session<T>({ steps, title, onClose, submitLabel, drafts, onSubmit, dirt
           {ru ? "Назад" : "Back"}
         </Button>}
         <Button className="flex-1" loading={saving} onClick={event => {
-          // A second click lands on the same button after its action changes.
-          if (event.detail > 1) return;
-          const native = event.nativeEvent;
-          if ("pointerType" in native && native.pointerType === "touch") {
-            if (event.timeStamp - lastTap.current < 350) return;
-            lastTap.current = event.timeStamp;
-          }
+          // iOS may deliver a double tap as two independent mouse clicks.
+          if (performance.now() < blockedUntil.current || event.detail > 1) return;
           if (step) next();
           else void submit();
         }}>
