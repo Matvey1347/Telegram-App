@@ -717,29 +717,27 @@ describe('AI Posting Autopilot channel execution', () => {
     });
   });
 
-  // #9555: a killed run never returns its summary, so each result is stored as it happens.
-  it('records every saved draft and scheduled post on the run, without letting a failed record stop it', async () => {
+  // #9555: a killed run never returns its summary, so each schedule is noted before it is made.
+  it('notes every post on the run before scheduling it, without letting a failed note stop it', async () => {
     const { service, prisma, publication } = make();
     prisma.telegramManagedPost.findMany
       .mockResolvedValueOnce([{ id: 'existing' }])
       .mockResolvedValueOnce([{ id: 'new' }]);
     prisma.telegramAiPostingAutopilotStage.create.mockImplementation(async ({ data }) => {
-      if (data.stage === 'POST_SCHEDULED') throw new Error('write failed');
+      if (data.stage === 'SCHEDULE_ATTEMPT') throw new Error('write failed');
     });
 
     const run = await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
 
     expect(run).toMatchObject({ generated: 1, scheduled: 2 });
-    expect(publication.scheduleManagedPost).toHaveBeenCalledTimes(2);
-    const records = prisma.telegramAiPostingAutopilotStage.create.mock.calls
-      .map(([{ data }]) => data)
-      .filter((data) => ['DRAFT_SAVED', 'POST_SCHEDULED'].includes(data.stage))
-      .map(({ runId, stage, postId, metadata }) => [runId, stage, postId, metadata?.scheduleMode]);
-    expect(records).toEqual([
-      ['run', 'POST_SCHEDULED', 'existing', 'LOCAL'],
-      ['run', 'DRAFT_SAVED', 'new', undefined],
-      ['run', 'POST_SCHEDULED', 'new', 'LOCAL'],
-    ]);
+    const create = prisma.telegramAiPostingAutopilotStage.create;
+    const attempts = create.mock.calls.flatMap(([{ data }], index) =>
+      data.stage === 'SCHEDULE_ATTEMPT'
+        ? [{ postId: data.postId, runId: data.runId, order: create.mock.invocationCallOrder[index] }]
+        : []);
+    expect(attempts.map(({ runId, postId }) => [runId, postId])).toEqual([['run', 'existing'], ['run', 'new']]);
+    attempts.forEach(({ order }, index) =>
+      expect(order).toBeLessThan(publication.scheduleManagedPost.mock.invocationCallOrder[index]));
   });
 
   it('fills a deficit larger than one model batch under the same report run', async () => {

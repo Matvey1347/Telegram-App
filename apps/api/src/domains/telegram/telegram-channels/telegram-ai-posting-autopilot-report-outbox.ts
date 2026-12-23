@@ -10,7 +10,7 @@ import {
   holdsTopUpReport,
   mergeRunSummaries,
 } from './telegram-ai-posting-autopilot-report-rollup';
-import { readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
+import { hasKilledRunWork, readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
 
 /** How long finished channels wait for a slow one before their report goes out. */
 export const REPORT_WAIT_MS = 15 * 60_000;
@@ -102,14 +102,13 @@ export class AutopilotReportOutbox {
    * reported now rather than waiting for a successful run.
    */
   async release(workspaceId: string, telegramChannelId: string) {
-    const held = await this.reportStages(
-      { workspaceId, telegramChannelId },
-      { status: 'DEFERRED' },
-    );
+    // The failed run holds the channel's lease no more, so a WAITING run is a dead one.
+    const unsent = { OR: [{ status: 'DEFERRED' }, { status: 'WAITING' }] };
+    const held = await this.reportStages({ workspaceId, telegramChannelId }, unsent);
     const last = held.at(-1);
     if (!last) return;
     await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-      where: { id: { in: [last.id] }, status: 'DEFERRED' },
+      where: { id: { in: [last.id] }, ...unsent },
       data: {
         status: 'PENDING',
         startedAt: new Date(),
@@ -231,6 +230,7 @@ export class AutopilotReportOutbox {
     });
     if (!claimed) return;
     const items: { channelId: string; runId: string; result: RunNotificationSummary }[] = [];
+    let killedRunWork = false;
     for (const row of ready) {
       const channel = {
         workspaceId: row.run.workspaceId,
@@ -243,15 +243,17 @@ export class AutopilotReportOutbox {
       const summaries: RunNotificationSummary[] = [];
       for (const { runId, run } of earlier)
         summaries.push(await readRunSummary(this.prisma, { ...channel, runId, summary: run.summary }));
+      summaries.push(row.run.summary as RunNotificationSummary);
+      killedRunWork ||= summaries.some(hasKilledRunWork);
       items.push({
         channelId: channel.telegramChannelId,
         runId: row.runId,
-        result: mergeRunSummaries([...summaries, row.run.summary as RunNotificationSummary]),
+        result: mergeRunSummaries(summaries),
       });
     }
     // Held runs count too: the run that ends a top-up may have saved nothing itself.
     const sent =
-      !items.some(({ result }) => result.generated || result.errors.length) ||
+      !(killedRunWork || items.some(({ result }) => result.generated || result.errors.length)) ||
       (await this.notifications.emitCombinedRunSummary(
         ready[0].run.workspaceId,
         items,

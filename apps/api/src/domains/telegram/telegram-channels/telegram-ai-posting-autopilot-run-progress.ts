@@ -2,52 +2,75 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import { readAutopilotRunCosts } from './telegram-ai-posting-autopilot-costs';
 import type { RunNotificationSummary } from './telegram-ai-posting-autopilot-notification.service';
 
-const DRAFT_SAVED = 'DRAFT_SAVED';
-const POST_SCHEDULED = 'POST_SCHEDULED';
+const SCHEDULE_ATTEMPT = 'SCHEDULE_ATTEMPT';
 
 /**
- * Stored as each result happens: a killed run never returns its summary.
- * A failed write only costs the report a line, so it never stops the run.
+ * Noted before the post is scheduled: a killed run never returns its summary, and
+ * a note written afterwards could be lost. A failed write never stops scheduling.
  */
-export async function recordRunProgress(
-  prisma: PrismaService,
-  runId: string,
-  postId: string,
-  scheduled?: { scheduleMode: string },
-) {
+export async function noteScheduleAttempt(prisma: PrismaService, runId: string, postId: string) {
   try {
     await prisma.telegramAiPostingAutopilotStage.create({
-      data: {
-        runId,
-        postId,
-        stage: scheduled ? POST_SCHEDULED : DRAFT_SAVED,
-        status: 'COMPLETED',
-        completedAt: new Date(),
-        ...(scheduled ? { metadata: { scheduleMode: scheduled.scheduleMode } } : {}),
-      },
+      data: { runId, postId, stage: SCHEDULE_ATTEMPT, status: 'COMPLETED', completedAt: new Date() },
     });
   } catch {
-    // The post itself is saved or scheduled already.
+    // Only the report of a killed run would miss this post.
   }
 }
 
-/** The stored summary, or for a killed run the one rebuilt from its progress and AI receipts. */
+type StoredRun = { runId: string; workspaceId: string; telegramChannelId: string; summary: unknown };
+
+/** The posts this run scheduled. A later attempt on a post means this one did not succeed. */
+async function readScheduled(prisma: PrismaService, run: StoredRun) {
+  const attempts = await prisma.telegramAiPostingAutopilotStage.findMany({
+    where: { runId: run.runId, stage: SCHEDULE_ATTEMPT },
+    select: { postId: true, createdAt: true },
+  });
+  if (!attempts.length) return [];
+  const others = await prisma.telegramAiPostingAutopilotStage.findMany({
+    where: {
+      stage: SCHEDULE_ATTEMPT,
+      runId: { not: run.runId },
+      postId: { in: attempts.map(({ postId }) => postId!) },
+    },
+    select: { postId: true, createdAt: true },
+  });
+  const own = attempts.filter(
+    (attempt) =>
+      !others.some((other) => other.postId === attempt.postId && other.createdAt > attempt.createdAt),
+  );
+  return prisma.telegramManagedPost.findMany({
+    where: {
+      workspaceId: run.workspaceId,
+      id: { in: own.map(({ postId }) => postId!) },
+      status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+    },
+    select: { scheduleMode: true },
+  });
+}
+
+/** The stored summary, or for a killed run the one rebuilt from what it left in the database. */
 export async function readRunSummary(
   prisma: PrismaService,
-  run: { runId: string; workspaceId: string; telegramChannelId: string; summary: unknown },
+  run: StoredRun,
 ): Promise<RunNotificationSummary> {
   if (run.summary) return run.summary as RunNotificationSummary;
-  const [progress, costs] = await Promise.all([
-    prisma.telegramAiPostingAutopilotStage.findMany({
-      where: { runId: run.runId, OR: [{ stage: DRAFT_SAVED }, { stage: POST_SCHEDULED }] },
-      select: { stage: true, metadata: true },
+  const [drafts, scheduled, costs] = await Promise.all([
+    // Linked to the post in the transaction that saves the draft.
+    prisma.aiOperation.findMany({
+      where: {
+        workspaceId: run.workspaceId,
+        aiPostingChannelId: run.telegramChannelId,
+        aiPostingAutopilotRunId: run.runId,
+        aiPostingManagedPostId: { not: null },
+      },
+      distinct: ['aiPostingManagedPostId'],
+      select: { aiPostingManagedPostId: true },
     }),
+    readScheduled(prisma, run),
     readAutopilotRunCosts(prisma, run.workspaceId, run.telegramChannelId, run.runId),
   ]);
-  const scheduled = progress.filter(({ stage }) => stage === POST_SCHEDULED);
-  const modes = new Set(
-    scheduled.map(({ metadata }) => (metadata as { scheduleMode: string }).scheduleMode),
-  );
+  const modes = new Set(scheduled.map(({ scheduleMode }) => scheduleMode ?? 'NO_SCHEDULE'));
   return {
     // Stock and coverage were never measured: null keeps them out of the report.
     coverageDays: null,
@@ -55,10 +78,18 @@ export async function readRunSummary(
     criticalDraftThreshold: 0,
     readyDrafts: 0,
     scheduledInWindow: 0,
-    generated: progress.length - scheduled.length,
+    generated: drafts.length,
     scheduled: scheduled.length,
     scheduleMode: modes.size > 1 ? 'MIXED' : ([...modes][0] ?? 'NO_SCHEDULE'),
     errors: [],
     ...costs,
   };
+}
+
+/** A killed run has no error to report, yet its schedule or costs alone must reach the owner. */
+export function hasKilledRunWork(result: RunNotificationSummary) {
+  return (
+    result.coverageDays === null &&
+    Boolean(result.scheduled || Object.keys(result.costs ?? {}).length)
+  );
 }

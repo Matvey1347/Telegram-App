@@ -144,7 +144,7 @@ export function autopilotReportLines(
     { ...quoted('costs', `Расходы · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`, true), quote: false },
     ...subscriptionLines(metrics.subscription, true),
     // A killed run has no stock figures and no error: its saved work is still shown.
-    ...(metrics.coverageDays === null && (metrics.errorCount || !(metrics.generated || metrics.scheduled))
+    ...(metrics.coverageDays === null && metrics.errorCount
       ? [{ ...failure, quote: true }]
       : [
           quoted('draft', `Сохранено черновиков · ${metrics.generated}`),
