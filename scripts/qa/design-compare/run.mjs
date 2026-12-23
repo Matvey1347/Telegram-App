@@ -37,7 +37,11 @@ const apiPort = guard.e2eApiPort();
 const PORTS = { main: 3000, branch: 3001 };
 const apiUrl = 'http://localhost:' + apiPort + '/api';
 
-const run = (cwd, args, env = {}) => execFileSync('pnpm', args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
+/** Quiet unless it fails: the API type check can run out of memory without failing the build. */
+const run = (cwd, args, env = {}) => {
+  try { execFileSync('pnpm', args, { cwd, env: { ...process.env, ...env }, stdio: 'pipe', maxBuffer: 64 * 1024 * 1024 }); }
+  catch (error) { throw new Error('pnpm ' + args.join(' ') + ' failed:\n' + (String(error.stdout) + error.stderr).slice(-4000)); }
+};
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 const log = (message) => console.log(message);
 
@@ -61,6 +65,8 @@ async function main() {
   const base = baseCheckout();
   if (!options['skip-build']) {
     log('Building this branch…');
+    // Runs the postinstall that builds packages/shared, as for the base checkout.
+    run(root, ['install', '--frozen-lockfile', '--prefer-offline']);
     run(root, ['db:generate'], { DATABASE_URL: databaseUrl });
     run(root, ['--filter', 'api', 'build'], { DATABASE_URL: databaseUrl, NODE_OPTIONS: '--max-old-space-size=4096' });
     run(root, ['--filter', 'web', 'build'], { NEXT_PUBLIC_API_URL: apiUrl });
@@ -108,7 +114,11 @@ async function main() {
 async function shoot(fixtures, origins) {
   const now = new Date();
   const session = (await fixtures.page.context().cookies()).find((cookie) => cookie.name === 'session');
-  const browser = fixtures.page.context().browser();
+  // Its own browser: repeatable rasterisation, else rounded corners differ by a few colour levels.
+  const browser = await require('playwright-core').chromium.launch({
+    executablePath: require('../e2e/lib/harness.cjs').chromePath(), headless: true,
+    args: ['--disable-background-networking', '--disable-gpu', '--disable-partial-raster', '--disable-skia-runtime-opts', '--num-raster-threads=1', '--force-color-profile=srgb'],
+  });
 
   async function capture(side, page, width, appearance) {
     const origin = 'http://localhost:' + PORTS[side];
@@ -163,6 +173,7 @@ async function shoot(fixtures, origins) {
       }
     }
   }
+  await browser.close();
   return results;
 }
 
