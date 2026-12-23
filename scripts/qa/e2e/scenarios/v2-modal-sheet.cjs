@@ -20,7 +20,24 @@ const smallTargets = (dialog) => dialog.evaluate((node) => [...node.querySelecto
 )].filter((item) => item.getClientRects().length && item.getBoundingClientRect().height < 43.5)
   .map((item) => (item.getAttribute('aria-label') || item.textContent || item.getAttribute('placeholder') || item.tagName).trim().slice(0, 40)));
 
-async function check(page, open, label) {
+/** The date popup opens inside the window: its day buttons must keep their own cells. */
+async function checkCalendar(page, dialog, viewport) {
+  const where = 'calendar at ' + viewport.width + ' px';
+  await dialog.locator('button:has(svg.lucide-calendar-days)').first().click();
+  const popup = page.locator('[role="dialog"]:not([data-app-modal])').filter({ has: page.locator('.grid-cols-7') });
+  const days = popup.locator('.grid-cols-7').last().locator('button');
+  await days.first().waitFor();
+  const boxes = await days.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+  boxes.slice(1).forEach((box, index) => {
+    if (Math.abs(box.top - boxes[index].top) < 1) assert.ok(boxes[index].right <= box.left + 0.5, where + ': days overlap');
+  });
+  if (viewport === PHONE) assert.ok(boxes.every((box) => box.width >= 43.5 && box.height >= 43.5), where + ': days under 44 px');
+  assert.ok(await popup.evaluate((node) => node.scrollWidth <= node.clientWidth), where + ': wider than the popup');
+  await days.nth(15).click();
+  await popup.waitFor({ state: 'detached' });
+}
+
+async function check(page, open, label, { calendar = false } = {}) {
   const dialog = page.locator('[data-app-modal]');
   for (const viewport of [PHONE, DESKTOP]) {
     const where = label + ' at ' + viewport.width + ' px';
@@ -41,6 +58,7 @@ async function check(page, open, label) {
     await eventually(() => dialog.evaluate((node) => node.contains(document.activeElement)), Boolean, where + ': focus inside');
     await page.keyboard.press('Shift+Tab');
     assert.ok(await dialog.evaluate((node) => node.contains(document.activeElement)), where + ': focus stays inside');
+    if (calendar) await checkCalendar(page, dialog, viewport);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
   }
@@ -51,7 +69,7 @@ module.exports = {
   name: 'New design: "New sale" and a confirmation come from the bottom on a phone and stand in the centre on desktop',
   async run({ page, db, workspaceId, marker }) {
     await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
-    await check(page, () => page.goto(ORIGIN + '/ad-sales/sales?create-new=sale'), 'New sale');
+    await check(page, () => page.goto(ORIGIN + '/ad-sales/sales?create-new=sale'), 'New sale', { calendar: true });
 
     // The member is not part of the workspace cascade: remove the user row afterwards.
     const user = await db.user.create({ data: { email: marker + '-member@example.test', name: marker + ' member', passwordHash: 'synthetic' } });

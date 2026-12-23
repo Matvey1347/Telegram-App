@@ -33,13 +33,17 @@ html[data-design="v2"] .nx-option small { display: block; color: var(--text-mute
 html[data-design="v2"] .nx-layer[data-menu] input { position: sticky; top: 0; }
 html[data-design="v2"] .nx-undo { position: fixed; z-index: 200; inset: auto 16px calc(84px + env(safe-area-inset-bottom)); margin: auto; max-width: 440px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px; background: var(--nx-ink); color: var(--surface); border-radius: 16px; }
 html[data-design="v2"] .nx-undo button { font-weight: 700; }
-/* The shared classic Modal keeps its markup: on a phone it is the v2 sheet, targets are 44 px. */
-html[data-design="v2"] [data-app-modal] button:not([role="switch"], :has(> .rounded-full.bg-white)),
-html[data-design="v2"] [data-app-modal] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"]), select) { min-width: 44px; min-height: 44px; }
+/* The shared classic Modal keeps its markup: on a phone it is the v2 sheet with 44 px targets. */
 @media (max-width: 767px) {
   html[data-design="v2"] [data-modal-overlay] { align-items: end; padding: 0; }
   /* min-width wins over the size classes of the modal without !important. */
   html[data-design="v2"] [data-app-modal] { min-width: 100%; max-height: 92%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+  html[data-design="v2"] [data-app-modal] button:not([role="switch"], :has(> .rounded-full.bg-white)),
+  html[data-design="v2"] [data-app-modal] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"]), select) { min-height: 44px; }
+  /* Width only for icon buttons: a wider minimum would break grids of small buttons. */
+  html[data-design="v2"] [data-app-modal] button:has(> svg:only-child) { min-width: 44px; }
+  /* The date popup is 300 px by default: too narrow for seven 44 px days, so it takes the bottom of the screen. */
+  html[data-design="v2"] [data-app-modal] [role="dialog"]:has(.grid-cols-7) { inset: auto 8px 8px !important; width: auto !important; max-height: calc(100% - 16px) !important; }
 }
 @media (min-width: 768px) {
   html[data-design="v2"] .nx-btn { min-height: 46px; }
