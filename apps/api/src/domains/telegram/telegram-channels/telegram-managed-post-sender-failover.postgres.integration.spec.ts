@@ -9,6 +9,7 @@ import {
   type ManagedPostSendInput,
 } from './telegram-managed-post-send-journal.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 
 // Explicit opt-in only: a throwaway localhost database, never deployment config.
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -127,6 +128,69 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
     const attempt = await claimed(() => journal.begin(input(0, 'reserve-bot')));
 
     expect(attempt.acknowledged).toBe(false);
+    expect(await operations()).toMatchObject([
+      { sourceId: 'reserve-bot', status: 'STARTED', attemptCount: 2 },
+    ]);
+  });
+
+  it('dispatches through the reserve after the primary refusal was recorded as FAILED', async () => {
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        status: 'SCHEDULED',
+        deliveryClaimOwner: null,
+        deliveryClaimExpiresAt: null,
+      },
+    });
+    const publication = {
+      publishManagedPost: jest.fn(async () => {
+        const refused = managedPostDeliveryContext.getStore()?.refusedSenders;
+        const primary = !refused?.has('BOT:primary-bot');
+        const attempt = await journal.begin(
+          input(0, primary ? 'primary-bot' : 'reserve-bot'),
+        );
+        if (primary) {
+          const error = {
+            errorCode: 400,
+            message:
+              'Bad Request: need administrator rights in the channel chat',
+          };
+          await journal.rejected(attempt.key, error);
+          await db.telegramManagedPost.update({
+            where: { id: postId },
+            data: { status: 'FAILED', lastError: error.message },
+          });
+          throw new Error(error.message);
+        }
+        await db.telegramManagedPost.update({
+          where: { id: postId },
+          data: { status: 'PUBLISHED', lastError: null },
+        });
+      }),
+    };
+    const dispatcher = new TelegramManagedPostDeliveryDispatcherService(
+      db as never,
+      publication as never,
+      journal,
+      {} as never,
+    );
+
+    await dispatcher.dispatch({
+      id: postId,
+      workspaceId,
+      telegramChannelId: channelId,
+    });
+    const row = () =>
+      db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+    // The claim is released last, whatever the outcome was.
+    for (let i = 0; i < 100 && (await row()).deliveryClaimOwner; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(await row()).toMatchObject({
+      status: 'PUBLISHED',
+      deliveryAttemptCount: 1,
+    });
+    expect(publication.publishManagedPost).toHaveBeenCalledTimes(2);
     expect(await operations()).toMatchObject([
       { sourceId: 'reserve-bot', status: 'STARTED', attemptCount: 2 },
     ]);

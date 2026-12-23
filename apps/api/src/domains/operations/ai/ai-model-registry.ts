@@ -16,6 +16,8 @@ import Ajv from 'ajv';
 import { AI_SALES_OUTPUT_SCHEMA } from './ai-sales-output-schema';
 
 const VERSION = 'openai-standard-2026-10-31';
+/** Cheap tier for classification and yes/no judgements over text. */
+export const AI_SIMPLE_MODEL = 'gpt-6-luna';
 const PRICES: AiPrice[] = [
   {
     modelId: 'gpt-6-luna',
@@ -111,6 +113,7 @@ const SCHEMAS: Record<
   TELEGRAM_POSTING_IMAGE: shape({ reply: text }),
   AGENT_CONTENT: shape({ reply: text }),
   AGENT_LEAD: shape({ reply: text }),
+  AD_FUNNEL_ANALYSIS: shape({ explanation: text, hypotheses: { type: 'array', items: text } }),
 };
 
 @Injectable()

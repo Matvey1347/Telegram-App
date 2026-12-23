@@ -50,7 +50,7 @@ export function AiPostingCosts({ channelId }: { channelId: string }) {
           {t("Direct cost uses posts with a saved cost breakdown", "Прямая цена рассчитана по постам с сохранённой разбивкой")} · {data.readyPostsWithCostBreakdown} / {data.readyPosts}
         </p>}
         <p className="mt-3 text-xs text-neutral-400">
-          {t("Total spend per ready post includes checks, failed attempts and planning. Only known costs are included. Failed requests and retries can overlap.", "Полная цена включает проверки, неудачные попытки и планирование. В сумме только учтённые расходы. Ошибки и повторы могут пересекаться.")}
+          {t("Total spend per ready post includes checks, failed attempts and planning. Only known costs are included. Failed requests and retries can overlap. ChatGPT subscription work is included by API tariffs and is not charged.", "Полная цена включает проверки, неудачные попытки и планирование. В сумме только учтённые расходы. Ошибки и повторы могут пересекаться. Работа подписки ChatGPT входит по тарифам API, деньги за неё не списываются.")}
           {data.expenses.unpricedOperations > 0 && ` ${t("Operations without a confirmed price", "Операций без подтверждённой цены")} · ${data.expenses.unpricedOperations}`}
         </p>
       </>}

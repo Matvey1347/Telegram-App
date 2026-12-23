@@ -32,6 +32,7 @@ import {
   AdCampaignQueryDto,
   UpdateAdCampaignDto,
 } from './dto';
+import { AdCampaignFunnelExplanationService } from './ad-campaign-funnel-explanation.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('ad-campaigns')
@@ -44,6 +45,7 @@ export class AdCampaignsController {
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly retention: AdCampaignRetentionService,
     private readonly observations: AdPlacementObservationService,
+    private readonly funnelExplanations: AdCampaignFunnelExplanationService,
   ) {}
 
   /** Own-scoped grants are not honored on edit/delete until campaign ownership (assignedMemberId) is enforced per record: only the Any grants allow it. */
@@ -93,6 +95,12 @@ export class AdCampaignsController {
   @Get(':id')
   findOne(@CurrentUser() user: JwtUser, @Param('id') id: string, @Query() query: AdCampaignDisplayQueryDto) {
     return this.service.findOne(user.sub, id, query.displayCurrency);
+  }
+
+  @Post(':id/funnel-explanation')
+  async funnelExplanation(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.require(user.sub, 'advertising.view');
+    return this.funnelExplanations.explain(user.sub, id);
   }
 
   @Get(':id/invite-link-history')

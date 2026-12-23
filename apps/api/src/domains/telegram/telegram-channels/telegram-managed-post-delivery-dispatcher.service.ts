@@ -23,6 +23,9 @@ export class ManagedPostChecksStoppedError extends ManagedPostDeliveryBlockedErr
 
 type Post = { id: string; workspaceId: string; telegramChannelId: string };
 const DEADLINE_MS = 30_000;
+// The claim is stamped before its write, the send deadline starts after it:
+// without the margin another run takes a post that is still being sent.
+const CLAIM_MS = DEADLINE_MS + 10_000;
 
 /** Durable ownership belongs to each post, never to a whole batch of channels. */
 @Injectable()
@@ -116,7 +119,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
         status: 'PUBLISHING',
         scheduleMode: 'LOCAL',
         deliveryClaimOwner: owner,
-        deliveryClaimExpiresAt: new Date(now.getTime() + DEADLINE_MS),
+        deliveryClaimExpiresAt: new Date(now.getTime() + CLAIM_MS),
         deliveryAttemptCount: { increment: 1 },
       },
     });
@@ -191,6 +194,25 @@ export class TelegramManagedPostDeliveryDispatcherService {
       : [];
   }
 
+  /**
+   * The publisher records FAILED for each refused sender, while the send fence
+   * only accepts PUBLISHING: put the post back while this claim still owns it.
+   */
+  private async resumeClaim(post: Post, owner: string) {
+    const { count } = await this.prisma.telegramManagedPost.updateMany({
+      where: {
+        id: post.id,
+        workspaceId: post.workspaceId,
+        status: { in: ['FAILED', 'PUBLISHING'] },
+        deliveryClaimOwner: owner,
+        deliveryClaimExpiresAt: { gt: new Date() },
+      },
+      data: { status: 'PUBLISHING' },
+    });
+    if (count !== 1)
+      throw new Error('Publication ownership expired before the next sender');
+  }
+
   private async run(post: Post, owner: string) {
     const controller = new AbortController();
     let sendersExhausted = false;
@@ -234,6 +256,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
       // A definite sender refusal hands the post to the next sender inside the
       // same claim; a content refusal or an uncertain outcome never does.
       for (let attempt = 1; ; attempt++) {
+        if (attempt > 1) await this.resumeClaim(post, owner);
         try {
           await managedPostDeliveryContext.run(
             {

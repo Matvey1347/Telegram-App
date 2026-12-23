@@ -469,7 +469,13 @@ export class CrossPromotionPlanSchedulingService {
         if (deletion.failed)
           throw new Error('Existing Telegram posts could not be deleted');
       }
-      await this.replacement.deleteUnpublished(userId, previous, remotePostIds);
+      // Rows of cancelled, never published posts go away with the unsent ones.
+      const { cancelledPostIds } = await this.plans.removalContext(userId, id);
+      await this.replacement.deleteUnpublished(
+        userId,
+        previous,
+        remotePostIds.filter((item) => !cancelledPostIds?.includes(item)),
+      );
       await this.placementPublisher.publishPostsNow(
         userId,
         immediate,

@@ -31,6 +31,7 @@ import {
 } from "./ad-campaign-detail-panels";
 
 import { RetentionPanel } from "./ad-campaign-retention-panel";
+import { AdCampaignFunnelInsights } from "./ad-campaign-funnel-insights";
 import { displayCampaignTitle } from "./campaign-display-title";
 
 function errorMessage(error: unknown, fallback: string) {
@@ -139,6 +140,7 @@ function AdCampaignDetailContent({ id }: { id: string }) {
           </Card>
 
           <AnalyticsPanel campaign={campaign} />
+          <AdCampaignFunnelInsights key={campaign.id} campaign={campaign} />
           <AdmissionViewAnalyticsPanel campaign={campaign} />
           <RetentionPanel data={retention} isLoading={retentionLoading} />
 

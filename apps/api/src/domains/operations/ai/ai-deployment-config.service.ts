@@ -9,7 +9,7 @@ export class AiDeploymentConfig {
   readonly postingAutopilotEnabled: boolean;
   readonly usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED';
   private readonly apiKey: string | undefined;
-  constructor(config: ConfigService) {
+  constructor(private readonly config: ConfigService) {
     this.enabled = config.get<string>('INTERNAL_AI_ENABLED') === 'true';
     const runtimeEnvironment =
       config.get<string>('NODE_ENV')?.trim().toLowerCase() ?? '';
@@ -28,5 +28,12 @@ export class AiDeploymentConfig {
   }
   key() {
     return this.apiKey;
+  }
+  /** Where the Codex CLI is; the image installs it on PATH. */
+  codexCli() {
+    return {
+      binary: this.config.get<string>('CODEX_CLI_PATH') || 'codex',
+      searchPath: this.config.get<string>('PATH') ?? '',
+    };
   }
 }

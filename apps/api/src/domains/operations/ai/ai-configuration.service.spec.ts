@@ -61,6 +61,14 @@ function setup(manage = true, view = true) {
       authorization as never,
       registry,
       deployment,
+      {
+        resolve: () =>
+          Promise.resolve(
+            deployment.key()
+              ? { key: deployment.key(), connection: null }
+              : null,
+          ),
+      } as never,
     ),
     prisma,
     authorization,
