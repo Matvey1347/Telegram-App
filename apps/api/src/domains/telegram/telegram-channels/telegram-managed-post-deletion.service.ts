@@ -15,7 +15,10 @@ import { TelegramManagedPostReconciliationService } from './telegram-managed-pos
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
-import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import {
+  liveVpPlacementRefusal,
+  requireNonBatchManagedPosts,
+} from './telegram-managed-post-ownership';
 
 /** Send operations whose Telegram outcome is not known yet. */
 const UNCERTAIN_SEND_STATUSES = ['STARTED', 'UNKNOWN'];
@@ -159,6 +162,19 @@ export class TelegramManagedPostDeletionService {
           continue;
         }
         post = refreshed;
+      }
+      const refusal = await liveVpPlacementRefusal(
+        this.prisma,
+        workspaceId,
+        post,
+      );
+      if (refusal) {
+        await this.appendBulkResult(
+          results,
+          this.skippedBulkItem(post, index, total, refusal),
+          onProgress,
+        );
+        continue;
       }
       const previousStatus = post.status;
       try {

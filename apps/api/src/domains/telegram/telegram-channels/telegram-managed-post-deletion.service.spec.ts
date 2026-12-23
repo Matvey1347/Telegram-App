@@ -8,6 +8,7 @@ const post = (over: Record<string, unknown> = {}) => ({
   groupId: null,
   scheduledAt: null,
   telegramScheduledMessageIds: [],
+  telegramMessageIds: [],
   telegramChannel: {},
   ...over,
 });
@@ -134,4 +135,24 @@ describe('TelegramManagedPostDeletionService uncertain send outcome', () => {
       }),
     });
   });
+});
+
+it('skips a live post of an active VP plan and keeps the row', async () => {
+  const { service, prisma, tx } = setup({ uncertainOps: 0 });
+  prisma.telegramManagedPost.findMany.mockResolvedValue([
+    post({ status: 'PUBLISHED', telegramMessageIds: ['5'] }),
+  ]);
+  Object.assign(prisma, {
+    crossPromotionPlan: {
+      findFirst: jest.fn().mockResolvedValue({ title: 'Deal' }),
+    },
+  });
+  const result = await service.deleteManagedPostsBatch('u1', 'c1', {
+    postIds: ['p1'],
+  });
+  expect(result.results[0]).toMatchObject({
+    action: 'SKIPPED',
+    message: expect.stringContaining('mutual promotion «Deal»'),
+  });
+  expect(tx.telegramManagedPost.delete).not.toHaveBeenCalled();
 });

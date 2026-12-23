@@ -44,3 +44,36 @@ export function nonBatchPost(
     postBatchDelivery: { is: null },
   } as const;
 }
+
+/**
+ * A live copy in the channel that a running mutual promotion still has to
+ * remove at its deadline. Deleting the row would leave the message forever.
+ * Returns the refusal reason, or null when the post may be deleted.
+ */
+export async function liveVpPlacementRefusal(
+  prisma: PrismaService,
+  workspaceId: string,
+  post: {
+    id: string;
+    telegramMessageIds?: string[];
+    telegramRemoteStatus?: string;
+  },
+) {
+  if (
+    !post.telegramMessageIds?.length ||
+    post.telegramRemoteStatus === 'AUTO_DELETED'
+  ) {
+    return null;
+  }
+  const plan = await prisma.crossPromotionPlan.findFirst({
+    where: {
+      workspaceId,
+      status: { in: ['SCHEDULED', 'ACTIVE', 'RESCHEDULING'] },
+      placementPostIds: { array_contains: [{ managedPostId: post.id }] },
+    },
+    select: { title: true },
+  });
+  return plan
+    ? `The post is still in the channel and belongs to the mutual promotion «${plan.title}». Cancel or finish that promotion first.`
+    : null;
+}
