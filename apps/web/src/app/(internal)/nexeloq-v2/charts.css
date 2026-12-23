@@ -1,0 +1,41 @@
+/*
+ * Chart colours for Nexeloq v2. Components write var(--nx-chart-…, classic colour),
+ * so the classic design keeps its own values. Frame colours follow the palette in
+ * both themes; series only change on light, where the classic pastels fade out.
+ */
+html[data-design="v2"] {
+  --nx-chart-grid: var(--color-neutral-800);
+  --nx-chart-axis: var(--color-neutral-500);
+  --nx-chart-track: var(--color-neutral-700);
+  --nx-chart-tip: var(--color-neutral-900);
+  --nx-chart-tip-line: var(--color-neutral-700);
+  --nx-chart-tip-ink: var(--color-neutral-100);
+}
+
+html[data-design="v2"][data-theme="light"] {
+  --nx-chart-tip-shadow: rgb(20 35 29 / 16%);
+  --nx-chart-blue: #2f66b3;
+  --nx-chart-sky: #0a78a8;
+  --nx-chart-cyan: #0a7c8c;
+  --nx-chart-teal: #0f766e;
+  --nx-chart-green: #187a4b;
+  --nx-chart-amber: #98600f;
+  --nx-chart-orange: #b4530a;
+  --nx-chart-rose: #c23a34;
+  --nx-chart-pink: #b0307a;
+  --nx-chart-violet: #6e4ca8;
+  --nx-chart-indigo: #4f52b8;
+  --nx-chart-gray: #656d68;
+  --nx-chart-blue-fill: rgb(47 102 179 / 18%);
+  --nx-chart-green-fill: rgb(24 122 75 / 18%);
+  --nx-chart-amber-fill: rgb(152 96 15 / 16%);
+  --nx-chart-orange-fill: rgb(180 83 10 / 18%);
+  --nx-chart-violet-fill: rgb(110 76 168 / 16%);
+  --nx-chart-series-a: var(--nx-chart-sky);
+  --nx-chart-series-b: var(--nx-chart-green);
+  --nx-chart-series-c: var(--nx-chart-amber);
+  --nx-chart-series-d: var(--nx-chart-pink);
+  --nx-chart-series-e: var(--nx-chart-violet);
+  --nx-chart-series-f: var(--nx-chart-rose);
+  --nx-chart-series-g: var(--nx-chart-teal);
+}

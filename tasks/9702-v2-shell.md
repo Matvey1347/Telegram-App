@@ -3,7 +3,7 @@ id: 9702
 title: "Новый дизайн: каркас, меню и шапка"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 3
 depends: [9700]
 links: "#1939"

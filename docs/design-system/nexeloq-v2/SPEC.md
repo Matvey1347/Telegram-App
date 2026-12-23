@@ -13,7 +13,7 @@ into this public repository. This file is the spec; executors should not need th
 
 | Piece | Where |
 |---|---|
-| Choice | cookie `nexeloq-appearance` = `<classic\|v2>.<light\|dark\|system>`, `apps/web/src/lib/appearance.ts` |
+| Choice | saved in the account (`User.appearance`, `PATCH /account/appearance`); cookie `nexeloq-appearance` = `<classic\|v2>.<light\|dark\|system>` paints the first frame, `apps/web/src/lib/appearance.ts` |
 | Before first paint | inline script from `apps/web/src/app/(internal)/layout.tsx` |
 | Runtime | `useAppearance()` from `apps/web/src/providers/appearance-provider.tsx` |
 | Scope | `<html data-design="v2" data-theme="light\|dark">`; classic sets **no** attribute |
@@ -194,7 +194,7 @@ Do not fake these. Hide them, or build the API in a separate task the owner appr
 
 ## 7. Known leftovers after the foundation
 
-- Charts and some icons carry literal colours (task 9705).
+- Chart colours use `var(--nx-chart-…, classic)`; values live in `nexeloq-v2/charts.css`.
 - `/telegram-posts` at 390 px: "Reschedule scheduled publications" is about 12 px wider than
   the page in Inter (task 9714).
 - The installed app's splash screen and icon come from the manifest and stay as in classic.

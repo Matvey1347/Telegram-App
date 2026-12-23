@@ -3,15 +3,16 @@
  * "classic" is the untouched default, "v2" is the green redesign with its own theme.
  * Everything v2 is scoped to `html[data-design="v2"]`; classic sets no attribute.
  */
+import { APP_DESIGNS, APP_THEMES, type AppAppearanceKey, type AppDesign, type AppTheme } from "@telegram-system/shared";
+
 export const APPEARANCE_COOKIE = "nexeloq-appearance";
 /** Session cookie set by `/old` and `/new`: wins over the saved design, not over the theme. */
 export const DESIGN_OVERRIDE_COOKIE = "nexeloq-design-override";
 const ONE_YEAR_SECONDS = 31_536_000;
 
-export const DESIGNS = ["classic", "v2"] as const;
-export const THEMES = ["light", "dark", "system"] as const;
-export type AppDesign = (typeof DESIGNS)[number];
-export type AppTheme = (typeof THEMES)[number];
+export const DESIGNS = APP_DESIGNS;
+export const THEMES = APP_THEMES;
+export type { AppDesign, AppTheme };
 export type Appearance = { design: AppDesign; theme: AppTheme };
 
 export const DEFAULT_APPEARANCE: Appearance = { design: "classic", theme: "light" };
@@ -31,12 +32,20 @@ export function resolveAppearance(saved: string | null | undefined, override: st
   return { ...appearance, design: DESIGNS.find((item) => item === override) ?? appearance.design };
 }
 
-export function serializeAppearance({ design, theme }: Appearance) {
+export function serializeAppearance({ design, theme }: Appearance): AppAppearanceKey {
   return `${design}.${theme}`;
 }
 
 export function writeAppearanceCookie(appearance: Appearance) {
   document.cookie = `${APPEARANCE_COOKIE}=${serializeAppearance(appearance)}; Path=/; Max-Age=${ONE_YEAR_SECONDS}; SameSite=Lax`;
+}
+
+export function readDesignOverride() {
+  return document.cookie.split("; ").find((item) => item.startsWith(`${DESIGN_OVERRIDE_COOKIE}=`))?.split("=")[1];
+}
+
+/** A choice made by the member ends what `/old` or `/new` opened. */
+export function clearDesignOverride() {
   document.cookie = `${DESIGN_OVERRIDE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
 }
 

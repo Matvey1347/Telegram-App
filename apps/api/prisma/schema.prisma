@@ -960,6 +960,7 @@ model User {
   name                                      String
   editorShortcuts                           Json?
   locale                                    String                                @default("en")
+  appearance                                String?
   profileAvatarIconId                       String?
   telegramUsername                          String?
   profileTelegramUserAccountId              String?                               @unique
