@@ -3,7 +3,7 @@ id: 9551
 title: "Проверка прав ботов до публикации запускается с опозданием"
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9551
 depends: [9163]
 links: "Issue #1872"
@@ -31,3 +31,5 @@ estimate: 3
 `telegram.managed_posts.rights_precheck` запуск в течение минуты и следующий не позже чем
 через 30 минут после проверки прав; пост удалить до его времени.
 
+
+проверено: 2026-12-23, версия f75f8fbfdffcec32061dfbc1f66ef12bdbfa3902, локальный пост `ZZ-9551-20261223` (`cmxzww12700jl0cjsosww1uvy`) в «Test 2»: постановка 09:09:46 UTC на 09:55; запуски `rights_precheck` 09:09:51 (через 5 с), далее 09:12:01 и 09:21:28 — ровно через 30 минут после прошлых проверок прав ботов; все SUCCESS. Пост удалён в 09:22 UTC до своего времени (повторный GET — 404). `ScheduledTaskRun`/`Config` прочитаны SELECT-only транзакцией: системные запуски не видны через API workspace.
