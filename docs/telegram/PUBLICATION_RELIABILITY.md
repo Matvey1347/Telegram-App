@@ -76,6 +76,14 @@ other definite 4xx responses become actionable BLOCKED failures. Network failure
 5xx, lost responses and failed acknowledgement persistence are UNKNOWN and enter
 remote identity reconciliation, never blind resend. Authenticated manual retry
 can reset only definite rejected operations in its workspace/channel.
+Manual scheduling resets them, and stores the publication slot, only in the
+transaction of a successful schedule: a refused request changes neither. The
+slot is claimed in the same admission. An advertising or VP post is refused only
+for a post at that exact instant (in a content slot: another protected post) or
+for another slot request still in flight, never for a busy lock, an admission
+without a slot or a post elsewhere within the second. All claims of one
+instant share one lock. Advertising priority stays: a content post already
+stored in a content slot does not refuse a later advertising or VP post.
 
 Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up
@@ -345,7 +353,8 @@ stay intact. For native replacement, admission completes before removing the
 previous schedule.
 
 IDs accepted for a first native schedule are written in one statement before
-the projection transaction, in one batch with the admission release. If the
+the projection transaction, in one batch with the admission release (and,
+for a manual request, its publication slot and journal reset). If the
 projection then fails or expires, the post stays `SCHEDULED` with those IDs;
 nothing is sent again. If that batch fails too, the post is not marked `FAILED`,
 the admission stays held and the write is repeated in the background after 2 s,
