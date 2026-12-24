@@ -269,7 +269,7 @@ export function ChannelEconomicsSummary({
               currency={formatPricing?.currency || currency}
             />
             <FormatPrice
-              label="2/48"
+              label="1/48"
               pricing={formatPricing?.h48}
               currency={formatPricing?.currency || currency}
             />

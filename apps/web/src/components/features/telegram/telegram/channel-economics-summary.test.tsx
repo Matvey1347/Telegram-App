@@ -452,7 +452,7 @@ describe("ChannelEconomicsSummary", () => {
     expect(screen.getByText("8.000 UAH")).toBeInTheDocument();
     expect(screen.queryByText("1.695 UAH")).not.toBeInTheDocument();
     expect(screen.getByText("1/24")).toBeInTheDocument();
-    expect(screen.queryByText("3/72")).not.toBeInTheDocument();
+    expect(screen.queryByText("1/72")).not.toBeInTheDocument();
     expect(screen.getByText("124 views")).toBeInTheDocument();
     expect(screen.getByText("37.2 UAH")).toBeInTheDocument();
     expect(screen.getByText("37.2 UAH")).toHaveClass("text-white");

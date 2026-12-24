@@ -17,6 +17,10 @@ import {
   TelegramMessageTemplateSourceDto,
 } from './dto';
 import { loadAdSalesProductsForChannelsWithDefaults } from '../telegram-ad-sales/telegram-ad-sales-default-products';
+import {
+  currentAdSalesProductKeys,
+  currentAdSalesProductName,
+} from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
 import { TelegramAdSalesPricingReader } from '../telegram-ad-sales/telegram-ad-sales-pricing-reader';
 
 const uniqueIds = (values: string[]) => [
@@ -84,9 +88,13 @@ export class TelegramChannelMessageTemplatesService {
       bodyTemplate: row.bodyTemplate,
       overrideInviteLinks: row.overrideInviteLinks,
       inviteLinkOverrides: overrides,
-      excludedProductNames: row.excludedProductNames,
+      excludedProductNames: uniqueIds(
+        row.excludedProductNames.map(currentAdSalesProductName),
+      ),
       showProductViews: row.showProductViews,
-      viewProductNames: row.viewProductNames,
+      viewProductNames: uniqueIds(
+        row.viewProductNames.map(currentAdSalesProductName),
+      ),
       showTotalViews: row.showTotalViews,
       viewsEmoji: row.viewsEmoji,
       totalViewsLabel: row.totalViewsLabel,
@@ -95,10 +103,14 @@ export class TelegramChannelMessageTemplatesService {
       priceRounding: row.priceRounding,
       priceCurrency: row.priceCurrency,
       targetTotal: row.targetTotal?.toString() ?? null,
-      productNameOverrides: stringRecord(row.productNameOverrides),
+      productNameOverrides: currentAdSalesProductKeys(
+        stringRecord(row.productNameOverrides),
+      ),
       bundleOfferEnabled: row.bundleOfferEnabled,
       bundleDiscountPercent: row.bundleDiscountPercent,
-      bundleBasePriceOverrides: stringRecord(row.bundleBasePriceOverrides),
+      bundleBasePriceOverrides: currentAdSalesProductKeys(
+        stringRecord(row.bundleBasePriceOverrides),
+      ),
       bundleOfferTemplate: row.bundleOfferTemplate,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

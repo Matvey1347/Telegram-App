@@ -40,6 +40,7 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
+import { currentAdSalesProduct } from './telegram-ad-sales-format-aliases';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
 import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
@@ -443,7 +444,7 @@ export class TelegramAdSalesCheckoutService {
     }
 
     const productById = new Map(
-      products.map((item) => [item.id, item] as const),
+      products.map((item) => [item.id, currentAdSalesProduct(item)] as const),
     );
     const postById = new Map(posts.map((item) => [item.id, item] as const));
     const networkById = new Map(

@@ -27,6 +27,7 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
+import { currentAdSalesProduct } from './telegram-ad-sales-format-aliases';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -53,7 +54,7 @@ export async function addPlacement(
       throw new BadRequestException('Selected network does not contain chosen channel');
     }
   }
-  const product = dto.telegramAdProductId
+  const storedProduct = dto.telegramAdProductId
     ? await operations.prisma.telegramAdProduct.findFirst({
         where: {
           id: dto.telegramAdProductId,
@@ -62,6 +63,7 @@ export async function addPlacement(
         },
       })
     : null;
+  const product = storedProduct && currentAdSalesProduct(storedProduct);
   if (dto.telegramAdProductId && !product) {
     throw new NotFoundException('Telegram ad product not found');
   }
@@ -179,7 +181,7 @@ export async function updatePlacement(
   // Validate before any Telegram reschedule. Recheck in the write transaction
   // to reject allocations added concurrently with this financial edit.
   await guardFinance(operations.prisma);
-  const product =
+  const storedProduct =
     dto.telegramAdProductId === undefined || dto.telegramAdProductId === null
       ? null
       : await operations.prisma.telegramAdProduct.findFirst({
@@ -190,6 +192,7 @@ export async function updatePlacement(
             isActive: true,
           },
         });
+  const product = storedProduct && currentAdSalesProduct(storedProduct);
   if (dto.telegramAdProductId && !product) {
     throw new NotFoundException('Telegram ad product not found');
   }

@@ -2209,7 +2209,7 @@ describe('TelegramAdSalesService', () => {
     });
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
     prisma.telegramAdProduct.findFirst.mockResolvedValue({
-      id: 'new-format', topDurationMinutes: 120, feedDurationHours: 48,
+      id: 'new-format', name: '2/48', topDurationMinutes: 120, feedDurationHours: 48,
       deleteAfterHours: 48, isPermanent: false,
     });
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
@@ -2221,7 +2221,9 @@ describe('TelegramAdSalesService', () => {
     );
     expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ telegramAdProductId: 'new-format', scheduledManagedAt: scheduledAt }),
+        data: expect.objectContaining({
+          telegramAdProductId: 'new-format', scheduledManagedAt: scheduledAt, topDurationMinutesSnapshot: 60,
+        }),
       }),
     );
   });
@@ -3951,8 +3953,8 @@ describe('TelegramAdSalesService', () => {
         skipDuplicates: true,
         data: expect.arrayContaining([
           expect.objectContaining({ name: '1/24' }),
-          expect.objectContaining({ name: '2/48' }),
-          expect.objectContaining({ name: '3/72' }),
+          expect.objectContaining({ name: '1/48' }),
+          expect.objectContaining({ name: '1/72' }),
           expect.objectContaining({
             name: 'No auto-delete',
             isPermanent: true,

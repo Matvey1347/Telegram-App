@@ -64,7 +64,7 @@ function renderModal(
         },
         {
           id: "format-2",
-          name: "2/48",
+          name: "1/48",
           currency: "UAH",
           defaultPricingMode: "CPM",
           defaultCpm: "100",
@@ -869,13 +869,13 @@ describe("AdSaleModal", () => {
     expect(screen.getByText(/· 18:30 · 1\/24/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Format" }));
-    fireEvent.click(await screen.findByRole("option", { name: "2/48" }));
+    fireEvent.click(await screen.findByRole("option", { name: "1/48" }));
 
-    await screen.findByText(/2\/48 · 250 UAH/);
+    await screen.findByText(/1\/48 · 250 UAH/);
 
 
     fireEvent.click(screen.getByRole("button", { name: "Format" }));
-    expect(screen.getAllByRole("option", { name: "2/48" })).toHaveLength(1);
+    expect(screen.getAllByRole("option", { name: "1/48" })).toHaveLength(1);
   });
 
   it("uses one converted quote for both totals of a single placement", async () => {
@@ -922,7 +922,7 @@ describe("AdSaleModal", () => {
       target: { value: "18:30" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Format" }));
-    fireEvent.click(await screen.findByRole("option", { name: "2/48" }));
+    fireEvent.click(await screen.findByRole("option", { name: "1/48" }));
 
     fireEvent.click(screen.getAllByRole("button", { name: "10.08.2099" })[0]);
     fireEvent.click(screen.getAllByRole("button", { name: "11" })[0]);
@@ -938,8 +938,8 @@ describe("AdSaleModal", () => {
     fireEvent.change(screen.getByLabelText("Time 2099-08-10"), {
       target: { value: "17:00" },
     });
-    expect(screen.getByText(/· 17:00 · 2\/48/)).toBeInTheDocument();
-    expect(screen.getByText(/· 18:30 · 2\/48/)).toBeInTheDocument();
+    expect(screen.getByText(/· 17:00 · 1\/48/)).toBeInTheDocument();
+    expect(screen.getByText(/· 18:30 · 1\/48/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set by date" }));
     fireEvent.click(screen.getByRole("button", { name: "Format 2099-08-10" }));
     fireEvent.click(await screen.findByRole("option", { name: "1/24" }));

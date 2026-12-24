@@ -19,11 +19,15 @@ import {
   normalizeDefaultAdSalesProductName,
   TELEGRAM_AD_SALES_DEFAULT_PRODUCTS,
 } from './telegram-ad-sales-default-products';
+import {
+  NOT_SUPERSEDED_AD_SALES_PRODUCT,
+  currentAdSalesProduct,
+} from './telegram-ad-sales-format-aliases';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export function mapProduct(_operations: unknown, product: any) {
   return {
-    ...product,
+    ...currentAdSalesProduct(product),
     defaultCpm: decimalToString(product.defaultCpm),
     defaultFixedPrice: decimalToString(product.defaultFixedPrice),
     minimumPrice: decimalToString(product.minimumPrice),
@@ -225,6 +229,7 @@ export async function listProducts(
     workspaceId,
     ...(query.telegramChannelId ? { telegramChannelId: query.telegramChannelId } : {}),
     ...(query.isActive === undefined ? {} : { isActive: query.isActive }),
+    ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
   };
   const [items, totalItems] = await operations.prisma.$transaction([
     operations.prisma.telegramAdProduct.findMany({
@@ -258,7 +263,7 @@ export async function listChannelProducts(
     currency: channel.adBaseCurrency || 'USD',
   });
   const products = await operations.prisma.telegramAdProduct.findMany({
-    where: { workspaceId, telegramChannelId: channelId },
+    where: { workspaceId, telegramChannelId: channelId, ...NOT_SUPERSEDED_AD_SALES_PRODUCT },
     orderBy: [{ isActive: 'desc' }, { position: 'asc' }, { createdAt: 'asc' }],
   });
   const sources = await operations.pricingReader.sourcesForChannels(workspaceId, [channel]);
@@ -321,8 +326,9 @@ export async function createProduct(
   >,
   userId: string,
   channelId: string,
-  dto: CreateTelegramAdProductDto,
+  input: CreateTelegramAdProductDto,
 ) {
+  const dto = currentAdSalesProduct(input);
   const workspaceId = await operations.workspace(userId);
   await operations.findWorkspaceChannel(workspaceId, channelId);
   const product = await operations.prisma.telegramAdProduct.create({
@@ -355,8 +361,9 @@ export async function updateProduct(
   >,
   userId: string,
   id: string,
-  dto: UpdateTelegramAdProductDto,
+  input: UpdateTelegramAdProductDto,
 ) {
+  const dto = currentAdSalesProduct(input);
   const workspaceId = await operations.workspace(userId);
   const existing = await operations.prisma.telegramAdProduct.findFirst({
     where: { id, workspaceId },

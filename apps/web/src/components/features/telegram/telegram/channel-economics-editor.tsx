@@ -26,8 +26,8 @@ import type { ChannelSettingsDraft } from "./channel-settings-draft";
 
 const standardFormats = new Set([
   "1/24",
-  "2/48",
-  "3/72",
+  "1/48",
+  "1/72",
   "1/permanent",
   "No auto-delete",
 ]);

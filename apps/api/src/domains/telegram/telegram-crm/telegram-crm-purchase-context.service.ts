@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CrmPurchasesPage } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { currentAdSalesProductName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
@@ -179,7 +180,7 @@ export class TelegramCrmPurchaseContextService {
               channel: placement.telegramChannel,
               productName:
                 placement.product?.workspaceId === workspaceId
-                  ? placement.product.name
+                  ? currentAdSalesProductName(placement.product.name)
                   : null,
               networkName:
                 placement.network?.workspaceId === workspaceId

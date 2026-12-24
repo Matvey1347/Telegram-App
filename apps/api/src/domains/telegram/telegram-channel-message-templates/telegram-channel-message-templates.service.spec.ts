@@ -87,7 +87,7 @@ describe('TelegramChannelMessageTemplatesService', () => {
       bodyTemplate: '{{#products}}{{product_price}}{{/products}}',
       overrideInviteLinks: false,
       inviteLinkOverrides: {},
-      excludedProductNames: ['3/72'],
+      excludedProductNames: ['1/72'],
       showProductViews: true,
       viewProductNames: ['1/24'],
       showTotalViews: true,
@@ -102,7 +102,7 @@ describe('TelegramChannelMessageTemplatesService', () => {
 
     expect(createdData).toEqual(
       expect.objectContaining({
-        excludedProductNames: ['3/72'],
+        excludedProductNames: ['1/72'],
         showProductViews: true,
         viewProductNames: ['1/24'],
         showTotalViews: true,
@@ -126,7 +126,7 @@ describe('TelegramChannelMessageTemplatesService', () => {
     );
     expect(result).toEqual(
       expect.objectContaining({
-        excludedProductNames: ['3/72'],
+        excludedProductNames: ['1/72'],
         showProductViews: true,
         viewProductNames: ['1/24'],
         showTotalViews: true,
@@ -298,6 +298,8 @@ describe('TelegramChannelMessageTemplatesService', () => {
       networkId: 'network-1',
       channelIds: ['old-channel'],
       bodyTemplate: 'x',
+      excludedProductNames: [],
+      viewProductNames: [],
       icon: null,
       createdAt: new Date('2026-09-14T00:00:00.000Z'),
       updatedAt: new Date('2026-09-14T00:00:00.000Z'),
@@ -333,6 +335,10 @@ describe('TelegramChannelMessageTemplatesService', () => {
       networkId: null,
       channelIds: ['channel-1'],
       bodyTemplate,
+      excludedProductNames: ['3/72', '1/72'],
+      viewProductNames: ['2/48'],
+      productNameOverrides: { '2/48': 'Дві доби' },
+      bundleBasePriceOverrides: { '3/72': '900' },
       icon: null,
       createdAt: new Date('2026-09-14T00:00:00.000Z'),
       updatedAt: new Date('2026-09-14T00:00:00.000Z'),
@@ -364,6 +370,13 @@ describe('TelegramChannelMessageTemplatesService', () => {
       .mockResolvedValueOnce(row('Join https://new.example'));
 
     const first = await service.source('user-1', { templateId: 'template-1' });
+    // Names saved by a tab opened before the one-hour rule are read as the new ones.
+    expect(first.template).toMatchObject({
+      excludedProductNames: ['1/72'],
+      viewProductNames: ['1/48'],
+      productNameOverrides: { '1/48': 'Дві доби' },
+      bundleBasePriceOverrides: { '1/72': '900' },
+    });
     const second = await service.source('user-1', { templateId: 'template-1' });
 
     expect(first.template?.bodyTemplate).toBe('Join https://old.example');

@@ -5,6 +5,7 @@ import {
 } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { currentAdSalesProductName } from './telegram-ad-sales-format-aliases';
 
 export const TELEGRAM_AD_SALES_PLACEMENT_OPTION_LIMIT = 50;
 
@@ -145,7 +146,9 @@ export class TelegramAdSalesPlacementOptionsService {
       placement.sale.advertiserNameSnapshot?.trim() ||
       placement.sale.advertiserName.trim() ||
       `Sale ${placement.sale.id}`;
-    const productLabel = placement.product?.name ?? 'Custom placement';
+    const productLabel = placement.product
+      ? currentAdSalesProductName(placement.product.name)
+      : 'Custom placement';
     const scheduledLabel = this.formatSchedule(
       placement.scheduledAt,
       placement.timezone,

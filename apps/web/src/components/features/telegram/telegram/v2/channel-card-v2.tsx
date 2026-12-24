@@ -104,7 +104,7 @@ export function ChannelCardV2({
         <>
           <PaybackBar economics={economics} currency={currency} />
           <div className="grid grid-cols-3 gap-1.5">
-            {([["1/24", pricing?.h24], ["2/48", pricing?.h48], ["No delete", pricing?.permanent]] as const).map(
+            {([["1/24", pricing?.h24], ["1/48", pricing?.h48], ["No delete", pricing?.permanent]] as const).map(
               ([label, price]) => (
                 <FormatPrice key={label} label={label} pricing={price} currency={pricing?.currency || currency} />
               ),
