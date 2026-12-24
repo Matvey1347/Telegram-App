@@ -96,6 +96,7 @@ export function createPlacementDraft(params: {
   product?: TelegramAdProduct;
   date: string;
   time: string;
+  autoTime?: SalePlacementDraft["autoTime"];
   timezone: string;
   inventoryOpportunityKey?: string | null;
   managedPostDraft?: SalePlacementDraft["managedPostDraft"];
@@ -107,6 +108,7 @@ export function createPlacementDraft(params: {
     channelId: params.channelId,
     date: params.date,
     time: params.time,
+    ...(params.autoTime ? { autoTime: params.autoTime } : {}),
     timezone: params.timezone,
     productId: params.product?.id ?? "",
     expectedViews: params.product?.estimatedViews ?? 0,

@@ -18,6 +18,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
+import { isTimeUnanswered } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { PostStep, postChoiceOf, type PostChoice } from "./post-step";
@@ -39,7 +40,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const i18n = useI18n(), { t } = i18n;
   const router = useRouter();
   const background = useOptionalBackgroundModal();
-  const sale = useAdSaleModalController(props, { clientByName: true });
+  const sale = useAdSaleModalController(props, { clientByName: true, timeByDay: true });
   const [choice, setChoice] = useState<PostChoice | null>(null);
   const [savedDraftId, setSavedDraftId] = useState<string>();
   const [viewingSaved, setViewingSaved] = useState(false);
@@ -48,7 +49,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [edited, setEdited] = useState(false);
   const [timePending, setTimePending] = useState<TranslationKey | null>(null);
   const onEdit = () => setEdited(true);
-  const originTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
+  const originTouchedRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
@@ -60,11 +61,9 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   useEffect(() => {
     if (!open) return;
     originTouchedRef.current = false;
-    // A day alone still needs a time.
-    timeTouchedRef.current = Boolean(props.initialTime);
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false); setTimePending(null);
+    setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
   }, [open, props.initialScheduledAt, props.initialTime]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
@@ -75,15 +74,14 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form, preview: { title: draft.title ?? undefined } }] : [];
   });
   const resume = (form: AdSaleModalDraft) => {
-    originTouchedRef.current = timeTouchedRef.current = true;
+    originTouchedRef.current = true;
     setChoice(null);
     setEdited(true);
-    setTimePending(null);
     setViewingSaved(false);
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
-  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); setTimePending(null); sale.createNewDraft(); };
+  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft(); };
   // The form's own preview is English and shared with the classic window.
   const named = (list: typeof sale.pendingDrafts) => list.map(draft => ({ ...draft, preview: { ...draft.preview,
     title: draft.form.advertiserContact || t("newSale.draftUntitled"),
@@ -148,12 +146,12 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         skip: Boolean(props.initialChannelId) && sale.effectiveChannelIds.length > 0,
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
-      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef}
-        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => timePending ? t(timePending) : problem("when") }),
+      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone}
+        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => sale.placements.some(isTimeUnanswered) ? t(timePending ?? "newSale.problem.timeOpen") : problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}
-      channels={channels} timezone={timezone} onAccount={chooseAccount} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />,
+      channels={channels} timezone={timezone} onAccount={chooseAccount} onEdit={onEdit} />,
       sale.externalSale ? { question: t("newSale.question.received") } : undefined)]),
     ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} post={post} channels={channels} choice={postChoice} onChoice={setChoice}
       bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }} />)]),

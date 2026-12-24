@@ -1,7 +1,6 @@
 "use client";
 
 import { Check, Gift } from "lucide-react";
-import type { RefObject } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Button, Select } from "@/components/ui/v2/primitives";
@@ -40,9 +39,8 @@ export function PaidAtFields({ date, time, timezone, onDate, onTime }:
   </StepFold>;
 }
 
-export function PriceStep({ sale, accounts, channels, timezone, onAccount, timeTouchedRef, onEdit }:
-  { sale: NewSale; accounts: Account[]; channels: TelegramChannel[]; timezone: string; onAccount: (id: string) => void;
-    timeTouchedRef: RefObject<boolean>; onEdit: () => void }) {
+export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdit }:
+  { sale: NewSale; accounts: Account[]; channels: TelegramChannel[]; timezone: string; onAccount: (id: string) => void; onEdit: () => void }) {
   const i18n = useI18n(), { t } = i18n;
   const { externalSale, financeSkipped, networkPricing, quotePreview, paymentCurrency: currency } = sale;
   const money = (value: number) => formatCompactMoney(value, currency);
@@ -78,7 +76,7 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, timeT
           { value: "free", title: t("newSale.free"), caption: t("newSale.freeHint"), Icon: Gift }]} />
     </StepGroup>
     {!financeSkipped && paid}
-    {!financeSkipped && <PlacementSettings sale={sale} channels={channels} prices timeTouchedRef={timeTouchedRef} onEdit={onEdit} />}
+    {!financeSkipped && <PlacementSettings sale={sale} channels={channels} prices onEdit={onEdit} />}
   </>;
 }
 
