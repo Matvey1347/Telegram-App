@@ -99,6 +99,29 @@ describe("board channels", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("moves to the next slot's time by one timer, with no repeated work in between", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-22T09:59:00Z"));
+      listOptions.mockReturnValue(new Promise(() => {}));
+      const slot = (time: string, state = "AVAILABLE") => ({ state, scheduledAt: `2026-12-22T${time}:00.000Z` });
+      const data = { placements: [], publications: [], adSlotsByChannel: { city: [slot("11:00"), slot("08:00", "PAST")], sea: [slot("10:00")] } };
+      read.mockReturnValue({ data });
+      const { result } = board();
+      act(() => { vi.advanceTimersByTime(5_000); });
+      const reads = read.mock.calls.length;
+      act(() => { vi.advanceTimersByTime(54_000); });
+      expect(result.current.now.toISOString()).toBe("2026-12-22T09:59:00.000Z");
+      expect(vi.getTimerCount()).toBe(1);
+      expect(read.mock.calls.length).toBe(reads);
+      act(() => { vi.advanceTimersByTime(2_000); });
+      expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T10:00:00Z"));
+      act(() => { vi.advanceTimersByTime(3_600_000); });
+      expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T11:00:00Z"));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { read.mockReturnValue({}); vi.useRealTimers(); }
+  });
+
   it("still opens, ordered by size, when the networks could not be read", async () => {
     listOptions.mockRejectedValue(new Error("offline"));
     const { result } = board();

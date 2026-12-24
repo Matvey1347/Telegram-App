@@ -63,12 +63,15 @@ export async function partnerPresenter(
 /**
  * Whose VP each managed post belongs to. Posts of one publication share an id, whatever channels
  * they go to. Arrivals are new members and requests since the start, while the VP is measured.
- * `plannedAt` is the channel's time in the plan: a post loses its own once it is out.
+ * `plannedAt` is the channel's time in the plan: a post loses its own once it is out. A post whose
+ * publication is no longer in the plan has none, for the channel's other times are of other posts.
+ * Only plans older than separate publications keep one time per channel.
  */
 export async function readDashboardPromotions(
   db: PrismaService,
   workspaceId: string,
   managedPostIds: string[],
+  withPartners = true,
 ): Promise<Map<string, DashboardPromotion & { plannedAt: Date | null }>> {
   if (!managedPostIds.length) return new Map();
   const plans = await db.$queryRaw<PlanRow[]>`
@@ -89,27 +92,29 @@ export async function readDashboardPromotions(
             AND COALESCE(jsonb_typeof(item->'requestedCount'), 'null') IN ('number', 'null') LIMIT 1
         ) opening ON TRUE
       ) END AS arrivals,
-      COALESCE((
+      CASE WHEN jsonb_typeof(plan."publicationPost"->'publisherPublications') = 'array'
+        AND plan."publicationPost"->'publisherPublications' <> '[]'::jsonb THEN (
         SELECT slot->>'scheduledAt'
-        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(plan."publicationPost"->'publisherPublications') = 'array'
-          THEN plan."publicationPost"->'publisherPublications' ELSE '[]'::jsonb END) publication
+        FROM jsonb_array_elements(plan."publicationPost"->'publisherPublications') publication
         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(publication->'placements') = 'array'
           THEN publication->'placements' ELSE '[]'::jsonb END) slot
         WHERE publication->>'id' = placement->>'publicationId'
           AND slot->>'telegramChannelId' = placement->>'telegramChannelId' LIMIT 1
-      ), (
+      ) ELSE (
         SELECT slot->>'scheduledAt'
         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(plan."publicationPost"->'publisherPlacements') = 'array'
           THEN plan."publicationPost"->'publisherPlacements' ELSE '[]'::jsonb END) slot
         WHERE slot->>'telegramChannelId' = placement->>'telegramChannelId' LIMIT 1
-      )) AS "plannedAt"
+      ) END AS "plannedAt"
     FROM "CrossPromotionPlan" plan
     CROSS JOIN LATERAL jsonb_array_elements(
       CASE WHEN jsonb_typeof(plan."placementPostIds") = 'array' THEN plan."placementPostIds" ELSE '[]'::jsonb END
     ) placement
     WHERE plan."workspaceId" = ${workspaceId} AND jsonb_typeof(plan.targets) = 'array'
       AND placement->>'managedPostId' IN (${Prisma.join(managedPostIds)})`;
-  const ids = [...new Set(plans.flatMap((plan) => plan.advertiserId ?? []))];
+  const ids = withPartners
+    ? [...new Set(plans.flatMap((plan) => plan.advertiserId ?? []))]
+    : [];
   const partners = ids.length
     ? await db.telegramAdvertiser.findMany({
         where: { workspaceId, id: { in: ids } },

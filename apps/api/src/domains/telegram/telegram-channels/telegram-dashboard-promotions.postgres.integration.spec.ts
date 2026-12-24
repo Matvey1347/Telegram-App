@@ -107,6 +107,17 @@ integration('VPs on the day board in PostgreSQL', () => {
       await plan(-3, ['legacy'], [], {
         publisherPlacements: [slot('legacy', ten)],
       });
+      await plan(-3, ['legacy-empty'], [], {
+        publisherPublications: [],
+        publisherPlacements: [slot('legacy-empty', ten)],
+      });
+      // The plan was edited after the post came out: its publication is gone, another repeat stays.
+      await plan(-3, ['replaced'], [], {
+        publisherPublications: [
+          { id: 'two', placements: [slot('replaced', other)] },
+        ],
+        publisherPlacements: [slot('replaced', other)],
+      });
 
       const ids = [
         'a',
@@ -119,6 +130,8 @@ integration('VPs on the day board in PostgreSQL', () => {
         'timed',
         'timed-2',
         'legacy',
+        'legacy-empty',
+        'replaced',
       ];
       const prisma = db as unknown as PrismaService;
       const result = await readDashboardPromotions(prisma, workspaceId, ids);
@@ -139,8 +152,9 @@ integration('VPs on the day board in PostgreSQL', () => {
       expect(result.get('absurd')?.arrivals).toBe(2147483647);
       expect(result.get('later')?.arrivals).toBeNull();
       expect(result.has('unknown')).toBe(false);
-      for (const post of ['timed', 'timed-2', 'legacy'])
+      for (const post of ['timed', 'timed-2', 'legacy', 'legacy-empty'])
         expect(result.get(post)?.plannedAt).toEqual(new Date(ten));
+      expect(result.get('replaced')).toMatchObject({ plannedAt: null });
       expect((await readDashboardPromotions(prisma, 'another', ids)).size).toBe(
         0,
       );
