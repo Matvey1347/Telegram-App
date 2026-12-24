@@ -7,8 +7,8 @@ type CalendarEvent = TelegramPublicationPlanCalendarEvent;
  * calendar tile; every other event stays a tile of its own. Placements of one
  * deal at different times become one tile per time.
  */
-export function groupDealEvents(events: CalendarEvent[]): CalendarEvent[][] {
-  const groups = new Map<string, CalendarEvent[]>();
+export function groupDealEvents<T extends CalendarEvent>(events: T[]): T[][] {
+  const groups = new Map<string, T[]>();
   for (const event of events) {
     const key =
       event.kind === "AD" && event.adSaleId
