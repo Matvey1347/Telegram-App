@@ -3,7 +3,7 @@ id: 9760
 title: "Зелёный логотип Nexeloq: сайт, установленное приложение, аватары ботов"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 9760
 depends: []
 links:
