@@ -104,7 +104,7 @@ export function UnifiedImportDeletePreview({
               ) : null}
             </div>
             {section === "posts" ? (
-              <div className="min-h-[280px] bg-[#0e1b26]">
+              <div className="p-3">
                 <TelegramPostPreview
                   channelTitle={channelTitle}
                   channelPhotoUrl={channelPhotoUrl}

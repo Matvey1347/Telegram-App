@@ -1,5 +1,5 @@
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { Info } from "lucide-react";
 import type { Transaction } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";

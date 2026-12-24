@@ -1,3 +1,5 @@
+import { isNewDesignPath, withNewDesign, withoutNewDesign } from "@/lib/new-design-url";
+
 type WorkspaceAccessSnapshot = {
   featureIds: readonly string[];
 };
@@ -76,18 +78,20 @@ export function workspacePathIsAllowed(
   );
 }
 
+/** Where the member may go; the access rules know plain addresses, a `/new` request gets a `/new` answer. */
 export function resolveWorkspacePath(
-  requestedPath: string,
+  requested: string,
   access?: WorkspaceAccessSnapshot,
   activeWorkspaceId?: string,
 ) {
+  const requestedPath = withoutNewDesign(requested);
   const destination = notificationWorkspaceDestination(requestedPath);
   if (destination && activeWorkspaceId && destination !== activeWorkspaceId)
-    return requestedPath;
+    return requested;
   const pathname = requestedPath.split(/[?#]/, 1)[0] || "/";
-  return workspacePathIsAllowed(pathname, access)
-    ? requestedPath
-    : workspaceLandingPath(access);
+  if (workspacePathIsAllowed(pathname, access)) return requested;
+  const landing = workspaceLandingPath(access);
+  return isNewDesignPath(requested) ? withNewDesign(landing) : landing;
 }
 
 /** Membership is validated by NotificationNavigationCoordinator before mounting a target. */

@@ -32,6 +32,7 @@ export function TelegramPostPreviewModal({
             imageUrls={post.imageUrls}
             mediaItems={post.mediaItems}
             hasMedia={post.hasMedia}
+            publishedAt={post.postDate}
           />
           <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/25 p-4">
             <div>

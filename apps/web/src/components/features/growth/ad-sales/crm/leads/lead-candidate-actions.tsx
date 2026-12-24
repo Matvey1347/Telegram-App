@@ -1,6 +1,6 @@
 "use client";
 import { useLeadText } from "./lead-copy";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
