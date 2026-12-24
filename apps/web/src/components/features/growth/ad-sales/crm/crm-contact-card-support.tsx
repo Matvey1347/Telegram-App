@@ -10,6 +10,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { formatDateTime } from "@/lib/date-format";
 import { MasonryGrid, Skeleton } from "@/components/ui/primitives";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 
 export function formatCrmContactDateTime(value: string | null) {
   return value ? formatDateTime(value) : "—";
@@ -86,16 +87,17 @@ export function DealMembersPreview({
 }: {
   members: CrmMemberSummary[];
 }) {
+  const t = useCrmSalesCopy();
   return (
     <CrmCardPreviewPopover
-      label={`Show ${members.length} deal ${members.length === 1 ? "closer" : "closers"}`}
+      label={t(members.length === 1 ? "crmClients.card.showCloser" : "crmClients.card.showClosers", { count: members.length })}
       trigger={
         <span className="flex -space-x-2">
           {members.map((member) => (
             <span
               key={member.id}
               className="rounded-full ring-2 ring-neutral-950"
-              title={`Deal closer: ${member.name}. Closes sales to this client.`}
+              title={t("crmClients.card.closerTitle", { name: member.name })}
             >
               <IconAvatar
                 icon={member.avatarPresentation}
@@ -116,7 +118,7 @@ export function DealMembersPreview({
               size="xs"
             />
             <span className="whitespace-nowrap text-xs text-neutral-200">
-              {member.name} <span className="text-neutral-500">· Deal closer</span>
+              {member.name} <span className="text-neutral-500">· {t("crmClients.card.closer")}</span>
             </span>
           </div>
         ))}
@@ -132,6 +134,7 @@ export function CrmMinimizedChatLauncher({
   count: number;
   onRestore: () => void;
 }) {
+  const t = useCrmSalesCopy();
   return (
     <>
       <div
@@ -142,8 +145,8 @@ export function CrmMinimizedChatLauncher({
       <button
         type="button"
         onClick={onRestore}
-        aria-label={`Restore ${count} open ${count === 1 ? "chat" : "chats"}`}
-        title="Open chats"
+        aria-label={t(count === 1 ? "crmClients.chats.restoreOne" : "crmClients.chats.restoreMany", { count })}
+        title={t("crmClients.chats.open")}
         data-floating-chats
         className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full border border-blue-500 bg-blue-600 text-white shadow-2xl transition hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2 focus:ring-offset-neutral-950"
       >
@@ -157,13 +160,14 @@ export function CrmMinimizedChatLauncher({
 }
 
 export function CrmContactsSkeleton({ count = 6 }: { count?: number }) {
+  const t = useCrmSalesCopy();
   return (
-    <div aria-label="Loading contacts">
+    <div aria-label={t("crmClients.list.loading")}>
       <MasonryGrid>
         {Array.from({ length: count }, (_, index) => (
           <article
             key={index}
-            aria-label="Loading contact card"
+            aria-label={t("crmClients.list.loadingCard")}
             className="rounded-lg border border-neutral-800 bg-neutral-950 p-3"
           >
             <div className="flex items-start gap-2.5">
