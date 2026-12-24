@@ -6,7 +6,11 @@ import { AiAgentsPage } from "./agents/ai-agents-page";
 const redirect = vi.fn();
 let permissionKeys: string[] = ["operations.manageAi"];
 
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+const newDesign = vi.hoisted(() => ({ on: false }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(newDesign.on ? { "x-nexeloq-new-design": "1" } : {}),
+  cookies: async () => ({ get: () => undefined }),
+}));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => redirect(path),
 }));
@@ -59,6 +63,18 @@ describe("AI section", () => {
     expect(await screen.findByText("agents-panel")).toBeVisible();
     for (const role of ["textbox", "combobox", "checkbox", "button"])
       expect(screen.queryByRole(role)).toBeNull();
+  });
+});
+
+describe("AI limits", () => {
+  it("is a page of its own in the new design", async () => {
+    redirect.mockClear();
+    newDesign.on = true;
+    const Limits = (await import("../../../../app/(internal)/(workspace)/ai/limits/page")).default;
+    const page = await Limits();
+    newDesign.on = false;
+    expect(redirect).not.toHaveBeenCalled();
+    expect(page.type).toBe((await import("./ai-section-pages")).AiLimitsPage);
   });
 });
 

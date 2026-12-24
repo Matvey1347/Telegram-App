@@ -2,9 +2,10 @@ import "@/components/ui/v2/dialog-test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render as renderPlain, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render as renderPlain, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { accountsApi, transactionCategoriesApi, transactionsApi, transfersApi } from "@/lib/api";
 import { InternalFinanceOverview, type SaleWindowProps } from "../internal-finance-overview";
 import ruCommon from "@/i18n/locales/ru/common";
@@ -63,6 +64,20 @@ let dealGone = false;
 function SaleWindow({ saleId, onClose, fallback }: SaleWindowProps) {
   return dealGone ? fallback : <div role="dialog" aria-label={"Deal " + saleId}><button onClick={onClose}>Close deal</button></div>;
 }
+
+it("opens one switchable window for the menu's Finance and the single window for an old expense link", async () => {
+  openMoney();
+  const [kinds, open] = vi.mocked(useCreateRequest).mock.lastCall!;
+  expect(kinds).toEqual(["finance", "expense", "income", "transfer"]);
+  act(() => open("finance", null));
+  const window = within(await screen.findByRole("dialog", { name: "Finance" }));
+  expect(window.getByRole("button", { name: "Record expense" })).toBeInTheDocument();
+  fireEvent.click(window.getByRole("button", { name: "Transfer" }));
+  expect(await screen.findByRole("heading", { name: "How much to transfer?" })).toBeInTheDocument();
+  act(() => open("expense", null));
+  expect(await screen.findByRole("dialog", { name: "Expense" })).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "What to record" })).not.toBeInTheDocument();
+});
 
 it.each([
   ["", "Accounts", "Bank"], ["analytics", "Accounts", "Bank"], ["manage", "Accounts", "Bank"],
