@@ -1,7 +1,7 @@
 "use client";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
@@ -37,12 +37,18 @@ import {
   useAdSaleModalController,
   type AdSaleModalProps,
 } from "./ad-sale-modal-controller";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { NewSaleWizard } from "./v2/new-sale/new-sale-wizard";
 
 export type { SalePlacementDraft } from "./ad-sale-types";
 
 export { defaultAdSaleAccountId } from "./ad-sale-modal-controller";
 
 export function AdSaleModal(props: AdSaleModalProps) {
+  return useIsV2() ? <NewSaleWizard {...props} /> : <ClassicAdSaleModal {...props} />;
+}
+
+function ClassicAdSaleModal(props: AdSaleModalProps) {
   const { t } = useI18n();
   const {
     open,

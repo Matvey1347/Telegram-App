@@ -1,0 +1,43 @@
+/* Day board of the v2 "Today". Spec: docs/design-system/nexeloq-v2/SPEC.md, section 5. */
+.board { --soft: color-mix(in srgb, var(--color-neutral-800) 45%, transparent); min-width: 0; margin-bottom: 18px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.head h2 { margin: 8px auto 8px 0; font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
+.link { min-height: 44px; display: inline-flex; align-items: center; color: var(--color-blue-300); font-size: 15px; font-weight: 550; cursor: pointer; }
+.more { display: flex; margin-inline: auto; }
+.days { display: flex; gap: 6px; margin-bottom: 10px; }
+.days button { flex: 1; min-height: 44px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); font-size: 13px; font-weight: 560; white-space: nowrap; cursor: pointer; }
+.days button[aria-pressed="true"] { background: var(--color-blue-600); color: #fff; }
+.empty { padding: 20px 0; color: var(--color-neutral-500); font-size: 13px; }
+
+.grid { position: relative; display: grid; grid-template-columns: 40px repeat(var(--n), minmax(44px, 1fr)); gap: 4px; margin: 0 -2px; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; }
+.grid[data-mode="all"] { grid-template-columns: 40px repeat(var(--n), minmax(52px, 1fr)); }
+.time { color: var(--color-neutral-500); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.time[data-current] { color: var(--nx-ink); font-weight: 640; }
+.corner, .who { position: sticky; left: -2px; z-index: 1; background: var(--nx-paper); }
+.corner, .who { box-shadow: -2px 0 0 var(--nx-paper), 4px 0 0 var(--nx-paper); }
+.who { display: block; width: 40px; padding: 5px 2px; }
+.who > span { width: 36px; height: 36px; }
+.cell { display: flex; flex-direction: column; gap: 4px; }
+.entry { position: relative; display: grid; place-content: center; justify-items: center; width: 100%; min-height: 46px; padding: 3px 1px; overflow: hidden; border-radius: 10px; color: var(--color-neutral-300); font-size: 12px; font-weight: 660; line-height: 1.15; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
+.entry:is(a, button:enabled) { cursor: pointer; }
+.entry:is(a, button:enabled):active { transform: scale(.96); }
+.entry small { font-size: 10px; font-weight: 560; font-variant-numeric: tabular-nums; }
+.entry small[data-check="unknown"] { color: var(--color-amber-300); font-weight: 700; }
+.entry small[data-check="bad"] { color: var(--color-rose-300); font-weight: 700; }
+.board [data-tone="paid"] { background: var(--color-blue-950); color: var(--color-blue-300); }
+.board [data-tone="waiting"] { background: var(--color-amber-950); color: var(--color-amber-300); }
+.board [data-tone="vp"] { background: var(--color-violet-950); color: var(--color-violet-300); }
+.board [data-tone="post"] { background: var(--color-sky-950); color: var(--color-sky-300); }
+.board [data-tone="plain"] { background: var(--color-neutral-800); }
+.board .entry[data-tone="free"] { color: var(--color-blue-300); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-blue-300) 25%, transparent); }
+.board .entry[data-tone="top"] { color: var(--color-amber-300); font-weight: 560; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-amber-300) 35%, transparent); }
+.board [data-bad="true"] { box-shadow: inset 0 0 0 2px var(--color-rose-500); }
+.board [data-no-post="true"]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-rose-500); }
+.past { height: 46px; border-radius: 10px; background: repeating-linear-gradient(-45deg, var(--soft) 0 5px, transparent 5px 10px); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--color-neutral-500); font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { position: relative; width: 12px; height: 12px; border-radius: 4px; }
+.legend i[data-no-post="true"]::after { top: 2px; right: 2px; }
+.board :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .entry[data-tone="free"]:enabled:hover { background: var(--color-blue-950); } }
+@media (prefers-reduced-motion: reduce) { .entry { transition: none; } }

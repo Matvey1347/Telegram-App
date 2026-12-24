@@ -5,6 +5,7 @@ export type AdSaleModalDraft = {
   leads?: boolean;
   leadPrice?: string;
   leadCount?: string;
+  leadCurrency?: string;
   externalSale?: boolean;
   externalChannelOwner?: string;
   externalAmount?: string;
@@ -43,6 +44,7 @@ export function normalizeAdSaleModalDraft(
     leads: draft.leads === true,
     leadPrice: draft.leadPrice ?? "",
     leadCount: draft.leadCount ?? "",
+    leadCurrency: draft.leadCurrency ?? "",
     externalSale: draft.externalSale === true,
     externalChannelOwner: draft.externalChannelOwner ?? "",
     externalAmount: draft.externalAmount ?? "",

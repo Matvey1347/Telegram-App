@@ -18,7 +18,7 @@ type MockWorkerEvent = {
   notification?: { close: ReturnType<typeof vi.fn>; data: { targetUrl: unknown } };
   waitUntil: (work: Promise<unknown>) => void;
 };
-function setup(windows: MockWindow[] = []) {
+function setup(windows: MockWindow[] = [], lastDesignIsNew = false) {
   const handlers = new Map<string, (event: MockWorkerEvent) => void>();
   const showNotification = vi.fn().mockResolvedValue(undefined);
   const openWindow = vi.fn().mockResolvedValue(null);
@@ -27,6 +27,7 @@ function setup(windows: MockWindow[] = []) {
   const cacheOpen = vi.fn();
   const cacheMatch = vi.fn();
   runInNewContext(source, { URL, fetch, caches: { open: cacheOpen, match: cacheMatch }, self: {
+    caches: { match: async () => (lastDesignIsNew ? {} : undefined) },
     location: { origin }, registration: { showNotification }, clients: { matchAll, openWindow },
     addEventListener: (type: string, handler: (event: MockWorkerEvent) => void) => handlers.set(type, handler),
   } });
@@ -166,5 +167,25 @@ describe("notification service worker click navigation", () => {
     worker.matchAll.mockRejectedValue(new Error("Window list unavailable"));
     await worker.click();
     expect(worker.openWindow).toHaveBeenCalledWith(`${origin}${inbox}`);
+  });
+});
+
+describe("notification click in the new design", () => {
+  it("keeps the design of the open window", async () => {
+    const client = windowClient(`${origin}/new/finance`);
+    await setup([client]).click();
+    expect(client.navigate).toHaveBeenCalledWith(`${origin}/new${inbox}`);
+    const same = windowClient(`${origin}/new${inbox}`);
+    await setup([client, same]).click();
+    expect(same.focus).toHaveBeenCalledOnce();
+    const plain = windowClient();
+    await setup([plain], true).click();
+    expect(plain.navigate).toHaveBeenCalledWith(`${origin}${inbox}`);
+  });
+
+  it("opens the design used last when no window is left", async () => {
+    const worker = setup([], true);
+    await worker.click("/?tab=today");
+    expect(worker.openWindow).toHaveBeenCalledWith(`${origin}/new?tab=today`);
   });
 });

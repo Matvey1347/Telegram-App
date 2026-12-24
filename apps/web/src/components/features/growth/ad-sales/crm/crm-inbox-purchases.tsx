@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { CircleDollarSign, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
