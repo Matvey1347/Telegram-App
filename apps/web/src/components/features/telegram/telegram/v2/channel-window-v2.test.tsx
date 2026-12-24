@@ -7,6 +7,8 @@ import { Modal } from "@/components/ui/modal";
 import { telegramPublicationSchedulesApi } from "@/lib/features/telegram/api-instance";
 import { testChannel } from "./channel-fixture";
 import { ChannelWindowV2 } from "./channel-window-v2";
+import { TrafficBlockV2 } from "./traffic-block-v2";
+import { useChannelText } from "./use-channel-text";
 
 const session = vi.hoisted(() => ({ role: "OWNER" }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", timezone: "Europe/Kyiv", access: { role: session.role, permissionKeys: [], featureIds: [] } } }) }));
@@ -187,4 +189,15 @@ it("lists the prices and the chosen times of the schedule in the settings", asyn
   await tab("Settings");
   expect(await screen.findByRole("button", { name: /Usual day: 10:00, 18:30$/ })).toBeInTheDocument();
   expect(text(screen.getByRole("button", { name: /^Prices/ }))).toBe("Prices120 ₴, 150.50 ₴, 175 ₴");
+});
+
+function WaitingWithoutHistory() {
+  const traffic = { currency: "UAH", acquired: 0, unsubscribed: 0, sources: [], allTimePaid: null, attributionPeriod: null };
+  return <TrafficBlockV2 traffic={traffic as never} trend={null} requests={7} text={useChannelText()} />;
+}
+
+it("has no change to report for waiting requests when there is nothing to compare with", () => {
+  const { container } = render(<WaitingWithoutHistory />);
+  expect(text(container)).toContain("Join requestsno data");
+  expect(text(container)).not.toContain("+7");
 });

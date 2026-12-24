@@ -55,8 +55,8 @@ export function channelFigures(channel: TelegramChannel) {
   return {
     owned,
     currency,
-    // The same field the classic card shows.
-    subscribers: Number(channel.currentSubscribersCount) || 0,
+    // The audience snapshot first, as the classic screen does; null when neither is known.
+    subscribers: preview?.audience?.subscribersCount ?? channel.currentSubscribersCount ?? null,
     month: preview?.audienceTrend?.metrics.subscribers ?? null,
     payback: paybackOf(economics),
     conversionUnavailable: Boolean(economics?.conversionUnavailable),
@@ -77,7 +77,7 @@ export type ChannelSort = "subscribers" | "payback" | "decline" | "content";
 
 export function sortChannels(channels: readonly TelegramChannel[], sort: ChannelSort) {
   const rank = ({ subscribers, payback, month, contentUntil }: ChannelFigures) => ({
-    subscribers: -subscribers,
+    subscribers: subscribers == null ? 1 : -subscribers,
     payback: payback.state === "percent" ? -payback.percent : 1,
     decline: month?.percentChange ?? Number.MAX_SAFE_INTEGER,
     content: contentUntil ? Date.parse(contentUntil) : 0,

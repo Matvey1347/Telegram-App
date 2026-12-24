@@ -46,7 +46,8 @@ export function useChannelText() {
     const subscribers = (count: number) => plural(count, ["подписчик", "подписчика", "подписчиков"], ["subscriber", "subscribers"]);
     const channels = (count: number) => `${num(count)} ${plural(count, ["канал", "канала", "каналов"], ["channel", "channels"])}`;
     const month = (change: number) => `${signed(change)} ${t("за 30 дней", "in 30 days")}`;
-    return { say, t, num, signed, plural, money, day, subscribers, channels, month };
+    const count = (value: number | null) => (value == null ? say("channelsV2.noData") : num(value));
+    return { say, t, num, count, signed, plural, money, day, subscribers, channels, month };
   }, [ru, rates, translate]);
 }
 

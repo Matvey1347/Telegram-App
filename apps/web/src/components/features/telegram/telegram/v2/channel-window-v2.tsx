@@ -35,7 +35,7 @@ export function ChannelWindowV2({ channel, onClose, ...actions }: TelegramChanne
         <div className={styles.head}>
           <ChannelAvatarV2 channel={channel} large />
           <div>
-            <b>{num(figures.subscribers)} {subscribers(figures.subscribers)}</b>
+            <b>{figures.subscribers == null ? t("подписчики: нет данных", "subscribers: no data") : `${num(figures.subscribers)} ${subscribers(figures.subscribers)}`}</b>
             <small>{state}</small>
             {stats?.isStale && stats.autoSyncEnabled ? <small data-tone="low">{t("данные устарели", "data is out of date")}</small> : null}
           </div>

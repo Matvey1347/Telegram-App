@@ -3,7 +3,7 @@ id: 9817
 title: "Новый дизайн: «Каналы и сети» и окно канала по прототипу"
 project: nexeloq
 stage: 2
-status: review
+status: in_progress
 order: 12
 depends: [9718]
 origin: owner

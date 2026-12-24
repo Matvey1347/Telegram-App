@@ -20,7 +20,10 @@ export function ChannelListV2({ channels, loading, failed, archive, sort, ...act
   const [brief, setBrief] = useState(false);
   const [openId, setOpenId] = useState<string>();
   const sorted = useMemo(() => sortChannels(channels, sort), [channels, sort]);
-  const total = useMemo(() => channels.reduce((sum, channel) => sum + channelFigures(channel).subscribers, 0), [channels]);
+  const total = useMemo(() => {
+    const known = channels.flatMap((channel) => channelFigures(channel).subscribers ?? []);
+    return known.length ? known.reduce((sum, value) => sum + value, 0) : null;
+  }, [channels]);
   // Looked up on every render: a channel that was deleted or archived closes its window by itself.
   const open = channels.find((channel) => channel.id === openId);
   const Item = brief ? ChannelRowV2 : ChannelCardV2;
@@ -30,7 +33,7 @@ export function ChannelListV2({ channels, loading, failed, archive, sort, ...act
   return (
     <>
       <div className={styles.summary}>
-        <h2>{num(total)} <small>{subscribers(total)}, {count(channels.length)}</small></h2>
+        <h2>{total == null ? t("нет данных", "no data") : num(total)} <small>{subscribers(total ?? 0)}, {count(channels.length)}</small></h2>
         <button type="button" className={styles.link} onClick={() => setBrief(!brief)}>{brief ? t("Подробно", "Detailed") : t("Кратко", "Brief")}</button>
       </div>
       <div className={brief ? undefined : styles.cards}>
