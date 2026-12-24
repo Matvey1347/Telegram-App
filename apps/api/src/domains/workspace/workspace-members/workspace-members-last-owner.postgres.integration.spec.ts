@@ -39,6 +39,7 @@ integration('Last owner invariant with real PostgreSQL', () => {
           return { workspaceId, role };
         }),
       } as never,
+      {} as never,
     );
   const barrier = (parties: number) => {
     let arrived = 0;
