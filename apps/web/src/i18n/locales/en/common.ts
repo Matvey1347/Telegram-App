@@ -1,5 +1,6 @@
 import type { TranslationCatalog } from "@/i18n/types";
 import actions from "./common-actions";
+import channelWindows from "./channel-windows";
 import channelsV2 from "./channels-v2";
 import feedback from "./common-feedback";
 import navigation from "./common-navigation";
@@ -10,6 +11,7 @@ const common = {
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
+  ...channelWindows,
   ...channelsV2,
   "adSale.belowReceived": "Less than already received: edit the payment first.",
   "adSale.unpaidBalance": "Received {received}, not paid {outstanding}",

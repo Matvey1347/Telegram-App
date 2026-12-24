@@ -6,9 +6,6 @@ import {
   Bot,
   Cable,
   ChartNoAxesCombined,
-  Circle,
-  CircleCheck,
-  CircleDotDashed,
   Palette,
   CalendarClock,
 } from "lucide-react";
@@ -28,6 +25,7 @@ import {
 } from "@/lib/query-keys";
 import { Button, FormField, Modal } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
+import { ChannelCompletionIcon } from "./channel-completion-icon";
 import { ChannelEconomicsEditor } from "./channel-economics-editor";
 import { ChannelPresentationSettingsModal } from "./channel-presentation-settings-modal";
 import {
@@ -45,6 +43,7 @@ import { ChannelSystemBotAccessModal } from "./channel-system-bot-access-modal";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import { ChannelSourcesSettings } from "./channel-sources-settings";
+import { useWindowText } from "./use-window-text";
 import {
   ChannelPublicationScheduleSettings,
   type ChannelPublicationScheduleDraft,
@@ -53,32 +52,12 @@ import {
 type SettingsTab = "appearance" | "economics" | "bot" | "sources" | "schedule";
 
 const tabs = [
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "economics", label: "Economics", icon: ChartNoAxesCombined },
-  { id: "schedule", label: "Schedule", icon: CalendarClock },
-  { id: "bot", label: "Bot", icon: Bot },
-  { id: "sources", label: "Sources", icon: Cable },
+  { id: "appearance", label: "channelWindows.tabAppearance", icon: Palette },
+  { id: "economics", label: "channelWindows.tabEconomics", icon: ChartNoAxesCombined },
+  { id: "schedule", label: "channelWindows.tabSchedule", icon: CalendarClock },
+  { id: "bot", label: "channelWindows.tabBot", icon: Bot },
+  { id: "sources", label: "channelWindows.tabSources", icon: Cable },
 ] as const;
-
-function CompletionIcon({
-  status,
-}: {
-  status: ChannelSettingsCompletionStatus;
-}) {
-  if (status === "complete")
-    return (
-      <CircleCheck size={15} className="text-emerald-400" aria-hidden="true" />
-    );
-  if (status === "partial")
-    return (
-      <CircleDotDashed
-        size={15}
-        className="text-amber-300"
-        aria-hidden="true"
-      />
-    );
-  return <Circle size={15} className="text-neutral-600" aria-hidden="true" />;
-}
 
 export function ChannelSettingsModal({
   channel,
@@ -93,6 +72,7 @@ export function ChannelSettingsModal({
   initialTab?: SettingsTab;
   onClose: () => void;
 }) {
+  const { say, v2 } = useWindowText();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [publisherDraft, setPublisherDraft] = useState<string[] | null>(null);
   const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
@@ -209,7 +189,7 @@ export function ChannelSettingsModal({
             : []),
         ]);
       },
-      { successMessage: "Channel settings saved" },
+      { successMessage: say("channelWindows.settingsSaved") },
     );
     if (result.status === "success") onClose();
   };
@@ -218,9 +198,10 @@ export function ChannelSettingsModal({
     <Modal
       open
       onClose={onClose}
-      title="Channel settings"
+      title={say("channelWindows.settings")}
       titleIcon={featureModalIcon("channel-settings")}
       size="xl"
+      stableHeight={v2}
       loading={modalAction.pending || registerPending || botCheckPending}
       footer={
         <div className="flex justify-end gap-2">
@@ -231,7 +212,7 @@ export function ChannelSettingsModal({
             />
           ) : null}
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {say("channelWindows.cancel")}
           </Button>
           <Button
             type="button"
@@ -246,7 +227,7 @@ export function ChannelSettingsModal({
             }
             onClick={() => void save()}
           >
-            Save
+            {say("channelWindows.save")}
           </Button>
         </div>
       }
@@ -263,12 +244,12 @@ export function ChannelSettingsModal({
           <p className="truncate text-sm text-neutral-400">
             {channel.username
               ? `@${channel.username.replace(/^@/, "")}`
-              : "Telegram channel"}
+              : say("channelWindows.telegramChannel")}
           </p>
         </div>
-        <div className="w-28 shrink-0" title="Overall channel setup">
+        <div className="w-28 shrink-0" title={say("channelWindows.overallSetup")}>
           <div className="mb-1 flex items-center justify-between text-xs">
-            <span className="text-neutral-500">Setup</span>
+            <span className="text-neutral-500">{say("channelWindows.setup")}</span>
             <span className="font-medium text-neutral-300">
               {completionPercent}%
             </span>
@@ -284,7 +265,7 @@ export function ChannelSettingsModal({
       <div
         className="mb-5 flex gap-1 overflow-x-auto rounded-lg border border-neutral-800 bg-neutral-950/40 p-1"
         role="tablist"
-        aria-label="Channel settings sections"
+        aria-label={say("channelWindows.settingsSections")}
       >
         {visibleTabs.map((tab) => {
           const Icon = tab.icon;
@@ -296,7 +277,7 @@ export function ChannelSettingsModal({
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              aria-label={tab.label}
+              aria-label={say(tab.label)}
               className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm transition ${
                 activeTab === tab.id
                   ? "bg-blue-600 text-white"
@@ -304,18 +285,18 @@ export function ChannelSettingsModal({
               }`}
             >
               <Icon size={16} aria-hidden="true" />
-              {tab.label}
+              {say(tab.label)}
               <span
                 className="ml-0.5"
                 title={
                   status === "complete"
-                    ? "Fully configured"
+                    ? say("channelWindows.fullyConfigured")
                     : status === "partial"
-                      ? "Partially configured"
-                      : "Not configured"
+                      ? say("channelWindows.partiallyConfigured")
+                      : say("channelWindows.notConfigured")
                 }
               >
-                <CompletionIcon status={status} />
+                <ChannelCompletionIcon status={status} inherit={v2 && activeTab === tab.id} />
               </span>
             </button>
           );
@@ -397,18 +378,16 @@ export function ChannelSettingsModal({
               onChange={(event) => setOrganicReportChange(event.target.checked)}
             />
             <span>
-              Organic publication reports
+              {say("channelWindows.organicReports")}
               <br />
               <span className="text-neutral-400">
-                Send confirmed bot publications to the workspace notification
-                group. Ads and mutual promotions use their existing
-                notifications.
+                {say("channelWindows.organicReportsHint")}
               </span>
             </span>
           </label>
           {channelDetail.isError && organicReportEnabled === undefined ? (
             <p className="text-sm text-rose-300">
-              Could not load the report setting.
+              {say("channelWindows.reportFailed")}
             </p>
           ) : null}
         </>

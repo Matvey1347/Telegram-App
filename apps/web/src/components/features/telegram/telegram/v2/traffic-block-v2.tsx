@@ -1,4 +1,4 @@
-import type { TelegramChannelAudienceTrend, TelegramChannelTrafficAttributionPreview, TelegramPendingJoinRequestsCount } from "@telegram-system/shared";
+import type { TelegramChannelAudienceTrend, TelegramChannelTrafficAttributionPreview } from "@telegram-system/shared";
 import { audienceBalance } from "../audience-balance";
 import { Block, Fact, toneOf } from "./channel-parts";
 import type { ChannelText } from "./use-channel-text";
@@ -10,18 +10,17 @@ export function periodSay(startsAt: string | null | undefined, endsAt: string | 
 }
 
 /**
- * Where people came from and how many left: a channel or a network.
+ * Where people came from and how many left the network.
  * Three figures with three different periods, so each block names its own:
  * the counters between two snapshots, the links' reporting window, and paid ads over all time.
  */
-export function TrafficBlockV2({ traffic, trend, requests, text }: {
+export function TrafficBlockV2({ traffic, trend, text }: {
   traffic: TelegramChannelTrafficAttributionPreview;
   trend?: TelegramChannelAudienceTrend | null;
-  requests?: TelegramPendingJoinRequestsCount;
   text: ChannelText;
 }) {
   const { t, num, signed, money } = text;
-  const balance = audienceBalance(trend, requests);
+  const balance = audienceBalance(trend);
   const period = traffic.attributionPeriod;
   // Only the lifetime aggregate: the top-level cost covers the reporting window.
   const paid = traffic.allTimePaid;

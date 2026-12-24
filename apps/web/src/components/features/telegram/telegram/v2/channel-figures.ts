@@ -30,7 +30,8 @@ export function paybackOf(economics?: Economics | null): Payback {
   };
 }
 
-const FORMATS = [["h24", "1/24"], ["h48", "2/48"], ["h72", "3/72"], ["permanent", null]] as const;
+/** The three prices the owner sells by, chosen by hours in the feed: the names of formats may change. */
+const FORMATS = [["h24", "channelsV2.hours24"], ["h48", "channelsV2.hours48"], ["permanent", "channelsV2.noDeletion"]] as const;
 /** The API prices a format from this many mature posts; the classic card shows the same counter. */
 export const PRICE_SAMPLE = 3;
 
@@ -43,7 +44,7 @@ export const pricesOf = (pricing?: FormatPricing | null) => FORMATS.flatMap(([ke
     : [];
 });
 
-/** Everything a channel card, row and window show, from the list response alone. */
+/** Everything a channel card and row show, from the list response alone. */
 export function channelFigures(channel: TelegramChannel) {
   const preview = channel.preview;
   const economics = preview?.displayAssetEconomics ?? preview?.financialSummary?.assetEconomics;
@@ -52,6 +53,7 @@ export function channelFigures(channel: TelegramChannel) {
   const schedule = preview?.bookingSchedule;
   const owned = Boolean(channel.adminLinks?.length);
   const connection = preview?.systemBotConnection;
+  const stats = channel.sourceHealth?.syncIncludeChannelStats;
   return {
     owned,
     currency,
@@ -67,8 +69,10 @@ export function channelFigures(channel: TelegramChannel) {
     contentLow: getChannelContentHorizonIndicator(schedule).daysAhead <= 7,
     botMissing: owned && Boolean(connection && !connection.connected),
     autopilot: schedule?.aiPosting?.autopilot ?? null,
-    drafts: schedule?.draftTotal ?? 0,
     pending: schedule?.pendingJoinRequests ?? null,
+    viewRate: preview?.audience?.viewRate ?? null,
+    reactionRate: preview?.audience?.reactionRate ?? null,
+    stale: Boolean(stats?.isStale && stats.autoSyncEnabled),
   };
 }
 

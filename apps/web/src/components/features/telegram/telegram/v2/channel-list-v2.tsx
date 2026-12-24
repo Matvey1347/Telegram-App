@@ -5,7 +5,8 @@ import type { TelegramChannel } from "@/lib/api";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives";
 import { ChannelCardV2, ChannelRowV2 } from "./channel-card-v2";
 import { type ChannelSort, channelFigures, sortChannels } from "./channel-figures";
-import { ChannelWindowV2, type ChannelWindowActions } from "./channel-window-v2";
+import { type ChannelActions, ChannelMenuV2 } from "./channel-menu-v2";
+import { type ChannelView, ChannelWindowsV2 } from "./channel-windows-v2";
 import styles from "./channels-v2.module.css";
 import { useChannelText } from "./use-channel-text";
 
@@ -14,15 +15,15 @@ export function ChannelListV2({ channels, loading, failed, sort, ...actions }: {
   loading: boolean;
   failed: boolean;
   sort: ChannelSort;
-} & ChannelWindowActions) {
+} & ChannelActions) {
   const { t, num, subscribers, channels: count } = useChannelText();
   const [brief, setBrief] = useState(false);
-  const [openId, setOpenId] = useState<string>();
+  const [opened, setOpened] = useState<{ id: string; view: ChannelView }>();
   const sorted = useMemo(() => sortChannels(channels, sort), [channels, sort]);
   const total = useMemo(() => channels.reduce((sum, channel) => sum + channelFigures(channel).subscribers, 0), [channels]);
-  // Looked up on every render: a channel that was deleted or archived closes its window by itself.
-  const open = channels.find((channel) => channel.id === openId);
-  const Item = brief ? ChannelRowV2 : ChannelCardV2;
+  // Looked up on every render: a channel that was deleted closes its window by itself.
+  const open = channels.find((channel) => channel.id === opened?.id);
+  const onOpen = ({ id }: TelegramChannel, view: ChannelView) => setOpened({ id, view });
   if (loading) return <LoadingState />;
   if (failed) return <ErrorState text={t("Не удалось загрузить каналы", "Failed to load channels")} />;
   if (!channels.length) return <EmptyState text={t("Каналов пока нет", "No channels yet")} />;
@@ -33,9 +34,11 @@ export function ChannelListV2({ channels, loading, failed, sort, ...actions }: {
         <button type="button" className={styles.link} onClick={() => setBrief(!brief)}>{brief ? t("Подробно", "Detailed") : t("Кратко", "Brief")}</button>
       </div>
       <div className={brief ? undefined : styles.cards}>
-        {sorted.map((channel) => <Item key={channel.id} channel={channel} onOpen={({ id }) => setOpenId(id)} />)}
+        {sorted.map((channel) => brief
+          ? <ChannelRowV2 key={channel.id} channel={channel} onOpen={onOpen} menu={<ChannelMenuV2 channel={channel} onOpen={onOpen} {...actions} />} />
+          : <ChannelCardV2 key={channel.id} channel={channel} onOpen={onOpen} {...actions} />)}
       </div>
-      {open ? <ChannelWindowV2 key={open.id} channel={open} {...actions} onClose={() => setOpenId(undefined)} /> : null}
+      {open && opened ? <ChannelWindowsV2 key={open.id} channel={open} view={opened.view} {...actions} onClose={() => setOpened(undefined)} /> : null}
     </>
   );
 }

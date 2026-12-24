@@ -10,10 +10,10 @@ import styles from "./channels-v2.module.css";
 import type { ChannelText } from "./use-channel-text";
 
 /** The real photo, or letters on the colour of the name until there is one. The name is always written next to it. */
-export function ChannelAvatarV2({ channel, large }: { channel: { title: string; photoUrl?: string | null }; large?: boolean }) {
+export function ChannelAvatarV2({ channel }: { channel: { title: string; photoUrl?: string | null } }) {
   const letters = channel.title.match(/[\p{L}\p{N}]+/gu)?.slice(0, 2).map((word) => word[0].toUpperCase()).join("");
   return (
-    <span aria-hidden className={styles.avatar} data-large={large} style={{ "--h": nameHue(channel.title) } as CSSProperties}>
+    <span aria-hidden className={styles.avatar} style={{ "--h": nameHue(channel.title) } as CSSProperties}>
       <TelegramEntityAvatar imageUrl={channel.photoUrl} kind="channel" alt="" size="md" fallback={<span className={styles.letters}>{letters}</span>} />
     </span>
   );
@@ -58,13 +58,13 @@ export function PaybackBar({ payback, currency, text }: { payback: Payback; curr
 }
 
 export function PriceGrid({ figures, text }: { figures: Pick<ChannelFigures, "prices" | "priceCurrency">; text: ChannelText }) {
-  const { t, money, num } = text;
+  const { say, t, money, num } = text;
   if (!figures.prices.length) return null;
   return (
     <span className={styles.prices}>
       {figures.prices.map(({ key, label, price, views, posts }) => (
         <span key={key}>
-          <small>{label ?? t("Навсегда", "Forever")}</small>
+          <small>{say(label)}</small>
           <b>{price ? money(price, figures.priceCurrency) : t("нет цены", "no price")}</b>
           <small>
             {views != null
@@ -89,12 +89,11 @@ export function contentSay({ contentUntil }: ChannelFigures, { say, day }: Chann
   return say(over ? "channelsV2.contentOver" : "channelsV2.contentUntil", { day: day(contentUntil) });
 }
 
-/** Short on a card; `full` words where there is room. */
-export function autopilotSay({ autopilot, botMissing }: ChannelFigures, { say }: ChannelText, full = false) {
+export function autopilotSay({ autopilot, botMissing }: ChannelFigures, { say }: ChannelText) {
   if (botMissing) return say("channelsV2.botMissing");
-  if (autopilot === "ON") return say(full ? "channelsV2.autopilotOnFull" : "channelsV2.autopilotOn");
+  if (autopilot === "ON") return say("channelsV2.autopilotOn");
   if (autopilot === "REVIEW") return say("channelsV2.autopilotReview");
-  return autopilot === "OFF" ? say(full ? "channelsV2.autopilotOffFull" : "channelsV2.autopilotOff") : "";
+  return autopilot === "OFF" ? say("channelsV2.autopilotOff") : "";
 }
 
 export type Tone = "good" | "bad" | "low" | undefined;

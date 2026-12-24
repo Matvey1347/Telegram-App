@@ -6,7 +6,7 @@ import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { testChannel } from "./channel-fixture";
 import { NetworkListV2 } from "./network-list-v2";
 
-vi.mock("./channel-window-v2", () => ({ ChannelWindowV2: ({ channel }: { channel: { title: string } }) => <p>window of {channel.title}</p> }));
+vi.mock("./channel-windows-v2", () => ({ ChannelWindowsV2: ({ channel, view }: { channel: { title: string }; view: string }) => <p>{view} of {channel.title}</p> }));
 vi.mock("../channel-traffic-attribution-modal", () => ({ TrafficAttributionModal: () => <p>sources window</p> }));
 vi.mock("../telegram-performance-history-panel", () => ({ TelegramPerformanceHistoryPanel: () => <p>charts window</p> }));
 
@@ -33,6 +33,8 @@ const show = (networks: TelegramChannelNetwork[], openId?: string, loaded = chan
   render(<NetworkListV2 networks={networks} loading={false} failed={false} saving={false} openId={openId} channels={loaded} candidates={candidates} channelActions={channelActions} {...actions} />);
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+/** The channel in the list to choose from, not its row above. */
+const choice = (name: string) => screen.getAllByRole("button", { name }).find((button) => button.hasAttribute("aria-pressed"))!;
 beforeEach(() => vi.clearAllMocks());
 
 it("lists networks by size with people, losses and payback", async () => {
@@ -61,10 +63,10 @@ it("changes the channels of a network, but never leaves fewer than two", async (
   const net = network("1", channels.slice(0, 2));
   show([net], "1");
   expect(screen.queryByRole("button", { name: "Save channels" })).toBeNull();
-  await click("Channel 2");
+  await userEvent.click(choice("Channel 2"));
   expect(screen.getByText("A network needs at least two channels")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Save channels" })).toBeNull();
-  await click("Channel 3");
+  await userEvent.click(choice("Channel 3"));
   await click("Save channels");
   expect(actions.onSave).toHaveBeenCalledWith(net, { telegramChannelIds: ["1", "3"] });
 });
@@ -74,16 +76,16 @@ it("offers the network candidates, not what the Channels tab happens to list", a
   // Channel 2 was archived after it joined: still a member, so it can be taken out.
   show([network("1", channels.slice(0, 2))], "1", archivedTab, [channels[0], channels[2]]);
   expect(screen.queryByRole("button", { name: "Channel 9" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Channel 3" })).toHaveAttribute("aria-pressed", "false");
-  expect(screen.getByRole("button", { name: "Channel 2" })).toHaveAttribute("aria-pressed", "true");
+  expect(choice("Channel 3")).toHaveAttribute("aria-pressed", "false");
+  expect(choice("Channel 2")).toHaveAttribute("aria-pressed", "true");
 });
 
 it("stores excluded channels for the system network and cannot delete it", async () => {
   const net = network("all", channels.slice(0, 5), { name: "All", isSystem: true, canDelete: false, excludedTelegramChannelIds: ["6"] });
   show([net], "all");
   expect(screen.getByRole("dialog", { name: "All channels" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Channel 6" })).toHaveAttribute("aria-pressed", "false");
-  await click("Channel 1");
+  expect(choice("Channel 6")).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(choice("Channel 1"));
   await click("Save channels");
   expect(actions.onSave).toHaveBeenCalledWith(net, { excludedTelegramChannelIds: ["6", "1"] });
   expect(screen.queryByRole("button", { name: "Delete network" })).toBeNull();
@@ -98,8 +100,8 @@ it("hides editing and deleting without the permission", () => {
 it("asks before deleting and keeps the figures, sources, charts and page of the old card", async () => {
   const net = network("1", channels.slice(0, 2));
   show([net], "1");
-  await click(/^Channel 1.*in 30 days/);
-  expect(screen.getByText("window of Channel 1")).toBeInTheDocument();
+  await userEvent.click(screen.getAllByRole("button", { name: "Channel 1" })[0]);
+  expect(screen.getByText("stats of Channel 1")).toBeInTheDocument();
   await click("Delete network");
   await userEvent.click(within(screen.getByRole("dialog", { name: /Delete the network/ })).getByRole("button", { name: "Delete" }));
   expect(actions.onDelete).toHaveBeenCalledWith(net);

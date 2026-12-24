@@ -11,6 +11,7 @@ import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { ErrorState, CustomSelect, FormField } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { useWindowText } from "./use-window-text";
 
 export type ChannelPublicationScheduleDraft = {
   scheduleId: string;
@@ -26,6 +27,7 @@ export function ChannelPublicationScheduleSettings({
   value?: ChannelPublicationScheduleDraft | null;
   onChange?: (value: ChannelPublicationScheduleDraft) => void;
 }) {
+  const { say } = useWindowText();
   const timezone = useWorkspaceTimezone();
   const schedules = useQuery({
     queryKey: telegramPublicationScheduleKeys.lists(timezone),
@@ -37,16 +39,16 @@ export function ChannelPublicationScheduleSettings({
   });
   if (schedules.isLoading || assignment.isLoading)
     return (
-      <p className="text-sm text-neutral-400">Loading publication schedule…</p>
+      <p className="text-sm text-neutral-400">{say("channelWindows.loadingSchedule")}</p>
     );
   if (schedules.isError || assignment.isError)
     return (
-      <ErrorState text="Could not load publication schedules." />
+      <ErrorState text={say("channelWindows.scheduleFailed")} />
     );
   if (!schedules.data?.length)
     return (
       <div className="rounded-lg border border-dashed border-neutral-700 p-5 text-sm text-neutral-400">
-        Create a workspace publication schedule from the Channels page first.
+        {say("channelWindows.noSchedules")}
       </div>
     );
   return (
@@ -71,6 +73,7 @@ function ChannelPublicationScheduleForm({
   value?: ChannelPublicationScheduleDraft | null;
   onChange?: (value: ChannelPublicationScheduleDraft) => void;
 }) {
+  const { say } = useWindowText();
   const initialValue = {
     scheduleId: assignment?.scheduleId ?? "",
     selectedSlotIds:
@@ -93,17 +96,17 @@ function ChannelPublicationScheduleForm({
     <div className="space-y-4">
       <div>
         <h3 className="font-semibold text-neutral-100">
-          Channel publication plan
+          {say("channelWindows.publicationPlan")}
         </h3>
         <p className="text-sm text-neutral-400">
-          Choose a workspace plan, then select the slots used by this channel.
+          {say("channelWindows.publicationPlanHint")}
         </p>
       </div>
       <div>
-        <FormField label="Schedule">
+        <FormField label={say("channelWindows.schedule")}>
           <CustomSelect
             value={scheduleId}
-            placeholder="Select schedule"
+            placeholder={say("channelWindows.selectSchedule")}
             searchable={false}
             options={schedules.map((schedule) => ({
               value: schedule.id,
@@ -132,7 +135,7 @@ function ChannelPublicationScheduleForm({
               size="xs"
               decorative
             />
-            Select channel slots
+            {say("channelWindows.selectSlots")}
           </legend>
           {selectedSchedule.slots.map((slot) => (
             <label
@@ -160,8 +163,8 @@ function ChannelPublicationScheduleForm({
                 }`}
               >
                 {slot.kind === "AD"
-                  ? "📣 Advertising / mutual promotion"
-                  : "📝 Regular publication"}{" "}
+                  ? say("channelWindows.adSlot")
+                  : say("channelWindows.contentSlot")}{" "}
                 · {slot.time}
               </span>
             </label>

@@ -6,7 +6,8 @@ import { Button, Modal } from "@/components/ui/v2/primitives";
 import { storedChannelIds } from "../network-membership";
 import { ChannelRowV2 } from "./channel-card-v2";
 import { ActionRow } from "./channel-parts";
-import { ChannelWindowV2, type ChannelWindowActions } from "./channel-window-v2";
+import type { ChannelActions } from "./channel-menu-v2";
+import { ChannelWindowsV2 } from "./channel-windows-v2";
 import styles from "./channels-v2.module.css";
 import { ConfirmDeleteV2 } from "./confirm-delete-v2";
 import { networkName } from "./network-name";
@@ -55,7 +56,7 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
   channels?: readonly TelegramChannel[];
   /** Channels that may be in a network; not tied to the filter of the Channels tab. */
   candidates?: readonly NetworkCandidate[];
-  channelActions: ChannelWindowActions;
+  channelActions: ChannelActions;
   onClose: () => void;
 } & NetworkActions) {
   const text = useChannelText();
@@ -83,7 +84,7 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
         {network.canDelete ? <Button variant="secondary" className={styles.remove} onClick={() => setOpen("delete")}><span data-tone="bad">{t("Удалить сеть", "Delete network")}</span></Button> : null}
         <ActionRow title={t("Название, цифры и описание", "Name, figures and description")} caption={t("расход, окупаемость, цены, сколько ушло", "spend, payback, prices, people lost")} onClick={() => setOpen("figures")} />
       </div>
-      {channel ? <ChannelWindowV2 key={channel.id} channel={channel} {...channelActions} onClose={() => setChannelId(undefined)} /> : null}
+      {channel ? <ChannelWindowsV2 key={channel.id} channel={channel} view="stats" {...channelActions} onClose={() => setChannelId(undefined)} /> : null}
       {open === "figures" ? <NetworkFiguresV2 network={network} text={text} onEdit={network.canEdit ? () => onEdit(network) : undefined} onClose={() => setOpen(undefined)} /> : null}
       {open === "delete" ? (
         <ConfirmDeleteV2 title={t(`Удалить сеть «${network.name}»?`, `Delete the network “${network.name}”?`)} note={t("Каналы останутся, удалится только сеть.", "The channels stay; only the network is deleted.")}

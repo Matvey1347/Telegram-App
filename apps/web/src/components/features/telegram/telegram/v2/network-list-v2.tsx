@@ -7,7 +7,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives
 import { sortNetworksBySize } from "../telegram-overview-cards";
 import { paybackOf } from "./channel-figures";
 import { ChannelAvatarV2, Meter, MonthChange, paidBackSay } from "./channel-parts";
-import type { ChannelWindowActions } from "./channel-window-v2";
+import type { ChannelActions } from "./channel-menu-v2";
 import styles from "./channels-v2.module.css";
 import { type NetworkActions, type NetworkCandidate, NetworkWindowV2 } from "./network-window-v2";
 import { networkName } from "./network-name";
@@ -69,7 +69,7 @@ export function NetworkListV2({ networks, loading, failed, openId, onOpen, chann
   /** The channel list; it is loaded once a network is opened. */
   channels?: readonly TelegramChannel[];
   candidates?: readonly NetworkCandidate[];
-  channelActions: ChannelWindowActions;
+  channelActions: ChannelActions;
 } & NetworkActions) {
   const { t } = useChannelText();
   const sorted = useMemo(() => sortNetworksBySize(networks), [networks]);

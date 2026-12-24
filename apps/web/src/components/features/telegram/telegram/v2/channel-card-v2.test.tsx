@@ -1,41 +1,147 @@
 import "@/components/ui/v2/dialog-test";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/providers/i18n-provider";
-import { channelSpend } from "../channel-economics-summary";
+import { ChannelEconomicsSummary, channelSpend } from "../channel-economics-summary";
+import { getOverallChannelSettingsCompletion } from "../channel-settings-completion";
 import { ChannelCardV2, ChannelRowV2 } from "./channel-card-v2";
 import { paybackOf, sortChannels } from "./channel-figures";
 import { testChannel } from "./channel-fixture";
 import { ChannelListV2 } from "./channel-list-v2";
 import { ChannelsHeadV2 } from "./channels-head-v2";
 
-vi.mock("./channel-window-v2", () => ({
-  ChannelWindowV2: ({ channel }: { channel: { title: string } }) => <div role="dialog">{channel.title}</div>,
+vi.mock("./channel-windows-v2", () => ({
+  ChannelWindowsV2: ({ channel, view }: { channel: { title: string }; view: string }) => <p>{view} of {channel.title}</p>,
 }));
 
-const list = { loading: false, failed: false, sort: "subscribers" as const, onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn() };
+const actions = { onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn(), onDelete: vi.fn(), onRefreshPublicData: vi.fn() };
+const list = { loading: false, failed: false, sort: "subscribers" as const, ...actions };
+const card = (channel = testChannel("1"), onOpen = vi.fn(), props: Partial<typeof actions> = actions) => {
+  render(<ChannelCardV2 channel={channel} onOpen={onOpen} onSync={actions.onSync} onEditAnalysis={actions.onEditAnalysis} onDeleteAnalysis={actions.onDeleteAnalysis} {...props} />);
+  return screen.getByRole("article");
+};
+const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Actions for Channel 1" }));
+const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 
+beforeEach(() => vi.clearAllMocks());
+
 describe("ChannelCardV2", () => {
-  it("shows people, payback, a price per format, content and autopilot", () => {
-    render(<ChannelCardV2 channel={testChannel("1")} onOpen={vi.fn()} />);
-    const card = text(screen.getByRole("button"));
-    expect(card).toContain("1,200, −50 in 30 days");
-    expect(card).toContain("Payback50%");
-    expect(card).toContain("earned 500 ₴ of 1,000 ₴. To break even: 4 ads");
-    expect(card).toContain("1/24120 ₴600 views");
-    expect(card).toContain("2/48150.50 ₴750 views");
-    expect(card).toContain("3/72175 ₴875 views");
-    expect(card).toContain("Foreverno price1 of 3 posts");
-    expect(card).toMatch(/content until Jan 10/);
-    expect(card).toContain("autopilot on");
+  it("shows people, requests, reactions, payback, three prices, content and autopilot", () => {
+    const shown = text(card());
+    expect(shown).toContain("1,200");
+    expect(shown).toContain("Waiting to join: 7");
+    expect(shown).toContain("−50 in 30 days");
+    expect(shown).toContain("Views: 12.5%Reactions: 1.4%");
+    expect(shown).toContain("Payback50%");
+    expect(shown).toContain("earned 500 ₴ of 1,000 ₴. To break even: 4 ads");
+    expect(shown).toContain("24 hours120 ₴600 views48 hours150.50 ₴750 viewsNo deletionno price1 of 3 posts");
+    expect(shown).not.toMatch(/72|Forever|1\/24|2\/48/);
+    expect(shown).toMatch(/content until Jan 10/);
+    expect(shown).toContain("autopilot on");
     expect(screen.getByRole("meter", { name: "Payback" })).toHaveAttribute("aria-valuenow", "50");
   });
 
   it("speaks Russian with the right plural", () => {
-    render(<I18nProvider initialLocale="ru"><ChannelCardV2 channel={testChannel("1", {}, {}, { estimatedAdsRemaining: 22 })} onOpen={vi.fn()} /></I18nProvider>);
-    expect(text(screen.getByRole("button"))).toContain("До окупаемости ещё 22 рекламы");
+    render(<I18nProvider initialLocale="ru"><ChannelCardV2 channel={testChannel("1", {}, {}, { estimatedAdsRemaining: 22 })} onOpen={vi.fn()} {...actions} /></I18nProvider>);
+    const shown = text(screen.getByRole("article"));
+    expect(shown).toContain("До окупаемости ещё 22 рекламы");
+    expect(shown).toMatch(/24 часа.*48 часов.*Без удаления/);
+  });
+
+  it("prices a post without deletion by the number of the classic card", () => {
+    const formatPricing = { currency: "UAH", cpm: 200, h24: null, h48: null, h72: null, permanent: { estimatedPrice: 134.9, expectedViews: 675, postsSampleCount: 4, dataQuality: "READY" } };
+    const channel = testChannel("1", {}, {}, { formatPricing });
+    render(<ChannelEconomicsSummary channel={channel} />);
+    const classic = text(document.body);
+    expect(classic).toContain("134.9");
+    cleanup();
+    expect(text(card(channel))).toContain("No deletion134.90 ₴675 views");
+  });
+
+  it("does not show requests, rates or a price it has no data for", () => {
+    const shown = text(card(testChannel("1", {}, { audience: null, bookingSchedule: null }, { formatPricing: null })));
+    expect(shown).not.toMatch(/Waiting|Views|Reactions|hours/);
+  });
+
+  it("says why the money may be incomplete and that the statistics are old", () => {
+    const sourceHealth = { syncIncludeChannelStats: { isStale: true, autoSyncEnabled: true } };
+    const shown = text(card(testChannel("1", { sourceHealth }, {}, { conversionUnavailable: true })));
+    expect(shown).toContain("Some revenue cannot be converted to UAH: the exchange rate is missing.");
+    expect(shown).toContain("data is out of date");
+  });
+
+  it("opens the statistics from the card and the settings from the setup progress", async () => {
+    const onOpen = vi.fn();
+    const channel = testChannel("1");
+    card(channel, onOpen);
+    await userEvent.click(screen.getByRole("button", { name: "Channel 1" }));
+    expect(onOpen).toHaveBeenLastCalledWith(channel, "stats");
+    const percent = getOverallChannelSettingsCompletion(channel).percent;
+    await userEvent.click(screen.getByRole("button", { name: `Channel setup ${percent}%. Open settings` }));
+    expect(onOpen).toHaveBeenLastCalledWith(channel, "settings");
+  });
+
+  it("offers three windows and, under a line, the rare actions", async () => {
+    const onOpen = vi.fn();
+    const channel = testChannel("1", { username: "@example" });
+    card(channel, onOpen);
+    await openMenu();
+    expect(items()).toEqual(["Statistics", "Traffic sources", "Channel settings", "Channel page", "Channel posts", "Sync", "Open in Telegram", "Delete channel"]);
+    expect(screen.getByRole("separator").previousElementSibling).toHaveTextContent("Channel settings");
+    expect(screen.getByRole("menuitem", { name: "Channel page" })).toHaveAttribute("href", "/telegram/channels/1");
+    expect(screen.getByRole("menuitem", { name: "Open in Telegram" })).toHaveAttribute("href", "https://t.me/example");
+    for (const [name, view] of [["Statistics", "stats"], ["Traffic sources", "sources"], ["Channel settings", "settings"]]) {
+      await userEvent.click(screen.getByRole("menuitem", { name }));
+      expect(onOpen).toHaveBeenLastCalledWith(channel, view);
+      expect(screen.queryByRole("menu")).toBeNull();
+      await openMenu();
+    }
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sync" }));
+    expect(actions.onSync).toHaveBeenCalledWith(channel);
+  });
+
+  it("walks the menu by the keyboard and gives the focus back to its button", async () => {
+    const onOpen = vi.fn();
+    card(testChannel("1"), onOpen);
+    const dots = screen.getByRole("button", { name: "Actions for Channel 1" });
+    dots.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("menuitem", { name: "Statistics" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(screen.getByRole("menuitem", { name: "Delete channel" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(onOpen).toHaveBeenCalledWith(expect.anything(), "sources");
+    expect(dots).toHaveFocus();
+    await userEvent.keyboard("{Enter}{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(dots).toHaveFocus();
+  });
+
+  it("asks before deleting, and does not offer what the member may not do", async () => {
+    const channel = testChannel("1");
+    card(channel);
+    const askDelete = async () => { await openMenu(); await userEvent.click(screen.getByRole("menuitem", { name: "Delete channel" })); };
+    await askDelete();
+    await userEvent.click(within(screen.getByRole("dialog", { name: /Delete the channel/ })).getByRole("button", { name: "Keep" }));
+    expect(actions.onDelete).not.toHaveBeenCalled();
+    await askDelete();
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(actions.onDelete).toHaveBeenCalledWith(channel);
+    cleanup();
+    card(testChannel("1", {}, { canPostMessages: false }), vi.fn(), { onDelete: undefined });
+    await openMenu();
+    expect(items()).toEqual(["Statistics", "Traffic sources", "Channel settings", "Channel page", "Sync"]);
+  });
+
+  it("refreshes the public data of an external channel instead of a sync", async () => {
+    card(testChannel("1", { adminLinks: [], username: "@example" }));
+    await openMenu();
+    expect(screen.queryByRole("menuitem", { name: "Sync" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Channel page" })).toBeNull();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Refresh public data" }));
+    expect(actions.onRefreshPublicData).toHaveBeenCalledWith("example");
   });
 
   it("does not call missing or mixed-currency money a payback", () => {
@@ -49,13 +155,13 @@ describe("ChannelCardV2", () => {
     const channel = testChannel("1", {}, { bookingSchedule: { lastScheduledAt: null, draftTotal: 0, pendingJoinRequests: null } });
     render(<ChannelRowV2 channel={channel} onOpen={vi.fn()} />);
     expect(screen.getByText("no content")).toHaveAttribute("data-tone", "low");
-    expect(text(screen.getByRole("button"))).toContain("in 30 daysno content1/24");
+    expect(text(document.body)).toContain("in 30 daysno content24 h: 120 ₴");
   });
 });
 
 it("says that the planned content has already run out", () => {
   const day = new Date(Date.now() - 5 * 86_400_000).toISOString();
-  render(<ChannelCardV2 channel={testChannel("1", {}, { bookingSchedule: { lastScheduledAt: day } })} onOpen={vi.fn()} />);
+  render(<ChannelCardV2 channel={testChannel("1", {}, { bookingSchedule: { lastScheduledAt: day } })} onOpen={vi.fn()} {...actions} />);
   expect(screen.getByText(/^content ran out /)).toHaveAttribute("data-tone", "low");
 });
 
@@ -66,7 +172,15 @@ describe("ChannelListV2", () => {
     render(<ChannelListV2 channels={channels} {...list} />);
     expect(text(screen.getByRole("heading"))).toBe("120,000 subscribers, 100 channels");
     await userEvent.click(screen.getByRole("button", { name: /^Channel 42/ }));
-    expect(within(screen.getByRole("dialog")).getByText("Channel 42")).toBeInTheDocument();
+    expect(screen.getByText("stats of Channel 42")).toBeInTheDocument();
+  });
+
+  it("keeps the menu of a channel in the brief list", async () => {
+    render(<ChannelListV2 channels={[testChannel("1")]} {...list} />);
+    await userEvent.click(screen.getByRole("button", { name: "Brief" }));
+    await openMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Traffic sources" }));
+    expect(screen.getByText("sources of Channel 1")).toBeInTheDocument();
   });
 
   it("orders by payback, decline and content, unknown payback last", () => {
@@ -84,8 +198,8 @@ it("ranks payback by its exact value and rounds it only on the screen", () => {
   // Titles are in the opposite order, so a tie after rounding would sort them the wrong way.
   const channels = [testChannel("a", {}, {}, { paybackPercent: 12.6 }), testChannel("b", {}, {}, { paybackPercent: 13.4 })];
   expect(sortChannels(channels, "payback").map((c) => c.id)).toEqual(["b", "a"]);
-  render(<ChannelCardV2 channel={channels[0]} onOpen={vi.fn()} />);
-  expect(text(screen.getByRole("button"))).toContain("Payback13%");
+  render(<ChannelCardV2 channel={channels[0]} onOpen={vi.fn()} {...actions} />);
+  expect(text(screen.getByRole("article"))).toContain("Payback13%");
   expect(screen.getByRole("meter", { name: "Payback" })).toHaveAttribute("aria-valuenow", "13");
 });
 
