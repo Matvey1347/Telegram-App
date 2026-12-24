@@ -75,15 +75,16 @@ export async function readDashboardPromotions(
       plan."advertiserId", plan."partnerTelegramUsername",
       CASE WHEN plan."scheduledAt" <= now() AND COALESCE(plan."trackingEndsAt", now()) >= now() THEN (
         SELECT CASE WHEN bool_and(baseline IS NOT NULL) THEN
-          sum(GREATEST(0, link."joinedCount" - (baseline->>'joinedCount')::int
-            + COALESCE(link."requestedCount", 0) - COALESCE((baseline->>'requestedCount')::int, 0)))::int END
+          sum(GREATEST(0, link."joinedCount" - (baseline->>'joinedCount')::numeric
+            + COALESCE(link."requestedCount", 0) - COALESCE((baseline->>'requestedCount')::numeric, 0)))::int END
         FROM jsonb_array_elements(plan.targets) target
         JOIN "TelegramInviteLink" link ON link.id = target->>'inviteLinkId' AND link."workspaceId" = plan."workspaceId"
         LEFT JOIN LATERAL (
           SELECT item AS baseline FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(plan."baselineTargetCounters") = 'array' THEN plan."baselineTargetCounters" ELSE '[]'::jsonb END
           ) item
-          WHERE item->>'inviteLinkId' = link.id AND jsonb_typeof(item->'joinedCount') = 'number' LIMIT 1
+          WHERE item->>'inviteLinkId' = link.id AND jsonb_typeof(item->'joinedCount') = 'number'
+            AND COALESCE(jsonb_typeof(item->'requestedCount'), 'null') IN ('number', 'null') LIMIT 1
         ) opening ON TRUE
       ) END AS arrivals
     FROM "CrossPromotionPlan" plan
@@ -123,12 +124,13 @@ export async function readUsualViews(
   channelIds: string[],
 ) {
   if (!channelIds.length) return new Map<string, number>();
-  const rows = await db.telegramChannelAudienceSnapshot.findMany({
-    where: { workspaceId, telegramChannelId: { in: channelIds } },
-    distinct: ['telegramChannelId'],
-    orderBy: [{ telegramChannelId: 'asc' }, { collectedAt: 'desc' }],
-    select: { telegramChannelId: true, avgViewsAdjusted: true },
-  });
+  const rows = await db.$queryRaw<
+    { telegramChannelId: string; avgViewsAdjusted: number | null }[]
+  >`
+    SELECT DISTINCT ON ("telegramChannelId") "telegramChannelId", "avgViewsAdjusted"
+    FROM "TelegramChannelAudienceSnapshot"
+    WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" IN (${Prisma.join(channelIds)})
+    ORDER BY "telegramChannelId", "collectedAt" DESC`;
   return new Map(
     rows.flatMap((row) =>
       row.avgViewsAdjusted == null

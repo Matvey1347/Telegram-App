@@ -91,7 +91,7 @@ export function BoardEntry({ items, titles, timezone, ru, covers, off = false, s
     ? buildTelegramPostsUrl({ channelId: item.channelId, postId: item.managedPostId, postView: "editor" }) : null;
   const body = ad?.paid != null ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>
     : href && !ad ? <Link href={href} prefetch={false} {...props}>{content}</Link>
-    : <span role="img" {...props}>{content}</span>;
+    : <span role="img" tabIndex={0} {...props}>{content}</span>;
 
   const row = (title: string, value: React.ReactNode, wrong?: boolean) => value && (
     <span className={styles.tipRow} data-bad={wrong || undefined}><span>{title}</span><b>{value}</b></span>

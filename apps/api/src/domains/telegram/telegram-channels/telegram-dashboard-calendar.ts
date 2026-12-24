@@ -168,6 +168,10 @@ export async function readDashboardCalendar(
     ]),
     partnerPresenter(canReadSales ? ads.map((ad) => ad.sale.advertiser) : []),
   ]);
+  // An untitled VP post is named after its plan, and the plan after the partner.
+  const hiddenVps = new Set(
+    access.promotions ? [] : managed.filter(isVp).map((post) => post.id),
+  );
   const promotionOf = (post: (typeof managed)[number]) => {
     const folder = post.mutualPromotionDelivery;
     if (!folder) return promotions.get(post.id) ?? null;
@@ -185,6 +189,8 @@ export async function readDashboardCalendar(
       rows.map((row) => [id + ':' + row.scheduledAt, row] as const),
     ),
   );
+  for (const slot of slots.values())
+    if (slot.postId && hiddenVps.has(slot.postId)) slot.postTitle = '';
   const linked = new Set(ads.map((a) => a.managedPostId));
   const mirrored = new Set([...ads, ...managed].map((p) => p.telegramPostId));
   const byPost = new Map(history.map((m) => [m.id, m.postDate]));
@@ -220,7 +226,10 @@ export async function readDashboardCalendar(
     publications.push({
       id: post.id,
       channelId,
-      title: kind === 'AD' && !canReadSales ? '' : post.title,
+      title:
+        (kind === 'AD' && !canReadSales) || hiddenVps.has(post.id)
+          ? ''
+          : post.title,
       at,
       scheduledAt: post.scheduledAt?.toISOString() ?? null,
       kind,

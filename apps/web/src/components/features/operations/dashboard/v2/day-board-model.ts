@@ -48,13 +48,21 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
       }
     }
   }
+  // A delay within the day keeps the planned time; past midnight the entry stands on the day it really came out.
+  const plannedOf = (item: DayItem) => {
+    const planned = item.ad?.scheduledAt ?? item.scheduledAt ?? item.at;
+    return channelLocalDateKey(planned, timezone) === channelLocalDateKey(item.at, timezone) ? planned : item.at;
+  };
+  const channelsOf = new Map<string, Set<string>>();
+  for (const item of items) {
+    const key = onDay(plannedOf(item)) && blockKey(item);
+    if (key) channelsOf.set(key, (channelsOf.get(key) ?? new Set()).add(item.channelId));
+  }
+  const inSeveral = (item: DayItem) => (channelsOf.get(blockKey(item) ?? "")?.size ?? 0) > 1;
   const placeOf = (item: DayItem) => {
-    if (mode === "all") return item.at;
-    if (mode === "ads") {
-      // A delay within the day keeps the slot; past midnight the entry stands on the day it really came out.
-      const planned = item.ad?.scheduledAt ?? item.scheduledAt ?? item.at;
-      return channelLocalDateKey(planned, timezone) === channelLocalDateKey(item.at, timezone) ? planned : item.at;
-    }
+    // Channels of one deal or VP come out seconds or minutes apart, the block stays one.
+    if (mode === "all") return inSeveral(item) ? plannedOf(item) : item.at;
+    if (mode === "ads") return plannedOf(item);
     if (item.ad && weekSlots.has(Date.parse(item.ad.scheduledAt))) return item.ad.scheduledAt;
     return (item.managedPostId && reservations.get(item.managedPostId)) || item.at;
   };
@@ -64,14 +72,9 @@ export function buildBoard({ mode, day, timezone, now, channelIds, items, slots,
   const inSlot = new Set(channelIds.flatMap((id) => slotsOf(id).map((slot) => `${id} ${Date.parse(slot.at)}`)));
   const isOff = (item: DayItem) => mode === "ads" && !inSlot.has(`${item.channelId} ${Date.parse(placeOf(item))}`);
   const shown = items.filter((item) => onDay(placeOf(item)) && (item.kind !== "CONTENT" || !isOff(item)));
-  const channelsOf = new Map<string, Set<string>>();
-  for (const item of shown) {
-    const key = blockKey(item);
-    if (key) channelsOf.set(key, (channelsOf.get(key) ?? new Set()).add(item.channelId));
-  }
   const timeOf = (item: DayItem) => channelLocalTime(placeOf(item), timezone);
   const ownTimes = new Set(mode === "week" ? [] : shown
-    .filter((item) => (channelsOf.get(blockKey(item) ?? "")?.size ?? 0) > 1 && (mode === "all" || isOff(item))).map(timeOf));
+    .filter((item) => inSeveral(item) && (mode === "all" || isOff(item))).map(timeOf));
   // Every deal and VP of that minute stands there, so other entries of the hour do not mix in.
   const ownColumn = (item: DayItem) => item.kind !== "CONTENT" && ownTimes.has(timeOf(item)) ? `${timeOf(item)} +` : null;
   const itemColumn = (item: DayItem) => ownColumn(item) ?? columnOf(placeOf(item));

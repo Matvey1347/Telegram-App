@@ -180,6 +180,14 @@ describe("day board", () => {
       expect(screen.getByRole("button", { name: /Ad Oleg/ }).closest("div")!.style.gridColumn).toBe(block.style.gridColumn);
     });
 
+    it("stays one block among all publications when its channels came out minutes apart", () => {
+      const out = (channelId: string, time: string) => deal(channelId, { scheduledAt: at("10:10"), publishedAt: at(time) });
+      show({ channels: channels as never, slots: {} }, [out("city", "10:10"), out("news", "10:11"), out("cards", "11:02")], []);
+      fireEvent.click(screen.getByRole("button", { name: "All slots" }));
+      expect(columns()).toEqual(["10:10"]);
+      expect(screen.getByRole("button", { name: /^CITY, NEWS, CARDS, 10:10/ }).closest("div")).toHaveStyle({ gridRow: "2 / span 3" });
+    });
+
     it("stays apart where another channel stands in between, and turns red with its worst channel", () => {
       show({ channels: channels as never, slots }, [deal("city"), deal("cards")], []);
       expect(screen.getAllByRole("button", { name: /Ad Anna Kim/ })).toHaveLength(2);

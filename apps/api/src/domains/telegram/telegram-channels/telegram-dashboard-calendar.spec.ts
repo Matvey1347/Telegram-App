@@ -535,18 +535,24 @@ it('says who bought the ad, for how much and the expected views, and hides the c
 });
 
 it('keeps VP partners out of the calendar without access to promotions', async () => {
-  const { publications } = await read({
+  const { publications, adSlotsByChannel } = await read({
     ads: [],
     posts: [
       {
         ...scheduledPost,
-        title: 'Swap',
+        title: 'Partner · 5/12',
         status: 'SCHEDULED',
         scheduledAt: start,
         group: { systemKey: 'MUTUAL_PROMOTION' },
       },
     ],
   });
-  expect(publications[0].kind).toBe('VP');
+  // The plan, and so its untitled post, is named after the partner.
+  expect(publications[0]).toMatchObject({ kind: 'VP', title: '' });
   expect(publications[0]).not.toHaveProperty('promotion');
+  expect(
+    Object.values(adSlotsByChannel)
+      .flat()
+      .map((slot) => slot.postTitle),
+  ).not.toContain('Partner · 5/12');
 });

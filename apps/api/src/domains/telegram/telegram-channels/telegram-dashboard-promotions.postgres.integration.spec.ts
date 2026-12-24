@@ -78,9 +78,10 @@ integration('VPs on the day board in PostgreSQL', () => {
       };
       const running = await plan(-3, ['a', 'b'], [counter]);
       await plan(-3, ['unmeasured'], []);
+      await plan(-3, ['malformed'], [{ ...counter, requestedCount: 'unknown' }]);
       await plan(3, ['later'], [counter]);
 
-      const ids = ['a', 'b', 'unmeasured', 'later', 'unknown'];
+      const ids = ['a', 'b', 'unmeasured', 'malformed', 'later', 'unknown'];
       const prisma = db as unknown as PrismaService;
       const result = await readDashboardPromotions(prisma, workspaceId, ids);
       const partner = {
@@ -95,6 +96,7 @@ integration('VPs on the day board in PostgreSQL', () => {
       });
       expect(result.get('b')).toEqual(result.get('a'));
       expect(result.get('unmeasured')?.arrivals).toBeNull();
+      expect(result.get('malformed')?.arrivals).toBeNull();
       expect(result.get('later')?.arrivals).toBeNull();
       expect(result.has('unknown')).toBe(false);
       expect(
