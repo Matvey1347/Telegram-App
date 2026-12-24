@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowDownLeft } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button } from "@/components/ui/v2/primitives";
-import { StepFold, StepGroup, StepHint, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
+import { StepFold, StepGroup, StepHint, StepRow } from "@/components/ui/v2/step-parts";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { sumMoneyAmounts, toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
@@ -14,7 +14,7 @@ import { resolvePaymentTime } from "../payment-time";
 import type { RegisterPaymentPayload } from "../register-payment-form";
 import { useDealCurrencyChange } from "../use-deal-currency-change";
 import { useRegisterPayment } from "../use-register-payment";
-import { outstandingAmount } from "./deal-figures";
+import { outstandingAmount, receivedMoney } from "./deal-figures";
 import type { DealView } from "./deal-view";
 import { PaymentFields } from "./payment-fields";
 import { placementDateText } from "./placement-rows";
@@ -38,15 +38,21 @@ function usePaymentCaption({ accounts, paymentTimezone = "UTC" }: DealOverviewPr
   };
 }
 
-/** «Оплата» on the card: every payment is a row that opens its own screen. */
-export function PaymentRows({ overview, onView }: { overview: DealOverviewProps; onView: (view: DealView) => void }) {
+/** Income as «Деньги» draws it: up to the right, without a plate. To be replaced by its shared `Direction` once #2151 is in main. */
+const IncomeIcon = () => <span aria-hidden data-kind="income" className="grid size-7 shrink-0 place-items-center text-emerald-300"><ArrowUpRight size={24} /></span>;
+
+/** «Оплата» on the card: every payment is a row; without `onView` it only tells what came. */
+export function PaymentRows({ overview, onView }: { overview: DealOverviewProps; onView?: (view: DealView) => void }) {
   const { t } = useDealText();
   const caption = usePaymentCaption(overview);
   if (!overview.payments.length) return null;
   return <StepGroup title={t("dealCard.pay.title")}>
-    {overview.payments.map((payment) => <StepRow key={payment.id} avatar={<StepIcon Icon={ArrowDownLeft} tone="green" />}
-      title={<PaymentSum sale={overview.sale} payment={payment} />}
-      caption={[caption(payment), payment.notes].filter(Boolean).join(" · ")} onClick={() => onView(`payment:${payment.id}`)} />)}
+    {overview.payments.map((payment) => {
+      const title = <PaymentSum sale={overview.sale} payment={payment} />, details = [caption(payment), payment.notes].filter(Boolean).join(" · ");
+      return onView ? <StepRow key={payment.id} avatar={<IncomeIcon />} title={title} caption={details} onClick={() => onView(`payment:${payment.id}`)} />
+        : <div key={payment.id} className="flex min-h-16 items-center gap-3 border-b border-neutral-800 py-2.5 last:border-0"><IncomeIcon />
+          <p className="min-w-0 flex-1 wrap-anywhere text-[13px] text-neutral-500"><span className="block text-[15px] font-[600] text-neutral-100">{title}</span>{details}</p></div>;
+    })}
   </StepGroup>;
 }
 
@@ -101,18 +107,21 @@ export function NewPaymentView({ overview, onSubmit }: { overview: DealOverviewP
   const { sale, paymentTimezone = "UTC" } = overview;
   const currency = sale.settlementCurrency;
   const form = useRegisterPayment({ sale, accounts: overview.accounts, defaultCurrency: currency, paymentTimezone, onSubmit });
-  const leads = sale.dealKind === "LEADS", received = toNumber(sale.totalPaidAmount);
-  const left = (paid: number) => outstandingAmount({ leads, total: toNumber(sale.totalAgreedAmount), received: paid });
+  const leads = sale.dealKind === "LEADS";
+  const { received, foreign } = receivedMoney((sale.payments ?? []).filter((payment) => payment.status !== "VOIDED"), currency);
+  const left = (paid: number) => outstandingAmount({ leads, total: toNumber(sale.totalAgreedAmount), received: paid, foreign });
+  // Money in another currency is not converted, so what is left after it has no exact sum.
+  const exact = !leads || !foreign.length;
   const after = left(sumMoneyAmounts([received, form.amount]));
   const covered = form.allocation.allocations.length;
   return <>
-    {leads && left(received) > 0 && <p className="mb-3 text-center text-[13px] text-neutral-500">{t("dealCard.pay.summary", {
+    {leads && exact && left(received) > 0 && <p className="mb-3 text-center text-[13px] text-neutral-500">{t("dealCard.pay.summary", {
       total: format(sale.totalAgreedAmount, currency), received: format(received, currency), left: format(left(received), currency) })}</p>}
     {!form.preferredAccount && <p role="status" className="mb-3 text-sm text-amber-300">{t("dealCard.payment.noAccount", { currency })}</p>}
     <PaymentFields payment={form.payment} accounts={form.matchingAccounts} timezone={paymentTimezone} onChange={form.change} />
     {form.amount > 0 && <div className="mb-4 rounded-2xl border border-neutral-800 px-4 py-3 text-[15px]">
       {covered > 0 && <p>{t(covered === 1 ? "dealCard.payment.coveredOne" : "dealCard.payment.coveredMany", { count: covered })}</p>}
-      {left(received) > 0 && <p>{after > 0 ? t("dealCard.pay.after", { amount: format(after, currency) }) : t("dealCard.pay.afterPaid")}</p>}
+      {exact && left(received) > 0 && <p>{after > 0 ? t("dealCard.pay.after", { amount: format(after, currency) }) : t("dealCard.pay.afterPaid")}</p>}
       {form.allocation.unallocatedAmount !== "0" && <p className="text-[13px] text-neutral-500">
         {t("dealCard.payment.unallocated", { amount: `${form.allocation.unallocatedAmount} ${form.payment.currency}` })}</p>}
     </div>}

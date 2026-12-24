@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dealFigures, outstandingAmount } from "./deal-figures";
+import { dealFigures, outstandingAmount, receivedMoney } from "./deal-figures";
 
 type Input = Parameters<typeof dealFigures>[0];
 const figures = (prices: string[], paid: string[], extra: object = {}, sale: object = {}) => dealFigures({
@@ -25,6 +25,16 @@ describe("the money of a deal", () => {
 
   it("keeps a sum that was not made of the placements' prices", () => {
     expect(figures(["0", "0"], [], {}, { placements: [{ agreedPrice: "0" }, { agreedPrice: "0" }] })).toMatchObject({ total: 100, repriced: false });
+  });
+
+  it("never adds an old payment in euros to a deal in dollars", () => {
+    const euro = { amount: "50", currency: "EUR" }, dollars = { amount: "40", currency: "USD" };
+    const mixed = (payments: object[], extra: object = {}) => figures(["60", "40"], [], { payments, ...extra }, { settlementCurrency: "USD" });
+    expect(receivedMoney([euro, dollars, { ...euro, amount: "5" }], "USD")).toEqual({ received: 40, foreign: [{ amount: 55, currency: "EUR" }] });
+    expect(mixed([dollars, euro], { leadFields: "fields" })).toMatchObject({ received: 40, foreign: [{ amount: 50, currency: "EUR" }], outstanding: 60, owed: true });
+    // Any payment closes a regular deal, whatever its currency.
+    expect(mixed([euro])).toMatchObject({ received: 0, foreign: [{ amount: 50, currency: "EUR" }], outstanding: 0, owed: false });
+    expect(mixed([dollars, euro], { freeDeal: true })).toMatchObject({ received: 0, foreign: [], free: true });
   });
 
   it("does not call a new leads deal free: its money is still to come", () => {

@@ -10,6 +10,7 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { sumMoneyAmounts } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
+import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { PostMetrics } from "../ad-sale-post-metrics";
 import type { PlacementEditorProps } from "../ad-sales-sale-detail-editors";
 import { PlacementPostComposer } from "../placement-post/placement-post-composer";
@@ -33,7 +34,8 @@ export function OverlapWarning({ overlap, channel, timezone, onMove }: { overlap
   return <div role="status" className="mb-3 flex items-center gap-3 rounded-2xl bg-amber-950 px-3.5 py-2.5 text-[13px] text-amber-300">
     <TriangleAlert size={18} aria-hidden className="shrink-0" />
     <p className="min-w-0 flex-1 wrap-anywhere"><b className="block text-[15px] font-[600]">{t("dealCard.placement.overlap")}</b>
-      {t("dealCard.placement.overlapWith", { channel, time: placementDateText(overlap.at, timezone, locale), title: overlap.own ? t("dealCard.placement.overlapOwn") : overlap.title })}</p>
+      {overlap.carried ? t("dealCard.placement.overlapCarried", { channel, time: placementDateText(overlap.until, timezone, locale) })
+        : t("dealCard.placement.overlapWith", { channel, time: placementDateText(overlap.at, timezone, locale), title: overlap.own ? t("dealCard.placement.overlapOwn") : overlap.title })}</p>
     {onMove && <button type="button" onClick={onMove} className="min-h-11 shrink-0 text-[15px] font-[600]">{t("dealCard.placement.move")}</button>}
   </div>;
 }
@@ -52,6 +54,8 @@ export function PlacementView({ part, overlap, onCancel, ...props }: PlacementEd
     payment.allocations?.some((allocation) => allocation.telegramAdSalePlacementId === placement.id));
   // A payment closes a regular deal, so only a deal paid per lead still waits for a part of the price.
   const left = sale.dealKind === "LEADS" ? sumMoneyAmounts([draft.agreedPrice, -Number(placement.paidAllocatedAmount || 0)]) : 0;
+  // The server leaves the post of a cancelled placement in Telegram's queue, so it has to be deleted first (9862).
+  const hasPost = hasLinkedPlacementPost(placement);
   const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...props.products];
 
   const choose = (next: Source) => {
@@ -147,9 +151,9 @@ export function PlacementView({ part, overlap, onCancel, ...props }: PlacementEd
     </StepGroup>}
 
     {part === "where" && canCancelPlacement(placement) && <div className="mb-3">
-      <button type="button" disabled={paid} onClick={() => setConfirming(true)}
+      <button type="button" disabled={paid || hasPost} onClick={() => setConfirming(true)}
         className="min-h-11 text-[15px] font-[600] text-rose-300 disabled:opacity-50">{t("dealCard.placement.cancel")}</button>
-      <StepHint>{t(paid ? "dealCard.placement.cancelPaid" : "dealCard.placement.cancelHint")}</StepHint>
+      <StepHint>{t(paid ? "dealCard.placement.cancelPaid" : hasPost ? "dealCard.placement.cancelPosted" : "dealCard.placement.cancelHint")}</StepHint>
     </div>}
     {part !== "where" && <ViewFooter error={props.error} loading={props.saving || post.postSaving} onClick={save}>{t("dealCard.save")}</ViewFooter>}
 

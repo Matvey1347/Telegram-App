@@ -15,6 +15,8 @@ export type AdSaleApplyAllChanges = {
   time?: string;
   /** Only these placements; every placement without it. */
   placementIds?: string[];
+  /** The zone the date and time are typed in: every placement moves to that one moment. Without it each keeps its own zone. */
+  timezone?: string;
 };
 
 /** One edit of the shared post reaches every placement only when each of them has its own system post. */

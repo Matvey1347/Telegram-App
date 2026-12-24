@@ -11,15 +11,20 @@ import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { canCancelPlacement } from "./placement-stage";
 import { ViewFooter } from "./view-footer";
 
-/** The placements a change for all may still touch: what is out or cancelled keeps its time. */
-export const placementsAhead = (sale: DealOverviewProps["sale"]) => sale.placements.filter(canCancelPlacement);
+/** The placements a change for all may still touch: what is out, cancelled or whose time has passed keeps its time. */
+export const placementsAhead = (sale: DealOverviewProps["sale"], now: number) =>
+  sale.placements.filter((placement) => canCancelPlacement(placement) && Date.parse(placement.scheduledAt) > now);
 
 /** «Для всех размещений»: one date, time or format; an empty field changes nothing. */
 export function ApplyAllView({ overview, onSave }: { overview: DealOverviewProps; onSave: (changes: AdSaleApplyAllChanges) => Promise<void> }) {
   const { t, locale } = useDealText();
   const { sale, productsByChannelId } = overview;
   const [changes, setChanges] = useState<AdSaleApplyAllChanges>({});
-  const ahead = placementsAhead(sale);
+  const [now] = useState(() => Date.now());
+  const ahead = placementsAhead(sale, now);
+  const zones = new Set(ahead.map((placement) => placement.timezone));
+  // Placements of different zones go out at one moment, so its clock is named.
+  const timezone = zones.size > 1 ? overview.paymentTimezone ?? ahead[0].timezone : undefined;
   const formats = commonAdSaleFormats({ channelIds: ahead.map((placement) => placement.telegramChannelId), productsByChannelId });
   const change = (patch: AdSaleApplyAllChanges) => setChanges((current) => ({ ...current, ...patch }));
   const chosen = Object.fromEntries(Object.entries(changes).filter(([, value]) => value)) as AdSaleApplyAllChanges;
@@ -39,7 +44,8 @@ export function ApplyAllView({ overview, onSave }: { overview: DealOverviewProps
           value={changes.time ?? ""} onChange={(event) => change({ time: event.target.value })} />
       </StepField>
     </div>
+    {timezone && <StepHint>{t("dealCard.all.timezone", { timezone })}</StepHint>}
     <ViewFooter error={overview.error} loading={overview.saving} disabled={!Object.keys(chosen).length}
-      onClick={() => void onSave({ ...chosen, placementIds: ahead.map((placement) => placement.id) })}>{t("dealCard.all.apply")}</ViewFooter>
+      onClick={() => void onSave({ ...chosen, ...(timezone && { timezone }), placementIds: placementsAhead(sale, Date.now()).map((placement) => placement.id) })}>{t("dealCard.all.apply")}</ViewFooter>
   </>;
 }

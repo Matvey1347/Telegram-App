@@ -51,7 +51,7 @@ export function PlacementRows({ sale, drafts, freeDeal, channels, productsByChan
       // A cleared price is saved as zero, so it is shown as zero.
       const price = freeDeal ? "0" : draft ? draft.agreedPrice || "0" : placement.agreedPrice;
       const noPost = stage !== "cancelled" && stage !== "completed" && !hasLinkedPlacementPost(placement);
-      // «нет поста» already says why nothing went out, so the time gone by is not repeated.
+      // Without a post nothing is about to go out, so there is nothing to count down to.
       const timer = stage === "cancelled" || noPost ? "" : placementStateText(placement, now, locale === "ru");
       return <button key={placement.id} type="button" onClick={() => onPlacement(placement.id)}
         className="nx-line flex min-h-16 w-full items-center gap-3 border-b border-neutral-800 py-2.5 text-left last:border-0">
@@ -64,7 +64,6 @@ export function PlacementRows({ sale, drafts, freeDeal, channels, productsByChan
           <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] text-neutral-500">
             <span className="min-w-0 flex-1 basis-36">
               {placementDateText(placement.publishedAt ?? placement.scheduledAt, placement.timezone, locale)}
-              {noPost && <> · <span className="text-amber-300">{t("dealCard.placements.noPost")}</span></>}
               {[formatName, timer].filter(Boolean).map((fact) => ` · ${fact}`)}
             </span>
             <StatusPill tone={stageTone[stage]} value={t(`dealCard.placements.${stage}`)} />
