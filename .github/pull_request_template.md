@@ -1,4 +1,4 @@
-## Issue и задача в ROADMAP
+## Issue и задача
 
 Closes #
 
@@ -26,6 +26,6 @@ Closes #
 ## Чек-лист
 
 - [ ] Одна задача, ветка от актуального main, около 300 строк или меньше
-- [ ] Статус в tasks/ обновлён, таблица перегенерирована (`node tools/agents/progress.mjs roadmap`)
+- [ ] Статус в tasks/ обновлён, проверка прошла (`node tools/agents/progress.mjs roadmap --check`)
 - [ ] Мерж вне окна публикаций (±30 минут от рекламы и ВП)
 - [ ] Откат: предыдущий деплой в Railway, затем revert PR
