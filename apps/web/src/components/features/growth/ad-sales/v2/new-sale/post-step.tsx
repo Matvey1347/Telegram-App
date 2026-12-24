@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock, FileText, Link2, Pencil, Send } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button, Select } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepChoice, StepField, StepFold, StepGroup, StepHint, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
 import type { TelegramChannel } from "@/lib/api";
@@ -13,6 +13,7 @@ import { PlacementPostComposer, type PlacementManagedPostDraft } from "../../pla
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import type { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { BotPost, PlacementBotPost, type SaleBot } from "./bot-post";
+import { bringPostsBack, putPostsAside } from "./kept-posts";
 import { updatePlacement } from "./placement-settings";
 import { dayLabel, type NewSale } from "./shared";
 
@@ -31,27 +32,26 @@ export function PostStep({ sale, post, channels, bot, choice, onChoice }: {
 }) {
   const i18n = useI18n(), { t } = i18n;
   const { placements, setPlacements, setPostMode } = sale;
-  const kept = useRef<PlacementManagedPostDraft | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const separate = sale.postMode === "individual" && (choice === "bot" || choice === "write");
   const past = placements.length > 0 && placements.every(item => `${item.date} ${item.time}` <
-    `${channelLocalDateKey(new Date(), item.timezone)} ${channelLocalTime(new Date(), item.timezone)}`) && !post.draftHasContent;
+    `${channelLocalDateKey(new Date(), item.timezone)} ${channelLocalTime(new Date(), item.timezone)}`) &&
+    !placements.some(item => item.writtenPost || hasPlacementPostContent(item.managedPostDraft));
   const name = (placement: SalePlacementDraft) => channels.find(channel => channel.id === placement.channelId)?.title ?? placement.channelId;
   const when = (placement: SalePlacementDraft) => `${dayLabel(i18n, placement.date, channelLocalDateKey(new Date(), placement.timezone))}, ${placement.time}`;
 
   const choose = (next: PostChoice) => {
+    const writing = choice === "bot" || choice === "write";
     onChoice(next);
-    if (next === "later") return setPostMode("none");
-    const existing = next === "pick" || next === "link";
-    if (existing) {
-      // Only what is on the screen may be sent: the written post waits aside in case the user returns to it.
-      if (post.draftHasContent) kept.current = post.draft;
-      setPlacements(current => current.map(item => ({ ...item, managedPostDraft: null })));
-      return setPostMode("individual");
+    if (next === "bot" || next === "write") {
+      if (writing) return;
+      const back = bringPostsBack(placements);
+      setPlacements(back.placements);
+      return setPostMode(back.separate ? "individual" : "shared");
     }
-    if (separate) return;
-    setPostMode("shared");
-    post.updateSharedDraft((post.draftHasContent ? post.draft : kept.current ?? post.draft) ?? null);
+    // Only what is on the screen may be sent; the written posts wait aside in case the user returns to them.
+    setPlacements(current => putPostsAside(current, writing ? separate : undefined, next !== "later"));
+    setPostMode(next === "later" ? "none" : "individual");
   };
   const first = placements[0], firstChannel = channels.find(channel => channel.id === first?.channelId);
   const editor = <PlacementPostComposer channelTitle={firstChannel?.title ?? ""} channelPhotoUrl={firstChannel?.photoUrl} draft={post.draft}

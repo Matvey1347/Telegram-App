@@ -2,7 +2,7 @@ import { useCallback, useMemo, type SetStateAction } from "react";
 import { DealLeadFields, useRememberedLeadPrice } from "./deal-pricing";
 import { payLeadsSummary } from "./pay-leads-model";
 
-export type AdSaleLeadPricing = { price: string; count: string };
+export type AdSaleLeadPricing = { price: string; count: string; /** v2: the currency the price was given in. */ currency?: string };
 
 /**
  * Planned price per lead and lead count in the new-deal window (leads mode only).

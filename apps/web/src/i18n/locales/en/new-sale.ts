@@ -144,6 +144,7 @@ const newSale = {
   "newSale.problem.contact": "Enter a client: @username, email or phone.",
   "newSale.problem.username": "Choose a client from the list or enter a @username (5–32 letters, numbers or _).",
   "newSale.problem.lead": "Enter a positive price and a whole number of leads, or leave both empty.",
+  "newSale.problem.leadCurrency": "The price was given in {from}, but the chosen channels sell in {to}. Enter the price again.",
   "newSale.problem.owner": "Enter the channel owner.",
   "newSale.problem.channels": "Choose at least one channel.",
   "newSale.problem.day": "Choose a day.",
