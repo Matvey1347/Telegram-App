@@ -1,10 +1,10 @@
 ---
-id: 9802
+id: 9866
 title: "Автопилот ставит длины постов по слотам дня"
 project: nexeloq
 stage: 1
 status: in_progress
-order: 9802
+order: 9866
 depends: []
 links: ""
 origin: owner
