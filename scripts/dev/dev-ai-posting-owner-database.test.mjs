@@ -15,15 +15,24 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const REFUSAL = /telegram_system_ai_posting .*never replaced.*--force/su;
 const CHANGES = /\b(DROP|ALTER|CREATE|INSERT)\b|pg_terminate_backend/u;
 
-/** A stub `docker` that knows which databases exist; `sql()` returns every statement it received. */
-function stubDocker(t, databases) {
+/**
+ * A stub `docker` that knows which databases exist; `sql()` returns every statement it received.
+ * The owner's database appears after `ownerAfter` questions about it; a rename onto an existing
+ * database fails as in Postgres, and so do the renames listed in `failing` ("from>to").
+ */
+function stubDocker(t, databases, { ownerAfter = Infinity, failing = [] } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "owner-db-"));
   const log = join(directory, "sql.log");
   writeFileSync(join(directory, "docker"), `#!${process.execPath}
 const args = process.argv.slice(2), sql = args[args.indexOf("-c") + 1] ?? "";
-require("node:fs").appendFileSync(${JSON.stringify(log)}, args.join(" ").replaceAll("\\n", " ") + "\\n");
+const fs = require("node:fs"), log = ${JSON.stringify(log)};
+const asked = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("datname = '${OWNER}'").length - 1 : 0;
+fs.appendFileSync(log, args.join(" ").replaceAll("\\n", " ") + "\\n");
+const databases = [...${JSON.stringify(databases)}, ...(asked >= ${ownerAfter === Infinity ? 1e9 : ownerAfter} ? ["${OWNER}"] : [])];
 const name = /FROM pg_database WHERE datname = '([^']+)'/.exec(sql)?.[1];
-if (name && ${JSON.stringify(databases)}.includes(name)) console.log(sql.includes("shobj_description") ? "nexeloq-ai-posting-local" : "1");
+if (name && databases.includes(name)) console.log(sql.includes("shobj_description") ? "nexeloq-ai-posting-local" : "1");
+const [, from, to] = /ALTER DATABASE "([^"]+)" RENAME TO "([^"]+)"/.exec(sql) ?? [];
+if (to && (${JSON.stringify(failing)}.includes(from + ">" + to) || (to === "${OWNER}" && databases.includes(to)))) process.exit(1);
 `);
   chmodSync(join(directory, "docker"), 0o755);
   const path = process.env.PATH;
@@ -42,11 +51,20 @@ if (name && ${JSON.stringify(databases)}.includes(name)) console.log(sql.include
 const names = (live) => ({ user: "postgres", live, next: `${live}_next`, prev: `${live}_prev`, log: () => undefined });
 const sync = (env, ...args) => spawnSync(process.execPath, ["scripts/dev/dev-ai-posting-sync.mjs", ...args], { cwd: root, env, encoding: "utf8", timeout: 20_000 });
 
-test("the swap refuses to touch the owner's existing database", (t) => {
-  const docker = stubDocker(t, [OWNER, `${OWNER}_next`, `${OWNER}_prev`]);
-  assert.throws(() => activateSnapshot(names(OWNER)), REFUSAL);
-  assert.doesNotMatch(docker.sql(), CHANGES);
-});
+// Whatever was answered before, the owner's database may exist by the next statement.
+for (const ownerAfter of [0, 1, 2, 3]) {
+  test(`the swap never touches the owner's database when it appears after ${ownerAfter} checks`, (t) => {
+    const docker = stubDocker(t, [`${OWNER}_next`, `${OWNER}_prev`], { ownerAfter });
+    try {
+      activateSnapshot(names(OWNER));
+      assert.notEqual(ownerAfter, 0, "an existing database must be refused");
+    } catch (error) {
+      assert.match(error.message, REFUSAL);
+    }
+    assert.doesNotMatch(docker.sql(), /DROP DATABASE|ALTER DATABASE "telegram_system_ai_posting(_prev)?"/u);
+    assert.doesNotMatch(docker.sql(), /pg_terminate_backend.*'telegram_system_ai_posting'/u);
+  });
+}
 
 test("the owner's database is still created when it is missing, and a copy set aside earlier is kept", (t) => {
   const docker = stubDocker(t, [`${OWNER}_next`, `${OWNER}_prev`]);
@@ -60,6 +78,14 @@ test("any other local copy is replaced as before", (t) => {
   activateSnapshot(names(OTHER));
   assert.match(docker.sql(), /DROP DATABASE "zz_qa_ai_posting_prev"[^]*"zz_qa_ai_posting" RENAME TO "zz_qa_ai_posting_prev"[^]*"zz_qa_ai_posting_next" RENAME TO "zz_qa_ai_posting"/u);
 });
+
+for (const restored of [true, false]) {
+  test(`a failed swap of another copy says whether the previous one is back (${restored})`, (t) => {
+    const back = `${OTHER}_prev>${OTHER}`;
+    stubDocker(t, [OTHER, `${OTHER}_next`], { failing: [`${OTHER}_next>${OTHER}`, ...(restored ? [] : [back])] });
+    assert.throws(() => activateSnapshot(names(OTHER)), restored ? /previous copy was restored/u : /still named zz_qa_ai_posting_prev/u);
+  });
+}
 
 for (const force of [false, true]) {
   test(`a sync ${force ? "with" : "without"} --force and without a database name refuses before any copying`, async (t) => {
@@ -117,3 +143,16 @@ test("a running stand on the requested database is asked to sync", async (t) => 
   await stand.exited;
   assert.equal(stand.signalled(), true);
 });
+
+for (const [script, standRuns] of [["dev-ai-posting-sync.mjs", true], ["dev-ai-posting-sync.mjs", false], ["dev-ai-posting.mjs", false]]) {
+  test(`a connection string pasted as the database name is not printed (${script}${standRuns ? ", the stand runs" : ""})`, async (t) => {
+    const docker = stubDocker(t, [OWNER]);
+    const stand = standRuns && (await runningStand(t, docker, OTHER));
+    const env = { ...docker.env, NEXELOQ_LOCAL_DATABASE_NAME: "postgresql://someone:hunter2@db.example.invalid/ai_posting" };
+    const result = spawnSync(process.execPath, [`scripts/dev/${script}`, "--force"], { cwd: root, env, encoding: "utf8", timeout: 20_000 });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /NEXELOQ_LOCAL_DATABASE_NAME must be/u);
+    assert.doesNotMatch(result.stdout + result.stderr, /hunter2|someone|example\.invalid/u);
+    if (stand) assert.equal(stand.signalled(), false);
+  });
+}

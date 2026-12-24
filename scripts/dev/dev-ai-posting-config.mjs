@@ -131,14 +131,20 @@ export function localDatabaseTarget(databaseUrl) {
   return url;
 }
 
-/** Same Docker server, a dedicated database that never holds a production snapshot. */
-export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
+/** Returns the name when it is safe to use and to print; the errors never repeat it, a connection string may have been pasted. */
+export function localDatabaseName(name) {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(name)) throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must be a plain lowercase identifier");
-  const url = localDatabaseTarget(databaseUrl);
   // Dedicated naming boundary: only databases that are clearly this tool's own.
   if (!/^[a-z0-9_]*ai_posting[a-z0-9_]*$/u.test(name) || /_(next|prev)$/u.test(name)) {
     throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must contain 'ai_posting' and must not end in _next or _prev");
   }
+  return name;
+}
+
+/** Same Docker server, a dedicated database that never holds a production snapshot. */
+export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
+  localDatabaseName(name);
+  const url = localDatabaseTarget(databaseUrl);
   url.pathname = `/${name}`;
   url.search = "";
   return url.toString();

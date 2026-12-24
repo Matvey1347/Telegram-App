@@ -9,6 +9,7 @@ import {
   OWNER_DATABASE_REFUSAL,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
+  localDatabaseName,
   localDatabaseTarget,
   readEnvFile,
   resolveAiPostingPorts,
@@ -167,10 +168,6 @@ ON CONFLICT ("workspaceId", "kind") DO UPDATE SET ${columns.map((column) => `${c
 
 const databaseExists = (user, name) => psqlValue(user, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${name}'`) === "1";
 
-function assertReplaceable(user, live) {
-  if (live === OWNER_DATABASE && databaseExists(user, live)) throw new Error(OWNER_DATABASE_REFUSAL);
-}
-
 /** Why the running stand must not replace its database now, or null when it may. */
 export function syncSkipReason({ user, database, force, hasProduction }) {
   if (!hasProduction) return "DATABASE_URL_PRODUCTION is not set in the env file";
@@ -184,28 +181,41 @@ export function syncSkipReason({ user, database, force, hasProduction }) {
   return hasLocalChanges(user, database, state) ? `local automation settings changed since the last snapshot ${replace}` : null;
 }
 
+const renameDatabase = (user, from, to) => psql(user, "postgres", { sql: `ALTER DATABASE "${from}" RENAME TO "${to}"` }).status === 0;
+const disconnect = (user, ...names) => psql(user, "postgres", {
+  sql: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN (${names.map((name) => `'${name}'`).join(", ")}) AND pid <> pg_backend_pid()`,
+});
+
 /**
- * Puts the finished staging copy in place of the live one, which stays as
- * `prev`. Local AI connections are carried first (after the residue check: they
- * are the only real secrets the new copy may hold), so a failure there leaves
- * the live database as it was.
+ * Gives the finished staging copy its live name. The owner's database is only ever
+ * created: there is no check to race with, Postgres itself refuses the name when it is taken.
  */
 export function activateSnapshot({ user, live, next, prev, log = console.log }) {
-  const exists = (name) => databaseExists(user, name);
-  // Checked again here: the database may have appeared while production was being copied.
-  assertReplaceable(user, live);
-  const replacing = exists(live);
-  if (replacing && carryOverLocalConnections({ user, live, next })) log("carried the AI connections made on this machine into the new copy");
-  psql(user, "postgres", {
-    sql: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('${live}', '${next}') AND pid <> pg_backend_pid()`,
-  });
-  // With no live database, `prev` may be the only copy of the local settings: it stays.
-  if (replacing && exists(prev)) psql(user, "postgres", { sql: `DROP DATABASE "${prev}"` });
-  if (replacing && psql(user, "postgres", { sql: `ALTER DATABASE "${live}" RENAME TO "${prev}"` }).status !== 0) throw new Error("could not set the previous copy aside");
-  if (psql(user, "postgres", { sql: `ALTER DATABASE "${next}" RENAME TO "${live}"` }).status !== 0) {
-    if (replacing) psql(user, "postgres", { sql: `ALTER DATABASE "${prev}" RENAME TO "${live}"` });
-    throw new Error(`could not activate the sanitized copy${replacing ? "; the previous copy was restored" : ""}`);
+  if (live !== OWNER_DATABASE) return replaceDatabase({ user, live, next, prev, log });
+  disconnect(user, next);
+  if (!renameDatabase(user, next, live)) {
+    throw new Error(databaseExists(user, live) ? OWNER_DATABASE_REFUSAL : "could not activate the sanitized copy");
   }
+}
+
+/**
+ * Puts the staging copy in place of the live one, which stays as `prev`. Local
+ * AI connections are carried first (after the residue check: they are the only
+ * real secrets the new copy may hold), so a failure there leaves the live
+ * database as it was.
+ */
+function replaceDatabase({ user, live, next, prev, log }) {
+  const replacing = databaseExists(user, live);
+  if (replacing && carryOverLocalConnections({ user, live, next })) log("carried the AI connections made on this machine into the new copy");
+  disconnect(user, live, next);
+  // With no live database, `prev` may be the only copy of the local settings: it stays.
+  if (replacing && databaseExists(user, prev)) psql(user, "postgres", { sql: `DROP DATABASE "${prev}"` });
+  if (replacing && !renameDatabase(user, live, prev)) throw new Error("could not set the previous copy aside");
+  if (renameDatabase(user, next, live)) return;
+  if (!replacing) throw new Error("could not activate the sanitized copy");
+  throw new Error(renameDatabase(user, prev, live)
+    ? "could not activate the sanitized copy; the previous copy was restored"
+    : `could not activate the sanitized copy, and the previous copy is still named ${prev}: rename it back to ${live} by hand`);
 }
 
 /**
@@ -222,7 +232,8 @@ export async function runSync({ envFileContents, force = false, log = console.lo
   const live = new URL(liveUrl).pathname.slice(1);
   const next = `${live}_next`;
   const prev = `${live}_prev`;
-  assertReplaceable(user, live);
+  // Refused early only to save the copying; activateSnapshot does not rely on this answer.
+  if (live === OWNER_DATABASE && databaseExists(user, live)) throw new Error(OWNER_DATABASE_REFUSAL);
   await assertDockerDatabase(source, user);
   const exists = (name) => databaseExists(user, name);
   // Only databases this tool created (marked by a database comment) may be renamed or dropped.
@@ -274,7 +285,7 @@ async function main() {
   const [running] = findRegisteredDevLauncherRecords([ports.api, ports.web]);
   if (running) {
     // The launcher syncs the database it serves, whatever this command was asked for.
-    const requested = process.env.NEXELOQ_LOCAL_DATABASE_NAME || DEFAULT_AI_POSTING_DATABASE;
+    const requested = localDatabaseName(process.env.NEXELOQ_LOCAL_DATABASE_NAME || DEFAULT_AI_POSTING_DATABASE);
     if (requested === OWNER_DATABASE) throw new Error(OWNER_DATABASE_REFUSAL);
     if (!running.database) throw new Error(`the running launcher (PID ${running.pid}) does not say which database it serves; restart it first`);
     if (running.database !== requested) throw new Error(`the running launcher (PID ${running.pid}) serves ${running.database}, not ${requested}; nothing was requested from it`);
