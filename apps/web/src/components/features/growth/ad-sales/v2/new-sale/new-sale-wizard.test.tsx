@@ -621,3 +621,11 @@ it("sends the sale when the search fails, and a late answer does not change the 
   refuse(new Error("The slot is taken"));
   expect(await screen.findByText(/Regular/)).toBeVisible();
 });
+
+it("sends the sale as it is when the search never answers", async () => {
+  const { props } = renderSale({ ...slot, onSearchAdvertisers: vi.fn(() => new Promise<never>(() => {})) });
+  await typeRegular();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce(), { timeout: 4_000 });
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ advertiserId: null, createAdvertiser: true, advertiserTelegram: "@regular" });
+}, 10_000);
