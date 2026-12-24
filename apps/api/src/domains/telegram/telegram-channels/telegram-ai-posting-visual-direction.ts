@@ -1,3 +1,4 @@
+import { telegramAiPostingAnatomyRule } from './telegram-ai-posting-image-defects';
 import { postcardGenerationInstruction, postcardOccasionScene, type PostcardLettering } from './telegram-ai-posting-postcard';
 const directions = {
   'still-life': 'A real editorial STILL LIFE where one or two specific objects dominate. Vary materials, angles and backgrounds. Avoid repeating a notebook and cup on a wooden table. No visible person or hands.',
@@ -98,6 +99,7 @@ export function buildTelegramAiPostingImagePrompt(
         ? 'For photographic directions, use an unposed, everyday documentary frame with available light, natural skin texture and gestures that fit the idea. Avoid model poses, glamour and stock-photo staging. Keep explicitly requested non-photographic styles.'
         : 'For photographic directions, use natural light and plausible anatomy.'
       : 'The visual direction governs the look. The topic governs the subject; avoid generic lifestyle scenes disconnected from the post.',
+    telegramAiPostingAnatomyRule,
     input.postcard ? postcardGenerationInstruction(input.postcard) : `Do not add dialogue bubbles, chat interfaces, captions, text overlays or watermarks. Compose ordinary photographs without readable lettering. If the brief explicitly requires natural lettering within the scene, use only ${input.language || 'the language of the post'}.`,
   ].filter(Boolean).join(' ');
 }

@@ -16,6 +16,7 @@ const keys: Record<string, TranslationKey> = {
   "AI": "aiSection.title",
   "AI sections": "aiSection.sections",
   Spending: "aiSection.spending",
+  Limits: "aiSection.limits",
   "Settings": "aiConnections.settings",
   "Connections could not be loaded.": "aiConnections.loadError",
   "Loading connections…": "aiConnections.loading",

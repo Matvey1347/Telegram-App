@@ -5,6 +5,7 @@ import type {
   ManagedPostsSyncResult,
   PaginatedResponse,
   TelegramManagedPostCalendarResult,
+  TelegramManagedPostDraftPrecondition,
   TelegramManagedPostEditorialPair,
   TelegramManagedPostLookupRequest,
   TelegramManagedPostLookupResponse,
@@ -418,6 +419,7 @@ export function createTelegramManagedPostsApi({
         assignedMemberId?: string;
         icon?: string | null;
         inPlaceOnly?: boolean;
+        draftPrecondition?: TelegramManagedPostDraftPrecondition;
       },
       background = false,
     ) =>

@@ -1,4 +1,5 @@
 import "@/components/ui/v2/dialog-test";
+import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -68,6 +69,13 @@ it("asks about typed answers on closing, and offers the CRM instead", async () =
   fireEvent.click(button("Delete draft"));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(Object.keys(localStorage).filter(key => localStorage.getItem(key)?.includes("s2"))).toEqual([]);
+});
+
+it("keeps /new in the CRM link when the window is opened by the new address", () => {
+  renderWithI18n(<AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><NewDesignNavigation active>
+    <QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[]} onClose={onClose} /></QueryClientProvider>
+  </NewDesignNavigation></AppearanceProvider>);
+  expect(screen.getByRole("link", { name: "Go to CRM" })).toHaveAttribute("href", "/new/ad-sales");
 });
 
 it("tops up a partly paid deal like any paid one: the server adds on top, so no rest of the debt is offered", async () => {

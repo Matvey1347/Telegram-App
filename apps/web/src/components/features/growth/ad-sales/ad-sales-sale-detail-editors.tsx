@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type {
   TelegramAdProduct,
   TelegramAdSale,
@@ -16,13 +16,12 @@ import {
   TimeInput,
 } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
-import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useDealText } from "../use-deal-text";
 import { DealChannelAvatar } from "./deal-placements";
-import { placementTimer } from "./ad-placement-lifecycle";
 import { usePlacementPost } from "./use-placement-post";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { PlacementCountdown } from "./placement-countdown";
 import { AdSalePlacementBotActions } from "./ad-sale-placement-bot-actions";
 import {
   PlacementPostComposer,
@@ -58,36 +57,6 @@ export type PaymentDraft = {
   notes: string;
   allocations?: Array<{ placementId: string; amount: string }>;
 };
-
-export function PlacementDeletionCountdown({
-  placement,
-  now: sharedNow,
-}: {
-  placement: TelegramAdSale["placements"][number];
-  now?: number;
-}) {
-  const { t } = useDealText();
-  const [localNow, setLocalNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (sharedNow !== undefined || placement.deletedAt) return;
-    const hasActiveTimer = placement.publishedAt
-      ? Boolean(placement.plannedDeleteAt)
-      : new Date(placement.scheduledAt).getTime() > Date.now();
-    if (!hasActiveTimer) return;
-    const timer = window.setInterval(() => setLocalNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [
-    placement.deletedAt,
-    placement.plannedDeleteAt,
-    placement.publishedAt,
-    placement.scheduledAt,
-    sharedNow,
-  ]);
-  const now = sharedNow ?? localNow;
-  const timer = placementTimer(placement, now, t);
-  if (!timer) return null;
-  return <LifecycleCountdown value={timer} className="mt-2" />;
-}
 
 export type PlacementEditorProps = {
   sale: TelegramAdSale;
@@ -204,7 +173,7 @@ export function PlacementEditor(props: PlacementEditorProps) {
                   ) : null}
                 </div>
               ) : null}
-              <PlacementDeletionCountdown placement={props.placement} />
+              <PlacementCountdown placement={props.placement} className="mt-2" />
               {props.placement.telegramPost ? (
                 <p className="mt-2 text-xs text-neutral-400">
                   {t("dealCard.post.stats", {
