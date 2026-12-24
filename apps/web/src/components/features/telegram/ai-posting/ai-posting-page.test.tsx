@@ -467,6 +467,9 @@ describe("AiPostingPage", () => {
       "href",
       "https://t.me/science_channel",
     );
-    expect(screen.getByText("Science", { selector: "span" })).toBeVisible();
+    const chat = screen.getByText("Science", { selector: "p" });
+    expect(chat.closest(".telegram-preview-wallpaper")).toContainElement(
+      screen.getByAltText("📣"),
+    );
   });
 });

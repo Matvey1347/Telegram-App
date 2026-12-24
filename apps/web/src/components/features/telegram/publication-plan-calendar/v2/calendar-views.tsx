@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useState, type DragEvent } from "react";
 import { Plus } from "lucide-react";
 import { Button, StatusPill } from "@/components/ui/v2/primitives";

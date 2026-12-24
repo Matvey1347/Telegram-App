@@ -6,7 +6,7 @@ import { AppShell } from "./app-shell";
 const mocks = vi.hoisted(() => ({
   pathname: "/settings", clear: vi.fn(), reload: vi.fn(), toast: vi.fn(), progress: vi.fn(), dismiss: vi.fn(), fresh: false,
 }));
-vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname }));
+vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ locale: "en", setLocale: vi.fn(), t: (key: string) => key }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: mocks.toast, setProgress: mocks.progress, clearProgress: mocks.dismiss }) }));
 vi.mock("@/lib/api", () => ({ accountApi: { shell: vi.fn().mockResolvedValue(null) }, withFreshApiReads: async (run: () => Promise<void>) => { mocks.fresh = true; try { await run(); } finally { mocks.fresh = false; } } }));

@@ -78,6 +78,7 @@ describe('WorkspaceMembersService create identity', () => {
       service: new WorkspaceMembersService(
         prisma as never,
         workspaceService as never,
+        {} as never,
       ),
       prisma,
       tx,
@@ -294,6 +295,7 @@ describe('WorkspaceMembersService create identity', () => {
     const service = new WorkspaceMembersService(
       prisma as never,
       workspaceService as never,
+      {} as never,
     );
 
     const result = await service.update('owner-user', 'member-1', {
@@ -340,6 +342,7 @@ describe('WorkspaceMembersService create identity', () => {
         service: new WorkspaceMembersService(
           prisma as never,
           workspaceService as never,
+          {} as never,
         ),
       };
     };
