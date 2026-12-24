@@ -38,7 +38,7 @@ function IntakeCard({ ru, onDetails }: { ru: boolean; onDetails: () => void }) {
       <dl className={styles.rows}>
         {data.channels.map((channel) => (
           <div key={channel.id}>
-            <dt><IconAvatar icon={channel.avatarPresentation} label={channel.title} decorative size="xs" />{channel.title}</dt>
+            <dt><span className={styles.testAvatar}><IconAvatar icon={channel.avatarPresentation} label={channel.title} decorative /></span>{channel.title}</dt>
             <dd>{channel.admitted} {ru ? "из" : "of"} {data.sample}</dd>
           </div>
         ))}
