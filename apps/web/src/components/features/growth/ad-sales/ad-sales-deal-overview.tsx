@@ -93,10 +93,14 @@ export type DealOverviewProps = {
   /** Price and count fields of a leads deal; null for a placement deal (then «Sale origin» shows). */
   leadFields: React.ReactNode;
   pricingTotal: string | null;
+  /** The typed price per lead and lead count, while the deal is a leads deal. */
+  leadDraft?: { price: string; count: string };
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
   selectedAdvertiserId: string | null;
+  /** The client was chosen, typed or cleared here and waits for «Save». */
+  clientChanged?: boolean;
   selectedClient: { id: string; displayName: string; telegramUsername?: string | null; photoUrl?: string | null } | null;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
   channels: Map<string, TelegramChannel>;
@@ -115,11 +119,14 @@ export type DealOverviewProps = {
   onSharedPost?: () => void;
   onTogglePayment: () => void;
   onCreatePayment?: (payload: RegisterPaymentPayload) => Promise<void>;
+  /** Opens «Leads paid», where all owed leads of a client are paid at once. */
+  onPayLeads?: () => void;
+  onDeleteSale?: () => Promise<void>;
   onChangeCurrency?: (payload: DealCurrencyChange) => Promise<void>;
   onPayment: (id: string, patch: Partial<PaymentDraft>) => void;
   onDeletePayment?: (id: string) => void;
   onAction: (a: SaleActionKey, placement?: TelegramAdSale["placements"][number]) => Promise<void>;
-  onSave: () => Promise<void>;
+  onSave: () => Promise<boolean | void>;
   saving: boolean;
   error: string;
 };

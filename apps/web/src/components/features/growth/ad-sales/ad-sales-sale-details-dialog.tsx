@@ -19,7 +19,10 @@ import {
   invalidateTelegramAdSaleReads,
   reconcileTelegramAdSaleCache,
 } from "@/lib/features/growth/telegram-ad-sales-query";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAppToast } from "@/providers/toast-provider";
+import { useDealText } from "../use-deal-text";
+import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
@@ -43,9 +46,14 @@ export function AdSalesSaleDetailsDialog({
   setPostImages,
   refreshSaleAfterMutation,
   workspaceTimezone,
+  onPayLeads,
+  onDeleteSale,
 }: {
   selectedSale: TelegramAdSale | null;
   workspaceTimezone?: string;
+  /** The page's «Leads paid» window; without it the deal records its own payment. */
+  onPayLeads?: () => void;
+  onDeleteSale?: (sale: Pick<TelegramAdSale, "id">) => Promise<void>;
   selectedSaleId: string | null;
   setSelectedSaleId: Dispatch<SetStateAction<string | null>>;
   accounts: Account[];
@@ -67,7 +75,9 @@ export function AdSalesSaleDetailsDialog({
     finance?: boolean,
   ) => Promise<void>;
 }) {
-  const { startOperation } = useAppToast();
+  const { t } = useDealText();
+  const { startOperation, pushToast } = useAppToast();
+  const v2 = useIsV2();
   return (
     <SaleDetailsModal
       sale={selectedSale}
@@ -89,9 +99,18 @@ export function AdSalesSaleDetailsDialog({
       onLoadLeadPrice={(advertiserId, currency) =>
         telegramAdSalesApi.getAdvertiserLastLeadPrice(advertiserId, currency)
       }
+      onDeleteSale={onDeleteSale}
+      onPayLeads={onPayLeads && (() => {
+        setSelectedSaleId(null);
+        onPayLeads();
+      })}
       onCreatePayment={async (sale, payload) => {
         try {
-          await telegramAdSalesApi.createPayment(sale.id, payload);
+          await telegramAdSalesApi.createPayment(sale.id, payload, v2);
+          if (v2) pushToast(t("dealCard.pay.recorded"), "success");
+        } catch (error) {
+          // The v2 form shows the server's reason itself.
+          throw v2 ? new Error(apiErrorMessage(error)) : error;
         } finally {
           await refreshSaleAfterMutation(
             sale.id,
@@ -149,12 +168,11 @@ export function AdSalesSaleDetailsDialog({
           ...(buyerChanged
             ? {
                 advertiserId: null,
-                advertiserName:
-                  draft.buyerContact.replace(/^@/, "") || "Advertiser",
+                advertiserName: draft.client?.name ||
+                  draft.buyerContact.replace(/^@/, "") || (v2 ? "Direct sale" : "Advertiser"),
                 advertiserContact: draft.buyerContact || null,
-                advertiserTelegram: draft.buyerContact.startsWith("@")
-                  ? draft.buyerContact
-                  : null,
+                advertiserTelegram: draft.client ? draft.client.telegram
+                  : draft.buyerContact.startsWith("@") ? draft.buyerContact : null,
               }
             : {}),
           ...(draft.advertiserId &&
@@ -185,7 +203,7 @@ export function AdSalesSaleDetailsDialog({
             ),
           );
           if (!datesSaved) {
-            throw new Error("The server did not save the requested publication date or format.");
+            throw new Error(t("dealCard.error.notSaved"));
           }
           if (draft.pricing) {
             await telegramAdSalesApi.convertDeal(sale.id, draft.pricing);
@@ -227,7 +245,7 @@ export function AdSalesSaleDetailsDialog({
         );
         if (linkedPlacements.length !== sale.placements.length) {
           throw new Error(
-            "Every placement must have a configured post before the shared post can be updated.",
+            t("dealCard.error.sharedMissing"),
           );
         }
         await Promise.all(
@@ -290,15 +308,30 @@ export function AdSalesSaleDetailsDialog({
           });
         } else if (action === "cancel") {
           if (placementId) {
-            await telegramAdSalesApi.cancelPlacement(sale.id, placementId, {});
+            const channelIds = sale.placements.map((item) => item.telegramChannelId);
+            let gotPost = false;
+            try {
+              // The server cancels the placement and leaves its post in Telegram's queue, so one that got a post
+              // while the deal was open is not cancelled. The moment between the two requests is closed by 9862.
+              const fresh = (await telegramAdSalesApi.getSale(sale.id)).placements.find((item) => item.id === placementId);
+              gotPost = Boolean(fresh && hasLinkedPlacementPost(fresh));
+              if (gotPost) throw new Error("The placement has a post");
+              await telegramAdSalesApi.cancelPlacement(sale.id, placementId, {}, true);
+              pushToast(t("dealCard.placement.cancelled"), "success");
+            } catch (error) {
+              await refreshSaleAfterMutation(sale.id, channelIds).catch(() => undefined);
+              throw new Error(gotPost ? t("dealCard.placement.cancelPosted") : apiErrorMessage(error));
+            } finally {
+              void queryClient.invalidateQueries({ queryKey: telegramPostKeys.managedLists(placement.telegramChannelId) });
+            }
           } else {
             await telegramAdSalesApi.cancelSale(sale.id);
           }
         } else if (action === "delete-publications") {
           const operation = startOperation({
             id: `delete-sale-publications-${sale.id}`,
-            title: "Deleting publications",
-            message: "Preparing publication deletion…",
+            title: t("dealCard.publications.title"),
+            message: t("dealCard.publications.preparing"),
           });
           try {
             const result = await telegramAdSalesApi.cancelSalePublications(
@@ -313,7 +346,7 @@ export function AdSalesSaleDetailsDialog({
             );
             if (result.failed) {
               operation.fail({
-                message: `${result.deleted} deleted · ${result.failed} failed`,
+                message: t("dealCard.publications.partial", { deleted: result.deleted, failed: result.failed }),
                 details: result.results
                   .filter((item) => !item.success)
                   .map((item) => item.message)
@@ -321,9 +354,7 @@ export function AdSalesSaleDetailsDialog({
               });
             } else {
               operation.succeed({
-                message: `${result.deleted} publication${
-                  result.deleted === 1 ? "" : "s"
-                } deleted`,
+                message: t(result.deleted === 1 ? "dealCard.publications.doneOne" : "dealCard.publications.doneMany", { count: result.deleted }),
               });
             }
           } catch (error) {
@@ -331,7 +362,7 @@ export function AdSalesSaleDetailsDialog({
               message:
                 error instanceof Error
                   ? error.message
-                  : "Could not delete publications",
+                  : t("dealCard.publications.error"),
             });
             throw error;
           }
@@ -371,7 +402,7 @@ export function AdSalesSaleDetailsDialog({
           id: post.id,
           title:
             post.text?.trim().split("\n").find(Boolean)?.slice(0, 90) ||
-            `Post ${post.telegramMessageId}`,
+            t("dealCard.postFallback", { id: post.telegramMessageId }),
           publishedAt: post.postDate,
         }));
       }}

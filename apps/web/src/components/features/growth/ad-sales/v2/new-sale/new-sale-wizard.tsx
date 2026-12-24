@@ -24,6 +24,7 @@ import { LeadStep, PriceStep } from "./price-step";
 import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
 import { counted } from "./shared";
+import { useClientSearch } from "./use-client-search";
 import { WhenStep } from "./when-step";
 import { WhereStep } from "./where-step";
 import { WhoStep } from "./who-step";
@@ -38,15 +39,17 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const i18n = useI18n(), { t } = i18n;
   const router = useRouter();
   const background = useOptionalBackgroundModal();
-  const sale = useAdSaleModalController(props);
+  const sale = useAdSaleModalController(props, { clientByName: true });
   const [choice, setChoice] = useState<PostChoice | null>(null);
   const [savedDraftId, setSavedDraftId] = useState<string>();
   const [viewingSaved, setViewingSaved] = useState(false);
   const [startAt, setStartAt] = useState<SaleStepId>();
   // Answers given over a preselected slot; what the window fills in itself does not count.
   const [edited, setEdited] = useState(false);
+  const [timePending, setTimePending] = useState(false);
+  const [sending, setSending] = useState(false);
   const onEdit = () => setEdited(true);
-  const originTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
+  const originTouchedRef = useRef(false), sellerTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
@@ -57,12 +60,21 @@ export function NewSaleWizard(props: AdSaleModalProps) {
 
   useEffect(() => {
     if (!open) return;
-    originTouchedRef.current = false;
-    timeTouchedRef.current = Boolean(props.initialScheduledAt);
+    originTouchedRef.current = sellerTouchedRef.current = false;
+    // A day alone still needs a time.
+    timeTouchedRef.current = Boolean(props.initialTime);
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
-  }, [open, props.initialScheduledAt]);
+  }, [open, props.initialScheduledAt, props.initialTime]);
+
+  const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser, frozen: sending });
+  // The seller is the current user until another one, or nobody, is chosen by hand.
+  const { assignedMemberId, setAssignedMemberId } = sale;
+  const currentMemberId = members.data?.find(member => member.isCurrentUser)?.id;
+  useEffect(() => {
+    if (open && currentMemberId && !assignedMemberId && !sellerTouchedRef.current) setAssignedMemberId(currentMemberId);
+  }, [open, currentMemberId, assignedMemberId, setAssignedMemberId]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
   const chooseAccount = (id: string) => { onEdit(); accountManuallySelectedRef.current = true; setAccountId(id); };
@@ -72,16 +84,26 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form, preview: { title: draft.title ?? undefined } }] : [];
   });
   const resume = (form: AdSaleModalDraft) => {
-    originTouchedRef.current = timeTouchedRef.current = true;
+    // A draft keeps every answer it has, "nobody" as the seller too.
+    originTouchedRef.current = timeTouchedRef.current = sellerTouchedRef.current = true;
     setChoice(null);
     setEdited(true);
     setViewingSaved(false);
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
-  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft(); };
+  const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft();
+    originTouchedRef.current = sellerTouchedRef.current = false;
+    timeTouchedRef.current = Boolean(props.initialTime);
+    setAssignedMemberId(currentMemberId ?? "");
+  };
+  // The form's own preview is English and shared with the classic window.
+  const named = (list: typeof sale.pendingDrafts) => list.map(draft => ({ ...draft, preview: { ...draft.preview,
+    title: draft.form.advertiserContact || t("newSale.draftUntitled"),
+    subtitle: draft.form.externalSale ? draft.form.externalChannelOwner || t("newSale.externalChannels")
+      : counted(i18n, "channels", draft.form.selectedChannelIds.length || draft.form.placements.length) } }));
   const drafts: Parameters<typeof StepWindow<AdSaleModalDraft>>[0]["drafts"] = {
-    pendingDrafts: viewingSaved ? [...sale.pendingDrafts, ...stored] : sale.pendingDrafts,
+    pendingDrafts: viewingSaved ? [...named(sale.pendingDrafts), ...stored] : named(sale.pendingDrafts),
     clearCurrentDraft: sale.clearCurrentDraft,
     createNewDraft: restart,
     continueDraft: draft => {
@@ -101,13 +123,16 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   };
   const submit = async () => {
     if (creating.current || isAdSaleCheckoutUncertain()) return false;
-    if (!sale.canSubmit) return { message: t("newSale.notReady") };
     creating.current = true;
     try {
-      if (await sale.submit() && savedDraftId) await props.onDeleteSavedDraft?.(savedDraftId, background?.workspaceId || undefined);
+      // The typed client may still be looked up; the sale goes out with the answer, and then the form stays as sent.
+      const ready = await search.settle();
+      if (!ready.canSubmit) return { message: t("newSale.notReady") };
+      setSending(true);
+      if (await ready.submit() && savedDraftId) await props.onDeleteSavedDraft?.(savedDraftId, background?.workspaceId || undefined);
       // The controller closes the window itself, or leaves the reason in `submissionError`.
       return false;
-    } finally { creating.current = false; }
+    } finally { creating.current = false; setSending(false); }
   };
 
   const initialContact = props.initialAdvertiser ? advertiserContact(props.initialAdvertiser) : "";
@@ -118,17 +143,18 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const busy = background ? background.pending : props.busy;
   const uncertain = isAdSaleCheckoutUncertain();
   const postChoice = choice ?? postChoiceOf(sale);
-  const member = members.data?.find(item => item.id === sale.assignedMemberId)?.user.name;
+  const member = members.data?.find(item => item.id === sale.assignedMemberId);
   const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice: postChoice,
     initialAdvertiser: props.initialAdvertiser, member });
   const step = (id: SaleStepId, content: WindowStep["content"], more: Partial<WindowStep> = {}): WindowStep => ({
     id, content, question: t(`newSale.question.${id}`), review: [{ title: t(`newSale.card.${id}`), rows: summary[id] }], validate: () => problem(id), ...more,
   });
   const steps: WindowStep[] = [
-    step("who", ({ advance }) => <>
+    step("who", <>
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
-      <WhoStep sale={sale} next={advance} onSearch={props.onSearchAdvertisers} originTouchedRef={originTouchedRef} member={member} onEdit={onEdit}
+      <WhoStep sale={sale} search={search} originTouchedRef={originTouchedRef} onEdit={onEdit}
+        onSeller={id => { sellerTouchedRef.current = true; onEdit(); sale.setAssignedMemberId(id); }}
         onPayLeads={() => { close(); router.push(PAY_LEADS_PAGE); }}
         onMutual={workspaceCan(access, "advertising.create") ? () => { close(); router.push(MUTUAL_PAGE); } : undefined} />
     </>),
@@ -139,7 +165,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         skip: Boolean(props.initialChannelId) && sale.effectiveChannelIds.length > 0,
         nextLabel: sale.effectiveChannelIds.length ? t("newSale.nextWith", { channels: counted(i18n, "channels", sale.effectiveChannelIds.length) }) : undefined,
       }),
-      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef} onEdit={onEdit} />),
+      step("when", <WhenStep sale={sale} channels={channels} timezone={timezone} timeTouchedRef={timeTouchedRef}
+        onTimePending={setTimePending} onEdit={onEdit} />, { validate: () => timePending ? t("newSale.slotsLoading") : problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}

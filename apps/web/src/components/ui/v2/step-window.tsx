@@ -69,11 +69,12 @@ type Props<T> = {
 };
 
 export function StepWindow<T>(props: Props<T>) {
+  const ru = useOptionalI18n()?.locale === "ru";
   if (!props.open) return null;
   const { drafts, title, onClose } = props;
   if (drafts?.pendingDrafts.length) return <Modal open={!props.hidden} title={title} onClose={onClose}>
     <div className="[&_button]:min-h-11 [&_button]:min-w-11">
-      <ModalDraftPicker drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft}
+      <ModalDraftPicker ru={ru} drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft}
         onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
     </div>
   </Modal>;
@@ -92,7 +93,9 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   const steps = allSteps.filter(item => !item.later || opened.includes(item.id));
   const [id, setId] = useState<string | null>(startAt ?? steps[0]?.id ?? null);
   const [editing, setEditing] = useState(false);
-  const [error, setError] = useState("");
+  const [failure, setError] = useState("");
+  // An answer refused by its own check: the reason goes away as soon as the answer is right.
+  const [refused, setRefused] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [storing, setStoring] = useState(false);
@@ -102,6 +105,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   const heading = useRef<HTMLHeadingElement>(null);
   const index = id === null ? steps.length : Math.max(0, steps.findIndex(step => step.id === id));
   const step = steps[index];
+  const error = refused ? step?.validate?.() : failure;
   const previousStep = useRef(step?.id);
   const edit = ru ? "Изменить" : "Edit", add = ru ? "Добавить" : "Add";
   const question = step?.question ?? (ru ? "Всё верно?" : "Review");
@@ -112,8 +116,8 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       blockedUntil.current = performance.now() + 350;
     }
     heading.current?.focus({ preventScroll: true });
-    if (!error) heading.current?.parentElement?.scrollTo?.(0, 0);
-  }, [step?.id, error]);
+    if (!failure && !refused) heading.current?.parentElement?.scrollTo?.(0, 0);
+  }, [step?.id, failure, refused]);
 
   /** iOS may deliver a double tap as two clicks: the second must not answer the question that has just appeared. */
   function isEcho() {
@@ -125,6 +129,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
     setId(target?.id ?? null);
     setEditing(fromReview);
     setError("");
+    setRefused(false);
   }
 
   function showProblem(problem: StepProblem) {
@@ -137,7 +142,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
     if (submitting.current) return;
     for (const item of steps) {
       const message = item.validate?.();
-      if (message) return showProblem({ stepId: item.id, message });
+      if (message) { showProblem({ stepId: item.id, message: "" }); return setRefused(true); }
     }
     submitting.current = true;
     setSaving(true);
@@ -148,9 +153,9 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       if (problem) return showProblem(problem);
       drafts?.clearCurrentDraft();
       onClose();
-    } catch (failure) {
-      const reason = isAxiosError(failure) ? apiErrorMessage(failure) : failure instanceof Error ? failure.message : "";
-      setError(reason || (ru ? "Не удалось сохранить. Повторите попытку." : "Could not save. Try again."));
+    } catch (cause) {
+      const reason = isAxiosError(cause) ? apiErrorMessage(cause) : cause instanceof Error ? cause.message : "";
+      setError(reason || (ru ? "Не удалось сохранить. Попробуй ещё раз." : "Could not save. Try again."));
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -158,8 +163,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   }
 
   function next() {
-    const message = step.validate?.();
-    if (message) return setError(message);
+    if (step.validate?.()) return setRefused(true);
     forward();
   }
 
@@ -178,7 +182,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       drafts?.clearCurrentDraft();
       onClose();
     } catch {
-      setDraftError(ru ? "Не удалось сохранить черновик. Повторите попытку." : "Could not save the draft. Try again.");
+      setDraftError(ru ? "Не удалось сохранить черновик. Попробуй ещё раз." : "Could not save the draft. Try again.");
     } finally {
       setStoring(false);
     }

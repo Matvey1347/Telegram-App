@@ -16,6 +16,7 @@ import { AdSalesWorkspaceHero } from "@/components/features/growth/ad-sales/ad-s
 import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-calendar-tab";
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
+import { DealsHeader } from "@/components/features/growth/ad-sales/v2/deals-header";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
@@ -30,6 +31,7 @@ import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads,
 import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
 import { useModalAction } from "@/hooks/use-modal-action";
+import { useDealText } from "@/components/features/growth/use-deal-text";
 import { useAppToast } from "@/providers/toast-provider";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CrmWorkspace } from "./crm/crm-workspace";
@@ -56,7 +58,8 @@ export function AdSalesPage() {
 }
 
 function LegacyAdSalesPage() {
-  const SalesView = useIsV2() ? SalesListV2 : SalesTab;
+  const v2 = useIsV2();
+  const SalesView = v2 ? SalesListV2 : SalesTab;
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = useAppPathname();
   const searchParams = useSearchParams();
@@ -64,6 +67,7 @@ function LegacyAdSalesPage() {
   const requestedSaleId = searchParams.get("saleId")?.trim() || null;
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { t } = useDealText();
   const { pushToast } = useAppToast();
   const saleAction = useModalAction();
   const tab = routeTabFromPathname(pathname);
@@ -584,6 +588,30 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     });
   }
 
+  async function deleteSale(sale: { id: string }) {
+    // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
+    await saleAction.run(
+      async () => {
+        const result = await telegramAdSalesApi.deleteSale(sale.id);
+        if (selectedSaleId === sale.id) setSelectedSaleId(null);
+        reconcileTelegramAdSaleCache(queryClient, {
+          type: "delete",
+          saleId: sale.id,
+        });
+        await invalidateTelegramAdSalesDerivedQueries(queryClient, {
+          availability: true,
+          analytics: true,
+          finance: true,
+          recognition: true,
+          channelSummaries: true,
+          publicationCalendar: true,
+          channelIds: result.channelIds,
+        });
+      },
+      { successMessage: t("dealCard.more.deleted"), rethrow: true },
+    );
+  }
+
   const selectedSale =
     selectedSaleQuery.data?.id === selectedSaleId
       ? selectedSaleQuery.data
@@ -591,7 +619,10 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
   return (
     <>
       <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
-      <PageHeader
+      {v2 ? <DealsHeader onCreate={tab === "sales" ? undefined : () => {
+        setAdSaleSeedSlot(null);
+        setAdSaleModalOpen(true);
+      }} /> : <PageHeader
         title="Selling"
         subtitle="See every available and booked advertising slot across your Telegram channels."
         action={
@@ -608,7 +639,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
             </Button>
           </div>
         }
-      />
+      />}
 
       <CrmNavigation />
       {tab === "calendar" ? (
@@ -651,7 +682,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         />
       ) : null}
 
-      {tab === "sales" ? <AdSalesKindStats /> : null}
+      {tab === "sales" ? <div className={v2 ? "mb-4 empty:hidden" : "contents"}><AdSalesKindStats /></div> : null}
       {tab === "sales" ? (
         <SalesView
           sales={filteredSales}
@@ -676,29 +707,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
             setAdSaleSeedSlot(null);
             setAdSaleModalOpen(true);
           }}
-          onDeleteSale={async (sale) => {
-            // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
-            await saleAction.run(
-              async () => {
-                const result = await telegramAdSalesApi.deleteSale(sale.id);
-                if (selectedSaleId === sale.id) setSelectedSaleId(null);
-                reconcileTelegramAdSaleCache(queryClient, {
-                  type: "delete",
-                  saleId: sale.id,
-                });
-                await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-                  availability: true,
-                  analytics: true,
-                  finance: true,
-                  recognition: true,
-                  channelSummaries: true,
-                  publicationCalendar: true,
-                  channelIds: result.channelIds,
-                });
-              },
-              { successMessage: "Deal deleted.", rethrow: true },
-            );
-          }}
+          onDeleteSale={deleteSale}
         />
       ) : null}
       {payLeadsOpen ? (
@@ -741,6 +750,8 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         setPostText={setPostText}
         setPostImages={setPostImages}
         refreshSaleAfterMutation={refreshSaleAfterMutation}
+        onPayLeads={() => setPayLeadsOpen(true)}
+        onDeleteSale={deleteSale}
       />
       <AdSalesPostLinkDialogs
         pastSlotAssignment={pastSlotAssignment}

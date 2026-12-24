@@ -29,6 +29,7 @@ import {
 } from "./ad-sale-modal-session";
 import { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { isValidTelegramUsernameInput } from "./ad-sale-client-field";
+import { isAdSaleClientName } from "./ad-sale-client-name";
 import { useAdSalePlacementLoaders } from "./use-ad-sale-placement-loaders";
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
 import { resolvePaymentTime } from "./payment-time";
@@ -39,7 +40,8 @@ function channelKey(channelId: string, date: string) {
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
-export function useAdSaleModalController(options: AdSaleModalProps) {
+/** `clientByName`: a new client may be typed by name, phone or email, not only by @username. */
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -50,7 +52,12 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   const [postMode, setPostMode] = useState<"shared" | "individual" | "none">(
     "shared",
   );
-  const [placements, setPlacements] = useState<SalePlacementDraft[]>([]);
+  const [storedPlacements, setPlacements] = useState<SalePlacementDraft[]>([]);
+  // A date and time are typed and shown in the workspace zone, also in a draft saved before the workspace changed it.
+  const placements = useMemo(
+    () => storedPlacements.map((item) => item.timezone === workspaceTimezone ? item : { ...item, timezone: workspaceTimezone }),
+    [storedPlacements, workspaceTimezone],
+  );
   const placementAmount = useMemo(
     () => sumMoneyAmounts(placements.map((placement) => placement.agreedPrice)),
     [placements],
@@ -319,7 +326,8 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     ) &&
     (Boolean(selectedAdvertiserId) ||
       !advertiserContact.trim() ||
-      isValidTelegramUsernameInput(advertiserContact)) &&
+      isValidTelegramUsernameInput(advertiserContact) ||
+      (clientByName && (isAdSaleClientName(advertiserContact) || isExternalAdSaleClientContact(advertiserContact)))) &&
     (financeSkipped ||
       !networkPricing.allocation ||
       Math.round(paymentAmount * 100) ===
@@ -353,7 +361,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
           normalizedContact.startsWith("@") && !advertiserTelegram.trim()
             ? normalizedContact
             : advertiserTelegram.trim() || undefined,
-        advertiserContact: normalizedContact || undefined,
+        advertiserContact: clientByName && !selectedAdvertiserId && isAdSaleClientName(normalizedContact) ? undefined : normalizedContact || undefined,
         ...(leads ? { dealKind: "LEADS" as const } : {}),
         ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
         origin: leads ? undefined : saleOrigin,

@@ -45,6 +45,9 @@ export const telegramAdSalesKeys = {
   detailRoot: () => ["telegram-ad-sale"] as const,
   detail: (saleId: string, displayCurrency?: string) =>
     [...telegramAdSalesKeys.detailRoot(), saleId, ...(displayCurrency ? [displayCurrency] : [])] as const,
+  /** The clients offered first when a deal is sold or edited. */
+  recentBuyers: () => ["telegram-ad-sales", "recent-buyers"] as const,
+  clientSearch: (query: string) => ["telegram-ad-sales", "deal-clients", query] as const,
   crmRoot: () => ["telegram-ad-sales", "crm"] as const,
   crmAdvertisersRoot: () =>
     [...telegramAdSalesKeys.crmRoot(), "advertisers"] as const,

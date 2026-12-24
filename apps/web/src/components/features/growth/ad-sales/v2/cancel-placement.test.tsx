@@ -1,0 +1,49 @@
+import { render } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TelegramAdSale } from "@telegram-system/shared";
+import { telegramAdSalesApi, telegramChannelsApi } from "@/lib/api";
+import { ToastProvider } from "@/providers/toast-provider";
+import { AdSalesSaleDetailsDialog } from "../ad-sales-sale-details-dialog";
+import type { SaleDetailsModal } from "../ad-sales-sale-details-modal";
+
+let act: React.ComponentProps<typeof SaleDetailsModal>["onAction"];
+vi.mock("../ad-sales-sale-details-modal", () => ({ SaleDetailsModal: ({ onAction }: { onAction: typeof act }) => { act = onAction; return null; } }));
+
+const sale = { id: "sale", placements: [{ id: "p", telegramChannelId: "c", managedPostId: null }] } as unknown as TelegramAdSale;
+const refresh = vi.fn(async () => undefined);
+beforeEach(() => {
+  refresh.mockClear(); vi.restoreAllMocks();
+  vi.spyOn(telegramChannelsApi, "deleteManagedPost").mockResolvedValue({} as never);
+  vi.spyOn(telegramAdSalesApi, "getSale").mockResolvedValue(sale);
+  vi.spyOn(telegramAdSalesApi, "cancelPlacement").mockResolvedValue({} as never);
+  const noop = vi.fn();
+  render(<ToastProvider><AdSalesSaleDetailsDialog selectedSale={sale} selectedSaleId="sale" setSelectedSaleId={noop} accounts={[]} channels={[]} productsByChannelId={{}}
+    settings={undefined} rates={undefined} queryClient={new QueryClient()} setPostEditorPlacement={noop} setPostTitle={noop} setPostText={noop} setPostImages={noop}
+    refreshSaleAfterMutation={refresh} /></ToastProvider>);
+});
+
+describe("cancelling one placement", () => {
+  it("reads the placement again and does not cancel one that got a post meanwhile", async () => {
+    vi.mocked(telegramAdSalesApi.getSale).mockResolvedValueOnce({ ...sale, placements: [{ ...sale.placements[0], managedPostId: "post" }] });
+    await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow(/has a post/);
+    vi.mocked(telegramAdSalesApi.getSale).mockRejectedValueOnce(new Error("offline"));
+    await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow();
+    expect(telegramAdSalesApi.cancelPlacement).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels a placement without a post and touches no post", async () => {
+    await act(sale, "cancel", sale.placements[0]);
+    expect(telegramAdSalesApi.cancelPlacement).toHaveBeenCalledExactlyOnceWith("sale", "p", {}, true);
+    expect(telegramChannelsApi.deleteManagedPost).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("says why the server refuses a paid placement", async () => {
+    vi.mocked(telegramAdSalesApi.cancelPlacement).mockRejectedValueOnce(new Error("Paid placement cannot be cancelled"));
+    await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow();
+    expect(telegramChannelsApi.deleteManagedPost).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+});

@@ -5,11 +5,13 @@ import feedback from "./common-feedback";
 import money from "./money";
 import navigation from "./common-navigation";
 import agents from "./agents";
+import dealCard from "./deal-card";
 import newSale from "./new-sale";
 
 const common = {
   ...agents,
   ...newSale,
+  ...dealCard,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
