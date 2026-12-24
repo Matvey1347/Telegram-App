@@ -13,8 +13,17 @@ describe('TelegramAiPostingImageService', () => {
   const sources = { downloadImage: jest.fn(), searchOpenImages: jest.fn() };
   const media = { persistImageBytes: jest.fn() };
   const gateway = { execute: jest.fn() };
+  // The mandatory defect inspection has its own mock, so the other scenarios keep counting only their own calls.
+  const inspector = jest.fn();
+  const inspection = (reply: string) => ({
+    operation: { operationId: 'defect-operation-1', category: 'TELEGRAM_POSTING_REVIEW', model: 'vision-model', status: 'SUCCEEDED', actualCost: '0.004', pricingStatus: 'PRICED', inputTokens: null, outputTokens: null },
+    result: { reply },
+  });
+  /** Operations of the scenario itself; the inspection is asserted in its own block. */
+  const scenario = <T extends { operationId: string }>(operations: T[] | undefined) =>
+    operations?.filter(({ operationId }) => operationId !== 'defect-operation-1');
   const service = new TelegramAiPostingImageService(
-    gateway as never,
+    { execute: (request: { imageDefectReview?: boolean }) => request.imageDefectReview ? inspector(request) : gateway.execute(request) } as never,
     sources as never,
     media as never,
   );
@@ -59,6 +68,7 @@ describe('TelegramAiPostingImageService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    inspector.mockReset().mockResolvedValue(inspection('{"defects":[]}'));
     imageBytes = await sharp({
       create: { width: 400, height: 400, channels: 3, background: '#123456' },
     })
@@ -132,7 +142,7 @@ describe('TelegramAiPostingImageService', () => {
     expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
     expect(gateway.execute).toHaveBeenCalledTimes(4);
     expect(gateway.execute.mock.calls[2][0].input).toContain('no foreground people');
-    expect(result.searchOperations?.map(({ mediaStep }) => mediaStep)).toEqual([
+    expect(scenario(result.searchOperations)?.map(({ mediaStep }) => mediaStep)).toEqual([
       'GENERATE', 'GENERATION_REVIEW', 'GENERATION_REVIEW',
     ]);
   });
@@ -179,7 +189,7 @@ describe('TelegramAiPostingImageService', () => {
       postcard: { profile: 'daily', wish: 'Мирного вечора!', ordinal: 1 },
     });
     expect(result.readiness).toBe('READY');
-    expect(result.searchOperations).toHaveLength(2);
+    expect(scenario(result.searchOperations)).toHaveLength(2);
     expect(gateway.execute.mock.calls.map(([input]) => input.category)).toEqual([
       'TELEGRAM_POSTING_IMAGE', 'TELEGRAM_POSTING_REVIEW', 'TELEGRAM_POSTING_REVIEW',
     ]);
@@ -323,7 +333,7 @@ describe('TelegramAiPostingImageService', () => {
     expect(result.image?.sourceId).toBe('wikimedia-commons');
     expect(result.mediaSearch?.rounds.map((round) => round.outcome)).toEqual(['NO_MATCH', 'SELECTED']);
     expect(result.mediaSearch?.rounds[0].observation).toBe('Does not show the subject');
-    expect(result.searchOperations?.map((op) => [op.attempt, op.actualCost])).toEqual([[1, '0.001'], [2, '0.002']]);
+    expect(scenario(result.searchOperations)?.map((op) => [op.attempt, op.actualCost])).toEqual([[1, '0.001'], [2, '0.002']]);
     expect(gateway.execute.mock.calls.map(([call]) => call.category)).toEqual([
       'TELEGRAM_POSTING_REVIEW', 'TELEGRAM_POSTING_REVIEW',
     ]);
@@ -378,7 +388,7 @@ describe('TelegramAiPostingImageService', () => {
       expect.stringContaining('bedside reading lamp'), expect.stringContaining('evening book nightstand'),
     ]);
     expect(result.mediaSearch?.rounds.map(({ outcome }) => outcome)).toEqual(['NO_RESULTS', 'NO_RESULTS', 'SELECTED']);
-    expect(result.searchOperations?.map(({ mediaStep, actualCost }) => [mediaStep, actualCost]))
+    expect(scenario(result.searchOperations)?.map(({ mediaStep, actualCost }) => [mediaStep, actualCost]))
       .toEqual([['WEB_SEARCH', '0.01'], ['WEB_SEARCH', '0.01']]);
   });
 
@@ -492,7 +502,7 @@ describe('TelegramAiPostingImageService', () => {
       searchQuery: 'woman walking evening street film photography',
     });
 
-    expect(result).toMatchObject({ image: { sourceId: 'openverse' }, searchOperations: [expect.objectContaining({ category: 'TELEGRAM_POSTING_REVIEW', mediaStep: 'SEARCH_REVIEW' })] });
+    expect(result).toMatchObject({ image: { sourceId: 'openverse' }, searchOperations: [expect.objectContaining({ category: 'TELEGRAM_POSTING_REVIEW', mediaStep: 'SEARCH_REVIEW' }), ...(result.image?.sourceId === 'openverse' ? [expect.objectContaining({ operationId: 'defect-operation-1', mediaStep: 'SEARCH_REVIEW' })] : [expect.anything()])] });
     expect(sources.searchOpenImages).toHaveBeenCalledWith('woman walking evening street film photography', 1);
     expect(gateway.execute).toHaveBeenCalledTimes(1);
     expect(gateway.execute).toHaveBeenCalledWith(expect.objectContaining({
@@ -514,7 +524,7 @@ describe('TelegramAiPostingImageService', () => {
     const result = await service.resolve({ ...request('hybrid'), referenceImage, preferencePurpose: 'BOTH' });
     expect(result).toMatchObject({
       image: { sourceId: 'openai-image-generation' },
-      searchOperations: [expect.objectContaining({ category: 'TELEGRAM_POSTING_REVIEW', mediaStep: 'SEARCH_REVIEW' })],
+      searchOperations: [expect.objectContaining({ category: 'TELEGRAM_POSTING_REVIEW', mediaStep: 'SEARCH_REVIEW' }), ...(result.image?.sourceId === 'openverse' ? [expect.objectContaining({ operationId: 'defect-operation-1', mediaStep: 'SEARCH_REVIEW' })] : [expect.anything()])],
       operation: { category: 'TELEGRAM_POSTING_IMAGE' },
     });
     expect(gateway.execute).toHaveBeenNthCalledWith(2, expect.objectContaining({
@@ -960,7 +970,7 @@ describe('TelegramAiPostingImageService', () => {
     });
 
     expect(result.readiness).toBe('READY');
-    expect(result.searchOperations?.map(({ mediaStep }) => mediaStep)).toEqual(['WEB_SEARCH']);
+    expect(scenario(result.searchOperations)?.map(({ mediaStep }) => mediaStep)).toEqual(['WEB_SEARCH']);
     expect(gateway.execute).toHaveBeenCalledTimes(2);
   });
 
@@ -1007,6 +1017,60 @@ describe('TelegramAiPostingImageService', () => {
       readiness: 'FAILED',
       failureCode: 'AI_POSTING_IMAGE_STORAGE_FAILED',
       operation: { actualCost: '0.025' },
+    });
+  });
+
+  describe('defect inspection', () => {
+    const threeHands = '{"defects":["The man has three hands"]}';
+
+    it.each(['MANUAL', 'AUTOMATIC'] as const)(
+      'generates once more in %s mode after a picture with three hands, without any visual direction',
+      async (mode) => {
+        const fresh = await sharp({ create: { width: 480, height: 480, channels: 3, background: '#bb5522' } }).png().toBuffer();
+        gateway.execute
+          .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+          .mockResolvedValueOnce(aiResponse(fresh.toString('base64')));
+        inspector.mockResolvedValueOnce(inspection(threeHands));
+
+        const result = await service.resolve({ ...request('ai'), mode });
+
+        expect(result.readiness).toBe('READY');
+        expect(inspector).toHaveBeenCalledTimes(2);
+        expect(inspector.mock.calls[0][0]).toMatchObject({ category: 'TELEGRAM_POSTING_REVIEW', image: { mime: 'image/jpeg' } });
+        expect(gateway.execute.mock.calls[1][0].input).toContain('The man has three hands');
+        expect(result.searchOperations).toHaveLength(3);
+      },
+    );
+
+    it('never stores a picture that stays defective', async () => {
+      inspector.mockResolvedValue(inspection(threeHands));
+
+      const result = await service.resolve(request('ai'));
+
+      expect(result).toMatchObject({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID' });
+      expect(media.persistImageBytes).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an unreadable answer', () => Promise.resolve(inspection('looks fine'))],
+      ['a failed call', () => Promise.reject(new ServiceUnavailableException('AI_DISABLED'))],
+    ])('never stores a picture after %s', async (_name, answer) => {
+      inspector.mockImplementation(answer);
+
+      const result = await service.resolve(request('ai'));
+
+      expect(result).toMatchObject({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED' });
+      expect(media.persistImageBytes).not.toHaveBeenCalled();
+    });
+
+    it('rejects a downloaded picture with defects too', async () => {
+      sources.searchOpenImages.mockResolvedValue([{ url: 'https://example.org/slop.png', sourceId: 'openverse', sourceType: 'image-search' }]);
+      inspector.mockResolvedValue(inspection(threeHands));
+
+      const result = await service.resolve(request('found'));
+
+      expect(result).toMatchObject({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID' });
+      expect(media.persistImageBytes).not.toHaveBeenCalled();
     });
   });
 });

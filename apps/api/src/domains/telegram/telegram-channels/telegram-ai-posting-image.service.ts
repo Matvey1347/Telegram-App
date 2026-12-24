@@ -33,6 +33,11 @@ import {
   type TelegramAiPostingReferences,
   createTelegramAiPostingSearchReviewSheet,
 } from './telegram-ai-posting-image-reference';
+import {
+  parseTelegramAiPostingDefects,
+  telegramAiPostingDefectImage,
+  telegramAiPostingDefectInstruction,
+} from './telegram-ai-posting-image-defects';
 
 import { claimTelegramAiPostingImage, hasTelegramAiPostingImage, telegramAiPostingImageIdentity, telegramAiPostingImageUrlKey } from './telegram-ai-posting-image-identity';
 
@@ -62,6 +67,8 @@ type ImageResolution = {
   searchOperations?: ImageOperation[];
   mediaSearch?: TelegramAiPostingImageSearch;
   costUnknown?: boolean;
+  /** What the defect inspection found; a new picture is then generated once, also in AUTOMATIC mode. */
+  defects?: string[];
 };
 
 type ImageRequest = {
@@ -277,13 +284,17 @@ export class TelegramAiPostingImageService {
       !searched?.referenceDirection && referenceImage && input.generationDescription))
       ? await this.reviewImageOptions(input, [], referenceImage, reference.grid, input.aiPosting?.attempt ?? 1)
       : undefined;
+    const found = searched?.selected
+      ? await this.inspectDefects(input, searched.selected.bytes, input.aiPosting?.attempt ?? 1, 'SEARCH_REVIEW')
+      : undefined;
     const search = {
       ...referenceReview, ...searched,
+      ...(found && !found.passed ? { selected: undefined, failureCode: found.failureCode, costUnknown: found.costUnknown } : {}),
       referenceDirection: searched?.referenceDirection ?? referenceReview?.referenceDirection,
       referenceIndex: searched?.referenceIndex ?? referenceReview?.referenceIndex,
     };
     const searchDetails = {
-      searchOperations: [...(searched?.operations ?? []), ...(referenceReview?.operation ? [referenceReview.operation] : [])],
+      searchOperations: [...(searched?.operations ?? []), ...(referenceReview?.operation ? [referenceReview.operation] : []), ...(found?.operation ? [found.operation] : [])],
       ...(searched?.mediaSearch ? { mediaSearch: searched.mediaSearch } : {}),
     };
     if (search.failureCode) {
@@ -331,7 +342,7 @@ export class TelegramAiPostingImageService {
     const generated = await this.generateImage(generationInput, used, input.postcard ? null : anchor || generationReference, avatar, Boolean(anchor));
     // A rejected embedded greeting always falls back to the overlay, also in AUTOMATIC mode.
     const overlayFallback = generated.failureCode === 'AI_POSTING_IMAGE_QUALITY_INVALID' && usesEmbeddedPostcardGreeting(input.postcard);
-    if ((input.mode === 'AUTOMATIC' && !overlayFallback) || !['AI_POSTING_IMAGE_DUPLICATE', 'AI_POSTING_IMAGE_OUTPUT_INVALID', 'AI_POSTING_IMAGE_QUALITY_INVALID'].includes(generated.failureCode ?? '')) {
+    if ((input.mode === 'AUTOMATIC' && !overlayFallback && !generated.defects) || !['AI_POSTING_IMAGE_DUPLICATE', 'AI_POSTING_IMAGE_OUTPUT_INVALID', 'AI_POSTING_IMAGE_QUALITY_INVALID'].includes(generated.failureCode ?? '')) {
       return { ...generated, ...searchDetails, searchOperations: [...searchDetails.searchOperations, ...(generated.searchOperations ?? [])] };
     }
     const retry = await this.generateImage({
@@ -339,7 +350,7 @@ export class TelegramAiPostingImageService {
       ...(overlayFallback && input.postcard
         ? { postcard: { ...input.postcard, letteringMode: 'overlay' } }
         : {}),
-      prompt: `${generationInput.prompt ?? ''} Use a visibly different composition, point of view and lighting.${input.postcard ? ' Simplify the background and preserve the quiet area for lettering. Show one clear subject.' : ''}`,
+      prompt: `${generationInput.prompt ?? ''}${generated.defects ? ` The previous picture was rejected for these defects: ${generated.defects.join('; ').slice(0, 300)}. Show fewer hands and simpler poses.` : ''} Use a visibly different composition, point of view and lighting.${input.postcard ? ' Simplify the background and preserve the quiet area for lettering. Show one clear subject.' : ''}`,
       aiPosting: generationInput.aiPosting && { ...generationInput.aiPosting, attempt: (generationInput.aiPosting.attempt ?? 1) + 1 },
     }, used, null, avatar);
     return {
@@ -673,6 +684,10 @@ export class TelegramAiPostingImageService {
     const searchOperations = [firstReview?.operation, repeatReview?.operation].filter((item): item is ImageOperation => Boolean(item));
     if (reviewed && !reviewed.selected)
       return { image: null, readiness: 'FAILED', failureCode: reviewed.failureCode ?? (reviewed.reviewUnavailable ? 'AI_POSTING_IMAGE_PROVIDER_FAILED' : 'AI_POSTING_IMAGE_QUALITY_INVALID'), operation, searchOperations, costUnknown: reviewed.costUnknown };
+    const inspection = await this.inspectDefects(input, bytes, attempt);
+    if (inspection.operation) searchOperations.push(inspection.operation);
+    if (!inspection.passed)
+      return { image: null, readiness: 'FAILED', failureCode: inspection.failureCode, operation, searchOperations, costUnknown: inspection.costUnknown, defects: inspection.defects };
     await input.assertActive?.();
     if (!claimTelegramAiPostingImage(input.mediaRunState?.imageClaims, identity))
       return { image: null, readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_DUPLICATE', operation, searchOperations };
@@ -685,6 +700,47 @@ export class TelegramAiPostingImageService {
       }),
       operation, searchOperations,
     };
+  }
+
+  /** Mandatory for every picture: one that could not be checked is never used. */
+  private async inspectDefects(input: ImageRequest, bytes: Buffer, attempt: number, step: TelegramAiPostingMediaStep = 'GENERATION_REVIEW'): Promise<{
+    passed: boolean;
+    failureCode?: string;
+    defects?: string[];
+    operation?: ImageOperation;
+    costUnknown?: boolean;
+  }> {
+    if (!input.aiPosting) return { passed: true };
+    await input.assertActive?.();
+    const unchecked = { passed: false, failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED' };
+    try {
+      const response = await (input.execute ?? this.gateway.execute.bind(this.gateway))({
+        userId: input.userId,
+        workspaceId: input.workspaceId,
+        category: 'TELEGRAM_POSTING_REVIEW',
+        operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
+        mode: input.mode ?? 'MANUAL',
+        businessObjectId: input.channelId,
+        aiPosting: { ...input.aiPosting, attempt },
+        image: { mime: 'image/jpeg', data: await telegramAiPostingDefectImage(bytes) },
+        imageDefectReview: true,
+        input: telegramAiPostingDefectInstruction,
+      });
+      const operation = imageOperation(response, attempt, step);
+      const result = response.result as { reply?: unknown } | null;
+      const defects = parseTelegramAiPostingDefects(result?.reply);
+      if (!defects) return { ...unchecked, operation };
+      return defects.length
+        ? { passed: false, failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID', defects, operation }
+        : { passed: true, operation };
+    } catch (error) {
+      if (error instanceof TelegramAiPostingRunStopped) throw error;
+      const code = imageGatewayErrorCode(error);
+      if (code === 'AI_SETTLEMENT_UNCERTAIN') return { ...unchecked, costUnknown: true };
+      return ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED'].includes(code)
+        ? { passed: false, failureCode: code }
+        : unchecked;
+    }
   }
 
   private qualityAccepted(width?: number, height?: number) {
