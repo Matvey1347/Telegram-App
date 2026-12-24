@@ -44,7 +44,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
   const {
     open, onClose, accounts, channels, networks,
     productsByChannelId: providedProductsByChannelId,
-    defaultCurrency, workspaceTimezone,
+    defaultCurrency, workspaceTimezone, initialTime,
     onLoadPublishedPosts, onRequestQuotePreview, onSubmit,
   } = options;
   const [postMode, setPostMode] = useState<"shared" | "individual" | "none">(
@@ -198,7 +198,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
       const inheritedTime =
         current.length && current.every((item) => item.time === current[0].time)
           ? current[0].time
-          : "12:00";
+          : (initialTime ?? "12:00");
       const sharedDraft =
         postMode === "shared"
           ? current.find((placement) => placement.managedPostDraft)
@@ -257,6 +257,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     setPlacements,
     postMode,
     workspaceTimezone,
+    initialTime,
   ]);
 
   const { loadPublishedPosts } = useAdSalePlacementLoaders({

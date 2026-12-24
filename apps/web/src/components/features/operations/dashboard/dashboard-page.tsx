@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { DashboardComparisonPeriod, DashboardRequestPrice } from "@telegram-system/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Megaphone, WalletCards } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -16,13 +16,11 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import {
-  getDashboardComparison,
   setDashboardRequestPrice,
   type DashboardSummary,
 } from "@/lib/api";
 import type { DisplayMoney } from "@telegram-system/shared";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
-import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { dashboardKeys } from "@/lib/query-keys";
 import { DashboardBotConversion } from "./dashboard-bot-conversion";
@@ -31,7 +29,7 @@ import { DashboardComparison } from "./dashboard-comparison";
 import { DashboardChannelRating } from "./dashboard-channel-rating";
 import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
-import { type DashboardPeriodState, useDashboardPeriod, useDashboardSummary } from "./use-dashboard-summary";
+import { type DashboardPeriodState, useDashboardComparison, useDashboardPeriod, useDashboardSummary } from "./use-dashboard-summary";
 import { AnalyticsV2 } from "./v2/analytics-v2";
 import { TodayV2 } from "./v2/today-v2";
 
@@ -40,7 +38,7 @@ export function DashboardPage() {
   return <AppShell>{v2 ? <TodayV2 /> : <DashboardPageContent />}</AppShell>;
 }
 
-/** In v2 everything the classic dashboard shows lives here; classic opens the same dashboard. */
+/** In v2 the classic blocks open from "⋯" as the detailed view; classic opens the same dashboard. */
 export function AnalyticsPage() {
   const v2 = useIsV2();
   return (
@@ -104,18 +102,11 @@ function DashboardPageContent() {
 }
 
 function DashboardBlocks({ range }: { range: DashboardPeriodState }) {
-  const { period, valid } = range;
+  const { period } = range;
   const queryClient = useQueryClient();
-  const displayCurrency = useFinanceValuationCurrency();
   const ru = useOptionalI18n()?.locale === "ru";
   const summary = useDashboardSummary(range);
-  const comparison = useQuery({
-    queryKey: dashboardKeys.comparison(period.dateFrom, period.dateTo, displayCurrency),
-    queryFn: () => getDashboardComparison(displayCurrency ? { ...period, displayCurrency } : period),
-    enabled: valid,
-    placeholderData: () => undefined,
-    staleTime: 15 * 60_000,
-  });
+  const comparison = useDashboardComparison(range);
   const savePrice = async (price: DashboardRequestPrice) => {
     const workspace = localStorage.getItem("selected-workspace-id");
     const saved = await setDashboardRequestPrice(price);
