@@ -43,7 +43,7 @@ it('values channel sale metrics at their source dates and keeps missing currenci
     paidRevenue: [{ amount: '1680', currency: 'UAH' }],
     actualCpm: [missing, { amount: '4000', currency: 'UAH' }],
     underpricing: [{ amount: '800', currency: 'UAH' }],
-    outstanding: [missing, { amount: '2400', currency: 'UAH' }],
+    outstanding: [missing],
   });
   expect(result.recentSales).toEqual([
     { placementId: 'usd', displayAgreedPrice: { amount: '4000', currency: 'UAH' } },

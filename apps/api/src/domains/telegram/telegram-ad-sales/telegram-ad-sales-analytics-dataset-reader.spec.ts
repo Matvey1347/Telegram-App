@@ -381,7 +381,7 @@ describe('buildAdSalesAnalyticsSummary previous revenue', () => {
       revenuePreviousMonth: '100',
       monthOverMonthChangePercent: 100,
       paidRevenue: '100',
-      accountsReceivable: '100',
+      accountsReceivable: '0',
     });
   });
 });

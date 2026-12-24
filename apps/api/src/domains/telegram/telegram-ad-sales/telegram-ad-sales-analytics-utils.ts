@@ -3,6 +3,7 @@ import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
 import { TelegramAdAnalyticsQueryDto } from './dto';
 import { decimal, exactSum } from './domain/decimal';
 import { zonedDateTimeToUtc } from './domain/timezone';
+import { settleSale } from './domain/sale-settlement';
 
 export function resolveAdSalesAnalyticsRange(
   query?: TelegramAdAnalyticsQueryDto,
@@ -137,6 +138,7 @@ export function outstandingAdSalesPlacement(placement: {
   paymentAllocations?: PaidAllocation[];
   status?: string;
   publishedAt?: Date | null;
+  sale?: { dealKind?: string | null } | null;
 }) {
   if (
     !placement.publishedAt &&
@@ -144,8 +146,11 @@ export function outstandingAdSalesPlacement(placement: {
   )
     return decimal(0);
   const allocated = sumAdSalesPaidAllocations([placement]);
-  const outstanding = decimal(placement.agreedPrice).sub(allocated);
-  return outstanding.gt(0) ? outstanding : decimal(0);
+  return settleSale({
+    dealKind: placement.sale?.dealKind,
+    paid: allocated,
+    agreed: decimal(placement.agreedPrice),
+  }).outstanding;
 }
 
 export function sumAdSalesPaidAllocations(

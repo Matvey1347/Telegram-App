@@ -1,5 +1,6 @@
 import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
 import type {
   ActiveDealTotals,
   PaymentSummaryRow,
@@ -8,9 +9,10 @@ import type {
 export async function loadCrmActiveDealTotals(
   prisma: PrismaService,
   workspaceId: string,
-  dealIds: string[],
+  deals: Array<{ id: string; dealKind: string }>,
 ) {
-  if (!dealIds.length) return new Map<string, ActiveDealTotals>();
+  if (!deals.length) return new Map<string, ActiveDealTotals>();
+  const dealIds = deals.map(({ id }) => id);
   const [placements, payments] = await Promise.all([
     prisma.telegramAdSalePlacement.groupBy({
       by: ['telegramAdSaleId'],
@@ -40,7 +42,7 @@ export async function loadCrmActiveDealTotals(
     ]),
   );
   return new Map(
-    dealIds.map((dealId) => {
+    deals.map(({ id: dealId, dealKind }) => {
       const agreed = agreedByDeal.get(dealId) ?? new Prisma.Decimal(0);
       const paid = paidByDeal.get(dealId) ?? new Prisma.Decimal(0);
       return [
@@ -48,7 +50,7 @@ export async function loadCrmActiveDealTotals(
         {
           agreedAmount: agreed.toString(),
           paidAmount: paid.toString(),
-          paymentStatus: paymentStatus(paid, agreed),
+          paymentStatus: settleSale({ dealKind, paid, agreed }).status,
         },
       ];
     }),
@@ -65,10 +67,14 @@ export function loadCrmContactPaymentSummary(
         sale."settlementCurrency" AS currency,
         SUM(COALESCE(placement_totals.agreed, 0)) AS "agreedAmount",
         SUM(COALESCE(payment_totals.paid, 0)) AS "paidAmount",
-        SUM(GREATEST(
-          COALESCE(placement_totals.agreed, 0) - COALESCE(payment_totals.paid, 0),
-          0
-        )) AS "outstandingAmount"
+        -- The rule of settleSale: one payment settles every deal but one paid per request.
+        SUM(CASE
+          WHEN COALESCE(payment_totals.paid, 0) > 0 AND sale."dealKind"::text <> 'LEADS' THEN 0
+          ELSE GREATEST(
+            ROUND(COALESCE(placement_totals.agreed, 0), 2) - ROUND(COALESCE(payment_totals.paid, 0), 2),
+            0
+          )
+        END) AS "outstandingAmount"
       FROM "TelegramAdSale" sale
       LEFT JOIN LATERAL (
         SELECT SUM(placement."agreedPrice") AS agreed
@@ -86,14 +92,4 @@ export function loadCrmContactPaymentSummary(
       GROUP BY sale."settlementCurrency"
       ORDER BY sale."settlementCurrency" ASC
     `);
-}
-
-function paymentStatus(
-  paid: Prisma.Decimal,
-  agreed: Prisma.Decimal,
-): ActiveDealTotals['paymentStatus'] {
-  if (paid.eq(0)) return 'UNPAID';
-  if (paid.lt(agreed)) return 'PARTIALLY_PAID';
-  if (paid.eq(agreed)) return 'PAID';
-  return 'OVERPAID';
 }
