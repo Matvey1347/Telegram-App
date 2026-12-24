@@ -66,6 +66,7 @@ export function TelegramPostCalendarGrid({ model }: { model: Model }) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-label={t("common.previousMonth")}
             onClick={() =>
               setCalendarMonth((current) => addMonths(current, -1))
             }
@@ -86,6 +87,7 @@ export function TelegramPostCalendarGrid({ model }: { model: Model }) {
           </button>
           <button
             type="button"
+            aria-label={t("common.nextMonth")}
             onClick={() => setCalendarMonth((current) => addMonths(current, 1))}
             className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-800 bg-neutral-950 text-neutral-300 transition hover:border-neutral-700 hover:bg-neutral-900 hover:text-white"
           >
