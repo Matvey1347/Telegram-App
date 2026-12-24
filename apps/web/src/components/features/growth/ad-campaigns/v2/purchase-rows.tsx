@@ -62,6 +62,7 @@ export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete
                 amount={<>
                   <div>{price == null ? "—" : formatMoney(price, currency, mode)}</div>
                   <div className="text-[13px] font-normal text-neutral-500">{formatMoney(money?.spend ?? numbers.cost, currency, mode)}</div>
+                  {money?.rateUnavailable ? <div className="text-[13px] font-normal text-neutral-500">{t("Exchange rate unavailable")}</div> : null}
                 </>}
                 status={<StatusPill value={t(pill.label)} tone={pill.tone} />}
               />

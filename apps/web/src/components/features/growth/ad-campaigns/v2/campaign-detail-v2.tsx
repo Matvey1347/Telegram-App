@@ -53,6 +53,7 @@ export function CampaignDetailV2({ id }: { id: string }) {
         <p className="text-[13px] text-neutral-500">Price per subscriber</p>
         <p className="text-[36px] font-bold tabular-nums">{price == null ? "—" : formatMoney(price, currency)}</p>
         <p className="text-[15px]">Spent {formatMoney(money?.spend ?? numbers.cost, currency)}</p>
+        {money?.rateUnavailable ? <p className="text-[13px] text-neutral-500">{t("Exchange rate unavailable")}</p> : null}
         <div className="mt-2 flex flex-wrap gap-2">
           <StatusPill value={t(pill.label)} tone={pill.tone} />
           {campaign.overallStatus ? <StatusPill value={campaign.overallStatus} /> : null}
