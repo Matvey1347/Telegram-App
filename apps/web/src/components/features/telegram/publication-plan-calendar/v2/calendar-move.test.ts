@@ -16,8 +16,9 @@ it("refuses past or publishing events and missing edit rights", () => {
   expect(canMove({...ad,status:"PUBLISHING"},{...access,isOwner:true},0)).toBe(false);
 });
 it("moves one placement without scheduling an unscheduled reservation", async () => {
-  await moveOne(ad,to);
-  expect(telegramAdSalesApi.updatePlacement).toHaveBeenCalledWith("sale","one",{scheduledAt:to});
+  await expect(moveOne(ad,to)).rejects.toThrow();
+  await moveOne({...ad,placementUpdatedAt:"version"},to);
+  expect(telegramAdSalesApi.updatePlacement).toHaveBeenCalledWith("sale","one",{scheduledAt:to,expectedUpdatedAt:"version"});
 });
 it("restricts VP moves to the publication and original instant, preserving punctuation in IDs", async () => {
   const vp: Event = {...ad, kind:"VP", adSaleId:null, id:"plan:pub:1:a:"+from, crossPromotionPlanId:"plan"};

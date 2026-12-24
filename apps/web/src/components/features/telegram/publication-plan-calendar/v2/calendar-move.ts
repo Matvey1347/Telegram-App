@@ -10,8 +10,8 @@ import type { Event } from "./calendar-data";
 function publicationId(event: Event) {
   const prefix = event.crossPromotionPlanId + ":";
   const suffix = ":" + event.channelId + ":" + event.scheduledAt;
-  if (!event.id.startsWith(prefix) || !event.id.endsWith(suffix)) return;
-  const id = event.id.slice(prefix.length, -suffix.length);
+  if (!event.publicationId && (!event.id.startsWith(prefix) || !event.id.endsWith(suffix))) return;
+  const id = event.publicationId ?? event.id.slice(prefix.length, -suffix.length);
   if (id && id !== "legacy-publisher-publication" && !/^publisher-publication-\d+$/.test(id)) return id;
 }
 
@@ -37,7 +37,8 @@ export async function moveOne(e: Event, to: string) {
   if (e.kind === "AD" && e.adSaleId) {
     // A time edit preserves reservations. POST /reschedule would schedule
     // reserved inventory and rejects the SCHEDULED -> SCHEDULED transition.
-    await telegramAdSalesApi.updatePlacement(e.adSaleId,e.id,{ scheduledAt:to });
+    if (!e.placementUpdatedAt) throw new Error("Refresh the placement before moving it");
+    await telegramAdSalesApi.updatePlacement(e.adSaleId,e.id,{ scheduledAt:to, expectedUpdatedAt:e.placementUpdatedAt });
   } else if (e.kind === "CONTENT" && e.status === "SCHEDULED") {
     await telegramChannelsApi.scheduleManagedPost(e.channelId,e.id,to);
   } else if (e.kind === "VP" && e.crossPromotionPlanId && publicationId(e)) {
