@@ -79,6 +79,15 @@ describe("ChannelListV2", () => {
   });
 });
 
+it("ranks payback by its exact value and rounds it only on the screen", () => {
+  // Titles are in the opposite order, so a tie after rounding would sort them the wrong way.
+  const channels = [testChannel("a", {}, {}, { paybackPercent: 12.6 }), testChannel("b", {}, {}, { paybackPercent: 13.4 })];
+  expect(sortChannels(channels, "payback").map((c) => c.id)).toEqual(["b", "a"]);
+  render(<ChannelCardV2 channel={channels[0]} onOpen={vi.fn()} />);
+  expect(text(screen.getByRole("button"))).toContain("Payback13%");
+  expect(screen.getByRole("meter", { name: "Payback" })).toHaveAttribute("aria-valuenow", "13");
+});
+
 describe("ChannelsHeadV2", () => {
   const head = { tab: "channels" as const, onTab: vi.fn(), lifecycle: "active" as const, onLifecycle: vi.fn(), archivedCount: 3, sort: "subscribers" as const, onSort: vi.fn(), onSyncAll: vi.fn() };
 

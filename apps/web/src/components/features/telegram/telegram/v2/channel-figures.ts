@@ -10,6 +10,7 @@ type Economics = Pick<
 export type Payback = {
   /** `none`: nothing was invested; `unknown`: the figures cannot be compared yet. */
   state: "percent" | "none" | "unknown";
+  /** Exact; rounded only where it is shown, so sorting keeps the difference. */
   percent: number;
   earned: number | null;
   spent: number;
@@ -22,7 +23,7 @@ export function paybackOf(economics?: Economics | null): Payback {
   const unknown = !economics || economics.conversionUnavailable;
   return {
     state: unknown ? "unknown" : percent != null ? "percent" : spent > 0 ? "unknown" : "none",
-    percent: unknown || percent == null ? 0 : Math.round(percent),
+    percent: unknown || percent == null ? 0 : percent,
     earned: unknown ? null : economics.revenue,
     spent: unknown ? 0 : spent,
     adsLeft: unknown ? null : economics.estimatedAdsRemaining,

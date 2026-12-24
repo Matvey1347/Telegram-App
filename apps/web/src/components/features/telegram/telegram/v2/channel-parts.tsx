@@ -18,8 +18,8 @@ export function ChannelAvatarV2({ channel, large }: { channel: { title: string; 
 export function Meter({ payback, label }: { payback: Payback; label: string }) {
   const width = Math.min(100, Math.max(0, payback.percent));
   return (
-    <span role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={width}
-      aria-valuetext={payback.state === "percent" ? `${payback.percent}%` : undefined} className={styles.meter}>
+    <span role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(width)}
+      aria-valuetext={payback.state === "percent" ? `${Math.round(payback.percent)}%` : undefined} className={styles.meter}>
       <i data-low={payback.percent < 100} style={{ width: `${width}%` }} />
     </span>
   );
