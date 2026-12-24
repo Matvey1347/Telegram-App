@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels
 const schedule = vi.hoisted(() => ({ dashboardCalendar: vi.fn(), occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule,
@@ -52,6 +53,10 @@ async function next(name: string | RegExp = /^Next/) {
   fireEvent.click(button(name));
   vi.advanceTimersByTime(400);
 }
+async function sellExternal(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(button("What was sold"));
+  await user.click(await screen.findByRole("option", { name: "Someone else’s channel" }));
+}
 async function question(name: string) {
   const heading = await screen.findByRole("heading", { name });
   vi.advanceTimersByTime(400);
@@ -76,9 +81,16 @@ afterEach(() => { vi.useRealTimers(); });
 it("sells to a recent buyer: network, common free time, amount, account, and shows it all before saving", async () => {
   const user = userEvent.setup(), { props } = renderSale();
   const recent = await screen.findByRole("region", { name: "Recent buyers" });
-  expect(within(recent).getAllByRole("button").map(row => row.textContent)).toEqual([expect.stringContaining("Latest"), expect.stringContaining("Older"), expect.stringContaining("Newbie")]);
-  await waitFor(() => expect(button("Sam")).toBeInTheDocument());
-  await user.click(within(recent).getByRole("button", { name: /Latest/ }));
+  expect(within(recent).getAllByRole("radio").map(row => row.textContent)).toEqual([expect.stringContaining("Latest"), expect.stringContaining("Older"), expect.stringContaining("Newbie")]);
+  expect(screen.queryByRole("group", { name: "Deal details" })).toBeNull();
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  // The choice stays on the first question and opens the rest of it, already filled in.
+  expect(screen.getByRole("heading", { name: "Who bought it?" })).toBeVisible();
+  const details = within(screen.getByRole("group", { name: "Deal details" }));
+  await waitFor(() => expect(details.getByRole("button", { name: "Sold by" })).toHaveTextContent("Sam"));
+  expect(details.getByRole("button", { name: "Origin" })).toHaveTextContent("Repeat");
+  expect(details.getByRole("button", { name: "What was sold" })).toHaveTextContent("My channels");
+  await next();
   await question("In which channels?");
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one channel");
@@ -130,7 +142,7 @@ it("sends exactly what the classic window sends for the same answers", async () 
 
   const { props } = renderSale(seed);
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
-  await waitFor(() => expect(button("Sam")).toBeInTheDocument());
+  await waitFor(() => expect(button("Sold by")).toHaveTextContent("Sam"));
   await next();
   // The channel came with the slot: its question is passed, but "Back" opens it.
   await question("When and for how long?");
@@ -167,8 +179,8 @@ it("records a leads deal without money and a sale in someone else's channel with
   leads.unmount();
 
   const external = renderSale();
-  await user.click(button("Someone else’s channel"));
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "client@example.com" } });
+  await sellExternal(user);
   await next();
   fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
   await next();
@@ -179,12 +191,12 @@ it("records a leads deal without money and a sale in someone else's channel with
   expect(vi.mocked(external.props.onSubmit).mock.calls[0][0]).toMatchObject({ externalChannelOwner: "@publisher", advertiserContact: "client@example.com", paymentAmount: 125.5, placements: [] });
 });
 
-it("finds an existing client by a typed @username instead of creating a duplicate", async () => {
+it.each(["@Regular", "Regular", "REGULAR"])("finds an existing client by the typed username %s instead of creating a duplicate", async typed => {
   const onSearchAdvertisers = vi.fn().mockResolvedValue([buyer("regular", "Regular", "2026-06-01")]);
   renderSale({ onSearchAdvertisers });
-  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@Regular" } });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: typed } });
   await waitFor(() => expect(screen.getByRole("textbox", { name: /Client/ })).toHaveValue("Regular"));
-  expect(screen.getByText(/Bought before: 2 deals/)).toBeVisible();
+  expect(await screen.findByText(/Bought before: 2 deals/)).toBeVisible();
 });
 
 it("sends only the post that is on the screen: a linked post replaces the written one", async () => {
@@ -287,11 +299,11 @@ it.each([
   ["the account", async () => { const user = userEvent.setup(); await atPrice(); await user.click(button("Account")); await user.click(await screen.findByRole("option", { name: /Cash/ })); }],
   ["the time", async () => { await next(); fireEvent.click(await screen.findByRole("button", { name: "18:00" })); }],
   ["the deal type", async () => { fireEvent.click(button("Leads")); }],
-  ["whose channels are sold", async () => { fireEvent.click(screen.getByText(/^More/)); fireEvent.click(button("Someone else’s channel")); }],
-  ["the source", async () => { const user = userEvent.setup(); fireEvent.click(screen.getByText(/^More/));
+  ["whose channels are sold", async () => { await sellExternal(userEvent.setup()); }],
+  ["the source", async () => { const user = userEvent.setup();
     await user.click(button("Origin")); await user.click((await screen.findAllByRole("option"))[1]); }],
 ])("asks before losing %s changed over a preselected slot", async (_name, change) => {
-  const { props } = renderSale(slot);
+  const { props } = renderSale({ ...slot, initialAdvertiser: buyer("regular", "Regular", "2026-06-01") as never });
   await change();
   fireEvent.click(button("Cancel"));
   expect(props.onClose).not.toHaveBeenCalled();
@@ -375,9 +387,14 @@ it("records a new client typed by name alone, and says what a single Latin word 
   const field = screen.getByRole("textbox", { name: /Client/ });
   fireEvent.change(field, { target: { value: "newclient" } });
   expect(await screen.findByText(/added as @newclient/)).toBeVisible();
+  fireEvent.change(field, { target: { value: "ivan" } });
+  expect(await screen.findByText(/named “ivan” is added/)).toBeVisible();
   fireEvent.change(field, { target: { value: "@ab" } });
+  // Nothing is promised for a username the server refuses, and the rest of the question waits.
+  expect(screen.queryByText(/is added/)).toBeNull();
+  expect(screen.queryByRole("group", { name: "Deal details" })).toBeNull();
   await next();
-  expect(screen.getByRole("alert")).toHaveTextContent("check the @username");
+  expect(screen.getByRole("alert")).toHaveTextContent("5–32 Latin letters");
   fireEvent.change(field, { target: { value: "Иван Петров 2" } });
   await next(); await next();
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100"));
@@ -391,4 +408,41 @@ it("records a new client typed by name alone, and says what a single Latin word 
   expect(sent).toMatchObject({ createAdvertiser: true, advertiserName: "Иван Петров 2" });
   expect(sent.advertiserContact).toBeUndefined();
   expect(sent.advertiserTelegram).toBeUndefined();
+});
+
+it("counts the origin again for another client, but never over a choice made for this one", async () => {
+  const user = userEvent.setup();
+  let answer: (clients: unknown[]) => void = () => {};
+  renderSale({ onSearchAdvertisers: vi.fn(() => new Promise(resolve => { answer = resolve as never; })) as never });
+  const origin = () => screen.getByRole("button", { name: "Origin" });
+  const recent = within(await screen.findByRole("region", { name: "Recent buyers" }));
+  await user.click(recent.getByRole("radio", { name: /Newbie/ }));
+  expect(origin()).toHaveTextContent("New");
+  await user.click(recent.getByRole("radio", { name: /Latest/ }));
+  expect(origin()).toHaveTextContent("Repeat");
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "regular" } });
+  expect(origin()).toHaveTextContent("New");
+  // The base answers after the origin was chosen by hand: the client is found, the choice stays.
+  await user.click(origin());
+  await user.click(await screen.findByRole("option", { name: /telega/ }));
+  await waitFor(() => { answer([buyer("regular", "Regular", "2026-06-01")]); expect(screen.getByRole("textbox", { name: /Client/ })).toHaveValue("Regular"); });
+  expect(origin()).toHaveTextContent("telega.io");
+});
+
+it("keeps a sale without a seller when nobody was chosen by hand", async () => {
+  const user = userEvent.setup();
+  renderSale({ initialAdvertiser: buyer("regular", "Regular", "2026-06-01") as never });
+  const details = within(await screen.findByRole("group", { name: "Deal details" }));
+  const seller = details.getByRole("button", { name: "Sold by" });
+  await waitFor(() => expect(seller).toHaveTextContent("Sam"));
+  await user.click(seller);
+  await user.click(await screen.findByRole("option", { name: "Not assigned" }));
+  expect(seller).toHaveTextContent("Not assigned");
+  expect(details.getByRole("button", { name: "Origin" })).toHaveTextContent("Repeat");
+});
+
+it("shows the saved icon of a network next to its name", async () => {
+  renderSale({ networks: [{ id: "network-1", name: "Local", iconPresentation: { type: "unicode", value: "🌴" }, channels: [{ id: "channel-1" }, { id: "channel-2" }] }] as never });
+  await next();
+  expect(await screen.findByRole("button", { name: /Local/ })).toHaveTextContent("🌴");
 });

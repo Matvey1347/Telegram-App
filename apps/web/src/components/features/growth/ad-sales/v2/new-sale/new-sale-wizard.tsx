@@ -24,6 +24,7 @@ import { LeadStep, PriceStep } from "./price-step";
 import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
 import { counted } from "./shared";
+import { useClientSearch } from "./use-client-search";
 import { WhenStep } from "./when-step";
 import { WhereStep } from "./where-step";
 import { WhoStep } from "./who-step";
@@ -46,7 +47,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   // Answers given over a preselected slot; what the window fills in itself does not count.
   const [edited, setEdited] = useState(false);
   const onEdit = () => setEdited(true);
-  const originTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
+  const originTouchedRef = useRef(false), sellerTouchedRef = useRef(false), timeTouchedRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
@@ -57,12 +58,20 @@ export function NewSaleWizard(props: AdSaleModalProps) {
 
   useEffect(() => {
     if (!open) return;
-    originTouchedRef.current = false;
+    originTouchedRef.current = sellerTouchedRef.current = false;
     timeTouchedRef.current = Boolean(props.initialScheduledAt);
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
   }, [open, props.initialScheduledAt]);
+
+  const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser });
+  // The seller is the current user until another one, or nobody, is chosen by hand.
+  const { assignedMemberId, setAssignedMemberId } = sale;
+  const currentMemberId = members.data?.find(member => member.isCurrentUser)?.id;
+  useEffect(() => {
+    if (open && currentMemberId && !assignedMemberId && !sellerTouchedRef.current) setAssignedMemberId(currentMemberId);
+  }, [open, currentMemberId, assignedMemberId, setAssignedMemberId]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
   const chooseAccount = (id: string) => { onEdit(); accountManuallySelectedRef.current = true; setAccountId(id); };
@@ -130,10 +139,11 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     id, content, question: t(`newSale.question.${id}`), review: [{ title: t(`newSale.card.${id}`), rows: summary[id] }], validate: () => problem(id), ...more,
   });
   const steps: WindowStep[] = [
-    step("who", ({ advance }) => <>
+    step("who", <>
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
-      <WhoStep sale={sale} next={advance} onSearch={props.onSearchAdvertisers} originTouchedRef={originTouchedRef} member={member} onEdit={onEdit}
+      <WhoStep sale={sale} search={search} originTouchedRef={originTouchedRef} onEdit={onEdit}
+        onSeller={id => { sellerTouchedRef.current = true; onEdit(); sale.setAssignedMemberId(id); }}
         onPayLeads={() => { close(); router.push(PAY_LEADS_PAGE); }}
         onMutual={workspaceCan(access, "advertising.create") ? () => { close(); router.push(MUTUAL_PAGE); } : undefined} />
     </>),

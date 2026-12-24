@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Chip, StepAvatar, StepField, StepHint, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi, type TelegramChannel, type TelegramChannelNetwork } from "@/lib/api";
 import { formatCompactMoney } from "@/lib/features/finance/money";
@@ -36,18 +37,18 @@ export function WhereStep({ sale, channels, networks }: { sale: NewSale; channel
   };
   const people = (count: number) => t("newSale.subscribers", { count: count.toLocaleString(locale) });
   const groups = networks.filter(network => network.systemKey !== "ALL")
-    .map(network => ({ id: network.id, name: network.name, ids: network.channels.map(channel => channel.id).filter(id => all.includes(id)) }))
+    .map(network => ({ id: network.id, name: network.name, icon: network.iconPresentation, ids: network.channels.map(channel => channel.id).filter(id => all.includes(id)) }))
     .filter(group => group.ids.length > 0);
   const visible = channels.filter(channel => channel.title.toLowerCase().includes(search.trim().toLowerCase()));
   const chosen = channels.filter(channel => selected.has(channel.id));
   return <>
-    <div role="group" aria-label={t("newSale.networks")} className="nx-chips mb-1 !flex-nowrap overflow-x-auto pb-1 [&>button]:shrink-0">
+    <div role="group" aria-label={t("newSale.networks")} className="nx-chips mb-2">
       <Chip on={all.length > 0 && chosen.length === all.length} partial={chosen.length > 0} onClick={() => toggle(all)}>
         {t("newSale.all")} <small className="text-neutral-500">{all.length}</small></Chip>
       {groups.map(group => {
         const count = group.ids.filter(id => selected.has(id)).length;
         return <Chip key={group.id} on={count === group.ids.length} partial={count > 0} onClick={() => toggle(group.ids)}>
-          {group.name} <small className="text-neutral-500">{count && count < group.ids.length ? t("newSale.ofTotal", { count, total: group.ids.length }) : group.ids.length}</small>
+          {group.icon && <IconAvatar icon={group.icon} label={group.name} size="xs" bordered={false} decorative className="!rounded-full !bg-transparent" />}{group.name} <small className="text-neutral-500">{count && count < group.ids.length ? t("newSale.ofTotal", { count, total: group.ids.length }) : group.ids.length}</small>
         </Chip>;
       })}
     </div>

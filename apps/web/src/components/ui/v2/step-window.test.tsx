@@ -57,6 +57,17 @@ it("shows validation on its question, keeps answers on Back and returns from Edi
   expect(button("Create sale")).toBeEnabled();
 });
 
+it("takes the reason away once the answer is right, without moving the cursor", async () => {
+  const user = userEvent.setup();
+  render(<Sale submit={vi.fn()} />);
+  await advance(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a client");
+  await user.type(client(), "An");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(client()).toHaveFocus();
+  expect(client()).toHaveValue("An");
+});
+
 it("locks submission, routes a server error to the answer and clears only after success", async () => {
   const user = userEvent.setup();
   let resolveFirst!: (problem: StepProblem) => void;
