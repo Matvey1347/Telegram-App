@@ -3830,7 +3830,8 @@ enum AdPlacementAvailability {
 model AdPlacementObservation {
   id                  String                    @id @default(cuid())
   workspaceId         String
-  adCampaignId        String
+  adCampaignId        String?
+  crossPromotionPlanId String?
   source              AdPlacementEvidenceSource
   observedChannelTgId String
   observedMessageId   Int
@@ -3841,10 +3842,13 @@ model AdPlacementObservation {
   lastObservedAt      DateTime
   availability        AdPlacementAvailability   @default(AVAILABLE)
   workspace           Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  adCampaign          AdCampaign                @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  adCampaign          AdCampaign?               @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  crossPromotionPlan  CrossPromotionPlan?       @relation(fields: [crossPromotionPlanId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, adCampaignId, observedChannelTgId, observedMessageId], map: "AdPlacementObservation_message_key")
+  @@unique([workspaceId, crossPromotionPlanId, observedChannelTgId, observedMessageId], map: "AdPlacementObservation_plan_message_key")
   @@index([workspaceId, adCampaignId])
+  @@index([crossPromotionPlanId])
 }
 
 model AdCampaignAdmissionBatch {
@@ -4347,6 +4351,7 @@ model CrossPromotionPlan {
   workspace  Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   advertiser TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)
   holds      CrossPromotionPlanHold[]
+  placementObservations AdPlacementObservation[]
 
   @@index([workspaceId, kind, scheduledAt], map: "CrossPromotionPlan_workspace_kind_date_idx")
   @@index([workspaceId, status, scheduledAt], map: "CrossPromotionPlan_workspace_status_date_idx")
