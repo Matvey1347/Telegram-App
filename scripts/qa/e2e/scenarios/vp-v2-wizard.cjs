@@ -54,7 +54,17 @@ module.exports = {
     await page.getByRole('tab', { name: /^Draft/ }).click();
     await button('Open promotion ' + draft.title).click();
     assert.equal(await page.getByLabel('Partner', { exact: true }).inputValue(), '@' + partner);
-    await button('Cancel').click();
+    // An edit of the draft stays the same draft: nothing is scheduled by saving it.
+    await page.getByLabel('Partner', { exact: true }).fill('@' + partner + 'x');
+    for (const label of ['Next', 'Next: 1 channel', 'Next', 'Next: 1 channel', 'Next']) await next(label);
+    await next('Save as a draft');
+    const [edited] = await eventually(() => ctx.db.crossPromotionPlan.findMany({ where: { workspaceId: ctx.workspaceId } }),
+      (rows) => rows[0]?.publicationPost.formDraft.partnerTelegram === '@' + partner + 'x', 'the edited draft');
+    assert.equal(edited.id, draft.id);
+    assert.equal(edited.status, 'DRAFT');
+    assert.equal(await ctx.db.crossPromotionPlan.count({ where: { workspaceId: ctx.workspaceId } }), 1);
+    assert.equal(await ctx.db.workspaceJob.count({ where: { workspaceId: ctx.workspaceId } }), 0);
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
 
     await page.goto(ORIGIN + '/ad-campaigns?section=mutual-promotion&create-new=own-channels');
     await question('What do we advertise?');
