@@ -23,7 +23,9 @@ vi.mock("@/components/features/telegram/telegram/telegram-posts-header-workflows
   TelegramPostsHeaderWorkflows: () => <div>Import and replan</div>,
 }));
 vi.mock("./telegram-post-workspace", () => ({
-  TelegramPostWorkspace: () => <div>Manual AI Posting</div>,
+  TelegramPostWorkspace: ({ channelId, newPostAt }: { channelId: string; newPostAt: string | null }) => (
+    <div data-channel={channelId} data-new-post-at={newPostAt ?? ""}>Manual AI Posting</div>
+  ),
 }));
 vi.mock("@/lib/api", () => ({
   telegramChannelsApi: { select: vi.fn(), customEmojiPacks: vi.fn(async () => ({ packs: [] })), managedPostsPage: vi.fn() },
@@ -121,4 +123,36 @@ it("keeps a failed report read separate from the regular workspace", async () =>
   await screen.findByText("Posts from this run are unavailable.");
   expect(screen.queryByText("Manual AI Posting")).toBeNull();
   expect(screen.queryByRole("link")).toBeNull();
+});
+
+const slotAt = "2026-12-22T10:00:00.000Z";
+
+it.each([
+  ["the slot's channel is not available", "other-channel", "other-channel"],
+  ["the slot belongs to another channel", "other-channel", "channel"],
+  ["the address names no channel", "channel", ""],
+])("opens no editor when %s", async (_, slotChannel, routeChannel) => {
+  openPosts(`create-new=post&create-channel=${slotChannel}&create-at=${slotAt}`, routeChannel);
+  await screen.findByText(/Pick another channel/);
+  expect(screen.queryByText("Manual AI Posting")).toBeNull();
+  expect(navigation.router.replace).not.toHaveBeenCalled();
+});
+
+it("keeps the slot's channel next to its time when the post opens", async () => {
+  openPosts(`create-new=post&create-channel=channel&create-at=${slotAt}`);
+  await screen.findByText("Manual AI Posting");
+  expect(navigation.router.replace).toHaveBeenLastCalledWith(
+    `/telegram-posts/channel/editor?create-channel=channel&create-at=${encodeURIComponent(slotAt)}`,
+  );
+});
+
+it("starts the post at the slot's time in its own channel", async () => {
+  openPosts(`create-channel=channel&create-at=${slotAt}`);
+  const workspace = await screen.findByText("Manual AI Posting");
+  expect(workspace.dataset).toMatchObject({ channel: "channel", newPostAt: slotAt });
+});
+
+it("still falls back to an available channel when no slot was chosen", async () => {
+  openPosts("create-new=post", "other-channel");
+  await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith("/telegram-posts/channel/ai-posting?create-new=post"));
 });

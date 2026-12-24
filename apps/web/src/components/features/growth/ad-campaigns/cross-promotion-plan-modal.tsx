@@ -28,6 +28,7 @@ import {
 } from "@/lib/api";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { renderSelectedPromoDraft } from "./promo-invite-template";
+import type { CreateSlot } from "@/hooks/use-create-request";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
@@ -64,6 +65,7 @@ export function CrossPromotionPlanModal({
   kind,
   onBack,
   initialDraftId,
+  slot,
   initial,
   mode = "create",
   channels,
@@ -85,6 +87,7 @@ export function CrossPromotionPlanModal({
   kind: CrossPromotionPlanKind;
   onBack?: () => void;
   initialDraftId?: string | null;
+  slot?: CreateSlot | null;
   initial: CrossPromotionPlan | null;
   mode?: CrossPromotionModalMode;
   channels: TelegramChannel[];
@@ -128,6 +131,7 @@ export function CrossPromotionPlanModal({
     initial,
     kind,
     initialDraftId,
+    slot,
   });
   const {
     iconId,
