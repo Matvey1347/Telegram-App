@@ -18,10 +18,10 @@ import {
 import type { Account } from "@/lib/api";
 import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { useDealText } from "../use-deal-text";
 import { DealChannelAvatar } from "./deal-placements";
 import { placementTimer } from "./ad-placement-lifecycle";
+import { usePlacementPost } from "./use-placement-post";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { AdSalePlacementBotActions } from "./ad-sale-placement-bot-actions";
 import {
@@ -89,7 +89,7 @@ export function PlacementDeletionCountdown({
   return <LifecycleCountdown value={timer} className="mt-2" />;
 }
 
-export function PlacementEditor(props: {
+export type PlacementEditorProps = {
   sale: TelegramAdSale;
   placement: TelegramAdSale["placements"][number];
   draft: PlacementDraft;
@@ -108,114 +108,15 @@ export function PlacementEditor(props: {
   workspaceId?: string | null;
   systemBotUsername?: string | null;
   systemBotConnected?: boolean;
-}) {
+};
+
+export function PlacementEditor(props: PlacementEditorProps) {
   const { t } = useDealText();
-  const [postEditorOpen, setPostEditorOpen] = useState(() => false);
-  const [postUrl, setPostUrl] = useState("");
-  const [postSaving, setPostSaving] = useState(false);
-  const [postError, setPostError] = useState("");
-  const [postOptions, setPostOptions] = useState<PlacementPostOption[]>([]);
-  const [postOptionsLoading, setPostOptionsLoading] = useState(false);
-  const [selectedPostId, setSelectedPostId] = useState("");
-  const [postInputMode, setPostInputMode] = useState<"select" | "link">(
-    "select",
-  );
-  const [managedPostDraft, setManagedPostDraft] =
-    useState<PlacementManagedPostDraft | null>(() =>
-      props.placement.managedPost
-        ? {
-            title: props.placement.managedPost.title,
-            text: props.placement.managedPost.text ?? "",
-            imageUrls: props.placement.managedPost.imageUrls ?? [],
-            mediaItems: props.placement.managedPost.mediaItems,
-            buttonRows: props.placement.managedPost.buttonRows ?? [],
-          }
-        : null,
-    );
-  const [creatingPost, setCreatingPost] = useState(Boolean(managedPostDraft));
-  const [postEdited, setPostEdited] = useState(false);
-  const hasLinkedPost = Boolean(
-    props.placement.managedPostId || props.draft.telegramPostId,
-  );
-  const systemPostUrl = props.placement.managedPostId
-    ? buildTelegramPostsUrl({
-        channelId: props.placement.telegramChannelId,
-        postId: props.placement.managedPostId,
-        postView: "editor",
-      })
-    : null;
-  const telegramPostUrl =
-    props.placement.telegramPostUrl ??
-    props.placement.managedPost?.telegramMessageUrls[0] ??
-    null;
-
-  const openPostEditor = async (mode: "select" | "link") => {
-    setCreatingPost(false);
-    setPostEditorOpen(true);
-    setPostInputMode(mode);
-    setPostError("");
-    if (mode !== "select" || postOptions.length || postOptionsLoading) return;
-    setPostOptionsLoading(true);
-    setPostError("");
-    try {
-      setPostOptions(await props.onLoadPosts());
-    } catch (cause) {
-      setPostError(
-        cause instanceof Error ? cause.message : t("dealCard.post.loadError"),
-      );
-    } finally {
-      setPostOptionsLoading(false);
-    }
-  };
-
-  const saveChanges = async () => {
-    if (creatingPost) {
-      if (!managedPostDraft) {
-        setPostError(t("dealCard.post.needDraft"));
-        return;
-      }
-      await props.onSave(
-        !props.placement.managedPostId || postEdited
-          ? managedPostDraft
-          : undefined,
-      );
-      return;
-    }
-    if (!postEditorOpen) {
-      await props.onSave();
-      return;
-    }
-    const payload =
-      postInputMode === "link"
-        ? postUrl.trim()
-          ? { telegramPostUrl: postUrl.trim() }
-          : null
-        : selectedPostId
-          ? { telegramPostId: selectedPostId }
-          : null;
-    if (!payload) {
-      if (!postUrl.trim() && !selectedPostId) {
-        await props.onSave();
-        return;
-      }
-      setPostError(t("dealCard.post.needChoice"));
-      return;
-    }
-    setPostSaving(true);
-    setPostError("");
-    try {
-      await props.onSave(undefined, payload);
-      setPostUrl("");
-      setSelectedPostId("");
-      setPostEditorOpen(false);
-    } catch (cause) {
-      setPostError(
-        cause instanceof Error ? cause.message : t("dealCard.post.saveError"),
-      );
-    } finally {
-      setPostSaving(false);
-    }
-  };
+  const {
+    creatingPost, postEditorOpen, postInputMode, postUrl, setPostUrl, selectedPostId, setSelectedPostId,
+    postOptions, postOptionsLoading, postSaving, postError, setPostError, managedPostDraft, setManagedPostDraft,
+    hasLinkedPost, systemPostUrl, telegramPostUrl, openPostEditor, startCreating, changeDraft, importDraft, saveChanges,
+  } = usePlacementPost(props);
 
   return (
     <div className="space-y-5">
@@ -349,9 +250,7 @@ export function PlacementEditor(props: {
                 aria-selected={selected}
                 onClick={() => {
                   if (mode === "create") {
-                    setCreatingPost(true);
-                    setPostEditorOpen(false);
-                    setPostError("");
+                    startCreating();
                   } else {
                     void openPostEditor(mode);
                   }
@@ -394,13 +293,7 @@ export function PlacementEditor(props: {
                 systemBotUsername={props.systemBotUsername}
                 systemBotConnected={props.systemBotConnected}
                 draft={managedPostDraft}
-                onImported={(draft) => {
-                  setManagedPostDraft(draft);
-                  setPostEdited(true);
-                  setCreatingPost(true);
-                  setPostEditorOpen(false);
-                  setPostError("");
-                }}
+                onImported={importDraft}
               />
             </div>
           </div>
@@ -423,11 +316,7 @@ export function PlacementEditor(props: {
               lockToDraft
               onLoadPublishedPosts={() => undefined}
               onChange={(next) => {
-                if (next.draft) {
-                  setManagedPostDraft(next.draft);
-                  setPostEdited(true);
-                  setCreatingPost(true);
-                }
+                if (next.draft) changeDraft(next.draft);
               }}
             />
           </div>

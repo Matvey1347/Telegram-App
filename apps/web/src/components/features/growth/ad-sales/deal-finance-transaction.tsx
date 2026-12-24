@@ -1,7 +1,7 @@
 "use client";
 
 import type { TelegramAdSale } from "@telegram-system/shared";
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
 import { CreditCard, Trash2 } from "lucide-react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, IconButton, ToggleRow } from "@/components/ui/primitives";
@@ -17,8 +17,9 @@ import {
 
 import { useDealText } from "../use-deal-text";
 import { PaymentAllocationEditor } from "./payment-allocation-editor";
+import { useDealCurrencyChange, type DealCurrencyChange } from "./use-deal-currency-change";
 
-export type DealCurrencyChange = { currency: string; accountId: string };
+export type { DealCurrencyChange };
 
 export function DealFinanceTransaction({
   sale,
@@ -55,26 +56,8 @@ export function DealFinanceTransaction({
 }) {
   const { t } = useDealText();
   const dealCurrency = sale.settlementCurrency;
-  const [pending, setPending] = useState<DealCurrencyChange | null>(null);
-  const [changing, setChanging] = useState(false);
-  const [changeError, setChangeError] = useState("");
-  // Deal-currency accounts first, then the others grouped by currency.
-  const editorAccounts = onChangeCurrency
-    ? [...accounts].sort((a, b) =>
-        Number(b.currency === dealCurrency) - Number(a.currency === dealCurrency) || a.currency.localeCompare(b.currency))
-    : accounts.filter((account) => account.currency === dealCurrency);
-  const confirmCurrencyChange = async () => {
-    if (!pending || !onChangeCurrency) return;
-    setChanging(true);
-    setChangeError("");
-    try {
-      await onChangeCurrency(pending);
-    } catch (cause) {
-      setChangeError(cause instanceof Error ? cause.message : t("dealCard.finance.currencyError"));
-    } finally {
-      setChanging(false);
-    }
-  };
+  const { pending, changing, changeError, editorAccounts, confirmCurrencyChange, keepCurrency, patchPayment } =
+    useDealCurrencyChange({ sale, accounts, onChangeCurrency, onPayment });
   const freeToggle = onFreeDeal ? (
     <ToggleRow
       checked={freeDeal}
@@ -130,7 +113,7 @@ export function DealFinanceTransaction({
               {changeError ? <p role="alert" className="text-rose-300">{changeError}</p> : null}
               <div className="flex flex-wrap gap-2">
                 <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>{t("dealCard.finance.changeCurrency", { currency: pending.currency })}</Button>
-                <Button type="button" variant="secondary" disabled={changing} onClick={() => { setPending(null); setChangeError(""); }}>{t("dealCard.finance.keepCurrency", { currency: dealCurrency })}</Button>
+                <Button type="button" variant="secondary" disabled={changing} onClick={keepCurrency}>{t("dealCard.finance.keepCurrency", { currency: dealCurrency })}</Button>
               </div>
             </div>
           ) : null}
@@ -142,13 +125,7 @@ export function DealFinanceTransaction({
                 payment={payment}
                 accounts={editorAccounts}
                 showNotes={false}
-                onChange={(patch) => {
-                  // Another currency is never drafted: it is one confirmed change of the whole deal.
-                  if (patch.accountId && patch.currency && patch.currency !== dealCurrency) {
-                    setChangeError("");
-                    setPending({ accountId: patch.accountId, currency: patch.currency });
-                  } else onPayment(payment.id, patch);
-                }}
+                onChange={(patch) => patchPayment(payment.id, patch)}
               />
               <PaymentAllocationEditor payment={payment} sale={sale} channelTitles={channelTitles} onChange={(allocations) => onPayment(payment.id, { allocations })} />
             </div>

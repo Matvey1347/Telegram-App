@@ -1,22 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
-import {
-  autoAllocatePayment,
-  channelLocalDateKey,
-  channelLocalTime,
-  toNumber,
-} from "@/lib/features/growth/telegram-ad-sales";
-import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { useDealText } from "../use-deal-text";
-import { resolvePaymentTime } from "./payment-time";
-import {
-  PaymentEditor,
-  type PaymentDraft,
-} from "./ad-sales-sale-detail-editors";
+import { PaymentEditor } from "./ad-sales-sale-detail-editors";
+import { useRegisterPayment } from "./use-register-payment";
 
 export type RegisterPaymentPayload = {
   accountId: string;
@@ -46,38 +35,8 @@ export function RegisterPaymentForm({
   busy?: boolean;
 }) {
   const { t } = useDealText();
-  const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
-  const preferredAccount = matchingAccounts.find((account) => account.isActive);
-  const initialAmount = toNumber(
-    sale.outstandingAmount || sale.totalAgreedAmount,
-  );
-  const now = new Date();
-  const [payment, setPayment] = useState<PaymentDraft>({
-    id: "new-payment",
-    accountId: preferredAccount?.id ?? "",
-    amount: initialAmount ? String(initialAmount) : "",
-    currency: preferredAccount?.currency ?? defaultCurrency,
-    paidDate: channelLocalDateKey(now, paymentTimezone),
-    paidTime: channelLocalTime(now, paymentTimezone),
-    notes: "",
-  });
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const amount = toNumber(payment.amount);
-  const allocation = useMemo(
-    () =>
-      autoAllocatePayment({
-        amount,
-        placements: sale.placements.filter((placement) => placement.currency === sale.settlementCurrency).map((placement) => ({
-          id: placement.id,
-          agreedPrice: placement.agreedPrice,
-          paidAllocatedAmount: placement.paidAllocatedAmount,
-        })),
-      }),
-    [amount, sale.placements, sale.settlementCurrency],
-  );
-  const isBusy = busy || submitting;
+  const { payment, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit, change } =
+    useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy, onSubmit });
 
   return (
     <div className="space-y-4">
@@ -86,9 +45,7 @@ export function RegisterPaymentForm({
       <PaymentEditor
         payment={payment}
         accounts={matchingAccounts}
-        onChange={(patch) =>
-          setPayment((current) => ({ ...current, ...patch }))
-        }
+        onChange={change}
       />
       <div className="rounded-lg border border-sky-900/60 bg-sky-950/25 px-3 py-2.5 text-sm text-sky-100">
         {t("dealCard.payment.split")}
@@ -115,46 +72,8 @@ export function RegisterPaymentForm({
         </Button>
         <Button
           type="button"
-          disabled={
-            isBusy ||
-            !matchingAccounts.some((account) => account.id === payment.accountId && account.isActive) ||
-            payment.currency !== sale.settlementCurrency ||
-            amount <= 0 ||
-            !payment.paidDate ||
-            !payment.paidTime
-          }
-          onClick={async () => {
-            const paidAt = resolvePaymentTime(payment.paidDate, payment.paidTime, paymentTimezone);
-            if (!paidAt) {
-              setError(t("dealCard.payment.invalidTime"));
-              return;
-            }
-            if (!fitsMoneyColumn(sent(amount))) {
-              setError(t("dealCard.error.digits"));
-              return;
-            }
-            setSubmitting(true);
-            setError("");
-            try {
-              await onSubmit({
-                idempotencyKey,
-                accountId: payment.accountId,
-                amount,
-                currency: payment.currency,
-                paidAt: paidAt.toISOString(),
-                notes: payment.notes.trim() || undefined,
-                allocations: allocation.allocations,
-              });
-            } catch (cause) {
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : t("dealCard.payment.error"),
-              );
-            } finally {
-              setSubmitting(false);
-            }
-          }}
+          disabled={blocked}
+          onClick={submit}
         >
           {isBusy ? t("dealCard.payment.saving") : t("dealCard.payment.submit")}
         </Button>
