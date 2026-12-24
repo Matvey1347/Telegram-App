@@ -1,4 +1,5 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import type { CrossPromotionPlanStatus } from '@prisma/client';
 import type {
   CrossPromotionChannelPlacementInput,
   CrossPromotionPlacementPost,
@@ -18,6 +19,9 @@ type Placement = {
 type ConfiguredPlacement = CrossPromotionChannelPlacementInput & {
   publicationId?: string;
 };
+const LIFECYCLE_STATUSES: CrossPromotionPlanStatus[] = ['SCHEDULED', 'ACTIVE'];
+/** Reads of one plan in a pass while other writers keep changing it. */
+const MAX_PLAN_READS = 3;
 const json = <T>(value: unknown, fallback: T): T =>
   value && typeof value === 'object' ? (value as T) : fallback;
 
@@ -35,7 +39,7 @@ export class CrossPromotionPlanLifecycleService {
       (
         await this.prisma.crossPromotionPlan.findFirst({
           where: {
-            status: { in: ['SCHEDULED', 'ACTIVE'] },
+            status: { in: LIFECYCLE_STATUSES },
             nextDueAt: { not: null },
           },
           orderBy: [{ nextDueAt: 'asc' }, { id: 'asc' }],
@@ -48,7 +52,7 @@ export class CrossPromotionPlanLifecycleService {
   async processDueActions(now = new Date(), limit = 20) {
     const plans = await this.prisma.crossPromotionPlan.findMany({
       where: {
-        status: { in: ['SCHEDULED', 'ACTIVE'] },
+        status: { in: LIFECYCLE_STATUSES },
         nextDueAt: { lte: now },
       },
       orderBy: [{ nextDueAt: 'asc' }, { id: 'asc' }],
@@ -56,7 +60,24 @@ export class CrossPromotionPlanLifecycleService {
     });
     let completed = 0;
     let retried = 0;
-    for (const plan of plans) {
+    const queue = plans.map((plan) => ({ plan, attempt: 1 }));
+    for (const { plan, attempt } of queue) {
+      // A move, an edit or a reschedule may run meanwhile. Its deadline and its
+      // claim win: every write below is only for the plan as it was read. The
+      // changed plan is looked at again in this pass, due or not: an edit sets
+      // the next wake without knowing what this pass still had to do.
+      const lookAgain = async () => {
+        if (attempt >= MAX_PLAN_READS) return;
+        const changed = await this.prisma.crossPromotionPlan.findFirst({
+          where: { id: plan.id, status: { in: LIFECYCLE_STATUSES } },
+        });
+        if (changed) queue.push({ plan: changed, attempt: attempt + 1 });
+      };
+      const unchanged = {
+        id: plan.id,
+        revision: plan.revision,
+        status: { in: LIFECYCLE_STATUSES },
+      };
       const post = json<CrossPromotionPlacementPost>(plan.publicationPost, {
         title: '',
         text: '',
@@ -102,46 +123,51 @@ export class CrossPromotionPlanLifecycleService {
         managedPosts.length === stored.length &&
         managedPosts.every((managedPost) => managedPost.status === 'PUBLISHED');
       if (allPublished && !plan.botPublicationConfirmedAt) {
-        const claim = await this.prisma.crossPromotionPlan.updateMany({
-          where: { id: plan.id, botPublicationConfirmedAt: null },
-          data: { botPublicationConfirmedAt: now },
-        });
-        if (claim.count) {
-          const usedConfiguredPlacements = new Set<number>();
-          const publishedPosts = managedPosts.map((managedPost) => {
-            const storedPlacement = stored.find(
-              (placement) => placement.managedPostId === managedPost.id,
-            );
-            const configuredIndex = configured.findIndex(
-              (placement, index) =>
-                !usedConfiguredPlacements.has(index) &&
-                placement.telegramChannelId === managedPost.telegramChannelId &&
-                (storedPlacement?.publicationId == null ||
-                  placement.publicationId === storedPlacement.publicationId),
-            );
-            if (configuredIndex >= 0)
-              usedConfiguredPlacements.add(configuredIndex);
-            const configuredPlacement =
-              configuredIndex >= 0 ? configured[configuredIndex] : undefined;
-            return {
-              telegramChannelId: managedPost.telegramChannelId,
-              telegramMessageUrls: managedPost.telegramMessageUrls,
-              publicationId:
-                storedPlacement?.publicationId ??
-                configuredPlacement?.publicationId,
-              scheduledAt: configuredPlacement?.scheduledAt,
-              publishedAt: managedPost.publishedAt,
-              deleteAt: configuredPlacement?.deleteAt,
-            };
+        const [claim] =
+          await this.prisma.crossPromotionPlan.updateManyAndReturn({
+            where: { ...unchanged, botPublicationConfirmedAt: null },
+            data: { botPublicationConfirmedAt: now },
+            select: { revision: true },
           });
-          await this.notifications.sendPublicationConfirmation({
-            workspaceId: plan.workspaceId,
-            userId: plan.createdByUserId,
-            title: plan.title,
-            publicationPost: plan.publicationPost,
-            posts: publishedPosts,
-          });
+        if (!claim) {
+          await lookAgain();
+          continue;
         }
+        unchanged.revision = claim.revision;
+        const usedConfiguredPlacements = new Set<number>();
+        const publishedPosts = managedPosts.map((managedPost) => {
+          const storedPlacement = stored.find(
+            (placement) => placement.managedPostId === managedPost.id,
+          );
+          const configuredIndex = configured.findIndex(
+            (placement, index) =>
+              !usedConfiguredPlacements.has(index) &&
+              placement.telegramChannelId === managedPost.telegramChannelId &&
+              (storedPlacement?.publicationId == null ||
+                placement.publicationId === storedPlacement.publicationId),
+          );
+          if (configuredIndex >= 0)
+            usedConfiguredPlacements.add(configuredIndex);
+          const configuredPlacement =
+            configuredIndex >= 0 ? configured[configuredIndex] : undefined;
+          return {
+            telegramChannelId: managedPost.telegramChannelId,
+            telegramMessageUrls: managedPost.telegramMessageUrls,
+            publicationId:
+              storedPlacement?.publicationId ??
+              configuredPlacement?.publicationId,
+            scheduledAt: configuredPlacement?.scheduledAt,
+            publishedAt: managedPost.publishedAt,
+            deleteAt: configuredPlacement?.deleteAt,
+          };
+        });
+        await this.notifications.sendPublicationConfirmation({
+          workspaceId: plan.workspaceId,
+          userId: plan.createdByUserId,
+          title: plan.title,
+          publicationPost: plan.publicationPost,
+          posts: publishedPosts,
+        });
       }
       const partnerPlacements = post.partnerPublications?.length
         ? post.partnerPublications.flatMap(
@@ -213,6 +239,10 @@ export class CrossPromotionPlanLifecycleService {
       const awaitingAt = awaiting.length
         ? new Date(Math.min(...awaiting))
         : null;
+      const pendingPublicationConfirmationAt =
+        !allPublished && !plan.botPublicationConfirmedAt
+          ? nextPublicationConfirmationAt(managedPosts, now)
+          : null;
       if (!dueIds.length && (!hasDueMissingPost || awaitingAt)) {
         const futurePublication = [...configured, ...partnerPlacements]
           .map((placement) => Date.parse(placement.scheduledAt))
@@ -228,17 +258,20 @@ export class CrossPromotionPlanLifecycleService {
             (timestamp) =>
               Number.isFinite(timestamp) && timestamp > now.getTime(),
           );
-        const pendingPublicationConfirmationAt =
-          !allPublished && !plan.botPublicationConfirmedAt
-            ? nextPublicationConfirmationAt(managedPosts, now)
-            : null;
         const lifecycleDueAt = isActive
           ? futureDeletion.length
             ? new Date(Math.min(...futureDeletion))
             : null
-          : new Date(Math.min(...futurePublication, now.getTime() + 60_000));
-        await this.prisma.crossPromotionPlan.update({
-          where: { id: plan.id },
+          : new Date(
+              Math.min(
+                ...futurePublication,
+                // The post may come out before the next look at the plan.
+                ...futureDeletion,
+                now.getTime() + 60_000,
+              ),
+            );
+        const { count } = await this.prisma.crossPromotionPlan.updateMany({
+          where: unchanged,
           data: {
             status: isActive ? 'ACTIVE' : 'SCHEDULED',
             // Keep an unconfirmed native publication on the due-driven path
@@ -252,6 +285,7 @@ export class CrossPromotionPlanLifecycleService {
             lastError: missingNote,
           },
         });
+        if (!count) await lookAgain();
         continue;
       }
       const deletion = dueIds.length
@@ -261,8 +295,8 @@ export class CrossPromotionPlanLifecycleService {
           })
         : null;
       if (deletion?.failed) {
-        await this.prisma.crossPromotionPlan.update({
-          where: { id: plan.id },
+        const { count } = await this.prisma.crossPromotionPlan.updateMany({
+          where: unchanged,
           data: {
             status: 'ACTIVE',
             nextDueAt: new Date(now.getTime() + 60_000),
@@ -271,6 +305,7 @@ export class CrossPromotionPlanLifecycleService {
               'Telegram deletion failed',
           },
         });
+        if (!count) await lookAgain();
         retried += 1;
         continue;
       }
@@ -284,8 +319,13 @@ export class CrossPromotionPlanLifecycleService {
         );
       // Not completed while a post still waits to go out.
       if (awaitingAt) future.push(awaitingAt.getTime());
-      await this.prisma.crossPromotionPlan.update({
-        where: { id: plan.id },
+      // The first day's deletion often falls on the second day's slot: come back
+      // for the confirmation, not only for the next deletion. Never a reason by
+      // itself to keep the plan open.
+      if (future.length && pendingPublicationConfirmationAt)
+        future.push(pendingPublicationConfirmationAt.getTime());
+      const { count } = await this.prisma.crossPromotionPlan.updateMany({
+        where: unchanged,
         data: future.length
           ? {
               status: 'ACTIVE',
@@ -299,7 +339,8 @@ export class CrossPromotionPlanLifecycleService {
               lastError: missingNote,
             },
       });
-      if (!future.length) completed += 1;
+      if (!count) await lookAgain();
+      else if (!future.length) completed += 1;
     }
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return {
@@ -327,25 +368,37 @@ export class CrossPromotionPlanLifecycleService {
   }
 }
 
+/**
+ * When to look again for a publication that is not confirmed yet: not before
+ * its slot or retry, and never at once, or the lifecycle would spin until then.
+ */
 function nextPublicationConfirmationAt(
   managedPosts: Array<{
     status: string;
+    scheduledAt: Date | null;
+    deliveryNextAttemptAt: Date | null;
     telegramIdLastCheckedAt: Date | null;
   }>,
   now: Date,
 ) {
-  const scheduled = managedPosts.filter((post) => post.status === 'SCHEDULED');
-  if (!scheduled.length) return null;
-  return new Date(
-    Math.min(
-      ...scheduled.map((post) =>
-        post.telegramIdLastCheckedAt
-          ? post.telegramIdLastCheckedAt.getTime() +
-            MANAGED_POST_IDENTITY_RETRY_MS
-          : now.getTime(),
-      ),
-    ),
-  );
+  const times = managedPosts
+    .filter(
+      (post) =>
+        ['SCHEDULED', 'PUBLISHING'].includes(post.status) ||
+        (post.status === 'FAILED' && post.deliveryNextAttemptAt),
+    )
+    .map((post) => {
+      const checkedAt = post.telegramIdLastCheckedAt?.getTime() ?? 0;
+      const next = Math.max(
+        checkedAt + MANAGED_POST_IDENTITY_RETRY_MS,
+        post.scheduledAt?.getTime() ?? 0,
+        post.deliveryNextAttemptAt?.getTime() ?? 0,
+      );
+      return next > now.getTime()
+        ? next
+        : now.getTime() + MANAGED_POST_IDENTITY_RETRY_MS;
+    });
+  return times.length ? new Date(Math.min(...times)) : null;
 }
 
 function earliestDate(...dates: Array<Date | null>) {

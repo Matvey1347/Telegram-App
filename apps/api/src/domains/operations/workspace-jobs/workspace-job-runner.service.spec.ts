@@ -90,6 +90,7 @@ function jobTable() {
         _min: {
           nextAttemptAt: earliest(hit(where), 'nextAttemptAt'),
           leaseUntil: earliest(hit(where), 'leaseUntil'),
+          deadlineAt: earliest(hit(where), 'deadlineAt'),
         },
       })),
     ),
@@ -360,6 +361,73 @@ describe('WorkspaceJobRunner', () => {
     expect(started).toEqual(['job-3', 'job-4', 'job-2', 'job-1', 'job-5']);
     expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
   });
+
+  it('keeps one more place for a job whose post is due soon', async () => {
+    const table = jobTable();
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+    for (let index = 0; index < 3; index += 1) table.add();
+    const started: string[] = [];
+    const step = gate();
+    const runner = startProcess(
+      table,
+      threeSteps((index, jobId) => {
+        if (index === 1) started.push(jobId);
+        return step.closed;
+      }),
+    );
+    runner.wake();
+    await settle();
+
+    // Neither a job without a post time nor one due later takes the place.
+    table.add();
+    table.add({ deadlineAt: at(120) });
+    runner.wake();
+    await settle();
+    expect(started).toEqual(['job-1', 'job-2', 'job-3']);
+
+    table.add({ deadlineAt: at(10) });
+    table.add({ deadlineAt: at(20) });
+    runner.wake();
+    await settle();
+    expect(started).toEqual(['job-1', 'job-2', 'job-3', 'job-6']);
+
+    step.open();
+    await settle();
+    expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
+  });
+
+  it.each([
+    ['queued', {}],
+    ['left by a dead process', { status: 'RUNNING', leaseUntil: new Date(0) }],
+  ])(
+    'takes the extra place once the post time of a %s job comes into the window',
+    async (_name, state) => {
+      const table = jobTable();
+      for (let index = 0; index < 3; index += 1) table.add();
+      const step = gate();
+      const runner = startProcess(
+        table,
+        threeSteps(() => step.closed),
+      );
+      runner.wake();
+      await settle();
+      const later = table.add({
+        ...state,
+        deadlineAt: new Date(Date.now() + 40 * 60_000),
+      });
+      runner.wake();
+      await settle();
+      expect(later.startedAt).toBeNull();
+
+      // No job ends and nothing else wakes the runner.
+      await jest.advanceTimersByTimeAsync(10 * 60_000 + 100);
+      await settle();
+
+      expect(later.startedAt).not.toBeNull();
+      step.open();
+      await settle();
+    },
+  );
 
   it('continues a job whose process died, once its lease has run out', async () => {
     const table = jobTable();

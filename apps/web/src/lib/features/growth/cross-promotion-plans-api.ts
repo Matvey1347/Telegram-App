@@ -92,22 +92,26 @@ export const crossPromotionPlansApi = {
         }),
       )
     ).data,
-  updatePublicationInTelegram: async (
+  /** Edits the named partner posts in place; one job, however many. */
+  updatePublicationsJob: async (
     id: string,
-    publicationId: string,
+    publicationIds: string[],
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void = () => undefined,
+    idempotencyKey: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/publications/${publicationId}/telegram`,
-      payload,
-      onProgress,
-      { method: "PATCH" },
-    ),
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/publication-update-jobs?${new URLSearchParams(
+          publicationIds.map((item) => ["publicationId", item]),
+        )}`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   movePublicationTimes: async (planId: string, publicationId: string, from: string, to: string) =>
     (await api.patch<CrossPromotionPublicationTimesMoveResponse>(
       `${basePath}/${encodeURIComponent(planId)}/publications/${encodeURIComponent(publicationId)}/times`, { from, to },

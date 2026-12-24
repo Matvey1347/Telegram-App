@@ -2,7 +2,7 @@
 
 import { presentationOptionIcon } from "@/components/ui/option-icon";
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
 import type {
   AdCampaignTracking,

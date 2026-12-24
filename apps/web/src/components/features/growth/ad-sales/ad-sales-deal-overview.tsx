@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { CrmClientField } from "@/components/features/growth/crm/crm-client-field";
