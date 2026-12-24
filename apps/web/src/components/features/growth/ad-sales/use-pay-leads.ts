@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import { flushSync } from "react-dom";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
@@ -8,7 +9,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
 import { accountsApi, telegramAdSalesApi } from "@/lib/api";
 import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
-import { buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
+import { buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
 type Form = {
   accountId: string;
@@ -16,21 +17,25 @@ type Form = {
   paidTime: string;
   unitPrice: string;
   counts: Record<string, string>;
+  /** Idempotency key of every payment sent from this form and not confirmed yet, by what it asked for. */
+  attempts: Record<string, string>;
 };
+
+const strings = (value: unknown) => Object.fromEntries(
+  Object.entries(value && typeof value === "object" ? value : {}).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+);
 
 function normalizeForm(value: unknown, fallback: Form): Form {
   if (!value || typeof value !== "object") return fallback;
   const v = value as Partial<Form>;
-  const counts: Record<string, string> = {};
-  for (const [id, raw] of Object.entries(v.counts ?? {}))
-    if (typeof raw === "string") counts[id] = raw;
   return {
     accountId:
       typeof v.accountId === "string" ? v.accountId : fallback.accountId,
     paidDate: typeof v.paidDate === "string" ? v.paidDate : fallback.paidDate,
     paidTime: typeof v.paidTime === "string" ? v.paidTime : fallback.paidTime,
     unitPrice: typeof v.unitPrice === "string" ? v.unitPrice : "",
-    counts,
+    counts: strings(v.counts),
+    attempts: strings(v.attempts),
   };
 }
 
@@ -52,6 +57,7 @@ export function usePayLeads(onClose: () => void) {
       paidTime: localTimeKey(new Date()),
       unitPrice: "",
       counts: {},
+      attempts: {},
     }),
     [],
   );
@@ -108,15 +114,15 @@ export function usePayLeads(onClose: () => void) {
   );
   const summary = payLeadsSummary(unitPrice, scoped);
   const paidAt = resolvePaidAt(paidDate, paidTime);
-  // One key per submit attempt: a double click or a retry of the same form sends the
-  // same key, so the server records the receipt once; an edited form gets a new key.
-  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  // One key per payment: a double click or a retry of the same form sends the same key, so the
+  // server records the receipt once; an edited form gets a new key. The keys live in the draft,
+  // saved before the request: a payment with an unknown outcome is repeated safely after reopening.
   const submit = async () => {
     if (!paidAt) return;
-    const fingerprint = JSON.stringify([accountId, currency, unitPrice, scoped]);
-    if (attempt.current?.fingerprint !== fingerprint)
-      attempt.current = { fingerprint, key: crypto.randomUUID() };
-    const idempotencyKey = attempt.current.key;
+    const fingerprint = payLeadsFingerprint(accountId, currency, unitPrice, scoped);
+    const idempotencyKey = form.attempts[fingerprint] ?? crypto.randomUUID();
+    if (!form.attempts[fingerprint])
+      flushSync(() => setForm((f) => ({ ...f, attempts: { ...f.attempts, [fingerprint]: idempotencyKey } })));
     const result = await action.run(
       async () => {
         await telegramAdSalesApi.payLeads(
@@ -148,7 +154,7 @@ export function usePayLeads(onClose: () => void) {
   };
   const setCount = (saleId: string, count: string) =>
     setForm((f) => ({ ...f, counts: { ...f.counts, [saleId]: count } }));
-  const patch = (next: Partial<Omit<Form, "counts">>) => setForm((f) => ({ ...f, ...next }));
+  const patch = (next: Partial<Omit<Form, "counts" | "attempts">>) => setForm((f) => ({ ...f, ...next }));
   return {
     form, patch, setCount, accountId, currency, active, deals, summary, paidAt, drafts, submit,
     pending: action.pending,

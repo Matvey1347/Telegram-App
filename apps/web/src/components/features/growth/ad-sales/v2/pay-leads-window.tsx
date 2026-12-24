@@ -13,10 +13,12 @@ import { formatCompactMoney } from "@/lib/features/finance/money";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import { adSaleClientLabel, advertiserAvatarUrl } from "../ad-sales-sales-tab";
-import { isUnpaidLeadsDeal } from "../pay-leads-model";
+import { remainingLeads } from "../pay-leads-model";
 import { usePayLeads } from "../use-pay-leads";
 import { AccountField, PaidAtFields } from "./new-sale/price-step";
 import { dayLabel } from "./new-sale/shared";
+
+const paidBefore = (sale: TelegramAdSaleListItem) => Number(sale.totalPaidAmount || 0) > 0;
 
 /** «Оплатили заявки»: tick the deals, give one price and the account; the request is the classic one. */
 export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; title: string }[]; onClose: () => void }) {
@@ -27,17 +29,18 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
   const choosingDraft = drafts.pendingDrafts.length > 0;
   const dirty = !choosingDraft && (form.unitPrice.trim() !== "" || Object.values(form.counts).some(count => count.trim() !== ""));
 
-  const row = (sale: TelegramAdSaleListItem, unpaid: boolean) => {
+  const row = (sale: TelegramAdSaleListItem) => {
     const name = adSaleClientLabel(sale), count = form.counts[sale.id] ?? "", on = count.trim() !== "";
-    const first = sale.placements?.[0];
+    const first = sale.placements?.[0], rest = remainingLeads(sale);
     const caption = [
       [...new Set(sale.placements?.map(item => channels.find(channel => channel.id === item.telegramChannelId)?.title).filter(Boolean))].join(", "),
       first?.scheduledAt && dayLabel(i18n, channelLocalDateKey(first.scheduledAt, first.timezone), channelLocalDateKey(new Date(), first.timezone)),
       sale.leadCount ? t("newSale.pay.agreed", { count: sale.leadCount }) : "",
+      rest > 0 && paidBefore(sale) ? t("newSale.pay.rest", { count: rest }) : "",
     ].filter(Boolean).join(", ");
     return <div key={sale.id} className="flex min-h-16 items-center gap-3 border-b border-neutral-800 py-2.5 last:border-0">
       <button type="button" role="checkbox" aria-checked={on} aria-label={name} className="nx-line flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
-        onClick={() => setCount(sale.id, on ? "" : unpaid && sale.leadCount ? String(sale.leadCount) : "1")}>
+        onClick={() => setCount(sale.id, on ? "" : String(rest || 1))}>
         <span aria-hidden className="nx-mark" data-mark="checkbox" data-on={on || undefined} />
         <StepAvatar name={name} url={advertiserAvatarUrl(sale)} />
         <span className="min-w-0 flex-1 wrap-anywhere">
@@ -49,7 +52,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
         onChange={event => setCount(sale.id, event.target.value)} />
     </div>;
   };
-  const unpaid = deals.filter(isUnpaidLeadsDeal), paid = deals.filter(sale => !isUnpaidLeadsDeal(sale));
+  const unpaid = deals.filter(sale => !paidBefore(sale)), paid = deals.filter(paidBefore);
   const state = pay.failed ? t("adSale.paymentError") : pay.loading ? t("common.loading")
     : !pay.active.length ? t("adSale.noAccount") : !deals.length ? t("adSale.noLeads", { currency }) : "";
 
@@ -66,8 +69,8 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
             onChange={event => patch({ unitPrice: event.target.value })} />
         </StepField>
         {state && <p role={pay.failed ? "alert" : "status"} className="my-4 text-[15px] text-neutral-500">{state}</p>}
-        {unpaid.length > 0 && <StepGroup title={t("newSale.pay.unpaid")}>{unpaid.map(sale => row(sale, true))}</StepGroup>}
-        {paid.length > 0 && <StepGroup title={t("newSale.pay.paid")} hint={t("newSale.pay.paidHint")}>{paid.map(sale => row(sale, false))}</StepGroup>}
+        {unpaid.length > 0 && <StepGroup title={t("newSale.pay.unpaid")}>{unpaid.map(row)}</StepGroup>}
+        {paid.length > 0 && <StepGroup title={t("newSale.pay.paid")} hint={t("newSale.pay.paidHint")}>{paid.map(row)}</StepGroup>}
         <StepGroup title={t("newSale.pay.where")}>
           <AccountField accounts={pay.active} value={pay.accountId} onChange={accountId => patch({ accountId })} />
           <PaidAtFields date={form.paidDate} time={form.paidTime} onDate={paidDate => patch({ paidDate })} onTime={paidTime => patch({ paidTime })} />

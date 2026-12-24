@@ -160,6 +160,7 @@ const newSale = {
   "newSale.pay.open": "several deals at once",
   "newSale.pay.note": "One price for everyone. Tick who paid and enter how many leads. The other deals stay as they are.",
   "newSale.pay.agreed": "agreed on {count}",
+  "newSale.pay.rest": "{count} left to pay",
   "newSale.pay.unpaid": "Not paid",
   "newSale.pay.paid": "Paid before",
   "newSale.pay.paidHint": "New leads are added to the earlier ones. Earlier receipts do not change.",

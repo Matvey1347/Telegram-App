@@ -50,6 +50,22 @@ export function isUnpaidLeadsDeal(sale: { dealKind?: string | null; status?: str
     (!(Number(sale.totalPaidAmount || 0) > 0) || Number(sale.outstandingAmount || 0) > 0);
 }
 
+type LeadsDeal = { totalPaidAmount?: string | null; outstandingAmount?: string | null; leadUnitPrice?: string | null; leadCount?: number | null };
+
+/** Leads the client still owes for: all agreed ones, or the rest of a partly paid deal; 0 when nothing is owed or agreed. */
+export function remainingLeads(sale: LeadsDeal) {
+  const agreed = sale.leadCount ?? 0;
+  if (!(Number(sale.totalPaidAmount || 0) > 0)) return agreed;
+  const price = Number(sale.leadUnitPrice || 0), owed = Number(sale.outstandingAmount || 0);
+  return price > 0 && owed > 0 ? Math.min(Math.max(1, Math.round(owed / price)), agreed || Infinity) : 0;
+}
+
+/** Two forms with the same fingerprint ask for the same receipts, however they were typed. */
+export function payLeadsFingerprint(accountId: string, currency: string, unitPrice: string, counts: PayLeadsCounts) {
+  const rows = payLeadsSummary(unitPrice, counts).rows.map(row => [row.saleId, row.count] as const).sort(([a], [b]) => a < b ? -1 : 1);
+  return JSON.stringify([accountId, currency, Number(unitPrice.replace(",", ".")), rows]);
+}
+
 const pad = (value: number) => String(value).padStart(2, "0");
 export const localDateKey = (now: Date) =>
   `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

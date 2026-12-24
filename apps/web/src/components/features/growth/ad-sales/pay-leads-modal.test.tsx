@@ -27,8 +27,12 @@ vi.mock("@/hooks/use-modal-action", () => ({
   useModalAction: () => ({
     pending: false,
     run: async (fn: () => Promise<void>) => {
-      await fn();
-      return { status: "success" };
+      try {
+        await fn();
+        return { status: "success" };
+      } catch (error) {
+        return { status: "error", error };
+      }
     },
   }),
 }));
@@ -254,5 +258,38 @@ describe("PayLeadsModal", () => {
     fireEvent.click(screen.getByText("Record payment"));
     await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(3));
     expect(api.payLeads.mock.calls[2][0].idempotencyKey).not.toBe(first);
+  });
+
+  it("repeats a payment with an unknown outcome under the same key after the window was reopened", async () => {
+    api.listSalesPage.mockReset();
+    api.listSalesPage.mockResolvedValue({
+      items: [{ id: "s1", advertiserName: "Ann", settlementCurrency: "EUR", totalPaidAmount: "0" }],
+    });
+    const view = () => (
+      <QueryClientProvider client={new QueryClient()}>
+        <PayLeadsModal channels={[]} onClose={vi.fn()} />
+      </QueryClientProvider>
+    );
+    let savedBeforeSending: string | undefined;
+    api.payLeads.mockImplementationOnce(async () => {
+      savedBeforeSending = JSON.stringify({ ...localStorage });
+      throw new Error("Network Error");
+    });
+    const first = render(view());
+    await screen.findByText("Ann");
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "3" } });
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(1));
+    const key = api.payLeads.mock.calls[0][0].idempotencyKey;
+    expect(savedBeforeSending).toContain(key);
+    first.unmount();
+    render(view());
+    fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+    await screen.findByText("Ann");
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(2));
+    expect(api.payLeads.mock.calls[1][0]).toMatchObject({ idempotencyKey: key, unitPrice: 2, sales: [{ saleId: "s1", count: 3 }] });
+    await waitFor(() => expect(JSON.stringify({ ...localStorage })).not.toContain(key));
   });
 });
