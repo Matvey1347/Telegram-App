@@ -1,5 +1,6 @@
 import crmClients from "./crm-clients";
 import en from "@/i18n/locales/en/common";
+import money from "./money";
 import agents from "./agents";
 import newSale from "./new-sale";
 
@@ -43,6 +44,7 @@ const common = {
   "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",
   "adSale.differentSale": "Начать другую сделку",
 
+  ...money,
   "copilot.extra_0": "Прекратить ожидание",
   "copilot.extra_1": "Генерация может продолжаться с расходами. Откройте Copilot заново, чтобы восстановить результат. Автоматического повтора нет.",
   "copilot.extra_2": "Загрузить ещё продукты",
