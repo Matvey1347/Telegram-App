@@ -1,10 +1,9 @@
 import en from "@/i18n/locales/en/common";
-import agents from "./agents";
 import money from "./money";
+import agents from "./agents";
 
 const common = {
   ...agents,
-  ...money,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
@@ -42,6 +41,7 @@ const common = {
   "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",
   "adSale.differentSale": "Начать другую сделку",
 
+  ...money,
   "copilot.extra_0": "Прекратить ожидание",
   "copilot.extra_1": "Генерация может продолжаться с расходами. Откройте Copilot заново, чтобы восстановить результат. Автоматического повтора нет.",
   "copilot.extra_2": "Загрузить ещё продукты",
