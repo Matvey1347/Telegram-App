@@ -73,4 +73,14 @@ describe("FinanceRootApp", () => {
     expect(await screen.findByText("Telegram launch ready")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Browser sign in" })).toBeNull();
   });
+
+  it("starts the real entry flow from launch data while the Telegram SDK is offline", async () => {
+    const initData = "query_id=launch&auth_date=123&hash=abc";
+    window.history.replaceState({}, "", `/app#tgWebAppVersion=8.0&tgWebAppData=${encodeURIComponent(initData)}`);
+    render(<FinanceRootApp botId="telegram-menu-bot" />);
+
+    expect(await screen.findByText("Telegram launch ready")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Browser sign in" })).toBeNull();
+    window.history.replaceState({}, "", "/");
+  });
 });

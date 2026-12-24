@@ -904,7 +904,7 @@ describe("AiPostingTestConsole", () => {
     );
   });
 
-  it("keeps a single publication compact and opens corrections on demand", async () => {
+  it("shows disabled navigation for a single publication and opens corrections on demand", async () => {
     vi.mocked(api.get).mockResolvedValue({ data: [previewRun()] });
     renderWithProviders(
       <AiPostingTestConsole
@@ -916,9 +916,9 @@ describe("AiPostingTestConsole", () => {
     expect(
       await screen.findByRole("button", { name: "Отправить в Telegram-бота" }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Предыдущая публикация" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText("Публикация 1 из 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Предыдущая публикация" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Следующая публикация" })).toBeDisabled();
     expect(
       screen.queryByRole("textbox", { name: "Правка текста" }),
     ).not.toBeInTheDocument();

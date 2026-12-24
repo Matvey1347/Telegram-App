@@ -30,7 +30,7 @@ describe("bottom bar", () => {
 
 describe("＋ actions", () => {
   it("offers only what the member may create", () => {
-    expect(kinds(true)).toEqual(["sale", "purchase", "mutual-promotion", "post", "expense", "income", "transfer"]);
+    expect(kinds(true)).toEqual(["sale", "pay-leads", "purchase", "mutual-promotion", "post", "expense", "income", "transfer"]);
     expect(kinds(false, "posts.create", "finance.view")).toEqual(["post"]);
     expect(kinds(false, "finance.create")).toEqual(["expense", "income", "transfer"]);
     expect(createActionsFor(undefined)).toEqual([]);
@@ -39,6 +39,7 @@ describe("＋ actions", () => {
   // Each key is the one the API requires to create that record.
   it.each([
     ["adSales.sales.create", ["sale"]],
+    ["adSales.sales.registerPayment", ["pay-leads"]],
     ["advertising.create", ["purchase", "mutual-promotion"]],
     ["posts.create", ["post"]],
     ["finance.create", ["expense", "income", "transfer"]],
@@ -64,6 +65,7 @@ describe("＋ actions", () => {
     const onClose = vi.fn();
     render(<CreateSheet open actions={createActionsFor({ isOwner: true, permissionKeys: [] })} onClose={onClose} />);
     expect(screen.getByRole("link", { name: "navigation.create.purchase" })).toHaveAttribute("href", "/ad-campaigns?section=campaigns&create-new=purchase");
+    expect(screen.getByRole("link", { name: "navigation.create.payLeads" })).toHaveAttribute("href", "/ad-sales/sales?create-new=pay-leads");
     expect(screen.getByRole("link", { name: "navigation.create.income" })).toHaveAttribute("href", "/finance?create-new=income");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledOnce();

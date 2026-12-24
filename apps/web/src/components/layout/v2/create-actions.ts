@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CircleDollarSign, FileText, Handshake, TrendingUp, type LucideIcon } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CircleDollarSign, FileText, Handshake, ListChecks, TrendingUp, type LucideIcon } from "lucide-react";
 import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
 import { CREATE_PARAM, createSlotParams, type CreateKind, type CreateSlot } from "@/hooks/use-create-request";
 import type { TranslationKey } from "@/i18n/catalog";
@@ -18,6 +18,7 @@ type CreateRule = Omit<CreateAction, "href"> & { page: string; permissionId: str
 /** Every action opens a window that already exists on `page` (see `useCreateRequest`). `permissionId` is the API's own create check. */
 const RULES: readonly CreateRule[] = [
   { kind: "sale", label: "navigation.create.sale", Icon: CircleDollarSign, tone: "paid", page: "/ad-sales/sales", permissionId: "adSales.sales.create" },
+  { kind: "pay-leads", label: "navigation.create.payLeads", Icon: ListChecks, tone: "paid", page: "/ad-sales/sales", permissionId: "adSales.sales.registerPayment" },
   { kind: "purchase", label: "navigation.create.purchase", Icon: TrendingUp, tone: "waiting", page: "/ad-campaigns?section=campaigns", permissionId: "advertising.create" },
   { kind: "mutual-promotion", label: "navigation.create.mutual", Icon: Handshake, tone: "vp", page: "/ad-campaigns?section=mutual-promotion", permissionId: "advertising.create" },
   { kind: "post", label: "navigation.create.post", Icon: FileText, tone: "post", page: "/telegram-posts?postView=editor", permissionId: "posts.create" },
