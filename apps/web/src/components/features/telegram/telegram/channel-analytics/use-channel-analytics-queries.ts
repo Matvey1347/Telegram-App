@@ -110,6 +110,8 @@ export function useChannelAnalyticsQueries(id: string, persistSections = true) {
   );
   const [tabSections, setTabSections] = useState(closedChannelSections);
   const openSections = persistSections ? storedSections : tabSections;
+  // Back on the classic page the tabs start closed again.
+  if (persistSections && tabSections !== closedChannelSections) setTabSections(closedChannelSections);
   const setOpenSections = persistSections ? setStoredSections : setTabSections;
   const [settings, setSettings] = useState<SettingsState>({
     knownFakeSubscribersCount: "0",

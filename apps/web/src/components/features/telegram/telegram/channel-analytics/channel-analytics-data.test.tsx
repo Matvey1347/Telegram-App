@@ -67,8 +67,8 @@ function configureChannel(persistSections = true) {
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const view = renderHook(
-    () => {
-      const queries = useChannelAnalyticsQueries(id, persistSections);
+    (persist: boolean = persistSections) => {
+      const queries = useChannelAnalyticsQueries(id, persist);
       const report = useChannelAnalyticsReport(id, queries);
       const mutations = useChannelAnalyticsMutations(id, queries);
       return { queries, report, mutations };
@@ -168,5 +168,13 @@ describe("sections of the v2 tabs", () => {
     const classic = configureChannel();
     await waitFor(() => expect(api.posts).toHaveBeenCalled());
     expect(classic.result.current.queries.openSections.charts).toBe(false);
+  });
+
+  it("forgets the opened tabs when the page switches to classic and back", () => {
+    const view = configureChannel(false);
+    act(() => view.result.current.queries.setOpenSections((previous) => ({ ...previous, posts: true })));
+    view.rerender(true);
+    view.rerender(false);
+    expect(view.result.current.queries.openSections.posts).toBe(false);
   });
 });
