@@ -28,9 +28,10 @@ export function AppProvider({
   children,
   initialLocale = "en",
   initialAppearance,
-}: PropsWithChildren<{ initialLocale?: AppLocale; initialAppearance?: Appearance }>) {
+  initialNewDesign,
+}: PropsWithChildren<{ initialLocale?: AppLocale; initialAppearance?: Appearance; initialNewDesign?: boolean }>) {
   return (
-    <AppearanceProvider initialAppearance={initialAppearance}>
+    <AppearanceProvider initialAppearance={initialAppearance} initialNewDesign={initialNewDesign}>
     <I18nProvider initialLocale={initialLocale}>
       <QueryProvider>
         <NotificationServiceWorkerProvider>

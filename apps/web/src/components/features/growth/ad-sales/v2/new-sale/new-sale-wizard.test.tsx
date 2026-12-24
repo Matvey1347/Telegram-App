@@ -5,6 +5,8 @@ import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@te
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
+import { NewDesignNavigation } from "@/components/navigation/new-design-context";
+import { markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
@@ -36,7 +38,7 @@ const product = (id: string, name: string, price: string) =>
   ({ id, name, currency: "UAH", defaultPricingMode: "CPM", defaultCpm: "100", minimumPrice: price, estimatedViews: 100, estimatedPrice: price });
 const products = { "channel-1": [product("a-24", "1/24", "100"), product("a-48", "2/48", "150")], "channel-2": [product("b-24", "1/24", "300")] };
 
-function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2") {
+function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2", newAddress = false) {
   const props: Props = {
     open: true, onClose: vi.fn(),
     accounts: [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, { id: "account-2", name: "Cash", currency: "UAH", isActive: true }] as never,
@@ -51,7 +53,7 @@ function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "
     onSearchAdvertisers: vi.fn().mockResolvedValue([]), onSubmit: vi.fn().mockResolvedValue({ sale: {} }), ...overrides,
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = renderWithI18n(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><QueryClientProvider client={client}><AdSaleModal {...props} /></QueryClientProvider></AppearanceProvider>);
+  const view = renderWithI18n(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><NewDesignNavigation active={newAddress}><QueryClientProvider client={client}><AdSaleModal {...props} /></QueryClientProvider></NewDesignNavigation></AppearanceProvider>);
   return { ...view, props, client };
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -233,6 +235,12 @@ it("sends no post when the sale is made without one, and keeps the published pos
   await next(); await next("Record the sale");
   await waitFor(() => expect(second.props.onSubmit).toHaveBeenCalledOnce());
   expect(vi.mocked(second.props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: null, managedPostDraft: null })]);
+});
+
+it("keeps /new in the link to the sales of an unconfirmed checkout", async () => {
+  markAdSaleCheckoutUncertain();
+  renderSale({}, "v2", true);
+  expect(await screen.findByRole("link", { name: "View sales" })).toHaveAttribute("href", "/new/ad-sales/sales");
 });
 
 it("keeps the answers and the reason after a refused sale, and saves the draft on exit", async () => {

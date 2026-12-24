@@ -73,6 +73,8 @@ export const crmContactListSelect = {
       id: true,
       title: true,
       status: true,
+      dealKind: true,
+      externalAgreedAmount: true,
       settlementCurrency: true,
       _count: { select: { placements: true } },
       placements: {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,6 +19,7 @@ import {
   localDatabaseTarget,
   persistedLocalSecrets,
   resolveAiPostingPorts,
+  scheduledSyncHours,
 } from "./dev-ai-posting-config.mjs";
 
 test("ports default to a unique pair and honour overrides", () => {
@@ -207,4 +208,27 @@ test("a secret that cannot be saved stops the launcher", () => {
   } finally {
     chmodSync(folder, 0o700);
   }
+});
+
+test("the scheduled sync that replaces the database is off in every folder, also with a relative preview home", () => {
+  const start = process.cwd();
+  const root = mkdtempSync(join(tmpdir(), "nexeloq-preview-"));
+  mkdirSync(join(root, "home/worktree"), { recursive: true });
+  try {
+    for (const folder of [root, join(root, "home/worktree"), tmpdir()]) {
+      process.chdir(folder);
+      for (const environment of [{}, { NEXELOQ_LOCAL_PREVIEW_HOME: "home" }, { NEXELOQ_LOCAL_PREVIEW_HOME: join(root, "home") }]) {
+        assert.equal(scheduledSyncHours(environment), 0, `${folder} ${JSON.stringify(environment)}`);
+      }
+    }
+  } finally {
+    process.chdir(start);
+  }
+});
+
+test("only an explicit positive number of hours turns the scheduled sync on", () => {
+  const hours = (value) => scheduledSyncHours({ NEXELOQ_LOCAL_SYNC_HOURS: value });
+  assert.deepEqual(["6", " 12 ", "0.5"].map(hours), [6, 12, 0.5]);
+  // 1000 hours do not fit a Node timer, which would then fire all the time.
+  for (const wrong of ["", " ", "0", "-6", "6h", "six", "NaN", "Infinity", "0x6", "1000"]) assert.equal(hours(wrong), 0, wrong);
 });

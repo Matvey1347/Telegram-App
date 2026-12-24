@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { logout } from "@/lib/features/identity/auth";
 import { accountApi } from "@/lib/api";
@@ -9,6 +9,8 @@ import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { canOpenNavigationPath } from "./navigation-model";
 import { useLastPageMemory } from "@/hooks/use-last-page-memory";
 import { useAccountAppearanceSync } from "./use-appearance-preference";
+import { useDesignIcons } from "./use-design-icons";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
 import { useGlobalRefresh } from "./use-global-refresh";
@@ -38,7 +40,7 @@ function readSidebarPreference() {
 /** Account, workspace, access and sidebar state of the app shell, shared by both designs. */
 export function useAppShellState() {
   const { locale, setLocale } = useI18n();
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const qc = useQueryClient();
   const sidebarCollapsed = useSyncExternalStore(subscribeToSidebarPreference, readSidebarPreference, () => false);
   const [sidebarPeekBlocked, setSidebarPeekBlocked] = useState(true);
@@ -65,6 +67,7 @@ export function useAppShellState() {
     }
   }, [currentAccount?.locale, locale, setLocale]);
   useAccountAppearanceSync(currentAccount);
+  useDesignIcons(useAppearance().appearance.design);
   const handleLogout = () => {
     qc.clear();
     clearPersistedQueryCache();

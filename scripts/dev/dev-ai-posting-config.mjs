@@ -24,9 +24,27 @@ export function syncStateDirectory(repoRoot, environment = process.env) {
   }
 }
 
+/** Node fires a timer longer than this many hours immediately and over and over. */
+const MAX_TIMER_HOURS = (2 ** 31 - 1) / 3_600_000;
+
+/**
+ * Hours between scheduled syncs, which REPLACE the local database with the
+ * owner's manual AI settings in it. Off (0) everywhere by default: only an
+ * explicit positive NEXELOQ_LOCAL_SYNC_HOURS turns it on, a wrong value does not.
+ */
+export function scheduledSyncHours(environment = process.env) {
+  const value = environment.NEXELOQ_LOCAL_SYNC_HOURS?.trim() ?? "";
+  const hours = /^\d+(\.\d+)?$/u.test(value) ? Number(value) : 0;
+  return hours <= MAX_TIMER_HOURS ? hours : 0;
+}
+
 export const DEFAULT_AI_POSTING_API_PORT = 4310;
 export const DEFAULT_AI_POSTING_WEB_PORT = 3310;
 export const DEFAULT_AI_POSTING_DATABASE = "telegram_system_ai_posting";
+/** Holds the owner's hand-made channel settings: created once when missing, never replaced or renamed by any command. */
+export const OWNER_DATABASE = "telegram_system_ai_posting";
+export const OWNER_DATABASE_REFUSAL =
+  `${OWNER_DATABASE} holds the owner's settings and is never replaced, not even with --force. For a fresh copy of production use another database: NEXELOQ_LOCAL_DATABASE_NAME=<name with ai_posting>`;
 /** Ports used by other local dev servers and the Docker database. Never reused here. */
 export const RESERVED_LOCAL_PORTS = [3000, 3001, 4000, 4001, 5433];
 
@@ -113,14 +131,20 @@ export function localDatabaseTarget(databaseUrl) {
   return url;
 }
 
-/** Same Docker server, a dedicated database that never holds a production snapshot. */
-export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
+/** Returns the name when it is safe to use and to print; the errors never repeat it, a connection string may have been pasted. */
+export function localDatabaseName(name) {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(name)) throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must be a plain lowercase identifier");
-  const url = localDatabaseTarget(databaseUrl);
   // Dedicated naming boundary: only databases that are clearly this tool's own.
   if (!/^[a-z0-9_]*ai_posting[a-z0-9_]*$/u.test(name) || /_(next|prev)$/u.test(name)) {
     throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must contain 'ai_posting' and must not end in _next or _prev");
   }
+  return name;
+}
+
+/** Same Docker server, a dedicated database that never holds a production snapshot. */
+export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
+  localDatabaseName(name);
+  const url = localDatabaseTarget(databaseUrl);
   url.pathname = `/${name}`;
   url.search = "";
   return url.toString();

@@ -10,6 +10,11 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { ManagedPostsCalendarQueryDto } from './dto';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
+import {
+  calendarDeliveryTransport,
+  calendarFailedSendStatuses,
+  calendarSendOperationStatuses,
+} from './telegram-managed-post-calendar-transport';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 @Injectable()
@@ -58,6 +63,7 @@ export class TelegramManagedPostCalendarService {
     const fromIso = from.toISOString();
     const toIso = to.toISOString();
     const read = async (): Promise<TelegramManagedPostCalendarResult> => {
+      const sendOperationScope = { workspaceId, channelId };
       const calendarWhere: Prisma.TelegramManagedPostWhereInput = {
         workspaceId,
         telegramChannelId: channelId,
@@ -65,6 +71,21 @@ export class TelegramManagedPostCalendarService {
           {
             status: TelegramManagedPostStatus.SCHEDULED,
             scheduledAt: { gte: from, lte: to },
+          },
+          {
+            status: TelegramManagedPostStatus.FAILED,
+            scheduledAt: { gte: from, lte: to },
+            OR: [
+              { telegramRemoteStatus: 'MISSING' },
+              {
+                sendOperations: {
+                  some: {
+                    ...sendOperationScope,
+                    status: { in: calendarFailedSendStatuses },
+                  },
+                },
+              },
+            ],
           },
           ...(publishedRangeEnd >= from
             ? [
@@ -86,6 +107,13 @@ export class TelegramManagedPostCalendarService {
         include: {
           assignedMember: WorkspaceService.assignedMemberInclude,
           group: { select: { id: true, title: true, icon: true } },
+          sendOperations: {
+            where: {
+              ...sendOperationScope,
+              status: { in: calendarSendOperationStatuses },
+            },
+            select: { status: true, sourceType: true, messageIds: true },
+          },
         },
       });
 
@@ -118,7 +146,8 @@ export class TelegramManagedPostCalendarService {
           telegramChannelId: item.telegramChannelId,
           title: item.title,
           text: item.text,
-          status: item.status as 'SCHEDULED' | 'PUBLISHED',
+          status: item.status as 'SCHEDULED' | 'PUBLISHED' | 'FAILED',
+          deliveryTransport: calendarDeliveryTransport(item),
           scheduledAt: item.scheduledAt?.toISOString() ?? null,
           publishedAt: item.publishedAt?.toISOString() ?? null,
           origin: item.origin,
