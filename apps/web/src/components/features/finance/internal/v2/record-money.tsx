@@ -3,25 +3,43 @@ import type { TransferFormValues } from "../finance-overview-modals";
 import type { InternalTransactionValues, TransactionModalProps } from "../transaction-modal";
 import { RecordTransaction, RecordTransfer, type MoneyKind, type MoneyValues } from "./forms";
 
-/** What both forms ask for moves with the member; what only one of them has waits there for the way back. */
-function carry(to: MoneyKind, { transaction, transfer }: MoneyValues): MoneyValues {
-  if (to === "transfer") {
-    const { type, accountId, amount, date, description } = transaction ?? {};
-    const [own, other] = type === "income" ? ["toAccountId", "fromAccountId"] as const : ["fromAccountId", "toAccountId"] as const;
-    return { transaction, transfer: { ...transfer, fromAmount: amount || undefined, date, description,
-      ...(accountId && { [own]: accountId, [other]: transfer?.[other] === accountId ? "" : transfer?.[other] ?? "" }) } };
+/** Which side of a transfer an expense or an income is. */
+const SIDES = {
+  expense: { account: "fromAccountId", other: "toAccountId", amount: "fromAmount" },
+  income: { account: "toAccountId", other: "fromAccountId", amount: "toAmount" },
+} as const;
+
+/** What the member left on Expense or Income, as a transfer. Only what they changed there may touch a transfer already typed. */
+function toTransfer({ transaction, transfer }: MoneyValues, entered: MoneyValues["transaction"]): MoneyValues["transfer"] {
+  const { type = "expense", accountId, amount, date, description } = transaction ?? {};
+  const side = SIDES[type];
+  const next = { ...transfer, date, description };
+  // Until the transfer has an amount there is one amount, not two sides.
+  if (!transfer?.fromAmount && !transfer?.toAmount) next.fromAmount = amount || undefined;
+  else if ((amount || 0) !== (entered?.amount || 0)) next[side.amount] = amount || undefined;
+  if (accountId && (!transfer || accountId !== entered?.accountId)) {
+    next[side.account] = accountId;
+    if (next[side.other] === accountId) next[side.other] = "";
   }
-  const { fromAccountId, toAccountId, fromAmount, toAmount, date, description } = transfer ?? {};
-  const [accountId, amount] = to === "income" ? [toAccountId, toAmount || fromAmount] : [fromAccountId, fromAmount];
-  return { transfer, transaction: { ...transaction, type: to, accountId: accountId || transaction?.accountId || "", amount: amount || 0, date, description } };
+  return next;
+}
+
+/** What both forms ask for moves with the member; what only one of them has waits there for the way back. */
+function carry(to: MoneyKind, left: MoneyValues, from: { kind: MoneyKind; values: MoneyValues }): MoneyValues {
+  const transfer = from.kind === "transfer" ? left.transfer : toTransfer(left, from.values.transaction);
+  if (to === "transfer") return { ...left, transfer };
+  const { [SIDES[to].account]: accountId, date, description } = transfer ?? {};
+  const amount = transfer?.[SIDES[to].amount] || transfer?.fromAmount || 0;
+  return { transfer, transaction: { ...left.transaction, type: to, accountId: accountId || left.transaction?.accountId || "", amount, date, description } };
 }
 
 /** "Finance" of the "＋" menu: expense, income and transfer in one window, starting with an expense. */
 export function RecordMoney({ onSubmit, ...props }: Omit<TransactionModalProps, "onSubmit" | "title" | "initial" | "initialType"> & {
   onSubmit: (kind: "transaction" | "transfer", value: InternalTransactionValues | TransferFormValues) => void;
 }) {
-  const [{ kind, values }, setState] = useState<{ kind: MoneyKind; values: MoneyValues }>({ kind: "expense", values: { transaction: {} } });
-  const tab = { values, leave: (next: MoneyKind, left: MoneyValues) => setState({ kind: next, values: carry(next, left) }) };
+  const [state, setState] = useState<{ kind: MoneyKind; values: MoneyValues }>({ kind: "expense", values: { transaction: {} } });
+  const { kind, values } = state;
+  const tab = { values, leave: (next: MoneyKind, left: MoneyValues) => setState({ kind: next, values: carry(next, left, state) }) };
   return kind === "transfer"
     ? <RecordTransfer {...props} tab={tab} onSubmit={(value) => onSubmit("transfer", value)} />
     : <RecordTransaction {...props} initialType={kind} tab={tab} onSubmit={(value) => onSubmit("transaction", value)} />;

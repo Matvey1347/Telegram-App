@@ -89,7 +89,8 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
     setValue(key, value, { shouldValidate: true, shouldDirty: true });
   const choices = initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts;
   return <Sheet title={title} question={question} onClose={onClose} saving={saving} form={formId}
-    tabs={tab && <MoneyTabs kind={type} choose={kind => kind === "transfer"
+    // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
+    tabs={tab && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
       ? tab.leave(kind, { ...tab.values, transaction: f.getValues() }) : setValue("type", kind)} />}
     action={initial ? (ru ? "Сохранить изменения" : "Save changes") : action}>
     <form id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
