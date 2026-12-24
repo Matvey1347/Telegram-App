@@ -1,9 +1,10 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { transactionsApi, transfersApi } from "@/lib/api";
+import { useCreateRequest } from "@/hooks/use-create-request";
 import { InternalFinanceOverview } from "../internal-finance-overview";
 
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
@@ -50,6 +51,20 @@ function openMoney(hash = "accounts") {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   render(<QueryClientProvider client={new QueryClient()}><InternalFinanceOverview /></QueryClientProvider>);
 }
+
+it("opens one switchable window for the menu's Finance and the single window for an old expense link", async () => {
+  openMoney();
+  const [kinds, open] = vi.mocked(useCreateRequest).mock.lastCall!;
+  expect(kinds).toEqual(["finance", "expense", "income", "transfer"]);
+  act(() => open("finance", null));
+  const window = within(await screen.findByRole("dialog", { name: "Finance" }));
+  expect(window.getByRole("button", { name: "Record expense" })).toBeInTheDocument();
+  fireEvent.click(window.getByRole("button", { name: "Transfer" }));
+  expect(await screen.findByRole("heading", { name: "How much to transfer?" })).toBeInTheDocument();
+  act(() => open("expense", null));
+  expect(await screen.findByRole("dialog", { name: "Expense" })).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "What to record" })).not.toBeInTheDocument();
+});
 
 it("opens account operations, links to the sale and offers all three recording paths", async () => {
   openMoney();
