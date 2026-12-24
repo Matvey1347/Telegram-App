@@ -137,7 +137,7 @@ v2. The installed-app icon (manifest, apple-touch) is one for all users and stay
 | Status | `StatusPill` | tint + word; colour never speaks alone |
 | Tabs | `SegmentedControl`, tab heads | underline in ink, 44 px high |
 | Choice chips | selectors with few options | 44 px, mint when chosen; long lists keep `CustomSelect` |
-| Sheet | `Modal` | from the bottom on phones, centred on desktop; Cancel, title |
+| Sheet | `Modal` | from the bottom on phones with a handle, centred on desktop; close on the left, the title in the middle, the page behind is blurred |
 | Step window | `Modal` + draft hooks | one question per step, progress bars, Back/Next, last step reviews everything with "Edit"; closing offers save draft / continue / delete |
 | Undo bar | `ToastStack` | 7 seconds, only where the API can really restore |
 | Hero | new | revenue over the forest picture (our own drawing, `public/brand/v2/forest-*.svg`) |

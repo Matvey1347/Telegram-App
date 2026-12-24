@@ -1,13 +1,16 @@
 /** UI helpers for the ad-sale checkout and linked deal editor. */
 const { ORIGIN, assert, dayKey, eventually, chooseDate, money } = require('./harness.cjs');
+const { sellAdV2 } = require('./ad-sales-v2.cjs');
 
 const readSale = (ctx, advertiserName) => ctx.db.telegramAdSale.findFirst({
   where: { workspaceId: ctx.workspaceId, advertiserName },
   include: { placements: true, payments: { include: { transaction: true, allocations: true } } },
 });
 
-/** Sells an ad through the real checkout UI; returns the persisted sale. */
-async function sellAd(ctx, { advertiser, channelTitles, dates, paidDay, total }) {
+/** Sells an ad through the real checkout UI (of the scenario's design); returns the persisted sale. */
+async function sellAd(ctx, order) {
+  if (ctx.design === 'v2') return sellAdV2(ctx, order, readSale);
+  const { advertiser, channelTitles, dates, paidDay, total } = order;
   const { page } = ctx;
   await page.goto(ORIGIN + '/ad-sales/sales');
   const sell = page.getByRole('button', { name: 'Sell ad', exact: true });
@@ -59,9 +62,10 @@ async function openDealFromFinance(ctx, sale) {
   await row.waitFor({ timeout: 60000 });
   await row.getByText(/Revenue:/).waitFor(); // deal link data has loaded
   const dialog = page.getByRole('dialog');
-  // The row re-renders while queries settle, so a first click can be lost.
+  // The row re-renders while queries settle, so a first click can be lost; a repeated one is
+  // short, because the dialog of the first may open meanwhile and cover the row.
   await eventually(async () => {
-    if (!(await dialog.isVisible())) await row.getByRole('button', { name: 'Edit transaction' }).click();
+    if (!(await dialog.isVisible())) await row.getByRole('button', { name: 'Edit transaction' }).click({ timeout: 2000 }).catch(() => {});
     return dialog.getByText('Linked advertising deal', { exact: true }).isVisible();
   }, Boolean, 'transaction dialog with linked deal');
   await dialog.getByRole('link', { name: sale.title ?? 'Ad sale' }).click();

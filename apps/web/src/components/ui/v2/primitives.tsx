@@ -9,7 +9,7 @@ export { Modal } from "./modal";
 export { Select } from "./select";
 
 export function Button({ loading, variant = "primary", className = "", children, ...props }:
-  ComponentProps<"button"> & { loading?: boolean; variant?: "primary" | "secondary" | "danger" }) {
+  ComponentProps<"button"> & { loading?: boolean; variant?: "primary" | "secondary" | "danger" | "danger-soft" }) {
   return <button type="button" {...props} className={`nx-btn ${className}`} data-variant={variant}
     disabled={loading || props.disabled} aria-busy={loading || undefined}>
     {loading && <LoaderCircle size={18} aria-hidden className="animate-spin" />}{children}
