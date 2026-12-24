@@ -1,0 +1,28 @@
+import { expect, it } from "vitest";
+import { calendarDays, requestRanges, combineCalendar } from "./calendar-data";
+
+it("requests three calendar months across DST using consecutive workspace midnights", () => {
+  const days = calendarDays("threeMonths", "2028-02-29");
+  expect(days).toHaveLength(90);
+  const ranges = requestRanges(days, "Europe/Warsaw");
+  expect(ranges[0].from).toBe("2028-01-31T23:00:00.000Z");
+  expect(ranges.at(-1)?.to).toBe("2028-04-30T22:00:00.000Z");
+  expect(ranges.every((r,i) => (!i || ranges[i-1].to === r.from) &&
+    Date.parse(r.to) - Date.parse(r.from) <= 62 * 86400000)).toBe(true);
+});
+
+it("keeps plan prices, counts an ad only once and blocks a free slot even under a post filter", () => {
+  const at = "2030-01-01T22:30:00.000Z";
+  const ad = { id:"ad", channelId:"a", title:"Example", kind:"AD" as const, adSaleId:"s", scheduledAt:at, slotId:null };
+  const slot = { slotId:"1", title:"", kind:"AD" as const, scheduledAt:at, time:"22:30", timezone:"UTC", state:"AVAILABLE" as const };
+  const data = combineCalendar([{ ...ad, placementAmount:{currency:"USD",amount:"4"} }], [{
+    placements:[], adSlotsByChannel:{a:[slot], b:[slot]}, publications:[
+      { ...ad, at, status:"SCHEDULED" },
+      { id:"p", channelId:"a", at, title:"Post", kind:"CONTENT", status:"SCHEDULED" }
+    ]}], "Asia/Tokyo");
+  const day = data.get("2030-01-02")!;
+  expect(day.events.map(e => e.id)).toEqual(["ad","p"]);
+  expect(day.events[0].placementAmount?.amount).toBe("4");
+  expect(day.events.every(e => e.conflict)).toBe(true);
+  expect(day.slots.map(s => s.channelId)).toEqual(["b"]);
+});
