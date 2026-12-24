@@ -14,6 +14,7 @@ function setup(managedPost: Record<string, unknown> = {}) {
     status: 'SCHEDULED',
     scheduledAt: AT,
     scheduleTargetAt: null,
+    deliveryClaimOwner: null,
     ...managedPost,
   };
   const operations = {
@@ -80,6 +81,11 @@ describe('schedulePlacement', () => {
     [
       'the post is being moved to another time',
       { scheduleTargetAt: new Date('2026-12-26T12:00:00Z') },
+    ],
+    // For example a cancellation that is removing the scheduled message.
+    [
+      'another operation holds the post',
+      { deliveryClaimOwner: 'native-cancel' },
     ],
   ])('schedules the post when %s', async (_name, managedPost) => {
     const { schedule, scheduleManagedPost } = setup(managedPost);
