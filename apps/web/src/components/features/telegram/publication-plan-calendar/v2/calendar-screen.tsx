@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { ChevronLeft, ChevronRight, Ellipsis, RefreshCw, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { PageTabHead } from "@/components/layout/page-tab-head";
@@ -66,6 +66,8 @@ export function CalendarScreen() {
   }));
   const go = (d: string) => { setCursor(d); setSelected(""); setMessage(""); };
   const close = () => setPanel(undefined);
+  // Paging keeps the date inside the period, so forward and back returns to it.
+  const anchor = period==="day" ? day : cursor||today;
   const p: ViewProps = {
     allChannels, partial, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, ru, period, channels:visible, data, kind,
     select:setSelected, open:group=>setPanel({group}), showDay:d=>setPanel({day:d}),
@@ -89,9 +91,9 @@ export function CalendarScreen() {
       {id:"ai",active:false,label:ru?"AI-посты":"AI posts",href:"/telegram-posts?postView=ai-posting"},
     ]}/>
     <div className={s.bar}>
-      <button aria-label={ru?"Назад":"Previous period"} onClick={()=>go(shift(period,period==="day"?day:days[0],-1))}><ChevronLeft size={20}/></button>
+      <button aria-label={ru?"Назад":"Previous period"} onClick={()=>go(shift(period,anchor,-1))}><ChevronLeft size={20}/></button>
       <span><b>{caption(period,day,days,ru)}</b>{!here && <button onClick={()=>go(today)}>{ru?"к сегодня":"Today"}</button>}</span>
-      <button aria-label={ru?"Вперёд":"Next period"} onClick={()=>go(shift(period,period==="day"?day:days[0],1))}><ChevronRight size={20}/></button>
+      <button aria-label={ru?"Вперёд":"Next period"} onClick={()=>go(shift(period,anchor,1))}><ChevronRight size={20}/></button>
       <Select aria-label={ru?"Сколько показать":"View period"} value={period} onChange={e=>{go(day);setPeriod(e.target.value as Period);}}>
         {Object.entries(periods).map(([v,label])=><option key={v} value={v}>{label}</option>)}
       </Select>

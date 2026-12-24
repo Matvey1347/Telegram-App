@@ -81,6 +81,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("AI spending page", () => {
+  it("keeps the classic period form in place, with its focus, after the first Apply", async () => {
+    wrap(<AiUsagePage />);
+    fireEvent.click(await screen.findByRole("button", { name: /filters/i }));
+    const apply = screen.getByRole("button", { name: "Apply" });
+    apply.focus();
+    fireEvent.click(apply);
+
+    expect(screen.getByRole("button", { name: "Apply" })).toBe(apply);
+    expect(apply).toHaveFocus();
+  });
+
   it("loads the current UTC month by default and shows three totals without other blocks", async () => {
     wrap(<AiUsagePage />);
     expect(await screen.findByText("$23.76")).toBeVisible();

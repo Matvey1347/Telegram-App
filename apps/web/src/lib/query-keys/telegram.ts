@@ -122,16 +122,22 @@ export const telegramAiPostingKeys = {
 };
 
 export const telegramChannelNetworkKeys = {
+  /** Key prefixes of the details, sources and history of one network, or of all. */
+  reads: (networkId?: string) => {
+    const id = networkId ? [networkId] : [];
+    return [
+      ["telegram-channel-network", ...id],
+      ["telegram-channel-network-traffic-attribution", ...id],
+      ["telegram-channel-network-performance-history", ...id],
+    ];
+  },
   trafficAttribution: (networkId: string) =>
     ["telegram-channel-network-traffic-attribution", networkId] as const,
-  /** Every range of one network's history. */
-  performanceHistories: (networkId: string) =>
-    ["telegram-channel-network-performance-history", networkId] as const,
   performanceHistory: (
     networkId: string,
     range: import("@telegram-system/shared").TelegramChannelPerformanceHistoryRange,
   ) =>
-    [...telegramChannelNetworkKeys.performanceHistories(networkId), range] as const,
+    ["telegram-channel-network-performance-history", networkId, range] as const,
 };
 
 export const telegramPostKeys = {

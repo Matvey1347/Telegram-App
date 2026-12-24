@@ -21,7 +21,6 @@ describe("AdSalePlacementLifecyclePreview", () => {
       channelsById: new Map([
         ["channel", { id: "channel", title: "Channel" } as never],
       ]),
-      now: Date.now(),
     };
     const view = render(
       <AdSalePlacementLifecyclePreview
@@ -53,6 +52,42 @@ describe("AdSalePlacementLifecyclePreview", () => {
     expect(screen.getByText(/Auto-delete in/)).toBeInTheDocument();
   });
 
+  it("ends the confirmation of a permanent placement when placements refresh meanwhile", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-30T12:00:00.000Z"));
+    const pending = {
+      id: "placement",
+      managedPostId: "managed-post",
+      telegramChannelId: "channel",
+      scheduledAt: "2026-08-30T11:00:00.000Z",
+      publishedAt: null,
+      plannedDeleteAt: null,
+      deletedAt: null,
+    };
+    const published = { ...pending, publishedAt: "2026-08-30T12:00:00.000Z" };
+    const channelsById = new Map([
+      ["channel", { id: "channel", title: "Channel" } as never],
+    ]);
+    const preview = (placement: object) => (
+      <AdSalePlacementLifecyclePreview
+        channelsById={channelsById}
+        placements={[placement as never]}
+      />
+    );
+    const view = render(preview(pending));
+    act(() => view.rerender(preview(published)));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(screen.getByText("Published ✅")).toBeInTheDocument();
+    act(() => view.rerender(preview({ ...published })));
+    expect(screen.getByText("Published ✅")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(screen.queryByText("Published ✅")).toBeNull();
+  });
+
   it("shows confirmation for a group only after its last placement publishes", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-30T12:00:00.000Z"));
@@ -66,7 +101,6 @@ describe("AdSalePlacementLifecyclePreview", () => {
       channelsById: new Map([
         ["channel", { id: "channel", title: "Channel" } as never],
       ]),
-      now: Date.now(),
     };
     const view = render(
       <AdSalePlacementLifecyclePreview
@@ -126,7 +160,6 @@ describe("AdSalePlacementLifecyclePreview time zone (R264)", () => {
     render(
       <AdSalePlacementLifecyclePreview
         channelsById={channelsById}
-        now={Date.parse("2026-01-01T00:00:00.000Z")}
         placements={[
           {
             id: "p",
@@ -146,6 +179,8 @@ describe("AdSalePlacementLifecyclePreview time zone (R264)", () => {
     ["summer slot 18:10 Kyiv", "2026-07-15T15:10:00.000Z", "15/07/2026"],
   ])("shows %s as 18:10 regardless of environment TZ", (_name, iso, date) => {
     render1(iso);
-    expect(screen.getByText(new RegExp(`Scheduled ${date}.*18:10`))).toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(`Scheduled ${date}.*18:10`)),
+    ).toBeInTheDocument();
   });
 });

@@ -15,12 +15,9 @@ import {
 } from "@/lib/api";
 import { scheduleProgressDismiss, syncProgressToToast } from "@/lib/progress";
 import { useAppToast } from "@/providers/toast-provider";
+import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
 import {
-  networkKeys,
-  telegramChannelKeys,
-  telegramChannelNetworkKeys,
-} from "@/lib/query-keys";
-import {
+  invalidateTelegramNetworkReads,
   prependTelegramChannelToCaches,
   removeTelegramChannelFromCaches,
 } from "@/lib/features/telegram/telegram-channel-cache";
@@ -241,15 +238,7 @@ export function useTelegramChannelsWorkspaceMutations({
         await reconcileNetworkUpdate(network, payload),
       ),
     onSuccess: (_, { network }) => {
-      // The members decide the network's figures, sources and charts too.
-      for (const queryKey of [
-        networkKeys.list(),
-        networkKeys.detail(network.id),
-        telegramChannelNetworkKeys.trafficAttribution(network.id),
-        telegramChannelNetworkKeys.performanceHistories(network.id),
-      ]) {
-        queryClient.invalidateQueries({ queryKey });
-      }
+      invalidateTelegramNetworkReads(queryClient, network.id);
       setEditingNetwork(null);
       setNetworkFormOpen(false);
       pushToast("Network updated.", "success");

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -497,6 +498,19 @@ describe("dashboard", () => {
     expect(
       screen.getByRole("button", { name: "Completed (1)" }),
     ).toBeInTheDocument();
+  });
+  it("moves the default end date to the new day over midnight and submits it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-02T23:59:30.000Z"));
+    vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, tests: [vp] });
+    vi.mocked(completeDashboardTheory).mockResolvedValue({ ...vp, endedOn: "2026-12-03", outcome: "SUCCESS" });
+    page();
+    const button = await screen.findByRole("button", { name: "Successful" });
+    expect(screen.getByText(/— 2026-12-02$/)).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(screen.getByText(/— 2026-12-03$/)).toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(completeDashboardTheory).toHaveBeenCalledWith("v", { endedOn: "2026-12-03", outcome: "SUCCESS" }));
   });
   it("keeps VP totals off other completed theories", async () => {
     vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "v", tests: [

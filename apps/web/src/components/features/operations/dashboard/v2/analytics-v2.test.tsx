@@ -11,6 +11,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceDisplay: () => ({}),
   useFinanceValuationCurrency: () => undefined,
 }));
+vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
 vi.mock("@/lib/api", () => ({ getDashboardSummary: vi.fn(), getDashboardComparison: vi.fn() }));
 
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
