@@ -14,6 +14,7 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import { assignDraftsToSlots, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
+import { draftLengthId, readSlotLengthOrder, wantedSlotLengths } from './telegram-ai-posting-slot-lengths';
 import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
 import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
 import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
@@ -244,7 +245,7 @@ export class TelegramAiPostingAutopilotChannelService {
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
       const stockAssignments = async () => {
         const fresh = freshIds.slice(0, limit);
-        const select = { id: true, aiPostingGeneration: { select: { modelUsage: true } } } as const;
+        const select = { id: true, text: true, aiPostingGeneration: { select: { modelUsage: true } } } as const;
         const freshRows = fresh.length
           ? await this.prisma.telegramManagedPost.findMany({ where: { id: { in: fresh } }, select })
           : [];
@@ -254,13 +255,18 @@ export class TelegramAiPostingAutopilotChannelService {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           select,
         });
-        const modelUsageById = new Map(
-          [...freshRows, ...stock].map((row) => [row.id, row.aiPostingGeneration?.modelUsage]),
-        );
-        const queue = [...fresh, ...stock.map(({ id }) => id)].map((id) => ({
-          id, vote: draftIsEmojiVote(modelUsageById.get(id)),
-        }));
-        return assignDraftsToSlots(queue, availableSlots, (slot) => localDay(slot.scheduledAt, slot.timezone), voteDays);
+        const rowById = new Map([...freshRows, ...stock].map((row) => [row.id, row]));
+        const queue = [...fresh, ...stock.map(({ id }) => id)].map((id) => {
+          const row = rowById.get(id);
+          const modelUsage = row?.aiPostingGeneration?.modelUsage;
+          return {
+            id, vote: draftIsEmojiVote(modelUsage),
+            lengthId: draftLengthId(settings.configuration, modelUsage, row?.text ?? ''),
+          };
+        });
+        const dayOf = (slot: (typeof content)[number]) => localDay(slot.scheduledAt, slot.timezone);
+        const wanted = wantedSlotLengths(readSlotLengthOrder(settings.configuration), content, dayOf);
+        return assignDraftsToSlots(queue, availableSlots, dayOf, voteDays, (slot) => wanted.get(slot.scheduledAt));
       };
       const assignments = postcardAutopilot
         ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)

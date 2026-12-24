@@ -29,16 +29,23 @@ export function draftIsEmojiVote(modelUsage: unknown) {
  * every fill of one run and seeded with days that already hold a scheduled vote.
  */
 export function assignDraftsToSlots<Slot>(
-  drafts: { id: string; vote: boolean }[],
+  drafts: { id: string; vote: boolean; lengthId?: string }[],
   slots: Slot[],
   dayOf: (slot: Slot) => string,
   votedDays = new Set<string>(),
+  /** The lengths a slot asks for. A preference: with none in stock the slot still gets a post. */
+  wantedLengths: (slot: Slot) => string[] | undefined = () => undefined,
 ): { draft: string; slot: Slot }[] {
   const pending = [...drafts];
   const assignments: { draft: string; slot: Slot }[] = [];
   for (const slot of slots) {
     const day = dayOf(slot);
-    const index = pending.findIndex(({ vote }) => !vote || !votedDays.has(day));
+    const allowed = ({ vote }: { vote: boolean }) => !vote || !votedDays.has(day);
+    const wanted = wantedLengths(slot);
+    let index = wanted?.length
+      ? pending.findIndex((draft) => allowed(draft) && wanted.includes(draft.lengthId ?? ''))
+      : -1;
+    if (index < 0) index = pending.findIndex(allowed);
     if (index < 0) continue;
     const [draft] = pending.splice(index, 1);
     if (draft.vote) votedDays.add(day);

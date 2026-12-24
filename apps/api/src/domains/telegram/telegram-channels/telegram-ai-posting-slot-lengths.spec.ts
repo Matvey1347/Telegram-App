@@ -1,0 +1,45 @@
+import { draftLengthId, readSlotLengthOrder, wantedSlotLengths } from './telegram-ai-posting-slot-lengths';
+import { assignDraftsToSlots } from './telegram-ai-posting-vote-day-slots';
+
+const slot = (scheduledAt: string) => ({ scheduledAt });
+const dayOf = ({ scheduledAt }: { scheduledAt: string }) => scheduledAt.slice(0, 10);
+const order = [['ultra'], ['medium'], ['short'], ['long']];
+const day = (date: string, hours: string[]) => hours.map((hour) => slot(`${date}T${hour}:10:00Z`));
+const stock = (...ids: string[]) => ids.map((lengthId) => ({ id: lengthId, lengthId, vote: false }));
+
+describe('slot length order', () => {
+  it('gives each slot of the day its own length, whatever the stock order', () => {
+    const slots = day('2026-01-05', ['07', '10', '15', '18']);
+    const wanted = wantedSlotLengths(order, slots, dayOf);
+    const result = assignDraftsToSlots(stock('long', 'short', 'medium', 'ultra'), slots, dayOf, new Set(),
+      (item) => wanted.get(item.scheduledAt));
+    expect(result.map(({ draft }) => draft)).toEqual(['ultra', 'medium', 'short', 'long']);
+  });
+
+  it('never leaves a slot empty when the wanted length is out of stock', () => {
+    const slots = day('2026-01-05', ['07', '10', '15', '18']);
+    const wanted = wantedSlotLengths(order, slots, dayOf);
+    const result = assignDraftsToSlots(stock('long', 'short'), slots, dayOf, new Set(),
+      (item) => wanted.get(item.scheduledAt));
+    expect(result.map(({ draft }) => draft)).toEqual(['long', 'short']);
+  });
+
+  it('aligns a day already under way with the end of the order', () => {
+    const wanted = wantedSlotLengths(order, day('2026-01-05', ['15', '18']), dayOf);
+    expect([...wanted.values()]).toEqual([['short'], ['long']]);
+  });
+
+  it('classifies an old draft by its text without the channel footer', () => {
+    const configuration = { lengths: [
+      { id: 'ultra', minCharacters: 0, maxCharacters: 9 },
+      { id: 'short', minCharacters: 10, maxCharacters: 99 },
+    ] };
+    expect(draftLengthId(configuration, null, 'Привіт\n\n[Канал](https://t.me/+abc)')).toBe('ultra');
+    expect(draftLengthId(configuration, { editorialMetadata: { length: { id: 'short' } } }, 'ні')).toBe('short');
+  });
+
+  it('ignores a malformed saved order', () => {
+    expect(readSlotLengthOrder({ slotLengthOrder: 'x' })).toEqual([]);
+    expect(readSlotLengthOrder({ slotLengthOrder: [['a', 1], null] })).toEqual([['a'], []]);
+  });
+});
