@@ -31,17 +31,17 @@ export function TelegramInlineKeyboardPreview({
               type="button"
               onClick={(event) => event.preventDefault()}
               data-style={button.style}
-              className="telegram-inline-button min-w-0 flex-1 px-3 py-2.5 text-center text-[15px] font-medium leading-tight"
+              className={`telegram-inline-button min-w-0 flex-1 ${row.length > 2 ? "px-1.5" : "px-3"} py-2.5 text-center text-[15px] font-medium leading-tight`}
               title={button.text}
             >
-              <span className="flex items-center justify-center gap-1 break-words">
+              <span className="flex min-w-0 items-center justify-center gap-1">
                 {button.iconCustomEmojiId && customEmojiById.get(button.iconCustomEmojiId) ? (
                   <TelegramCustomEmojiRenderer
                     emoji={customEmojiById.get(button.iconCustomEmojiId)!}
                     className="h-5 w-5 shrink-0"
                   />
                 ) : null}
-                <span>{button.text.replace(/!\[([^\]\r\n]*)\]\(tg:\/\/emoji\?id=[0-9]+\)/g, "$1")}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{button.text.replace(/!\[([^\]\r\n]*)\]\(tg:\/\/emoji\?id=[0-9]+\)/g, "$1")}</span>
               </span>
               <ArrowUpRight size={11} aria-hidden="true" className="absolute right-1.5 top-1.5" />
             </button>

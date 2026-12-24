@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import type { TelegramPostButtonRows } from "@telegram-system/shared";
 import { TelegramInlineKeyboardEditor } from "./telegram-inline-keyboard-editor";
+import { TelegramInlineKeyboardPreview } from "./telegram-inline-keyboard-preview";
 
 describe("TelegramInlineKeyboardEditor", () => {
   it("keeps a new button draft quiet and does not prefill its link", () => {
@@ -61,5 +62,16 @@ describe("TelegramInlineKeyboardEditor", () => {
 
     expect(screen.getByLabelText("Premium")).toBeInTheDocument();
     expect(screen.getByAltText("horn")).toBeInTheDocument();
+  });
+});
+
+describe("TelegramInlineKeyboardPreview", () => {
+  it("lets the text of four buttons in a row shrink instead of overlapping the next button", () => {
+    const names = ["Subscribe", "Comment", "Website", "Contacts"];
+    render(<TelegramInlineKeyboardPreview buttonRows={[names.map((text) => ({ text, url: "https://example.com", style: "default" as const }))]} />);
+    for (const name of names) {
+      expect(screen.getByText(name)).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+      expect(screen.getByText(name).parentElement).toHaveClass("min-w-0");
+    }
   });
 });
