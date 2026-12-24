@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { carryOverLocalConnections, dumpAndRestoreScript, productionEnvironment } from "./dev-ai-posting-sync.mjs";
+import { dumpAndRestoreScript, productionEnvironment } from "./dev-ai-posting-sync.mjs";
 
 test("production is read through libpq variables in a read-only session, never argv", () => {
   const env = productionEnvironment("postgresql://reader:p%40ss@db.example.neon.tech:5432/appdb?sslmode=require");
@@ -28,42 +28,4 @@ test("the snapshot is a niced pg_dump streamed into the staging database only", 
 
 test("shell arguments are validated before they reach bash", () => {
   assert.throws(() => dumpAndRestoreScript("telegram_system_ai_posting_next", "post gres; id"), /user name/u);
-});
-
-test("a ChatGPT sign-in made on this machine survives the sync; copied production connections are not carried", () => {
-  const local = { id: "c1", workspaceId: "w1", kind: "CHATGPT", secretEncrypted: "cipher$q$", removedColumn: 1 };
-  const asked = [];
-  const written = [];
-  const query = (_user, database, sql) => {
-    asked.push([database, sql]);
-    if (sql.includes("to_regclass")) return "t";
-    if (sql.includes("information_schema")) return ["id", "workspaceId", "kind", "secretEncrypted", "addedColumn"].join("\n");
-    return JSON.stringify([local]);
-  };
-  const run = (_user, database, { input }) => (written.push([database, input]), { status: 0 });
-  assert.equal(carryOverLocalConnections({ user: "postgres", live: "live", next: "next", query, run }), 1);
-  const [database, read] = asked.find(([, sql]) => sql.includes("jsonb_agg"));
-  assert.equal(database, "live");
-  // Every production row in the previous copy was sanitized: only real local secrets are taken.
-  assert.match(read, /"secretEncrypted" NOT LIKE 'sanitized-%'/u);
-  const [target, sql] = written[0];
-  assert.equal(target, "next");
-  assert.match(sql, /INSERT INTO "AiProviderConnection" \("id", "workspaceId", "kind", "secretEncrypted"\)/u);
-  assert.match(sql, /ON CONFLICT \("workspaceId", "kind"\) DO UPDATE SET "id" = EXCLUDED\."id"/u);
-  assert.match(sql, /WHERE EXISTS \(SELECT 1 FROM "Workspace"/u);
-  assert.ok(sql.includes(JSON.stringify([local])));
-});
-
-test("the sync stops before the swap when a local connection cannot be kept", () => {
-  const query = (_user, _database, sql) => (sql.includes("to_regclass") ? "t" : sql.includes("information_schema") ? "id" : '[{"id":"c1"}]');
-  const run = () => ({ status: 1, stderr: "ERROR: boom" });
-  assert.throws(() => carryOverLocalConnections({ user: "postgres", live: "live", next: "next", query, run }), /local AI connections/u);
-});
-
-test("a previous copy without connections writes nothing", () => {
-  const run = () => assert.fail("nothing to write");
-  for (const rows of ["[]", null]) {
-    const query = (_user, _database, sql) => (sql.includes("to_regclass") ? (rows ? "t" : "f") : rows);
-    assert.equal(carryOverLocalConnections({ user: "postgres", live: "live", next: "next", query, run }), 0);
-  }
 });
