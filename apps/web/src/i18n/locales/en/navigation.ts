@@ -75,12 +75,10 @@ const navigation = {
   "navigation.create.close": "Close",
   "navigation.create.sale": "Sold an ad",
   "navigation.create.payLeads": "Leads paid",
-  "navigation.create.purchase": "Bought an ad",
   "navigation.create.mutual": "Plan mutual promotion",
   "navigation.create.post": "Post",
-  "navigation.create.expense": "Expense",
-  "navigation.create.income": "Income",
-  "navigation.create.transfer": "Transfer",
+  "navigation.create.promotion": "Mutual promotion",
+  "navigation.create.finance": "Finance",
   "navigation.oldDesign": "Open the old design",
 } as const satisfies TranslationCatalog;
 

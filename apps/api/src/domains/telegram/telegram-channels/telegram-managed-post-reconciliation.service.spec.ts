@@ -191,6 +191,48 @@ describe('TelegramManagedPostReconciliationService remote identity window', () =
   });
 });
 
+describe('TelegramManagedPostReconciliationService sender queue', () => {
+  it('reads the queue with the account that scheduled the post', async () => {
+    const queue = [{ id: '41' }];
+    const identity = {
+      reconcile: jest
+        .fn()
+        .mockImplementation((params) =>
+          params.loadSenderQueue({ id: 'channel-1' }, 'sender'),
+        ),
+    };
+    const mtproto = { getScheduledHistory: jest.fn().mockResolvedValue(queue) };
+    const access = {
+      connectedAccount: jest.fn().mockResolvedValue({ id: 'sender' }),
+      accountCredentials: jest.fn().mockReturnValue({}),
+      mtprotoChannelReference: jest.fn().mockReturnValue({}),
+    };
+    const service = new TelegramManagedPostReconciliationService(
+      {} as never,
+      mtproto as never,
+      identity as never,
+      {} as never,
+      access as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.reconcileManagedPostIdentities({ workspaceId: 'workspace-1' }),
+    ).resolves.toBe(queue);
+    expect(access.connectedAccount).toHaveBeenCalledWith(
+      'workspace-1',
+      'channel-1',
+      'sender',
+    );
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ requirePostingAccess: true }),
+    );
+  });
+});
+
 describe('TelegramManagedPostReconciliationService automatic deletion', () => {
   it('deletes due published posts only within their own workspace', async () => {
     const prisma = {
