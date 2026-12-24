@@ -110,6 +110,19 @@ function serviceFixture() {
 }
 
 describe('linked ad sale transactions', () => {
+  it('tells a deal without a name from a deal named «Ad sale»', () => {
+    const { transaction, payment } = fixture();
+    payment.sale.title = 'Ad sale';
+    expect(
+      getTransactionAdSalePayment(transaction as never),
+    ).not.toHaveProperty('untitled');
+    payment.sale.title = null as never;
+    expect(getTransactionAdSalePayment(transaction as never)).toMatchObject({
+      saleTitle: 'Ad sale',
+      untitled: true,
+    });
+  });
+
   it('values linked allocations by payment date and unrecognized cash by ledger date', async () => {
     const { transaction, payment } = fixture();
     transaction.date = new Date('2026-10-24T12:00:00Z');
@@ -129,7 +142,13 @@ describe('linked ad sale transactions', () => {
       { require: async () => ({ workspaceId: 'workspace' }), can: async () => false } as never,
     );
 
+    Object.assign(transaction, {
+      description: 'Sales commission paid to Mary',
+      memberCompensationSettlement: { notes: null },
+    });
     const page = await service.findAll('user', { displayCurrency: 'UAH' });
+    expect(page.items[0].systemDescription).toBe(true);
+    expect(page.items[0]).not.toHaveProperty('memberCompensationSettlement');
     expect(page.items[0].displayAmount).toEqual({ amount: '6600', currency: 'UAH' });
     expect(page.items[0].adSalePayment?.allocations[0]).toMatchObject({
       amount: 200, currency: 'PLN', displayAmount: { amount: '2000', currency: 'UAH' },

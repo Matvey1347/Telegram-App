@@ -121,6 +121,7 @@ export function getTransactionAdSalePayment(
     id: payment.id,
     saleId: payment.sale.id,
     saleTitle: payment.sale.title ?? 'Ad sale',
+    ...(payment.sale.title === null ? { untitled: true } : {}),
     paidAt: payment.paidAt.toISOString(),
     updatedAt: payment.updatedAt.toISOString(),
     status: payment.status,

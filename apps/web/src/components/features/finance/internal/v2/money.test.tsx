@@ -37,7 +37,7 @@ vi.mock("@/lib/api", () => {
     withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
     getDashboardSummary: async () => ({ primaryCurrency: "USD", advertisingRevenueForPeriod: 100, cashFlowForPeriod: { expenses: 150 } }),
     accountsApi: { listPage: vi.fn(({ scope }: { scope?: string }) => page([scope === "archived" ? archived : account])()), update: vi.fn(), balances: async () => [account], list: async () => [account] },
-    transactionCategoriesApi: { listAll: async () => categories, create: vi.fn(async value => ({ id: "new", ...value })), update: vi.fn(async (id, value) => ({ ...categories.find(item => item.id === id), ...value })), remove: vi.fn() },
+    transactionCategoriesApi: { listAll: vi.fn(async () => categories), create: vi.fn(async value => ({ id: "new", ...value })), update: vi.fn(async (id, value) => ({ ...categories.find(item => item.id === id), ...value })), remove: vi.fn() },
     transfersApi: { listPage: vi.fn(page([transfer])), update: vi.fn(), remove: vi.fn() }, currenciesApi: { getSettings: vi.fn() },
     transactionsApi: { update: vi.fn(), remove: vi.fn(), listPage: vi.fn(page([...operations, ...receipts.map(adSalePayment => ({
       id: adSalePayment.saleTitle, account, type: adSalePayment.kind === "reversal" ? "expense" : "income",
@@ -150,16 +150,39 @@ it("keeps the plain window for an advertising payment whose deal cannot be opene
 it("names what the system recorded in the language of the interface and leaves the rest as written", async () => {
   const page = await transactionsApi.listPage({} as never);
   const base = page.items[0];
-  const system = (id: string, name: string, description?: string, saleTitle?: string) => ({ ...base, id, description, category: name,
-    categoryRef: { id, name, type: "income", isSystem: true }, adSalePayment: saleTitle ? { ...page.items.at(-1)!.adSalePayment, saleTitle } : null });
+  const row = (id: string, name: string, more = {}) => ({ ...base, id, description: undefined, category: name,
+    categoryRef: { id, name, type: "income", isSystem: true }, adSalePayment: null, ...more });
+  const deal = (more: object) => ({ adSalePayment: { ...page.items.at(-1)!.adSalePayment, saleTitle: "Ad sale", ...more } });
+  const system = (description: string) => ({ description, systemDescription: true });
+  const own = { categoryRef: { id: "own", name: "Salary", type: "income", isSystem: false } };
   vi.mocked(transactionsApi.listPage).mockResolvedValueOnce({ ...page, items: [
-    system("1", "Ad Sales", undefined, "Ad sale"), system("2", "Investment", "Opening investment"),
-    system("3", "Investment", "Investment from Mary"), system("4", "Investment"),
-    { ...system("5", "Investment"), categoryRef: { id: "5", name: "Investment", type: "income", isSystem: false } },
+    row("1", "Ad Sales", deal({ untitled: true })), row("2", "Investment", system("Opening investment")),
+    row("3", "Investment", system("Investment from Mary")), row("4", "Investment"),
+    // The same words from a member stay as they were typed.
+    row("5", "Ad Sales", deal({})), row("6", "Investment", { description: "Opening investment" }),
+    row("7", "Investment", { description: "Investment from Ann" }), row("8", "Salary", own),
+    row("9", "Advertising", { categoryRef: undefined }),
   ] } as never);
   openMoney("transactions", "ru");
-  for (const name of ["Реклама", "Начальная инвестиция", "Инвестиция: Mary", "Инвестиция", "Investment"])
+  for (const name of ["Начальная инвестиция", "Инвестиция: Mary", "Инвестиция",
+    "Ad sale", "Opening investment", "Investment from Ann", "Salary", "Advertising"])
     expect(await screen.findByText(name)).toBeVisible();
+  expect(screen.getByRole("button", { name: /Доход Реклама/ })).toBeVisible();
+});
+
+it("tells apart the categories that read the same after translation", async () => {
+  const category = (id: string, name: string, type: string, isSystem: boolean) => ({ id, name, type, isSystem });
+  vi.mocked(transactionCategoriesApi.listAll).mockResolvedValueOnce([
+    category("1", "Advertising", "expense", true), category("2", ruCommon["money.categoryAdvertising"], "income", false),
+    category("3", "Salary", "expense", true), category("4", ruCommon["money.categorySalary"], "expense", false),
+  ] as never);
+  openMoney("transactions", "ru");
+  fireEvent.click(await screen.findByRole("button", { name: ruCommon["money.more"] }));
+  const name = ruCommon["money.categoryAdvertising"];
+  for (const key of ["money.expenseCategory", "money.incomeCategory"] as const)
+    expect(await screen.findByRole("button", { name: ruCommon[key].replace("{name}", name) })).toBeVisible();
+  // Both are expenses, so the system one keeps its stored name.
+  for (const own of ["Salary", ruCommon["money.categorySalary"]]) expect(screen.getByRole("button", { name: own })).toBeVisible();
 });
 
 it("edits both sides of a matching transfer and deletes it from the transfers list", async () => {

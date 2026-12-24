@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { telegramAdSalesApi } from "@/lib/api";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import type { SaleWindowProps } from "@/components/features/finance/internal/internal-finance-overview";
 import { FinanceScreen } from "./finance-screen";
 
@@ -17,7 +18,7 @@ vi.mock("@/components/features/telegram/publication-plan-calendar/publication-ca
   PublicationCalendarEventEditor: ({ event }: { event: { kind: string; adSaleId: string } }) => <p>{event.kind} {event.adSaleId}</p>,
 }));
 
-const show = () => render(<QueryClientProvider client={new QueryClient()}><FinanceScreen /></QueryClientProvider>);
+const show = (client = new QueryClient()) => render(<QueryClientProvider client={client}><FinanceScreen /></QueryClientProvider>);
 beforeEach(() => { vi.clearAllMocks(); state.keys = ["adSales.sales.view"]; });
 
 it("opens the deal window of Today for an advertising payment", async () => {
@@ -38,4 +39,26 @@ it("keeps the plain operation when the deal is gone", async () => {
   vi.mocked(telegramAdSalesApi.getSale).mockRejectedValue(new Error("404"));
   show();
   expect(await screen.findByText("plain operation")).toBeVisible();
+});
+
+/** The deal was opened before, so the browser still remembers it. */
+const remembered = () => {
+  const client = new QueryClient();
+  client.setQueryData(telegramAdSalesKeys.detail("deal", undefined), { id: "deal" });
+  return client;
+};
+
+it.each([403, 404])("replaces a remembered deal with the plain operation once the server answers %s", async status => {
+  vi.mocked(telegramAdSalesApi.getSale).mockRejectedValue({ response: { status } });
+  show(remembered());
+  expect(await screen.findByText("plain operation")).toBeVisible();
+  expect(screen.queryByText("AD deal")).toBeNull();
+});
+
+it("keeps the open deal when only the connection failed", async () => {
+  const client = remembered();
+  vi.mocked(telegramAdSalesApi.getSale).mockRejectedValue({ response: { status: 502 } });
+  show(client);
+  await waitFor(() => expect(client.getQueryState(telegramAdSalesKeys.detail("deal", undefined))?.status).toBe("error"));
+  expect(await screen.findByText("AD deal")).toBeVisible();
 });

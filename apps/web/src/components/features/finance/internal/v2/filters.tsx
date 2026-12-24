@@ -36,9 +36,13 @@ export function FilterWindow({ model: m, onClose, children }: { model: FinanceOv
   const account = t("money.account");
   const category = t("money.category");
   const categories = (m.categories ?? []).filter(item => f.type === "all" || item.type === f.type);
+  type Category = typeof categories[number];
+  // A member may have a category named like the translation of a system one: the latter then keeps its stored name.
+  const name = (item: Category) => categories.some(other => other !== item && other.type === item.type
+    && categoryName(other, t) === categoryName(item, t)) ? item.name : categoryName(item, t);
   // "Other" exists among both income and expenses, so the same name says which one it is.
-  const label = (item: typeof categories[number]) => categories.some(other => other !== item && other.name === item.name)
-    ? t(item.type === "income" ? "money.incomeCategory" : "money.expenseCategory", { name: categoryName(item, t) }) : categoryName(item, t);
+  const label = (item: Category) => categories.some(other => other !== item && name(other) === name(item))
+    ? t(item.type === "income" ? "money.incomeCategory" : "money.expenseCategory", { name: name(item) }) : name(item);
   const dates = [["from", t("money.from")], ["to", t("money.to")]] as const;
   return <Window title={t("money.operations")} onClose={onClose}>
     <Input type="search" aria-label={search} placeholder={search} value={f.search} onChange={e => f.setSearch(e.target.value)} />

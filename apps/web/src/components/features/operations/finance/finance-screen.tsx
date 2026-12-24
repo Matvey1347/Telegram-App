@@ -24,7 +24,9 @@ function SaleWindow({ saleId, onClose, fallback }: SaleWindowProps) {
     enabled: allowed,
     retry: false,
   });
-  if (!allowed || (sale.isError && !sale.data)) return fallback;
+  // A deal opened before stays in the browser: once the server refuses it, it is not shown either.
+  const refused = [403, 404].includes((sale.error as { response?: { status?: number } } | null)?.response?.status ?? 0);
+  if (!allowed || (sale.isError && (refused || !sale.data))) return fallback;
   return <SaleEditor onClose={onClose} displayCurrency={displayCurrency}
     event={{ id: saleId, adSaleId: saleId, kind: "AD", channelId: "", scheduledAt: "", title: "", slotId: null }} />;
 }

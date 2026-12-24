@@ -43,6 +43,7 @@ import {
   assertExpectedEditVersion,
   updatePaymentNotes,
 } from '../../telegram/telegram-ad-sales/telegram-ad-sale-payment-write';
+import { isSystemDescription } from './system-description';
 import {
   isCalendarDate,
   transactionDateFilter,
@@ -154,6 +155,7 @@ export class TransactionsService {
           ...transactionReadInclude,
           adCampaign: true,
           investment: true,
+          memberCompensationSettlement: { select: { notes: true } },
         },
       }),
       this.prisma.transaction.count({ where }),
@@ -210,7 +212,13 @@ export class TransactionsService {
             );
           });
         }
-        return { ...presented, displayAmount: displayAmounts?.get(item.id) };
+        const { memberCompensationSettlement, ...visible } = presented;
+        void memberCompensationSettlement;
+        return {
+          ...visible,
+          systemDescription: isSystemDescription(item),
+          displayAmount: displayAmounts?.get(item.id),
+        };
       }),
       totalItems,
       pagination,
