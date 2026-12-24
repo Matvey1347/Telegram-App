@@ -24,6 +24,20 @@ export function syncStateDirectory(repoRoot, environment = process.env) {
   }
 }
 
+/** Node fires a timer longer than this many hours immediately and over and over. */
+const MAX_TIMER_HOURS = (2 ** 31 - 1) / 3_600_000;
+
+/**
+ * Hours between scheduled syncs, which REPLACE the local database with the
+ * owner's manual AI settings in it. Off (0) everywhere by default: only an
+ * explicit positive NEXELOQ_LOCAL_SYNC_HOURS turns it on, a wrong value does not.
+ */
+export function scheduledSyncHours(environment = process.env) {
+  const value = environment.NEXELOQ_LOCAL_SYNC_HOURS?.trim() ?? "";
+  const hours = /^\d+(\.\d+)?$/u.test(value) ? Number(value) : 0;
+  return hours <= MAX_TIMER_HOURS ? hours : 0;
+}
+
 export const DEFAULT_AI_POSTING_API_PORT = 4310;
 export const DEFAULT_AI_POSTING_WEB_PORT = 3310;
 export const DEFAULT_AI_POSTING_DATABASE = "telegram_system_ai_posting";

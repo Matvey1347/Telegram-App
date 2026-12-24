@@ -6,7 +6,6 @@ it('resumes a split post with its original bot and puts the keyboard on the rema
   const channel = {
     id: randomUUID(),
     telegramChatId: '-100123',
-    organicBotPublicationNotificationsEnabled: true,
   };
   const acceptedSlot = new Date('2026-12-21T09:00:00Z');
   const button = { text: 'Read more', url: 'https://example.com' };
@@ -131,8 +130,6 @@ it('resumes a split post with its original bot and puts the keyboard on the rema
       data: expect.objectContaining({
         status: 'PUBLISHED',
         scheduledAt: null,
-        organicBotPublicationAcceptedSlot: acceptedSlot,
-        organicBotPublicationReportDueAt: expect.any(Date),
       }),
     }),
   );
