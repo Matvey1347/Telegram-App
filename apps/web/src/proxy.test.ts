@@ -39,6 +39,7 @@ describe("the new design address", () => {
       const response = visit(path);
       expect(response.headers.get("x-middleware-rewrite")).toBe(`https://app.example.test${page}`);
       expect(response.headers.get("x-middleware-request-x-nexeloq-new-design")).toBe("1");
+      expect(response.headers.get("x-middleware-request-x-nexeloq-new-design-search") ?? "").toBe(new URL(path, "https://app.example.test").search);
     }
   });
 

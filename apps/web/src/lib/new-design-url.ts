@@ -6,6 +6,8 @@
 export const NEW_DESIGN_PREFIX = "/new";
 /** Set by `proxy.ts` for the server render of a `/new` page. */
 export const NEW_DESIGN_HEADER = "x-nexeloq-new-design";
+/** The query of that `/new` address, for pages that only redirect. */
+export const NEW_DESIGN_SEARCH_HEADER = "x-nexeloq-new-design-search";
 
 const PREFIXED = /^\/new(?=[/?#]|$)/;
 /** Not pages of the internal app: the API, files, the way back to the old design and Groshly. */

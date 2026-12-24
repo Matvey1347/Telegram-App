@@ -33,8 +33,8 @@ module.exports = {
     await at('/new/trash');
     await page.goBack();
     await at('/new/account');
-    await page.goto(ORIGIN + '/new/ai');
-    await at('/new/ai/usage');
+    await page.goto(ORIGIN + '/new/ai?from=link');
+    await at('/new/ai/usage?from=link');
     const editor = '/new/telegram-posts/' + channels[0].id + '/editor';
     await page.goto(ORIGIN + editor);
     await at(editor);

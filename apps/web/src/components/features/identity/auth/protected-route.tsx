@@ -4,7 +4,6 @@ import { PropsWithChildren, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAppPathname } from "@/hooks/use-app-pathname";
 import { useAuth } from "@/hooks/use-auth";
-import { isNewDesignPath, withNewDesign, withoutNewDesign } from "@/lib/new-design-url";
 import { isApiNetworkError } from "@/lib/api";
 import {
   consumeAuthReturnTo,
@@ -76,9 +75,7 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
 
     if (isAuthPage) {
       if (isEntryAuthPage && !isLoading && isAuthenticated) {
-        const requestedPath = consumeAuthReturnTo(getAuthRedirectParam());
-        const target = resolveWorkspacePath(withoutNewDesign(requestedPath), workspace?.access, workspace?.id);
-        router.replace(isNewDesignPath(requestedPath) ? withNewDesign(target) : target);
+        router.replace(resolveWorkspacePath(consumeAuthReturnTo(getAuthRedirectParam()), workspace?.access, workspace?.id));
       }
       return;
     }

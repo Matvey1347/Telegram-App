@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAppLocale } from "@telegram-system/shared";
 import { APP_LOCALE_COOKIE } from "@/i18n/types";
 import { DESIGN_OVERRIDE_COOKIE } from "@/lib/appearance";
-import { isNewDesignPath, NEW_DESIGN_HEADER, withNewDesign, withoutNewDesign } from "@/lib/new-design-url";
+import { isNewDesignPath, NEW_DESIGN_HEADER, NEW_DESIGN_SEARCH_HEADER, withNewDesign, withoutNewDesign } from "@/lib/new-design-url";
 
 /** Pages of the app only: the design prefix must not touch the API, assets or `/old`. */
 const isPageRequest = (request: NextRequest) =>
@@ -30,7 +30,11 @@ export function proxy(request: NextRequest) {
 
   const headers = new Headers(request.headers);
   headers.delete(NEW_DESIGN_HEADER);
-  if (newDesign) headers.set(NEW_DESIGN_HEADER, "1");
+  headers.delete(NEW_DESIGN_SEARCH_HEADER);
+  if (newDesign) {
+    headers.set(NEW_DESIGN_HEADER, "1");
+    headers.set(NEW_DESIGN_SEARCH_HEADER, request.nextUrl.search);
+  }
 
   const hint = page === "/reset-password" ? request.nextUrl.searchParams.get("locale") : null;
   const locale = isAppLocale(hint) ? hint : null;
