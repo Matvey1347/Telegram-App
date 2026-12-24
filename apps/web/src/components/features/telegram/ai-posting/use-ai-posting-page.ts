@@ -216,15 +216,30 @@ export function useAiPostingPage({ channelId, channelTitle: selectedChannelTitle
       ...current,
       [channelId]: { ...(current[channelId] ?? config), ...value },
     }));
+  // Saves the rule alone: other unsaved edits stay local until the owner presses Save.
   const rememberImageRule = async (value: string) => {
+    const saved = settings.data?.configuration;
+    if (!saved) return;
     const mediaPreferences = appendAiPostingImageFeedback(
-      effectiveConfig,
+      { ...saved, mediaPreferences: normalizeAiPostingMediaPreferences(saved) },
       value,
     );
     if (!mediaPreferences) return;
-    await save.mutateAsync({
-      ...effectiveConfig,
-      mediaPreferences,
+    const local = configs[channelId];
+    await save.mutateAsync({ ...saved, mediaPreferences });
+    if (!local) return;
+    setConfigs((current) => {
+      const draft = current[channelId] ?? local;
+      return {
+        ...current,
+        [channelId]: {
+          ...draft,
+          mediaPreferences: appendAiPostingImageFeedback(
+            { ...draft, mediaPreferences: normalizeAiPostingMediaPreferences(draft) },
+            value,
+          ) ?? draft.mediaPreferences,
+        },
+      };
     });
   };
   const settingsReady =
