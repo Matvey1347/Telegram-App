@@ -6,6 +6,7 @@
 const { readdirSync } = require('node:fs');
 const { join } = require('node:path');
 const { openScenario } = require('./lib/harness.cjs');
+const { errorSummary } = require('./lib/error-summary.cjs');
 
 async function main() {
   const dir = join(__dirname, 'scenarios');
@@ -21,18 +22,13 @@ async function main() {
       ctx = await openScenario(scenario.slug, scenario.fixtures);
       await scenario.run(ctx);
     } catch (error) {
-      const message = String(error.message);
-      const summary =
-        message.length <= 2400
-          ? message
-          : message.slice(0, 320) + '\n…\n' + message.slice(-2000);
-      outcome = { name: scenario.name, status: 'FAIL', message: summary };
+      outcome = { name: scenario.name, status: 'FAIL', message: errorSummary(error) };
       if (process.env.E2E_DEBUG && ctx) console.error((await ctx.page.locator('body').innerText().catch(() => '')).slice(-3000));
     }
-    try { await ctx?.cleanup(); } catch (error) { outcome = { ...outcome, status: 'FAIL', cleanup: String(error.message) }; }
+    try { await ctx?.cleanup(); } catch (error) { outcome = { ...outcome, status: 'FAIL', cleanup: errorSummary(error) }; }
     results.push({ ...outcome, seconds: Math.round((Date.now() - started) / 1000) });
   }
   console.log(JSON.stringify({ status: results.every((r) => r.status === 'PASS') ? 'PASS' : 'FAIL', results }, null, 2));
   process.exitCode = results.every((r) => r.status === 'PASS') ? 0 : 1;
 }
-main().catch((error) => { console.error(error.message); process.exitCode = 1; });
+main().catch((error) => { console.error(errorSummary(error)); process.exitCode = 1; });
