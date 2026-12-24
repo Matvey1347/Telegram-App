@@ -39,3 +39,17 @@
 .board :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) { .entry[data-tone="free"]:enabled:hover { background: var(--color-blue-950); } }
 @media (prefers-reduced-motion: reduce) { .entry { transition: none; } }
+
+.weekNav, .custom { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.weekNav button { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; color: var(--color-blue-300); }
+.week { width: calc(100% + 6px); margin-inline: -3px; table-layout: fixed; border-collapse: separate; border-spacing: 3px; text-align: center; }
+.week th { color: var(--color-neutral-400); font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.week th:first-child { width: 36px; font-size: 11px; }
+.week th[aria-current] { background: var(--color-blue-950); color: var(--color-blue-300); border-radius: 9px; }
+.week .entry, .week .past { min-height: 44px; font-size: 11px; }
+.week .entry + .entry { margin-top: 3px; }
+.week .past { display: grid; place-items: center; color: var(--color-neutral-500); }
+.week [data-bad="true"] { background: var(--color-rose-950); color: var(--color-rose-300); }
+.custom > div:first-child { flex: 1; min-width: 0; }
+.custom > div:nth-child(2) { width: 98px; }
+.custom button:disabled { opacity: .5; }

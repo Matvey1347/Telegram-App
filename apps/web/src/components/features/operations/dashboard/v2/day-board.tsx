@@ -10,6 +10,7 @@ import type { CreateSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { WeekSlots } from "./week-slots";
 import { buildBoard, type BoardMode } from "./day-board-model";
 import { chosenFormat, dayLabel, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
 import { postHref } from "./day-schedule";
@@ -31,6 +32,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const day = days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("ads");
   const [showAll, setShowAll] = useState(false);
+  const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<CreateSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -63,23 +65,28 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const broken = board.rows.some(({ cells }) => cells.some((cell) => cell.items.some(({ ad }) => ad?.violation)));
   const rows = showAll ? board.rows : board.rows.slice(0, FIRST_CHANNELS);
 
-  const entry = (item: DayItem, channel: string) => {
+  const create = (slot: CreateSlot) => {
+    setWeek(false);
+    setPlace(slot);
+    setPlaceOpen(true);
+  };
+  const entry = (item: DayItem, channel: string, covers?: boolean) => {
     const { ad, kind } = item;
     const check = ad && formatCheck(ad, ru);
     const time = channelLocalTime(item.at, timezone);
     const name = { AD: ru ? "Реклама" : "Ad", VP: ru ? "ВП" : "VP", CONTENT: ru ? "пост" : "post" }[kind];
     const paid = ad?.paid == null ? null : ad.paid ? (ru ? "оплачено" : "paid") : (ru ? "ждёт оплату" : "unpaid");
     const noPost = ad?.hasPost === false;
-    const label = [channel, time, [name, item.title].filter(Boolean).join(" "), ad && chosenFormat(ad, ru), check?.text, paid, noPost && (ru ? "поста ещё нет" : "no post yet")].filter(Boolean).join(", ");
+    const label = [channel, time, [name, item.title].filter(Boolean).join(" "), ad && chosenFormat(ad, ru), check?.text, paid, covers && (ru ? "перекрывает топ рекламы" : "covers ad"), noPost && (ru ? "поста ещё нет" : "no post yet")].filter(Boolean).join(", ");
     const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
-    const props = { className: styles.entry, "data-tone": tone, "data-bad": check?.state === "bad", "data-no-post": noPost, "aria-label": label, title: label };
+    const props = { className: styles.entry, "data-tone": tone, "data-bad": covers || check?.state === "bad", "data-no-post": noPost, "aria-label": label, title: label };
     const content = <>
-      {mode === "all" && <small>{time}</small>}
-      <b>{kind === "AD" ? (item.title ? initials(item.title) : name) : name}</b>
+      {mode === "all" && covers === undefined && <small>{time}</small>}
+      <b>{kind === "AD" && covers !== undefined ? (ru ? "Рекл." : "Ad") : kind === "AD" && item.title ? initials(item.title) : name}</b>
       {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
     </>;
     const href = postHref(item);
-    if (ad?.paid != null) return <button key={item.id} type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>;
+    if (ad?.paid != null) return <button key={item.id} type="button" {...props} onClick={() => { setWeek(false); onOpenSale(ad.adSaleId); }}>{content}</button>;
     if (href && !ad) return <Link key={item.id} href={href} prefetch={false} {...props}>{content}</Link>;
     return <span key={item.id} role="img" {...props}>{content}</span>;
   };
@@ -92,7 +99,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
           title={mode === "ads" ? (ru ? "Показать все публикации дня" : "Show every publication of the day") : (ru ? "Показать только места под рекламу" : "Show ad slots only")}>
           {mode === "ads" ? (ru ? "Все слоты" : "All slots") : (ru ? "Реклама" : "Ads")}
         </button>
-        <Link href="/publication-calendar" className={styles.link}>{ru ? "Вся неделя" : "Full week"}</Link>
+        <button type="button" className={styles.link} disabled={!channels.length} onClick={() => setWeek(true)}>{ru ? "Вся неделя" : "Full week"}</button>
       </div>
       <div className={styles.days}>
         {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
@@ -116,7 +123,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
                     const label = `${channel.title}, ${time}: ${underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free")}`;
                     return (
                       <button key={at} type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={label} title={label}
-                        disabled={!actionsFor(channelId).length} onClick={() => { setPlace({ channelId, at }); setPlaceOpen(true); }}>
+                        disabled={!actionsFor(channelId).length} onClick={() => create({ channelId, at })}>
                         {mode === "all" && <small>{time}</small>}
                         {underTop ? (ru ? "топ" : "top") : <Plus size={16} aria-hidden />}
                       </button>
@@ -144,6 +151,10 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         <span><i data-no-post="true" />{ru ? "поста ещё нет" : "no post yet"}</span>
         {broken && <span><i data-bad="true" />{ru ? "формат нарушен" : "format broken"}</span>}
       </p>
+      {week && channels.length > 0 && createPortal(
+        <WeekSlots calendar={calendar} day={day} canCreate={(id) => !!actionsFor(id).length}
+          entry={entry} onCreate={create} onClose={() => setWeek(false)} />, document.body,
+      )}
       {createPortal(
         <CreateSheet
           id="v2-create-place" open={placeOpen} onClose={() => setPlaceOpen(false)}

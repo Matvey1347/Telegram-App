@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DashboardAdPlacement, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +7,7 @@ import { calendarItems, shortFormat } from "./day-calendar-model";
 import type { DayCalendar } from "./use-day-calendar";
 
 const access = vi.hoisted(() => ({ isOwner: true, permissionKeys: [] as string[] }));
-vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws", access } }) }));
 vi.mock("@/providers/i18n-provider", () => ({ useOptionalI18n: () => null, useI18n: () => ({ t: (key: string) => key }) }));
 
 const at = (time: string, day = 22) => `2026-12-${day}T${time}:00.000Z`;
@@ -22,12 +23,12 @@ const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT") =>
 
 function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")]) {
   const onOpenSale = vi.fn();
-  render(<DayBoard onOpenSale={onOpenSale} calendar={{
+  render(<QueryClientProvider client={new QueryClient()}><DayBoard onOpenSale={onOpenSale} calendar={{
     now: new Date(at("11:20")), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
     items: calendarItems({ placements, publications }),
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
     ...over,
-  } as unknown as DayCalendar} />);
+  } as unknown as DayCalendar} /></QueryClientProvider>);
   return onOpenSale;
 }
 const columns = () => screen.getAllByText(/^\d\d:\d\d$/, { selector: "span" }).map((node) => node.textContent);
@@ -128,4 +129,61 @@ describe("day board", () => {
     fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
     expect(columns()).toEqual(["09:00"]);
   });
+});
+
+const reads = vi.hoisted(() => ({ dashboardCalendar: vi.fn(), occurrences: vi.fn() }));
+vi.mock("@/lib/api", () => ({ telegramPublicationSchedulesApi: reads }));
+
+it("opens the selected week, marks a history post covering an ad and creates from the exact free slot", async () => {
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [ad()], publications: [{ ...post("unexpected", "10:34"), managedPostId: null, status: "PUBLISHED" }],
+    adSlotsByChannel: { city: [slot("18:30")] }, carriedTops: [],
+  });
+  reads.occurrences.mockResolvedValue([{ ...slot("13:10"), kind: "CONTENT" }]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByText("13:10")).toBeVisible();
+  expect(week.getByLabelText(/unexpected.*covers ad/)).toHaveAttribute("data-bad", "true");
+  expect(reads.dashboardCalendar).toHaveBeenCalledWith(["city"], { from: at("00:00", 21), to: at("00:00", 28) });
+  fireEvent.click(week.getByRole("button", { name: /18:30.*free/ }));
+  const menu = within(screen.getByRole("dialog", { name: "today, 18:30" }));
+  expect(menu.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringContaining("create-channel=city&create-at=2026-12-22T18%3A30"));
+});
+
+it("changes channel and week and sends a custom workspace time to the same menu", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ publications: [], placements: [], adSlotsByChannel: {} });
+  reads.occurrences.mockResolvedValue([]);
+  show({ timezone: "Europe/Warsaw", channels: [{ id: "city", title: "City" }, { id: "sea", title: "Sea" }] as never });
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  fireEvent.click(screen.getByRole("button", { name: "Channel" }));
+  fireEvent.click(await screen.findByRole("option", { name: /Sea/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+  await screen.findByText("No slots or publications");
+  expect(reads.dashboardCalendar).toHaveBeenLastCalledWith(["sea"], {
+    from: at("23:00", 27), to: "2027-01-03T23:00:00.000Z",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Custom time (outside a slot)" }));
+  fireEvent.change(screen.getByLabelText("Time"), { target: { value: "16:17" } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  const menu = within(screen.getByRole("dialog", { name: /16:17/ }));
+  expect(menu.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringContaining("create-channel=sea&create-at=2026-12-28T15%3A17"));
+});
+
+it("marks coverage carried from Sunday only until the promised top ends and respects creation rights", async () => {
+  access.isOwner = false;
+  reads.dashboardCalendar.mockResolvedValue({
+    placements: [], publications: [post("early", "00:12"), post("boundary", "00:30")].map((item) => ({
+      ...item, at: item.at.replace("12-22", "12-21"),
+    })),
+    adSlotsByChannel: { city: [slot("19:00")] }, carriedTops: [{ channelId: "city", until: at("00:30", 21) }],
+  });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByLabelText(/early.*covers ad/)).toHaveAttribute("data-bad", "true");
+  expect(week.getByLabelText(/boundary/)).toHaveAttribute("data-bad", "false");
+  expect(week.getByRole("button", { name: /19:00.*free/ })).toBeDisabled();
+  expect(week.queryByText(/Custom time/)).toBeNull();
 });
