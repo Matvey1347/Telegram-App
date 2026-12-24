@@ -11,6 +11,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
+import { readCarriedTops } from './telegram-dashboard-carried-tops';
 import type { TelegramPublicationOccurrenceQueryDto } from './telegram-publication-schedules.dto';
 
 // Compare minute-based promises without treating a few seconds of delivery lag as a breach.
@@ -60,7 +61,7 @@ export async function readDashboardCalendar(
   const range = { gte: from, lt: new Date(+to + 2 * 86400000) };
   const scope = { workspaceId, telegramChannelId: { in: ids } };
   const limit = 5000;
-  const [channels, ads, managed, history] = await Promise.all([
+  const [channels, ads, managed, history, carriedTops] = await Promise.all([
     db.telegramChannel.findMany({
       where: { workspaceId, id: { in: ids } },
       select: {
@@ -128,6 +129,7 @@ export async function readDashboardCalendar(
         "rawMessage"->>'groupedId' AS album FROM "TelegramPost"
       WHERE "workspaceId" = ${workspaceId} AND "telegramChannelId" IN (${Prisma.join(ids)})
         AND "postDate" >= ${from} AND "postDate" < ${range.lt} ORDER BY "postDate", id LIMIT ${limit + 1}`,
+    readCarriedTops(db, workspaceId, ids, from),
   ]);
   if ([ads, managed, history].some((rows) => rows.length > limit))
     throw new BadRequestException(
@@ -365,6 +367,7 @@ export async function readDashboardCalendar(
   return {
     adSlotsByChannel,
     placements: placements.reverse(),
+    carriedTops,
     publications: publications.filter(
       (p) => Date.parse(p.at) >= +from && Date.parse(p.at) < +to,
     ),

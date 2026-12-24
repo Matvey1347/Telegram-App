@@ -11,7 +11,7 @@ vi.mock("@/lib/api",()=>({
   telegramChannelNetworksApi:{listOptions:async()=>[]},
   telegramChannelsApi:{select:async()=>[{id:"a",title:"One",isActive:true},{id:"b",title:"Two",isActive:true}]},
   telegramPublicationSchedulesApi:{
-    list:async()=>[], calendar:async()=>({events:[]}), dashboardCalendar:async()=>({adSlotsByChannel:{},placements:[],publications:[
+    list:async()=>[], calendar:async()=>({events:[]}), dashboardCalendar:async()=>({adSlotsByChannel:{},placements:[],carriedTops:[],publications:[
       {id:"p",channelId:"a",kind:"CONTENT",title:"News",at:new Date().toISOString(),status:"PUBLISHED"},
     ]}),
   },
@@ -35,7 +35,7 @@ it("hands the exact channel and instant to creation",async()=>{
   at.setUTCHours(23,59,0,0);
   const slot={slotId:"s",title:"Evening",time:"23:59",scheduledAt:at.toISOString(),kind:"AD" as const,timezone:"UTC",state:"AVAILABLE" as const};
   const read=vi.spyOn(api,"dashboardCalendar").mockResolvedValue({
-    adSlotsByChannel:{a:[slot],b:[slot]},placements:[],publications:[],
+    adSlotsByChannel:{a:[slot],b:[slot]},placements:[],carriedTops:[],publications:[],
   });
   const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
   try {
