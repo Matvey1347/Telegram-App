@@ -212,8 +212,18 @@ describe('AdPlacementCollectionService', () => {
     );
   });
 
-  it('reads the partner channels a new plan keeps in its placements', async () => {
-    const { service, prisma } = setup();
+  it('finds and saves posts in the partner channels of both placement formats', async () => {
+    const { service, prisma, observations, mtproto } = setup();
+    const workspaceChannels = [
+      { id: 'side-a', username: 'side_alpha', telegramChatId: null },
+      { id: 'side-b', username: null, telegramChatId: '777' },
+    ];
+    prisma.telegramChannel.findMany.mockImplementation(
+      ({ where }: { where: { id: { in: string[] } } }) =>
+        Promise.resolve(
+          workspaceChannels.filter((row) => where.id.in.includes(row.id)),
+        ),
+    );
     prisma.crossPromotionPlan.findFirst.mockResolvedValue({
       scheduledAt: new Date('2026-12-08T10:00:00.000Z'),
       createdAt: new Date('2026-12-09T00:00:00.000Z'),
@@ -228,11 +238,30 @@ describe('AdPlacementCollectionService', () => {
         ],
       },
     });
-    await service.checkPlan('w', 'p');
-    expect(prisma.telegramChannel.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { workspaceId: 'w', id: { in: ['side-a', 'side-b'] } },
-      }),
+    mtproto.findPlacementPosts.mockImplementation(({ channels }) =>
+      Promise.resolve(
+        channels.map((_, index) => ({
+          status: 'CHECKED',
+          channelTgId: `-100${index + 1}`,
+          matches: [{ messageId: index + 10, messageDate }],
+        })),
+      ),
     );
+    await expect(service.checkPlan('w', 'p')).resolves.toMatchObject({
+      channels: [
+        { channel: 'side_alpha', status: 'CHECKED', found: 1 },
+        { channel: '-100777', status: 'CHECKED', found: 1 },
+      ],
+    });
+    expect(
+      observations.record.mock.calls.map(([, row]) => [
+        row.crossPromotionPlanId,
+        row.observedChannelTgId,
+        row.observedMessageId,
+      ]),
+    ).toEqual([
+      ['p', '-1001', 10],
+      ['p', '-1002', 11],
+    ]);
   });
 });
