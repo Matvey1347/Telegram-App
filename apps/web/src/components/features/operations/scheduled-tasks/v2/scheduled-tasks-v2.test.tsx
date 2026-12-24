@@ -30,7 +30,22 @@ it("shows tasks as rows that can be edited, inspected and run", async () => {
   expect(screen.getAllByText("Daily at 09:00").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: "Run now" }));
   await waitFor(() => expect(vi.mocked(scheduledTasksApi.runNow).mock.calls[0][0]).toBe(task.key));
+  // A finished or failed run must not lock the button.
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
+  vi.mocked(scheduledTasksApi.runNow).mockRejectedValue(new Error("offline"));
+  fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+  await waitFor(() => expect(scheduledTasksApi.runNow).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Edit settings" }));
   expect(await screen.findByRole("dialog", { name: "Telegram sync" })).toBeInTheDocument();
   expect(screen.getByLabelText("Enabled")).toBeInTheDocument();
+});
+
+it("shows the outcome of the last run even for a disabled task", async () => {
+  vi.mocked(scheduledTasksApi.list).mockResolvedValue({ items: [{ ...task, enabled: false,
+    lastRun: { status: "SUCCESS", startedAt: "2026-12-20T01:00:00Z", resultSummary: "Done", error: null } } as ScheduledTaskView] });
+  render(<QueryClientProvider client={new QueryClient()}><ScheduledTasksPage /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /Telegram sync/ }));
+
+  expect(screen.getByText("success")).toBeInTheDocument();
 });

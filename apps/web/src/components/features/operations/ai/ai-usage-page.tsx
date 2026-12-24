@@ -61,7 +61,8 @@ export function AiUsagePage() {
                 desktopOpen={panelOpen}
               >
                 <AiPeriodFilter
-                  key={`${context.workspaceId}:${chosen ? "chosen" : "month"}`}
+                  // v2 can clear a chosen period: the form starts over then.
+                  key={v2 && !chosen ? `${context.workspaceId}:month` : context.workspaceId}
                   value={periodOf(context.workspaceId)}
                   onApply={(next) => {
                     setChosen({ ...next, workspaceId: context.workspaceId });

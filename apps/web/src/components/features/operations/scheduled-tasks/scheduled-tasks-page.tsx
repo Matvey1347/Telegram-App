@@ -109,7 +109,7 @@ export function ScheduledTasksPage() {
         {v2 ? (
           <ScheduledTasksV2
             tasks={tasks}
-            runningTaskKey={runMutation.variables}
+            runningTaskKey={runMutation.isPending ? runMutation.variables : undefined}
             onRun={(task) => runMutation.mutate(task.key)}
             onEdit={setEditing}
             onHistory={setHistoryTask}

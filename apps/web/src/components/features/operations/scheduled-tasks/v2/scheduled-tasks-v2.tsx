@@ -21,9 +21,10 @@ function useTaskText() {
   return { i18n, t: (en: string, local: string) => (ru ? local : en) };
 }
 
-function TaskStatus({ task }: { task: ScheduledTaskView }) {
+/** The row says whether the task is on; `run` asks only how the last run ended. */
+function TaskStatus({ task, run }: { task: ScheduledTaskView; run?: boolean }) {
   const { t } = useTaskText();
-  if (!task.enabled) return <StatusPill value={t("disabled", "выключена")} />;
+  if (!run && !task.enabled) return <StatusPill value={t("disabled", "выключена")} />;
   const status = task.lastRun?.status as keyof typeof statuses | undefined;
   return status ? <StatusPill value={t(statuses[status][0], statuses[status][1])} tone={tones[status]} /> : <StatusPill value={t("never run", "не запускалась")} />;
 }
@@ -103,7 +104,7 @@ export function ScheduledTasksV2({ tasks, runningTaskKey, onRun, onEdit, onHisto
               </>
             )}
             amount={open.lastRun ? formatDateTime(open.lastRun.startedAt) : "—"}
-            status={<TaskStatus task={open} />}
+            status={open.lastRun && <TaskStatus task={open} run />}
           />
           <div className="mt-3 grid gap-2">
             {open.canRunNow && (

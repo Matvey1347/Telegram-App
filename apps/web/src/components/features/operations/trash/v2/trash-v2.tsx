@@ -39,6 +39,7 @@ export function TrashV2({ items, loading, failed, rows, restoring, onRestore }: 
                       <span className={item.daysRemaining <= 7 ? "text-rose-300" : undefined}>
                         {ru ? `осталось дней: ${item.daysRemaining}` : `${item.daysRemaining} days left`}
                       </span>
+                      {" · "}{ru ? "до" : "until"} {new Date(item.expiresAt).toLocaleDateString()}
                     </>
                   }
                   amount={<span className="text-[13px] font-medium text-blue-300">{ru ? "Вернуть" : "Restore"}</span>}

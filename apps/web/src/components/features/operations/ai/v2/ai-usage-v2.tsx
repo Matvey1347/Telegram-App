@@ -20,7 +20,7 @@ export function AiPeriodMenu({ chosen, onOpen, onClear }: { chosen: AiPeriod | n
   const t = useAiText();
   const ru = useOptionalI18n()?.locale === "ru";
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
       {chosen && (
         <Button variant="secondary" onClick={onClear}>
           {day(chosen.from)} – {day(chosen.to)}<X size={16} aria-hidden />
