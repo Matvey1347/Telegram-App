@@ -10,7 +10,7 @@ import { useDashboardPeriod, useDashboardSummary } from "../use-dashboard-summar
 import styles from "./today-v2.module.css";
 
 const amounts = (list: DisplayMoney[]) =>
-  list.map((money) => <span key={money.currency}><DisplayMoneyAmount money={money} compact={false} /></span>);
+  list.map((money) => <span key={money.currency}><DisplayMoneyAmount money={money} compact={false} trimZeroCents /></span>);
 
 /** Month revenue over the forest picture; opens Analytics. Figures a member may not see are left out. */
 export function TodayHero() {

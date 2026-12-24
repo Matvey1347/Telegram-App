@@ -79,6 +79,7 @@ const navigation = {
   "navigation.create.sale": "Продал рекламу",
   "navigation.create.purchase": "Купил рекламу",
   "navigation.create.mutual": "Запланировать ВП",
+  "navigation.create.ownChannels": "Реклама своих каналов",
   "navigation.create.post": "Пост",
   "navigation.create.expense": "Расход",
   "navigation.create.income": "Доход",

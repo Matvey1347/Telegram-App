@@ -141,7 +141,8 @@ v2. The installed-app icon (manifest, apple-touch) is one for all users and stay
 | Step window | `Modal` + draft hooks | one question per step, progress bars, Back/Next, last step reviews everything with "Edit"; closing offers save draft / continue / delete |
 | Undo bar | `ToastStack` | 7 seconds, only where the API can really restore |
 | Hero | new | revenue over the forest picture (our own drawing, `public/brand/v2/forest-*.svg`) |
-| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; tap a free cell to sell, VP or post with channel and time filled in |
+| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; tap a free cell to sell, VP, promote own channels or post with channel and time filled in |
+| To do | `dashboard/v2/day-todos`, one `GET /dashboard/todos` read | unpaid sales, ads and VPs without a post, bot posts waiting for a channel; three rows, "Show all" opens the sheet; only what the member may see |
 
 Telegram previews keep Telegram's dark colours in both themes: they imitate the client.
 
@@ -176,7 +177,6 @@ Do not fake these. Hide them, or build the API in a separate task the owner appr
 | "Will pay later" when creating a sale | the form has only paid or free, and free zeroes the price |
 | Warning that a post overlaps another ad's top, "move to HH:MM" | no check |
 | Ads per day and pause between ads | settings on the server, no screen |
-| "To do" (debts, ads without a post) as one list | no read model; needs one compact endpoint, not per-row requests |
 | Select cells in the calendar and delete posts, ads and VP together, with undo | separate actions, a native Telegram schedule is deleted at once |
 | Remove one channel from a running VP folder | only the whole folder can be cancelled |
 | "Suggest a rule change" / "Confirm and apply" in AI Posting | the design audit found no server route; check before drawing |

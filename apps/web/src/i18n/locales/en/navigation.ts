@@ -79,6 +79,7 @@ const navigation = {
   "navigation.create.sale": "Sold an ad",
   "navigation.create.purchase": "Bought an ad",
   "navigation.create.mutual": "Plan mutual promotion",
+  "navigation.create.ownChannels": "Promote my own channels",
   "navigation.create.post": "Post",
   "navigation.create.expense": "Expense",
   "navigation.create.income": "Income",

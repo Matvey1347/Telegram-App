@@ -122,7 +122,16 @@ function CrossPromotionPlansContent({
     setSelectedCreationKind("DIRECT_MUTUAL");
     setChoosingKind(true);
   };
-  useCreateRequest(["mutual-promotion"], (_, from) => startCreation(from));
+  useCreateRequest(["mutual-promotion", "own-channels"], (requested, from) => {
+    startCreation(from);
+    if (requested !== "own-channels") return;
+    // The kind is already chosen; "Back" still leads to the choice and its drafts.
+    setChoosingKind(false);
+    setSelectedCreationKind("OWN_CHANNELS");
+    setInitialDraftId(null);
+    setModalKind("OWN_CHANNELS");
+    setOpen(true);
+  });
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
