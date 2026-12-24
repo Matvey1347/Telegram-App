@@ -28,8 +28,6 @@ vi.mock("../dashboard-theories", () => ({ DashboardTheories: () => <p>Tests bloc
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
   getDashboardComparison: vi.fn(),
-  getDashboardTodos: vi.fn(async () => ({ items: [], total: 0 })),
-  telegramSystemBotApi: { connection: vi.fn() },
   setDashboardRequestPrice: vi.fn(),
 }));
 
@@ -65,15 +63,14 @@ describe("v2 Today", () => {
     expect(hero).toHaveTextContent(/3,000(?!\.).*Revenue minus expenses.*1,800(?!\.).*On all accounts.*777/);
     expect(getDashboardSummary).toHaveBeenCalledWith(currentCalendarMonthPeriod());
     expect(getDashboardComparison).not.toHaveBeenCalled();
-    expect(await screen.findByRole("heading", { name: "To do" })).toBeInTheDocument();
+    expect(screen.queryByText("To do")).not.toBeInTheDocument();
     expect(screen.queryByText("Today's schedule")).not.toBeInTheDocument();
   });
 
-  it("keeps the to-do list when the day calendar could not be read", async () => {
+  it("says so when the day calendar could not be read", async () => {
     day.failed = true;
     show(<DashboardPage />);
     expect(await screen.findByText("Could not load the day calendar")).toBeInTheDocument();
-    expect(await screen.findByText("All done.")).toBeInTheDocument();
   });
 
   it("leaves out the figures a member may not see", async () => {
