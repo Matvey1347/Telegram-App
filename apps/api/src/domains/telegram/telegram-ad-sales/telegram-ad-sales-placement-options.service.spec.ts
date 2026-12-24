@@ -114,9 +114,26 @@ describe('TelegramAdSalesPlacementOptionsService', () => {
         topDurationMinutesSnapshot: 120,
         feedDurationHoursSnapshot: 48,
       },
+      {
+        ...placement,
+        product: { id: 'product-2', name: 'Weekend' },
+        topDurationMinutesSnapshot: 120,
+        feedDurationHoursSnapshot: 48,
+      },
+      {
+        ...placement,
+        product: null,
+        topDurationMinutesSnapshot: 60,
+        feedDurationHoursSnapshot: null,
+        isPermanentSnapshot: true,
+      },
     ]);
-    const [option] = await service.list('user-1');
-    expect(option.productLabel).toBe('2/48');
+    const options = await service.list('user-1');
+    expect(options.map((option) => option.productLabel)).toEqual([
+      '2/48',
+      'Weekend',
+      'No auto-delete',
+    ]);
   });
 
   it('revalidates the selected placement with the same workspace-safe predicate', async () => {

@@ -20,6 +20,7 @@ import { loadAdSalesProductsForChannelsWithDefaults } from '../telegram-ad-sales
 import {
   currentAdSalesProductKeys,
   currentAdSalesProductName,
+  RENAMED_AD_SALES_PRODUCT_NAMES,
 } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
 import { TelegramAdSalesPricingReader } from '../telegram-ad-sales/telegram-ad-sales-pricing-reader';
 
@@ -63,7 +64,46 @@ export class TelegramChannelMessageTemplatesService {
     return this.workspaceService.resolveWorkspaceIdForUser(userId);
   }
 
-  private shape(row: TemplateRow): TelegramChannelMessageTemplate {
+  /**
+   * An old format name in a template saved before the one-hour rule is read as
+   * the current one. It stays when the workspace has an off-sale product of that
+   * name next to the current one: the two have different prices.
+   */
+  private async shapeAll(workspaceId: string, rows: TemplateRow[]) {
+    const usesOldName = rows.some((row) =>
+      [
+        ...row.excludedProductNames,
+        ...row.viewProductNames,
+        ...Object.keys(stringRecord(row.productNameOverrides)),
+        ...Object.keys(stringRecord(row.bundleBasePriceOverrides)),
+      ].some((name) => RENAMED_AD_SALES_PRODUCT_NAMES.includes(name)),
+    );
+    const separate = usesOldName
+      ? await this.prisma.telegramAdProduct.findMany({
+          where: {
+            workspaceId,
+            name: { in: RENAMED_AD_SALES_PRODUCT_NAMES },
+            isActive: false,
+          },
+          distinct: ['name'],
+          select: { name: true },
+        })
+      : [];
+    const names = new Set(separate.map((product) => product.name));
+    return rows.map((row) => this.shape(row, names));
+  }
+
+  private async shapeOne(workspaceId: string, row: TemplateRow) {
+    const [template] = await this.shapeAll(workspaceId, [row]);
+    return template;
+  }
+
+  private shape(
+    row: TemplateRow,
+    separate: ReadonlySet<string>,
+  ): TelegramChannelMessageTemplate {
+    const currentName = (name: string) =>
+      separate.has(name) ? name : currentAdSalesProductName(name);
     const overrides =
       row.inviteLinkOverrides &&
       typeof row.inviteLinkOverrides === 'object' &&
@@ -89,11 +129,11 @@ export class TelegramChannelMessageTemplatesService {
       overrideInviteLinks: row.overrideInviteLinks,
       inviteLinkOverrides: overrides,
       excludedProductNames: uniqueIds(
-        row.excludedProductNames.map(currentAdSalesProductName),
+        row.excludedProductNames.map(currentName),
       ),
       showProductViews: row.showProductViews,
       viewProductNames: uniqueIds(
-        row.viewProductNames.map(currentAdSalesProductName),
+        row.viewProductNames.map(currentName),
       ),
       showTotalViews: row.showTotalViews,
       viewsEmoji: row.viewsEmoji,
@@ -105,11 +145,13 @@ export class TelegramChannelMessageTemplatesService {
       targetTotal: row.targetTotal?.toString() ?? null,
       productNameOverrides: currentAdSalesProductKeys(
         stringRecord(row.productNameOverrides),
+        separate,
       ),
       bundleOfferEnabled: row.bundleOfferEnabled,
       bundleDiscountPercent: row.bundleDiscountPercent,
       bundleBasePriceOverrides: currentAdSalesProductKeys(
         stringRecord(row.bundleBasePriceOverrides),
+        separate,
       ),
       bundleOfferTemplate: row.bundleOfferTemplate,
       createdAt: row.createdAt.toISOString(),
@@ -234,7 +276,7 @@ export class TelegramChannelMessageTemplatesService {
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: 100,
     });
-    return rows.map((row) => this.shape(row));
+    return this.shapeAll(workspaceId, rows);
   }
 
   async get(userId: string, id: string) {
@@ -244,7 +286,7 @@ export class TelegramChannelMessageTemplatesService {
       include: templateInclude,
     });
     if (!row) throw new NotFoundException('Message template not found');
-    return this.shape(row);
+    return this.shapeOne(workspaceId, row);
   }
 
   async create(userId: string, dto: TelegramChannelMessageTemplatePayloadDto) {
@@ -259,7 +301,7 @@ export class TelegramChannelMessageTemplatesService {
       },
       include: templateInclude,
     });
-    return this.shape(row);
+    return this.shapeOne(workspaceId, row);
   }
 
   async update(
@@ -278,7 +320,7 @@ export class TelegramChannelMessageTemplatesService {
       },
       include: templateInclude,
     });
-    return this.shape(row);
+    return this.shapeOne(workspaceId, row);
   }
 
   async remove(userId: string, id: string) {
@@ -305,7 +347,7 @@ export class TelegramChannelMessageTemplatesService {
           include: templateInclude,
         });
       if (!template) throw new NotFoundException('Message template not found');
-      savedTemplate = this.shape(template);
+      savedTemplate = await this.shapeOne(workspaceId, template);
       if (template.scopeMode === 'NETWORK') {
         const scopedChannels = await this.prisma.telegramChannel.findMany({
           where: {

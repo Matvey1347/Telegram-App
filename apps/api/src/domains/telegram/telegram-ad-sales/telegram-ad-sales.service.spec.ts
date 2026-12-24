@@ -2228,25 +2228,37 @@ describe('TelegramAdSalesService', () => {
     );
   });
 
-  it('keeps the hours a deal was sold with when the same format is sent again', async () => {
+  it.each([
+    ['48 hours', { deleteAfterHoursSnapshot: 48, isPermanentSnapshot: false }, '2026-08-05T10:00:00.000Z'],
+    ['no auto-delete', { deleteAfterHoursSnapshot: null, isPermanentSnapshot: true }, null],
+  ])('keeps the terms a deal was sold with when the same format is sent again: %s', async (_case, sold, deleteAt) => {
     const { service, prisma } = createService();
+    const publishedAt = new Date('2026-08-03T10:00:00.000Z');
     const current = makePlacement({
       telegramAdProductId: 'format-48',
       topDurationMinutesSnapshot: 120,
+      scheduledAt: publishedAt,
+      publishedAt,
+      ...sold,
     });
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    // The channel's format was changed to 24 hours after the sale.
     prisma.telegramAdProduct.findFirst.mockResolvedValue({
-      id: 'format-48', name: '1/48', topDurationMinutes: 60, feedDurationHours: 48,
-      deleteAfterHours: 48, isPermanent: false,
+      id: 'format-48', name: '1/48', topDurationMinutes: 60, feedDurationHours: 24,
+      deleteAfterHours: 24, isPermanent: false,
     });
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
 
     await service.updatePlacement('user-1', 'sale-1', 'placement-1', {
       telegramAdProductId: 'format-48',
+      scheduledAt: '2026-08-03T11:00:00.000Z',
     });
 
-    const [{ data }] = prisma.telegramAdSalePlacement.update.mock.calls[0] as [{ data: object }];
-    expect(data).not.toHaveProperty('topDurationMinutesSnapshot');
+    const [{ data }] = prisma.telegramAdSalePlacement.update.mock.calls[0] as [
+      { data: { plannedDeleteAt: Date | null } },
+    ];
+    expect(Object.keys(data).filter((key) => key.endsWith('Snapshot'))).toEqual([]);
+    expect(data.plannedDeleteAt?.toISOString() ?? null).toBe(deleteAt);
   });
 
   it.each([

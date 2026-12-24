@@ -181,5 +181,11 @@ describe("placementProductLabel", () => {
   it("keeps other formats and custom names as they are", () => {
     expect(placementProductLabel(sold, { id: "format-72", name: "1/72" })).toBe("1/72");
     expect(placementProductLabel(sold, { id: "format-48", name: "Weekend" })).toBe("Weekend");
+    expect(placementProductLabel(sold, { id: "format-48", name: "3/48" })).toBe("3/48");
+  });
+
+  it("names a deal sold without auto-delete", () => {
+    const permanent = { ...(sold as object), isPermanentSnapshot: true } as never;
+    expect(placementProductLabel(permanent, { id: "format-48", name: "1/48" })).toBe("No auto-delete");
   });
 });

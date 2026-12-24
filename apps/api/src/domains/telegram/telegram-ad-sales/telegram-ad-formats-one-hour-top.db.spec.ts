@@ -51,7 +51,7 @@ run('one hour on top migration (real Postgres)', () => {
   const placement = (
     telegramAdSaleId: string,
     telegramChannelId: string,
-    telegramAdProductId: string,
+    telegramAdProductId: string | null,
   ) =>
     prisma.telegramAdSalePlacement.create({
       data: {
@@ -112,9 +112,30 @@ run('one hour on top migration (real Postgres)', () => {
   it('gives the new hour only to ads that are still ahead', async () => {
     const { id: channelId } = await channel('deals');
     const { id: productId } = await product(channelId, '2/48');
-    const sale = await prisma.telegramAdSale.create({
-      data: { workspaceId, advertiserName: 'A', settlementCurrency: 'USD' },
+    const weekend = await prisma.telegramAdProduct.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        name: 'Weekend',
+        topDurationMinutes: 120,
+        feedDurationHours: 48,
+        deleteAfterHours: 48,
+        defaultPricingMode: 'FIXED',
+        currency: 'USD',
+      },
     });
+    const [sale, cancelledSale] = await Promise.all(
+      (['RESERVED', 'CANCELLED'] as const).map((status) =>
+        prisma.telegramAdSale.create({
+          data: {
+            workspaceId,
+            advertiserName: 'A',
+            settlementCurrency: 'USD',
+            status,
+          },
+        }),
+      ),
+    );
     const member = await prisma.workspaceMember.create({
       data: {
         workspace: { connect: { id: workspaceId } },
@@ -131,18 +152,48 @@ run('one hour on top migration (real Postgres)', () => {
     const hour = 3_600_000;
     const ahead = new Date(Date.now() + hour);
     const past = new Date(Date.now() - hour);
-    const post = (data: { status: 'SCHEDULED' | 'PUBLISHED' }) =>
+    const post = (
+      data: Partial<Prisma.TelegramManagedPostUncheckedCreateInput>,
+    ) =>
       prisma.telegramManagedPost.create({
         data: {
           workspaceId,
           telegramChannelId: channelId,
           title: 'x',
           assignedMemberId: member.id,
+          status: 'SCHEDULED',
           ...data,
         },
       });
-    const [scheduledPost, publishedPost, telegramPost] = await Promise.all([
-      post({ status: 'SCHEDULED' }),
+    const sendOperation = (status: string) => ({
+      create: {
+        workspaceId,
+        channelId,
+        sourceType: 'BOT' as const,
+        sourceId: 'x',
+        ordinal: 0,
+        payloadHash: 'x',
+        status,
+      },
+    });
+    const aheadPosts = await Promise.all([
+      post({ telegramRemoteStatus: 'SCHEDULED' }),
+      post({ deliveryClaimOwner: 'x', deliveryClaimExpiresAt: past }),
+      post({ sendOperations: sendOperation('READY') }),
+    ]);
+    // The placement itself does not show any of these yet.
+    const startedPosts = await Promise.all([
+      post({ status: 'PUBLISHING' }),
+      post({ status: 'FAILED' }),
+      post({ telegramRemoteStatus: 'PUBLISHED' }),
+      post({ telegramRemoteStatus: 'UNKNOWN' }),
+      post({ telegramMessageIds: ['7'] }),
+      post({ scheduledAt: new Date(Date.now() + 5 * 60_000) }),
+      post({ deliveryClaimOwner: 'x', deliveryClaimExpiresAt: ahead }),
+      post({ sendOperations: sendOperation('STARTED') }),
+      post({ sendOperations: sendOperation('UNKNOWN') }),
+    ]);
+    const [publishedPost, telegramPost] = await Promise.all([
       post({ status: 'PUBLISHED' }),
       prisma.telegramPost.create({
         data: {
@@ -157,7 +208,27 @@ run('one hour on top migration (real Postgres)', () => {
       [number, Prisma.TelegramAdSalePlacementUncheckedUpdateInput]
     > = [
       [60, { status: 'RESERVED', scheduledAt: ahead }],
-      [60, { status: 'SCHEDULED', managedPostId: scheduledPost.id }],
+      [60, { status: 'RESERVED', scheduledAt: ahead, agreedPrice: 90 }],
+      ...aheadPosts.map(
+        ({
+          id,
+        }): [number, Prisma.TelegramAdSalePlacementUncheckedUpdateInput] => [
+          60,
+          { status: 'SCHEDULED', managedPostId: id },
+        ],
+      ),
+      ...startedPosts.map(
+        ({
+          id,
+        }): [number, Prisma.TelegramAdSalePlacementUncheckedUpdateInput] => [
+          120,
+          { status: 'SCHEDULED', managedPostId: id },
+        ],
+      ),
+      // Sold in another format, or in none: these hours are not 2/48.
+      [120, { status: 'RESERVED', telegramAdProductId: weekend.id }],
+      [120, { status: 'RESERVED', telegramAdProductId: null }],
+      [120, { status: 'RESERVED', isPermanentSnapshot: true }],
       // Production has 140 of these: already out, but still RESERVED.
       [120, { status: 'RESERVED', scheduledAt: past }],
       [120, { status: 'RESERVED', publishedAt: past }],
@@ -166,6 +237,14 @@ run('one hour on top migration (real Postgres)', () => {
       [120, { status: 'PUBLISHED' }],
       [120, { status: 'COMPLETED' }],
       [120, { status: 'CANCELLED' }],
+      [120, { status: 'MISSED' }],
+      [120, { status: 'RESERVED', deletedAt: past }],
+      [120, { status: 'RESERVED', completedAt: past }],
+      [120, { status: 'RESERVED', telegramAdSaleId: cancelledSale.id }],
+      [
+        120,
+        { status: 'RESERVED', scheduledAt: new Date(Date.now() + 600_000) },
+      ],
       [120, { status: 'SCHEDULED', feedDurationHoursSnapshot: 24 }],
     ];
     const placed = await Promise.all(
@@ -192,7 +271,70 @@ run('one hour on top migration (real Postgres)', () => {
         topDurationMinutesSnapshot: cases[index][0],
       });
     }
+    await expect(
+      prisma.telegramAdProduct.findUnique({ where: { id: weekend.id } }),
+    ).resolves.toEqual(weekend);
   });
+
+  it('does not wait for a publication that is being written and leaves its ad alone', async () => {
+    const { id: channelId } = await channel('publication');
+    const { id: productId } = await product(channelId, '2/48');
+    const sale = await prisma.telegramAdSale.create({
+      data: { workspaceId, advertiserName: 'P', settlementCurrency: 'USD' },
+    });
+    const publishing = await placement(sale.id, channelId, productId);
+    const waiting = await placement(sale.id, channelId, productId);
+    const publication = new Client({ connectionString: url });
+    await publication.connect();
+    try {
+      await publication.query('BEGIN');
+      await publication.query(
+        `UPDATE "TelegramAdSalePlacement"
+         SET "status" = 'PUBLISHED', "publishedAt" = now() WHERE "id" = $1`,
+        [publishing.id],
+      );
+      const startedAt = Date.now();
+      await client.query(migration);
+      expect(Date.now() - startedAt).toBeLessThan(4_000);
+      await publication.query('COMMIT');
+    } finally {
+      await publication.end();
+    }
+
+    const top = async (id: string) =>
+      prisma.telegramAdSalePlacement.findUnique({
+        where: { id },
+        select: { status: true, topDurationMinutesSnapshot: true },
+      });
+    await expect(top(publishing.id)).resolves.toEqual({
+      status: 'PUBLISHED',
+      topDurationMinutesSnapshot: 120,
+    });
+    await expect(top(waiting.id)).resolves.toMatchObject({
+      topDurationMinutesSnapshot: 60,
+    });
+  });
+
+  it('changes nothing at all when it cannot get a lock in time', async () => {
+    const { id: channelId } = await channel('locked');
+    await product(channelId, '2/48');
+    const busy = await product(channelId, '3/72');
+    const before = await productsOf(channelId);
+    const editor = new Client({ connectionString: url });
+    await editor.connect();
+    try {
+      await editor.query('BEGIN');
+      await editor.query(
+        'SELECT 1 FROM "TelegramAdProduct" WHERE "id" = $1 FOR UPDATE',
+        [busy.id],
+      );
+      await expect(client.query(migration)).rejects.toThrow('lock timeout');
+      await client.query('ROLLBACK');
+    } finally {
+      await editor.end();
+    }
+    expect(await productsOf(channelId)).toEqual(before);
+  }, 20_000);
 
   it('only takes the old format off sale when the channel already has the new one', async () => {
     const { id: channelId } = await channel('both names');
@@ -279,6 +421,56 @@ run('one hour on top migration (real Postgres)', () => {
         where: { id: untouched.id },
       }),
     ).resolves.toEqual(untouched);
+  });
+
+  it('does not move a price or a label to a separate format of the same channel', async () => {
+    const [both, single] = await Promise.all([channel('two'), channel('one')]);
+    await product(both.id, '2/48', { defaultFixedPrice: 100 });
+    await product(both.id, '1/48', { defaultFixedPrice: 200 });
+    await product(single.id, '2/48', { defaultFixedPrice: 100 });
+    const network = await prisma.telegramChannelNetwork.create({
+      data: {
+        workspaceId,
+        name: 'ZZ',
+        channels: { create: { workspaceId, telegramChannelId: both.id } },
+      },
+    });
+    const template = (
+      data: Partial<Prisma.TelegramChannelMessageTemplateUncheckedCreateInput>,
+    ) =>
+      prisma.telegramChannelMessageTemplate.create({
+        data: {
+          workspaceId,
+          bodyTemplate: 'x',
+          excludedProductNames: ['2/48', '3/72'],
+          productNameOverrides: { '2/48': 'Дві доби' },
+          bundleBasePriceOverrides: { '2/48': '100', '3/72': '300' },
+          ...data,
+        },
+      });
+    const separate = await Promise.all([
+      template({ channelIds: [both.id, single.id] }),
+      template({ scopeMode: 'NETWORK', networkId: network.id }),
+      template({ scopeMode: 'NETWORK' }),
+    ]);
+    const alone = await template({ channelIds: [single.id] });
+
+    await client.query(migration);
+
+    const stored = (id: string) =>
+      prisma.telegramChannelMessageTemplate.findUnique({ where: { id } });
+    for (const before of separate)
+      await expect(stored(before.id)).resolves.toEqual({
+        ...before,
+        excludedProductNames: ['2/48', '1/72'],
+        bundleBasePriceOverrides: { '2/48': '100', '1/72': '300' },
+      });
+    await expect(stored(alone.id)).resolves.toEqual({
+      ...alone,
+      excludedProductNames: ['1/48', '1/72'],
+      productNameOverrides: { '1/48': 'Дві доби' },
+      bundleBasePriceOverrides: { '1/48': '100', '1/72': '300' },
+    });
   });
 
   it('hides formats an old API instance creates again after the migration', async () => {

@@ -37,6 +37,7 @@ const purchaseSelect = {
       product: { select: { name: true, workspaceId: true } },
       topDurationMinutesSnapshot: true,
       feedDurationHoursSnapshot: true,
+      isPermanentSnapshot: true,
       network: { select: { name: true, workspaceId: true } },
     },
   },

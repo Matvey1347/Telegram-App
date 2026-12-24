@@ -3,6 +3,8 @@ import type { Prisma } from '@prisma/client';
 /** An ad always stays on top for one hour (owner's rule, 2026-12-24). */
 export const AD_SALES_TOP_DURATION_MINUTES = 60;
 
+export const PERMANENT_AD_SALES_FORMAT = 'No auto-delete';
+
 /**
  * Names used before the one-hour rule. An API instance that is still running
  * during a deploy can create such a product again, and a stored bot step can
@@ -36,32 +38,43 @@ export function currentAdSalesProduct<
 }
 
 /**
- * Format of an existing deal: the hours it was sold with. The linked product
- * may have been renamed since, so its name is only used without those hours.
+ * Format of an existing deal. Only 1/48 and 1/72 were renamed, so only they
+ * (and a deal without a product) are named by the hours the deal was sold
+ * with; every other format keeps its own name.
  */
 export function soldAdSalesFormatName(
   placement: {
     topDurationMinutesSnapshot: number | null;
     feedDurationHoursSnapshot: number | null;
+    isPermanentSnapshot: boolean;
   },
   productName: string | null,
 ) {
+  if (
+    productName !== null &&
+    !ONE_HOUR_FORMATS.has(currentAdSalesProductName(productName).trim())
+  )
+    return productName;
+  if (placement.isPermanentSnapshot) return PERMANENT_AD_SALES_FORMAT;
   const top = placement.topDurationMinutesSnapshot;
   const feed = placement.feedDurationHoursSnapshot;
   if (top == null || feed == null) return productName;
   return `${top % 60 === 0 ? top / 60 : `${top}m`}/${feed}`;
 }
 
-/** Renames format keys; a value already stored under the current name wins. */
-export function currentAdSalesProductKeys(record: Record<string, string>) {
+/**
+ * Renames format keys; a value already stored under the current name wins.
+ * Names in `separate` belong to a product of their own and stay.
+ */
+export function currentAdSalesProductKeys(
+  record: Record<string, string>,
+  separate: ReadonlySet<string>,
+) {
+  const current = (name: string) =>
+    separate.has(name) ? name : currentAdSalesProductName(name);
   return Object.fromEntries([
-    ...Object.entries(record).map(([name, value]) => [
-      currentAdSalesProductName(name),
-      value,
-    ]),
-    ...Object.entries(record).filter(
-      ([name]) => currentAdSalesProductName(name) === name,
-    ),
+    ...Object.entries(record).map(([name, value]) => [current(name), value]),
+    ...Object.entries(record).filter(([name]) => current(name) === name),
   ]) as Record<string, string>;
 }
 

@@ -202,15 +202,17 @@ export async function updatePlacement(
     operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.MISSED);
   }
   const nextScheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
-  const nextDeleteAfterHours =
-    dto.telegramAdProductId === undefined
-      ? placement.deleteAfterHoursSnapshot
-      : (product?.deleteAfterHours ?? null);
-  const nextIsPermanent =
-    dto.telegramAdProductId === undefined ? placement.isPermanentSnapshot : (product?.isPermanent ?? false);
+  // Sending the same format again is not a new sale: the deal keeps the hours,
+  // the deletion time and "no auto-delete" it was sold with.
   const formatChanged =
     dto.telegramAdProductId !== undefined &&
     (product?.id ?? null) !== placement.telegramAdProductId;
+  const nextDeleteAfterHours = formatChanged
+    ? (product?.deleteAfterHours ?? null)
+    : placement.deleteAfterHoursSnapshot;
+  const nextIsPermanent = formatChanged
+    ? (product?.isPermanent ?? false)
+    : placement.isPermanentSnapshot;
   const scheduleChanged = nextScheduledAt.getTime() !== placement.scheduledAt.getTime();
   const managedPostScheduleIsOutOfSync =
     placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -248,14 +250,11 @@ export async function updatePlacement(
           scheduledAt: new Date(dto.scheduledAt),
         }),
     ...(reschedulesManagedPost ? { scheduledManagedAt: nextScheduledAt } : {}),
-    ...(dto.telegramAdProductId === undefined
+    ...(!formatChanged
       ? {}
       : {
           telegramAdProductId: product?.id ?? null,
-          // Sending the same format again must not rewrite the hours it was sold with.
-          ...(formatChanged || placement.topDurationMinutesSnapshot == null
-            ? { topDurationMinutesSnapshot: product?.topDurationMinutes ?? null }
-            : {}),
+          topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
           feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
           deleteAfterHoursSnapshot: nextDeleteAfterHours,
           isPermanentSnapshot: nextIsPermanent,

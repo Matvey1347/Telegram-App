@@ -65,6 +65,7 @@ const placementSelect = {
   product: { select: { id: true, name: true } },
   topDurationMinutesSnapshot: true,
   feedDurationHoursSnapshot: true,
+  isPermanentSnapshot: true,
 } as const;
 
 @Injectable()
@@ -144,6 +145,7 @@ export class TelegramAdSalesPlacementOptionsService {
     product: { id: string; name: string } | null;
     topDurationMinutesSnapshot: number | null;
     feedDurationHoursSnapshot: number | null;
+    isPermanentSnapshot: boolean;
   }): TelegramAdSalesPlacementOption {
     const saleLabel =
       placement.sale.title?.trim() ||

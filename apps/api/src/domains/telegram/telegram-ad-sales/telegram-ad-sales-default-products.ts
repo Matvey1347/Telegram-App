@@ -5,6 +5,7 @@ import {
   NOT_SUPERSEDED_AD_SALES_PRODUCT,
   currentAdSalesProduct,
   currentAdSalesProductName,
+  PERMANENT_AD_SALES_FORMAT,
 } from './telegram-ad-sales-format-aliases';
 
 export const TELEGRAM_AD_SALES_DEFAULT_PRODUCTS = [
@@ -33,7 +34,7 @@ export const TELEGRAM_AD_SALES_DEFAULT_PRODUCTS = [
     position: 2,
   },
   {
-    name: 'No auto-delete',
+    name: PERMANENT_AD_SALES_FORMAT,
     topDurationMinutes: AD_SALES_TOP_DURATION_MINUTES,
     feedDurationHours: null,
     deleteAfterHours: null,

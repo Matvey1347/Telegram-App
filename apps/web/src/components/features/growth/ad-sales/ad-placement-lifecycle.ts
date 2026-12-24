@@ -105,16 +105,21 @@ export function placementFormatLabel(placement: LifecyclePlacement) {
 }
 
 /**
- * A format in a picker of an existing deal. The deal's own format shows the
- * hours it was sold with: a deal sold as "2/48" is linked to today's "1/48".
+ * A format in a picker of an existing deal. A deal sold as "2/48" is linked to
+ * today's "1/48", so these two formats show the hours it was sold with; every
+ * other format keeps its own name.
  */
 export function placementProductLabel(
   placement: LifecyclePlacement & { telegramAdProductId?: string | null },
   product: { id: string; name: string },
 ) {
+  if (
+    product.id !== placement.telegramAdProductId ||
+    !["1/48", "1/72"].includes(product.name.trim())
+  )
+    return product.name;
+  if (placement.isPermanentSnapshot) return "No auto-delete";
   const sold =
-    product.id === placement.telegramAdProductId &&
-    /^\d+\/\d+$/.test(product.name.trim()) &&
     placement.topDurationMinutesSnapshot != null &&
     placement.feedDurationHoursSnapshot != null;
   return (sold && placementFormatLabel(placement)) || product.name;

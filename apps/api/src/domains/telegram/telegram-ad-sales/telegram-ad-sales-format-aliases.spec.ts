@@ -38,20 +38,37 @@ describe('ad sales format aliases', () => {
   });
 
   it.each([
-    [120, 48, '2/48'],
-    [180, 72, '3/72'],
-    [60, 48, '1/48'],
-    [30, 24, '30m/24'],
-    [60, null, 'No auto-delete'],
-    [null, 48, 'No auto-delete'],
-  ])('names a deal sold with %s min / %s h as %s', (top, feed, expected) => {
-    expect(
-      soldAdSalesFormatName(
-        { topDurationMinutesSnapshot: top, feedDurationHoursSnapshot: feed },
-        'No auto-delete',
-      ),
-    ).toBe(expected);
-  });
+    ['1/48', 120, 48, false, '2/48'],
+    ['1/72', 180, 72, false, '3/72'],
+    ['2/48', 60, 48, false, '1/48'],
+    ['1/48', null, 48, false, '1/48'],
+    ['1/48', 60, 48, true, 'No auto-delete'],
+    // Two formats with the same hours differ by name and price.
+    ['Weekend', 120, 48, false, 'Weekend'],
+    ['Weekend VIP', 120, 48, false, 'Weekend VIP'],
+    ['1/24', 120, 48, false, '1/24'],
+    ['No auto-delete', 60, null, true, 'No auto-delete'],
+    ['Forever', 60, 48, true, 'Forever'],
+    [null, 120, 48, false, '2/48'],
+    [null, 30, 24, false, '30m/24'],
+    [null, 60, null, true, 'No auto-delete'],
+    [null, 60, 48, true, 'No auto-delete'],
+    [null, null, null, false, null],
+  ])(
+    'names a deal in %s sold with %s min / %s h, permanent %s, as %s',
+    (name, top, feed, permanent, expected) => {
+      expect(
+        soldAdSalesFormatName(
+          {
+            topDurationMinutesSnapshot: top,
+            feedDurationHoursSnapshot: feed,
+            isPermanentSnapshot: permanent,
+          },
+          name,
+        ),
+      ).toBe(expected);
+    },
+  );
 
   it('does not touch a partial update without a name', () => {
     const patch = { topDurationMinutes: 90 };
@@ -60,11 +77,19 @@ describe('ad sales format aliases', () => {
 
   it('renames keys and keeps a value already stored under the new name', () => {
     expect(
-      currentAdSalesProductKeys({
-        '1/48': 'new',
-        '2/48': 'old',
-        '3/72': '700',
-      }),
+      currentAdSalesProductKeys(
+        { '1/48': 'new', '2/48': 'old', '3/72': '700' },
+        new Set(),
+      ),
     ).toEqual({ '1/48': 'new', '1/72': '700' });
+  });
+
+  it('leaves the key of a format that is a product of its own', () => {
+    expect(
+      currentAdSalesProductKeys(
+        { '2/48': '100', '3/72': '700' },
+        new Set(['2/48']),
+      ),
+    ).toEqual({ '2/48': '100', '1/72': '700' });
   });
 });

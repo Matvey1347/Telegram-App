@@ -386,4 +386,36 @@ describe('TelegramChannelMessageTemplatesService', () => {
     const plain = await service.source('user-1', { channelIds: ['channel-1'] });
     expect(plain.template).toBeUndefined();
   });
+
+  it('does not give the price of a separate old format to the current one', async () => {
+    const { prisma, service } = setup();
+    prisma.telegramChannelMessageTemplate.findMany.mockResolvedValue([
+      {
+        id: 'template-1',
+        channelIds: ['channel-1'],
+        excludedProductNames: ['3/72'],
+        viewProductNames: [],
+        bundleBasePriceOverrides: { '2/48': '100', '3/72': '900' },
+        icon: null,
+        createdAt: new Date('2026-09-14T00:00:00.000Z'),
+        updatedAt: new Date('2026-09-14T00:00:00.000Z'),
+      },
+    ]);
+    prisma.telegramAdProduct.findMany.mockResolvedValue([{ name: '2/48' }]);
+
+    const [template] = await service.list('user-1');
+
+    expect(template).toMatchObject({
+      excludedProductNames: ['1/72'],
+      bundleBasePriceOverrides: { '2/48': '100', '1/72': '900' },
+    });
+    expect(prisma.telegramAdProduct.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'workspace-1',
+          isActive: false,
+        }),
+      }),
+    );
+  });
 });
