@@ -1,13 +1,21 @@
-import { schedulePlacement } from './telegram-ad-sales-publication-lifecycle';
+import {
+  assertPlacementTransition,
+  schedulePlacement,
+} from './telegram-ad-sales-publication-lifecycle';
 
 const AT = new Date('2026-12-25T12:00:00Z');
 
-function setup(
-  placement: Record<string, unknown> = {},
-  managedPost: Record<string, unknown> = {},
-) {
+function setup(managedPost: Record<string, unknown> = {}) {
   const scheduleManagedPost = jest.fn();
   const update = jest.fn().mockResolvedValue({ id: 'p1' });
+  const post: Record<string, unknown> = {
+    id: 'm1',
+    workspaceId: 'w1',
+    status: 'SCHEDULED',
+    scheduledAt: AT,
+    scheduleTargetAt: null,
+    ...managedPost,
+  };
   const operations = {
     workspace: jest.fn().mockResolvedValue('w1'),
     getSaleDetails: jest.fn().mockResolvedValue({
@@ -20,14 +28,23 @@ function setup(
           managedPostId: 'm1',
           telegramChannelId: 'c1',
           scheduledAt: AT,
-          managedPost: { status: 'SCHEDULED', scheduledAt: AT, ...managedPost },
-          ...placement,
         },
       ],
     }),
-    assertPlacementTransition: jest.fn(),
+    assertPlacementTransition: (...args: [never, never]) =>
+      assertPlacementTransition(null, ...args),
     telegramManagedPostPublicationService: { scheduleManagedPost },
-    prisma: { telegramAdSalePlacement: { update } },
+    prisma: {
+      telegramManagedPost: {
+        findFirst: ({ where }: { where: Record<string, unknown> }) => {
+          const matches = Object.entries(where).every(
+            ([field, value]) => String(post[field]) === String(value),
+          );
+          return Promise.resolve(matches ? { id: post.id } : null);
+        },
+      },
+      telegramAdSalePlacement: { update },
+    },
     botConfirmation: { sendScheduledOnce: jest.fn().mockResolvedValue(null) },
     mapPlacement: (value: unknown) => value,
     appendPlacementFinancials: (value: unknown) => value,
@@ -55,16 +72,17 @@ describe('schedulePlacement', () => {
   });
 
   it.each([
-    ['the post is a draft', {}, { status: 'DRAFT', scheduledAt: null }],
+    ['the post is a draft', { status: 'DRAFT', scheduledAt: null }],
     [
       'the post waits for another time',
-      {},
       { scheduledAt: new Date('2026-12-26T12:00:00Z') },
     ],
-    // A repeated action on a scheduled placement still reaches the post.
-    ['the placement is already marked', { status: 'SCHEDULED' }, {}],
-  ])('schedules the post when %s', async (_name, placement, managedPost) => {
-    const { schedule, scheduleManagedPost } = setup(placement, managedPost);
+    [
+      'the post is being moved to another time',
+      { scheduleTargetAt: new Date('2026-12-26T12:00:00Z') },
+    ],
+  ])('schedules the post when %s', async (_name, managedPost) => {
+    const { schedule, scheduleManagedPost } = setup(managedPost);
 
     await schedule(AT.toISOString());
 

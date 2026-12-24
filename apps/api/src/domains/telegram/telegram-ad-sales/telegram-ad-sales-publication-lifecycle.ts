@@ -111,11 +111,18 @@ export async function schedulePlacement(
   const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
   // A stop between scheduling the post and marking the placement leaves only
   // the mark to make: the post already waits for this time.
-  const alreadyWaits =
-    placement.status !== TelegramAdPlacementStatus.SCHEDULED &&
-    placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
-    placement.managedPost.scheduledAt?.getTime() === scheduledAt.getTime();
-  if (!alreadyWaits) {
+  // A pending move would take the post to another time, so it is not waiting.
+  const waiting = await operations.prisma.telegramManagedPost.findFirst({
+    where: {
+      id: placement.managedPostId,
+      workspaceId,
+      status: TelegramManagedPostStatus.SCHEDULED,
+      scheduledAt,
+      scheduleTargetAt: null,
+    },
+    select: { id: true },
+  });
+  if (!waiting) {
     await operations.telegramManagedPostPublicationService.scheduleManagedPost(
       userId,
       placement.telegramChannelId,
