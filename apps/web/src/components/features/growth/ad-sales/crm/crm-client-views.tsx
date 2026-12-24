@@ -6,6 +6,7 @@ import { Columns3, LayoutGrid, Radar } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/v2/primitives";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { CrmContactFiltersV2 } from "./v2/crm-contact-filters-v2";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { CrmContactList } from "./crm-contact-list";
 import { LeadDiscoveryPage } from "./leads/lead-discovery-page";
@@ -48,7 +49,7 @@ export function CrmClientViews({ canViewContacts, canViewLeads, initialContactId
         {canViewLeads && <Button variant={view === "leads" ? "primary" : "secondary"} aria-pressed={view === "leads"} onClick={() => selectView("leads")}><Radar size={16} />{ru ? "Поиск рекламодателей" : "Advertiser search"}</Button>}
       </div>
     )}
-    {canViewContacts && <div hidden={view === "leads"}><CrmContactList view={view === "cards" ? "cards" : "board"} initialContactId={initialContactId} initialConversationId={initialConversationId} /></div>}
+    {canViewContacts && <div hidden={view === "leads"}><CrmContactList renderFilters={v2 ? (filters) => <CrmContactFiltersV2 {...filters} /> : undefined} view={view === "cards" ? "cards" : "board"} initialContactId={initialContactId} initialConversationId={initialConversationId} /></div>}
     {canViewLeads && (openedLeads || view === "leads") && <div hidden={view !== "leads"}><LeadDiscoveryPage /></div>}
   </section>;
 }

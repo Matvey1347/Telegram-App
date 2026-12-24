@@ -11,7 +11,7 @@ const segments: Array<{ value: CrmContactSegment; label: string }> = [
   { value: "UNTAGGED", label: "Without tags" },
 ];
 
-export function CrmContactFiltersV2({ total, search, onSearch, segment, onSegment, tags, onRemoveTag, tagFilter, exportButton }: {
+export type CrmContactFiltersV2Props = {
   total?: number;
   search: string;
   onSearch: (value: string) => void;
@@ -21,7 +21,9 @@ export function CrmContactFiltersV2({ total, search, onSearch, segment, onSegmen
   onRemoveTag: (id: string) => void;
   tagFilter: ReactNode;
   exportButton: ReactNode;
-}) {
+};
+
+export function CrmContactFiltersV2({ total, search, onSearch, segment, onSegment, tags, onRemoveTag, tagFilter, exportButton }: CrmContactFiltersV2Props) {
   return <div className="mb-3 flex flex-col gap-2">
     <CrmFiltersV2 label="Search and filters" closeLabel="Done" summary={total === undefined ? undefined : `${total} clients`} active={[
       ...(search.trim() ? [{ key: "search", label: `“${search.trim()}”`, clear: () => onSearch("") }] : []),

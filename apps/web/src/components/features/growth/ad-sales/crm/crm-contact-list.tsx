@@ -50,8 +50,7 @@ import {
 } from "./crm-tag-presentation";
 
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
-import { useIsV2 } from "@/components/layout/v2/section-tabs";
-import { CrmContactFiltersV2 } from "./v2/crm-contact-filters-v2";
+import type { CrmContactFiltersV2Props } from "./v2/crm-contact-filters-v2";
 
 export { CrmContactCard } from "./crm-contact-card";
 
@@ -59,12 +58,14 @@ export function CrmContactList({
   initialContactId,
   initialConversationId,
   view = "board",
+  renderFilters,
 }: {
   initialContactId?: string;
   initialConversationId?: string;
   view?: "board" | "cards";
+  /** v2 draws its own filters over the same state; classic keeps the toolbar below. */
+  renderFilters?: (props: CrmContactFiltersV2Props) => React.ReactNode;
 } = {}) {
-  const v2 = useIsV2();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -299,14 +300,14 @@ export function CrmContactList({
 
   return (
     <section>
-      {v2 ? <CrmContactFiltersV2
-        total={query.data ? (query.data.counts?.tagged ?? 0) + (query.data.counts?.untagged ?? 0) : undefined}
-        search={search} onSearch={setSearch}
-        segment={segment} onSegment={setSegment}
-        tagFilter={tagFilter} exportButton={exportButton}
-        tags={(query.data?.availableTags ?? []).filter((tag) => tagIds.includes(tag.id)).map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag) }))}
-        onRemoveTag={(id) => setTagIds((current) => current.filter((value) => value !== id))}
-      /> : (
+      {renderFilters ? renderFilters({
+        total: query.data ? (query.data.counts?.tagged ?? 0) + (query.data.counts?.untagged ?? 0) : undefined,
+        search, onSearch: setSearch,
+        segment, onSegment: setSegment,
+        tagFilter, exportButton,
+        tags: (query.data?.availableTags ?? []).filter((tag) => tagIds.includes(tag.id)).map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag) })),
+        onRemoveTag: (id) => setTagIds((current) => current.filter((value) => value !== id)),
+      }) : (
         <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <p className="text-sm font-medium text-neutral-300">
