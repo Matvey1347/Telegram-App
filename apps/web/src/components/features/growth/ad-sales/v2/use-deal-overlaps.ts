@@ -21,14 +21,15 @@ export function useDealOverlaps(sale: TelegramAdSale, drafts: PlacementDraft[], 
       return { id: placement.id, channelId: placement.telegramChannelId, at, ahead: canCancelPlacement(placement) && at > now,
         topMinutes: product === undefined ? placement.topDurationMinutesSnapshot : product?.topDurationMinutes ?? null };
     }), [sale, drafts, productsByChannelId, now]);
-  const ahead = times.filter((item) => item.ahead);
-  const calendars = useDashboardCalendars(workspace?.id ?? "", allowed ? ahead.map((item) => item.channelId) : [], calendarWindows(ahead.map((item) => item.at)));
+  const ahead = useMemo(() => times.filter((item) => item.ahead), [times]);
+  const windows = useMemo(() => calendarWindows(ahead.map((item) => item.at)), [ahead]);
+  const calendars = useDashboardCalendars(workspace?.id ?? "", allowed ? ahead.map((item) => item.channelId) : [], windows);
   return useMemo(() => {
-    const busy = calendars.flatMap((calendar) => busyTimes(calendar, sale));
-    return new Map(times.filter((item) => item.ahead).flatMap((item) => {
+    const busy = windows.flatMap(({ from }, index) => calendars[index] ? busyTimes(calendars[index], sale, from) : []);
+    return new Map(ahead.flatMap((item) => {
       const overlap = placementOverlap(item, [...busy, ...ownTimes(times, item.id)]);
       return overlap ? [[item.id, overlap] as const] : [];
     }));
-  }, [times, calendars, sale]);
+  }, [ahead, times, windows, calendars, sale]);
 }
 export type DealOverlaps = ReturnType<typeof useDealOverlaps>;

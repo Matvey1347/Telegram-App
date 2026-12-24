@@ -11,7 +11,8 @@ const sale = { id: "own", placements: [{ managedPostId: "mine" }] } as unknown a
 const busy = busyTimes({
   placements: [ad("mine", "own", "12:00", 60), ad("other", "b", "10:00", 60), ad("gone", "b", "15:00", 60, { deletedAt: "2030-03-01T15:10:00.000Z" })],
   publications: [post("own post", "CONTENT", "12:00", "mine"), post("ad post", "AD", "10:00", "x"), post("news", "CONTENT", "13:00", "n")],
-} as unknown as TelegramDashboardCalendar, sale);
+  carriedTops: [],
+} as unknown as TelegramDashboardCalendar, sale, "2030-02-27T00:00:00.000Z");
 const conflict = (time: string, topMinutes: number | null, channelId = "c") => placementOverlap({ channelId, at: at(time), topMinutes }, busy)?.title;
 
 describe("placement overlap", () => {

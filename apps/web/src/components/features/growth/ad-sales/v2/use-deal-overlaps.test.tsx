@@ -46,4 +46,25 @@ describe("overlaps of a deal's placements", () => {
     expect(calendar).toHaveBeenCalledTimes(2);
     for (const [, range] of calendar.mock.calls) expect(Date.parse(range.to) - Date.parse(range.from)).toBeLessThanOrEqual(62 * 86_400_000);
   });
+
+  const longTops = (tops: Record<string, string>) => calendar.mockImplementation(async (_ids, range) => ({ placements: [], publications: [],
+    carriedTops: Object.entries(tops).filter(([, until]) => Date.parse(until) > Date.parse(range.from)).map(([channelId, until]) => ({ channelId, until })) }) as never);
+
+  it("counts an ad that went out three days ago with four days on top, until its time ends", async () => {
+    longTops({ c: "2030-03-02T09:00:00.000Z" });
+    const result = overlaps([placement("a", "2030-03-01T10:00:00.000Z"), placement("after", "2030-03-02T09:00:00.000Z"),
+      placement("x", "2030-03-01T10:00:00.000Z", { telegramChannelId: "x" }), placement("later", "2030-06-15T10:00:00.000Z")]);
+    await waitFor(() => expect(result.current.get("a")).toMatchObject({ carried: true, until: Date.parse("2030-03-02T09:00:00.000Z") }));
+    expect([...result.current.keys()]).toEqual(["a"]);
+  });
+
+  it("compares the deal's own long top by its typed time", async () => {
+    longTops({ c: "2030-03-02T09:00:00.000Z", x: "2030-03-02T08:00:00.000Z" });
+    const deal = [placement("long", "2030-02-26T09:00:00.000Z", { topDurationMinutesSnapshot: 4 * 1440 }), placement("b", "2030-03-01T10:00:00.000Z"),
+      placement("x", "2030-03-01T10:00:00.000Z", { telegramChannelId: "x" })];
+    expect(overlaps(deal).current.get("b")).toMatchObject({ own: true });
+    const moved = overlaps(deal, [draftOf(deal[0], { date: "2030-03-10" }), draftOf(deal[1]), draftOf(deal[2])]);
+    await waitFor(() => expect(moved.current.get("x")).toMatchObject({ carried: true }));
+    expect(moved.current.has("b")).toBe(false);
+  });
 });
