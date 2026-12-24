@@ -1,4 +1,5 @@
-import { AiLimitsPage } from "@/components/features/operations/ai/ai-section-pages";
+import { redirect } from "next/navigation";
+
 export default function Page() {
-  return <AiLimitsPage />;
+  redirect("/ai/usage");
 }

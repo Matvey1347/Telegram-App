@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramChannelAudienceTrend } from "@telegram-system/shared";
@@ -256,6 +256,24 @@ describe("ChannelEconomicsSummary", () => {
 
     expect(screen.getByText("Content scheduled via Bot API")).toBeInTheDocument();
     expect(screen.getByText("MTProto preferred for new Autopilot posts")).toBeInTheDocument();
+  });
+
+  it("shows a channel without settings as Autopilot off with no new-post transport", () => {
+    render(<ChannelEconomicsSummary channel={{
+      id: "channel-1", title: "Channel", preview: {
+        financialSummary: {},
+        bookingSchedule: {
+          aiPosting: {
+            autopilot: "OFF", newAutopilotPostsRequireBot: false,
+            scheduledTransports: { BOT: 0, MTPROTO: 0, UNKNOWN: 0 },
+          },
+        },
+      },
+    } as TelegramChannel} />);
+
+    expect(screen.getByText("Autopilot off")).toBeInTheDocument();
+    expect(screen.getByText("No content scheduled")).toBeInTheDocument();
+    expect(screen.queryByText(/new Autopilot posts/)).not.toBeInTheDocument();
   });
 
   it("keeps the existing indicators for older Resources responses", () => {
@@ -520,6 +538,36 @@ describe("ChannelEconomicsSummary", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /USD/ }));
     expect(screen.getByRole("button", { name: /UAH/ })).toBeInTheDocument();
+  });
+
+  it("shows the channel currency in every money field and keeps typed values", () => {
+    const onDraftChange = vi.fn();
+    render(
+      <ChannelEconomicsEditor
+        channel={
+          {
+            id: "channel-1",
+            title: "Mentor",
+            adBaseCurrency: "UAH",
+            preview: { financialSummary: {} },
+          } as never
+        }
+        onClose={vi.fn()}
+        onDraftChange={onDraftChange}
+      />,
+    );
+
+    for (const [label, key] of [
+      ["External CPM", "adBaseCpm"],
+      ["Internal CPM", "internalCpm"],
+      ["Good — CPA up to", "targetCpa"],
+      ["Normal — CPA up to", "stopCpaFrom"],
+    ]) {
+      const input = screen.getByText(label).parentElement!.querySelector("input")!;
+      expect(input.nextElementSibling?.textContent).toBe("UAH");
+      fireEvent.change(input, { target: { value: "12.5" } });
+      expect(onDraftChange).toHaveBeenLastCalledWith({ [key]: "12.5" });
+    }
   });
 
   it("loads placement formats only inside economics and exposes compact management actions", async () => {

@@ -150,13 +150,15 @@ describe('Autopilot Bot API scheduling', () => {
       const slots = [scheduledAt, next].map((at, i) => ({
         id: `slot-${i}`, time: at.slice(11, 16), at,
       }));
+      // A rejected vote must not use up the day's only vote.
+      const vote = { modelUsage: { editorialMetadata: { rubric: { name: 'Обираєте наступну тему' } } } };
       const drafts = [
-        { ...h.post, id: 'broken', text: '[Link](tg-post:failed)' },
+        { ...h.post, id: 'broken', text: '[Link](tg-post:failed)', aiPostingGeneration: vote },
         { ...h.post, id: 'dependent', text: '[Link](tg-post:broken)' },
         ...Array.from({ length: outcome === 'scan limit' ? 39 : 0 }, (_, i) => ({
           ...h.post, id: `another-dependent-${i}`, text: '[Link](tg-post:broken)',
         })),
-        { ...h.post, id: 'ready-first', text: 'Ready first' },
+        { ...h.post, id: 'ready-first', text: 'Ready first', aiPostingGeneration: vote },
         { ...h.post, id: 'ready-second', text: 'Ready second' },
       ];
       const failed = { ...h.post, id: 'failed', status: 'FAILED', telegramRemoteStatus: 'UNKNOWN' };

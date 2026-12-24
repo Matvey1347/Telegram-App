@@ -2,13 +2,17 @@
 
 import { useSyncExternalStore } from "react";
 import { SYSTEM_BRAND, systemBrandForHost } from "@/lib/app-brand";
+import { useAppearance } from "@/providers/appearance-provider";
 
 export function SystemBrandLogo({ compact = false }: { compact?: boolean }) {
-  const logo = useSyncExternalStore(
+  const { appearance } = useAppearance();
+  const classicLogo = useSyncExternalStore(
     () => () => undefined,
     () => systemBrandForHost(window.location.hostname).logo,
     () => SYSTEM_BRAND.productionLogo,
   );
+
+  const logo = appearance.design === "v2" ? SYSTEM_BRAND.v2Mark : classicLogo;
 
   return (
     <span className="flex min-w-0 items-center gap-2">

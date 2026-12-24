@@ -26,6 +26,7 @@ import {
   encodeAiPostingRunPublications,
 } from './telegram-ai-posting-run-data';
 import { telegramAiPostingLanguageName } from './telegram-ai-posting-language';
+import { telegramAiPostingEditorialStep } from './telegram-ai-posting-editorial-selection';
 import { readTelegramAiPostingVisualDirection } from './telegram-ai-posting-visual-direction';
 import {
   clearTelegramAiPostingMediaFailure,
@@ -216,6 +217,9 @@ export class TelegramAiPostingTestRunService {
       if (!settings)
         throw new NotFoundException('AI_POSTING_SETTINGS_REQUIRED');
       const config = settings.configuration as Record<string, unknown>;
+      const lengthId = item.editorialMetadata?.length?.id;
+      const visualStep = lengthId ? telegramAiPostingEditorialStep(config, index, lengthId) : undefined;
+      const configuredVisualDirection = readTelegramAiPostingVisualDirection(visualStep?.visualDirection);
       const priorAvoidances = Array.isArray(config.imageAvoidances)
         ? config.imageAvoidances.filter(
             (value): value is string =>
@@ -273,7 +277,9 @@ export class TelegramAiPostingTestRunService {
           fallbackToGeneration: true,
           usePhotoDirectory: false,
           referenceImageUrls: preference?.references ?? [],
-          visualDirection: typeof value === 'string' && value.trim() ? undefined : readTelegramAiPostingVisualDirection(item.visualDirection),
+          visualDirection: configuredVisualDirection ??
+            (typeof value === 'string' && value.trim() ? undefined : readTelegramAiPostingVisualDirection(item.visualDirection)),
+          requireVisualConnection: Boolean(configuredVisualDirection),
           preferencePurpose: preference?.purpose,
           visualPreference: preference?.description || preference?.name,
           generationDescription: preference?.generationDescription,
@@ -307,7 +313,7 @@ export class TelegramAiPostingTestRunService {
             attempt: Math.max(0, ...item.operations
               .filter((operation) => operation.stage === 'image')
               .map((operation) => operation.attempt)) + 1,
-            postingMode: 'TEST',
+            postingMode: 'MANUAL',
             dailyBudget: null,
             monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
           },
@@ -514,7 +520,7 @@ export class TelegramAiPostingTestRunService {
               format: item.format,
               category: item.category,
               editorialMetadata: item.editorialMetadata ?? null,
-              ...(item.cardWish && item.imageUrl ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl } : {}),
+              ...(item.cardWish && item.imageUrl ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl, cardCaption: post.text } : {}),
             },
             planningCost: costs.planning,
             textCost: costs.text,

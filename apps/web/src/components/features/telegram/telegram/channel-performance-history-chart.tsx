@@ -26,7 +26,7 @@ export function ChannelPerformanceHistoryCharts({
         title="Subscribers"
         description="Recorded audience snapshots. The scale follows the observed range so gains, losses and same-day spikes remain visible."
         metric="subscribers"
-        color="#a78bfa"
+        color="var(--nx-chart-violet, #a78bfa)"
         points={points}
         focusedScale
       />
@@ -34,7 +34,7 @@ export function ChannelPerformanceHistoryCharts({
         title="24h average post reach"
         description="Average adjusted views measured at the same post age: approximately 24 hours after publication."
         metric="averageViews"
-        color="#38bdf8"
+        color="var(--nx-chart-sky, #38bdf8)"
         points={points}
         focusedScale
         smooth
@@ -43,7 +43,7 @@ export function ChannelPerformanceHistoryCharts({
         title="Ads left"
         description="Unrecovered spend divided by the estimated ad price. Ad price follows 24h post reach at the channel CPM."
         metric="adsLeft"
-        color="#22d3ee"
+        color="var(--nx-chart-cyan, #22d3ee)"
         points={points}
         focusedScale
       />
@@ -51,7 +51,7 @@ export function ChannelPerformanceHistoryCharts({
         title="Payback"
         description="Cumulative received advertising revenue as a share of actual channel spend."
         metric="paybackPercent"
-        color="#fbbf24"
+        color="var(--nx-chart-amber, #fbbf24)"
         points={points}
         focusedScale
         percentAxis
@@ -100,18 +100,18 @@ function HistoryChart({
                 data={chartPoints}
                 margin={{ top: 6, right: 8, left: -8, bottom: 0 }}
               >
-                <CartesianGrid stroke="#262626" strokeDasharray="3 3" />
+                <CartesianGrid stroke="var(--nx-chart-grid, #262626)" strokeDasharray="3 3" />
                 <XAxis
                   dataKey="date"
                   tickFormatter={shortDate}
-                  stroke="#737373"
+                  stroke="var(--nx-chart-axis, #737373)"
                   tick={{ fontSize: 10 }}
                   minTickGap={20}
                 />
                 <YAxis
                   domain={domain}
                   allowDataOverflow={Boolean(domain)}
-                  stroke="#737373"
+                  stroke="var(--nx-chart-axis, #737373)"
                   tick={{ fontSize: 10 }}
                   tickFormatter={(value) =>
                     percentAxis
@@ -122,10 +122,10 @@ function HistoryChart({
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#0a0a0a",
-                    border: "1px solid #404040",
+                    backgroundColor: "var(--nx-chart-tip, #0a0a0a)",
+                    border: "1px solid var(--nx-chart-tip-line, #404040)",
                     borderRadius: 8,
-                    color: "#f5f5f5",
+                    color: "var(--nx-chart-tip-ink, #f5f5f5)",
                   }}
                   labelFormatter={(value) => fullDate(String(value))}
                   formatter={(value) => [

@@ -1,5 +1,4 @@
 import { api, silentFeedbackConfig, withFeedback } from "./http/api-client";
-import { streamProgressAction } from "./http/api-progress";
 import {
   crud,
   getAllPaginatedItems,
@@ -59,8 +58,13 @@ import { createDashboardApi } from "./features/dashboard/dashboard-api";
 import { createTrashApi } from "./features/operations/trash-api";
 import { createWorkspaceJobsApi } from "./features/operations/workspace-jobs-api";
 import { createFinanceApi } from "./features/finance/finance-api";
-import { createMarketingApi } from "./features/growth/marketing-api";
-import { createTelegramAdSalesApi } from "./features/growth/telegram-ad-sales-api";
+export {
+  promosApi,
+  adCampaignsApi,
+  telegramSyncApi,
+  adHypothesesApi,
+  telegramAdSalesApi,
+} from "./features/growth/api-instance";
 import { createScheduledTasksApi } from "./features/operations/scheduled-tasks-api";
 import { createWorkspaceApi } from "./features/workspace/workspace-api";
 export type { TelegramAdCrmAdvertiserListItem } from "@telegram-system/shared";
@@ -240,28 +244,6 @@ export type {
   TransactionQuery,
   TransferQuery,
 } from "./features/finance/finance-api";
-
-const marketingApi = createMarketingApi({
-  api,
-  quietCrud,
-  getPaginated,
-  quietMutationConfig,
-  streamProgressAction,
-});
-
-export const {
-  promosApi,
-  adCampaignsApi,
-  telegramSyncApi,
-  adHypothesesApi,
-} = marketingApi;
-
-export const telegramAdSalesApi = createTelegramAdSalesApi({
-  api,
-  getPaginated,
-  silentFeedbackConfig,
-  streamProgressAction,
-});
 
 export const scheduledTasksApi = createScheduledTasksApi(api);
 

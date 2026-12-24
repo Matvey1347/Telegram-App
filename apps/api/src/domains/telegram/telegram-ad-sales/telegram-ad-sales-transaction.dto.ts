@@ -33,6 +33,7 @@ import {
 } from 'class-validator';
 import { normalizeCurrency } from './telegram-ad-sales-dto-currency';
 import { FitsMoneyColumn } from './telegram-ad-sales-dto-money';
+import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-formatted-html';
 
 export class CreateTelegramAdSaleDto {
   @IsOptional() @IsString() advertiserId?: string | null;
@@ -462,7 +463,7 @@ export class CreatePlacementManagedPostDto {
   // preview fidelity. Managed posts publish `text`, but checkout must accept
   // these optional import fields rather than rejecting the entire sale.
   @IsOptional() @IsString() plainText?: string | null;
-  @IsOptional() @IsString() formattedHtml?: string | null;
+  @IsOptional() @IsTelegramFormattedHtml() formattedHtml?: string | null;
   @IsOptional() @IsArray() @IsString({ each: true }) imageUrls?: string[];
   @IsOptional() @Allow() mediaItems?: unknown[];
   @IsOptional() @IsString() assignedMemberId?: string | null;

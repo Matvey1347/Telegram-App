@@ -1,4 +1,5 @@
-import { BadGatewayException } from '@nestjs/common';
+import { HttpException, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
@@ -158,6 +159,57 @@ describe('AI Posting Autopilot channel execution', () => {
     },
   );
 
+  it.each([
+    ['2026-12-23T00:00:00.000Z', ['new'], 1],
+    [undefined, ['old', 'new'], 2],
+  ])(
+    'with the draft cut-off %p schedules and counts only %p',
+    async (autopilotDraftsSince, scheduled, readyDrafts) => {
+      const { service, prisma, publication, calendar, generator } = make();
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        mode: 'AUTOPILOT',
+        draftExpirationDays: 60,
+        configuration: { autopilotDraftsSince },
+      });
+      const stock = [
+        { id: 'old', createdAt: new Date('2026-11-01T00:00:00.000Z') },
+        { id: 'new', createdAt: new Date('2026-12-23T01:00:00.000Z') },
+      ];
+      // Applies the query's creation floor the way the database would.
+      const matching = (where: { AND: { createdAt?: { gte: Date } }[] }) =>
+        stock.filter((draft) =>
+          where.AND.every(
+            ({ createdAt }) => !createdAt || draft.createdAt >= createdAt.gte,
+          ),
+        );
+      prisma.telegramManagedPost.count.mockImplementation(({ where }) =>
+        Promise.resolve(matching(where).length),
+      );
+      prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }) =>
+        Promise.resolve(
+          matching(where)
+            .filter(({ id }) => !where.id?.notIn?.includes(id))
+            .slice(0, take),
+        ),
+      );
+      generator.generate.mockReset().mockResolvedValue({
+        generated: [], failures: [], runId: 'empty', version: 1,
+      });
+      calendar.occurrencesByChannels.mockResolvedValue({
+        channel: [slot(2), slot(3)],
+      });
+
+      const result = await service.run(
+        scope.workspaceId, scope.telegramChannelId, 'run', 'worker',
+      );
+
+      expect(
+        publication.scheduleManagedPost.mock.calls.map((call) => call[2]),
+      ).toEqual(scheduled);
+      expect(result.readyDrafts).toBe(readyDrafts);
+    },
+  );
+
   const postcardChannels = [
     { title: '💝 Листівки Привітання щодня 💝', date: '2026-12-23', offset: '+02:00' },
     { title: '💌 Улюблені листівки 💌', date: '2026-07-23', offset: '+03:00' },
@@ -201,6 +253,8 @@ describe('AI Posting Autopilot channel execution', () => {
         });
         prisma.telegramManagedPost.count.mockResolvedValue(150);
         const stock = [
+          // Task 9462: the old draft with neither caption nor metadata stays in stock.
+          { id: 'legacy-bare', text: '', imageUrls: ['bare-image'] },
           {
             id: 'legacy-photo',
             text: 'Нехай усе буде добре!',
@@ -293,6 +347,46 @@ describe('AI Posting Autopilot channel execution', () => {
         expect(generator.generate.mock.calls).toEqual([
           ['owner', 'channel', 1, 'AUTOMATIC', 'run', undefined, undefined, undefined, undefined, ['day']],
         ]);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each(postcardChannels)(
+    'schedules a generated card whose wish has no greeting by its rubric for %o',
+    async ({ title, date, offset }) => {
+      const { service, prisma, calendar, publication } = make();
+      const kyivAt = (hours: string) => new Date(`${date}T${hours}:10:00${offset}`).toISOString();
+      const wish = 'Нехай цей день дарує тепло, спокій і легкі добрі зустрічі';
+      const generated = (id: string, rubric: string, extra: object = {}) => ({
+        id, text: wish, imageUrls: [`${id}-image`],
+        aiPostingGeneration: { modelUsage: {
+          cardWish: wish, cardWishImageUrl: `${id}-image`, cardCaption: wish, editorialMetadata: { rubric: { name: rubric } },
+        } },
+        ...extra,
+      });
+      jest.useFakeTimers({ now: new Date(`${date}T00:00:00Z`) });
+      try {
+        prisma.telegramChannel.findFirst.mockResolvedValue({ title });
+        prisma.telegramManagedPost.findMany.mockResolvedValue([
+          { id: 'legacy', text: '', imageUrls: ['legacy-image'] },
+          generated('edited', 'Доброго дня', { aiPostingApprovedWithoutEdits: false }),
+          // Editing a saved post keeps the approval flag, so the caption itself is compared.
+          generated('recaptioned', 'Доброго дня', { text: 'Новий підпис від власника' }),
+          generated('replaced', 'Доброго дня', { imageUrls: ['other-image'] }),
+          generated('night', 'На добраніч'),
+          generated('day', 'Доброго дня'),
+        ]);
+        calendar.occurrencesByChannels.mockResolvedValue({
+          channel: ['16', '20'].map((hour) => ({ ...slot(2), scheduledAt: kyivAt(hour) })),
+        });
+
+        await service.run('workspace', 'channel', 'run', 'worker');
+
+        expect(publication.scheduleManagedPost.mock.calls.map(([, , id, dto]) =>
+          [id, dto.scheduledAt],
+        )).toEqual([['day', kyivAt('16')], ['night', kyivAt('20')]]);
       } finally {
         jest.useRealTimers();
       }
@@ -431,7 +525,7 @@ describe('AI Posting Autopilot channel execution', () => {
         });
         const stock: { id: string; text: string; imageUrls: string[]; aiPostingGeneration: object }[] = [];
         prisma.telegramManagedPost.findMany.mockImplementation(async ({ where }) =>
-          stock.filter((draft) => !where.id.notIn.includes(draft.id)),
+          stock.filter((draft) => !where.id?.notIn?.includes(draft.id)),
         );
         const outputs = [
           { id: 'wrong', wish: 'Гарного дня!', rubric: rubrics[0] },
@@ -623,6 +717,29 @@ describe('AI Posting Autopilot channel execution', () => {
     });
   });
 
+  // #9555: a killed run never returns its summary, so each schedule is noted before it is made.
+  it('notes every post on the run before scheduling it, without letting a failed note stop it', async () => {
+    const { service, prisma, publication } = make();
+    prisma.telegramManagedPost.findMany
+      .mockResolvedValueOnce([{ id: 'existing' }])
+      .mockResolvedValueOnce([{ id: 'new' }]);
+    prisma.telegramAiPostingAutopilotStage.create.mockImplementation(async ({ data }) => {
+      if (data.stage === 'SCHEDULE_ATTEMPT') throw new Error('write failed');
+    });
+
+    const run = await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+    expect(run).toMatchObject({ generated: 1, scheduled: 2 });
+    const create = prisma.telegramAiPostingAutopilotStage.create;
+    const attempts = create.mock.calls.flatMap(([{ data }], index) =>
+      data.stage === 'SCHEDULE_ATTEMPT'
+        ? [{ postId: data.postId, runId: data.runId, order: create.mock.invocationCallOrder[index] }]
+        : []);
+    expect(attempts.map(({ runId, postId }) => [runId, postId])).toEqual([['run', 'existing'], ['run', 'new']]);
+    attempts.forEach(({ order }, index) =>
+      expect(order).toBeLessThan(publication.scheduleManagedPost.mock.invocationCallOrder[index]));
+  });
+
   it('fills a deficit larger than one model batch under the same report run', async () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
@@ -637,6 +754,34 @@ describe('AI Posting Autopilot channel execution', () => {
       ...[10, 10, 10, 10, 10, 5].map((n) => [n, 'AUTOMATIC', 'run']),
     ]);
     expect(result).toMatchObject({ generated: 55, readyDrafts: 150, errors: [] });
+  });
+
+  it('retries a rate limited slot within minutes and then creates and schedules its post', async () => {
+    const { service, calendar, generator, publication } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2)] });
+    const generated = await generator.generate();
+    generator.generate.mockReset()
+      .mockRejectedValueOnce(new HttpException('AI_BUDGET_RATE_LIMITED', 429))
+      .mockResolvedValueOnce(generated)
+      .mockResolvedValue({ generated: [], failures: [], runId: 'next', version: 1 });
+
+    const limited = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(limited).toMatchObject({ scheduled: 0, topUpPending: true, nextCheckHours: 0.25 });
+
+    const retried = await service.run('workspace', 'channel', 'run-2', 'worker');
+    expect(retried).toMatchObject({ generated: 1, scheduled: 1 });
+    expect(publication.scheduleManagedPost).toHaveBeenCalledWith(
+      'owner', 'channel', 'new', expect.objectContaining({ publicationSlotId: slot(2).slotId }), undefined, false,
+    );
+  });
+
+  it('retries within minutes when every AI slot is busy', async () => {
+    const { service, calendar, generator } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2)] });
+    generator.generate.mockReset().mockRejectedValue(new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED'));
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      generated: 0, topUpPending: true, nextCheckHours: 0.25,
+    });
   });
 
   it('keeps ready drafts and reports failures without buying replacement slots in the same run', async () => {
@@ -661,9 +806,22 @@ describe('AI Posting Autopilot channel execution', () => {
 
     const result = await service.run('workspace', 'channel', 'run', 'worker');
     expect(generator.generate.mock.calls.map((args) => args.slice(2))).toEqual([
-      [10, 'AUTOMATIC', 'run'], [10, 'AUTOMATIC', 'run'],
+      // One batch with saved drafts, then three empty ones end the run.
+      ...Array.from({ length: 4 }, () => [10, 'AUTOMATIC', 'run']),
     ]);
-    expect(result).toMatchObject({ generated: 2, readyDrafts: 148, status: 'PARTIAL' });
+    expect(result).toMatchObject({ generated: 2, readyDrafts: 148, status: 'PARTIAL', nextCheckHours: 0.25 });
+  });
+
+  it('keeps going after a wholly rejected batch so one run fills the reserve', async () => {
+    const { service, prisma, calendar, generator } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(98);
+    generator.generate.mockReset().mockImplementation((_u, _c, count: number) => Promise.reject(new BadGatewayException({
+      code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: Array.from({ length: count }, () => ({ code: 'AI_POSTING_IMAGE_QUALITY_INVALID' })),
+    })));
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(generator.generate).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ generated: 0, topUpPending: true, nextCheckHours: 6 });
   });
 
   it('schedules complete editor drafts while automatic AI is disabled', async () => {
@@ -687,6 +845,64 @@ describe('AI Posting Autopilot channel execution', () => {
       false,
     );
     expect(generator.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('at the monthly AI limit still schedules every ready draft (spent before the run: %s)', async (spent) => {
+    const { service, prisma, publication, generator, calendar } = make();
+    prisma.aiWorkspaceConfig.findUnique.mockResolvedValue({
+      enabled: true, automaticEnabled: true, aiPostingUnlimited: false,
+      monthlyBudget: new Prisma.Decimal('100'),
+    });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2), slot(4)] });
+    prisma.telegramManagedPost.count.mockResolvedValue(2);
+    prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }: { where: { id: { notIn: string[] } }; take: number }) =>
+      Promise.resolve(['ready-1', 'ready-2'].filter((id) => !where.id?.notIn?.includes(id)).slice(0, take).map((id) => ({ id }))));
+    Object.assign(prisma, { aiBudgetPeriod: { findUnique: jest.fn().mockResolvedValue({
+      spent: new Prisma.Decimal(spent ? '99.5' : '98'), reserved: new Prisma.Decimal('0.5'),
+    }) }, aiProviderConnection: { findUnique: jest.fn().mockResolvedValue(null) } });
+    generator.generate.mockReset().mockRejectedValue(new ConflictException('AI_BUDGET_EXHAUSTED'));
+
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+
+    // Nothing waits for a generation that cannot start.
+    expect(generator.generate).toHaveBeenCalledTimes(spent ? 0 : 1);
+    expect(publication.scheduleManagedPost.mock.calls.map((args) => String(args[2])).sort()).toEqual(['ready-1', 'ready-2']);
+    expect(result).toMatchObject({ scheduled: 2, generated: 0 });
+    expect(result.errors).toContain('AI_BUDGET_OR_QUOTA');
+  });
+
+  it.each([
+    ['works', null, true],
+    ['waits for its plan limit', new Date('2999-01-01T00:00:00Z'), false],
+    ['is not used for texts', undefined, false],
+  ])('at the monthly AI limit schedules ready drafts first and generates only while the ChatGPT subscription can: it %s', async (_case, limitedUntil, generates) => {
+    const { service, prisma, generator, publication, calendar } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2), slot(4)] });
+    prisma.telegramManagedPost.count.mockResolvedValue(2);
+    prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }: { where: { id: { notIn: string[] } }; take: number }) =>
+      Promise.resolve(['ready-1', 'ready-2'].filter((id) => !where.id?.notIn?.includes(id)).slice(0, take).map((id) => ({ id }))));
+    let scheduledBeforeGeneration = -1;
+    generator.generate.mockReset().mockImplementation(() => {
+      if (scheduledBeforeGeneration < 0) scheduledBeforeGeneration = publication.scheduleManagedPost.mock.calls.length;
+      return Promise.reject(new Error('SUBSCRIPTION_FAILED'));
+    });
+    prisma.aiWorkspaceConfig.findUnique.mockResolvedValue({
+      enabled: true, automaticEnabled: true, aiPostingUnlimited: false,
+      monthlyBudget: new Prisma.Decimal('100'),
+    });
+    Object.assign(prisma, {
+      aiBudgetPeriod: { findUnique: jest.fn().mockResolvedValue({
+        spent: new Prisma.Decimal('100'), reserved: new Prisma.Decimal('0'),
+      }) },
+      aiProviderConnection: { findUnique: jest.fn().mockResolvedValue({
+        enabled: true, useForText: limitedUntil !== undefined, limitedUntil: limitedUntil ?? null,
+      }) },
+    });
+
+    await service.run('workspace', 'channel', 'run', 'worker');
+
+    expect(scheduledBeforeGeneration).toBe(generates ? 2 : -1);
+    expect(publication.scheduleManagedPost).toHaveBeenCalledTimes(2);
   });
 
   it('reserves slots across the calendar for fresh drafts even when older stock can fill every slot', async () => {
@@ -1051,6 +1267,24 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
   });
 
+  it('counts a rejected schedule as a scheduling failure, but not an over-long generated text', async () => {
+    const rejected = make();
+    rejected.prisma.telegramManagedPost.count.mockResolvedValue(153);
+    rejected.prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'existing' }]);
+    rejected.publication.scheduleManagedPost.mockRejectedValue(new Error('TELEGRAM_SCHEDULE_REJECTED'));
+    await expect(rejected.service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      generated: 0, scheduled: 0, readyDrafts: 153,
+      errors: ['PUBLICATION_FAILED'], errorCount: 1, schedulingErrorCount: 1,
+    });
+    expect(rejected.generator.generate).not.toHaveBeenCalled();
+
+    const tooLong = make();
+    tooLong.generator.generate.mockReset().mockRejectedValue(new Error('AI_POSTING_TELEGRAM_LENGTH'));
+    await expect(tooLong.service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({
+      errors: ['TEXT_TOO_LONG'], errorCount: 1, schedulingErrorCount: 0,
+    });
+  });
+
   it('finishes a previously started refill after the first ten days are covered', async () => {
     const { service, prisma, calendar, publication } = make();
     const through = future(18);
@@ -1109,5 +1343,143 @@ describe('AI Posting Autopilot channel execution', () => {
     });
     expect(generator.generate).not.toHaveBeenCalled();
     expect(publication.scheduleManagedPost).not.toHaveBeenCalled();
+  });
+
+  describe('one vote post per channel day', () => {
+    const FIXED_NOW = Date.parse('2027-01-05T12:00:00.000Z');
+    const at = (days: number, hour: number) => {
+      const date = new Date(FIXED_NOW + days * 86_400_000);
+      date.setUTCHours(hour, 0, 0, 0);
+      return date.toISOString();
+    };
+    const daySlot = (scheduledAt: string) => ({
+      kind: 'CONTENT',
+      state: 'AVAILABLE',
+      slotId: `plan-${scheduledAt}`,
+      scheduledAt,
+      timezone: 'Europe/Kyiv',
+    });
+    const vote = { editorialMetadata: { rubric: { name: 'Обираєте наступну тему' } } };
+    const plain = { editorialMetadata: { rubric: { name: 'Порада дня' } } };
+    const draftRow = (id: string, modelUsage: unknown) => ({
+      id, createdAt: new Date('2026-12-01T00:00:00.000Z'), aiPostingGeneration: { modelUsage },
+    });
+    const postRow = (status: string, scheduledAt: string, modelUsage: unknown) => ({
+      status, scheduledAt: new Date(scheduledAt), aiPostingGeneration: { modelUsage },
+    });
+
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: FIXED_NOW,
+        doNotFake: [
+          'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
+          'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask',
+        ],
+      });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    // Serves stock and scheduled posts the way the database filters them.
+    const primeDb = (
+      prisma: ReturnType<typeof make>['prisma'],
+      stock: ReturnType<typeof draftRow>[],
+      posts: ReturnType<typeof postRow>[] = [],
+    ) => {
+      prisma.telegramManagedPost.findMany.mockImplementation(({ where, take }) => {
+        if (where.scheduledAt) {
+          const { gte, lt } = where.scheduledAt;
+          return Promise.resolve(
+            posts.filter(
+              (post) =>
+                where.status.in.includes(post.status) &&
+                post.scheduledAt >= gte &&
+                post.scheduledAt < lt,
+            ),
+          );
+        }
+        return Promise.resolve(
+          stock.filter(({ id }) => !where.id?.notIn?.includes(id)).slice(0, take),
+        );
+      });
+    };
+    const scheduledIds = (publication: ReturnType<typeof make>['publication']) =>
+      publication.scheduleManagedPost.mock.calls.map((call) => call[2]);
+    const quietGenerator = (generator: ReturnType<typeof make>['generator']) =>
+      generator.generate.mockReset().mockResolvedValue({ generated: [], failures: [], runId: 'empty', version: 1 });
+
+    it('schedules one vote and then a plain post on the same day', async () => {
+      const { service, prisma, publication, calendar, generator } = make();
+      primeDb(prisma, [draftRow('vote-1', vote), draftRow('vote-2', vote), draftRow('plain', plain)]);
+      quietGenerator(generator);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [daySlot(at(1, 9)), daySlot(at(1, 18))] });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(scheduledIds(publication)).toEqual(['vote-1', 'plain']);
+    });
+
+    it('reads past a long run of same-day votes to reach a plain post', async () => {
+      const { service, prisma, publication, calendar, generator } = make();
+      const votes = Array.from({ length: 10 }, (_, index) => draftRow(`vote-${index}`, vote));
+      primeDb(prisma, [...votes, draftRow('plain', plain)]);
+      quietGenerator(generator);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [daySlot(at(1, 9)), daySlot(at(1, 18))] });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(scheduledIds(publication)).toEqual(['vote-0', 'plain']);
+    });
+
+    it('counts a vote already scheduled on that day in an earlier run', async () => {
+      const { service, prisma, publication, calendar, generator } = make();
+      primeDb(
+        prisma,
+        [draftRow('vote-1', vote), draftRow('plain', plain)],
+        [postRow('SCHEDULED', at(1, 12), vote)],
+      );
+      quietGenerator(generator);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [daySlot(at(1, 9))] });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(scheduledIds(publication)).toEqual(['plain']);
+    });
+
+    it('counts a vote published earlier today on the slot day', async () => {
+      const { service, prisma, publication, calendar, generator } = make();
+      // 06:00 UTC is 08:00 in Kyiv, before the 12:00 UTC run and on the slot's local day.
+      primeDb(
+        prisma,
+        [draftRow('vote-1', vote), draftRow('plain', plain)],
+        [postRow('PUBLISHED', at(0, 6), vote)],
+      );
+      quietGenerator(generator);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [daySlot(at(0, 18))] });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(scheduledIds(publication)).toEqual(['plain']);
+    });
+
+    it('counts a vote scheduled after the refill horizon on the same local day', async () => {
+      const { service, prisma, publication, calendar, generator } = make();
+      // The refill window ends at 10:00 UTC on day 11; the vote sits at 18:00 UTC, the same local day.
+      prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+        mode: 'AUTOPILOT',
+        draftExpirationDays: 60,
+        autopilotLastSummary: { refillThrough: at(11, 10) },
+      });
+      primeDb(
+        prisma,
+        [draftRow('vote-1', vote), draftRow('plain', plain)],
+        [postRow('SCHEDULED', at(11, 18), vote)],
+      );
+      quietGenerator(generator);
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [daySlot(at(11, 9))] });
+
+      await service.run(scope.workspaceId, scope.telegramChannelId, 'run', 'worker');
+
+      expect(scheduledIds(publication)).toEqual(['plain']);
+    });
   });
 });

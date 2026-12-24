@@ -29,6 +29,10 @@ export function linkedAdSaleEditable(payment: LinkedPayment) {
   return payment.kind === "payment" && payment.status === "ACTIVE";
 }
 
+export function paymentNeedsReview(payment: LinkedPayment, ledgerDate: string) {
+  return payment.kind === "payment" && Date.parse(ledgerDate) !== Date.parse(payment.paidAt);
+}
+
 function allocationDates(payment: LinkedPayment, timezone?: string) {
   return [...new Set(payment.allocations
     .filter((allocation) => allocation.recognized)
@@ -45,7 +49,7 @@ export function LinkedAdSaleDateSummary({ transaction, timezone }: {
     ? [formatDate(payment.paidAt, undefined, timezone)]
     : allocationDates(payment, timezone);
   const active = linkedAdSaleEditable(payment);
-  const ledgerDateDiffers = payment.kind === "payment" && Date.parse(transaction.date) !== Date.parse(payment.paidAt);
+  const ledgerDateDiffers = paymentNeedsReview(payment, transaction.date);
   return (
     <div className="mt-1 space-y-0.5 text-xs text-neutral-400">
       <Link href={linkedAdSaleHref(payment)} className="block break-words text-sky-300 hover:underline">
@@ -115,7 +119,7 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
             <dd className="break-words text-right">{transaction.account?.name ?? "—"}</dd>
             <dt className="text-neutral-400">Payment date</dt>
             <dd className="text-right">{formatDate(payment.paidAt, undefined, timezone)}</dd>
-            {payment.kind === "payment" && Date.parse(transaction.date) !== Date.parse(payment.paidAt) && <>
+            {paymentNeedsReview(payment, transaction.date) && <>
               <dt className="text-amber-300">Ledger date · Requires review</dt>
               <dd className="text-right text-amber-300">{formatDate(transaction.date, undefined, timezone)}</dd>
             </>}

@@ -181,7 +181,7 @@ export class TelegramManagedPostIdentityReconcileService {
           post.sourceType === TelegramSourceType.BOT &&
           post.telegramLinkSource === TelegramManagedPostLinkSource.AUTO &&
           post.publishMode === 'MEDIA_WITH_CAPTION' &&
-          /!\[📢\]\(tg:\/\/emoji\?id=\d+\)/.test(post.text ?? '') &&
+          /!\[(?:📢|📣)\]\(tg:\/\/emoji\?id=\d+\)/.test(post.text ?? '') &&
           post.telegramMessageIds.length === 1 &&
           receipt?.sourceId === post.sourceId &&
           receipt?.messageIds.length === 1 &&

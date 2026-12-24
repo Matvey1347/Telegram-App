@@ -48,7 +48,6 @@ const messages = {
   "ads.kpi_range_or_enough_cpa_data_is_missing":
     "KPI range or enough CPA data is missing.",
 
-  "ads.filters": "Filters",
   "ads.direct_exchange": "Direct exchange",
   "ads.vp_peak_requests": "Peak requests",
   "ads.vp_joined_via_link": "Joined via link",
@@ -71,7 +70,10 @@ const messages = {
   "ads.status_deleting": "Finishing",
   "ads.status_cancelled": "Cancelled",
   "ads.no_active_promotions": "No active promotions.",
-  "ads.hide_filters": "Hide filters",
+  "ads.excluded": "Excluded",
+  "ads.more": "More",
+  "ads.table_view": "Table view",
+  "ads.rows_view": "Row view",
   "ads.section_campaigns": "Ad campaigns",
   "ads.section_hypotheses": "Hypotheses",
   "ads.section_promo": "Promo",

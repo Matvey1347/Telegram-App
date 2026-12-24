@@ -2,6 +2,40 @@ import { AiPostingAutopilotNotificationsService } from './ai-posting-autopilot-n
 import { OperationsNotificationPermissionService } from './operations-notification-permission.service';
 
 describe('AiPostingAutopilotNotificationsService', () => {
+  it('keeps the report of an ordered batch in the app when Telegram is unreachable', async () => {
+    const store = {
+      insertMany: jest.fn().mockResolvedValue([]),
+    };
+    const service = new AiPostingAutopilotNotificationsService(
+      {
+        workspaceMember: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: 'member-1', workspaceId: 'ws-1', userId: 'user-1', role: 'owner', createdAt: new Date(), roleDefinition: null, user: { email: 'member@example.test' } },
+          ]),
+        },
+        $transaction: jest.fn((work: (tx: unknown) => unknown) => work({})),
+        operationsNotification: { findMany: jest.fn().mockResolvedValue([]) },
+        telegramAiPostingNotificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
+      } as never,
+      store as never,
+      { publish: jest.fn(), publishMany: jest.fn() } as never,
+      new OperationsNotificationPermissionService(),
+      {} as never,
+    );
+    const send = jest.spyOn(service as never, 'sendToWorkspaceBot' as never);
+    const report = {
+      workspaceId: 'ws-1', channelId: 'channel-1', runId: 'run-1', destination: 'TELEGRAM_GROUP' as const,
+      title: 'Editorial', body: 'Посты сгенерированы · 2 из 2', html: '<b>report</b>',
+    };
+    send.mockResolvedValueOnce(undefined as never);
+    await service.reportManualRun(report);
+    expect(store.insertMany).not.toHaveBeenCalled();
+
+    send.mockRejectedValueOnce(new Error('ETIMEDOUT') as never);
+    await service.reportManualRun(report);
+    expect(JSON.stringify(store.insertMany.mock.calls)).toContain('Посты сгенерированы · 2 из 2');
+  });
+
   it('retries failed Telegram delivery without creating duplicate notifications', async () => {
     const delivery: any = {
       id: 'delivery-1',

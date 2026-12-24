@@ -8,6 +8,8 @@ import { join } from "node:path";
 
 // USD per token: input, output, cache read, cache write.
 const FALLBACK = {
+  "claude-opus-5-6": [4e-6, 2e-5, 2e-7, 5e-6],
+  "claude-sonnet-5-6": [2e-6, 1e-5, 1e-7, 2.5e-6],
   "claude-opus-5-5": [4e-6, 2e-5, 2e-7, 5e-6],
   "claude-opus-5": [5e-6, 2.5e-5, 5e-7, 6.25e-6],
   "claude-sonnet-5-5": [2e-6, 1e-5, 1e-7, 2.5e-6],

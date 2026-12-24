@@ -16,6 +16,7 @@ import {
   Button,
   ConfirmDeleteModal,
   Input,
+  Table,
   TableLoadingState,
 } from "@/components/ui/primitives";
 import {
@@ -60,13 +61,28 @@ export function advertiserAvatarUrl(sale: TelegramAdSaleListItem) {
   return username ? `https://t.me/i/userpic/320/${username}.jpg` : null;
 }
 
-function paymentLabel(sale: TelegramAdSaleListItem) {
+export function paymentLabel(sale: TelegramAdSaleListItem) {
   if (sale.financeSkipped) return "Free";
   const received = Number(sale.totalPaidAmount || 0);
   const outstanding = Number(sale.outstandingAmount || 0);
   if (received <= 0) return "Not paid";
   if (outstanding > 0) return "Partially received";
   return "Money received";
+}
+
+/** A linked post still waiting for publication or deletion: only then the list ticks every second. */
+export function hasActiveCountdown(sales: TelegramAdSaleListItem[]) {
+  return sales.some((sale) =>
+    sale.placements.some(
+      (placement) =>
+        hasLinkedPlacementPost(placement) &&
+        (!placement.publishedAt ||
+          Date.now() - new Date(placement.publishedAt).getTime() < 3_000 ||
+          Boolean(placement.plannedDeleteAt &&
+            !placement.deletedAt &&
+            new Date(placement.plannedDeleteAt).getTime() > Date.now())),
+    ),
+  );
 }
 
 export function SalesTab(props: {
@@ -93,6 +109,8 @@ export function SalesTab(props: {
   onOpenSale: (saleId: string) => void;
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
   onPayLeads?: () => void;
+  /** The v2 list opens the new-sale flow from itself; the classic page has it in the header. */
+  onCreateSale?: () => void;
   embedded?: boolean;
 }) {
   const i18n = useOptionalI18n();
@@ -120,20 +138,7 @@ export function SalesTab(props: {
     };
   }, [menuSaleId]);
   useEffect(() => {
-    const hasCountdown = props.sales.some((sale) =>
-      sale.placements.some(
-        (placement) =>
-          hasLinkedPlacementPost(placement) &&
-          (!placement.publishedAt ||
-            (placement.publishedAt &&
-              Date.now() - new Date(placement.publishedAt).getTime() < 3_000) ||
-            (placement.publishedAt &&
-              placement.plannedDeleteAt &&
-              !placement.deletedAt &&
-              new Date(placement.plannedDeleteAt).getTime() > Date.now())),
-      ),
-    );
-    if (!hasCountdown) return;
+    if (!hasActiveCountdown(props.sales)) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [props.sales]);
@@ -176,8 +181,7 @@ export function SalesTab(props: {
       {props.error ? <ErrorState text="Could not load ad sales." /> : null}
       {!props.loading && !props.error ? (
         <div className={`${panelClass} overflow-hidden`}>
-          <div className="table-scroll w-full">
-            <table className="min-w-[900px] w-full text-left text-sm">
+          <Table tableClassName="min-w-[900px] w-full text-left text-sm">
               <thead className="border-b border-neutral-800 bg-neutral-950/60 text-xs uppercase text-neutral-500">
                 <tr>
                   <th className="px-4 py-3">Client</th>
@@ -281,7 +285,7 @@ export function SalesTab(props: {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {isUnpaidLeadsDeal(sale) ? (
+                        {isUnpaidLeadsDeal(sale) && !(Number(sale.totalPaidAmount || 0) > 0) ? (
                           <span className="text-sm font-semibold text-amber-300">
                             {i18n?.t("adSale.notPaid") ?? "Not paid"}
                           </span>
@@ -303,7 +307,17 @@ export function SalesTab(props: {
                             className="whitespace-nowrap font-semibold text-white"
                           />
                         )}
-                        {!sale.financeSkipped && !isUnpaidLeadsDeal(sale) ? (
+                        {isUnpaidLeadsDeal(sale) && Number(sale.totalPaidAmount || 0) > 0 ? (
+                          <p data-testid="leads-outstanding" className="mt-1 text-xs font-semibold text-amber-300">
+                            {i18n?.t("adSale.notPaid") ?? "Not paid"}{" "}
+                            <NativeMoney
+                              amount={sale.outstandingAmount}
+                              currency={sale.settlementCurrency}
+                              displayMode="code"
+                              className="whitespace-nowrap"
+                            />
+                          </p>
+                        ) : !sale.financeSkipped && !isUnpaidLeadsDeal(sale) ? (
                           <p
                             className={`mt-1 text-xs ${
                               Number(sale.totalPaidAmount || 0) > 0
@@ -384,8 +398,7 @@ export function SalesTab(props: {
                   );
                 })}
               </tbody>
-            </table>
-          </div>
+          </Table>
           {!props.sales.length ? (
             <div className="p-5">
               <EmptyState text="No deals found." />

@@ -95,7 +95,7 @@ export class AiUsageQueryDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
   @IsOptional() @IsIn(AI_CATEGORIES) category?: AiCategory;
-  @IsOptional() @IsIn(['openai']) provider?: 'openai';
+  @IsOptional() @IsIn(['openai', 'chatgpt']) provider?: 'openai' | 'chatgpt';
   @IsOptional() @IsString() @MaxLength(100) model?: string;
   @IsOptional() @IsIn(AI_OPERATION_STATUSES) status?: AiOperationStatus;
   @IsOptional() @IsIn(['ALL', 'SALES']) scope?: 'ALL' | 'SALES';

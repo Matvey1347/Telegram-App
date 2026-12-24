@@ -3,7 +3,7 @@ id: 9321
 title: Общий компонент ScrollableDataTable (UI-1)
 project: nexeloq
 stage: 2
-status: queued
+status: done
 order: 10470
 depends: []
 links: docs/audits/2026-12-20-structure.md
@@ -19,3 +19,5 @@ estimate: 2
 Один PR ≤300 handwritten строк, поведение не меняется, тест до и после, регрессионный тест; сначала characterization test, потом перенос (tdd).
 
 Приёмка: поведение и публичные экспорты неизменны, все тесты затронутой области зелёные, `pnpm architecture:check` проходит, файл-источник стал меньше без новых файлов >400 строк; для UI — мобильная вёрстка ~390px, ru/en.
+
+проверено: 2026-12-22 (UTC), дымовая проверка: API ae7fd591a, web и Groshly 7e964053c содержат a67798f81 (PR #1497); health и главные страницы nexeloq/groshly отвечают 200. Данные на проде не создавались.

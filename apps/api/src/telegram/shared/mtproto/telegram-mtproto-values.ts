@@ -1,4 +1,7 @@
-import type { TelegramLongLike } from './telegram-mtproto-client-types';
+import type {
+  ExportedInvitePayload,
+  TelegramLongLike,
+} from './telegram-mtproto-client-types';
 
 /** Pure value and error helpers used by TelegramMtprotoClient (no Telegram calls). */
 
@@ -95,4 +98,32 @@ export function getTelegramErrorCode(error: unknown) {
       getErrorProperty(error, 'message') ||
       'UNKNOWN_ERROR',
   );
+}
+
+export function unwrapExportedChatInvite(
+  invite: unknown,
+): ExportedInvitePayload | null {
+  if (!invite || typeof invite !== 'object') {
+    return null;
+  }
+
+  const raw = invite as ExportedInvitePayload;
+
+  if (typeof raw.link === 'string' && raw.link.trim()) {
+    return raw;
+  }
+
+  const nestedCandidates = [raw.newInvite, raw.invite];
+  for (const candidate of nestedCandidates) {
+    if (
+      candidate &&
+      typeof candidate === 'object' &&
+      typeof (candidate as { link?: unknown }).link === 'string' &&
+      String((candidate as { link?: unknown }).link || '').trim()
+    ) {
+      return candidate;
+    }
+  }
+
+  return raw;
 }

@@ -189,4 +189,35 @@ integration('uncertain-send reconciliation before delete (PostgreSQL)', () => {
     expect(await postExists(unclear.id)).toBe(true);
     expect(await sendOps(unclear.id)).toHaveLength(1);
   });
+
+  it('keeps a live post of an active VP plan until the plan ends', async () => {
+    const post = await createPost('PUBLISHED');
+    await db.telegramManagedPost.update({
+      where: { id: post.id },
+      data: { telegramMessageIds: ['41'] },
+    });
+    const plan = await db.crossPromotionPlan.create({
+      data: {
+        workspaceId,
+        kind: 'OWN_CHANNELS',
+        status: 'ACTIVE',
+        title: 'Deal',
+        createdByUserId: userId,
+        targets: [],
+        publicationPost: {},
+        placementPostIds: [
+          { telegramChannelId: channelId, managedPostId: post.id },
+        ],
+        scheduledAt: new Date(),
+      },
+    });
+    const refused = await remove(post.id);
+    expect(refused.results[0]).toMatchObject({ action: 'SKIPPED' });
+    await db.crossPromotionPlan.update({
+      where: { id: plan.id },
+      data: { status: 'COMPLETED' },
+    });
+    const deleted = await remove(post.id);
+    expect(deleted.results[0]).toMatchObject({ action: 'DELETED' });
+  });
 });

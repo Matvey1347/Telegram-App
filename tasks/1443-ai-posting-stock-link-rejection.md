@@ -3,7 +3,7 @@ id: 1443
 title: Продолжить планирование из запаса после отказа по внутренней ссылке
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1443
 depends: []
 links: https://github.com/Matvey1347/Telegram-App/issues/1443

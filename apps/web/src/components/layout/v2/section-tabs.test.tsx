@@ -1,0 +1,37 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AdsSectionTabs } from "@/components/features/growth/ad-campaigns/ads-section-tabs";
+import { TelegramPostsViewNavigation } from "@/components/features/telegram/telegram/telegram-posts-workspace-navigation";
+
+const mocks = vi.hoisted(() => ({ design: "v2" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/ad-campaigns", useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: mocks.design, theme: "light" } }) }));
+vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+
+const v2Tabs = () => document.querySelector("[data-v2-section-tabs]");
+
+describe("section tabs", () => {
+  beforeEach(() => { mocks.design = "v2"; });
+
+  it("keeps the four advertising pages and their addresses in both designs", () => {
+    const addresses = () => screen.getAllByRole(mocks.design === "v2" ? "link" : "tab").map((tab) => tab.getAttribute("href"));
+    const { unmount } = render(<AdsSectionTabs value="own-promotion" />);
+    expect(v2Tabs()).not.toBeNull();
+    expect(screen.getByRole("link", { current: "page" })).toHaveTextContent("ads.section_mutual");
+    const inV2 = addresses();
+    unmount();
+    mocks.design = "classic";
+    render(<AdsSectionTabs value="own-promotion" />);
+    expect(v2Tabs()).toBeNull();
+    expect(inV2).toHaveLength(4);
+    expect(addresses()).toEqual(inV2);
+  });
+
+  it("switches a tab that has no address of its own", () => {
+    const change = vi.fn();
+    render(<TelegramPostsViewNavigation view="calendar" onViewChange={change} labels={{ "ai-posting": "AI", calendar: "Calendar", editor: "Editor" }} />);
+    expect(screen.getByRole("button", { name: "Calendar" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("button", { name: "Editor" }));
+    expect(change).toHaveBeenCalledWith("editor");
+  });
+});

@@ -4,7 +4,7 @@ title: AI Posting: кнопки «Сгенерировать» и «Очисти
 project: nexeloq
 stage: 1
 origin: owner
-status: accepting
+status: done
 order: 9423
 depends: []
 links: чат владельца 2026-12-20
@@ -29,3 +29,7 @@ estimate: 1
 ## Рамки
 
 Один PR, только веб.
+
+## Дымовая проверка прода (2026-12-22)
+
+API и веб nexeloq на `8ba2a380f`, содержат `aefe6f41c` и `e42db06c8`; www отвечает 200. Данные на проде не создавались.

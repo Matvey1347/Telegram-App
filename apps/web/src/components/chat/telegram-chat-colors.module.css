@@ -129,6 +129,67 @@
   --chat-out-reaction-on-text: #fff;
 }
 
+/* v2 (green design): same tokens, forest hues, follows the chosen theme. */
+:global(html[data-design="v2"][data-theme="light"]) .thread,
+:global(html[data-design="v2"][data-theme="light"]) .glass {
+  --chat-wallpaper-bg: #f2f4f3;
+  --chat-wallpaper-ink: #187a4b;
+  --chat-quote-bar: #23734c;
+  --chat-out-quote-bar: #187a4b;
+  --chat-quote-bg: rgb(35 115 76 / 10%);
+  --chat-chrome-bg: #ffffff;
+  --chat-chrome-border: #e4e7e5;
+  --chat-editor-bg: #ffffff;
+  --chat-editor-border: #c9cecb;
+  --chat-editor-focus: #187a4b;
+  --chat-in-bg: #ffffff;
+  --chat-out-bg: #e1f3e7;
+  --chat-out-text: #181b1a;
+  --chat-out-details: #3d5c4b;
+  --chat-source: #23734c;
+  --chat-out-source: #17663f;
+  --chat-link: #23734c;
+  --chat-out-link: #17663f;
+  --chat-reaction-bg: #eceeed;
+  --chat-out-reaction-bg: #c7e8d3;
+  --chat-reaction-on-bg: #187a4b;
+  --chat-reaction-on-text: #ffffff;
+  --chat-out-reaction-on-bg: #17663f;
+  --chat-out-reaction-on-text: #ffffff;
+  --chat-glass-bg: rgb(255 255 255 / 70%);
+  --chat-glass-solid: rgb(255 255 255 / 95%);
+}
+
+:global(html[data-design="v2"][data-theme="dark"]) .thread,
+:global(html[data-design="v2"][data-theme="dark"]) .glass {
+  --chat-wallpaper-bg: #0f1412;
+  --chat-wallpaper-ink: #86dcae;
+  --chat-quote-bar: #4fc088;
+  --chat-out-quote-bar: #86dcae;
+  --chat-quote-bg: rgb(134 220 174 / 10%);
+  --chat-chrome-bg: #161c19;
+  --chat-chrome-border: #242c28;
+  --chat-editor-bg: #161c19;
+  --chat-editor-border: #36403b;
+  --chat-editor-focus: #4fc088;
+  --chat-in-bg: #1d2521;
+  --chat-out-bg: #17432f;
+  --chat-out-text: #f3f6f4;
+  --chat-out-details: #c2e5d1;
+  --chat-source: #4fc088;
+  --chat-out-source: #86dcae;
+  --chat-link: #86dcae;
+  --chat-out-link: #c4efd8;
+  --chat-reaction-bg: #242c28;
+  --chat-out-reaction-bg: #10301f;
+  --chat-reaction-on-bg: #4fc088;
+  --chat-reaction-on-text: #08150f;
+  --chat-out-reaction-on-bg: #c4efd8;
+  --chat-out-reaction-on-text: #0f3a26;
+  --chat-glass-bg: rgb(22 28 25 / 62%);
+  --chat-glass-solid: rgb(22 28 25 / 94%);
+}
+
 .thread {
   background: var(--chat-wallpaper-bg);
   color: var(--chat-text);

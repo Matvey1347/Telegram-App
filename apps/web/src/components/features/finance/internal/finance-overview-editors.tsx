@@ -10,6 +10,9 @@ import type {
   WorkspaceMemberSelectOption,
 } from "@/lib/api";
 
+const RecordTransaction = dynamic(() => import("./v2/forms").then(m => m.RecordTransaction));
+const RecordTransfer = dynamic(() => import("./v2/forms").then(m => m.RecordTransfer));
+
 const AccountModal = dynamic(
   () => import("./finance-overview-modals").then((module) => module.AccountModal),
   { loading: () => null },
@@ -38,7 +41,7 @@ const InternalTransactionModal = dynamic(
 
 export type FinanceEditor =
   | { kind: "account"; item?: Account }
-  | { kind: "transaction"; item?: Transaction }
+  | { kind: "transaction"; item?: Transaction; type?: Transaction["type"] }
   | { kind: "category"; item?: TransactionCategory }
   | { kind: "transfer"; item?: Transfer }
   | null;
@@ -46,6 +49,7 @@ export type FinanceEditor =
 type FinanceEditorTarget = Exclude<FinanceEditor, null>;
 
 export function FinanceOverviewEditors({
+  v2,
   editor,
   categoryType,
   currencies,
@@ -57,6 +61,7 @@ export function FinanceOverviewEditors({
   timezone,
   saving,
 }: {
+  v2?: boolean;
   editor: FinanceEditor;
   categoryType: TransactionType;
   currencies: string[];
@@ -69,6 +74,8 @@ export function FinanceOverviewEditors({
   saving?: boolean;
 }) {
   if (!editor) return null;
+  const TransactionForm = v2 ? RecordTransaction : InternalTransactionModal;
+  const TransferForm = v2 ? RecordTransfer : TransferModal;
 
   return (
     <>
@@ -98,10 +105,11 @@ export function FinanceOverviewEditors({
           onSubmit={(values) => onSubmit(editor, values)}
         />
       ) : editor.kind === "transaction" ? (
-        <InternalTransactionModal
+        <TransactionForm
           open
           title={editor.item ? "Edit transaction" : "Create transaction"}
           initial={editor.item}
+          initialType={editor.type}
           accounts={accounts}
           categories={categories}
           members={members}
@@ -123,7 +131,7 @@ export function FinanceOverviewEditors({
         />
       ) : null}
       {editor.kind === "transfer" ? (
-        <TransferModal
+        <TransferForm
           open
           initial={editor.item}
           accounts={accounts}

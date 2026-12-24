@@ -30,12 +30,12 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 
 type FormatMoney = (amount: number) => ReactNode;
 const colors = [
-  "#38bdf8",
-  "#a78bfa",
-  "#34d399",
-  "#fbbf24",
-  "#f472b6",
-  "#818cf8",
+  "var(--nx-chart-sky, #38bdf8)",
+  "var(--nx-chart-violet, #a78bfa)",
+  "var(--nx-chart-green, #34d399)",
+  "var(--nx-chart-amber, #fbbf24)",
+  "var(--nx-chart-pink, #f472b6)",
+  "var(--nx-chart-indigo, #818cf8)",
 ];
 
 const sourceIcons: Record<DashboardTrafficKind, LucideIcon> = {

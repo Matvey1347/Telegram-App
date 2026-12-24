@@ -11,7 +11,7 @@ import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { entityOptionIcon } from "@/components/ui/option-icon";
 import { ModalActions } from "./finance-modal-actions";
 
-const localDate = (value?: string) => {
+export const localDate = (value?: string) => {
   const date = value ? new Date(value) : new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
@@ -29,10 +29,11 @@ export function AccountModal({ open, initial, currencies, onClose, onSubmit, sav
     <FormField label="Member"><MemberSelect value={watch("assignedMemberId")} onChange={(value) => setValue("assignedMemberId", value || null)} defaultToCurrent={!initial} /></FormField>
     <FormField label="Currency"><CurrencySelect value={watch("currency")} currencies={currencies} onChange={(value) => setValue("currency", value)} /></FormField>
     <FormField label={initial ? "Add opening investment" : "Opening investment"}>
-      <Input
+      <CurrencyAmountInput
         type="number"
         min="0"
         step="0.01"
+        currency={watch("currency")}
         {...register("initialBalance", { valueAsNumber: true })}
       />
     </FormField>

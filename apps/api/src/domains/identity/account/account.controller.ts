@@ -4,6 +4,7 @@ import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { AccountService } from './account.service';
 import {
+  UpdateAppearanceDto,
   UpdateLocaleDto,
   UpdateMeDto,
   UpdatePasswordDto,
@@ -33,6 +34,14 @@ export class AccountController {
   @Patch('locale')
   updateLocale(@CurrentUser() user: JwtUser, @Body() dto: UpdateLocaleDto) {
     return this.service.updateLocale(user.sub, dto.locale);
+  }
+
+  @Patch('appearance')
+  updateAppearance(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: UpdateAppearanceDto,
+  ) {
+    return this.service.updateAppearance(user.sub, dto.appearance);
   }
 
   @Patch('password')

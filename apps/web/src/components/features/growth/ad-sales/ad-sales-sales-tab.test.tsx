@@ -323,6 +323,7 @@ describe("SalesTab", () => {
     const sales = [
       base, { ...base, id: "leads-paid", advertiserNameSnapshot: "Paula", financeSkipped: false, totalPaidAmount: "50", payments: [{ id: "p", amount: "50", currency: "UAH", status: "ACTIVE", paidAt: "2026-08-20T11:00:00.000Z" }] },
       { ...base, id: "ad", advertiserNameSnapshot: "Adam", dealKind: "PLACEMENT" },
+      { ...base, id: "leads-part", advertiserNameSnapshot: "Igor", settlementCurrency: "USD", financeSkipped: false, totalPaidAmount: "8", outstandingAmount: "4" },
     ] as unknown as TelegramAdSaleListItem[];
     const { container } = renderSales(
       <SalesTab sales={sales} channels={[]} loading={false} error={null} page={1} pageSize={25}
@@ -330,8 +331,16 @@ describe("SalesTab", () => {
         settings={undefined} rates={undefined} onOpenSale={vi.fn()} onDeleteSale={vi.fn()} />,
     );
     const flagged = container.querySelectorAll("tr[data-unpaid-leads]");
-    expect(flagged).toHaveLength(1);
+    expect(flagged).toHaveLength(2);
+    // A count raised after payment shows what is received and what is still owed.
+    expect(within(flagged[1] as HTMLElement).getByText("Igor")).toBeTruthy();
+    expect(within(flagged[1] as HTMLElement).getByTestId("leads-outstanding").textContent).toMatch(/^Not paid.*4.*USD/);
+    expect(flagged[1]!.textContent).toMatch(/8(\.00)?\s*USD/);
     expect(within(flagged[0] as HTMLElement).getByText("Lena")).toBeTruthy();
     expect(within(flagged[0] as HTMLElement).getByText("Not paid")).toBeTruthy();
+    // Контейнер скролла для узких экранов (~390px) сохраняется.
+    const table = container.querySelector("table") as HTMLElement;
+    expect(table.parentElement?.className).toContain("table-scroll");
+    expect(table.className).toContain("min-w-[900px]");
   });
 });
