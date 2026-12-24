@@ -108,6 +108,8 @@ async function reserveHome(root: string) {
 /** Folders left by a killed process. */
 async function sweep(root: string) {
   for (const name of await readdir(root)) {
+    // The folder is configurable on a developer's machine: only our own run folders may be removed.
+    if (!/^run-\d+$/.test(name)) continue;
     const path = join(root, name);
     const info = await stat(path).catch(() => null);
     if (info && Date.now() - info.mtimeMs > STALE_HOME_MS)

@@ -4,7 +4,7 @@ import { ContextIdFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -150,6 +150,20 @@ ${scenario}`);
       expect(args).toContain(feature);
     expect(files).toEqual(expect.arrayContaining(['auth.json', 'instructions.md', 'schema.json']));
     expect(existsSync(home)).toBe(false);
+  });
+
+  it('removes only its own stale run folders', async () => {
+    const homes = codexHost.homes;
+    const past = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    for (const name of ['run-29999', 'keep-me']) {
+      mkdirSync(join(homes, name), { recursive: true });
+      utimesSync(join(homes, name), past, past);
+    }
+    cli(`done('{"reply":"ok"}');`);
+    await run(connection(), request());
+    expect(existsSync(join(homes, 'run-29999'))).toBe(false);
+    expect(existsSync(join(homes, 'keep-me'))).toBe(true);
+    rmSync(join(homes, 'keep-me'), { recursive: true, force: true });
   });
 
   it('gives the run and its login a user of their own', async () => {

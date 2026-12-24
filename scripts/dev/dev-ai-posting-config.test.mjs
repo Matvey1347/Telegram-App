@@ -168,6 +168,10 @@ test("a LOCAL system bot token that is the production bot never opens the transp
 
 test("a secret that cannot be saved stops the launcher", () => {
   const folder = mkdtempSync(join(tmpdir(), "nexeloq-secrets-"));
-  writeFileSync(join(folder, "taken"), "");
-  assert.throws(() => persistedLocalSecrets(join(folder, "taken", "secrets.json")));
+  chmodSync(folder, 0o500);
+  try {
+    assert.throws(() => persistedLocalSecrets(join(folder, "secrets.json")), /Cannot save the local secrets/);
+  } finally {
+    chmodSync(folder, 0o700);
+  }
 });
