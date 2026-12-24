@@ -3,7 +3,7 @@ id: 9701
 title: "Команда сравнения: старый дизайн не изменился"
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 2
 depends: [9700]
 links:
