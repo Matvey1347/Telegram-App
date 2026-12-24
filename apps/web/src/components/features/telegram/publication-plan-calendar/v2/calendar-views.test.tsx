@@ -39,7 +39,7 @@ it("groups all ten publishers in one movable VP tile without merging another pub
   expect(open).toHaveBeenCalledWith(siblings);
 });
 
-it("mutes what is already out, marks a missing post and leaves regular posts out of the cells", () => {
+it("mutes what is already out, never blames an ad for having no post and leaves regular posts out of the cells", () => {
   const day = "2030-01-02";
   const placement = { id:"late", channelId:"a", adSaleId:"s", title:"Late", paid:false, hasPost:false, scheduledAt:day+"T18:00:00Z",
     publishedAt:null, topMinutes:60, feedHours:24, permanent:false, plannedDeleteAt:null, deletedAt:null,
@@ -47,19 +47,22 @@ it("mutes what is already out, marks a missing post and leaves regular posts out
   const event = (id: string, time: string, more: object) => ({ id, time, title:id, kind:"AD" as const, channelId:"a", slotId:null,
     scheduledAt:day+"T"+time+":00Z", ...more });
   const events = [event("Early","09:00",{payment:"PAID"}), event("Late","18:00",{payment:"UNPAID",placement}),
-    event("Gift","19:00",{payment:"FREE"}), event("Article","09:00",{kind:"CONTENT",conflict:true}), event("Note","09:00",{kind:"CONTENT"})];
+    event("Gift","19:00",{payment:"FREE"}), event("Leads","20:00",{payment:"PARTIALLY_PAID"}), event("Article","09:00",{kind:"CONTENT",conflict:true}), event("Note","09:00",{kind:"CONTENT"})];
   const props = { now:Date.parse(day+"T12:00:00Z"), days:[day], day, today:day, ru:true, channels:[{id:"a",title:"A"}],
     data:new Map([[day,{ events, slots:[] }]]), select:vi.fn(), open:vi.fn(), showDay:vi.fn(), add:vi.fn(), canMove:()=>false, move:vi.fn() };
   const { rerender } = render(<CalendarViews {...props} period="week"/>);
   const row = (name: RegExp) => screen.getByRole("button",{name});
   expect(row(/Early.*получено/)).toHaveAttribute("data-past","true");
-  expect(row(/Late.*нет поста.*не оплачено/)).toHaveAttribute("data-past","false");
+  expect(row(/Late.*не оплачено/)).toHaveAttribute("data-past","false");
+  expect(screen.queryByText("нет поста")).toBeNull();
   expect(row(/Gift.*бесплатно/)).toHaveAttribute("data-kind","AD");
+  expect(row(/Early.*получено/)).toHaveAttribute("data-kind","AD");
+  expect(row(/Leads.*получено частично/)).toHaveAttribute("data-kind","due");
   expect(row(/Обычные посты: 2/)).toHaveTextContent(/^09:00AОбычные посты: 2топ пересекается · A$/);
   rerender(<CalendarViews {...props} period="day"/>);
   expect(row(/^09:00 Early/)).toHaveAttribute("data-past","true");
   expect(row(/^18:00 Late/)).toHaveAttribute("data-kind","due");
-  expect(row(/^2 января: 3$/)).toBeVisible();
+  expect(row(/^2 января: 4$/)).toBeVisible();
 });
 
 it("shows every format of a deal that differs by channel", () => {

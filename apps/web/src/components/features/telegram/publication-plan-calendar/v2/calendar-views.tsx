@@ -136,7 +136,6 @@ export function CalendarViews(p: ViewProps) {
       const formats = [...new Set(group.map(formatAd).filter(Boolean))].join(", ");
       const alert = group.some(e=>e.conflict) ? (ru?"топ пересекается":"overlap") :
         group.some(e=>e.placement?.violation) ? (ru?"формат нарушен":"format broken") : "";
-      const noPost = !past && group.some(e=>e.placement && !e.placement.hasPost);
       return <button key={first.id} className={s.event} data-kind={tone(first)} data-regular={regular}
         data-past={past} draggable={movable}
         onDragStart={e => { if (movable) { e.dataTransfer.setData("text/plain",first.id); setDrag(first); } }}
@@ -145,7 +144,6 @@ export function CalendarViews(p: ViewProps) {
         <Mosaic channels={channels}/>
         <span className={s.info}><b>{title || (ru?"Без названия":"Untitled")}</b><small>
           {alert && <><strong>{alert}</strong> · </>}
-          {noPost && <><span className="text-amber-300">{ru?"нет поста":"no post"}</span> · </>}
           {!p.partial && regular && d===today && missing>0 && <span className="text-amber-300">{ru?"нет у ":"missing in "}{missing} · </span>}
           {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channels[0]?.title}
           {formats && " · " + formats}
