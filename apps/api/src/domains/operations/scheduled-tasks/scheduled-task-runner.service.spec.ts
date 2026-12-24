@@ -79,7 +79,10 @@ describe('ScheduledTaskRunnerService', () => {
       },
     };
     Object.assign(prisma, {
-      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+      $transaction: jest.fn(
+        (work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) =>
+          typeof work === 'function' ? work(prisma) : Promise.all(work),
+      ),
     });
     const locks = {
       acquire: jest.fn().mockResolvedValue(true),
@@ -258,10 +261,10 @@ describe('ScheduledTaskRunnerService', () => {
       });
       await runner.executeScheduledOccurrence(definition, config);
       // Run result and pause are saved in one transaction, so a restart
-      // cannot keep the result and lose the pause.
+      // cannot keep the result and lose the pause (the claim is the first one).
       expect(
         (prisma as unknown as { $transaction: jest.Mock }).$transaction,
-      ).toHaveBeenCalledTimes(1);
+      ).toHaveBeenCalledTimes(2);
       expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenLastCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({

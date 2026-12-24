@@ -1,4 +1,5 @@
 import { ValidationPipe } from '@nestjs/common';
+import { AiDeploymentConfig } from './domains/operations/ai/ai-deployment-config.service';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
@@ -79,7 +80,8 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(port, '0.0.0.0');
+  // A stand that runs ChatGPT without per-run isolation answers this machine only.
+  await app.listen(port, app.get(AiDeploymentConfig).codexShared ? '127.0.0.1' : '0.0.0.0');
   process.stdout.write(
     `[api] Ready on http://localhost:${port}/api (health: /api/health)\n`,
   );

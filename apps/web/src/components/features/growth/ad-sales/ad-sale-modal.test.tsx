@@ -5,6 +5,7 @@ import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramAdSalesApi } from "@/lib/api";
+import { adSaleSeedFromSlot } from "./ad-sale-seed-slot";
 import { AdSaleModal, defaultAdSaleAccountId } from "./ad-sale-modal";
 import { resolveAdSaleCurrency } from "./ad-sale-placement-draft";
 import { getAdSaleCheckoutAttempt, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
@@ -284,6 +285,17 @@ describe("AdSaleModal", () => {
     expect(screen.getByRole("button", { name: "Choose channels" })).toBeVisible();
     await waitFor(() => expect(window.localStorage.getItem("telegram-ad-sales:draft:website-workspace")).toContain("checkout_client"));
     expect(window.localStorage.getItem("telegram-ad-sales:draft:other-bot-workspace")).toBeNull();
+  });
+
+  it("starts a sale at the local day and time of the chosen place", async () => {
+    const onRequestQuotePreview = vi.fn().mockResolvedValue({ items: [] });
+    // 23:30 UTC is already the next day in Warsaw.
+    const seed = adSaleSeedFromSlot({ channelId: "channel-1", at: "2026-06-20T23:30:00.000Z" }, "Europe/Warsaw");
+    renderModal({ initialChannelId: seed.channelId, initialScheduledAt: seed.scheduledAt, initialTime: seed.time, onRequestQuotePreview });
+    await waitFor(() => expect(onRequestQuotePreview).toHaveBeenCalled());
+    expect(onRequestQuotePreview.mock.lastCall![0]).toEqual([
+      expect.objectContaining({ telegramChannelId: "channel-1", scheduledAt: "2026-06-20T23:30:00.000Z" }),
+    ]);
   });
 
   it("does not persist an untouched prop-seeded sale", async () => {

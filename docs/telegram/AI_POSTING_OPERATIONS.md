@@ -59,7 +59,7 @@ pnpm dev:nexeloq
 
 Open AI Posting → Autopilot and review the assigned publication plan. Activation requires saved audience and editorial settings and active CONTENT slots. Autopilot schedules ready drafts even if automatic AI generation is disabled in Operations → AI. The AI gateway applies existing workspace, category and configured channel limits when automatic generation is available.
 
-The reserve is approximately 50 days at the midpoint of the assigned plan minimum and maximum, capped at the channel target (150 by default, up to 250). Required slots are used daily, and optional slots every second local day. Complete editor drafts with text and images are eligible alongside approved AI drafts. Autopilot fills empty CONTENT slots when the next 10 days contain a gap, with a persistent refill horizon of up to 20 days ahead. The canonical slot reservation and publication path keeps existing ads, mutual promotions and occupied slots intact. Each channel refill attempts its calculated stock deficit in sequential batches of up to 10 within one lease and emits one report. A batch with no ready posts or a budget rejection stops further generation. The stock target defaults to 150 and a run attempts at most 40 slot assignments. While replenishing, another run can start after two hours. Fully stocked channels are checked daily and failed work backs off. Stop prevents new work once the active operation returns. Drafts and accepted schedules stay in place.
+The reserve is approximately 50 days at the midpoint of the assigned plan minimum and maximum, capped at the channel target (150 by default, up to 250). Required slots are used daily, and optional slots every second local day. Complete editor drafts with text and images are eligible alongside approved AI drafts. Autopilot fills empty CONTENT slots when the next 10 days contain a gap, with a persistent refill horizon of up to 20 days ahead. The canonical slot reservation and publication path keeps existing ads, mutual promotions and occupied slots intact. Each channel refill attempts its calculated stock deficit in sequential batches of up to 10 within one lease and emits one report. A batch with no ready posts or a budget rejection stops further generation. The stock target defaults to 150 and a run attempts at most 40 slot assignments. While replenishing, another run can start after two hours. Fully stocked channels are checked daily and failed work backs off. Stop prevents new work once the active operation returns. Drafts and accepted schedules stay in place. A redeploy stops working runs: on shutdown the API shortens their one-hour channel lease to one minute, marks the run stopped and sends no report for it; the next occurrence resumes the refill (the scheduler claim may still hold it for up to 10 minutes). A process killed without shutdown still waits out the full lease.
 
 The worker weights underrepresented editorial categories using up to 300 recent reviewed drafts and published/scheduled posts. It uses normalized engagement from comparable organic posts when a rubric has enough observations. Performance can move a rubric up or down one place in the usage counts. Unsubscribes are not attributed to individual posts. The group report identifies the channel, created and scheduled counts, latest filled slot, covered days, rubrics, spheres and the confirmed cost by stage. Search cost covers paid search calls, model tokens and the visual review based on the existing AI ledger. The report marks operations with unknown pricing separately. A workspace can enable multiple channels, each with its own report.
 
@@ -303,8 +303,15 @@ publication already scheduled.
 - Channels with content slots default to 150 ready drafts. To change one
   channel's target, send `POST /api/telegram-channels/{channelId}/ai-posting/settings/import`
   with `{"schemaVersion":2,"configuration":{"autopilotStockTarget":225}}`.
-  The accepted range is 150–250 whole drafts. Set the value to 150 to restore
+  The accepted range is 100–250 whole drafts. Set the value to 150 to restore
   the default. The Autopilot status endpoint returns it as `targetReadyDrafts`.
+- A channel whose old drafts were written to previous settings can keep them
+  without the Autopilot using them: save `configuration.autopilotDraftsSince`
+  (an ISO date-time, not in the future) with
+  `PUT /api/telegram-channels/{channelId}/ai-posting`.
+  Only drafts created since then count as ready stock and get scheduled; older
+  drafts and already scheduled posts stay as they are. Saving `null` removes
+  the cut-off; omitting the key keeps it.
 - The coverage horizon is 20 days. When moving a channel to Bot API scheduling,
   import `"autopilotScheduleViaBot":true,"autopilotCoverageDays":30` to widen it
   (20–30 whole days). Without the Bot API opt-in the horizon stays 20 days.

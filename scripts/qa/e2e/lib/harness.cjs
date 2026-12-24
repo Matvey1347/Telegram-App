@@ -79,7 +79,7 @@ async function chooseDate(page, trigger, iso) {
  * Opens a scenario context: registered synthetic workspace, offline channel
  * fixtures (no Telegram credentials; autosync off) and a logged-in page.
  */
-async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = true } = {}) {
+async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = true, locale = 'en' } = {}) {
   const marker = 'e2e-' + name + '-' + randomBytes(3).toString('hex');
   databaseUrl();
   const allowedOrigins = await waitForVerifiedOrigins(); // fail closed before any registration or database access
@@ -100,7 +100,7 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   try {
   const response = await fetch(API + '/auth/register', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: marker + '@example.test', password: randomBytes(24).toString('base64'), name: 'E2E ' + marker, workspaceName: marker, locale: 'en' }),
+    body: JSON.stringify({ email: marker + '@example.test', password: randomBytes(24).toString('base64'), name: 'E2E ' + marker, workspaceName: marker, locale }),
   });
   assert.equal(response.status, 201, 'register failed');
   const auth = await response.json();
@@ -128,6 +128,8 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   // Only verified E2E origins are reachable, `/api` only on the API origin; anything
   // else is aborted and fails the scenario at cleanup.
   await guardBrowserContext(context, { origins: allowedOrigins, apiOrigin: new URL(API).origin, blocked: blockedRequests });
+  // E2E_DESIGN=v2 runs a scenario in the new design (the same one-session override as /new/<page>).
+  if (process.env.E2E_DESIGN) await context.addCookies([{ name: 'nexeloq-design-override', value: process.env.E2E_DESIGN, url: ORIGIN }]);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
 
@@ -151,4 +153,4 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   }
 }
 
-module.exports = { API, ORIGIN, GROSHLY, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario };
+module.exports = { API, ORIGIN, GROSHLY, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario, chromePath };

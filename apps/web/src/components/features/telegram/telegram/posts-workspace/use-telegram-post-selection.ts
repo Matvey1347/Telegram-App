@@ -30,7 +30,7 @@ import type { useTelegramPostWorkspaceQueries } from "./use-telegram-post-worksp
 
 type Input = Pick<
   TelegramPostWorkspaceProps,
-  "workspaceTimezone" | "newPostToken" | "channelId" | "onPostSelect"
+  "workspaceTimezone" | "newPostToken" | "newPostAt" | "channelId" | "onPostSelect"
 > &
   Pick<
     ReturnType<typeof useTelegramPostEditorState>,
@@ -111,6 +111,7 @@ export function useTelegramPostSelection(input: Input) {
   const {
     workspaceTimezone,
     newPostToken,
+    newPostAt,
     channelId,
     onPostSelect,
     rememberedPostGroupId,
@@ -208,6 +209,18 @@ export function useTelegramPostSelection(input: Input) {
     // reset intentionally captures the latest remembered group only when the action fires.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newPostToken]);
+
+  useEffect(() => {
+    const local = newPostAt ? localDateTimeParts(newPostAt, workspaceTimezone) : null;
+    if (!local?.date) return;
+    // A place chosen on the day board opens an empty post scheduled for it.
+    reset();
+    setMode("schedule");
+    setScheduleDate(local.date);
+    setScheduleTime(local.time);
+    // Like the header action, this runs once per chosen place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newPostAt, workspaceTimezone]);
 
   useEffect(() => {
     if (

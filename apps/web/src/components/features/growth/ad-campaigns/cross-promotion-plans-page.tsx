@@ -14,6 +14,7 @@ import type {
   CrossPromotionPlanKind,
   MutualPromotionFolderListStatus,
 } from "@telegram-system/shared";
+import { useCreateRequest, type CreateSlot } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { promosApi, telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
@@ -114,6 +115,14 @@ function CrossPromotionPlansContent({
   const [open, setOpen] = useState(false);
   const [modalKind, setModalKind] = useState(kind);
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
+  const [slot, setSlot] = useState<CreateSlot | null>(null);
+  const startCreation = (from: CreateSlot | null = null) => {
+    setSlot(from);
+    setEditingPlan(null);
+    setSelectedCreationKind("DIRECT_MUTUAL");
+    setChoosingKind(true);
+  };
+  useCreateRequest(["mutual-promotion"], (_, from) => startCreation(from));
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -446,11 +455,7 @@ function CrossPromotionPlansContent({
         action={
           <AdsHeaderActions>
             <Button
-              onClick={() => {
-                setEditingPlan(null);
-                setSelectedCreationKind("DIRECT_MUTUAL");
-                setChoosingKind(true);
-              }}
+              onClick={() => startCreation()}
             >
               <Plus size={16} /> {header.actionLabel}
             </Button>
@@ -561,6 +566,7 @@ function CrossPromotionPlansContent({
         onBack={!editingPlan ? returnToKindChoice : undefined}
         initial={editingPlan}
         initialDraftId={editingPlan ? undefined : initialDraftId}
+        slot={slot}
         mode={editingPlan ? "edit" : "create"}
         channels={channelsQuery.data ?? []}
         networks={networksQuery.data ?? []}

@@ -15,13 +15,15 @@ export const AUTOPILOT_REFILL_DAYS = 10;
 export const AUTOPILOT_COVERAGE_DAYS = 20;
 export const AUTOPILOT_STOCK_DAYS = 50;
 export const DEFAULT_AUTOPILOT_STOCK_TARGET = 150;
+/** Owner 23.12: a channel may keep a smaller reserve than the default, e.g. 100. */
+export const MIN_AUTOPILOT_STOCK_TARGET = 100;
 export const MAX_AUTOPILOT_STOCK_TARGET = 250;
 
 export function isAutopilotStockTarget(value: unknown): value is number {
   return (
     typeof value === 'number' &&
     Number.isInteger(value) &&
-    value >= DEFAULT_AUTOPILOT_STOCK_TARGET &&
+    value >= MIN_AUTOPILOT_STOCK_TARGET &&
     value <= MAX_AUTOPILOT_STOCK_TARGET
   );
 }
@@ -252,10 +254,27 @@ export async function monthlyAiLimitReached(
   return workspace.monthlyBudget.lte(bucket?.spent.add(bucket.reserved) ?? 0);
 }
 
+export const isAutopilotDraftsSince = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}T/.test(value) &&
+  !Number.isNaN(Date.parse(value));
+
+/**
+ * A channel may keep drafts written to previous settings without letting the
+ * autopilot use them: only drafts made since this moment count and get scheduled.
+ */
+function readAutopilotDraftsSince(configuration: unknown): Date | undefined {
+  const value = (configuration as { autopilotDraftsSince?: unknown } | null | undefined)
+    ?.autopilotDraftsSince;
+  return isAutopilotDraftsSince(value) ? new Date(value) : undefined;
+}
+
 export function autopilotReadyDraftWhere(
   scope: ChannelScope,
   expiration: Date,
+  configuration?: unknown,
 ) {
+  const draftsSince = readAutopilotDraftsSince(configuration);
   return {
     ...editorialDraftWhere(scope),
     text: { not: null },
@@ -274,6 +293,7 @@ export function autopilotReadyDraftWhere(
           { createdAt: { gte: expiration } },
         ],
       },
+      ...(draftsSince ? [{ createdAt: { gte: draftsSince } }] : []),
     ],
   } satisfies import('@prisma/client').Prisma.TelegramManagedPostWhereInput;
 }

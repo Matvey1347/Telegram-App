@@ -17,6 +17,8 @@ const messages = {
   "telegram.posts.newPost": "Новая публикация",
   "telegram.posts.newGroup": "Новая группа",
   "telegram.posts.noChannels": "Нет каналов Telegram с доступом к публикации",
+  "telegram.posts.slotChannelUnavailable":
+    "В канале, для которого выбрано это время, нельзя создать публикацию. Выберите другой канал.",
   "telegram.posts.hypotheses": "Контент-гипотезы",
   "telegram.posts.hypotheses.subtitle":
     "Проверяйте теории и сравнивайте результаты публикаций.",

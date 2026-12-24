@@ -370,6 +370,9 @@ export function telegramHtmlToMtprotoHtml(html: string) {
       .replace(/<aside>/gi, '<blockquote>')
       .replace(/<\/aside>/gi, '</blockquote>')
       .replace(/<cite>([\s\S]*?)<\/cite>/gi, '\n<i>— $1</i>')
+      // Bot API accepts <ins> and <strike>, GramJS silently drops both.
+      .replace(/<(\/?)ins\s*>/gi, '<$1u>')
+      .replace(/<(\/?)strike\s*>/gi, '<$1s>')
       .replace(/<\/?tg-spoiler>/g, (tag) =>
         tag.startsWith('</') ? '</spoiler>' : '<spoiler>',
       )
@@ -416,7 +419,7 @@ export function telegramHtmlToManagedMarkup(html: string) {
     )
     .replace(/<(?:strong|b)>([\s\S]*?)<\/(?:strong|b)>/gi, '**$1**')
     .replace(/<(?:em|i)>([\s\S]*?)<\/(?:em|i)>/gi, '__$1__')
-    .replace(/<u>([\s\S]*?)<\/u>/gi, '++$1++')
+    .replace(/<(?:u|ins)>([\s\S]*?)<\/(?:u|ins)>/gi, '++$1++')
     .replace(/<(?:s|del|strike)>([\s\S]*?)<\/(?:s|del|strike)>/gi, '~~$1~~')
     .replace(/<tg-spoiler>([\s\S]*?)<\/tg-spoiler>/gi, '||$1||')
     .replace(

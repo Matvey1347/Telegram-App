@@ -64,12 +64,14 @@
     "archive": "python3 scripts/build/source-archive.py",
     "avatar-emoji": "pnpm --filter api avatar-emoji",
     "test:e2e": "node scripts/qa/e2e/stack.mjs",
-    "test:tooling": "node --test tools/agents/*.test.mjs tools/emoji/*.test.mjs scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs scripts/qa/e2e/*.test.mjs && python3 scripts/build/source-archive.test.py"
+    "qa:design-compare": "node scripts/qa/design-compare/run.mjs",
+    "test:tooling": "node --test tools/agents/*.test.mjs tools/emoji/*.test.mjs scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs scripts/qa/e2e/*.test.mjs scripts/qa/design-compare/*.test.mjs && python3 scripts/build/source-archive.test.py"
   },
   "packageManager": "pnpm@9.0.0",
   "devDependencies": {
     "next": "16.4.6",
     "playwright-core": "^1.64.1",
+    "pngjs": "^7",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "string-width": "5.1.2"

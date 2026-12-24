@@ -107,6 +107,7 @@ export function transactionCategoryPurpose(
 function transactionDefaults(
   initial?: Transaction,
   categories?: TransactionCategory[],
+  newType: InternalTransactionValues["type"] = "expense",
 ): InternalTransactionValues {
   const legacyCategoryId = initial
     ? categories?.find((category) => {
@@ -142,7 +143,7 @@ function transactionDefaults(
       }
     : {
         accountId: "",
-        type: "expense",
+        type: newType,
         amount: 0,
         categoryId: "",
         memberId: "",
@@ -153,17 +154,7 @@ function transactionDefaults(
       };
 }
 
-export function InternalTransactionModal({
-  open,
-  onClose,
-  onSubmit,
-  title,
-  accounts,
-  categories,
-  members,
-  initial,
-  saving = false,
-}: {
+export type TransactionModalProps = {
   open: boolean;
   saving?: boolean;
   onClose: () => void;
@@ -173,7 +164,11 @@ export function InternalTransactionModal({
   categories?: TransactionCategory[];
   members: WorkspaceMember[];
   initial?: Transaction;
-}) {
+  /** Type of a new transaction; ignored while editing. */
+  initialType?: InternalTransactionValues["type"];
+};
+
+export function useTransactionForm({ open, initial, initialType, accounts, categories }: TransactionModalProps) {
   const formId = useId();
   const {
     register,
@@ -184,7 +179,7 @@ export function InternalTransactionModal({
     getValues,
     formState: { errors },
   } = useForm<InternalTransactionValues>({
-    defaultValues: transactionDefaults(initial, categories),
+    defaultValues: transactionDefaults(initial, categories, initialType),
   });
   const lastAutoMemberIdRef = useRef("");
   const type = watch("type");
@@ -228,8 +223,8 @@ export function InternalTransactionModal({
   useEffect(() => {
     if (!open) return;
     lastAutoMemberIdRef.current = "";
-    reset(transactionDefaults(initial, categories));
-  }, [open, initial, categories, reset]);
+    reset(transactionDefaults(initial, categories, initialType));
+  }, [open, initial, initialType, categories, reset]);
 
   useEffect(() => {
     if (!requiresMember) {
@@ -273,6 +268,20 @@ export function InternalTransactionModal({
     }
   }, [availableCategories, categories, getValues, setValue]);
 
+  return {
+    formId, register, handleSubmit, watch, setValue, errors, type, accountId, categoryId, memberId,
+    telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
+    isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
+  };
+}
+
+export function InternalTransactionModal(props: TransactionModalProps) {
+  const { open, onClose, onSubmit, title, accounts, members, initial, saving = false } = props;
+  const {
+    formId, register, handleSubmit, watch, setValue, errors, type, accountId, categoryId, memberId,
+    telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
+    isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
+  } = useTransactionForm(props);
   return (
     <Modal
       open={open}

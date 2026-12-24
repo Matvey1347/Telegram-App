@@ -33,9 +33,9 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const t = (en: string, local: string) => ru ? local : en;
   const productLabels = {
-    CHANNELS: [t("Channels", "Каналы"), Radio, "#38bdf8"],
-    FINANCE_BOT: [t("Finance bot", "Финансовый бот"), Bot, "#34d399"],
-    OTHER: [t("Other AI features", "Другие функции AI"), Sparkles, "#a78bfa"],
+    CHANNELS: [t("Channels", "Каналы"), Radio, "var(--nx-chart-sky, #38bdf8)"],
+    FINANCE_BOT: [t("Finance bot", "Финансовый бот"), Bot, "var(--nx-chart-green, #34d399)"],
+    OTHER: [t("Other AI features", "Другие функции AI"), Sparkles, "var(--nx-chart-violet, #a78bfa)"],
   } as const;
   const modes = {
     MANUAL: t("Manual generation", "Ручная генерация"),

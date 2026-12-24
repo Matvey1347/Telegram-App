@@ -1,3 +1,4 @@
+import { formatTelegramAiPostingVote } from './telegram-ai-posting-vote-format';
 import { normalizeReplacementLink } from '@telegram-system/shared';
 import {
   telegramHtmlToManagedMarkup,
@@ -250,6 +251,7 @@ export function renderTelegramAiPostingText(
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  markup = formatTelegramAiPostingVote(markup);
 
   const body =
     options.hashtags === 'start' && hashtags.length

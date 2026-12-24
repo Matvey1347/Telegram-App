@@ -3,6 +3,8 @@
 import { PropsWithChildren, Suspense } from "react";
 import { ProtectedRoute } from "@/components/features/identity/auth/protected-route";
 import type { AppLocale } from "@/i18n/types";
+import type { Appearance } from "@/lib/appearance";
+import { AppearanceProvider } from "./appearance-provider";
 import { ClientErrorReporter } from "./client-error-reporter";
 import { I18nProvider } from "./i18n-provider";
 import { NotificationNavigationCoordinator } from "./notification-navigation-coordinator";
@@ -25,8 +27,10 @@ function BackgroundModalNotifications({ children }: PropsWithChildren) {
 export function AppProvider({
   children,
   initialLocale = "en",
-}: PropsWithChildren<{ initialLocale?: AppLocale }>) {
+  initialAppearance,
+}: PropsWithChildren<{ initialLocale?: AppLocale; initialAppearance?: Appearance }>) {
   return (
+    <AppearanceProvider initialAppearance={initialAppearance}>
     <I18nProvider initialLocale={initialLocale}>
       <QueryProvider>
         <NotificationServiceWorkerProvider>
@@ -58,5 +62,6 @@ export function AppProvider({
         </NotificationServiceWorkerProvider>
       </QueryProvider>
     </I18nProvider>
+    </AppearanceProvider>
   );
 }

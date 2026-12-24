@@ -1,0 +1,31 @@
+.page { max-width: 1020px; margin-inline: auto; }
+.page :global(.nx-more) { background: var(--color-neutral-950); color: var(--nx-ink); }
+.page [data-v2-section-tabs] { margin: 10px 0 16px; }
+.page [data-v2-section-tabs] nav { gap: 4px; }
+.page [data-v2-section-tabs] nav > * { padding-inline: 12px; }
+.page [data-v2-section-tabs] nav > *::after { margin-inline: 10px; }
+.hero {
+  --veil: var(--nx-money-veil, #f8f8ef);
+  --forest: url("/brand/v2/forest-light.svg");
+  border-radius: 18px; margin-bottom: 12px; padding: 20px 20px 15px;
+  background: linear-gradient(105deg, var(--veil) 42%, transparent 92%), var(--forest) right 30% / cover, var(--veil);
+}
+:global(html[data-theme="dark"]) .hero { --veil: var(--nx-money-dark, #14201a); --forest: url("/brand/v2/forest-dark.svg"); }
+@media (min-width: 1024px) { .hero { padding: 30px; } }
+.row {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 0;
+  font-size: 15px; font-weight: 600; line-height: 1.4; text-align: left; overflow-wrap: anywhere;
+}
+.row + .row { border-top: 1px solid var(--nx-line); }
+.row:hover { background: var(--color-neutral-950); }
+.caption { display: flex; align-items: center; gap: 12px; color: var(--text-muted); margin-top: 4px; font-size: 13px; font-weight: 400; }
+.icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--color-neutral-300); background: var(--color-neutral-950); }
+.icon[data-kind="income"] { background: var(--color-emerald-950); color: var(--color-emerald-300); }
+.icon[data-kind="expense"] { background: var(--color-rose-950); color: var(--color-rose-300); }
+
+.page [data-v2-section-tabs] nav > * { font-weight: 500; font-size: 14px; }
+.page [data-v2-section-tabs] nav > [aria-current] { font-weight: 600; }
+@media (max-width: 1023px) { .page { margin-top: -3px; } }
+:global(.nx-layer):has(.cash)::backdrop { backdrop-filter: blur(4px); }
+:global(.nx-head):has(.cash) { padding-block: 12px; }
+:global(.nx-head):has(.cash) h2 { flex: 1; text-align: center; padding-right: 72px; }

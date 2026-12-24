@@ -78,7 +78,15 @@ describe('AI Posting Autopilot interrupted top-up', () => {
         update: jest.fn(),
         deleteMany: jest.fn(),
       },
-      telegramAiPostingAutopilotStage: { create: jest.fn() },
+      $transaction: jest.fn(
+        async (work: (tx: unknown) => unknown): Promise<unknown> => work(prisma),
+      ),
+      telegramAiPostingAutopilotStage: {
+        create: jest.fn(),
+        findFirst: jest.fn(),
+        findMany: jest.fn(async () => []),
+        updateMany: jest.fn(async () => ({ count: 0 })),
+      },
       $queryRaw: jest.fn(async () => []),
     };
     const batch = async (_user: string, _channel: string, count: number) => {

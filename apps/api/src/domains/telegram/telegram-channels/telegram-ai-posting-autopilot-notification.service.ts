@@ -16,8 +16,9 @@ import {
   publicationNotificationHtml,
 } from '../../operations/notifications/publication-notification-message';
 
-type RunNotificationSummary = {
-  coverageDays: number;
+export type RunNotificationSummary = {
+  /** Null for a killed run, which never measured its stock. */
+  coverageDays: number | null;
   targetCoverageDays: number;
   criticalDraftThreshold: number;
   readyDrafts: number;
@@ -28,6 +29,9 @@ type RunNotificationSummary = {
   errors: string[];
   scheduleMode: string;
   scheduled?: number;
+  /** The reserve is still being filled: a later run reports the whole top-up. */
+  topUpPending?: boolean;
+  nextCheckHours?: number;
   scheduledThrough?: string | null;
   channelTitle?: string;
   timezone?: string;
@@ -112,11 +116,13 @@ export class TelegramAiPostingAutopilotNotificationService {
           telegramHtml: publicationNotificationHtml(lines),
         },
       });
+      return true;
     } catch (error) {
       await this.recordNotificationFailure(
         runId,
         classifyAutopilotError(error),
       );
+      return false;
     }
   }
 
@@ -126,9 +132,10 @@ export class TelegramAiPostingAutopilotNotificationService {
     items: { channelId: string; runId: string; result: RunNotificationSummary }[],
   ) {
     if (items.length < 2) {
+      let sent = true;
       for (const { channelId, runId, result } of items)
-        await this.emitRunSummary(workspaceId, channelId, runId, result);
-      return;
+        sent = await this.emitRunSummary(workspaceId, channelId, runId, result);
+      return sent;
     }
     const service = await this.moduleRef.resolve(
       AiPostingAutopilotNotificationsService,
@@ -173,8 +180,10 @@ export class TelegramAiPostingAutopilotNotificationService {
         body: lines.slice(1).map(({ text }) => text).join('\n'),
         metadata: { channels: rows.length, telegramHtml: publicationNotificationHtml(lines) },
       });
+      return true;
     } catch (error) {
       await this.recordNotificationFailure(items[0].runId, classifyAutopilotError(error));
+      return false;
     }
   }
 

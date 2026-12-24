@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useMemo, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import dynamic from "next/dynamic";
@@ -8,6 +9,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { sortChannelsByScale } from "@/components/features/telegram/telegram/channel-economics-summary";
 import { TelegramChannelCatalogCard } from "@/components/features/telegram/telegram/telegram-channel-catalog-card";
+import { ChannelCardV2, ChannelsSummaryV2 } from "@/components/features/telegram/telegram/v2/channel-card-v2";
 import {
   ChannelSyncScopeModal,
   DEFAULT_CHANNEL_SYNC_SELECTION,
@@ -79,6 +81,8 @@ export function TelegramChannelsWorkspace() {
 }
 
 function TelegramChannelsContent() {
+  const v2 = useIsV2();
+  const ChannelCard = v2 ? ChannelCardV2 : TelegramChannelCatalogCard;
   const { workspace } = useAuth();
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
@@ -238,7 +242,14 @@ function TelegramChannelsContent() {
         subtitle="Channels, networks and Telegram accounts"
         action={headerAction}
       />
-      <div className="mb-5 inline-flex rounded-lg border border-neutral-700 bg-neutral-900 p-1">
+      {v2 ? (
+        <SectionTabs
+          label="Telegram"
+          tabs={TELEGRAM_CHANNEL_TAB_OPTIONS.primary.map((item) => ({
+            id: item, label: TELEGRAM_CHANNEL_TAB_LABELS[item], active: tab === item, onSelect: () => updateTabs({ tab: item }),
+          }))}
+        />
+      ) : <div className="mb-5 inline-flex rounded-lg border border-neutral-700 bg-neutral-900 p-1">
         {TELEGRAM_CHANNEL_TAB_OPTIONS.primary.map((item) => (
           <button
             key={item}
@@ -249,7 +260,7 @@ function TelegramChannelsContent() {
             {TELEGRAM_CHANNEL_TAB_LABELS[item]}
           </button>
         ))}
-      </div>
+      </div>}
       {tab === "channels" ? (
         <>
           <div className="mb-3 flex gap-1 border-b border-neutral-800" aria-label="Channel status">
@@ -272,9 +283,10 @@ function TelegramChannelsContent() {
           {channelsInitialError ? (
             <ErrorState text="Failed to load channels" />
           ) : null}
+          {v2 ? <ChannelsSummaryV2 channels={filteredChannels} /> : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredChannels.map((channel: TelegramChannel) => (
-              <TelegramChannelCatalogCard
+              <ChannelCard
                 key={channel.id}
                 channel={channel}
                 currencySettings={currencySettings}

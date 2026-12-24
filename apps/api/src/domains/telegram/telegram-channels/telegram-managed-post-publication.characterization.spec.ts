@@ -237,7 +237,7 @@ describe('scheduling writes and hand-off', () => {
     return { service, calls };
   };
 
-  it('resets only definite rejections before handing over to publication', async () => {
+  it('hands the slot to publication instead of writing before it', async () => {
     const publish = jest.fn().mockResolvedValue({ id: 'post' });
     const { service, calls } = scheduling(publish);
     const facade = jest.spyOn(service, 'publishManagedPost');
@@ -246,31 +246,9 @@ describe('scheduling writes and hand-off', () => {
       scheduledAt: at,
     });
 
-    expect(calls).toEqual([
-      [
-        'post',
-        {
-          where: {
-            id: 'post',
-            workspaceId: 'ws',
-            telegramChannelId: 'channel',
-          },
-          data: { publicationSlotId: null },
-        },
-      ],
-      [
-        'operations',
-        {
-          where: {
-            postId: 'post',
-            workspaceId: 'ws',
-            channelId: 'channel',
-            status: { in: ['BLOCKED', 'SENDER_REFUSED', 'REJECTED'] },
-          },
-        },
-      ],
-    ]);
+    expect(calls).toEqual([]);
     expect(facade).toHaveBeenCalledTimes(1);
+    expect(facade.mock.calls[0][8]).toEqual({ publicationSlotId: null });
   });
 
   it('sends the autopilot bot schedule straight to the publisher', async () => {

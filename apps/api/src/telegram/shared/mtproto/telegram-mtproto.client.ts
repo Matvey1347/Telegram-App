@@ -1,3 +1,7 @@
+import {
+  readTelegramPostComments,
+  type TelegramPostCommentsRequest,
+} from './telegram-mtproto-post-comments';
 import { type TelegramPublishPostParams } from './telegram-mtproto-publish-post';
 import { type TelegramHistoryCutoff } from './telegram-history-cutoff';
 import { waitTelegramOperationWithTimeout } from './telegram-publication-deadline';
@@ -49,6 +53,10 @@ import { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admi
 import type { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
 import type { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
 import { editTelegramScheduledMessagesDate } from './telegram-mtproto-scheduled-move';
+import {
+  readTelegramPlacementPosts,
+  type TelegramPlacementReadParams,
+} from './telegram-placement-link-reader';
 export type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 export type { TelegramAccountProfile } from './telegram-mtproto-account-profile';
 export type {
@@ -650,6 +658,10 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.deletePublishedMessages(params);
   }
 
+  findPlacementPosts(params: TelegramPlacementReadParams) {
+    return readTelegramPlacementPosts(this, params);
+  }
+
   getPublishedPhotoCaption(
     params: Parameters<
       TelegramMtprotoPublicationTransport['getPublishedPhotoCaption']
@@ -729,6 +741,10 @@ export class TelegramMtprotoClient {
     return this.channelHistory.getChannelPostsMetrics(params);
   }
 
+  async readPostComments(params: TelegramPostCommentsRequest) {
+    return readTelegramPostComments(this, params);
+  }
+
   private async getChannelMessagesFromCutoff(
     client: TelegramClient,
     entity: unknown,
@@ -748,6 +764,7 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    scheduled?: boolean;
   }) {
     return this.channelHistory.downloadChannelMessagesMedia(params);
   }
