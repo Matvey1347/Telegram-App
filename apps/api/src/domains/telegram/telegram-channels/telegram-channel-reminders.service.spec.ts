@@ -109,6 +109,10 @@ describe('publication notification settings', () => {
     expect(prisma.workspace.update.mock.calls[0][0].data).not.toHaveProperty(
       'publicationNotificationDueAt',
     );
+    // A concurrent save may have switched the daily check off since the read.
+    expect(prisma.workspace.update.mock.calls[0][0].data).not.toHaveProperty(
+      'publicationCheckDestination',
+    );
   });
 
   it('switches the daily publication check off and re-arms it on a new route', async () => {

@@ -142,8 +142,13 @@ export class TelegramChannelRemindersService {
           autopilotNotificationDestination: input.autopilotDestination,
           autopilotErrorNotificationDestination:
             input.autopilotErrorDestination,
-          ...confirmationRoutes,
+          scheduledConfirmationDestination: confirmationRoutes.scheduledConfirmationDestination,
+          publishedConfirmationDestination: confirmationRoutes.publishedConfirmationDestination,
+          // The route is written only together with its due time: an unrelated save
+          // must not restore a route that a concurrent save has just switched off.
           ...(checkChanged && {
+            publicationCheckDestination:
+              confirmationRoutes.publicationCheckDestination,
             publicationCheckDueAt:
               confirmationRoutes.publicationCheckDestination === 'DISABLED'
                 ? null
