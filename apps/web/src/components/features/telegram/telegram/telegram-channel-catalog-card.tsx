@@ -32,6 +32,7 @@ export function TelegramChannelCatalogCard({
   onDelete,
   onSync,
   onRefreshPublicData,
+  onCreateAnalysis,
   onEditAnalysis,
   onDeleteAnalysis,
 }: {
@@ -41,13 +42,14 @@ export function TelegramChannelCatalogCard({
   onRestore?: (channelId: string) => void;
   onArchive?: (channelId: string) => void;
   onDelete?: (channel: TelegramChannel) => void;
-  onSync: (channel: TelegramChannel) => void;
+  onSync?: (channel: TelegramChannel) => void;
   onRefreshPublicData?: (username: string) => void;
-  onEditAnalysis: (
+  onCreateAnalysis?: (channel: TelegramChannel) => void;
+  onEditAnalysis?: (
     channel: TelegramChannel,
-    analysis?: TelegramChannelAdAnalysis,
+    analysis: TelegramChannelAdAnalysis,
   ) => void;
-  onDeleteAnalysis: (
+  onDeleteAnalysis?: (
     channel: TelegramChannel,
     analysis: TelegramChannelAdAnalysis,
   ) => void;
@@ -77,6 +79,7 @@ export function TelegramChannelCatalogCard({
             currencySettings={currencySettings}
             archived={Boolean(channel.archivedAt)}
             canArchive={isOwned}
+            canConfigure={Boolean(onSync)}
             onRestore={onRestore ? () => onRestore(channel.id) : undefined}
             onArchive={onArchive ? () => onArchive(channel.id) : undefined}
             onDelete={onDelete ? () => onDelete(channel) : undefined}
@@ -88,7 +91,7 @@ export function TelegramChannelCatalogCard({
                 icon={<ArrowUpRight size={17} />}
               />
             ) : null}
-            {isOwned && !channel.archivedAt ? (
+            {isOwned && !channel.archivedAt && onSync ? (
               <ChannelMenuAction
                 label="Sync channel"
                 icon={<RefreshCw size={17} />}
@@ -128,8 +131,9 @@ export function TelegramChannelCatalogCard({
       {!isOwned ? (
         <ExternalChannelAdAnalysis
           channel={channel}
-          onEdit={(analysis) => onEditAnalysis(channel, analysis)}
-          onDelete={(analysis) => onDeleteAnalysis(channel, analysis)}
+          onCreate={onCreateAnalysis ? () => onCreateAnalysis(channel) : undefined}
+          onEdit={onEditAnalysis ? (analysis) => onEditAnalysis(channel, analysis) : undefined}
+          onDelete={onDeleteAnalysis ? (analysis) => onDeleteAnalysis(channel, analysis) : undefined}
         />
       ) : null}
     </div>

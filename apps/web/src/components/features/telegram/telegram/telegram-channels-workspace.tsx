@@ -56,7 +56,7 @@ import {
   requestErrorMessage,
   isOwnChannel,
 } from "./telegram-channels-workspace-utils";
-import { telegramChannelsPermissions } from "./telegram-channels-permissions";
+import { adAnalysisPermissions, telegramChannelsPermissions } from "./telegram-channels-permissions";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
 
@@ -85,6 +85,7 @@ function TelegramChannelsContent() {
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
   const can = telegramChannelsPermissions(access);
+  const canAnalysis = adAnalysisPermissions(access);
   const displayCurrency = useFinanceValuationCurrency();
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
@@ -290,22 +291,25 @@ function TelegramChannelsContent() {
                 onRestore={can.canEdit ? (channelId) => restoreMutation.mutate(channelId) : undefined}
                 onArchive={can.canEdit ? (channelId) => archiveMutation.mutate(channelId) : undefined}
                 onDelete={can.canDelete ? setDeleting : undefined}
-                onSync={(target) => {
+                onSync={can.canEdit ? (target) => {
                   setSyncTargetChannel(target);
                   setSyncSelection(syncSelectionFromChannel(target));
                   setSyncPostLimit(target.postSyncLimit ?? 50);
-                }}
+                } : undefined}
                 onRefreshPublicData={can.canCreate ? (username) =>
                   importMutation.mutate({
                     input: `@${username}`,
                     mode: "refresh",
                   }) : undefined
                 }
-                onEditAnalysis={(target, analysis) =>
-                  setAnalysisEditor({ channel: target, analysis })
+                onCreateAnalysis={canAnalysis.canCreate ? (target) =>
+                  setAnalysisEditor({ channel: target }) : undefined
                 }
-                onDeleteAnalysis={(target, analysis) =>
-                  setDeletingAnalysis({ channel: target, analysis })
+                onEditAnalysis={canAnalysis.canEdit ? (target, analysis) =>
+                  setAnalysisEditor({ channel: target, analysis }) : undefined
+                }
+                onDeleteAnalysis={canAnalysis.canDelete ? (target, analysis) =>
+                  setDeletingAnalysis({ channel: target, analysis }) : undefined
                 }
               />
             ))}
@@ -318,7 +322,11 @@ function TelegramChannelsContent() {
         </>
       ) : tab === "networks" ? (
         <TelegramNetworksSection
-          networks={networks}
+          networks={networks.map((network) => ({
+            ...network,
+            canEdit: network.canEdit && can.canEdit,
+            canDelete: network.canDelete && can.canDelete,
+          }))}
           loading={networksLoading}
           error={networksError}
           moneySettings={currencySettings}

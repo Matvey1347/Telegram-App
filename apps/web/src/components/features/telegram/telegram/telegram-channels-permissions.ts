@@ -11,3 +11,12 @@ export function telegramChannelsPermissions(access: Access) {
     canDelete: workspaceCan(access, "channels.deleteAny"),
   };
 }
+
+/** External-channel ad analyses are advertising records. */
+export function adAnalysisPermissions(access: Access) {
+  return {
+    canCreate: workspaceCan(access, "advertising.create"),
+    canEdit: workspaceCan(access, "advertising.editAny"),
+    canDelete: workspaceCan(access, "advertising.deleteAny"),
+  };
+}

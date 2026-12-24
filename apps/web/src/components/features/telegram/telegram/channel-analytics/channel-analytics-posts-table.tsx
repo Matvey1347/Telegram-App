@@ -43,7 +43,8 @@ export function PostsTable({
   ownViewsPerPost: number;
   ownReactionsPerPost: number;
   savingPostId?: string | null;
-  onSaveManualMetrics: (
+  /** Omitted when the member may not edit posts. */
+  onSaveManualMetrics?: (
     postId: string,
     payload: {
       manualOwnViews?: number;
@@ -360,7 +361,7 @@ export function PostsTable({
                   <PostManualMetricsEditor
                     post={post}
                     isSaving={savingPostId === post.id}
-                    onSave={(payload) => onSaveManualMetrics(post.id, payload)}
+                    onSave={onSaveManualMetrics ? (payload) => onSaveManualMetrics(post.id, payload) : undefined}
                   />
                 </div>
               </div>
@@ -429,7 +430,7 @@ function PostManualMetricsEditor({
 }: {
   post: any;
   isSaving: boolean;
-  onSave: (payload: {
+  onSave?: (payload: {
     manualOwnViews?: number;
     manualOwnReactions?: number;
     excludeFromAnalytics?: boolean;
@@ -453,7 +454,7 @@ function PostManualMetricsEditor({
   const hasCorrection = ownViews > 0 || ownReactions > 0;
   const save = async () => {
     try {
-      await onSave({
+      await onSave?.({
         manualOwnViews: Math.max(0, toNumber(manualOwnViews)),
         manualOwnReactions: Math.max(0, toNumber(manualOwnReactions)),
         excludeFromAnalytics: true,
@@ -481,14 +482,16 @@ function PostManualMetricsEditor({
         ) : (
           <span className="text-slate-500">-</span>
         )}
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800"
-          title="Edit manual correction"
-        >
-          <Pencil size={15} />
-        </button>
+        {onSave ? (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800"
+            title="Edit manual correction"
+          >
+            <Pencil size={15} />
+          </button>
+        ) : null}
       </div>
       <Modal
         open={open}

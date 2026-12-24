@@ -156,19 +156,21 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/managed-posts/verify-telegram-ids')
-  verifyManagedPostTelegramIds(
+  async verifyManagedPostTelegramIds(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.verifyManagedPostTelegramIds(user.sub, id);
   }
 
   @Post(':id/managed-posts/:postId/verify-telegram-id')
-  verifyManagedPostTelegramId(
+  async verifyManagedPostTelegramId(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.verifyManagedPostTelegramId(user.sub, id, postId);
   }
 
@@ -441,30 +443,33 @@ export class TelegramChannelsController {
   }
 
   @Post(':id/ad-analyses')
-  createAdAnalysis(
+  async createAdAnalysis(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: CreateTelegramChannelAdAnalysisDto,
   ) {
+    await this.authorization.require(user.sub, 'advertising.create');
     return this.service.createAdAnalysis(user.sub, id, dto);
   }
 
   @Patch(':id/ad-analyses/:analysisId')
-  updateAdAnalysis(
+  async updateAdAnalysis(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('analysisId') analysisId: string,
     @Body() dto: UpdateTelegramChannelAdAnalysisDto,
   ) {
+    await this.authorization.require(user.sub, 'advertising.editAny');
     return this.service.updateAdAnalysis(user.sub, id, analysisId, dto);
   }
 
   @Delete(':id/ad-analyses/:analysisId')
-  deleteAdAnalysis(
+  async deleteAdAnalysis(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('analysisId') analysisId: string,
   ) {
+    await this.authorization.require(user.sub, 'advertising.deleteAny');
     return this.service.deleteAdAnalysis(user.sub, id, analysisId);
   }
 
@@ -504,10 +509,11 @@ export class TelegramChannelsController {
     return this.service.audience(user.sub, id);
   }
 
-  @Post(':id/audience-snapshot') createAudienceSnapshot(
+  @Post(':id/audience-snapshot') async createAudienceSnapshot(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.createAudienceSnapshot(user.sub, id, 'manual');
   }
 
@@ -589,20 +595,22 @@ export class TelegramChannelsController {
     return this.service.remove(user.sub, id);
   }
 
-  @Post(':id/sync-now') syncNow(
+  @Post(':id/sync-now') async syncNow(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: SyncNowDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.syncNow(user.sub, id, dto);
   }
 
-  @Post(':id/sync-now-stream') syncNowStream(
+  @Post(':id/sync-now-stream') async syncNowStream(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: SyncNowDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.streamBulkAction(
       res,
       (onProgress) => this.service.syncNow(user.sub, id, dto, onProgress),
@@ -610,37 +618,41 @@ export class TelegramChannelsController {
     );
   }
 
-  @Post(':id/sync/historical') syncHistorical(
+  @Post(':id/sync/historical') async syncHistorical(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: HistoricalSyncDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.syncHistorical(user.sub, id, dto);
   }
 
-  @Post(':id/sync/deep') deepSync(
+  @Post(':id/sync/deep') async deepSync(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: DeepSyncDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.deepSync(user.sub, id, dto);
   }
 
   @Post(':id/sync-posts-metrics')
-  syncPostsMetrics(
+  async syncPostsMetrics(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: SyncPostsMetricsDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.syncPostsMetrics(user.sub, id, dto);
   }
 
   @Post(':id/sync-stats')
-  syncStats(
+  async syncStats(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: SyncChannelStatsDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.syncBroadcastStats(user.sub, id, dto);
   }
 
@@ -738,12 +750,13 @@ export class TelegramChannelsController {
   }
 
   @Patch(':channelId/posts/:postId/manual-metrics')
-  updatePostManualMetrics(
+  async updatePostManualMetrics(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
     @Param('postId') postId: string,
     @Body() dto: UpdateTelegramPostManualMetricsDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.updatePostManualMetrics(
       user.sub,
       channelId,
