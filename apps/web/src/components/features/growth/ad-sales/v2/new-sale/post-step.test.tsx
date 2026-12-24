@@ -8,7 +8,7 @@ import type { PlacementManagedPostDraft } from "../../placement-post/placement-p
 import { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { titledPost } from "./bot-post";
 import { restorePosts } from "./kept-posts";
-import { postLinks, withPostLink } from "./post-link";
+import { isPostLink, postLinks, withPostLink } from "./post-link";
 import { PostStep } from "./post-step";
 import { saleProblem } from "./sale-problems";
 import type { NewSale } from "./shared";
@@ -36,7 +36,7 @@ const state = () => screen.getByTestId("state").textContent;
 
 function Step({ items, mode = "shared", leads = false }: { items: SalePlacementDraft[]; mode?: NewSale["postMode"]; leads?: boolean }) {
   const [placements, setPlacements] = useState(items), [postMode, setPostMode] = useState(mode);
-  const sale = { placements, setPlacements, postMode, setPostMode, leads, advertiserContact: "@client", effectiveChannelIds: items.map(item => item.channelId) } as unknown as NewSale;
+  const sale = { draftId: "draft-a", placements, setPlacements, postMode, setPostMode, leads, advertiserContact: "@client", effectiveChannelIds: items.map(item => item.channelId) } as unknown as NewSale;
   const post = useAdSaleSharedPost({ placements, setPlacements });
   return <>
     <output data-testid="problem">{saleProblem(sale, "post")}</output>
@@ -142,6 +142,16 @@ it("tells apart addresses that differ only by the last signs", () => {
     buttonRows: [[{ url: promo }, { url: "https://t.me/+new" }]] });
 });
 
+it.each([["shorter first", ["abc", "abc="]], ["longer first", ["abc=", "abc"]]])("keeps the signs an address may end with: %s", (_name, order) => {
+  const [one, two] = order.map(code => `https://t.me/shop?start=${code}`), fresh = "https://t.me/+new";
+  const make = (first: string, second: string) => ({ ...written(`Go ${first}, then ${second}. ~~${first}~~ ++${second}++`), title: "Shop", plainText: `Go ${first}, then ${second}.`,
+    formattedHtml: `Go ${first}, then <a href="${second}">it</a> &quot;${second}&quot;.` });
+  expect(postLinks(make(one, two))).toEqual([one, two]);
+  expect(withPostLink(make(one, two), one, fresh)).toEqual(make(fresh, two));
+  expect(withPostLink(make(one, two), two, fresh)).toEqual(make(one, fresh));
+  expect(isPostLink(one) && isPostLink(two)).toBe(true);
+});
+
 it("changes the link in the text as the bot stores it, with a backslash before every special sign", () => {
   // The same as parseTelegramSystemBotForwardedContent gives for a post with bare links.
   const post = { ...written("__Join__ https\\://t.me/\\+old\\_one\\_\\_, partner https\\://t.me/part\\_ner."), plainText: "Join https://t.me/+old_one__, partner https://t.me/part_ner." };
@@ -165,11 +175,13 @@ it("gives up the post still on its way from the bot when another choice is made"
   renderWithI18n(<Step items={[placement("c1", null), placement("c2", null)]} leads />);
   await chooseCreative("Best one");
   expect(flows.drop).toHaveBeenCalledOnce();
-  localStorage.setItem("telegram-system-bot-post-import:bot-workspace:single", "w1");
-  localStorage.setItem("telegram-system-bot-post-import:bot-workspace:single:owner", "ad-sale-placement:c2");
+  const stored = "telegram-system-bot-post-import:bot-workspace:single:ad-sale:";
+  localStorage.setItem(`${stored}draft-a:c2`, "w1");
+  localStorage.setItem(`${stored}draft-b:c2`, "w2");
   fireEvent.click(screen.getByRole("switch", { name: "Separate post for each placement" }));
   expect(flows.drop).toHaveBeenCalledTimes(2);
-  expect(localStorage.getItem("telegram-system-bot-post-import:bot-workspace:single")).toBeNull();
+  expect(localStorage.getItem(`${stored}draft-a:c2`)).toBeNull();
+  expect(localStorage.getItem(`${stored}draft-b:c2`)).toBe("w2");
   fireEvent.click(screen.getByRole("switch", { name: "No post" }));
   expect(flows.drop).toHaveBeenCalledTimes(3);
 });

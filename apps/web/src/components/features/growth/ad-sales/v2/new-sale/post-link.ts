@@ -7,9 +7,11 @@ import type { PlacementManagedPostDraft } from "../../placement-post/placement-p
  */
 const ADDRESS = /(?<![\p{L}\p{N}])https?\\?:\/\/(?:\\[_#+~:]|[^\s<>()[\]"'`*|\\])+|(?<![\p{L}\p{N}_.@:/=-])(?:t|telegram)\.me\/(?:\\[_#+~:]|[^\s<>()[\]"'`*|\\])+/giu;
 const TELEGRAM = /^(?:https?:\/\/)?(?:t|telegram)\.me\/./i;
-const ONE_LINK = /^(?:https?:\/\/)?(?:t|telegram)\.me\/[\w+/?=&-]*[\w/-]$/i;
-/** The punctuation that follows an address in a sentence. */
-const SENTENCE_END = /[^\p{L}\p{N}_/-]+$/u;
+const ONE_LINK = /^(?:https?:\/\/)?(?:t|telegram)\.me\/[\w+/?=&-]*[\w/=-]$/i;
+/** The punctuation that follows an address in a sentence. The signs an address itself may end with, like "=", stay in it. */
+const SENTENCE_END = /(?:&(?:quot|lt|gt);|(?<!&amp);|[^\p{L}\p{N}_/=&#%+~$@;-])+$/u;
+/** Our markup that may close right after an address: italic, underlined, struck out. */
+const MARKERS = ["__", "++", "~~"];
 /** The address of a named link, "[Join](…" or href="…": it is written in full, like the address of a button. */
 const NAMED = /(?:\]\(|=")$/;
 
@@ -20,22 +22,27 @@ const unescaped = (value: string) => value.replace(/\\([\s\S])/g, "$1");
 const bare = (address: string) => address.replace(/&amp;/g, "&").replace(/^https?:\/\//i, "").replace(/^[^/]+/, host => host.toLowerCase());
 export const sameLink = (one: string, other: string) => bare(one) === bare(other);
 
-/** Changes every address of a text. In our markup "__" after an address is cut off only where it closes an open italic. */
+/** Changes every address of a text. In our markup "__", "++" or "~~" after an address is cut off only where it closes an open one. */
 function mapAddresses(value: string, markup: boolean, change: (address: string) => string) {
-  let end = 0, italic = false;
+  const open = new Set<string>();
+  let end = 0;
   return value.replace(ADDRESS, (match, offset: number) => {
     const between = value.slice(end, offset);
-    if (markup && unescapedPairs(between) % 2) italic = !italic;
+    const plain = between.replace(/\\[\s\S]/g, "");
+    if (markup) for (const marker of MARKERS) if (plain.split(marker).length % 2 === 0 && !open.delete(marker)) open.add(marker);
     let own = match;
     if (!NAMED.test(between)) {
       own = own.replace(SENTENCE_END, "");
-      if (italic && /(?<!\\)__$/.test(own)) own = own.slice(0, -2).replace(SENTENCE_END, "");
+      const closing = new Set(open);
+      for (let marker; (marker = [...closing].find(item => own.endsWith(item) && !own.endsWith(`\\${item}`)));) {
+        closing.delete(marker);
+        own = own.slice(0, -2).replace(SENTENCE_END, "");
+      }
     }
     end = offset + own.length;
     return change(own) + match.slice(own.length);
   });
 }
-const unescapedPairs = (text: string) => text.replace(/\\[\s\S]/g, "").split("__").length - 1;
 
 /** The different Telegram links of the post. A place left for a link is always the client's, so then it is the only one. */
 export function postLinks(post: PlacementManagedPostDraft) {

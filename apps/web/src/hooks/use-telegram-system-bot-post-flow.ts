@@ -33,6 +33,7 @@ export function useTelegramSystemBotPostFlow<
   onPreviewSent,
   errorCopy,
   recoveryKey,
+  ownImport = false,
   importContext,
   enabled = true,
   openBotOnStart = false,
@@ -48,6 +49,8 @@ export function useTelegramSystemBotPostFlow<
   onPreviewSent?: () => void | Promise<void>;
   errorCopy?: PostImportFlowErrorCopy;
   recoveryKey?: string;
+  /** The import is stored for `recoveryKey` alone: no other owner sees, replaces or receives it. */
+  ownImport?: boolean;
   importContext?: string;
   enabled?: boolean;
   openBotOnStart?: boolean;
@@ -79,7 +82,14 @@ export function useTelegramSystemBotPostFlow<
       mountedRef.current = false;
     };
   }, []);
-  const key = workspaceId ? postImportStorageKey(workspaceId, mode) : undefined;
+  const key =
+    workspaceId && (!ownImport || recoveryOwner)
+      ? postImportStorageKey(
+          workspaceId,
+          mode,
+          ownImport ? recoveryOwner : undefined,
+        )
+      : undefined;
   const keyRef = useRef(key);
   const [workflowId, setWorkflowId] = useState("");
   const [importStatus, setImportStatus] = useState<ActionStatus>("idle");
@@ -195,6 +205,8 @@ export function useTelegramSystemBotPostFlow<
       if (
         axios.isAxiosError(caught) &&
         caught.response?.status === 404 &&
+        // The latest post of the same context may have been asked for by another owner.
+        !ownImport &&
         importContext?.trim() &&
         recoveryAttemptedWorkflowRef.current !== checkedWorkflowId
       ) {
@@ -232,7 +244,7 @@ export function useTelegramSystemBotPostFlow<
     } finally {
       checkingRef.current = false;
     }
-  }, [clearWorkflow, importContext, readError]);
+  }, [clearWorkflow, importContext, ownImport, readError]);
 
   useEffect(() => {
     if (!enabled || !workflowId || importStatus === "done") return;
@@ -310,7 +322,10 @@ export function useTelegramSystemBotPostFlow<
 
   const startImport = useCallback(async () => {
     if (!workspaceId || importStatus === "working") return false;
+    if (ownImport && !key) return false;
     const start = ++startRef.current;
+    /** The owner that asked is not on the screen any more; the answer must not reach the one that is. */
+    const ownerLeft = () => ownImport && keyRef.current !== key;
     const replaceKnownImport = Boolean(workflowIdRef.current);
     if (replaceKnownImport) {
       const confirmed = await confirmImportReplacement();
@@ -340,7 +355,7 @@ export function useTelegramSystemBotPostFlow<
             caught.response?.data?.code ===
               TELEGRAM_SYSTEM_BOT_IMPORT_ACTIVE_ERROR_CODE;
           if (!active) throw caught;
-          if (start !== startRef.current) return false;
+          if (start !== startRef.current || ownerLeft()) return false;
           setImportStatus("idle");
           if (!(await confirmImportReplacement())) {
             setError(
@@ -349,7 +364,7 @@ export function useTelegramSystemBotPostFlow<
             );
             return false;
           }
-          if (start !== startRef.current) return false;
+          if (start !== startRef.current || ownerLeft()) return false;
           setImportStatus("working");
           started = await telegramSystemBotApi.startPostImport({
             ...payload,
@@ -363,6 +378,11 @@ export function useTelegramSystemBotPostFlow<
         void telegramSystemBotApi
           .cancelPostImport(started.workflowId)
           .catch(() => undefined);
+        return false;
+      }
+      if (ownerLeft() && key && recoveryOwner) {
+        window.localStorage.setItem(`${key}:owner`, recoveryOwner);
+        window.localStorage.setItem(key, started.workflowId);
         return false;
       }
       recoveryAttemptedWorkflowRef.current = "";
@@ -384,7 +404,7 @@ export function useTelegramSystemBotPostFlow<
         );
       return true;
     } catch {
-      if (start !== startRef.current) return false;
+      if (start !== startRef.current || ownerLeft()) return false;
       setImportStatus("idle");
       setError(startError ?? "Could not start the bot post import.");
       return false;
@@ -395,8 +415,10 @@ export function useTelegramSystemBotPostFlow<
     confirmImportReplacement,
     importStatus,
     importContext,
+    key,
     mode,
     openBotOnStart,
+    ownImport,
     recoveryOwner,
     startError,
     workspaceId,

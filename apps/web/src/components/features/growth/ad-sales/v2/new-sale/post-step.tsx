@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { forgetStoredPostImport } from "@/hooks/telegram-post-import-poll-coordinator";
+import { forgetOwnPostImports } from "@/hooks/telegram-post-import-poll-coordinator";
 import { StepAvatar, StepGroup, StepHint, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import type { TelegramChannel } from "@/lib/api";
@@ -11,7 +11,7 @@ import { renderAdSaleBotPreview } from "../../ad-sale-invite-template";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
-import type { useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
+import { saleImportOwner, type useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
 import { PostPanel, type SaleBot } from "./bot-post";
 import { heldPost, restorePosts } from "./kept-posts";
 import { updatePlacement } from "./placement-settings";
@@ -40,7 +40,7 @@ export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }:
   // A post still on its way was asked for the previous choice and must not replace the new one.
   const dropImports = () => {
     post.botFlow.dropImport();
-    if (bot.workspaceId) forgetStoredPostImport(bot.workspaceId, "single", owner => placements.some(item => owner === placementImport(item)));
+    if (bot.workspaceId && sale.draftId) forgetOwnPostImports(bot.workspaceId, "single", saleImportOwner(sale.draftId));
   };
   const skip = (checked: boolean) => {
     dropImports();
@@ -79,15 +79,13 @@ export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }:
   </>;
 }
 
-const placementImport = (placement: SalePlacementDraft) => `ad-sale-placement:${placement.key}`;
-
 function SeparatePost({ sale, placement, channel, bot, link }: { sale: NewSale; placement: SalePlacementDraft; channel?: TelegramChannel; bot: SaleBot;
   link: { workspaceId: string; onCreative: () => void; leads: boolean; linkName: string; linkChannels: TelegramChannel[] } }) {
   const draft = placement.managedPostDraft;
   const setDraft = (next: PlacementManagedPostDraft | null) => updatePlacement(sale, placement.key,
     item => ({ ...item, managedPostDraft: next, telegramPostId: null, inviteLinkUrl: "", writtenPost: undefined }));
   const flow = useTelegramSystemBotPostFlow({
-    mode: "single", recoveryKey: placementImport(placement), importContext: `Ad sale · ${channel?.title ?? "channel"}`,
+    mode: "single", recoveryKey: sale.draftId ? `${saleImportOwner(sale.draftId)}:${placement.key}` : undefined, ownImport: true, importContext: `Ad sale · ${channel?.title ?? "channel"}`,
     workspaceId: bot.workspaceId, botUsername: bot.username, onImported: next => setDraft(next),
     previewDraft: draft ? renderAdSaleBotPreview(draft, placement.inviteLinkUrl) : null,
   });
