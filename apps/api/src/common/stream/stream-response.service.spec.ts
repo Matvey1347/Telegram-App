@@ -155,6 +155,32 @@ describe('StreamResponseService', () => {
     expect(applicationLogger.writeStructured).not.toHaveBeenCalled();
   });
 
+  it('leaves a record of a failure only, when asked to', async () => {
+    const applicationLogger = { writeStructured: jest.fn() };
+    const service = new StreamResponseService(
+      applicationLogger as never,
+      { get: jest.fn().mockReturnValue({ correlationId: 'corr-1' }) } as never,
+    );
+    const run = (action: () => Promise<unknown>) =>
+      service.stream(responseHarness().response, {
+        eventPrefix: 'test.checkout',
+        persistLifecycleLogs: 'failures',
+        action,
+      });
+
+    await run(() => Promise.resolve({ ok: true }));
+    expect(applicationLogger.writeStructured).not.toHaveBeenCalled();
+    await run(() => Promise.reject(new Error('No exchange rate')));
+    expect(applicationLogger.writeStructured).toHaveBeenCalledTimes(1);
+    expect(applicationLogger.writeStructured).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'error',
+        event: 'test.checkout.failed',
+        message: 'No exchange rate',
+      }),
+    );
+  });
+
   it('preserves machine error codes and parameters in stream errors', async () => {
     const { response, writes } = responseHarness();
 

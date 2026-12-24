@@ -40,8 +40,11 @@ function channelKey(channelId: string, date: string) {
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
-/** `clientByName`: a new client may be typed by name, phone or email, not only by @username. */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false } = {}) {
+/**
+ * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
+ * `ownTotal`: the window fills in the total price itself.
+ */
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, ownTotal = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -66,6 +69,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     open,
     placements,
     setPlacements,
+    ownTotal,
   });
   // prettier-ignore
   const {
@@ -79,7 +83,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates,
     submissionError, setSubmissionError,
-    pendingDrafts, publishedPostsByPlacement,
+    pendingDrafts, currentDraftId, publishedPostsByPlacement,
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
     clearCurrentDraft,
     currentDraft,
@@ -464,7 +468,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates,
-    postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts,
+    postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts, currentDraftId,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,

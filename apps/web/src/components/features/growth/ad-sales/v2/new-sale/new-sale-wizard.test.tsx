@@ -4,12 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
 
-const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn() }));
+const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn() }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
@@ -682,4 +683,75 @@ it("looks for a free time again in a draft that was left without one", async () 
   fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
   await question("When and for how long?");
   await waitFor(() => expect(chosen()).toEqual([expect.stringMatching(/16/), "18:10", "1/24"]));
+});
+
+/** Two channels at 14:00 up to the question about the price, each priced by its format. */
+async function toPrice(prices: Record<string, string>, overrides: Partial<Props> = {}) {
+  const view = renderSale({ onRequestQuotePreview: vi.fn(async (requests: { requestId: string; telegramAdProductId?: string }[]) => ({ items: requests.map(request => ({ requestId: request.requestId,
+    quote: { expectedViews: 100, targetCpm: "100", recommendedPrice: prices[request.telegramAdProductId ?? ""] ?? "0", minimumPrice: "0", warnings: [] } })) })) as never, ...overrides });
+  await next();
+  fireEvent.click(await screen.findByRole("button", { name: /^Local/ }));
+  await next("Next: 2 channels"); await timesKnown(); await next();
+  await question("How much is it?");
+  return view;
+}
+const amount = () => screen.getByRole("textbox", { name: "Amount" });
+
+it("fills in the price list total in whole hryvnias, shared to the cent, and follows the channels until it is typed", async () => {
+  const { props } = await toPrice({ "a-24": "100.41", "b-24": "950.41" });
+  await waitFor(() => expect(amount()).toHaveValue("1050"));
+  expect(screen.queryByText(/price list/i)).toBeNull();
+  await next("Back"); await next("Back");
+  fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
+  await next("Next: 1 channel"); await next();
+  await waitFor(() => expect(amount()).toHaveValue("950"));
+  await next("Back"); await next("Back");
+  fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
+  await next("Next: 2 channels"); await next();
+  await waitFor(() => expect(amount()).toHaveValue("1050"));
+  await next(); await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const sent = vi.mocked(props.onSubmit).mock.calls[0][0];
+  expect(sent).toMatchObject({ paymentAmount: 1050, priceAllocation: { totalAmount: 1050 } });
+  expect(sent.placements.reduce((sum, item) => sum + Math.round((item.agreedPrice ?? 0) * 100), 0)).toBe(105000);
+});
+
+it("keeps a typed total for other channels, and does not take an erased one for the old price", async () => {
+  await toPrice({ "a-24": "100.41", "b-24": "950.41" });
+  await waitFor(() => expect(amount()).toHaveValue("1050"));
+  fireEvent.change(amount(), { target: { value: "900" } });
+  await next("Back"); await next("Back");
+  fireEvent.click(await screen.findByRole("checkbox", { name: /City/ }));
+  await next("Next: 1 channel"); await next();
+  await question("How much is it?");
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(amount()).toHaveValue("900");
+  fireEvent.change(amount(), { target: { value: "" } });
+  await next();
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(amount()).toHaveValue("");
+});
+
+it("hides everything about money behind «Free»", async () => {
+  const { props } = await toPrice({ "a-24": "100", "b-24": "300" });
+  const free = screen.getByRole("switch", { name: "Free" });
+  fireEvent.click(free);
+  expect(screen.queryByRole("textbox", { name: "Amount" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Account" })).toBeNull();
+  await next(); await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ financeSkipped: true, placements: [{ agreedPrice: 0 }, { agreedPrice: 0 }] });
+});
+
+it("lets a sale with a lost answer go again without a warning about a possible copy", async () => {
+  api.findCheckoutAttempt.mockResolvedValue({ saleId: null });
+  const onSubmit = vi.fn().mockImplementationOnce(async () => { markAdSaleCheckoutUncertain(); throw new Error("Failed to fetch"); }).mockResolvedValue({ sale: {} });
+  const { props } = await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit });
+  await waitFor(() => expect(amount()).toHaveValue("400"));
+  await next(); await next(); await next("Record the sale");
+  expect(await screen.findByRole("alert")).toHaveTextContent("the deal was not recorded");
+  expect(screen.queryByText(/may have been created/)).toBeNull();
+  await next("Try again");
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  expect(onSubmit).toHaveBeenCalledTimes(2);
 });

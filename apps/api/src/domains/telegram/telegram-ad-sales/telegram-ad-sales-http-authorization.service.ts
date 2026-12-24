@@ -12,9 +12,13 @@ export class TelegramAdSalesHttpAuthorizationService {
   ) {}
 
   async requireCreate(userId: string, registerPayment = false) {
-    await this.authorization.require(userId, 'adSales.sales.create');
+    const access = await this.authorization.require(
+      userId,
+      'adSales.sales.create',
+    );
     if (registerPayment)
       await this.authorization.require(userId, 'adSales.sales.registerPayment');
+    return access.workspaceId;
   }
 
   async paymentScope(userId: string) {

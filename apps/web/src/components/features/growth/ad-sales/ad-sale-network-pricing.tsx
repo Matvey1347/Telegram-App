@@ -22,7 +22,10 @@ export function useAdSaleNetworkPricing({
   open,
   placements,
   setPlacements,
+  ownTotal = false,
 }: {
+  /** The window fills in the total itself; every placement, a single one too, takes its share of it. */
+  ownTotal?: boolean;
   open: boolean;
   placements: SalePlacementDraft[];
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
@@ -50,6 +53,7 @@ export function useAdSaleNetworkPricing({
 
   useEffect(() => {
     if (
+      ownTotal ||
       mode !== "total" ||
       recommendedTotal <= 0 ||
       (totalEdited && placements.length > 1)
@@ -58,13 +62,14 @@ export function useAdSaleNetworkPricing({
     // Keep the untouched total synchronized with asynchronously loaded quotes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTotalPrice(String(Number(recommendedTotal.toFixed(2))));
-  }, [mode, placements.length, recommendedTotal, totalEdited]);
+  }, [mode, ownTotal, placements.length, recommendedTotal, totalEdited]);
 
   useEffect(() => {
     // A previous multi-placement allocation marks its shares as manually
     // edited. Once the user returns to one placement, that old share must not
     // survive a fresh catalog quote and be shown as the current channel price.
     if (
+      ownTotal ||
       mode !== "total" ||
       totalEdited ||
       placements.length !== 1 ||
@@ -85,14 +90,14 @@ export function useAdSaleNetworkPricing({
         },
       ];
     });
-  }, [mode, placements.length, recommendedTotal, setPlacements, totalEdited]);
+  }, [mode, ownTotal, placements.length, recommendedTotal, setPlacements, totalEdited]);
 
   useEffect(() => {
     const total = toNumber(totalPrice);
     // A single placement has no allocation to calculate. Updating it here
     // would mark the seed price as manually edited and prevent the async,
     // currency-converted quote from replacing it.
-    if (mode !== "total" || total <= 0 || placements.length < 2) return;
+    if (mode !== "total" || total <= 0 || placements.length < (ownTotal ? 1 : 2)) return;
     try {
       const shares = new Map(
         allocateTelegramAdSalesTotalPrice(
@@ -124,7 +129,7 @@ export function useAdSaleNetworkPricing({
     } catch {
       // Validation is shown below and the server remains authoritative.
     }
-  }, [mode, placements, setPlacements, totalPrice]);
+  }, [mode, ownTotal, placements, setPlacements, totalPrice]);
 
   const allocatedTotal = placements.reduce(
     (sum, placement) => sum + toNumber(placement.agreedPrice),

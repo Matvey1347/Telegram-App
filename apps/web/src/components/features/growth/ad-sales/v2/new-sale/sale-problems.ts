@@ -35,6 +35,8 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
         if (!quotePreview.hasResolvedQuote) return "newSale.quoting";
       }
       if (sale.externalSale && !/^\d+(?:[.,]\d{1,2})?$/.test(sale.externalAmount.trim())) return "newSale.problem.amount";
+      // An erased total leaves the old shares behind: they are not the price.
+      if (!sale.externalSale && networkPricing.mode === "total" && !networkPricing.allocation) return "newSale.problem.amount";
       if (!(sale.paymentAmount > 0)) return "newSale.problem.amount";
       if (networkPricing.allocation && !sale.externalSale && Math.round(sale.paymentAmount * 100) !== Math.round(networkPricing.allocation.totalAmount * 100))
         return "newSale.problem.split";

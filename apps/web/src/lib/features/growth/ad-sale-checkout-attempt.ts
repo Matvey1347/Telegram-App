@@ -30,7 +30,17 @@ export function clearAdSaleCheckoutAttempt(attempt: string, workspaceId = curren
   if (sessionStorage.getItem(scope) === attempt) {
     sessionStorage.removeItem(scope);
     sessionStorage.removeItem(`${scope}:uncertain`);
+    sessionStorage.removeItem(`${scope}:drafts`);
   }
+}
+
+/** The drafts the attempt was sent from, so a recorded deal does not stay behind as an unfinished one. */
+export function rememberAdSaleCheckoutDrafts(draftIds: string[], workspaceId = currentWorkspaceId()) {
+  sessionStorage.setItem(`${storageKey(workspaceId)}:drafts`, JSON.stringify(draftIds));
+}
+
+export function getAdSaleCheckoutDrafts(workspaceId = currentWorkspaceId()): string[] {
+  return JSON.parse(sessionStorage.getItem(`${storageKey(workspaceId)}:drafts`) ?? "[]") as string[];
 }
 
 export function markAdSaleCheckoutUncertain(workspaceId = currentWorkspaceId()) {
@@ -39,10 +49,10 @@ export function markAdSaleCheckoutUncertain(workspaceId = currentWorkspaceId()) 
   return attempt;
 }
 
-export function isAdSaleCheckoutUncertain() {
+export function isAdSaleCheckoutUncertain(workspaceId?: string) {
   if (typeof window === "undefined") return false;
   try {
-    return sessionStorage.getItem(`${storageKey()}:uncertain`) !== null;
+    return sessionStorage.getItem(`${storageKey(workspaceId)}:uncertain`) !== null;
   } catch {
     return true;
   }

@@ -94,6 +94,10 @@ export class TelegramAdSalesCheckoutService {
     private readonly advertiserResolver: TelegramAdvertiserCheckoutResolverService = new TelegramAdvertiserCheckoutResolverService(),
   ) {}
 
+  findSaleIdByKey(workspaceId: string, key: string): Promise<string | null> {
+    return findCheckoutReplayId(this.prisma, workspaceId, key.trim());
+  }
+
   async create(
     userId: string,
     dto: CreateTelegramAdSaleCheckoutDto,

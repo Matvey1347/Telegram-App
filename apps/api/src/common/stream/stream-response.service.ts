@@ -15,7 +15,8 @@ export class StreamResponseService {
     res: Response,
     config: {
       eventPrefix: string;
-      persistLifecycleLogs?: boolean;
+      /** `failures`: only an error leaves a record. */
+      persistLifecycleLogs?: boolean | 'failures';
       heartbeatIntervalMs?: number;
       action: (
         onProgress: (item: TItem, current: number, total: number) => void,
@@ -48,7 +49,8 @@ export class StreamResponseService {
     const abortOnClose = () => abortController.abort();
     res.once('close', abortOnClose);
 
-    if (config.persistLifecycleLogs !== false) {
+    const persistProgress = config.persistLifecycleLogs ?? true;
+    if (persistProgress === true) {
       this.applicationLogger.writeStructured({
         level: 'info',
         kind: 'application',
@@ -70,7 +72,7 @@ export class StreamResponseService {
         res.write(`${JSON.stringify({ type: 'complete', result })}\n`);
       }
       (res as Response & { flush?: () => void }).flush?.();
-      if (config.persistLifecycleLogs !== false) {
+      if (persistProgress === true) {
         this.applicationLogger.writeStructured({
           level: 'info',
           kind: 'application',

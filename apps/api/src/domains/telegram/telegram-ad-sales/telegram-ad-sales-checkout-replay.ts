@@ -1,6 +1,9 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { TelegramAdSale } from '@telegram-system/shared';
-import { allocateTelegramAdSalesTotalPrice } from '@telegram-system/shared';
+import {
+  AD_SALE_CHECKOUT_KEY_USED,
+  allocateTelegramAdSalesTotalPrice,
+} from '@telegram-system/shared';
 import { decimal } from './domain/decimal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
@@ -149,8 +152,10 @@ export function assertCheckoutReplayMatches(
     !placementsMatch ||
     !paymentMatches
   ) {
-    throw new ConflictException(
-      'Checkout idempotency key already belongs to a different or edited sale. Reload the existing deal.',
-    );
+    throw new ConflictException({
+      code: AD_SALE_CHECKOUT_KEY_USED,
+      message:
+        'Checkout idempotency key already belongs to a different or edited sale. Reload the existing deal.',
+    });
   }
 }

@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import type { TelegramAdSaleCheckoutAttempt } from '@telegram-system/shared';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
@@ -97,10 +98,23 @@ export class TelegramAdSalesController {
     );
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_ad_sales.checkout_workflow',
-      persistLifecycleLogs: false,
+      persistLifecycleLogs: 'failures',
       action: (onProgress) =>
         this.checkoutService.createWorkflow(user.sub, dto, onProgress),
     });
+  }
+
+  /** Whether a checkout whose answer never reached the browser was recorded:
+   * the browser asks by the key it sent, instead of guessing. */
+  @Get('checkout-attempts/:key')
+  async checkoutAttempt(
+    @CurrentUser() user: JwtUser,
+    @Param('key') key: string,
+  ): Promise<TelegramAdSaleCheckoutAttempt> {
+    const workspaceId = await this.access.requireCreate(user.sub);
+    return {
+      saleId: await this.checkoutService.findSaleIdByKey(workspaceId, key),
+    };
   }
 
   @Get(':id')

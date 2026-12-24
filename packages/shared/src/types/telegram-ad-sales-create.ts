@@ -98,6 +98,12 @@ export type TelegramAdSaleCheckoutWorkflowFailure = {
   message: string;
 };
 
+/** Error code: the key was already used by a sale with other answers. */
+export const AD_SALE_CHECKOUT_KEY_USED = "AD_SALE_CHECKOUT_KEY_USED";
+
+/** What became of a checkout, by the key the browser sent; null when nothing was recorded. */
+export type TelegramAdSaleCheckoutAttempt = { saleId: string | null };
+
 export type TelegramAdSaleCheckoutWorkflowResponse = {
   sale: TelegramAdSale;
   summary: {
