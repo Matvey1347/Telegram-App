@@ -8,21 +8,21 @@ import { Button, Select } from "@/components/ui/v2/primitives";
 import { StepChoice, StepField, StepFold, StepGroup, StepHint } from "@/components/ui/v2/step-parts";
 import type { Account, TelegramChannel } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
-import { AdSaleLeadFields } from "../../ad-sale-lead-fields";
+import { useAdSaleLeadFields } from "../../ad-sale-lead-fields";
 import { PlacementSettings } from "./placement-settings";
 import { counted, dayLabel, type NewSale } from "./shared";
 
 export function AccountField({ accounts, value, onChange }: { accounts: Account[]; value: string; onChange: (id: string) => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return <StepField label={t("newSale.account")} plain>
     <Select aria-label={t("newSale.account")} value={value} onChange={event => onChange(event.target.value)}>
       {accounts.filter(account => account.isActive).map(account => <option key={account.id} value={account.id}
         data-icon-url={account.iconPresentation?.type === "image" ? account.iconPresentation.url : undefined}
         data-icon-emoji={account.iconPresentation?.type === "unicode" ? account.iconPresentation.value : undefined}
-        data-icon-fallback={account.name}>{`${accountDisplayName(account)} (${account.currency})`}</option>)}
+        data-icon-fallback={account.name}>{`${accountDisplayName(account)} (${currencyLabel(account.currency, locale)})`}</option>)}
     </Select>
   </StepField>;
 }
@@ -32,9 +32,9 @@ export function PaidAtFields({ date, time, timezone, onDate, onTime }:
   { date: string; time: string; timezone?: string; onDate: (value: string) => void; onTime: (value: string) => void }) {
   const i18n = useI18n(), { t } = i18n;
   return <StepFold title={`${t("newSale.paidAt")}: ${date ? dayLabel(i18n, date, channelLocalDateKey(new Date(), timezone)) : "—"} ${time}`}>
-    <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0 [&_button]:min-h-11 [&_input]:min-h-11">
-      <DateInput aria-label={t("adSale.paidDate")} value={date} onChange={event => onDate(event.target.value)} />
-      <TimeInput aria-label={t("newSale.paidTime")} value={time} onChange={event => onTime(event.target.value)} />
+    <div className="grid grid-cols-2 gap-x-2">
+      <StepField label={t("newSale.date")} plain><DateInput aria-label={t("adSale.paidDate")} value={date} onChange={event => onDate(event.target.value)} /></StepField>
+      <StepField label={t("newSale.time")}><TimeInput noIcon aria-label={t("newSale.paidTime")} value={time} onChange={event => onTime(event.target.value)} /></StepField>
     </div>
     <StepHint>{t("newSale.paidAtHint")}</StepHint>
   </StepFold>;
@@ -45,19 +45,19 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, timeT
     timeTouchedRef: RefObject<boolean>; onEdit: () => void }) {
   const i18n = useI18n(), { t } = i18n;
   const { externalSale, financeSkipped, networkPricing, quotePreview, paymentCurrency: currency } = sale;
-  const money = (value: number) => formatCompactMoney(value, currency);
+  const money = (value: number) => moneyLabel(value, currency, i18n.locale);
   const ready = quotePreview.hasResolvedQuote;
   const total = networkPricing.mode === "per-placement" ? networkPricing.allocatedTotal.toFixed(2) : networkPricing.totalPrice;
   const recommended = networkPricing.recommendedTotal;
   const setTotal = (value: string) => { onEdit(); networkPricing.setTotalPrice(value); };
   const amount = externalSale
     ? <StepField label={t("newSale.received")} big>
-      <CurrencyAmountInput currency={currency} aria-label={t("newSale.received")} inputMode="decimal" value={sale.externalAmount}
+      <CurrencyAmountInput currency={currencyLabel(currency, i18n.locale)} aria-label={t("newSale.received")} inputMode="decimal" value={sale.externalAmount}
         onChange={event => sale.setExternalAmount(event.target.value)} />
     </StepField>
     : <StepField label={t("newSale.total")} big hint={!ready ? quotePreview.errors.length ? undefined : t("newSale.quoting")
       : !(recommended > 0) ? t("newSale.noListPrice") : t("newSale.byPriceList", { placements: counted(i18n, "placements", sale.placements.length), total: money(recommended) })}>
-      <CurrencyAmountInput currency={currency} aria-label={t("newSale.total")} inputMode="decimal" value={total} disabled={!ready}
+      <CurrencyAmountInput currency={currencyLabel(currency, i18n.locale)} aria-label={t("newSale.total")} inputMode="decimal" value={total} disabled={!ready}
         onChange={event => setTotal(event.target.value)} />
     </StepField>;
   const paid = <>
@@ -83,10 +83,17 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, timeT
 }
 
 export function LeadStep({ sale, load }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }> }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n(), currency = sale.paymentCurrency;
+  const { draft, change, total } = useAdSaleLeadFields({ leads: true, pricing: sale.leadPricing, setPricing: sale.setLeadPricing,
+    advertiserId: sale.selectedAdvertiserId, currency, load });
   return <>
-    <AdSaleLeadFields leads pricing={sale.leadPricing} setPricing={sale.setLeadPricing} advertiserId={sale.selectedAdvertiserId}
-      currency={sale.paymentCurrency} load={load} disabled={false} />
+    <div className="grid grid-cols-2 gap-x-2">
+      <StepField label={t("adSale.pricePerLead")}><CurrencyAmountInput currency={currencyLabel(currency, locale)} aria-label={t("adSale.pricePerLead")}
+        inputMode="decimal" value={draft.price} onChange={event => change({ ...draft, price: event.target.value })} /></StepField>
+      <StepField label={t("adSale.leadCount")}><input aria-label={t("adSale.leadCount")} inputMode="numeric" value={draft.count}
+        onChange={event => change({ ...draft, count: event.target.value })} /></StepField>
+    </div>
+    {total && <output className="block text-right text-[17px] font-[640] tabular-nums">{moneyLabel(total, currency, locale)}</output>}
     <StepHint>{t("newSale.leadHint")}</StepHint>
   </>;
 }

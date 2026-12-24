@@ -5,12 +5,16 @@ import type { ComponentProps, ReactNode } from "react";
 import { initials } from "@/lib/initials";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 
-/** Bordered box with a small label above the control. `plain` is for controls that are buttons (Select, dates). */
+/** Bordered box whose label stands in the line of the border. `plain` is for controls that are buttons (Select, dates):
+ *  they carry the label in their own `aria-label`. The border is a `fieldset`, so its gap needs no background colour. */
 export function StepField({ label, hint, big, plain, children }:
   { label: string; hint?: ReactNode; big?: boolean; plain?: boolean; children: ReactNode }) {
   const Box = plain ? "div" : "label";
-  return <div className="mb-2.5 min-w-0">
-    <Box className="nx-box" data-big={big || undefined}><span>{label}</span>{children}</Box>
+  return <div className="mb-2 min-w-0 pt-2">
+    <div className="nx-box" data-big={big || undefined}>
+      <Box className="nx-box-control"><span className="nx-box-label">{label}</span>{children}</Box>
+      <fieldset aria-hidden="true" className="nx-box-line"><legend data-label={label} /></fieldset>
+    </div>
     {hint && <StepHint>{hint}</StepHint>}
   </div>;
 }

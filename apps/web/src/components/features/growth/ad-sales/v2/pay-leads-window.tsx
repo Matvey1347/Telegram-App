@@ -9,7 +9,7 @@ import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { ExitDialog } from "@/components/ui/v2/exit-dialog";
 import { Button, Modal } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepField, StepGroup, StepHint } from "@/components/ui/v2/step-parts";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import { adSaleClientLabel, advertiserAvatarUrl } from "../ad-sales-sales-tab";
@@ -64,7 +64,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
       </div> : <>
         <div className="mb-3"><StepHint>{t("newSale.pay.note")}</StepHint></div>
         <StepField label={t("adSale.pricePerLead")} big>
-          <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("adSale.pricePerLead")} value={form.unitPrice}
+          <CurrencyAmountInput currency={currencyLabel(currency, i18n.locale)} inputMode="decimal" aria-label={t("adSale.pricePerLead")} value={form.unitPrice}
             onChange={event => patch({ unitPrice: event.target.value })} />
         </StepField>
         {state && <p role={pay.failed ? "alert" : "status"} className="my-4 text-[15px] text-neutral-500">{state}</p>}
@@ -76,7 +76,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: { id: string; 
           {!pay.paidAt && <p role="alert" className="mt-1.5 text-sm text-rose-300">{t("adSale.paidTimeInvalid")}</p>}
         </StepGroup>
         <p className="flex justify-between gap-3 text-[17px] font-[640]" data-testid="pay-leads-total">
-          <span>{t("newSale.pay.total")}</span><span className="text-right tabular-nums">{formatCompactMoney(Number(summary.total), currency)}</span></p>
+          <span>{t("newSale.pay.total")}</span><span className="text-right tabular-nums">{moneyLabel(summary.total, currency, i18n.locale)}</span></p>
         <Link href="/ad-sales" onClick={onClose} className="nx-btn mt-4 w-full" data-variant="secondary"><Users size={18} aria-hidden />{t("newSale.pay.crm")}</Link>
       </>}
     </Modal>

@@ -1,0 +1,21 @@
+import { render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
+import { TimeInput } from "../time-input";
+import { StepField } from "./step-parts";
+
+it("names the control by the label in the border and says it only once", () => {
+  const { container } = render(<StepField label="Client" hint="As in Telegram"><input /></StepField>);
+  expect(screen.getByRole("textbox", { name: "Client" })).toBeVisible();
+  expect(screen.getAllByText("Client")).toHaveLength(1);
+  // The border with the gap is decoration: neither a group nor a second label for a screen reader.
+  expect(screen.queryByRole("group")).toBeNull();
+  expect(container.querySelector("fieldset legend")).toHaveAttribute("data-label", "Client");
+});
+
+it("shows a time without the clock only where it is asked for", () => {
+  const { container, rerender } = render(<TimeInput aria-label="Time" />);
+  expect(container.querySelector("svg")).not.toBeNull();
+  rerender(<TimeInput noIcon aria-label="Time" />);
+  expect(container.querySelector("svg")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Time" })).not.toHaveAttribute("noIcon");
+});

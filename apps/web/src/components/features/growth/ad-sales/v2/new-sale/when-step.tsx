@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Clock } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { Chip, StepField, StepFold, StepGroup, StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
@@ -69,10 +69,10 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePendi
       hint={pending ? t("newSale.slotsLoading") : failed ? t("newSale.slotsFailed") : !ready ? undefined : t(list.length ? sale.effectiveChannelIds.length > 1 ? "newSale.commonSlots" : "newSale.freeSlots" : placements.length > 1 ? "newSale.noCommonSlots" : "newSale.noSlots")}>
       <div className="nx-chips">
         {list.map(time => <Chip key={time} on={value === time} onClick={() => { setOwnTime(false); chooseTime(time, date); }}>{time}</Chip>)}
-        <Chip on={own} onClick={() => setOwnTime(true)}><Clock size={18} aria-hidden />{own && value ? value : t("newSale.ownTime")}</Chip>
+        <Chip on={own} onClick={() => setOwnTime(true)}>{own && value ? value : t("newSale.ownTime")}</Chip>
       </div>
       {own && <div className="mt-2"><StepField label={t("newSale.ownTime")}>
-        <TimeInput aria-label={date ? `${t("newSale.ownTime")}: ${date}` : t("newSale.ownTime")} value={value}
+        <TimeInput noIcon aria-label={date ? `${t("newSale.ownTime")}: ${date}` : t("newSale.ownTime")} value={value}
           onChange={event => chooseTime(event.target.value, date)} />
       </StepField></div>}
     </StepGroup>;
