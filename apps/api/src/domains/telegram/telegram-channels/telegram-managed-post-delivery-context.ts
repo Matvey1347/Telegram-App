@@ -1,5 +1,6 @@
 import { managedPostDeliveryEligibility } from './managed-post-delivery-eligibility';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { TelegramSourceType } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 export const managedPostDeliveryContext = new AsyncLocalStorage<{
@@ -12,6 +13,9 @@ export const managedPostDeliveryContext = new AsyncLocalStorage<{
   // Senders (BOT:<id>) whose confirmed 429 operation this claim may hand to a
   // reserve bot (plan 5.5); never the accepted or uncertain operations.
   rateLimited?: ReadonlySet<string>;
+  // The transport that already delivered a part of this post; the publisher
+  // continues with it, even if the post itself holds no message IDs yet.
+  acceptedVia?: TelegramSourceType;
 }>();
 
 /** Fences a preflight that resumes after its dispatcher deadline or process lease. */

@@ -291,6 +291,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
         );
       const refusedSenders = new Set<string>();
       let rateSwitches = 0;
+      let acceptedVia = outcome.acceptedVia;
       // A definite sender refusal hands the post to the next sender inside the
       // same claim; a content refusal or an uncertain outcome never does.
       for (let attempt = 1; ; attempt++) {
@@ -303,6 +304,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
               signal: controller.signal,
               refusedSenders,
               rateLimited,
+              acceptedVia,
             },
             () =>
               this.publication.publishManagedPost(
@@ -319,6 +321,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
             post.workspaceId,
             post.telegramChannelId,
           );
+          if ('acceptedVia' in after) acceptedVia = after.acceptedVia;
           const refused =
             after.state === 'BLOCKED' &&
             'senderRefused' in after &&
