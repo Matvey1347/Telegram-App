@@ -1,8 +1,24 @@
 import { ForbiddenException } from '@nestjs/common';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramChannelInsightsService } from './telegram-channel-insights.service';
 
 describe('Ad analysis ownership', () => {
-  const setup = () => {
+  /** The real permission check over a member holding only the own-record key. */
+  const ownOnly = (memberId: string) => {
+    const real = new WorkspaceAuthorizationService(
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    jest.spyOn(real, 'context').mockResolvedValue({
+      memberId,
+      isOwner: false,
+      permissionKeys: ['advertising.editOwn'],
+    } as never);
+    return real;
+  };
+
+  const setup = (real?: WorkspaceAuthorizationService) => {
     const prisma = {
       telegramChannelAdAnalysis: {
         findFirst: jest.fn().mockResolvedValue({
@@ -11,12 +27,15 @@ describe('Ad analysis ownership', () => {
           price: null,
         }),
         delete: jest.fn().mockResolvedValue({}),
-        update: jest.fn(),
+        update: jest.fn().mockResolvedValue({ id: 'a1' }),
       },
     };
     const support = { workspace: jest.fn().mockResolvedValue('w1') };
     const authorization = {
       requireOwnOrAny: jest.fn().mockRejectedValue(new ForbiddenException()),
+    };
+    const financial = {
+      calculateAdAnalysisMetrics: jest.fn().mockResolvedValue({}),
     };
     const unused = {} as never;
     const service = new TelegramChannelInsightsService(
@@ -25,11 +44,11 @@ describe('Ad analysis ownership', () => {
       unused,
       support as never,
       unused,
+      financial as never,
       unused,
       unused,
       unused,
-      unused,
-      authorization as never,
+      (real ?? authorization) as never,
     );
     return { service, prisma, authorization };
   };
@@ -63,5 +82,19 @@ describe('Ad analysis ownership', () => {
       'advertising.deleteAny',
     );
     expect(prisma.telegramChannelAdAnalysis.delete).toHaveBeenCalled();
+  });
+
+  it('lets a member with editOwn update their own analysis only', async () => {
+    const own = setup(ownOnly('m1'));
+    await own.service.updateAdAnalysis('u1', 'c1', 'a1', { notes: 'ok' });
+    expect(own.prisma.telegramChannelAdAnalysis.update).toHaveBeenCalled();
+
+    const other = setup(ownOnly('m2'));
+    await expect(
+      other.service.updateAdAnalysis('u1', 'c1', 'a1', { notes: 'no' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(
+      other.prisma.telegramChannelAdAnalysis.update,
+    ).not.toHaveBeenCalled();
   });
 });
