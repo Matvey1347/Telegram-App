@@ -69,7 +69,7 @@ describe("v2 Today", () => {
 });
 
 describe("v2 Analytics", () => {
-  it.each(["Current week", "Current month", "Custom period"])("has every classic block with the same figures: %s", async (period) => {
+  it.each(["Current week", "Current month", "Custom period"])("keeps every classic block with the same figures in the detailed view: %s", async (period) => {
     design.v2 = false;
     const classic = show(<DashboardPage />);
     fireEvent.click(screen.getByRole("button", { name: period }));
@@ -80,11 +80,15 @@ describe("v2 Analytics", () => {
 
     design.v2 = true;
     const analytics = show(<AnalyticsRoute />);
-    fireEvent.click(screen.getByRole("button", { name: "Period" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: period }));
+    for (const item of [period, "Detailed data"]) {
+      fireEvent.click(screen.getByRole("button", { name: "Period and details" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: item }));
+    }
     await waitFor(() => expect(analytics.container).toHaveTextContent("777"));
     await screen.findByText("Could not load period comparison");
-    expect(analytics.container.lastElementChild!.textContent).toBe(blocks);
+    expect(analytics.container.firstElementChild!.lastElementChild!.textContent).toBe(blocks);
     expect(blocks).toContain("Tests block");
+    fireEvent.click(screen.getByRole("button", { name: "Back to analytics" }));
+    expect(screen.getByRole("heading", { name: "All spending" })).toBeVisible();
   });
 });

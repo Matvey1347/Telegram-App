@@ -670,6 +670,10 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           rates={rates}
           onOpenSale={setSelectedSaleId}
           onPayLeads={() => setPayLeadsOpen(true)}
+          onCreateSale={() => {
+            setAdSaleSeedSlot(null);
+            setAdSaleModalOpen(true);
+          }}
           onDeleteSale={async (sale) => {
             // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
             await saleAction.run(
